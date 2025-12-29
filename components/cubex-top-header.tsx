@@ -1,0 +1,55 @@
+"use client"
+
+import { Bell, Shield } from "lucide-react"
+import { Badge } from "@/components/ui/badge"
+import { Button } from "@/components/ui/button"
+import { PlatformSwitcher } from "@/components/platform-switcher"
+import { useOrganizations } from "@/hooks/use-organizations"
+import { useThreatHubUI } from "@/hooks/use-threat-hub-ui"
+import { OrganizationMultiSelect } from "@/components/organization-multi-select"
+import { ProfileMenu } from "@/components/profile-menu"
+import { HeaderHomeButton } from "@/components/header-home-button"
+
+export function CubeXTopHeader() {
+  const { organizations } = useOrganizations()
+  const { selectedOrganizations, setSelectedOrganizations } = useThreatHubUI()
+
+  return (
+    <>
+      <header className="fixed left-0 right-0 top-0 z-30 grid h-14 grid-cols-[1fr_auto_1fr] items-center border-b border-border bg-card px-4 md:left-64">
+        <div className="flex items-center gap-3">
+          <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-primary/15 text-primary">
+            <Shield className="h-4 w-4" />
+          </div>
+          <div className="leading-tight">
+            <p className="text-[10px] uppercase tracking-[0.3em] text-muted-foreground">CyberCube</p>
+            <p className="text-sm font-semibold text-foreground">CubeX</p>
+          </div>
+        </div>
+
+        <div className="flex items-center justify-center gap-2">
+          <HeaderHomeButton />
+          <PlatformSwitcher />
+        </div>
+
+        <div className="flex items-center justify-end gap-2">
+          <div className="hidden min-w-[220px] md:flex">
+            <OrganizationMultiSelect
+              organizations={organizations.map((org) => ({ id: org.id, name: org.name }))}
+              selectedIds={selectedOrganizations}
+              onChange={setSelectedOrganizations}
+            />
+          </div>
+          <Button variant="ghost" size="icon" className="relative h-8 w-8">
+            <Bell className="h-4 w-4" />
+            <Badge className="absolute -right-1 -top-1 h-4 w-4 rounded-full bg-destructive p-0 text-[10px]">
+              5
+            </Badge>
+          </Button>
+          <ProfileMenu initials="CX" />
+        </div>
+      </header>
+      <div className="h-14" />
+    </>
+  )
+}

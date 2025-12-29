@@ -1,0 +1,82 @@
+[
+  {
+    "host": "app.northwind.com",
+    "sources": ["DNS", "Certificate Transparency"],
+    "services": [
+      {
+        "port": 443,
+        "protocol": "tcp",
+        "service": "https",
+        "http": {
+          "statusCode": 200,
+          "title": "Northwind Portal",
+          "headers": {
+            "server": "nginx",
+            "content-type": "text/html"
+          },
+          "technologies": ["Nginx", "Next.js"],
+          "cdn": "Cloudflare",
+          "framework": "Next.js"
+        }
+      },
+      {
+        "port": 22,
+        "protocol": "tcp",
+        "service": "ssh",
+        "banner": "OpenSSH_8.9"
+      }
+    ],
+    "cloudExposures": [
+      {
+        "type": "s3",
+        "bucket": "northwind-public-assets",
+        "accessible": true,
+        "evidence": "Public bucket listing enabled"
+      }
+    ],
+    "issues": [
+      {
+        "id": "NW-ISSUE-01",
+        "title": "TLS certificate expiring soon",
+        "severity": "Medium",
+        "remediation": "Rotate certificate before expiry",
+        "category": "tls",
+        "asset": "app.northwind.com"
+      }
+    ],
+    "riskScore": 78
+  },
+  {
+    "host": "api.blueharbor.io",
+    "sources": ["Passive DNS"],
+    "services": [
+      {
+        "port": 443,
+        "protocol": "tcp",
+        "service": "https",
+        "http": {
+          "statusCode": 200,
+          "title": "Blue Harbor API",
+          "headers": {
+            "server": "envoy",
+            "content-type": "application/json"
+          },
+          "technologies": ["Envoy", "Node.js"],
+          "framework": "Express"
+        }
+      }
+    ],
+    "cloudExposures": [],
+    "issues": [
+      {
+        "id": "BH-ISSUE-02",
+        "title": "Missing security headers",
+        "severity": "Low",
+        "remediation": "Add CSP and HSTS headers",
+        "category": "headers",
+        "asset": "api.blueharbor.io"
+      }
+    ],
+    "riskScore": 52
+  }
+]

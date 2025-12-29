@@ -1,0 +1,138 @@
+"use client"
+
+import Image from "next/image"
+import Link from "next/link"
+import { usePathname } from "next/navigation"
+import { cn } from "@/lib/utils"
+import {
+  LayoutDashboard,
+  Server,
+  AlertTriangle,
+  ClipboardCheck,
+  ShieldCheck,
+  Activity,
+  FileBarChart,
+  Building2,
+  Globe,
+  PanelLeft,
+} from "lucide-react"
+import { Button } from "@/components/ui/button"
+import { Badge } from "@/components/ui/badge"
+import { useSidebarState } from "@/hooks/use-sidebar-state"
+
+const navGroups = [
+  {
+    title: "Operations",
+    items: [
+      { icon: LayoutDashboard, label: "Dashboard", href: "/cubesight" },
+      { icon: Server, label: "Assets", href: "/assets" },
+      { icon: AlertTriangle, label: "Issues", href: "/issues", badge: 12 },
+      { icon: ClipboardCheck, label: "Remediation", href: "/remediation" },
+      { icon: Activity, label: "Monitoring", href: "/monitoring" },
+    ],
+  },
+  {
+    title: "Risk & Governance",
+    items: [
+      { icon: ShieldCheck, label: "TPRM", href: "/tprm" },
+      { icon: FileBarChart, label: "Reports", href: "/reports" },
+    ],
+  },
+  {
+    title: "Admin",
+    items: [
+      { icon: Building2, label: "Organizations", href: "/organizations" },
+      { icon: Globe, label: "Env & Tech Map", href: "/environment-map" },
+    ],
+  },
+]
+
+export function NavSidebar() {
+  const pathname = usePathname()
+  const { open, toggle } = useSidebarState()
+
+  return (
+    <aside
+      className={cn(
+        "fixed left-0 top-0 z-30 flex h-screen flex-col border-r border-border bg-sidebar transition-[width] duration-300",
+        open ? "w-64" : "w-16",
+      )}
+    >
+      {/* Header */}
+      <div className="relative flex h-[92px] items-center justify-center border-b border-sidebar-border px-4">
+        <Button
+          variant="ghost"
+          size="icon"
+          className="absolute right-3 top-3 h-8 w-8 text-sidebar-foreground"
+          onClick={toggle}
+          aria-label={open ? "Collapse sidebar" : "Expand sidebar"}
+        >
+          <PanelLeft className={cn("h-4 w-4 transition", open ? "" : "-scale-x-100")} />
+        </Button>
+        <Image
+          src="/cyber-cube-logo.png"
+          alt="Cyber Cube logo"
+          width={200}
+          height={80}
+          className={cn("h-12 w-auto transition-all", open ? "opacity-100" : "h-8 opacity-80")}
+          priority
+        />
+      </div>
+
+      {/* Navigation */}
+      <nav className="flex-1 space-y-6 overflow-y-auto p-4">
+        {navGroups.map((group) => (
+          <div key={group.title} className="space-y-2">
+            <p
+              className={cn(
+                "px-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground transition-opacity",
+                open ? "opacity-100" : "sr-only",
+              )}
+            >
+              {group.title}
+            </p>
+            <div className="space-y-1">
+              {group.items.map((item) => {
+                const Icon = item.icon
+                const isActive = pathname === item.href
+                return (
+                  <Link key={item.href} href={item.href}>
+                    <Button
+                      variant={isActive ? "secondary" : "ghost"}
+                      className={cn(
+                        "w-full gap-3 text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground",
+                        open ? "justify-start" : "justify-center",
+                        isActive && "bg-sidebar-accent text-sidebar-accent-foreground",
+                      )}
+                    >
+                      <Icon className="h-4 w-4" />
+                      <span className={cn("transition-opacity", open ? "opacity-100" : "sr-only")}>{item.label}</span>
+                      {item.badge && open && (
+                        <Badge variant="destructive" className="ml-auto h-5 min-w-5 rounded-full px-1 text-xs">
+                          {item.badge}
+                        </Badge>
+                      )}
+                    </Button>
+                  </Link>
+                )
+              })}
+            </div>
+          </div>
+        ))}
+      </nav>
+
+      {/* Footer */}
+      <div className="border-t border-sidebar-border p-4">
+        <div className={cn("flex items-center gap-3 rounded-lg bg-sidebar-accent p-3", open ? "" : "justify-center")}>
+          <div className="flex h-8 w-8 items-center justify-center rounded-full bg-primary text-xs font-semibold text-primary-foreground">
+            {"SA"}
+          </div>
+          <div className={cn("flex-1 overflow-hidden", open ? "opacity-100" : "sr-only")}>
+            <p className="truncate text-sm font-medium text-sidebar-accent-foreground">Security Analyst</p>
+            <p className="truncate text-xs text-muted-foreground">analyst@company.com</p>
+          </div>
+        </div>
+      </div>
+    </aside>
+  )
+}

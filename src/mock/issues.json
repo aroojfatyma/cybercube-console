@@ -1,0 +1,29 @@
+[
+  {
+    "id": "ISSUE-101",
+    "title": "Exposed admin panel",
+    "severity": "High",
+    "remediation": "Restrict admin access by IP allowlist",
+    "description": "Admin panel accessible without network restrictions.",
+    "category": "access-control",
+    "asset": "app.northwind.com"
+  },
+  {
+    "id": "ISSUE-102",
+    "title": "Outdated server banner",
+    "severity": "Medium",
+    "remediation": "Hide or standardize server headers",
+    "description": "Server banner reveals version information.",
+    "category": "information-disclosure",
+    "asset": "api.blueharbor.io"
+  },
+  {
+    "id": "ISSUE-103",
+    "title": "Weak SSH configuration",
+    "severity": "Low",
+    "remediation": "Disable legacy ciphers and enforce MFA",
+    "description": "Legacy ciphers detected on SSH service.",
+    "category": "configuration",
+    "asset": "app.northwind.com"
+  }
+]

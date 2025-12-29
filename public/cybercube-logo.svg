@@ -1,0 +1,59 @@
+<svg width="360" height="140" viewBox="0 0 360 140" xmlns="http://www.w3.org/2000/svg">
+  <rect width="360" height="140" rx="12" fill="#2d1f62" />
+  <defs>
+    <linearGradient id="cubeTop" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#7b58c7" />
+      <stop offset="100%" stop-color="#a586e8" />
+    </linearGradient>
+    <linearGradient id="cubeBottom" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#4d2392" />
+      <stop offset="100%" stop-color="#6c38b4" />
+    </linearGradient>
+    <mask id="cyberCut">
+      <path
+        d="M26 25c5.3-9 14.6-15 24.8-15h138.4c10.2 0 19.5 5.8 24.8 15l42 70-42 70c-5.3 9.2-14.6 15-24.8 15H50.8c-10.2 0-19.5-5.8-24.8-15L-16 95z"
+        fill="#fff"
+      />
+      <path
+        d="M160 54H110c-13.3 0-24 10.7-24 24s10.7 24 24 24h43l-14.5-20H110c-2.2 0-4-1.8-4-4s1.8-4 4-4h43.5z"
+        fill="#000"
+      />
+    </mask>
+  </defs>
+  <g transform="translate(12 5)">
+    <path
+      d="M26 25c5.3-9 14.6-15 24.8-15h138.4c10.2 0 19.5 5.8 24.8 15l42 70-42 70c-5.3 9.2-14.6 15-24.8 15H50.8c-10.2 0-19.5-5.8-24.8-15L-16 95z"
+      fill="url(#cubeTop)"
+      mask="url(#cyberCut)"
+    />
+    <path
+      d="M26 25c5.3-9 14.6-15 24.8-15h138.4c10.2 0 19.5 5.8 24.8 15l42 70-42 70c-5.3 9.2-14.6 15-24.8 15H50.8c-10.2 0-19.5-5.8-24.8-15L-16 95z"
+      fill="url(#cubeBottom)"
+      opacity="0.85"
+      mask="url(#cyberCut)"
+      transform="translate(0 30)"
+    />
+  </g>
+  <text
+    x="200"
+    y="60"
+    fill="#ffffff"
+    font-size="40"
+    font-family="'Poppins','Inter','Segoe UI',sans-serif"
+    font-weight="600"
+    letter-spacing="6"
+  >
+    CYBER
+  </text>
+  <text
+    x="200"
+    y="110"
+    fill="#ffffff"
+    font-size="40"
+    font-family="'Poppins','Inter','Segoe UI',sans-serif"
+    font-weight="600"
+    letter-spacing="6"
+  >
+    CUBE
+  </text>
+</svg>

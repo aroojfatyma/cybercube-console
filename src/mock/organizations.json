@@ -1,0 +1,22 @@
+[
+  {
+    "id": "org-northwind",
+    "name": "Northwind Holdings",
+    "primaryDomain": "northwind.com",
+    "industry": "finance",
+    "primaryContact": "security@northwind.com",
+    "tier": "Enterprise",
+    "status": "Active",
+    "createdAt": "2024-11-08T12:00:00Z"
+  },
+  {
+    "id": "org-blue-harbor",
+    "name": "Blue Harbor Group",
+    "primaryDomain": "blueharbor.io",
+    "industry": "technology",
+    "primaryContact": "analyst@blueharbor.io",
+    "tier": "Growth",
+    "status": "Monitored",
+    "createdAt": "2025-01-15T09:30:00Z"
+  }
+]

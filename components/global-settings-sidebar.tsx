@@ -1,0 +1,116 @@
+"use client"
+
+import Link from "next/link"
+import { usePathname } from "next/navigation"
+import { cn } from "@/lib/utils"
+import { Globe2, PanelLeft, ShieldHalf } from "lucide-react"
+import { Button } from "@/components/ui/button"
+import { useSidebarState } from "@/hooks/use-sidebar-state"
+
+const navGroups = [
+  {
+    label: "General",
+    items: [
+      { label: "Overview", href: "/global-settings" },
+      { label: "Organizations", href: "/global-settings/organizations" },
+      { label: "Subscriptions", href: "/global-settings/subscriptions" },
+    ],
+  },
+  {
+    label: "Access Management",
+    items: [
+      { label: "Users", href: "/global-settings/users" },
+      { label: "Access Reviews", href: "/global-settings/access-reviews" },
+    ],
+  },
+  {
+    label: "Platform",
+    items: [
+      { label: "Notification Center", href: "/global-settings/notifications" },
+      { label: "Tag Inventory", href: "/global-settings/tags" },
+      { label: "Integrations", href: "/global-settings/integrations" },
+      { label: "Audit Logs", href: "/global-settings/audit" },
+    ],
+  },
+]
+
+export function GlobalSettingsSidebar() {
+  const pathname = usePathname()
+  const { open, toggle } = useSidebarState({ expandedWidth: "18rem", collapsedWidth: "4rem" })
+
+  return (
+    <aside
+      className={cn(
+        "fixed left-0 top-0 z-30 flex h-screen flex-col border-r border-border bg-sidebar transition-[width] duration-300",
+        open ? "w-72" : "w-16",
+      )}
+    >
+      <div className="relative flex h-[92px] items-center justify-center border-b border-sidebar-border px-6">
+        <Button
+          variant="ghost"
+          size="icon"
+          className="absolute right-3 top-3 h-8 w-8 text-sidebar-foreground"
+          onClick={toggle}
+          aria-label={open ? "Collapse sidebar" : "Expand sidebar"}
+        >
+          <PanelLeft className={cn("h-4 w-4 transition", open ? "" : "-scale-x-100")} />
+        </Button>
+        <div className={cn("text-center transition-opacity", open ? "opacity-100" : "sr-only")}>
+          <p className="text-xs uppercase tracking-[0.4em] text-muted-foreground">CyberCube</p>
+          <p className="text-lg font-semibold text-sidebar-foreground">Global Settings</p>
+        </div>
+      </div>
+      <nav className="flex-1 space-y-4 overflow-y-auto p-4">
+        {navGroups.map((group) => (
+          <div key={group.label} className="space-y-2">
+            <p
+              className={cn(
+                "text-xs font-semibold uppercase tracking-wide text-muted-foreground transition-opacity",
+                open ? "opacity-100" : "sr-only",
+              )}
+            >
+              {group.label}
+            </p>
+            <div className="space-y-1">
+              {group.items.map((item) => {
+                const isActive = pathname === item.href
+                return (
+                  <Link key={item.href} href={item.href}>
+                    <Button
+                      variant={isActive ? "secondary" : "ghost"}
+                      className={cn(
+                        "w-full text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground",
+                        open ? "justify-start" : "justify-center",
+                        isActive && "bg-sidebar-accent text-sidebar-accent-foreground",
+                      )}
+                    >
+                      {open ? (
+                        <span className="transition-opacity">{item.label}</span>
+                      ) : (
+                        <span className="text-xs font-semibold text-muted-foreground">
+                          {item.label
+                            .split(" ")
+                            .map((word) => word[0])
+                            .join("")}
+                        </span>
+                      )}
+                    </Button>
+                  </Link>
+                )
+              })}
+            </div>
+          </div>
+        ))}
+      </nav>
+      <div className="border-t border-sidebar-border p-4 text-xs text-muted-foreground">
+        <div className={cn("flex items-center justify-between", open ? "" : "justify-center")}>
+          <span className={cn("flex items-center gap-2", open ? "opacity-100" : "sr-only")}>
+            <ShieldHalf className="h-4 w-4" />
+            Applies globally
+          </span>
+          <Globe2 className="h-4 w-4" />
+        </div>
+      </div>
+    </aside>
+  )
+}

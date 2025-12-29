@@ -1,0 +1,967 @@
+"use client"
+
+import { useMemo, useState } from "react"
+import { AuditLogTimeline } from "@/components/audit-log-timeline"
+import { Avatar, AvatarFallback } from "@/components/ui/avatar"
+import { Badge } from "@/components/ui/badge"
+import { Button } from "@/components/ui/button"
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
+import { Checkbox } from "@/components/ui/checkbox"
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog"
+import { Input } from "@/components/ui/input"
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
+import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion"
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+import { Separator } from "@/components/ui/separator"
+import { Switch } from "@/components/ui/switch"
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import { cn } from "@/lib/utils"
+import { ShieldCheck, Users } from "lucide-react"
+
+const internalUsers = [
+  {
+    name: "Sana Khalid",
+    email: "sana@cybercube.io",
+    type: "Internal",
+    role: "Security Analyst",
+    status: "Active",
+    subscription: "Global",
+    mfa: true,
+    scopeSummary: "Global access",
+    scopes: ["Global"],
+  },
+  {
+    name: "R. Alvarez",
+    email: "ralvarez@cybercube.io",
+    type: "Internal",
+    role: "Super Admin",
+    status: "Invited",
+    subscription: "Global",
+    mfa: true,
+    scopeSummary: "Global access",
+    scopes: ["Global"],
+  },
+]
+
+const clientUsers = [
+  {
+    name: "T. Hamid",
+    email: "thamid@northwind.com",
+    type: "Client",
+    role: "Admin",
+    status: "Active",
+    subscription: "Northwind Global",
+    mfa: true,
+    scopeSummary: "All orgs · CubeX/Workspace, CubeSight/Monitoring",
+    scopes: ["Northwind Holdings", "northwind.com", "CubeX/Workspace", "CubeSight/Monitoring"],
+  },
+  {
+    name: "Samir Ali",
+    email: "samir@blueharbor.io",
+    type: "Client",
+    role: "View-Only",
+    status: "Suspended",
+    subscription: "Blue Harbor Annual",
+    mfa: true,
+    scopeSummary: "Blue Harbor Group · CubeSight/Threat Surface",
+    scopes: ["Blue Harbor Group", "blueharbor.io", "CubeSight/Threat Surface"],
+  },
+]
+
+const subscriptions = [
+  { id: "sub-1", name: "Northwind Global", status: "Active", seatsUsed: 18, seatsTotal: 25 },
+  { id: "sub-2", name: "Blue Harbor Annual", status: "Active", seatsUsed: 3, seatsTotal: 3 },
+  { id: "sub-3", name: "Sable Health Enterprise", status: "Suspended", seatsUsed: 0, seatsTotal: 12 },
+]
+
+const roleSummary = {
+  "View-Only": "Read-only access to findings and reports.",
+  Custom: "Granular permissions scoped per module.",
+  Admin: "Manage users in subscription and view credit usage.",
+}
+
+const internalSteps = ["Basic Info", "Role", "Security Settings", "Review & Invite"]
+const clientSteps = ["Identity", "Role", "Scope & Module Access", "Review & Invite"]
+
+export default function GlobalUsersPage() {
+  const [activeTab, setActiveTab] = useState("internal")
+  const [searchQuery, setSearchQuery] = useState("")
+  const [roleFilter, setRoleFilter] = useState("All")
+  const [statusFilter, setStatusFilter] = useState("All")
+  const [typeFilter, setTypeFilter] = useState("All")
+  const [isCreateOpen, setIsCreateOpen] = useState(false)
+  const [userType, setUserType] = useState<"internal" | "client" | "">("")
+  const [stepIndex, setStepIndex] = useState(0)
+
+  const [internalEmail, setInternalEmail] = useState("")
+  const [internalName, setInternalName] = useState("")
+  const [internalRole, setInternalRole] = useState("Security Analyst")
+  const [internalSsoOnly, setInternalSsoOnly] = useState(false)
+
+  const [clientSubscription, setClientSubscription] = useState(subscriptions[0]?.name ?? "")
+  const [clientEmail, setClientEmail] = useState("")
+  const [clientPhone, setClientPhone] = useState("")
+  const [clientFullName, setClientFullName] = useState("")
+  const [clientRole, setClientRole] = useState("View-Only")
+  const [clientDesignation, setClientDesignation] = useState("")
+  const [clientSocials, setClientSocials] = useState([
+    { id: "linkedin", label: "LinkedIn", value: "" },
+    { id: "twitter", label: "X / Twitter", value: "" },
+  ])
+  const [customActions, setCustomActions] = useState({
+    easm_rescan: true,
+    easm_add_asset: true,
+    easm_comment: true,
+    drp_takedown: true,
+    drp_custom_analysis: false,
+    drp_comment: true,
+  })
+  const [scopeAllOrgs, setScopeAllOrgs] = useState(true)
+  const [moduleBindings, setModuleBindings] = useState<Record<string, boolean>>({
+    "CubeSight/Threat Surface": true,
+    "CubeSight/Monitoring": true,
+    "CubeX/Threat Hub": true,
+    "CubeX/Workspace": true,
+    "CubeIntel/Threat Landscape": false,
+  })
+
+  const selectedSubscription = subscriptions.find((sub) => sub.name === clientSubscription)
+  const seatAvailable = selectedSubscription ? selectedSubscription.seatsUsed < selectedSubscription.seatsTotal : false
+
+  const users = activeTab === "internal" ? internalUsers : clientUsers
+  const filteredUsers = useMemo(() => {
+    const query = searchQuery.trim().toLowerCase()
+    return users.filter((user) => {
+      const matchesQuery =
+        !query || user.email.toLowerCase().includes(query) || user.name.toLowerCase().includes(query)
+      const matchesRole = roleFilter === "All" || user.role === roleFilter
+      const matchesStatus = statusFilter === "All" || user.status === statusFilter
+      const matchesType = typeFilter === "All" || user.type === typeFilter
+      return matchesQuery && matchesRole && matchesStatus && matchesType
+    })
+  }, [users, roleFilter, searchQuery, statusFilter, typeFilter])
+
+  const steps = userType === "client" ? clientSteps : internalSteps
+
+  const resetWizard = () => {
+    setUserType("")
+    setStepIndex(0)
+  }
+
+  const goNext = () => setStepIndex((prev) => Math.min(steps.length - 1, prev + 1))
+  const goBack = () => setStepIndex((prev) => Math.max(0, prev - 1))
+
+  return (
+    <div className="space-y-6">
+      <div className="flex items-center gap-2">
+        <Users className="h-5 w-5" />
+        <h1 className="text-3xl font-bold">Users</h1>
+      </div>
+
+      <Card>
+        <CardContent className="flex flex-wrap items-center justify-between gap-4 p-4">
+          <div className="flex flex-wrap items-center gap-3">
+            <Input
+              value={searchQuery}
+              onChange={(event) => setSearchQuery(event.target.value)}
+              placeholder="Search by name or email..."
+              className="h-10 w-[280px]"
+            />
+            <Select value={roleFilter} onValueChange={setRoleFilter}>
+              <SelectTrigger className="h-10 w-[180px]">
+                <SelectValue placeholder="Role" />
+              </SelectTrigger>
+              <SelectContent>
+                {["All", "Trainee", "Security Analyst", "Super Admin", "View-Only", "Custom", "Admin"].map((role) => (
+                  <SelectItem key={role} value={role}>
+                    {role}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <Select value={typeFilter} onValueChange={setTypeFilter}>
+              <SelectTrigger className="h-10 w-[160px]">
+                <SelectValue placeholder="User Type" />
+              </SelectTrigger>
+              <SelectContent>
+                {["All", "Internal", "Client"].map((type) => (
+                  <SelectItem key={type} value={type}>
+                    {type}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <Select value={statusFilter} onValueChange={setStatusFilter}>
+              <SelectTrigger className="h-10 w-[160px]">
+                <SelectValue placeholder="Status" />
+              </SelectTrigger>
+              <SelectContent>
+                {["All", "Invited", "Active", "Suspended"].map((status) => (
+                  <SelectItem key={status} value={status}>
+                    {status}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+          <Button
+            onClick={() => {
+              setIsCreateOpen(true)
+              setUserType(activeTab === "internal" ? "internal" : "client")
+              setStepIndex(0)
+            }}
+          >
+            Create User
+          </Button>
+        </CardContent>
+      </Card>
+
+      <Tabs value={activeTab} onValueChange={setActiveTab}>
+        <TabsList className="flex flex-wrap">
+          <TabsTrigger value="internal">Internal Users</TabsTrigger>
+          <TabsTrigger value="client">Client Users</TabsTrigger>
+        </TabsList>
+
+        <TabsContent value="internal" className="mt-4 space-y-4">
+          <Card>
+            <CardHeader className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
+              <div>
+                <CardTitle>Internal Users</CardTitle>
+                <p className="text-sm text-muted-foreground">Internal users are global and MFA-enforced.</p>
+              </div>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              <div className="rounded-lg border border-border bg-card/60">
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>User</TableHead>
+                      <TableHead>User Type</TableHead>
+                      <TableHead>Role</TableHead>
+                      <TableHead>Subscription / Scope</TableHead>
+                      <TableHead>Status</TableHead>
+                      <TableHead>MFA</TableHead>
+                      <TableHead>Actions</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {filteredUsers.map((user) => (
+                      <TableRow key={user.email} className="h-16 text-sm">
+                        <TableCell className="font-semibold text-foreground">
+                          <div className="flex items-center gap-3">
+                            <Avatar className="h-9 w-9">
+                              <AvatarFallback>
+                                {user.name.split(" ").map((part) => part[0]).join("")}
+                              </AvatarFallback>
+                            </Avatar>
+                            <div>
+                              <p className="text-sm font-semibold text-foreground">{user.name}</p>
+                              <p className="text-xs text-muted-foreground">{user.email}</p>
+                            </div>
+                          </div>
+                        </TableCell>
+                        <TableCell>
+                          <Badge variant="outline">{user.type}</Badge>
+                        </TableCell>
+                        <TableCell>
+                          <Badge variant={user.role.includes("Admin") ? "default" : "secondary"}>{user.role}</Badge>
+                        </TableCell>
+                        <TableCell className="text-muted-foreground">
+                          <div className="space-y-1">
+                            <p>{user.subscription}</p>
+                            <p className="text-xs text-muted-foreground">{user.scopeSummary}</p>
+                            <Popover>
+                              <PopoverTrigger asChild>
+                                <button className="text-xs text-muted-foreground underline-offset-4 hover:underline">
+                                  View access
+                                </button>
+                              </PopoverTrigger>
+                              <PopoverContent className="w-64">
+                                <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                                  Access Scope
+                                </p>
+                                <div className="mt-2 flex flex-wrap gap-2">
+                                  {user.scopes.map((scope) => (
+                                    <Badge key={scope} variant="outline">
+                                      {scope}
+                                    </Badge>
+                                  ))}
+                                </div>
+                              </PopoverContent>
+                            </Popover>
+                          </div>
+                        </TableCell>
+                        <TableCell>
+                          <Badge variant={user.status === "Active" ? "default" : "secondary"}>{user.status}</Badge>
+                        </TableCell>
+                        <TableCell>
+                          <div className="flex items-center gap-2 text-xs text-muted-foreground">
+                            <ShieldCheck className="h-4 w-4 text-emerald-500" />
+                            {user.mfa ? "Enforced" : "Optional"}
+                          </div>
+                        </TableCell>
+                        <TableCell>
+                          <div className="flex flex-wrap gap-2">
+                            <Button size="sm" variant="outline" className="bg-transparent">
+                              View
+                            </Button>
+                            <Button size="sm" variant="outline" className="bg-transparent">
+                              Edit
+                            </Button>
+                            <Button size="sm" variant="ghost">
+                              Suspend
+                            </Button>
+                          </div>
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </div>
+              <AuditLogTimeline
+                title="Recent Admin Actions"
+                entries={[
+                  {
+                    id: "audit-internal-1",
+                    actor: "Security Lead",
+                    action: "user.role.updated",
+                    time: "2025-10-01 09:10",
+                    requiresReason: true,
+                  },
+                  {
+                    id: "audit-internal-2",
+                    actor: "Security Lead",
+                    action: "user.suspended",
+                    time: "2025-10-02 14:22",
+                    requiresReason: true,
+                  },
+                ]}
+              />
+            </CardContent>
+          </Card>
+        </TabsContent>
+
+        <TabsContent value="client" className="mt-4 space-y-4">
+          <Card>
+            <CardHeader className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
+              <div>
+                <CardTitle>Client Users</CardTitle>
+                <p className="text-sm text-muted-foreground">Client users are scoped by subscription.</p>
+              </div>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              <div className="rounded-lg border border-border bg-card/60">
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>User</TableHead>
+                      <TableHead>User Type</TableHead>
+                      <TableHead>Role</TableHead>
+                      <TableHead>Subscription / Scope</TableHead>
+                      <TableHead>Status</TableHead>
+                      <TableHead>MFA</TableHead>
+                      <TableHead>Actions</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {filteredUsers.map((user) => (
+                      <TableRow key={user.email} className="h-16 text-sm">
+                        <TableCell className="font-semibold text-foreground">
+                          <div className="flex items-center gap-3">
+                            <Avatar className="h-9 w-9">
+                              <AvatarFallback>
+                                {user.name.split(" ").map((part) => part[0]).join("")}
+                              </AvatarFallback>
+                            </Avatar>
+                            <div>
+                              <p className="text-sm font-semibold text-foreground">{user.name}</p>
+                              <p className="text-xs text-muted-foreground">{user.email}</p>
+                            </div>
+                          </div>
+                        </TableCell>
+                        <TableCell>
+                          <Badge variant="outline">{user.type}</Badge>
+                        </TableCell>
+                        <TableCell>
+                          <Badge variant={user.role === "Admin" ? "default" : "secondary"}>{user.role}</Badge>
+                        </TableCell>
+                        <TableCell className="text-muted-foreground">
+                          <div className="space-y-1">
+                            <p>{user.subscription}</p>
+                            <p className="text-xs text-muted-foreground">{user.scopeSummary}</p>
+                            <Popover>
+                              <PopoverTrigger asChild>
+                                <button className="text-xs text-muted-foreground underline-offset-4 hover:underline">
+                                  View access
+                                </button>
+                              </PopoverTrigger>
+                              <PopoverContent className="w-64">
+                                <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                                  Access Scope
+                                </p>
+                                <div className="mt-2 flex flex-wrap gap-2">
+                                  {user.scopes.map((scope) => (
+                                    <Badge key={scope} variant="outline">
+                                      {scope}
+                                    </Badge>
+                                  ))}
+                                </div>
+                              </PopoverContent>
+                            </Popover>
+                          </div>
+                        </TableCell>
+                        <TableCell>
+                          <Badge variant={user.status === "Active" ? "default" : "secondary"}>{user.status}</Badge>
+                        </TableCell>
+                        <TableCell>
+                          <div className="flex items-center gap-2 text-xs text-muted-foreground">
+                            <ShieldCheck className="h-4 w-4 text-emerald-500" />
+                            {user.mfa ? "Enforced" : "Optional"}
+                          </div>
+                        </TableCell>
+                        <TableCell>
+                          <div className="flex flex-wrap gap-2">
+                            <Button size="sm" variant="outline" className="bg-transparent">
+                              View
+                            </Button>
+                            <Button size="sm" variant="outline" className="bg-transparent">
+                              Edit
+                            </Button>
+                            <Button size="sm" variant="ghost">
+                              Suspend
+                            </Button>
+                          </div>
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </div>
+              <AuditLogTimeline
+                title="Recent Client Actions"
+                entries={[
+                  {
+                    id: "audit-client-1",
+                    actor: "Account Admin",
+                    action: "client.user.role.updated",
+                    time: "2025-10-01 11:05",
+                    requiresReason: true,
+                  },
+                  {
+                    id: "audit-client-2",
+                    actor: "Account Admin",
+                    action: "client.user.suspended",
+                    time: "2025-10-02 16:40",
+                    requiresReason: true,
+                  },
+                ]}
+              />
+            </CardContent>
+          </Card>
+        </TabsContent>
+      </Tabs>
+
+      <Dialog
+        open={isCreateOpen}
+        onOpenChange={(open) => {
+          setIsCreateOpen(open)
+          if (!open) resetWizard()
+        }}
+      >
+        <DialogContent className="w-[98vw] max-w-[1440px]">
+          <DialogHeader>
+            <DialogTitle>Create User</DialogTitle>
+          </DialogHeader>
+
+          <div className="space-y-5">
+            <div className="grid gap-3 md:grid-cols-4">
+              {steps.map((step, index) => (
+                <div key={step} className="space-y-2">
+                  <div className={cn("h-1 rounded-full", index <= stepIndex ? "bg-foreground" : "bg-muted")} />
+                  <p className={cn("text-xs font-semibold", index === stepIndex ? "text-foreground" : "text-muted-foreground")}>
+                    {index + 1}. {step}
+                  </p>
+                </div>
+              ))}
+            </div>
+
+            {userType === "" ? (
+              <div className="grid gap-4 md:grid-cols-2">
+                <Card className="border border-border/80">
+                  <CardContent className="space-y-3 p-4">
+                    <p className="text-sm font-semibold">Internal User</p>
+                    <p className="text-xs text-muted-foreground">Global access for CyberCube teams.</p>
+                    <Button className="w-full" onClick={() => setUserType("internal")}>
+                      Choose Internal
+                    </Button>
+                  </CardContent>
+                </Card>
+                <Card className="border border-border/80">
+                  <CardContent className="space-y-3 p-4">
+                    <p className="text-sm font-semibold">Client User</p>
+                    <p className="text-xs text-muted-foreground">Scoped to a subscription and modules.</p>
+                    <Button className="w-full" onClick={() => setUserType("client")}>
+                      Choose Client
+                    </Button>
+                  </CardContent>
+                </Card>
+              </div>
+            ) : null}
+
+            {userType === "internal" && stepIndex === 0 ? (
+              <Card>
+                <CardHeader>
+                  <CardTitle>Basic Info</CardTitle>
+                </CardHeader>
+                <CardContent className="grid gap-3 md:grid-cols-2">
+                  <Input value={internalName} onChange={(event) => setInternalName(event.target.value)} placeholder="Full name" />
+                  <Input value={internalEmail} onChange={(event) => setInternalEmail(event.target.value)} placeholder="Email" />
+                </CardContent>
+              </Card>
+            ) : null}
+
+            {userType === "internal" && stepIndex === 1 ? (
+              <Card>
+                <CardHeader>
+                  <CardTitle>Role</CardTitle>
+                </CardHeader>
+                <CardContent className="space-y-2">
+                  <Select value={internalRole} onValueChange={setInternalRole}>
+                    <SelectTrigger>
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {["Trainee", "Security Analyst", "Super Admin"].map((role) => (
+                        <SelectItem key={role} value={role}>
+                          {role}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  <p className="text-xs text-muted-foreground">
+                    Role determines access across all subscriptions and products.
+                  </p>
+                </CardContent>
+              </Card>
+            ) : null}
+
+            {userType === "internal" && stepIndex === 2 ? (
+              <Card>
+                <CardHeader>
+                  <CardTitle>Security Settings</CardTitle>
+                </CardHeader>
+                <CardContent className="space-y-4">
+                  <div className="flex items-center justify-between rounded-lg border border-border bg-muted/20 p-3">
+                    <div>
+                      <p className="text-sm font-semibold">SSO-only</p>
+                      <p className="text-xs text-muted-foreground">Restrict to SSO authentication.</p>
+                    </div>
+                    <Switch checked={internalSsoOnly} onCheckedChange={setInternalSsoOnly} />
+                  </div>
+                  <div className="rounded-lg border border-border bg-muted/20 p-3 text-sm text-muted-foreground">
+                    MFA enforced: <span className="text-foreground">Always required</span>
+                  </div>
+                </CardContent>
+              </Card>
+            ) : null}
+
+            {userType === "internal" && stepIndex === 3 ? (
+              <div className="grid gap-4 md:grid-cols-[1.1fr_0.9fr]">
+                <Card>
+                  <CardHeader>
+                    <CardTitle>Review & Invite</CardTitle>
+                  </CardHeader>
+                  <CardContent className="space-y-2 text-sm text-muted-foreground">
+                    <p>Name: <span className="text-foreground">{internalName || "Full name"}</span></p>
+                    <p>Email: <span className="text-foreground">{internalEmail || "user@company.com"}</span></p>
+                    <p>Role: <span className="text-foreground">{internalRole}</span></p>
+                    <p>SSO-only: <span className="text-foreground">{internalSsoOnly ? "Enabled" : "Disabled"}</span></p>
+                    <Button className="mt-2 w-full">Invite</Button>
+                  </CardContent>
+                </Card>
+                <AuditLogTimeline
+                  title="Audit Preview"
+                  entries={[
+                    {
+                      id: "audit-internal",
+                      actor: "You",
+                      action: "internal.user.invited",
+                      time: "Just now",
+                      status: "pending",
+                    },
+                  ]}
+                />
+              </div>
+            ) : null}
+
+            {userType === "client" && stepIndex === 0 ? (
+              <Card>
+                <CardHeader>
+                  <CardTitle>Identity</CardTitle>
+                </CardHeader>
+                <CardContent className="space-y-6">
+                  <div className="space-y-2">
+                    <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Subscription</p>
+                    <Select value={clientSubscription} onValueChange={setClientSubscription}>
+                      <SelectTrigger>
+                        <SelectValue placeholder="Select subscription" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {subscriptions
+                          .filter((sub) => sub.status === "Active")
+                          .map((sub) => (
+                            <SelectItem key={sub.id} value={sub.name}>
+                              {sub.name}
+                            </SelectItem>
+                          ))}
+                      </SelectContent>
+                    </Select>
+                    {selectedSubscription ? (
+                      <p className="text-xs text-muted-foreground">
+                        Seats: {selectedSubscription.seatsUsed} / {selectedSubscription.seatsTotal}
+                      </p>
+                    ) : null}
+                  </div>
+                  <div className="grid gap-3 md:grid-cols-2">
+                    <div className="space-y-2">
+                      <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                        Full Name <span className="text-destructive">*</span>
+                      </p>
+                      <Input
+                        value={clientFullName}
+                        onChange={(event) => setClientFullName(event.target.value)}
+                        placeholder="Full name"
+                      />
+                    </div>
+                    <div className="space-y-2">
+                      <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                        Email <span className="text-destructive">*</span>
+                      </p>
+                      <Input
+                        value={clientEmail}
+                        onChange={(event) => setClientEmail(event.target.value)}
+                        placeholder="Email"
+                      />
+                    </div>
+                    <div className="space-y-2 md:col-span-2">
+                      <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                        Phone Number <span className="text-destructive">*</span>
+                      </p>
+                      <Input
+                        value={clientPhone}
+                        onChange={(event) => setClientPhone(event.target.value)}
+                        placeholder="+1 555 012 1000"
+                      />
+                      <p className="text-xs text-muted-foreground">Include country code.</p>
+                    </div>
+                  </div>
+                  <div className="rounded-lg border border-border bg-muted/20 p-4">
+                    <p className="text-sm font-semibold text-foreground">Professional Info (Optional)</p>
+                    <div className="mt-3 grid gap-3 md:grid-cols-2">
+                      <Input
+                        value={clientDesignation}
+                        onChange={(event) => setClientDesignation(event.target.value)}
+                        placeholder="Designation / Job Title"
+                      />
+                    </div>
+                    <div className="mt-4 space-y-2">
+                      <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Social Profiles</p>
+                      {clientSocials.map((social) => {
+                        const isOther = social.id.startsWith("other")
+                        return (
+                          <div key={social.id} className="grid gap-2 md:grid-cols-[140px_1fr]">
+                            <Input
+                              value={social.label}
+                              readOnly={!isOther}
+                              onChange={(event) =>
+                                setClientSocials((prev) =>
+                                  prev.map((item) =>
+                                    item.id === social.id ? { ...item, label: event.target.value } : item,
+                                  ),
+                                )
+                              }
+                            />
+                            <Input
+                              value={social.value}
+                              onChange={(event) =>
+                                setClientSocials((prev) =>
+                                  prev.map((item) =>
+                                    item.id === social.id ? { ...item, value: event.target.value } : item,
+                                  ),
+                                )
+                              }
+                              placeholder="https://"
+                            />
+                          </div>
+                        )
+                      })}
+                      <Button
+                        type="button"
+                        variant="outline"
+                        className="mt-2 bg-transparent"
+                        onClick={() =>
+                          setClientSocials((prev) => [
+                            ...prev,
+                            { id: `other-${prev.length + 1}`, label: "Other", value: "" },
+                          ])
+                        }
+                      >
+                        Add Profile
+                      </Button>
+                    </div>
+                  </div>
+                  <div className="rounded-lg border border-border bg-muted/20 p-3 text-xs text-muted-foreground">
+                    Invite expiry: 7 days.
+                  </div>
+                  {!seatAvailable ? (
+                    <div className="rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-amber-200">
+                      No available seats. Invite will be blocked until seats are increased.
+                    </div>
+                  ) : null}
+                </CardContent>
+              </Card>
+            ) : null}
+
+            {userType === "client" && stepIndex === 1 ? (
+              <Card>
+                <CardHeader>
+                  <CardTitle>Role</CardTitle>
+                </CardHeader>
+                <CardContent className="grid gap-4 md:grid-cols-3">
+                  {(["View-Only", "Custom", "Admin"] as const).map((role) => (
+                    <button
+                      key={role}
+                      className={cn(
+                        "rounded-lg border border-border/80 p-4 text-left transition",
+                        clientRole === role ? "border-foreground bg-muted/40" : "hover:border-foreground/60",
+                      )}
+                      onClick={() => setClientRole(role)}
+                    >
+                      <p className="text-sm font-semibold text-foreground">{role}</p>
+                      <p className="mt-2 text-xs text-muted-foreground">{roleSummary[role]}</p>
+                    </button>
+                  ))}
+                </CardContent>
+              </Card>
+            ) : null}
+
+            {userType === "client" && stepIndex === 2 ? (
+              <div className="grid gap-6 xl:grid-cols-[minmax(640px,3fr)_minmax(320px,1fr)]">
+                <Card>
+                  <CardHeader>
+                    <CardTitle>Scope & Module Access</CardTitle>
+                  </CardHeader>
+                  <CardContent className="space-y-6">
+                    <div className="rounded-lg border border-border bg-muted/20 p-3 text-sm text-muted-foreground">
+                      Scope hierarchy: Subscription → Organization → Domain → Module
+                    </div>
+                    <Card className="border border-border/80">
+                      <CardContent className="space-y-6 p-6">
+                        <div className="space-y-2">
+                          <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Subscription</p>
+                          <div className="rounded-lg border border-border/70 bg-muted/10 p-3 text-sm">
+                            {clientSubscription}
+                          </div>
+                        </div>
+                        <Accordion type="multiple" defaultValue={["organizations", "domains", "modules"]}>
+                          <AccordionItem value="organizations">
+                            <AccordionTrigger>Organizations</AccordionTrigger>
+                            <AccordionContent className="space-y-3">
+                              <div className="flex flex-wrap gap-2">
+                                <Button
+                                  size="sm"
+                                  variant={scopeAllOrgs ? "secondary" : "outline"}
+                                  className="bg-transparent"
+                                  onClick={() => setScopeAllOrgs(true)}
+                                >
+                                  All organizations
+                                </Button>
+                                <Button
+                                  size="sm"
+                                  variant={!scopeAllOrgs ? "secondary" : "outline"}
+                                  className="bg-transparent"
+                                  onClick={() => setScopeAllOrgs(false)}
+                                >
+                                  Selected organizations
+                                </Button>
+                              </div>
+                              {!scopeAllOrgs ? (
+                                <div className="grid gap-3">
+                                  {["Northwind Holdings", "Northwind Health"].map((org) => (
+                                    <label key={org} className="flex items-start gap-3 rounded-md border border-border/60 bg-muted/10 px-3 py-2 text-sm leading-snug">
+                                      <Checkbox />
+                                      <span className="min-w-0 break-words">{org}</span>
+                                    </label>
+                                  ))}
+                                </div>
+                              ) : null}
+                            </AccordionContent>
+                          </AccordionItem>
+                          <AccordionItem value="domains">
+                            <AccordionTrigger>Domains</AccordionTrigger>
+                            <AccordionContent>
+                              <div className="grid gap-3">
+                                {["northwind.com", "northwind.io", "northwindhealth.com"].map((domain) => (
+                                  <label key={domain} className="flex items-start gap-3 rounded-md border border-border/60 bg-muted/10 px-3 py-2 text-sm leading-snug">
+                                    <Checkbox defaultChecked />
+                                    <span className="min-w-0 break-words">{domain}</span>
+                                  </label>
+                                ))}
+                              </div>
+                            </AccordionContent>
+                          </AccordionItem>
+                          <AccordionItem value="modules">
+                            <AccordionTrigger>Modules</AccordionTrigger>
+                            <AccordionContent>
+                              <div className="grid gap-3">
+                                {Object.entries(moduleBindings).map(([module, enabled]) => (
+                                  <label
+                                    key={module}
+                                    className="flex items-start justify-between gap-4 rounded-lg border border-border/70 bg-muted/10 px-4 py-3 text-sm"
+                                  >
+                                    <span className="min-w-0 flex-1 text-sm leading-snug break-words">{module}</span>
+                                    <Switch
+                                      checked={enabled}
+                                      onCheckedChange={(checked) =>
+                                        setModuleBindings((prev) => ({ ...prev, [module]: checked }))
+                                      }
+                                    />
+                                  </label>
+                                ))}
+                              </div>
+                            </AccordionContent>
+                          </AccordionItem>
+                        </Accordion>
+                      </CardContent>
+                    </Card>
+                  </CardContent>
+                </Card>
+
+                <Card>
+                  <CardHeader>
+                    <CardTitle>Selected Scope Summary</CardTitle>
+                  </CardHeader>
+                  <CardContent className="space-y-3 text-sm">
+                    <div className="rounded-lg border border-border bg-muted/20 p-3">
+                      <p className="text-xs text-muted-foreground">Subscription</p>
+                      <p className="text-sm text-foreground">{clientSubscription}</p>
+                    </div>
+                    <div className="rounded-lg border border-border bg-muted/20 p-3">
+                      <p className="text-xs text-muted-foreground">Organizations</p>
+                      <p className="text-sm text-foreground">
+                        {scopeAllOrgs ? "All organizations" : "Selected organizations"}
+                      </p>
+                    </div>
+                    <div className="rounded-lg border border-border bg-muted/20 p-3">
+                      <p className="text-xs text-muted-foreground">Modules Selected</p>
+                      <p className="text-sm text-foreground">
+                        {Object.values(moduleBindings).filter(Boolean).length}
+                      </p>
+                    </div>
+                    <Separator />
+                    <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Custom Role Actions</p>
+                    {clientRole === "Custom" ? (
+                      <>
+                        <label className="flex items-center gap-2">
+                          <Checkbox checked={customActions.easm_rescan} onCheckedChange={() => setCustomActions((prev) => ({ ...prev, easm_rescan: !prev.easm_rescan }))} />
+                          request rescan
+                        </label>
+                        <label className="flex items-center gap-2">
+                          <Checkbox checked={customActions.easm_add_asset} onCheckedChange={() => setCustomActions((prev) => ({ ...prev, easm_add_asset: !prev.easm_add_asset }))} />
+                          request add asset
+                        </label>
+                        <label className="flex items-center gap-2">
+                          <Checkbox checked={customActions.easm_comment} onCheckedChange={() => setCustomActions((prev) => ({ ...prev, easm_comment: !prev.easm_comment }))} />
+                          comment
+                        </label>
+                        <Separator className="my-2" />
+                        <label className="flex items-center gap-2">
+                          <Checkbox checked={customActions.drp_takedown} onCheckedChange={() => setCustomActions((prev) => ({ ...prev, drp_takedown: !prev.drp_takedown }))} />
+                          submit takedown request
+                        </label>
+                        <label className="flex items-center gap-2">
+                          <Checkbox checked={customActions.drp_custom_analysis} onCheckedChange={() => setCustomActions((prev) => ({ ...prev, drp_custom_analysis: !prev.drp_custom_analysis }))} />
+                          submit custom analysis request
+                        </label>
+                        <label className="flex items-center gap-2">
+                          <Checkbox checked={customActions.drp_comment} onCheckedChange={() => setCustomActions((prev) => ({ ...prev, drp_comment: !prev.drp_comment }))} />
+                          comment
+                        </label>
+                      </>
+                    ) : (
+                      <div className="rounded-lg border border-border bg-muted/20 p-3 text-muted-foreground">
+                        {clientRole === "Admin"
+                          ? "Admins can manage users in the same subscription and view credit usage."
+                          : "View-only users can read findings and reports only."}
+                      </div>
+                    )}
+                  </CardContent>
+                </Card>
+              </div>
+            ) : null}
+
+            {userType === "client" && stepIndex === 3 ? (
+              <div className="grid gap-4 md:grid-cols-[1.1fr_0.9fr]">
+                <Card>
+                  <CardHeader>
+                    <CardTitle>Review & Invite</CardTitle>
+                  </CardHeader>
+                  <CardContent className="space-y-2 text-sm text-muted-foreground">
+                    <p>Name: <span className="text-foreground">{clientFullName || "Full name"}</span></p>
+                    <p>Email: <span className="text-foreground">{clientEmail || "user@client.com"}</span></p>
+                    <p>Phone: <span className="text-foreground">{clientPhone || "+1 555 012 1000"}</span></p>
+                    <p>Subscription: <span className="text-foreground">{clientSubscription}</span></p>
+                    <p>Role: <span className="text-foreground">{clientRole}</span></p>
+                    <p>Seat consumption: <span className="text-foreground">On accept invite</span></p>
+                    {!seatAvailable ? (
+                      <p className="text-xs text-amber-200">Seat capacity reached. Invite blocked.</p>
+                    ) : null}
+                    <div className="mt-4 grid gap-2">
+                      <Button className="w-full" disabled={!seatAvailable}>
+                        Send Invitation
+                      </Button>
+                      <Button variant="outline" className="w-full bg-transparent">
+                        Save as Draft
+                      </Button>
+                    </div>
+                  </CardContent>
+                </Card>
+                <AuditLogTimeline
+                  title="Audit Preview"
+                  entries={[
+                    {
+                      id: "audit-client",
+                      actor: "You",
+                      action: "client.user.invited",
+                      time: "Just now",
+                      status: "pending",
+                    },
+                  ]}
+                />
+              </div>
+            ) : null}
+          </div>
+
+          {userType ? (
+            <div className="flex items-center justify-between">
+              <Button variant="outline" className="bg-transparent" onClick={goBack} disabled={stepIndex === 0}>
+                Back
+              </Button>
+              <Button
+                onClick={() => {
+                  if (stepIndex < steps.length - 1) {
+                    goNext()
+                  }
+                }}
+                disabled={stepIndex >= steps.length - 1}
+              >
+                Next
+              </Button>
+            </div>
+          ) : null}
+        </DialogContent>
+      </Dialog>
+    </div>
+  )
+}
