@@ -1,5 +1,6 @@
 "use client"
 
+import { memo } from "react"
 import Image from "next/image"
 import Link from "next/link"
 import { usePathname } from "next/navigation"
@@ -47,7 +48,7 @@ const navGroups = [
   },
 ]
 
-export function NavSidebar() {
+export const NavSidebar = memo(function NavSidebar() {
   const pathname = usePathname()
   const { open, toggle } = useSidebarState()
 
@@ -135,4 +136,4 @@ export function NavSidebar() {
       </div>
     </aside>
   )
-}
+})

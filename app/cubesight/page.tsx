@@ -1,6 +1,7 @@
 // Next.js Server Components default; mark as client due to Recharts reliance
 "use client"
 
+import { useMemo } from "react"
 import { NavSidebar } from "@/components/nav-sidebar"
 import { TopHeader } from "@/components/top-header"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
@@ -125,36 +126,64 @@ const recentChanges = [
 
 export default function DashboardPage() {
   const { organizations, selectedOrganization } = useOrganizations()
-  const scopedOrganizations = selectedOrganization ? [selectedOrganization] : organizations
-  const assetRows = collectAssetRows(scopedOrganizations)
-  const { categoryCounts } = summarizeAssets(assetRows)
-  const totalAssets = assetRows.length
-  const totalIssues = scopedOrganizations.reduce(
-    (sum, org) => sum + (org.lastIssueScanResult?.issues.length ?? 0),
-    0,
+  
+  const scopedOrganizations = useMemo(
+    () => selectedOrganization ? [selectedOrganization] : organizations,
+    [selectedOrganization, organizations],
   )
-  const avgRisk = assetRows.length
-    ? Math.round(assetRows.reduce((sum, row) => sum + row.riskScore, 0) / assetRows.length)
-    : 0
-  const assetDistributionData =
-    assetRows.length > 0
+  
+  const assetRows = useMemo(
+    () => collectAssetRows(scopedOrganizations),
+    [scopedOrganizations],
+  )
+  
+  const { categoryCounts } = useMemo(
+    () => summarizeAssets(assetRows),
+    [assetRows],
+  )
+  
+  const totalAssets = useMemo(() => assetRows.length, [assetRows])
+  
+  const totalIssues = useMemo(
+    () => scopedOrganizations.reduce(
+      (sum, org) => sum + (org.lastIssueScanResult?.issues.length ?? 0),
+      0,
+    ),
+    [scopedOrganizations],
+  )
+  
+  const avgRisk = useMemo(
+    () => assetRows.length
+      ? Math.round(assetRows.reduce((sum, row) => sum + row.riskScore, 0) / assetRows.length)
+      : 0,
+    [assetRows],
+  )
+  
+  const assetDistributionData = useMemo(
+    () => assetRows.length > 0
       ? [
           { name: "Hosts", value: categoryCounts.host ?? 0, color: "#6e6ad5", type: "host" },
           { name: "IPs", value: categoryCounts.ip ?? 0, color: "#4cc9f0", type: "ip" },
           { name: "Services", value: categoryCounts.service ?? 0, color: "#7209b7", type: "service" },
           { name: "Technologies", value: categoryCounts.technology ?? 0, color: "#f72585", type: "technology" },
         ]
-      : defaultAssetDistribution
-  const severitySummary = scopedOrganizations.reduce(
-    (acc, org) => {
-      const issues = org.lastIssueScanResult?.issues ?? []
-      issues.forEach((issue) => {
-        const key = issue.severity.toLowerCase()
-        if (key in acc) acc[key as keyof typeof acc] += 1
-      })
-      return acc
-    },
-    { critical: 0, high: 0, medium: 0, low: 0 },
+      : defaultAssetDistribution,
+    [assetRows.length, categoryCounts],
+  )
+  
+  const severitySummary = useMemo(
+    () => scopedOrganizations.reduce(
+      (acc, org) => {
+        const issues = org.lastIssueScanResult?.issues ?? []
+        issues.forEach((issue) => {
+          const key = issue.severity.toLowerCase()
+          if (key in acc) acc[key as keyof typeof acc] += 1
+        })
+        return acc
+      },
+      { critical: 0, high: 0, medium: 0, low: 0 },
+    ),
+    [scopedOrganizations],
   )
 
   return (

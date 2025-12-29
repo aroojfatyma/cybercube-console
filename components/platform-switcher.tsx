@@ -1,5 +1,6 @@
 "use client"
 
+import { memo, useMemo } from "react"
 import Link from "next/link"
 import { usePathname } from "next/navigation"
 import { Button } from "@/components/ui/button"
@@ -12,14 +13,23 @@ const platforms = [
   { label: "CubeVISION", href: "/cubevision", icon: Sparkles, match: () => false, disabled: true },
 ]
 
-export function PlatformSwitcher() {
+export const PlatformSwitcher = memo(function PlatformSwitcher() {
   const pathname = usePathname()
+
+  const platformItems = useMemo(
+    () =>
+      platforms.map((platform) => ({
+        ...platform,
+        isActive: platform.match(pathname),
+      })),
+    [pathname],
+  )
 
   return (
     <nav className="hidden items-center rounded-full border border-border/70 bg-muted/30 p-1 md:flex">
-      {platforms.map((platform) => {
+      {platformItems.map((platform) => {
         const Icon = platform.icon
-        const isActive = platform.match(pathname)
+        const isActive = platform.isActive
         if (platform.disabled) {
           return (
             <span
@@ -48,4 +58,4 @@ export function PlatformSwitcher() {
       })}
     </nav>
   )
-}
+})

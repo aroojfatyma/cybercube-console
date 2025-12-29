@@ -1,5 +1,6 @@
 "use client"
 
+import { memo, useMemo } from "react"
 import { Bell, Eye } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -9,8 +10,18 @@ import { PlatformSwitcher } from "@/components/platform-switcher"
 import { ProfileMenu } from "@/components/profile-menu"
 import { HeaderHomeButton } from "@/components/header-home-button"
 
-export function TopHeader() {
+export const TopHeader = memo(function TopHeader() {
   const { organizations, selectedOrganization, selectedOrganizationId, selectOrganization } = useOrganizations()
+
+  const selectValue = useMemo(
+    () => selectedOrganizationId ?? ALL_ORGS_VALUE,
+    [selectedOrganizationId],
+  )
+
+  const displayName = useMemo(
+    () => selectedOrganization?.name ?? "All organizations",
+    [selectedOrganization?.name],
+  )
 
   return (
     <>
@@ -33,13 +44,13 @@ export function TopHeader() {
         <div className="flex items-center justify-end gap-2">
           <div className="hidden min-w-[160px] md:flex">
             <Select
-              value={selectedOrganizationId ?? ALL_ORGS_VALUE}
+              value={selectValue}
               onValueChange={selectOrganization}
               disabled={organizations.length === 0}
             >
               <SelectTrigger className="h-8 text-xs">
                 <SelectValue placeholder="Select organization">
-                  {selectedOrganization?.name ?? "All organizations"}
+                  {displayName}
                 </SelectValue>
               </SelectTrigger>
               <SelectContent>
@@ -64,4 +75,4 @@ export function TopHeader() {
       <div className="h-14" />
     </>
   )
-}
+})

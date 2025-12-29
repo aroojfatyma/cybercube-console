@@ -1,6 +1,6 @@
 "use client"
 
-import { useState } from "react"
+import { memo, useCallback, useMemo, useState } from "react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
@@ -19,7 +19,7 @@ type OrganizationOption = {
   name: string
 }
 
-export function OrganizationMultiSelect({
+export const OrganizationMultiSelect = memo(function OrganizationMultiSelect({
   organizations,
   selectedIds,
   onChange,
@@ -31,19 +31,39 @@ export function OrganizationMultiSelect({
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState("")
 
-  const filteredOrganizations = organizations.filter((org) =>
-    org.name.toLowerCase().includes(query.toLowerCase()),
+  const filteredOrganizations = useMemo(
+    () => organizations.filter((org) => org.name.toLowerCase().includes(query.toLowerCase())),
+    [organizations, query],
   )
 
-  const toggleOrganization = (orgId: string) => {
-    if (selectedIds.includes(orgId)) {
-      onChange(selectedIds.filter((id) => id !== orgId))
-      return
-    }
-    onChange([...selectedIds, orgId])
-  }
+  const toggleOrganization = useCallback(
+    (orgId: string) => {
+      if (selectedIds.includes(orgId)) {
+        onChange(selectedIds.filter((id) => id !== orgId))
+        return
+      }
+      onChange([...selectedIds, orgId])
+    },
+    [selectedIds, onChange],
+  )
 
-  const selectedOrganizations = organizations.filter((org) => selectedIds.includes(org.id))
+  const selectedOrganizations = useMemo(
+    () => organizations.filter((org) => selectedIds.includes(org.id)),
+    [organizations, selectedIds],
+  )
+
+  const handleRemove = useCallback(
+    (orgId: string, event: React.MouseEvent | React.KeyboardEvent) => {
+      event.stopPropagation()
+      onChange(selectedIds.filter((id) => id !== orgId))
+    },
+    [selectedIds, onChange],
+  )
+
+  const handleSelectAll = useCallback(() => {
+    onChange([])
+    setOpen(false)
+  }, [onChange])
 
   return (
     <Popover open={open} onOpenChange={setOpen}>
@@ -60,15 +80,11 @@ export function OrganizationMultiSelect({
                     role="button"
                     tabIndex={0}
                     className="cursor-pointer text-muted-foreground hover:text-foreground"
-                    onClick={(event) => {
-                      event.stopPropagation()
-                      onChange(selectedIds.filter((id) => id !== org.id))
-                    }}
+                    onClick={(event) => handleRemove(org.id, event)}
                     onKeyDown={(event) => {
                       if (event.key === "Enter" || event.key === " ") {
                         event.preventDefault()
-                        event.stopPropagation()
-                        onChange(selectedIds.filter((id) => id !== org.id))
+                        handleRemove(org.id, event)
                       }
                     }}
                   >
@@ -93,10 +109,7 @@ export function OrganizationMultiSelect({
             <CommandGroup>
               <CommandItem
                 value="All organizations"
-                onSelect={() => {
-                  onChange([])
-                  setOpen(false)
-                }}
+                onSelect={handleSelectAll}
                 className="justify-between"
               >
                 All organizations
@@ -119,4 +132,4 @@ export function OrganizationMultiSelect({
       </PopoverContent>
     </Popover>
   )
-}
+})

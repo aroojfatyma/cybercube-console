@@ -1,4 +1,5 @@
 import type React from "react"
+import { Suspense } from "react"
 import type { Metadata } from "next"
 import { Geist } from "next/font/google"
 import { Analytics } from "@vercel/analytics/next"
@@ -52,7 +53,9 @@ export default function RootLayout({
           disableTransitionOnChange
         >
           <OrganizationsProvider>
-            {children}
+            <Suspense fallback={<div className="flex h-screen items-center justify-center">Loading...</div>}>
+              {children}
+            </Suspense>
             <Analytics />
           </OrganizationsProvider>
         </ThemeProvider>
