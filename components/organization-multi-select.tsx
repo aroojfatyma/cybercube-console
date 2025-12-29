@@ -56,16 +56,24 @@ export function OrganizationMultiSelect({
               selectedOrganizations.map((org) => (
                 <Badge key={org.id} variant="secondary" className="flex items-center gap-1">
                   {org.name}
-                  <button
-                    type="button"
-                    className="text-muted-foreground hover:text-foreground"
+                  <span
+                    role="button"
+                    tabIndex={0}
+                    className="cursor-pointer text-muted-foreground hover:text-foreground"
                     onClick={(event) => {
                       event.stopPropagation()
                       onChange(selectedIds.filter((id) => id !== org.id))
                     }}
+                    onKeyDown={(event) => {
+                      if (event.key === "Enter" || event.key === " ") {
+                        event.preventDefault()
+                        event.stopPropagation()
+                        onChange(selectedIds.filter((id) => id !== org.id))
+                      }
+                    }}
                   >
                     <X className="h-3 w-3" />
-                  </button>
+                  </span>
                 </Badge>
               ))
             )}
