@@ -1,6 +1,6 @@
 "use client"
 
-import { useMemo, useState } from "react"
+import { useMemo, useState, useEffect, useCallback, useRef } from "react"
 import { AuditLogTimeline } from "@/components/audit-log-timeline"
 import { Avatar, AvatarFallback } from "@/components/ui/avatar"
 import { Badge } from "@/components/ui/badge"
@@ -17,57 +17,31 @@ import { Switch } from "@/components/ui/switch"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { cn } from "@/lib/utils"
-import { ShieldCheck, Users } from "lucide-react"
+import { ShieldCheck, Users, Loader2 } from "lucide-react"
+import { apiClient } from "@/lib/api-client"
+import { extractArrayData } from "@/lib/api-utils"
+import { toast } from "sonner"
 
-const internalUsers = [
-  {
-    name: "Sana Khalid",
-    email: "sana@cybercube.io",
-    type: "Internal",
-    role: "Security Analyst",
-    status: "Active",
-    subscription: "Global",
-    mfa: true,
-    scopeSummary: "Global access",
-    scopes: ["Global"],
-  },
-  {
-    name: "R. Alvarez",
-    email: "ralvarez@cybercube.io",
-    type: "Internal",
-    role: "Super Admin",
-    status: "Invited",
-    subscription: "Global",
-    mfa: true,
-    scopeSummary: "Global access",
-    scopes: ["Global"],
-  },
-]
-
-const clientUsers = [
-  {
-    name: "T. Hamid",
-    email: "thamid@northwind.com",
-    type: "Client",
-    role: "Admin",
-    status: "Active",
-    subscription: "Northwind Global",
-    mfa: true,
-    scopeSummary: "All orgs · CubeX/Workspace, CubeSight/Monitoring",
-    scopes: ["Northwind Holdings", "northwind.com", "CubeX/Workspace", "CubeSight/Monitoring"],
-  },
-  {
-    name: "Samir Ali",
-    email: "samir@blueharbor.io",
-    type: "Client",
-    role: "View-Only",
-    status: "Suspended",
-    subscription: "Blue Harbor Annual",
-    mfa: true,
-    scopeSummary: "Blue Harbor Group · CubeSight/Threat Surface",
-    scopes: ["Blue Harbor Group", "blueharbor.io", "CubeSight/Threat Surface"],
-  },
-]
+interface User {
+  id?: number
+  firstname?: string
+  lastname?: string
+  username?: string
+  email?: string
+  userType?: string
+  type?: string
+  role?: string
+  status?: string
+  isTotpEnabled?: boolean
+  mfa?: boolean
+  phone?: string
+  linkedin?: string
+  subscription?: string
+  scopeSummary?: string
+  scopes?: string[]
+  organization?: any
+  name?: string // Added for mapped display name
+}
 
 const subscriptions = [
   { id: "sub-1", name: "Northwind Global", status: "Active", seatsUsed: 18, seatsTotal: 25 },
@@ -93,6 +67,52 @@ export default function GlobalUsersPage() {
   const [isCreateOpen, setIsCreateOpen] = useState(false)
   const [userType, setUserType] = useState<"internal" | "client" | "">("")
   const [stepIndex, setStepIndex] = useState(0)
+  const [allUsers, setAllUsers] = useState<User[]>([])
+  const [isLoading, setIsLoading] = useState(false)
+  const fetchingUsersRef = useRef(false)
+
+  const fetchUsers = useCallback(async () => {
+    // Prevent duplicate calls
+    if (fetchingUsersRef.current) {
+      return
+    }
+    
+    fetchingUsersRef.current = true
+    setIsLoading(true)
+    
+    try {
+      const response = await apiClient.get<User[]>('/users')
+      
+      if (response.error) {
+        toast.error(response.error || 'Failed to fetch users')
+        setAllUsers([])
+      } else {
+        const userList = extractArrayData(response).map(user => ({
+          ...user,
+          name: user.firstname && user.lastname 
+            ? `${user.firstname} ${user.lastname}` 
+            : user.firstname || user.lastname || user.username || user.email || 'Unknown',
+          type: user.userType || user.type || 'Client',
+          status: user.status || (user.isTotpEnabled ? 'Active' : 'Inactive'),
+          mfa: user.isTotpEnabled || false,
+          subscription: user.subscription || 'N/A',
+          scopeSummary: user.scopeSummary || 'N/A',
+          scopes: user.scopes || [],
+        }))
+        setAllUsers(userList)
+      }
+    } catch (err: any) {
+      toast.error(err.message || 'Failed to fetch users')
+      setAllUsers([])
+    } finally {
+      setIsLoading(false)
+      fetchingUsersRef.current = false
+    }
+  }, [])
+
+  useEffect(() => {
+    fetchUsers()
+  }, [fetchUsers])
 
   const [internalEmail, setInternalEmail] = useState("")
   const [internalName, setInternalName] = useState("")
@@ -129,15 +149,31 @@ export default function GlobalUsersPage() {
   const selectedSubscription = subscriptions.find((sub) => sub.name === clientSubscription)
   const seatAvailable = selectedSubscription ? selectedSubscription.seatsUsed < selectedSubscription.seatsTotal : false
 
-  const users = activeTab === "internal" ? internalUsers : clientUsers
+  // Filter users by type (internal vs client)
+  const users = useMemo(() => {
+    if (activeTab === "internal") {
+      return allUsers.filter(user => {
+        const userType = user.userType || user.type || ''
+        return userType.toLowerCase() === 'internal' || userType.toLowerCase().includes('internal')
+      })
+    } else {
+      return allUsers.filter(user => {
+        const userType = user.userType || user.type || ''
+        return userType.toLowerCase() === 'client' || (!userType.toLowerCase().includes('internal') && userType !== '')
+      })
+    }
+  }, [allUsers, activeTab])
+
   const filteredUsers = useMemo(() => {
     const query = searchQuery.trim().toLowerCase()
     return users.filter((user) => {
+      const name = user.name || ''
+      const email = user.email || ''
       const matchesQuery =
-        !query || user.email.toLowerCase().includes(query) || user.name.toLowerCase().includes(query)
-      const matchesRole = roleFilter === "All" || user.role === roleFilter
-      const matchesStatus = statusFilter === "All" || user.status === statusFilter
-      const matchesType = typeFilter === "All" || user.type === typeFilter
+        !query || email.toLowerCase().includes(query) || name.toLowerCase().includes(query)
+      const matchesRole = roleFilter === "All" || (user.role || '').toLowerCase() === roleFilter.toLowerCase()
+      const matchesStatus = statusFilter === "All" || (user.status || '').toLowerCase() === statusFilter.toLowerCase()
+      const matchesType = typeFilter === "All" || (user.type || '').toLowerCase() === typeFilter.toLowerCase()
       return matchesQuery && matchesRole && matchesStatus && matchesType
     })
   }, [users, roleFilter, searchQuery, statusFilter, typeFilter])
@@ -246,76 +282,100 @@ export default function GlobalUsersPage() {
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {filteredUsers.map((user) => (
-                      <TableRow key={user.email} className="h-16 text-sm">
-                        <TableCell className="font-semibold text-foreground">
-                          <div className="flex items-center gap-3">
-                            <Avatar className="h-9 w-9">
-                              <AvatarFallback>
-                                {user.name.split(" ").map((part) => part[0]).join("")}
-                              </AvatarFallback>
-                            </Avatar>
-                            <div>
-                              <p className="text-sm font-semibold text-foreground">{user.name}</p>
-                              <p className="text-xs text-muted-foreground">{user.email}</p>
-                            </div>
-                          </div>
-                        </TableCell>
-                        <TableCell>
-                          <Badge variant="outline">{user.type}</Badge>
-                        </TableCell>
-                        <TableCell>
-                          <Badge variant={user.role.includes("Admin") ? "default" : "secondary"}>{user.role}</Badge>
-                        </TableCell>
-                        <TableCell className="text-muted-foreground">
-                          <div className="space-y-1">
-                            <p>{user.subscription}</p>
-                            <p className="text-xs text-muted-foreground">{user.scopeSummary}</p>
-                            <Popover>
-                              <PopoverTrigger asChild>
-                                <button className="text-xs text-muted-foreground underline-offset-4 hover:underline">
-                                  View access
-                                </button>
-                              </PopoverTrigger>
-                              <PopoverContent className="w-64">
-                                <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                                  Access Scope
-                                </p>
-                                <div className="mt-2 flex flex-wrap gap-2">
-                                  {user.scopes.map((scope) => (
-                                    <Badge key={scope} variant="outline">
-                                      {scope}
-                                    </Badge>
-                                  ))}
-                                </div>
-                              </PopoverContent>
-                            </Popover>
-                          </div>
-                        </TableCell>
-                        <TableCell>
-                          <Badge variant={user.status === "Active" ? "default" : "secondary"}>{user.status}</Badge>
-                        </TableCell>
-                        <TableCell>
-                          <div className="flex items-center gap-2 text-xs text-muted-foreground">
-                            <ShieldCheck className="h-4 w-4 text-emerald-500" />
-                            {user.mfa ? "Enforced" : "Optional"}
-                          </div>
-                        </TableCell>
-                        <TableCell>
-                          <div className="flex flex-wrap gap-2">
-                            <Button size="sm" variant="outline" className="bg-transparent">
-                              View
-                            </Button>
-                            <Button size="sm" variant="outline" className="bg-transparent">
-                              Edit
-                            </Button>
-                            <Button size="sm" variant="ghost">
-                              Suspend
-                            </Button>
-                          </div>
+                    {isLoading ? (
+                      <TableRow>
+                        <TableCell colSpan={7} className="text-center p-8">
+                          <Loader2 className="h-6 w-6 animate-spin text-muted-foreground mx-auto" />
                         </TableCell>
                       </TableRow>
-                    ))}
+                    ) : filteredUsers.length === 0 ? (
+                      <TableRow>
+                        <TableCell colSpan={7} className="text-center p-8 text-muted-foreground">
+                          {allUsers.length === 0 ? 'No users found' : 'No users match your filters'}
+                        </TableCell>
+                      </TableRow>
+                    ) : (
+                      filteredUsers.map((user) => {
+                        const userName = user.name || user.email || 'Unknown'
+                        const initials = userName.split(" ").map((part) => part[0]).join("").toUpperCase().slice(0, 2)
+                        return (
+                          <TableRow key={user.id || user.email} className="h-16 text-sm">
+                            <TableCell className="font-semibold text-foreground">
+                              <div className="flex items-center gap-3">
+                                <Avatar className="h-9 w-9">
+                                  <AvatarFallback>
+                                    {initials}
+                                  </AvatarFallback>
+                                </Avatar>
+                                <div>
+                                  <p className="text-sm font-semibold text-foreground">{userName}</p>
+                                  <p className="text-xs text-muted-foreground">{user.email || 'N/A'}</p>
+                                </div>
+                              </div>
+                            </TableCell>
+                            <TableCell>
+                              <Badge variant="outline">{user.type || 'N/A'}</Badge>
+                            </TableCell>
+                            <TableCell>
+                              <Badge variant={(user.role || '').includes("Admin") ? "default" : "secondary"}>
+                                {user.role || 'N/A'}
+                              </Badge>
+                            </TableCell>
+                            <TableCell className="text-muted-foreground">
+                              <div className="space-y-1">
+                                <p>{user.subscription || 'N/A'}</p>
+                                <p className="text-xs text-muted-foreground">{user.scopeSummary || 'N/A'}</p>
+                                {user.scopes && user.scopes.length > 0 && (
+                                  <Popover>
+                                    <PopoverTrigger asChild>
+                                      <button className="text-xs text-muted-foreground underline-offset-4 hover:underline">
+                                        View access
+                                      </button>
+                                    </PopoverTrigger>
+                                    <PopoverContent className="w-64">
+                                      <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                                        Access Scope
+                                      </p>
+                                      <div className="mt-2 flex flex-wrap gap-2">
+                                        {user.scopes.map((scope, idx) => (
+                                          <Badge key={idx} variant="outline">
+                                            {scope}
+                                          </Badge>
+                                        ))}
+                                      </div>
+                                    </PopoverContent>
+                                  </Popover>
+                                )}
+                              </div>
+                            </TableCell>
+                            <TableCell>
+                              <Badge variant={user.status === "Active" ? "default" : "secondary"}>
+                                {user.status || 'N/A'}
+                              </Badge>
+                            </TableCell>
+                            <TableCell>
+                              <div className="flex items-center gap-2 text-xs text-muted-foreground">
+                                <ShieldCheck className="h-4 w-4 text-emerald-500" />
+                                {user.mfa ? "Enforced" : "Optional"}
+                              </div>
+                            </TableCell>
+                            <TableCell>
+                              <div className="flex flex-wrap gap-2">
+                                <Button size="sm" variant="outline" className="bg-transparent">
+                                  View
+                                </Button>
+                                <Button size="sm" variant="outline" className="bg-transparent">
+                                  Edit
+                                </Button>
+                                <Button size="sm" variant="ghost">
+                                  Suspend
+                                </Button>
+                              </div>
+                            </TableCell>
+                          </TableRow>
+                        )
+                      })
+                    )}
                   </TableBody>
                 </Table>
               </div>
@@ -365,76 +425,100 @@ export default function GlobalUsersPage() {
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {filteredUsers.map((user) => (
-                      <TableRow key={user.email} className="h-16 text-sm">
-                        <TableCell className="font-semibold text-foreground">
-                          <div className="flex items-center gap-3">
-                            <Avatar className="h-9 w-9">
-                              <AvatarFallback>
-                                {user.name.split(" ").map((part) => part[0]).join("")}
-                              </AvatarFallback>
-                            </Avatar>
-                            <div>
-                              <p className="text-sm font-semibold text-foreground">{user.name}</p>
-                              <p className="text-xs text-muted-foreground">{user.email}</p>
-                            </div>
-                          </div>
-                        </TableCell>
-                        <TableCell>
-                          <Badge variant="outline">{user.type}</Badge>
-                        </TableCell>
-                        <TableCell>
-                          <Badge variant={user.role === "Admin" ? "default" : "secondary"}>{user.role}</Badge>
-                        </TableCell>
-                        <TableCell className="text-muted-foreground">
-                          <div className="space-y-1">
-                            <p>{user.subscription}</p>
-                            <p className="text-xs text-muted-foreground">{user.scopeSummary}</p>
-                            <Popover>
-                              <PopoverTrigger asChild>
-                                <button className="text-xs text-muted-foreground underline-offset-4 hover:underline">
-                                  View access
-                                </button>
-                              </PopoverTrigger>
-                              <PopoverContent className="w-64">
-                                <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                                  Access Scope
-                                </p>
-                                <div className="mt-2 flex flex-wrap gap-2">
-                                  {user.scopes.map((scope) => (
-                                    <Badge key={scope} variant="outline">
-                                      {scope}
-                                    </Badge>
-                                  ))}
-                                </div>
-                              </PopoverContent>
-                            </Popover>
-                          </div>
-                        </TableCell>
-                        <TableCell>
-                          <Badge variant={user.status === "Active" ? "default" : "secondary"}>{user.status}</Badge>
-                        </TableCell>
-                        <TableCell>
-                          <div className="flex items-center gap-2 text-xs text-muted-foreground">
-                            <ShieldCheck className="h-4 w-4 text-emerald-500" />
-                            {user.mfa ? "Enforced" : "Optional"}
-                          </div>
-                        </TableCell>
-                        <TableCell>
-                          <div className="flex flex-wrap gap-2">
-                            <Button size="sm" variant="outline" className="bg-transparent">
-                              View
-                            </Button>
-                            <Button size="sm" variant="outline" className="bg-transparent">
-                              Edit
-                            </Button>
-                            <Button size="sm" variant="ghost">
-                              Suspend
-                            </Button>
-                          </div>
+                    {isLoading ? (
+                      <TableRow>
+                        <TableCell colSpan={7} className="text-center p-8">
+                          <Loader2 className="h-6 w-6 animate-spin text-muted-foreground mx-auto" />
                         </TableCell>
                       </TableRow>
-                    ))}
+                    ) : filteredUsers.length === 0 ? (
+                      <TableRow>
+                        <TableCell colSpan={7} className="text-center p-8 text-muted-foreground">
+                          {allUsers.length === 0 ? 'No users found' : 'No users match your filters'}
+                        </TableCell>
+                      </TableRow>
+                    ) : (
+                      filteredUsers.map((user) => {
+                        const userName = user.name || user.email || 'Unknown'
+                        const initials = userName.split(" ").map((part) => part[0]).join("").toUpperCase().slice(0, 2)
+                        return (
+                          <TableRow key={user.id || user.email} className="h-16 text-sm">
+                            <TableCell className="font-semibold text-foreground">
+                              <div className="flex items-center gap-3">
+                                <Avatar className="h-9 w-9">
+                                  <AvatarFallback>
+                                    {initials}
+                                  </AvatarFallback>
+                                </Avatar>
+                                <div>
+                                  <p className="text-sm font-semibold text-foreground">{userName}</p>
+                                  <p className="text-xs text-muted-foreground">{user.email || 'N/A'}</p>
+                                </div>
+                              </div>
+                            </TableCell>
+                            <TableCell>
+                              <Badge variant="outline">{user.type || 'N/A'}</Badge>
+                            </TableCell>
+                            <TableCell>
+                              <Badge variant={user.role === "Admin" ? "default" : "secondary"}>
+                                {user.role || 'N/A'}
+                              </Badge>
+                            </TableCell>
+                            <TableCell className="text-muted-foreground">
+                              <div className="space-y-1">
+                                <p>{user.subscription || 'N/A'}</p>
+                                <p className="text-xs text-muted-foreground">{user.scopeSummary || 'N/A'}</p>
+                                {user.scopes && user.scopes.length > 0 && (
+                                  <Popover>
+                                    <PopoverTrigger asChild>
+                                      <button className="text-xs text-muted-foreground underline-offset-4 hover:underline">
+                                        View access
+                                      </button>
+                                    </PopoverTrigger>
+                                    <PopoverContent className="w-64">
+                                      <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                                        Access Scope
+                                      </p>
+                                      <div className="mt-2 flex flex-wrap gap-2">
+                                        {user.scopes.map((scope, idx) => (
+                                          <Badge key={idx} variant="outline">
+                                            {scope}
+                                          </Badge>
+                                        ))}
+                                      </div>
+                                    </PopoverContent>
+                                  </Popover>
+                                )}
+                              </div>
+                            </TableCell>
+                            <TableCell>
+                              <Badge variant={user.status === "Active" ? "default" : "secondary"}>
+                                {user.status || 'N/A'}
+                              </Badge>
+                            </TableCell>
+                            <TableCell>
+                              <div className="flex items-center gap-2 text-xs text-muted-foreground">
+                                <ShieldCheck className="h-4 w-4 text-emerald-500" />
+                                {user.mfa ? "Enforced" : "Optional"}
+                              </div>
+                            </TableCell>
+                            <TableCell>
+                              <div className="flex flex-wrap gap-2">
+                                <Button size="sm" variant="outline" className="bg-transparent">
+                                  View
+                                </Button>
+                                <Button size="sm" variant="outline" className="bg-transparent">
+                                  Edit
+                                </Button>
+                                <Button size="sm" variant="ghost">
+                                  Suspend
+                                </Button>
+                              </div>
+                            </TableCell>
+                          </TableRow>
+                        )
+                      })
+                    )}
                   </TableBody>
                 </Table>
               </div>

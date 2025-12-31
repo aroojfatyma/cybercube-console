@@ -9,7 +9,7 @@ export async function GET(request: NextRequest) {
     const emailOrUsername = searchParams.get('emailOrUsername')
     
     // Build the URL with query parameter if provided
-    let url = `${API_CONFIG.defaultBaseURL}/users`
+    let url = `${API_CONFIG.baseURL}/users`
     if (emailOrUsername) {
       url += `?emailOrUsername=${encodeURIComponent(emailOrUsername)}`
     }
@@ -34,7 +34,7 @@ export async function GET(request: NextRequest) {
     console.error('Users GET route error:', {
       message: error.message,
       stack: error.stack,
-      apiUrl: API_CONFIG.defaultBaseURL,
+      apiUrl: API_CONFIG.baseURL,
     })
     return NextResponse.json(
       { error: error.message || 'Internal server error' },
@@ -56,7 +56,7 @@ export async function POST(request: NextRequest) {
 
     const body = await request.json()
 
-    const { data, status } = await safeFetch(`${API_CONFIG.defaultBaseURL}/users`, {
+    const { data, status } = await safeFetch(`${API_CONFIG.baseURL}/users`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -70,7 +70,7 @@ export async function POST(request: NextRequest) {
     console.error('Users POST route error:', {
       message: error.message,
       stack: error.stack,
-      apiUrl: API_CONFIG.defaultBaseURL,
+      apiUrl: API_CONFIG.baseURL,
     })
     return NextResponse.json(
       { error: error.message || 'Internal server error' },

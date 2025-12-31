@@ -1,6 +1,7 @@
 "use client"
 
-import { useMemo, useState } from "react"
+import { useMemo, useState, useEffect } from "react"
+import { useRouter } from "next/navigation"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
@@ -9,44 +10,90 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Textarea } from "@/components/ui/textarea"
-import { Building2, ShieldCheck } from "lucide-react"
+import { Building2, ShieldCheck, Loader2 } from "lucide-react"
+import { apiClient } from "@/lib/api-client"
+import { toast } from "sonner"
 
-const orgProfile = {
-  id: "BRD-001",
-  name: "Northwind Holdings",
-  subscription: "Northwind Global",
-  country: "United States",
-  regions: ["North America", "Europe"],
-  industry: "Finance",
-  status: "Active",
-  domains: ["northwind.com", "northwind.io"],
+interface Organization {
+  id?: number
+  org_id?: string | number
+  organization_id?: string | number
+  brandName?: string
+  brand_name?: string
+  name?: string
+  domain?: string
+  country?: string
+  region?: string
+  regions?: string[]
+  industry?: string
+  domains?: string[]
+  status?: string
+  subscription?: string
+  updatedAt?: string
+  createdAt?: string
 }
 
-const whitelistProfiles = [
-  { platform: "Facebook", url: "https://facebook.com/northwind" },
-  { platform: "LinkedIn", url: "https://linkedin.com/company/northwind" },
-  { platform: "TikTok", url: "https://tiktok.com/@northwind" },
-]
-
-const auditLogs = [
-  { id: "AUD-900", action: "Whitelist updated", actor: "Sana K.", time: "2025-09-22 11:12" },
-  { id: "AUD-901", action: "EASM exclusion added", actor: "System", time: "2025-09-22 12:08" },
-]
-
-export default function OrganizationDetailPage({ params }: { params: { id: string } }) {
+export default function OrganizationDetailPage({ params }: { params: Promise<{ id: string }> }) {
+  const router = useRouter()
   const [activeTab, setActiveTab] = useState("overview")
-  const organization = useMemo(() => ({ ...orgProfile, id: params.id }), [params.id])
+  const [organization, setOrganization] = useState<Organization | null>(null)
+  const [isLoading, setIsLoading] = useState(true)
+  const [resolvedParams, setResolvedParams] = useState<{ id: string } | null>(null)
+
+  useEffect(() => {
+    params.then(setResolvedParams)
+  }, [params])
+
+  useEffect(() => {
+    if (!resolvedParams) return
+    
+    const fetchOrganization = async () => {
+      setIsLoading(true)
+      try {
+        const response = await apiClient.get<Organization>(`/organizations/${resolvedParams.id}`)
+        
+        if (response.error) {
+          toast.error(response.error || 'Failed to fetch organization')
+          router.push('/global-settings/organizations')
+        } else if (response.data) {
+          setOrganization(response.data)
+        }
+      } catch (err: any) {
+        toast.error(err.message || 'Failed to fetch organization')
+        router.push('/global-settings/organizations')
+      } finally {
+        setIsLoading(false)
+      }
+    }
+
+    fetchOrganization()
+  }, [resolvedParams, router])
+
+  if (isLoading || !organization) {
+    return (
+      <div className="flex items-center justify-center p-8">
+        <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
+      </div>
+    )
+  }
+
+  const orgId = organization.organization_id || organization.org_id || organization.id || resolvedParams?.id || 'N/A'
+  const orgName = organization.brandName || organization.brand_name || organization.name || 'Unnamed Organization'
+  const domains = organization.domains || (organization.domain ? [organization.domain] : [])
+  const regions = organization.regions || (organization.region ? [organization.region] : [])
 
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center gap-3">
         <Building2 className="h-5 w-5" />
         <div>
-          <h1 className="text-3xl font-bold">{organization.name}</h1>
-          <p className="text-sm text-muted-foreground">Brand ID {organization.id}</p>
+          <h1 className="text-3xl font-bold">{orgName}</h1>
+          <p className="text-sm text-muted-foreground">Brand ID {orgId}</p>
         </div>
-        <Badge variant="default">{organization.status}</Badge>
-        <Badge variant="outline">{organization.subscription}</Badge>
+        <Badge variant="default">{organization.status || 'Active'}</Badge>
+        {organization.subscription && (
+          <Badge variant="outline">{organization.subscription}</Badge>
+        )}
       </div>
 
       <Tabs value={activeTab} onValueChange={setActiveTab}>
@@ -66,20 +113,24 @@ export default function OrganizationDetailPage({ params }: { params: { id: strin
             <CardContent className="grid gap-3 md:grid-cols-2">
               <div className="rounded-lg border border-border bg-muted/20 p-3">
                 <p className="text-xs text-muted-foreground">Country</p>
-                <p className="text-sm font-semibold text-foreground">{organization.country}</p>
+                <p className="text-sm font-semibold text-foreground">{organization.country || 'N/A'}</p>
               </div>
               <div className="rounded-lg border border-border bg-muted/20 p-3">
                 <p className="text-xs text-muted-foreground">Industry</p>
-                <p className="text-sm font-semibold text-foreground">{organization.industry}</p>
+                <p className="text-sm font-semibold text-foreground">{organization.industry || 'N/A'}</p>
               </div>
               <div className="rounded-lg border border-border bg-muted/20 p-3">
                 <p className="text-xs text-muted-foreground">Regions</p>
                 <div className="mt-2 flex flex-wrap gap-2">
-                  {organization.regions.map((region) => (
-                    <Badge key={region} variant="outline">
-                      {region}
-                    </Badge>
-                  ))}
+                  {regions.length > 0 ? (
+                    regions.map((region, idx) => (
+                      <Badge key={idx} variant="outline">
+                        {region}
+                      </Badge>
+                    ))
+                  ) : (
+                    <span className="text-sm text-muted-foreground">N/A</span>
+                  )}
                 </div>
               </div>
               <div className="rounded-lg border border-border bg-muted/20 p-3">
@@ -107,15 +158,23 @@ export default function OrganizationDetailPage({ params }: { params: { id: strin
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {organization.domains.map((domain) => (
-                      <TableRow key={domain} className="text-sm">
-                        <TableCell className="font-semibold text-foreground">{domain}</TableCell>
-                        <TableCell>
-                          <Badge variant="secondary">Active</Badge>
+                    {domains.length > 0 ? (
+                      domains.map((domain, idx) => (
+                        <TableRow key={idx} className="text-sm">
+                          <TableCell className="font-semibold text-foreground">{domain}</TableCell>
+                          <TableCell>
+                            <Badge variant="secondary">Active</Badge>
+                          </TableCell>
+                          <TableCell className="text-muted-foreground">DNS verified</TableCell>
+                        </TableRow>
+                      ))
+                    ) : (
+                      <TableRow>
+                        <TableCell colSpan={3} className="text-center text-muted-foreground">
+                          No domains configured
                         </TableCell>
-                        <TableCell className="text-muted-foreground">DNS verified</TableCell>
                       </TableRow>
-                    ))}
+                    )}
                   </TableBody>
                 </Table>
               </div>
@@ -130,15 +189,7 @@ export default function OrganizationDetailPage({ params }: { params: { id: strin
               <Button size="sm">Add Profile</Button>
             </CardHeader>
             <CardContent className="space-y-3">
-              {whitelistProfiles.map((profile) => (
-                <div key={profile.url} className="rounded-lg border border-border bg-card/60 p-3">
-                  <p className="text-xs text-muted-foreground">{profile.platform}</p>
-                  <p className="text-sm font-semibold text-foreground">{profile.url}</p>
-                  <Badge variant="outline" className="mt-2">
-                    Safe / Excluded from takedown
-                  </Badge>
-                </div>
-              ))}
+              <p className="text-sm text-muted-foreground">Whitelist functionality coming soon</p>
             </CardContent>
           </Card>
         </TabsContent>
@@ -197,14 +248,11 @@ export default function OrganizationDetailPage({ params }: { params: { id: strin
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {auditLogs.map((log) => (
-                      <TableRow key={log.id} className="text-sm">
-                        <TableCell className="font-semibold text-foreground">{log.id}</TableCell>
-                        <TableCell>{log.action}</TableCell>
-                        <TableCell>{log.actor}</TableCell>
-                        <TableCell className="text-muted-foreground">{log.time}</TableCell>
-                      </TableRow>
-                    ))}
+                    <TableRow>
+                      <TableCell colSpan={4} className="text-center text-muted-foreground">
+                        Audit log functionality coming soon
+                      </TableCell>
+                    </TableRow>
                   </TableBody>
                 </Table>
               </div>

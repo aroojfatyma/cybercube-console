@@ -1,13 +1,17 @@
 "use client"
 
+import { useState } from "react"
 import Link from "next/link"
+import { useRouter } from "next/navigation"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Input } from "@/components/ui/input"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
-import { Building2, FileCheck2 } from "lucide-react"
+import { Building2, FileCheck2, Loader2 } from "lucide-react"
+import { apiClient } from "@/lib/api-client"
+import { toast } from "sonner"
 
 const industries = [
   "Technology",
@@ -36,6 +40,60 @@ const regionOptions = [
 ]
 
 export default function NewOrganizationPage() {
+  const router = useRouter()
+  const [isLoading, setIsLoading] = useState(false)
+  const [formData, setFormData] = useState({
+    brandName: "",
+    domain: "",
+    country: "",
+    industry: "",
+    region: "",
+    regions: [] as string[],
+  })
+
+  const handleRegionToggle = (region: string) => {
+    setFormData(prev => ({
+      ...prev,
+      regions: prev.regions.includes(region)
+        ? prev.regions.filter(r => r !== region)
+        : [...prev.regions, region]
+    }))
+  }
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault()
+    
+    if (!formData.brandName || !formData.domain) {
+      toast.error('Brand name and domain are required')
+      return
+    }
+
+    setIsLoading(true)
+    try {
+      const orgData = {
+        brandName: formData.brandName,
+        domain: formData.domain,
+        country: formData.country || undefined,
+        industry: formData.industry || undefined,
+        region: formData.regions.length > 0 ? formData.regions.join(',') : (formData.region || undefined),
+        createdBy: 1
+      }
+      
+      const response = await apiClient.post('/organizations', orgData)
+      
+      if (response.error) {
+        toast.error(response.error || 'Failed to create organization')
+      } else {
+        toast.success('Organization created successfully')
+        router.push('/global-settings/organizations')
+      }
+    } catch (err: any) {
+      toast.error(err.message || 'Failed to create organization')
+    } finally {
+      setIsLoading(false)
+    }
+  }
+
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center gap-3">
@@ -59,16 +117,26 @@ export default function NewOrganizationPage() {
             </div>
             <div className="space-y-2">
               <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Brand Name</p>
-              <Input placeholder="Acme Security" />
+              <Input 
+                placeholder="Acme Security" 
+                value={formData.brandName}
+                onChange={(e) => setFormData(prev => ({ ...prev, brandName: e.target.value }))}
+                required
+              />
             </div>
             <div className="space-y-2 md:col-span-2">
               <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Brand Domain</p>
-              <Input placeholder="acme-security.com" />
+              <Input 
+                placeholder="acme-security.com" 
+                value={formData.domain}
+                onChange={(e) => setFormData(prev => ({ ...prev, domain: e.target.value }))}
+                required
+              />
               <p className="text-xs text-muted-foreground">Required for organization creation.</p>
             </div>
             <div className="space-y-2">
               <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Country</p>
-              <Select>
+              <Select value={formData.country} onValueChange={(value) => setFormData(prev => ({ ...prev, country: value }))}>
                 <SelectTrigger>
                   <SelectValue placeholder="Select country" />
                 </SelectTrigger>
@@ -91,7 +159,7 @@ export default function NewOrganizationPage() {
             </div>
             <div className="space-y-2">
               <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Industry</p>
-              <Select>
+              <Select value={formData.industry} onValueChange={(value) => setFormData(prev => ({ ...prev, industry: value }))}>
                 <SelectTrigger>
                   <SelectValue placeholder="Select industry" />
                 </SelectTrigger>
@@ -114,7 +182,10 @@ export default function NewOrganizationPage() {
           <CardContent className="grid gap-2">
             {regionOptions.map((region) => (
               <label key={region} className="flex items-center gap-2 text-sm">
-                <Checkbox />
+                <Checkbox 
+                  checked={formData.regions.includes(region)}
+                  onCheckedChange={() => handleRegionToggle(region)}
+                />
                 <span>{region}</span>
               </label>
             ))}
@@ -150,12 +221,23 @@ export default function NewOrganizationPage() {
         </CardContent>
       </Card>
 
-      <div className="flex flex-wrap justify-end gap-2">
-        <Button asChild variant="outline" className="bg-transparent">
-          <Link href="/global-settings/organizations">Cancel</Link>
-        </Button>
-        <Button>Save & Apply</Button>
-      </div>
+      <form onSubmit={handleSubmit}>
+        <div className="flex flex-wrap justify-end gap-2">
+          <Button asChild variant="outline" className="bg-transparent" type="button">
+            <Link href="/global-settings/organizations">Cancel</Link>
+          </Button>
+          <Button type="submit" disabled={isLoading}>
+            {isLoading ? (
+              <>
+                <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                Creating...
+              </>
+            ) : (
+              'Save & Apply'
+            )}
+          </Button>
+        </div>
+      </form>
     </div>
   )
 }

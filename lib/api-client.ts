@@ -82,6 +82,17 @@ class ApiClient {
         return `/api/users${query}`
       }
       
+      // Special handling for organizations endpoint - route to specific API route
+      if (path.startsWith('/organizations')) {
+        // Route /organizations/{id} to /api/organizations/[id], otherwise route to /api/organizations
+        const orgIdMatch = path.match(/^\/organizations\/([^\/]+)$/)
+        if (orgIdMatch) {
+          return `/api/organizations/${orgIdMatch[1]}${query}`
+        }
+        // Route organizations endpoint to specific API route, preserving query parameters
+        return `/api/organizations${query}`
+      }
+      
       // For all other endpoints: route through Next.js API proxy to avoid CORS issues
       const cleanEndpoint = path.startsWith('/') 
         ? path.slice(1)
