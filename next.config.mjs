@@ -1,8 +1,5 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
-  eslint: {
-    ignoreDuringBuilds: true,
-  },
   typescript: {
     ignoreBuildErrors: true,
   },
@@ -14,7 +11,6 @@ const nextConfig = {
   // Remove assetPrefix to let AWS Amplify handle asset serving automatically
   // Ensure proper JSX runtime
   experimental: {
-    esmExternals: 'loose',
     // Optimize navigation performance
     optimizePackageImports: ['lucide-react', '@radix-ui/react-icons'],
   },
@@ -24,6 +20,11 @@ const nextConfig = {
     maxInactiveAge: 25 * 1000,
     // Number of pages that should be kept simultaneously without being disposed
     pagesBufferLength: 2,
+  },
+  // Turbopack configuration (Next.js 16 uses Turbopack by default)
+  turbopack: {
+    // Turbopack handles module resolution automatically
+    // The webpack fallbacks for fs, net, tls are handled by Turbopack
   },
   webpack: (config, { isServer }) => {
     if (!isServer) {
