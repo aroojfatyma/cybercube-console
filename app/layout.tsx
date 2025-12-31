@@ -5,6 +5,7 @@ import { Geist } from "next/font/google"
 import { Analytics } from "@vercel/analytics/next"
 import { ThemeProvider } from "@/components/theme-provider"
 import { OrganizationsProvider } from "@/hooks/use-organizations"
+import { AuthProvider } from "@/contexts/auth-context"
 import "./globals.css"
 
 const geist = Geist({
@@ -52,12 +53,14 @@ export default function RootLayout({
           themes={["dark", "cyber-light", "cyber-cube"]}
           disableTransitionOnChange
         >
-          <OrganizationsProvider>
-            <Suspense fallback={<div className="flex h-screen items-center justify-center">Loading...</div>}>
-              {children}
-            </Suspense>
-            <Analytics />
-          </OrganizationsProvider>
+          <AuthProvider>
+            <OrganizationsProvider>
+              <Suspense fallback={<div className="flex h-screen items-center justify-center">Loading...</div>}>
+                {children}
+              </Suspense>
+              <Analytics />
+            </OrganizationsProvider>
+          </AuthProvider>
         </ThemeProvider>
       </body>
     </html>

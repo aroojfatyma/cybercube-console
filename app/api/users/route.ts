@@ -1,0 +1,92 @@
+import { NextRequest, NextResponse } from 'next/server'
+import { API_CONFIG } from '@/lib/api-config'
+import { safeFetch } from '@/lib/api-utils'
+
+export async function GET(request: NextRequest) {
+  try {
+    const authHeader = request.headers.get('authorization')
+    const { searchParams } = new URL(request.url)
+    const emailOrUsername = searchParams.get('emailOrUsername')
+    
+    // Build the URL with query parameter if provided
+    let url = `${API_CONFIG.defaultBaseURL}/users`
+    if (emailOrUsername) {
+      url += `?emailOrUsername=${encodeURIComponent(emailOrUsername)}`
+    }
+
+    const headers: Record<string, string> = {
+      'Content-Type': 'application/json',
+      'accept': 'application/json',
+    }
+
+    // Add authorization header if available (optional for this endpoint)
+    if (authHeader) {
+      headers['Authorization'] = authHeader
+    }
+
+    const { data, status } = await safeFetch(url, {
+      method: 'GET',
+      headers,
+    })
+
+    return NextResponse.json(data, { status })
+  } catch (error: any) {
+    console.error('Users GET route error:', {
+      message: error.message,
+      stack: error.stack,
+      apiUrl: API_CONFIG.defaultBaseURL,
+    })
+    return NextResponse.json(
+      { error: error.message || 'Internal server error' },
+      { status: 500 }
+    )
+  }
+}
+
+export async function POST(request: NextRequest) {
+  try {
+    const authHeader = request.headers.get('authorization')
+    
+    if (!authHeader) {
+      return NextResponse.json(
+        { error: 'Authorization header is required' },
+        { status: 401 }
+      )
+    }
+
+    const body = await request.json()
+
+    const { data, status } = await safeFetch(`${API_CONFIG.defaultBaseURL}/users`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': authHeader,
+      },
+      body: JSON.stringify(body),
+    })
+
+    return NextResponse.json(data, { status })
+  } catch (error: any) {
+    console.error('Users POST route error:', {
+      message: error.message,
+      stack: error.stack,
+      apiUrl: API_CONFIG.defaultBaseURL,
+    })
+    return NextResponse.json(
+      { error: error.message || 'Internal server error' },
+      { status: 500 }
+    )
+  }
+}
+
+export async function OPTIONS() {
+  return new NextResponse(null, {
+    status: 200,
+    headers: {
+      'Access-Control-Allow-Origin': '*',
+      'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+      'Access-Control-Allow-Headers': 'Content-Type, Authorization',
+    },
+  })
+}
+

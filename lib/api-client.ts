@@ -1,0 +1,334 @@
+/**
+ * API Client
+ * Handles all API requests with bearer token authentication
+ */
+
+import { getApiUrl } from './api-config'
+
+export interface ApiResponse<T = any> {
+  data?: T
+  error?: string
+  message?: string
+  status?: number
+}
+
+// Performance optimization constants
+const REQUEST_TIMEOUT = 30000 // 30 seconds
+const MAX_RETRIES = 3
+const RETRY_DELAY = 1000 // 1 second base delay
+
+class ApiClient {
+  private isRedirectingToLogin = false
+
+  private getAuthToken(): string | null {
+    if (typeof window === 'undefined') return null
+    
+    // Check both token formats for cross-project compatibility
+    let token = localStorage.getItem('cybercube_token') || localStorage.getItem('cyber_cube_auth_token')
+    
+    // If no token in primary storage, check backup
+    if (!token) {
+      try {
+        const backupStr = localStorage.getItem('cybercube_token_backup')
+        if (backupStr) {
+          const backup = JSON.parse(backupStr)
+          if (backup && backup.token && typeof backup.token === 'string') {
+            const backupToken = backup.token.trim()
+            if (backupToken.length > 0) {
+              localStorage.setItem('cybercube_token', backupToken)
+              localStorage.setItem('cyber_cube_auth_token', backupToken)
+              token = backupToken
+            }
+          }
+        }
+      } catch (error) {
+        console.warn('[API] Failed to get token from backup storage:', error)
+      }
+    }
+    
+    return token
+  }
+
+  private buildUrl(endpoint: string): string {
+    const isClient = typeof window !== 'undefined'
+    
+    if (isClient) {
+      // Extract query parameters if present
+      const [path, queryString] = endpoint.split('?')
+      const query = queryString ? `?${queryString}` : ''
+      
+      // Special handling for auth endpoints - route to specific API routes
+      if (path.startsWith('/auth/login') || path.startsWith('/auth/totp')) {
+        if (path === '/auth/login/totp') {
+          return `/api/auth/login/totp${query}`
+        } else if (path.startsWith('/auth/login/')) {
+          const action = path.replace('/auth/login/', '')
+          return `/api/auth/login/${action}${query}`
+        } else if (path.startsWith('/auth/totp/')) {
+          const action = path.replace('/auth/totp/', '')
+          return `/api/auth/totp/${action}${query}`
+        }
+        return `/api/auth/login${query}`
+      }
+      
+      // Special handling for users endpoint - route to specific API route
+      if (path.startsWith('/users')) {
+        // Route /users/{id} to /api/users/[id], otherwise route to /api/users
+        const userIdMatch = path.match(/^\/users\/([^\/]+)$/)
+        if (userIdMatch) {
+          return `/api/users/${userIdMatch[1]}${query}`
+        }
+        // Route users endpoint to specific API route, preserving query parameters
+        return `/api/users${query}`
+      }
+      
+      // For all other endpoints: route through Next.js API proxy to avoid CORS issues
+      const cleanEndpoint = path.startsWith('/') 
+        ? path.slice(1)
+        : path
+      return `/api/proxy/${cleanEndpoint}${query}`
+    }
+    
+    // Server-side: call external API directly (no CORS issues server-side)
+    return getApiUrl(endpoint)
+  }
+
+  private async parseResponseBody(response: Response): Promise<any> {
+    const contentType = response.headers.get('content-type')
+    const isJson = contentType?.includes('application/json')
+
+    if (isJson) {
+      try {
+        const text = await response.text()
+        return text ? JSON.parse(text) : {}
+      } catch {
+        return {}
+      }
+    }
+
+    const text = await response.text()
+    return text ? { message: text } : {}
+  }
+
+  private handleUnauthorizedRedirect(): void {
+    if (typeof window === 'undefined' || this.isRedirectingToLogin) {
+      return
+    }
+
+    this.isRedirectingToLogin = true
+
+    try {
+      this.removeAuthToken()
+      localStorage.removeItem('cybercube_user')
+      localStorage.removeItem('cybercube_organizations')
+      localStorage.removeItem('cyber_cube_login_data')
+      localStorage.removeItem('persisted_organization')
+    } catch (error) {
+      console.warn('[API] Failed to clear auth state after unauthorized response:', error)
+    }
+
+    // If we're already on the login page, just return
+    if (window.location.pathname.startsWith('/login')) {
+      this.isRedirectingToLogin = false
+      return
+    }
+
+    // Redirect to login
+    window.location.href = '/login'
+  }
+
+  // Retry mechanism with exponential backoff
+  private async requestWithRetry<T>(
+    url: string,
+    options: RequestInit,
+    retries: number
+  ): Promise<ApiResponse<T>> {
+    for (let attempt = 0; attempt < retries; attempt++) {
+      try {
+        const controller = new AbortController()
+        const timeoutId = setTimeout(() => controller.abort(), REQUEST_TIMEOUT)
+        
+        const response = await fetch(url, {
+          ...options,
+          signal: controller.signal,
+        })
+        
+        clearTimeout(timeoutId)
+
+        // Handle 204 No Content (no body)
+        if (response.status === 204) {
+          return {
+            data: { message: 'Operation completed successfully' } as T,
+            status: response.status,
+          }
+        }
+
+        let data = await this.parseResponseBody(response)
+
+        if (!response.ok) {
+          if (response.status === 401) {
+            this.handleUnauthorizedRedirect()
+            const errorMessage = data?.message || data?.error || `HTTP ${response.status}: ${response.statusText}`
+            return {
+              error: errorMessage,
+              message: data?.message,
+              status: response.status,
+              data,
+            }
+          }
+
+          const errorMessage = data?.message || data?.error || `HTTP ${response.status}: ${response.statusText}`
+          return {
+            error: errorMessage,
+            message: data?.message,
+            status: response.status,
+            data,
+          }
+        }
+
+        return {
+          data,
+          status: response.status,
+        }
+      } catch (error: any) {
+        const isLastAttempt = attempt === retries - 1
+        
+        if (error.name === 'AbortError') {
+          if (isLastAttempt) {
+            return {
+              error: `Request timeout after ${REQUEST_TIMEOUT}ms. Please try again.`,
+              status: 408,
+            }
+          }
+          // Retry on timeout
+          await new Promise(resolve => setTimeout(resolve, RETRY_DELAY * (attempt + 1)))
+          continue
+        }
+        
+        // Network errors or other errors - retry if not last attempt
+        if (!isLastAttempt && this.shouldRetry(error)) {
+          const delay = RETRY_DELAY * Math.pow(2, attempt) // Exponential backoff
+          console.warn(`[API] Request failed, retrying in ${delay}ms (attempt ${attempt + 1}/${retries}):`, error.message)
+          await new Promise(resolve => setTimeout(resolve, delay))
+          continue
+        }
+        
+        // Last attempt or non-retryable error
+        return {
+          error: error.message || 'Network error. Please check your connection.',
+          status: 0,
+        }
+      }
+    }
+    
+    // Should never reach here, but TypeScript needs it
+    return {
+      error: 'Request failed after all retries',
+      status: 0,
+    }
+  }
+
+  private shouldRetry(error: any): boolean {
+    // Retry on network errors, timeouts, and 5xx server errors
+    return (
+      error.name === 'AbortError' ||
+      error.name === 'TypeError' ||
+      error.message?.includes('fetch') ||
+      error.message?.includes('network') ||
+      error.message?.includes('Failed to fetch')
+    )
+  }
+
+  private async request<T>(
+    endpoint: string,
+    options: RequestInit = {},
+    skipOrgId: boolean = false
+  ): Promise<ApiResponse<T>> {
+    const token = this.getAuthToken()
+    let url = this.buildUrl(endpoint)
+    let body = options.body
+    const method = options.method || 'GET'
+
+    const headers: Record<string, string> = {
+      'Content-Type': 'application/json',
+      'Accept': 'application/json',
+      ...(options.headers as Record<string, string>),
+    }
+
+    // Add bearer token if available
+    if (token) {
+      headers['Authorization'] = `Bearer ${token}`
+    }
+
+    // Create the request with retry logic
+    return this.requestWithRetry<T>(
+      url,
+      {
+        ...options,
+        headers,
+        body,
+      },
+      MAX_RETRIES
+    )
+  }
+
+  async get<T = any>(endpoint: string, options?: RequestInit, skipOrgId: boolean = false): Promise<ApiResponse<T>> {
+    return this.request<T>(endpoint, {
+      ...options,
+      method: 'GET',
+    }, skipOrgId)
+  }
+
+  async post<T = any>(endpoint: string, body?: any, options?: RequestInit, skipOrgId: boolean = false): Promise<ApiResponse<T>> {
+    return this.request<T>(endpoint, {
+      ...options,
+      method: 'POST',
+      body: body !== undefined && body !== null ? JSON.stringify(body) : undefined,
+    }, skipOrgId)
+  }
+
+  async put<T = any>(endpoint: string, body?: any, options?: RequestInit, skipOrgId: boolean = false): Promise<ApiResponse<T>> {
+    return this.request<T>(endpoint, {
+      ...options,
+      method: 'PUT',
+      body: body ? JSON.stringify(body) : undefined,
+    }, skipOrgId)
+  }
+
+  async patch<T = any>(endpoint: string, body?: any, options?: RequestInit, skipOrgId: boolean = false): Promise<ApiResponse<T>> {
+    return this.request<T>(endpoint, {
+      ...options,
+      method: 'PATCH',
+      body: body ? JSON.stringify(body) : undefined,
+    }, skipOrgId)
+  }
+
+  async delete<T = any>(endpoint: string, options?: RequestInit, skipOrgId: boolean = false): Promise<ApiResponse<T>> {
+    return this.request<T>(endpoint, {
+      ...options,
+      method: 'DELETE',
+    }, skipOrgId)
+  }
+
+  // Helper method to set auth token
+  setAuthToken(token: string): void {
+    if (typeof window !== 'undefined') {
+      // Store in both formats for cross-project compatibility
+      localStorage.setItem('cybercube_token', token) // DRP format
+      localStorage.setItem('cyber_cube_auth_token', token) // ESM format
+    }
+  }
+
+  // Helper method to remove auth token
+  removeAuthToken(): void {
+    if (typeof window !== 'undefined') {
+      // Remove both formats for cross-project compatibility
+      localStorage.removeItem('cybercube_token') // DRP format
+      localStorage.removeItem('cyber_cube_auth_token') // ESM format
+    }
+  }
+}
+
+// Export singleton instance
+export const apiClient = new ApiClient()
+

@@ -1,7 +1,13 @@
+"use client"
+
+import { useEffect, useState } from "react"
+import { useRouter } from "next/navigation"
 import Link from "next/link"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
 import { Eye, Shield, SignalHigh, Sparkles } from "lucide-react"
+import { useAuth } from "@/contexts/auth-context"
+import { Loader2 } from "lucide-react"
 
 const products = [
   {
@@ -35,6 +41,38 @@ const products = [
 ]
 
 export default function LandingPage() {
+  const { isAuthenticated, isLoading, isInitialized } = useAuth()
+  const router = useRouter()
+  const [mounted, setMounted] = useState(false)
+
+  // Track if component has mounted to prevent hydration mismatch
+  useEffect(() => {
+    setMounted(true)
+  }, [])
+
+  useEffect(() => {
+    if (mounted && isInitialized && !isLoading && !isAuthenticated) {
+      router.push('/login')
+    }
+  }, [mounted, isAuthenticated, isLoading, isInitialized, router])
+
+  // Always show loading state until mounted to ensure SSR and client match
+  if (!mounted || !isInitialized || isLoading) {
+    return (
+      <div className="h-screen overflow-hidden bg-[radial-gradient(circle_at_top,_rgba(123,90,176,0.22),_transparent_55%)]">
+        <div className="relative h-full bg-[linear-gradient(160deg,_rgba(20,16,34,0.92)_0%,_rgba(42,32,72,0.96)_45%,_rgba(26,20,46,0.98)_100%)]">
+          <div className="flex items-center justify-center min-h-screen">
+            <Loader2 className="h-8 w-8 animate-spin text-[#7b5ab0]" />
+          </div>
+        </div>
+      </div>
+    )
+  }
+
+  // Don't render if not authenticated (will redirect)
+  if (!isAuthenticated) {
+    return null
+  }
   return (
     <div className="h-screen overflow-hidden bg-[radial-gradient(circle_at_top,_rgba(123,90,176,0.22),_transparent_55%)]">
       <div className="relative h-full bg-[linear-gradient(160deg,_rgba(20,16,34,0.92)_0%,_rgba(42,32,72,0.96)_45%,_rgba(26,20,46,0.98)_100%)]">
