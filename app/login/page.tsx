@@ -232,9 +232,9 @@ export default function LoginPage() {
                   <Image
                     src="/cyber-cube-logo.png"
                     alt="CyberCube Logo"
-                    width={190}
-                    height={160}
-                    className="object-contain block mb-0 h-auto w-auto"
+                    width={140}
+                    height={120}
+                    className="object-contain block mb-0 w-[140px] h-[120px]"
                   />
                   <p className="text-xs uppercase tracking-[0.4em] text-muted-foreground mt-4">
                     CyberCube

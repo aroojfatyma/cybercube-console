@@ -4,6 +4,7 @@ import { useEffect, useState } from "react"
 import { useTheme } from "next-themes"
 import Link from "next/link"
 import { LogOut, Settings, SlidersHorizontal, SunMoon } from "lucide-react"
+import { useAuth } from "@/contexts/auth-context"
 import { Avatar, AvatarFallback } from "@/components/ui/avatar"
 import {
   DropdownMenu,
@@ -28,6 +29,7 @@ type ProfileMenuProps = {
 
 export function ProfileMenu({ initials = "CC" }: ProfileMenuProps) {
   const { theme, setTheme } = useTheme()
+  const { logout } = useAuth()
   const [mounted, setMounted] = useState(false)
 
   useEffect(() => setMounted(true), [])
@@ -73,7 +75,7 @@ export function ProfileMenu({ initials = "CC" }: ProfileMenuProps) {
             Global Settings
           </Link>
         </DropdownMenuItem>
-        <DropdownMenuItem>
+        <DropdownMenuItem onClick={logout}>
           <LogOut className="h-4 w-4" />
           Logout
         </DropdownMenuItem>

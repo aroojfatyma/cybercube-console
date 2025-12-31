@@ -1,6 +1,7 @@
 "use client"
 
 import React, { createContext, useContext, useState, useEffect } from 'react'
+import { useRouter } from 'next/navigation'
 import { apiClient } from '@/lib/api-client'
 import { toast } from 'sonner'
 
@@ -26,6 +27,7 @@ const AuthContext = createContext<AuthContextType | undefined>(undefined)
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<User | null>(null)
   const [isLoading, setIsLoading] = useState(true)
+  const router = useRouter()
 
   // Function to sync auth state from localStorage
   const syncAuthFromStorage = React.useCallback(() => {
@@ -141,14 +143,30 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }
 
   const logout = () => {
+    // Clear user state
     setUser(null)
+    
+    // Remove auth token
     apiClient.removeAuthToken()
+    
     // Clear all stored authentication data
     if (typeof window !== 'undefined') {
       localStorage.removeItem('cybercube_user')
       localStorage.removeItem('cybercube_token')
+      localStorage.removeItem('cyber_cube_auth_token')
       localStorage.removeItem('cybercube_refresh_token')
+      localStorage.removeItem('cybercube_organizations')
+      localStorage.removeItem('cyber_cube_login_data')
+      localStorage.removeItem('persisted_organization')
+      localStorage.removeItem('cybercube_token_backup')
+      localStorage.removeItem('cybercube_user_backup')
+      
+      // Clear sessionStorage as well
+      sessionStorage.clear()
     }
+    
+    // Redirect to login page
+    router.push('/login')
   }
 
   // Check authentication status from both user state and localStorage
