@@ -310,13 +310,20 @@ export default function SubscriptionDetailPage({ params }: { params: Promise<{ i
                             </div>
                           </TableCell>
                           <TableCell>{org.country || 'N/A'}</TableCell>
-                        <TableCell>
-                          <Button size="sm" variant="outline" className="bg-transparent">
-                            Manage Domains
-                          </Button>
+                          <TableCell>
+                            <Button size="sm" variant="outline" className="bg-transparent">
+                              Manage Domains
+                            </Button>
+                          </TableCell>
+                        </TableRow>
+                      ))
+                    ) : (
+                      <TableRow>
+                        <TableCell colSpan={4} className="text-center text-muted-foreground">
+                          No organizations found
                         </TableCell>
                       </TableRow>
-                    ))}
+                    )}
                   </TableBody>
                 </Table>
               </div>

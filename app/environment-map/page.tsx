@@ -61,7 +61,7 @@ const layoutModes = [
 ]
 
 export default function EnvironmentMapPage() {
-  const graphRef = useRef<ForceGraphMethods>()
+  const graphRef = useRef<ForceGraphMethods | undefined>(undefined)
   const containerRef = useRef<HTMLDivElement>(null)
   const [graphSize, setGraphSize] = useState({ width: 0, height: 0 })
   const { organizations, selectedOrganization } = useOrganizations()
@@ -382,7 +382,7 @@ export default function EnvironmentMapPage() {
                       ctx.fillStyle = node.color
                       ctx.fill()
                       if (node.severity) {
-                        ctx.strokeStyle = severityPalette[node.severity] || "#6e6ad5"
+                        ctx.strokeStyle = severityPalette[node.severity as keyof typeof severityPalette] || "#6e6ad5"
                         ctx.lineWidth = 2
                         ctx.stroke()
                       }
@@ -566,6 +566,18 @@ function extractTechnologies(row: AssetListRow) {
     })
   }
   return [...list]
+}
+
+function mapCloudProvider(type: string): string {
+  const lower = type.toLowerCase()
+  if (lower.includes("aws") || lower.includes("amazon")) return "AWS"
+  if (lower.includes("azure") || lower.includes("microsoft")) return "Azure"
+  if (lower.includes("gcp") || lower.includes("google")) return "GCP"
+  if (lower.includes("cloudflare")) return "Cloudflare"
+  if (lower.includes("digitalocean")) return "DigitalOcean"
+  if (lower.includes("linode")) return "Linode"
+  if (lower.includes("vultr")) return "Vultr"
+  return type
 }
 
 function collectCloudProviders(row: AssetListRow) {
