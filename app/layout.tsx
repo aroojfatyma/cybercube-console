@@ -48,7 +48,7 @@ export default function RootLayout({
       <body className={`${geist.variable} font-sans antialiased`}>
         <ThemeProvider
           attribute="class"
-          defaultTheme="dark"
+          defaultTheme="cyber-cube"
           enableSystem={false}
           themes={["dark", "cyber-light", "cyber-cube"]}
           disableTransitionOnChange

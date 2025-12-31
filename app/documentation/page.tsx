@@ -252,8 +252,8 @@ export default function DocumentationPage() {
   }, [query, sections])
 
   return (
-    <div className="min-h-screen bg-[radial-gradient(circle_at_top,_rgba(123,90,176,0.18),_transparent_55%)]">
-      <div className="min-h-screen bg-[linear-gradient(160deg,_rgba(16,12,24,0.96)_0%,_rgba(38,28,64,0.98)_50%,_rgba(22,16,40,0.98)_100%)]">
+    <div className="min-h-screen landing-page-bg">
+      <div className="min-h-screen landing-page-gradient">
         <main className="mx-auto flex min-h-screen w-full max-w-6xl flex-col gap-8 px-6 py-16 text-foreground">
           <div className="flex items-center justify-between">
             <Button asChild variant="ghost" className="text-muted-foreground">

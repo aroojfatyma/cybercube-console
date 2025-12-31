@@ -349,7 +349,7 @@ export default function EnvironmentMapPage() {
           </div>
 
           <div className="grid gap-4 xl:grid-cols-[1fr,340px]">
-            <Card className="relative h-[720px] overflow-hidden border-border/60 bg-[#0b0c10]">
+            <Card className="relative h-[720px] overflow-hidden border-border/60 bg-background">
               <CardContent ref={containerRef} className="h-full w-full p-0">
                 {filteredGraph.nodes.length === 0 ? (
                   <div className="flex h-full w-full items-center justify-center text-sm text-muted-foreground">

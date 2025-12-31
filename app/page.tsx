@@ -59,10 +59,10 @@ export default function LandingPage() {
   // Always show loading state until mounted to ensure SSR and client match
   if (!mounted || isLoading) {
     return (
-      <div className="h-screen overflow-hidden bg-[radial-gradient(circle_at_top,_rgba(123,90,176,0.22),_transparent_55%)]">
-        <div className="relative h-full bg-[linear-gradient(160deg,_rgba(20,16,34,0.92)_0%,_rgba(42,32,72,0.96)_45%,_rgba(26,20,46,0.98)_100%)]">
+      <div className="h-screen overflow-hidden landing-page-bg">
+        <div className="relative h-full landing-page-gradient">
           <div className="flex items-center justify-center min-h-screen">
-            <Loader2 className="h-8 w-8 animate-spin text-[#7b5ab0]" />
+            <Loader2 className="h-8 w-8 animate-spin text-primary" />
           </div>
         </div>
       </div>
@@ -74,8 +74,8 @@ export default function LandingPage() {
     return null
   }
   return (
-    <div className="h-screen overflow-hidden bg-[radial-gradient(circle_at_top,_rgba(123,90,176,0.22),_transparent_55%)]">
-      <div className="relative h-full bg-[linear-gradient(160deg,_rgba(20,16,34,0.92)_0%,_rgba(42,32,72,0.96)_45%,_rgba(26,20,46,0.98)_100%)]">
+    <div className="h-screen overflow-hidden landing-page-bg">
+      <div className="relative h-full landing-page-gradient">
         <div className="radar-scan-bg">
           <div className="radar-blips" />
         </div>
