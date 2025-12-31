@@ -1,6 +1,7 @@
 "use client"
 
-import { useMemo, useState } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { useRouter } from "next/navigation"
 import { AuditLogTimeline } from "@/components/audit-log-timeline"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -11,6 +12,28 @@ import { Switch } from "@/components/ui/switch"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { ShieldCheck, Users } from "lucide-react"
+import { apiClient } from "@/lib/api-client"
+import { toast } from "sonner"
+
+interface Subscription {
+  id?: string | number
+  name?: string
+  subscriptionName?: string
+  status?: string
+  termStart?: string
+  termEnd?: string
+  startDate?: string
+  endDate?: string
+  sla?: string
+  autoRenew?: boolean
+  graceDays?: number | string
+  rateLimit?: string
+  orgs?: Array<{
+    name?: string
+    domains?: string[]
+    country?: string
+  }>
+}
 
 const productCatalog = [
   {
@@ -89,8 +112,13 @@ const subscriptionUsers = [
   },
 ]
 
-export default function SubscriptionDetailPage({ params }: { params: { id: string } }) {
+export default function SubscriptionDetailPage({ params }: { params: Promise<{ id: string }> }) {
+  const router = useRouter()
   const [activeTab, setActiveTab] = useState("overview")
+  const [subscription, setSubscription] = useState<Subscription | null>(null)
+  const [isLoading, setIsLoading] = useState(true)
+  const [subscriptionId, setSubscriptionId] = useState<string | null>(null)
+  const fetchingSubscriptionRef = useRef(false)
   const [productState, setProductState] = useState(() =>
     Object.fromEntries(
       productCatalog.map((product) => [
@@ -107,34 +135,93 @@ export default function SubscriptionDetailPage({ params }: { params: { id: strin
     ),
   )
 
-  const subscription = useMemo(
-    () => ({
-      id: params.id,
-      name: "Northwind Global",
-      status: "Active",
-      termStart: "2025-01-01",
-      termEnd: "2025-12-31",
-      sla: "Gold",
-      autoRenew: true,
-      graceDays: 14,
-      rateLimit: "120 req/min",
-      orgs: [
-        { name: "Northwind Holdings", domains: ["northwind.com", "northwind.io"], country: "United States" },
-        { name: "Northwind Health", domains: ["northwindhealth.com"], country: "Canada" },
-      ],
-    }),
-    [params.id],
-  )
+  const fetchSubscription = useCallback(async (id: string) => {
+    // Prevent duplicate calls
+    if (fetchingSubscriptionRef.current) {
+      return
+    }
+    
+    fetchingSubscriptionRef.current = true
+    setIsLoading(true)
+    
+    try {
+      const response = await apiClient.get<Subscription>(`/subscriptions/${id}`)
+      
+      if (response.error) {
+        toast.error(response.error)
+        router.push('/global-settings/subscriptions')
+      } else {
+        const sub = response.data
+        if (sub) {
+          setSubscription({
+            id: sub.id?.toString() || id,
+            name: sub.subscriptionName || sub.name || 'Unnamed Subscription',
+            status: sub.status || 'Active',
+            termStart: sub.startDate || sub.termStart || '',
+            termEnd: sub.endDate || sub.termEnd || '',
+            sla: sub.sla || 'Gold',
+            autoRenew: sub.autoRenew ?? true,
+            graceDays: sub.graceDays || 14,
+            rateLimit: sub.rateLimit || '120 req/min',
+            orgs: sub.orgs || [],
+          })
+        }
+      }
+    } catch (err: any) {
+      toast.error(err.message || 'Failed to fetch subscription')
+      router.push('/global-settings/subscriptions')
+    } finally {
+      setIsLoading(false)
+      fetchingSubscriptionRef.current = false
+    }
+  }, [router])
+
+  useEffect(() => {
+    params.then(({ id }) => {
+      setSubscriptionId(id)
+      fetchSubscription(id)
+    })
+  }, [params, fetchSubscription])
+
+  if (isLoading) {
+    return (
+      <div className="space-y-6">
+        <div className="flex items-center gap-3">
+          <ShieldCheck className="h-5 w-5" />
+          <div>
+            <h1 className="text-3xl font-bold">Loading...</h1>
+            <p className="text-sm text-muted-foreground">Fetching subscription details</p>
+          </div>
+        </div>
+      </div>
+    )
+  }
+
+  if (!subscription) {
+    return (
+      <div className="space-y-6">
+        <div className="flex items-center gap-3">
+          <ShieldCheck className="h-5 w-5" />
+          <div>
+            <h1 className="text-3xl font-bold">Subscription Not Found</h1>
+            <p className="text-sm text-muted-foreground">The subscription you're looking for doesn't exist</p>
+          </div>
+        </div>
+      </div>
+    )
+  }
 
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center gap-3">
         <ShieldCheck className="h-5 w-5" />
         <div>
-          <h1 className="text-3xl font-bold">{subscription.name}</h1>
-          <p className="text-sm text-muted-foreground">Subscription ID {subscription.id}</p>
+          <h1 className="text-3xl font-bold">{subscription.name || 'Unnamed Subscription'}</h1>
+          <p className="text-sm text-muted-foreground">Subscription ID {subscription.id || subscriptionId || 'N/A'}</p>
         </div>
-        <Badge variant="default">{subscription.status}</Badge>
+        <Badge variant={subscription.status === 'Active' ? 'default' : subscription.status === 'Draft' ? 'secondary' : 'destructive'}>
+          {subscription.status || 'Active'}
+        </Badge>
         <div className="ml-auto flex flex-wrap items-center gap-2">
           <Button size="sm" variant="outline" className="bg-transparent">
             Edit Subscription
@@ -163,9 +250,9 @@ export default function SubscriptionDetailPage({ params }: { params: { id: strin
               <div className="rounded-lg border border-border bg-muted/20 p-4">
                 <p className="text-xs uppercase tracking-wide text-muted-foreground">Term</p>
                 <p className="mt-2 text-sm text-foreground">
-                  {subscription.termStart} → {subscription.termEnd}
+                  {subscription.termStart || 'N/A'} → {subscription.termEnd || 'N/A'}
                 </p>
-                <p className="text-xs text-muted-foreground">SLA Tier: {subscription.sla}</p>
+                <p className="text-xs text-muted-foreground">SLA Tier: {subscription.sla || 'N/A'}</p>
               </div>
               <div className="rounded-lg border border-border bg-muted/20 p-4">
                 <p className="text-xs uppercase tracking-wide text-muted-foreground">Scope Hierarchy</p>
@@ -175,12 +262,12 @@ export default function SubscriptionDetailPage({ params }: { params: { id: strin
               </div>
               <div className="rounded-lg border border-border bg-muted/20 p-4">
                 <p className="text-xs uppercase tracking-wide text-muted-foreground">Organizations</p>
-                <p className="mt-2 text-lg font-semibold text-foreground">{subscription.orgs.length}</p>
+                <p className="mt-2 text-lg font-semibold text-foreground">{subscription.orgs?.length || 0}</p>
               </div>
               <div className="rounded-lg border border-border bg-muted/20 p-4">
                 <p className="text-xs uppercase tracking-wide text-muted-foreground">Domains</p>
                 <p className="mt-2 text-lg font-semibold text-foreground">
-                  {subscription.orgs.reduce((sum, org) => sum + org.domains.length, 0)}
+                  {subscription.orgs?.reduce((sum, org) => sum + (org.domains?.length || 0), 0) || 0}
                 </p>
               </div>
             </CardContent>
@@ -205,19 +292,24 @@ export default function SubscriptionDetailPage({ params }: { params: { id: strin
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {subscription.orgs.map((org) => (
-                      <TableRow key={org.name} className="text-sm">
-                        <TableCell className="font-semibold text-foreground">{org.name}</TableCell>
-                        <TableCell>
-                          <div className="flex flex-wrap gap-1">
-                            {org.domains.map((domain) => (
-                              <Badge key={domain} variant="outline">
-                                {domain}
-                              </Badge>
-                            ))}
-                          </div>
-                        </TableCell>
-                        <TableCell>{org.country}</TableCell>
+                    {subscription.orgs && subscription.orgs.length > 0 ? (
+                      subscription.orgs.map((org, index) => (
+                        <TableRow key={org.name || index} className="text-sm">
+                          <TableCell className="font-semibold text-foreground">{org.name || 'Unnamed Organization'}</TableCell>
+                          <TableCell>
+                            <div className="flex flex-wrap gap-1">
+                              {(org.domains || []).length > 0 ? (
+                                org.domains!.map((domain) => (
+                                  <Badge key={domain} variant="outline">
+                                    {domain}
+                                  </Badge>
+                                ))
+                              ) : (
+                                <span className="text-xs text-muted-foreground">No domains</span>
+                              )}
+                            </div>
+                          </TableCell>
+                          <TableCell>{org.country || 'N/A'}</TableCell>
                         <TableCell>
                           <Button size="sm" variant="outline" className="bg-transparent">
                             Manage Domains
@@ -416,15 +508,15 @@ export default function SubscriptionDetailPage({ params }: { params: { id: strin
             <CardContent className="grid gap-4 md:grid-cols-2">
               <div className="space-y-2">
                 <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Term Start</p>
-                <Input defaultValue={subscription.termStart} />
+                <Input defaultValue={subscription.termStart || ''} />
               </div>
               <div className="space-y-2">
                 <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Term End</p>
-                <Input defaultValue={subscription.termEnd} />
+                <Input defaultValue={subscription.termEnd || ''} />
               </div>
               <div className="space-y-2">
                 <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">SLA Tier</p>
-                <Select defaultValue={subscription.sla}>
+                <Select defaultValue={subscription.sla || 'Gold'}>
                   <SelectTrigger>
                     <SelectValue />
                   </SelectTrigger>
@@ -439,18 +531,18 @@ export default function SubscriptionDetailPage({ params }: { params: { id: strin
               </div>
               <div className="space-y-2">
                 <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Grace Days</p>
-                <Input defaultValue={subscription.graceDays} />
+                <Input defaultValue={subscription.graceDays?.toString() || '14'} />
               </div>
               <div className="space-y-2">
                 <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Rate Limits</p>
-                <Input defaultValue={subscription.rateLimit} />
+                <Input defaultValue={subscription.rateLimit || '120 req/min'} />
               </div>
               <div className="flex items-center justify-between rounded-lg border border-border bg-muted/20 p-3">
                 <div>
                   <p className="text-sm font-semibold">Auto-Renew</p>
                   <p className="text-xs text-muted-foreground">Apply renewal at term end.</p>
                 </div>
-                <Switch defaultChecked={subscription.autoRenew} />
+                <Switch defaultChecked={subscription.autoRenew ?? true} />
               </div>
             </CardContent>
           </Card>

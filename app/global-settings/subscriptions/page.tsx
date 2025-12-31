@@ -1,7 +1,7 @@
 "use client"
 
 import Link from "next/link"
-import { useMemo, useState } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
@@ -10,54 +10,30 @@ import { Progress } from "@/components/ui/progress"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { Search, ShieldCheck } from "lucide-react"
+import { apiClient } from "@/lib/api-client"
+import { extractArrayData } from "@/lib/api-utils"
+import { toast } from "sonner"
 
-const subscriptions = [
-  {
-    id: "SUB-1009",
-    name: "Northwind Global",
-    status: "Active",
-    termStart: "2025-01-01",
-    termEnd: "2025-12-31",
-    orgs: 3,
-    domains: 14,
-    products: ["CubeSight", "CubeX", "CubeIntel"],
-    seatUsed: 18,
-    seatTotal: 25,
-    creditsHealth: 86,
-    orgNames: ["Northwind Holdings", "Northwind Health", "Northwind APAC"],
-    domainList: ["northwind.com", "northwind.io", "northwindhealth.com"],
-  },
-  {
-    id: "SUB-1004",
-    name: "Blue Harbor Annual",
-    status: "Draft",
-    termStart: "2025-03-01",
-    termEnd: "2026-02-28",
-    orgs: 1,
-    domains: 4,
-    products: ["CubeSight", "CubeX"],
-    seatUsed: 0,
-    seatTotal: 12,
-    creditsHealth: 62,
-    orgNames: ["Blue Harbor Group"],
-    domainList: ["blueharbor.io", "blueharborcare.com"],
-  },
-  {
-    id: "SUB-0991",
-    name: "Sable Health Enterprise",
-    status: "Suspended",
-    termStart: "2024-06-01",
-    termEnd: "2025-05-31",
-    orgs: 2,
-    domains: 9,
-    products: ["CubeX", "CubeIntel"],
-    seatUsed: 7,
-    seatTotal: 10,
-    creditsHealth: 28,
-    orgNames: ["Sable Health", "Sable Labs"],
-    domainList: ["sablehealth.org", "sablelabs.com"],
-  },
-]
+interface Subscription {
+  id?: string | number
+  name?: string
+  subscriptionName?: string
+  status?: string
+  termStart?: string
+  termEnd?: string
+  startDate?: string
+  endDate?: string
+  orgs?: number
+  domains?: number
+  products?: string[]
+  platformAccess?: string[]
+  platforms?: string[]
+  seatUsed?: number
+  seatTotal?: number
+  creditsHealth?: number
+  orgNames?: string[]
+  domainList?: string[]
+}
 
 const statusVariant = (status: string) => {
   if (status === "Active") return "default"
@@ -82,20 +58,94 @@ const healthClass = (value: number) => {
 export default function GlobalSubscriptionsPage() {
   const [searchQuery, setSearchQuery] = useState("")
   const [statusFilter, setStatusFilter] = useState("All")
+  const [subscriptions, setSubscriptions] = useState<Subscription[]>([])
+  const [isLoading, setIsLoading] = useState(false)
+  const fetchingSubscriptionsRef = useRef(false)
+
+  const fetchSubscriptions = useCallback(async () => {
+    // Prevent duplicate calls
+    if (fetchingSubscriptionsRef.current) {
+      return
+    }
+    
+    fetchingSubscriptionsRef.current = true
+    setIsLoading(true)
+    
+    try {
+      const response = await apiClient.get<Subscription[]>('/subscriptions')
+      
+      if (response.error) {
+        toast.error(response.error)
+        setSubscriptions([])
+      } else {
+        let subList = extractArrayData(response)
+        // Map API fields to display format and calculate status based on dates
+        const today = new Date()
+        today.setHours(0, 0, 0, 0) // Set to start of day for comparison
+        
+        subList = subList.map(sub => {
+          let calculatedStatus = 'Active' // Default
+          
+          if (sub.startDate && sub.endDate) {
+            const startDate = new Date(sub.startDate)
+            startDate.setHours(0, 0, 0, 0)
+            const endDate = new Date(sub.endDate)
+            endDate.setHours(23, 59, 59, 999) // Set to end of day
+            
+            if (today < startDate) {
+              calculatedStatus = 'Pending'
+            } else if (today > endDate) {
+              calculatedStatus = 'Expired'
+            } else {
+              calculatedStatus = 'Active'
+            }
+          }
+          
+          return {
+            ...sub,
+            id: sub.id?.toString() || 'N/A',
+            name: sub.subscriptionName || sub.name || 'Unnamed Subscription',
+            status: sub.status || calculatedStatus,
+            termStart: sub.startDate || sub.termStart || '',
+            termEnd: sub.endDate || sub.termEnd || '',
+            products: sub.platformAccess || sub.platforms || sub.products || [],
+            orgs: sub.orgs || 0,
+            domains: sub.domains || 0,
+            seatUsed: sub.seatUsed || 0,
+            seatTotal: sub.seatTotal || 0,
+            creditsHealth: sub.creditsHealth || 0,
+            orgNames: sub.orgNames || [],
+            domainList: sub.domainList || [],
+          }
+        })
+        setSubscriptions(subList)
+      }
+    } catch (err: any) {
+      toast.error(err.message || 'Failed to fetch subscriptions')
+      setSubscriptions([])
+    } finally {
+      setIsLoading(false)
+      fetchingSubscriptionsRef.current = false
+    }
+  }, [])
+
+  useEffect(() => {
+    fetchSubscriptions()
+  }, [fetchSubscriptions])
 
   const filtered = useMemo(() => {
     const query = searchQuery.trim().toLowerCase()
     return subscriptions.filter((sub) => {
       const matchesQuery =
         !query ||
-        sub.name.toLowerCase().includes(query) ||
-        sub.id.toLowerCase().includes(query) ||
-        sub.orgNames.some((org) => org.toLowerCase().includes(query)) ||
-        sub.domainList.some((domain) => domain.toLowerCase().includes(query))
+        (sub.name || '').toLowerCase().includes(query) ||
+        (sub.id || '').toString().toLowerCase().includes(query) ||
+        (sub.orgNames || []).some((org) => org.toLowerCase().includes(query)) ||
+        (sub.domainList || []).some((domain) => domain.toLowerCase().includes(query))
       const matchesStatus = statusFilter === "All" || sub.status === statusFilter
       return matchesQuery && matchesStatus
     })
-  }, [searchQuery, statusFilter])
+  }, [searchQuery, statusFilter, subscriptions])
 
   return (
     <div className="space-y-6">
@@ -161,14 +211,27 @@ export default function GlobalSubscriptionsPage() {
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {filtered.map((sub) => (
-                  <TableRow key={sub.id} className="text-sm">
-                    <TableCell>
-                      <div className="space-y-1">
-                        <p className="font-semibold text-foreground">{sub.name}</p>
-                        <p className="text-xs text-muted-foreground">{sub.id}</p>
-                      </div>
+                {isLoading ? (
+                  <TableRow>
+                    <TableCell colSpan={9} className="text-center py-8 text-muted-foreground">
+                      Loading subscriptions...
                     </TableCell>
+                  </TableRow>
+                ) : filtered.length === 0 ? (
+                  <TableRow>
+                    <TableCell colSpan={9} className="text-center py-8 text-muted-foreground">
+                      No subscriptions found
+                    </TableCell>
+                  </TableRow>
+                ) : (
+                  filtered.map((sub) => (
+                    <TableRow key={sub.id} className="text-sm">
+                      <TableCell>
+                        <div className="space-y-1">
+                          <p className="font-semibold text-foreground">{sub.name || 'Unnamed Subscription'}</p>
+                          <p className="text-xs text-muted-foreground">{sub.id || 'N/A'}</p>
+                        </div>
+                      </TableCell>
                     <TableCell>
                       <Badge variant={statusVariant(sub.status)}>{sub.status}</Badge>
                     </TableCell>
@@ -179,22 +242,26 @@ export default function GlobalSubscriptionsPage() {
                     <TableCell>{sub.domains}</TableCell>
                     <TableCell>
                       <div className="flex flex-wrap gap-1">
-                        {sub.products.map((product) => (
-                          <Badge key={product} variant="outline">
-                            {product}
-                          </Badge>
-                        ))}
+                        {(sub.products || []).length > 0 ? (
+                          sub.products!.map((product) => (
+                            <Badge key={product} variant="outline">
+                              {product}
+                            </Badge>
+                          ))
+                        ) : (
+                          <span className="text-xs text-muted-foreground">N/A</span>
+                        )}
                       </div>
                     </TableCell>
                     <TableCell className="text-xs text-muted-foreground">
-                      {sub.seatUsed} / {sub.seatTotal}
+                      {sub.seatUsed || 0} / {sub.seatTotal || 0}
                     </TableCell>
                     <TableCell>
                       <div className="space-y-2">
-                        <Progress value={sub.creditsHealth} className="h-2" />
+                        <Progress value={sub.creditsHealth || 0} className="h-2" />
                         <div className="flex items-center justify-between text-xs text-muted-foreground">
-                          <span>{sub.creditsHealth}%</span>
-                          <span className={healthClass(sub.creditsHealth)}>{healthLabel(sub.creditsHealth)}</span>
+                          <span>{sub.creditsHealth || 0}%</span>
+                          <span className={healthClass(sub.creditsHealth || 0)}>{healthLabel(sub.creditsHealth || 0)}</span>
                         </div>
                       </div>
                     </TableCell>
@@ -212,7 +279,8 @@ export default function GlobalSubscriptionsPage() {
                       </div>
                     </TableCell>
                   </TableRow>
-                ))}
+                  ))
+                )}
               </TableBody>
             </Table>
           </div>

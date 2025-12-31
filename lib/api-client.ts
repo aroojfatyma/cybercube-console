@@ -93,6 +93,17 @@ class ApiClient {
         return `/api/organizations${query}`
       }
       
+      // Special handling for subscriptions endpoint - route to specific API route
+      if (path.startsWith('/subscriptions')) {
+        // Route /subscriptions/{id} to /api/subscriptions/[id], otherwise route to /api/subscriptions
+        const subIdMatch = path.match(/^\/subscriptions\/([^\/]+)$/)
+        if (subIdMatch) {
+          return `/api/subscriptions/${subIdMatch[1]}${query}`
+        }
+        // Route subscriptions endpoint to specific API route, preserving query parameters
+        return `/api/subscriptions${query}`
+      }
+      
       // For all other endpoints: route through Next.js API proxy to avoid CORS issues
       const cleanEndpoint = path.startsWith('/') 
         ? path.slice(1)

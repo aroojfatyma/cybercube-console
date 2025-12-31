@@ -1,6 +1,7 @@
 "use client"
 
 import Link from "next/link"
+import { useRouter } from "next/navigation"
 import { useMemo, useState } from "react"
 import { AuditLogTimeline } from "@/components/audit-log-timeline"
 import { Badge } from "@/components/ui/badge"
@@ -14,6 +15,8 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Textarea } from "@/components/ui/textarea"
 import { cn } from "@/lib/utils"
 import { ShieldCheck } from "lucide-react"
+import { apiClient } from "@/lib/api-client"
+import { toast } from "sonner"
 
 const steps = [
   "Basics",
@@ -87,6 +90,7 @@ type OrgEntry = {
 }
 
 export default function NewSubscriptionPage() {
+  const router = useRouter()
   const [stepIndex, setStepIndex] = useState(0)
   const [subscriptionName, setSubscriptionName] = useState("")
   const [notes, setNotes] = useState("")
@@ -126,6 +130,7 @@ export default function NewSubscriptionPage() {
   const [slaTier, setSlaTier] = useState("Gold")
   const [rateLimit, setRateLimit] = useState("120 req/min")
   const [isActivated, setIsActivated] = useState(false)
+  const [isSubmitting, setIsSubmitting] = useState(false)
 
   const nameError =
     subscriptionName.trim().length > 0 &&
@@ -201,6 +206,50 @@ export default function NewSubscriptionPage() {
       }),
     )
     setDomainInputs((prev) => ({ ...prev, [orgId]: "" }))
+  }
+
+  const handleCreateSubscription = async (activate: boolean) => {
+    if (!canActivate && activate) {
+      toast.error('Please complete all required fields before activating')
+      return
+    }
+
+    setIsSubmitting(true)
+    try {
+      // Build the subscription payload
+      const payload = {
+        subscriptionName: subscriptionName.trim() || 'Untitled Subscription',
+        status: activate ? 'Active' : 'Draft',
+        startDate: termStart || null,
+        endDate: termEnd || null,
+        sla: slaTier,
+        autoRenew: autoRenew,
+        graceDays: parseInt(graceDays) || 14,
+        rateLimit: rateLimit,
+        notes: notes || null,
+        // Add organizations, products, modules, and credits as needed
+        // This structure may need to be adjusted based on your backend API
+      }
+
+      const response = await apiClient.post('/subscriptions', payload)
+
+      if (response.error) {
+        toast.error(response.error)
+      } else {
+        toast.success(activate ? 'Subscription activated successfully' : 'Subscription saved as draft')
+        // Redirect to the subscription detail page or list
+        const subscriptionId = response.data?.id || response.data?.data?.id
+        if (subscriptionId) {
+          router.push(`/global-settings/subscriptions/${subscriptionId}`)
+        } else {
+          router.push('/global-settings/subscriptions')
+        }
+      }
+    } catch (err: any) {
+      toast.error(err.message || 'Failed to create subscription')
+    } finally {
+      setIsSubmitting(false)
+    }
   }
 
   return (
@@ -753,11 +802,19 @@ export default function NewSubscriptionPage() {
             <Button onClick={() => setStepIndex((prev) => Math.min(steps.length - 1, prev + 1))}>Next</Button>
           ) : (
             <>
-              <Button variant="outline" className="bg-transparent" onClick={() => setIsActivated(false)}>
-                Save Draft
+              <Button 
+                variant="outline" 
+                className="bg-transparent" 
+                onClick={() => handleCreateSubscription(false)}
+                disabled={isSubmitting}
+              >
+                {isSubmitting ? 'Saving...' : 'Save Draft'}
               </Button>
-              <Button onClick={() => setIsActivated(true)} disabled={!canActivate}>
-                Activate Subscription
+              <Button 
+                onClick={() => handleCreateSubscription(true)} 
+                disabled={!canActivate || isSubmitting}
+              >
+                {isSubmitting ? 'Activating...' : 'Activate Subscription'}
               </Button>
             </>
           )}
