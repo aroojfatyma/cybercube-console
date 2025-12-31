@@ -9,13 +9,19 @@ import { NextRequest } from 'next/server'
 
 /**
  * Extracts error message from API response or error object
- * Prioritizes message field over error field as per API error response format
+ * Prioritizes message field over error field as per API error response format:
+ * { message: "Invalid TOTP code", error: "Unauthorized", statusCode: 401 }
+ * @param response - API response or error object
+ * @param fallback - Fallback message if no error message found
+ * @returns Error message string
  */
 export function getErrorMessage(
   response: ApiResponse<any> | any,
   fallback: string = 'An error occurred'
 ): string {
+  // Handle ApiResponse format
   if (response && typeof response === 'object') {
+    // Check response.data first (for error responses with data field)
     if (response.data && typeof response.data === 'object') {
       if (response.data.message) {
         return response.data.message
@@ -25,23 +31,28 @@ export function getErrorMessage(
       }
     }
     
+    // Check top-level message field (prioritize message over error)
     if (response.message) {
       return response.message
     }
     
+    // Check top-level error field
     if (response.error) {
       return response.error
     }
     
+    // Check error.message for Error objects
     if (response.error?.message) {
       return response.error.message
     }
   }
   
+  // Handle Error objects
   if (response instanceof Error) {
     return response.message || fallback
   }
   
+  // Handle string errors
   if (typeof response === 'string') {
     return response
   }
@@ -50,7 +61,34 @@ export function getErrorMessage(
 }
 
 /**
+ * Extracts array data from an API response
+ * Handles both direct array responses and wrapped responses (e.g., { data: [...] })
+ */
+export function extractArrayData<T>(response: ApiResponse<T[]>): T[] {
+  if (response.error || !response.data) {
+    return []
+  }
+
+  // If response.data is already an array, return it
+  if (Array.isArray(response.data)) {
+    return response.data
+  }
+
+  // If response.data is an object, check for a nested 'data' property
+  if (typeof response.data === 'object' && response.data !== null) {
+    const nestedData = (response.data as any).data
+    return Array.isArray(nestedData) ? nestedData : []
+  }
+
+  return []
+}
+
+/**
  * Safely handles fetch requests with proper error handling
+ * Handles network errors, JSON parsing errors, and non-OK responses
+ * @param url - The URL to fetch
+ * @param options - Fetch options
+ * @param timeout - Optional timeout in milliseconds (defaults to API_CONFIG.timeout)
  */
 export async function safeFetch(
   url: string,
@@ -80,6 +118,7 @@ export async function safeFetch(
     const contentType = response.headers.get('content-type')
     const isJson = contentType?.includes('application/json')
 
+    // Get response text first to handle both JSON and non-JSON responses
     const text = await response.text()
     
     let data: any
@@ -87,35 +126,22 @@ export async function safeFetch(
       data = {}
     } else if (isJson) {
       try {
+        // Try to parse as JSON
         data = JSON.parse(text)
       } catch (parseError) {
-        console.error('Failed to parse JSON response:', {
-          error: parseError,
-          url,
-          status: response.status,
-          text: text.substring(0, 200), // First 200 chars for debugging
-        })
+        // If not valid JSON, return the text as error message
+        console.error('Failed to parse JSON response:', parseError)
         data = {
           error: text || 'Invalid response format',
           rawResponse: text,
         }
       }
     } else {
+      // Non-JSON response
       data = {
         message: text,
         rawResponse: text,
       }
-    }
-
-    // Log error responses for debugging
-    if (response.status >= 400) {
-      console.error('API request failed:', {
-        url,
-        status: response.status,
-        statusText: response.statusText,
-        data,
-        method: options.method || 'GET',
-      })
     }
 
     return {
@@ -124,13 +150,7 @@ export async function safeFetch(
       response,
     }
   } catch (error: any) {
-    console.error('safeFetch error:', {
-      url,
-      error: error.message,
-      name: error.name,
-      method: options.method || 'GET',
-    })
-
+    // Handle network errors, timeouts, etc.
     if (error.name === 'AbortError') {
       const requestTimeout = timeout ?? API_CONFIG.timeout
       throw new Error(`Request timeout after ${requestTimeout}ms`)
@@ -146,6 +166,74 @@ export async function safeFetch(
 
     throw error
   }
+}
+
+/**
+ * Extracts the Authorization bearer token from a NextRequest
+ * @param request - The NextRequest object
+ * @returns The bearer token string or null if not found
+ */
+export function getBearerToken(request: NextRequest): string | null {
+  const authHeader = request.headers.get('authorization')
+  if (!authHeader) {
+    return null
+  }
+  
+  // Handle both "Bearer <token>" and just "<token>" formats
+  if (authHeader.startsWith('Bearer ')) {
+    return authHeader.substring(7)
+  }
+  
+  return authHeader
+}
+
+/**
+ * Creates headers object with bearer token for backend API requests
+ * @param request - The NextRequest object
+ * @param additionalHeaders - Optional additional headers to include
+ * @returns Headers object with Authorization bearer token
+ * @throws Error if bearer token is required but not found
+ */
+export function createAuthHeaders(
+  request: NextRequest,
+  additionalHeaders: Record<string, string> = {},
+  requireAuth: boolean = true
+): Record<string, string> {
+  const authHeader = request.headers.get('authorization')
+  
+  if (requireAuth && !authHeader) {
+    throw new Error('Authorization header is required')
+  }
+  
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+    'Accept': 'application/json',
+    ...additionalHeaders,
+  }
+  
+  if (authHeader) {
+    headers['Authorization'] = authHeader
+  }
+  
+  return headers
+}
+
+/**
+ * Gets the organization ID from request (query params or body)
+ * @param request - The NextRequest object
+ * @returns The organization ID or null
+ */
+function getOrgIdFromRequest(request: NextRequest): string | null {
+  // Check query parameters first
+  const { searchParams } = new URL(request.url)
+  const orgIdFromQuery = searchParams.get('org_id')
+  if (orgIdFromQuery) {
+    return orgIdFromQuery
+  }
+  
+  // For POST/PUT/PATCH, check if body has org_id
+  // Note: This requires the body to be parsed, which should be done before calling this
+  return null
 }
 
 /**
@@ -169,25 +257,8 @@ export async function safeFetchWithAuth(
   let finalOrgId = orgId
   if (!finalOrgId) {
     // Check query parameters first
-    try {
-      const { searchParams } = new URL(request.url)
-      finalOrgId = searchParams.get('org_id')
-    } catch (urlError) {
-      // If request.url is invalid, try to extract from endpoint
-      console.warn('Could not parse request.url, extracting from endpoint:', {
-        url: request.url,
-        endpoint,
-        error: urlError instanceof Error ? urlError.message : String(urlError),
-      })
-      if (endpoint.includes('?')) {
-        try {
-          const endpointUrl = new URL(endpoint, 'http://localhost')
-          finalOrgId = endpointUrl.searchParams.get('org_id')
-        } catch (e) {
-          // Ignore
-        }
-      }
-    }
+    const { searchParams } = new URL(request.url)
+    finalOrgId = searchParams.get('org_id')
     
     // For POST/PUT/PATCH, also check if body has org_id
     if (!finalOrgId && options.body && (options.method === 'POST' || options.method === 'PUT' || options.method === 'PATCH')) {
@@ -204,40 +275,22 @@ export async function safeFetchWithAuth(
   
   // Use getApiUrl to route login and organization-limitations to portal,
   // all other endpoints to http://13.60.179.238
-  // Split endpoint into path and query string before calling getApiUrl
-  const endpointParts = endpoint.split('?')
-  const path = endpointParts[0]
-  const queryString = endpointParts[1]
-  
-  let url: string
-  if (endpoint.startsWith('http')) {
-    url = endpoint
-  } else {
-    const baseUrl = getApiUrl(path)
-    url = queryString ? `${baseUrl}?${queryString}` : baseUrl
-  }
+  let url = endpoint.startsWith('http') 
+    ? endpoint 
+    : getApiUrl(endpoint)
   
   // Add org_id to query parameters for GET requests
   // Skip org_id for organizations endpoints (to get all organizations)
-  const isOrganizationsEndpoint = path === '/organizations' || 
-                                  path.startsWith('/organizations/')
+  const isOrganizationsEndpoint = endpoint === '/organizations' || 
+                                  endpoint.startsWith('/organizations/') ||
+                                  (url.includes('/organizations') && !url.includes('/organizations/incidents'))
   // Check if org_id is already in the URL to avoid duplicates
   if (finalOrgId && (options.method === 'GET' || !options.method) && !isOrganizationsEndpoint) {
-    try {
-      const urlObj = new URL(url)
-      // Only add org_id if it's not already present
-      if (!urlObj.searchParams.has('org_id')) {
-        urlObj.searchParams.set('org_id', finalOrgId)
-        url = urlObj.toString()
-      }
-    } catch (urlError) {
-      // If URL manipulation fails, log but continue with original URL
-      console.error('Failed to add org_id to URL:', {
-        url,
-        orgId: finalOrgId,
-        error: urlError instanceof Error ? urlError.message : String(urlError),
-      })
-      // Continue without org_id rather than failing
+    const urlObj = new URL(url)
+    // Only add org_id if it's not already present
+    if (!urlObj.searchParams.has('org_id')) {
+      urlObj.searchParams.set('org_id', finalOrgId)
+      url = urlObj.toString()
     }
   }
   

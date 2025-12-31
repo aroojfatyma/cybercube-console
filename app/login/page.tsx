@@ -19,7 +19,7 @@ export default function LoginPage() {
   const [isVerifyingUser, setIsVerifyingUser] = useState(false)
   const [showTotpInput, setShowTotpInput] = useState(false)
   const [mounted, setMounted] = useState(false)
-  const { isAuthenticated, isLoading: authLoading, isInitialized, syncAuthFromStorage } = useAuth()
+  const { isAuthenticated, isLoading: authLoading, syncAuthFromStorage } = useAuth()
   const router = useRouter()
   const [isRedirecting, setIsRedirecting] = useState(false)
 
@@ -30,22 +30,22 @@ export default function LoginPage() {
 
   // Redirect if already authenticated
   useEffect(() => {
-    if (mounted && isInitialized && !authLoading && isAuthenticated && !isRedirecting) {
+    if (mounted && !authLoading && isAuthenticated && !isRedirecting) {
       setIsRedirecting(true)
       router.push('/')
     }
-  }, [mounted, isAuthenticated, authLoading, isInitialized, router, isRedirecting])
+  }, [mounted, isAuthenticated, authLoading, router, isRedirecting])
 
   // Show loading while checking authentication or before mount
-  if (!mounted || !isInitialized || authLoading || isRedirecting) {
+  if (!mounted || authLoading || isRedirecting) {
     return (
-      <div className="h-screen overflow-hidden bg-[radial-gradient(circle_at_top,_rgba(123,90,176,0.22),_transparent_55%)]">
-        <div className="relative h-full bg-[linear-gradient(160deg,_rgba(20,16,34,0.92)_0%,_rgba(42,32,72,0.96)_45%,_rgba(26,20,46,0.98)_100%)]">
+      <div className="h-screen overflow-hidden login-page-bg">
+        <div className="relative h-full login-page-gradient">
           <div className="radar-scan-bg">
             <div className="radar-blips" />
           </div>
           <main className="relative z-10 flex min-h-screen items-center justify-center px-6 py-14">
-            <Loader2 className="h-8 w-8 animate-spin text-[#7b5ab0]" />
+            <Loader2 className="h-8 w-8 animate-spin text-primary" />
           </main>
         </div>
       </div>
@@ -212,15 +212,15 @@ export default function LoginPage() {
   }
 
   return (
-    <div className="h-screen overflow-hidden bg-[radial-gradient(circle_at_top,_rgba(123,90,176,0.22),_transparent_55%)]">
-      <div className="relative h-full bg-[linear-gradient(160deg,_rgba(20,16,34,0.92)_0%,_rgba(42,32,72,0.96)_45%,_rgba(26,20,46,0.98)_100%)]">
+    <div className="h-screen overflow-hidden login-page-bg">
+      <div className="relative h-full login-page-gradient">
         <div className="radar-scan-bg">
           <div className="radar-blips" />
         </div>
 
         <main className="relative z-10 flex min-h-screen items-center justify-center px-6 py-14">
           <Card 
-            className="w-full max-w-[420px] border-white/10 bg-gradient-to-br from-white/10 via-white/5 to-transparent backdrop-blur shadow-[0_0_40px_rgba(15,11,28,0.5)]"
+            className="w-full max-w-[420px] border-border/50 bg-card/80 backdrop-blur-md shadow-lg"
             style={{
               borderRadius: '1rem',
             }}
@@ -258,7 +258,7 @@ export default function LoginPage() {
                         value={username}
                         onChange={(e) => setUsername(e.target.value)}
                         disabled={isLoading || isVerifyingUser || showTotpInput}
-                        className="h-11 bg-background/50 border-white/10"
+                        className="h-11 bg-background/50 border-border/50"
                         autoFocus={!showTotpInput}
                       />
                     </div>
@@ -276,7 +276,7 @@ export default function LoginPage() {
                           value={totpCode}
                           onChange={(e) => setTotpCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
                           disabled={isLoading}
-                          className="h-11 pl-10 text-center text-2xl tracking-widest bg-background/50 border-white/10"
+                          className="h-11 pl-10 text-center text-2xl tracking-widest bg-background/50 border-border/50"
                           maxLength={6}
                           autoComplete="off"
                           autoCorrect="off"
@@ -334,7 +334,7 @@ export default function LoginPage() {
                   </div>
                 </form>
 
-                <div className="w-full border-t border-white/10 my-3" />
+                <div className="w-full border-t border-border/50 my-3" />
 
                 <div className="flex flex-col space-y-1 w-full text-center">
                   <p className="text-muted-foreground text-sm">

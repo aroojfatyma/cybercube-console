@@ -18,7 +18,6 @@ interface AuthContextType {
   logout: () => void
   isLoading: boolean
   isAuthenticated: boolean
-  isInitialized: boolean
   syncAuthFromStorage: () => void
 }
 
@@ -27,7 +26,6 @@ const AuthContext = createContext<AuthContextType | undefined>(undefined)
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<User | null>(null)
   const [isLoading, setIsLoading] = useState(true)
-  const [isInitialized, setIsInitialized] = useState(false)
 
   // Function to sync auth state from localStorage
   const syncAuthFromStorage = React.useCallback(() => {
@@ -54,7 +52,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     // Check for existing session on mount
     syncAuthFromStorage()
     setIsLoading(false)
-    setIsInitialized(true)
   }, [syncAuthFromStorage])
 
   // Listen for storage changes (e.g., from other tabs or direct localStorage updates)
@@ -155,11 +152,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }
 
   // Check authentication status from both user state and localStorage
-  // During SSR, only check user state to avoid hydration mismatches
   const isAuthenticated = React.useMemo(() => {
-    // On server, only use user state (localStorage not available)
     if (typeof window === 'undefined') return !!user
-    // On client, check both user state and localStorage
     const savedUser = localStorage.getItem('cybercube_user')
     const savedToken = localStorage.getItem('cybercube_token')
     return !!(user || (savedUser && savedToken))
@@ -171,7 +165,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     logout,
     isLoading,
     isAuthenticated,
-    isInitialized,
     syncAuthFromStorage
   }
 

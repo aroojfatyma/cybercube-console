@@ -23,13 +23,6 @@ export async function POST(
       endpoint = '/auth/login/verify'
     }
 
-    console.log('Login route:', {
-      action,
-      endpoint,
-      portalBaseURL: API_CONFIG.portalBaseURL,
-      fullUrl: `${API_CONFIG.portalBaseURL}${endpoint}`,
-    })
-
     const headers: Record<string, string> = {
       'Content-Type': 'application/json',
     }
@@ -39,7 +32,7 @@ export async function POST(
       headers['Authorization'] = authHeader
     }
 
-    const { data, status } = await safeFetch(`${API_CONFIG.portalBaseURL}${endpoint}`, {
+    const { data, status } = await safeFetch(`${API_CONFIG.baseURL}${endpoint}`, {
       method: 'POST',
       headers,
       body: JSON.stringify(bodyWithoutOrgId),
@@ -50,7 +43,7 @@ export async function POST(
     console.error('Login route error:', {
       message: error.message,
       stack: error.stack,
-      apiUrl: API_CONFIG.portalBaseURL,
+      apiUrl: API_CONFIG.baseURL,
     })
     return NextResponse.json(
       { error: error.message || 'Internal server error' },

@@ -333,6 +333,74 @@
   animation-delay: -3.5s;
 }
 
+/* Theme-aware login page backgrounds */
+.login-page-bg {
+  background: radial-gradient(circle at top, hsl(var(--primary) / 0.22), transparent 55%);
+}
+
+.dark .login-page-bg {
+  background: radial-gradient(circle at top, rgba(123, 90, 176, 0.22), transparent 55%);
+}
+
+.cyber-light .login-page-bg {
+  background: radial-gradient(circle at top, hsl(var(--primary) / 0.15), transparent 55%);
+}
+
+.cyber-cube .login-page-bg {
+  background: radial-gradient(circle at top, rgba(111, 74, 177, 0.25), transparent 55%);
+}
+
+.login-page-gradient {
+  background: linear-gradient(160deg, hsl(var(--background) / 0.92), hsl(var(--card) / 0.96) 45%, hsl(var(--background) / 0.98) 100%);
+}
+
+.dark .login-page-gradient {
+  background: linear-gradient(160deg, rgba(20, 16, 34, 0.92) 0%, rgba(42, 32, 72, 0.96) 45%, rgba(26, 20, 46, 0.98) 100%);
+}
+
+.cyber-light .login-page-gradient {
+  background: linear-gradient(160deg, hsl(var(--background) / 0.95) 0%, hsl(var(--card) / 0.98) 45%, hsl(var(--background) / 0.97) 100%);
+}
+
+.cyber-cube .login-page-gradient {
+  background: linear-gradient(160deg, rgba(34, 26, 61, 0.95) 0%, rgba(43, 31, 77, 0.97) 45%, rgba(39, 28, 71, 0.96) 100%);
+}
+
+/* Theme-aware radar scan for light theme */
+.cyber-light .radar-scan-bg::before {
+  background: radial-gradient(circle, hsl(var(--primary) / 0.15), transparent 55%);
+  opacity: 0.4;
+}
+
+.cyber-light .radar-scan-bg::after {
+  background:
+    conic-gradient(
+      from 0deg,
+      hsl(var(--primary) / 0) 0deg,
+      hsl(var(--primary) / 0.2) 20deg,
+      hsl(var(--primary) / 0) 50deg,
+      hsl(var(--primary) / 0) 360deg
+    );
+  opacity: 0.5;
+}
+
+.cyber-cube .radar-scan-bg::before {
+  background: radial-gradient(circle, rgba(111, 74, 177, 0.3), transparent 55%);
+  opacity: 0.6;
+}
+
+.cyber-cube .radar-scan-bg::after {
+  background:
+    conic-gradient(
+      from 0deg,
+      rgba(111, 74, 177, 0) 0deg,
+      rgba(111, 74, 177, 0.4) 20deg,
+      rgba(111, 74, 177, 0) 50deg,
+      rgba(111, 74, 177, 0) 360deg
+    );
+  opacity: 0.7;
+}
+
 @layer base {
   * {
     @apply border-border outline-ring/50;

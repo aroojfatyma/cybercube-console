@@ -41,7 +41,7 @@ const products = [
 ]
 
 export default function LandingPage() {
-  const { isAuthenticated, isLoading, isInitialized } = useAuth()
+  const { isAuthenticated, isLoading } = useAuth()
   const router = useRouter()
   const [mounted, setMounted] = useState(false)
 
@@ -51,13 +51,13 @@ export default function LandingPage() {
   }, [])
 
   useEffect(() => {
-    if (mounted && isInitialized && !isLoading && !isAuthenticated) {
+    if (mounted && !isLoading && !isAuthenticated) {
       router.push('/login')
     }
-  }, [mounted, isAuthenticated, isLoading, isInitialized, router])
+  }, [mounted, isAuthenticated, isLoading, router])
 
   // Always show loading state until mounted to ensure SSR and client match
-  if (!mounted || !isInitialized || isLoading) {
+  if (!mounted || isLoading) {
     return (
       <div className="h-screen overflow-hidden bg-[radial-gradient(circle_at_top,_rgba(123,90,176,0.22),_transparent_55%)]">
         <div className="relative h-full bg-[linear-gradient(160deg,_rgba(20,16,34,0.92)_0%,_rgba(42,32,72,0.96)_45%,_rgba(26,20,46,0.98)_100%)]">
