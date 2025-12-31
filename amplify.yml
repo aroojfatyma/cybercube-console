@@ -1,0 +1,240 @@
+version: 1
+frontend:
+  phases:
+    preBuild:
+      commands:
+        - echo "Installing dependencies..."
+        - node --version
+        - npm --version
+        # Install dependencies (optional dependencies are installed by default)
+        - npm install --legacy-peer-deps --no-audit
+        # Fix lightningcss platform-specific binary issue
+        # Remove any macOS-specific binaries if they exist (from cached node_modules)
+        - rm -rf node_modules/lightningcss-darwin-* || true
+        # Ensure Linux binary is installed (required for AWS CodeBuild Linux environment)
+        - |
+          if [ ! -f "node_modules/lightningcss-linux-x64-gnu/lightningcss.linux-x64-gnu.node" ]; then
+            echo "Installing lightningcss Linux binary..."
+            npm install lightningcss-linux-x64-gnu@1.30.2 --legacy-peer-deps --no-audit --force || true
+          else
+            echo "lightningcss Linux binary already present"
+          fi
+        # Fix @tailwindcss/oxide platform-specific binary issue
+        # Remove any macOS-specific binaries if they exist (from cached node_modules)
+        - rm -rf node_modules/@tailwindcss/oxide-darwin-* || true
+        # Ensure Linux binary is installed (required for AWS CodeBuild Linux environment)
+        - |
+          if [ ! -d "node_modules/@tailwindcss/oxide-linux-x64-gnu" ]; then
+            echo "Installing @tailwindcss/oxide Linux binary..."
+            npm install @tailwindcss/oxide-linux-x64-gnu@4.1.17 --legacy-peer-deps --no-audit --force || true
+          else
+            echo "@tailwindcss/oxide Linux binary already present"
+          fi
+        - echo "Dependencies installed successfully"
+    build:
+      commands:
+        - echo "Building the application..."
+        - 'echo "Node version: $(node --version)"'
+        - 'echo "NPM version: $(npm --version)"'
+        - export NODE_ENV=production
+        
+        # ============================================
+        # S3 Configuration Environment Variables
+        # ============================================
+        # These variables are used for AWS S3 file uploads (screenshots, attachments)
+        - |
+          if [ -n "$S3_REGION" ]; then
+            export S3_REGION="$S3_REGION"
+            echo "S3_REGION is set: $S3_REGION"
+          else
+            echo "WARNING: S3_REGION not found in environment variables"
+          fi
+        - |
+          if [ -n "$S3_BUCKET_NAME" ]; then
+            export S3_BUCKET_NAME="$S3_BUCKET_NAME"
+            echo "S3_BUCKET_NAME is set: $S3_BUCKET_NAME"
+          else
+            echo "WARNING: S3_BUCKET_NAME not found in environment variables"
+          fi
+        - |
+          if [ -n "$S3_ACCESS_KEY_ID" ]; then
+            export S3_ACCESS_KEY_ID="$S3_ACCESS_KEY_ID"
+            echo "S3_ACCESS_KEY_ID is set (length: ${#S3_ACCESS_KEY_ID})"
+          else
+            echo "WARNING: S3_ACCESS_KEY_ID not found in environment variables"
+          fi
+        - |
+          if [ -n "$S3_SECRET_ACCESS_KEY" ]; then
+            export S3_SECRET_ACCESS_KEY="$S3_SECRET_ACCESS_KEY"
+            echo "S3_SECRET_ACCESS_KEY is set (length: ${#S3_SECRET_ACCESS_KEY})"
+          else
+            echo "WARNING: S3_SECRET_ACCESS_KEY not found in environment variables"
+          fi
+        - |
+          if [ -n "$S3_BASE_URL" ]; then
+            export S3_BASE_URL="$S3_BASE_URL"
+            echo "S3_BASE_URL is set: $S3_BASE_URL"
+          else
+            echo "WARNING: S3_BASE_URL not found in environment variables"
+          fi
+        
+        # ============================================
+        # API Configuration Environment Variables
+        # ============================================
+        # Base URL for the backend API (used in api-config.ts)
+        - |
+          if [ -n "$NEXT_PUBLIC_API_URL" ]; then
+            export NEXT_PUBLIC_API_URL="$NEXT_PUBLIC_API_URL"
+            echo "NEXT_PUBLIC_API_URL is set: $NEXT_PUBLIC_API_URL"
+          else
+            echo "WARNING: NEXT_PUBLIC_API_URL not found, using default"
+          fi
+        
+        # ============================================
+        # SendGrid Configuration Environment Variables
+        # ============================================
+        # SendGrid API key for email sending (used in API routes)
+        - |
+          if [ -n "$SENDGRID_API_KEY" ]; then
+            export SENDGRID_API_KEY="$SENDGRID_API_KEY"
+            echo "SENDGRID_API_KEY is set (length: ${#SENDGRID_API_KEY})"
+          else
+            echo "WARNING: SENDGRID_API_KEY not found in environment variables"
+          fi
+        # ============================================
+        # OpenAI Configuration Environment Variables
+        # ============================================
+        # Server-side OpenAI API key (used in API routes)
+        - |
+          if [ -n "$OPENAI_API_KEY" ]; then
+            export OPENAI_API_KEY="$OPENAI_API_KEY"
+            echo "OPENAI_API_KEY is set (length: ${#OPENAI_API_KEY})"
+          else
+            echo "WARNING: OPENAI_API_KEY not found in environment variables"
+          fi
+        # Client-side OpenAI API key (used in client components)
+        - |
+          if [ -n "$NEXT_PUBLIC_OPENAI_API_KEY" ]; then
+            export NEXT_PUBLIC_OPENAI_API_KEY="$NEXT_PUBLIC_OPENAI_API_KEY"
+            echo "NEXT_PUBLIC_OPENAI_API_KEY is set (length: ${#NEXT_PUBLIC_OPENAI_API_KEY})"
+          else
+            echo "WARNING: NEXT_PUBLIC_OPENAI_API_KEY not found in environment variables"
+          fi
+        
+        # ============================================
+        # Cross-Origin Authentication Variables
+        # ============================================
+        # Cookie domain for cross-subdomain authentication (e.g., '.cc.com.sa')
+        - |
+          if [ -n "$NEXT_PUBLIC_COOKIE_DOMAIN" ]; then
+            export NEXT_PUBLIC_COOKIE_DOMAIN="$NEXT_PUBLIC_COOKIE_DOMAIN"
+            echo "NEXT_PUBLIC_COOKIE_DOMAIN is set: $NEXT_PUBLIC_COOKIE_DOMAIN"
+          else
+            echo "INFO: NEXT_PUBLIC_COOKIE_DOMAIN not set (optional)"
+          fi
+        # ESM (Threat Exposure Dashboard) origin URL
+        - |
+          if [ -n "$NEXT_PUBLIC_ESM_ORIGIN" ]; then
+            export NEXT_PUBLIC_ESM_ORIGIN="$NEXT_PUBLIC_ESM_ORIGIN"
+            echo "NEXT_PUBLIC_ESM_ORIGIN is set: $NEXT_PUBLIC_ESM_ORIGIN"
+          else
+            echo "INFO: NEXT_PUBLIC_ESM_ORIGIN not set, using default"
+          fi
+        # ESM (Threat Exposure Dashboard) full URL
+        - |
+          if [ -n "$NEXT_PUBLIC_ESM_URL" ]; then
+            export NEXT_PUBLIC_ESM_URL="$NEXT_PUBLIC_ESM_URL"
+            echo "NEXT_PUBLIC_ESM_URL is set: $NEXT_PUBLIC_ESM_URL"
+          else
+            echo "INFO: NEXT_PUBLIC_ESM_URL not set, using default"
+          fi
+        
+        # ============================================
+        # Domain Watch/Monitoring Variables
+        # ============================================
+        # Domain monitoring feed URL (server-side)
+        - |
+          if [ -n "$DOMAINS_MONITOR_FEED_URL" ]; then
+            export DOMAINS_MONITOR_FEED_URL="$DOMAINS_MONITOR_FEED_URL"
+            echo "DOMAINS_MONITOR_FEED_URL is set: $DOMAINS_MONITOR_FEED_URL"
+          else
+            echo "INFO: DOMAINS_MONITOR_FEED_URL not set (optional)"
+          fi
+        # Domain monitoring feed URL (client-side)
+        - |
+          if [ -n "$NEXT_PUBLIC_DOMAINS_MONITOR_FEED_URL" ]; then
+            export NEXT_PUBLIC_DOMAINS_MONITOR_FEED_URL="$NEXT_PUBLIC_DOMAINS_MONITOR_FEED_URL"
+            echo "NEXT_PUBLIC_DOMAINS_MONITOR_FEED_URL is set: $NEXT_PUBLIC_DOMAINS_MONITOR_FEED_URL"
+          else
+            echo "INFO: NEXT_PUBLIC_DOMAINS_MONITOR_FEED_URL not set (optional)"
+          fi
+        # Domain monitoring API key
+        - |
+          if [ -n "$DOMAINS_MONITOR_API_KEY" ]; then
+            export DOMAINS_MONITOR_API_KEY="$DOMAINS_MONITOR_API_KEY"
+            echo "DOMAINS_MONITOR_API_KEY is set (length: ${#DOMAINS_MONITOR_API_KEY})"
+          else
+            echo "INFO: DOMAINS_MONITOR_API_KEY not set (optional)"
+          fi
+        
+        # ============================================
+        # DNSTwist Service Configuration
+        # ============================================
+        # DNSTwist Python service URL (server-side)
+        # This should point to your deployed dnstwist Flask API service
+        # Options: AWS Lambda + API Gateway, ECS Fargate + ALB, EC2, or App Runner
+        - |
+          if [ -n "$DNSTWIST_SERVICE_URL" ]; then
+            export DNSTWIST_SERVICE_URL="$DNSTWIST_SERVICE_URL"
+            echo "DNSTWIST_SERVICE_URL is set: $DNSTWIST_SERVICE_URL"
+          else
+            echo "WARNING: DNSTWIST_SERVICE_URL not set - dnstwist will use JavaScript fallback"
+            echo "INFO: To enable Python dnstwist service, deploy the Flask API and set DNSTWIST_SERVICE_URL"
+          fi
+        
+        # ============================================
+        # Environment Variables Summary
+        # ============================================
+        - echo "=== Environment Variables Summary ==="
+        - echo "S3 Variables:"
+        - env | grep -i "^S3_" || echo "  No S3_* variables found"
+        - echo ""
+        - echo "API Variables:"
+        - env | grep -i "^NEXT_PUBLIC_API" || echo "  No NEXT_PUBLIC_API_* variables found"
+        - echo ""
+        - echo "OpenAI Variables:"
+        - env | grep -i "OPENAI" || echo "  No OPENAI_* variables found"
+        - echo ""
+        - echo "Cross-Origin Variables:"
+        - env | grep -i "COOKIE_DOMAIN\|ESM" || echo "  No cross-origin variables found"
+        - echo ""
+        - echo "Domain Monitor Variables:"
+        - env | grep -i "DOMAINS_MONITOR" || echo "  No DOMAINS_MONITOR_* variables found"
+        - echo ""
+        - echo "DNSTwist Variables:"
+        - env | grep -i "DNSTWIST" || echo "  No DNSTWIST_* variables found"
+        - echo "=== End Environment Variables Summary ==="
+        
+        - npm run build
+        - echo "Build completed successfully"
+  artifacts:
+    baseDirectory: .next
+    files:
+      - '**/*'
+  cache:
+    paths:
+      - node_modules/**/*
+      - .next/cache/**/*
+      - package-lock.json
+  customHeaders:
+    - pattern: '**/*'
+      headers:
+        - key: 'X-Content-Type-Options'
+          value: 'nosniff'
+        - key: 'X-Frame-Options'
+          value: 'DENY'
+        - key: 'X-XSS-Protection'
+          value: '1; mode=block'
+        - key: 'Strict-Transport-Security'
+          value: 'max-age=31536000; includeSubDomains'
+

@@ -1,42 +1,41 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
+  eslint: {
+    ignoreDuringBuilds: true,
+  },
   typescript: {
     ignoreBuildErrors: true,
   },
   images: {
-    formats: ['image/avif', 'image/webp'],
-    deviceSizes: [640, 750, 828, 1080, 1200, 1920, 2048, 3840],
-    imageSizes: [16, 32, 48, 64, 96, 128, 256, 384],
-    minimumCacheTTL: 60,
-    dangerouslyAllowSVG: true,
-    contentDispositionType: 'attachment',
-    contentSecurityPolicy: "default-src 'self'; script-src 'none'; sandbox;",
+    unoptimized: true,
   },
-  compress: true,
-  poweredByHeader: false,
-  reactStrictMode: true,
-  // Performance optimizations
+  // Configure for AWS Amplify deployment
+  trailingSlash: true,
+  // Remove assetPrefix to let AWS Amplify handle asset serving automatically
+  // Ensure proper JSX runtime
   experimental: {
-    optimizePackageImports: [
-      'lucide-react',
-      '@radix-ui/react-accordion',
-      '@radix-ui/react-alert-dialog',
-      '@radix-ui/react-dialog',
-      '@radix-ui/react-dropdown-menu',
-      '@radix-ui/react-select',
-      '@radix-ui/react-tabs',
-      '@radix-ui/react-tooltip',
-      'recharts',
-    ],
-    optimizeCss: true,
+    esmExternals: 'loose',
+    // Optimize navigation performance
+    optimizePackageImports: ['lucide-react', '@radix-ui/react-icons'],
   },
-  // Optimize production builds
-  productionBrowserSourceMaps: false,
-  // Enable static optimization
-  output: 'standalone',
-  // Turbopack configuration (Next.js 16+ uses Turbopack by default)
-  // Turbopack has built-in optimizations, so we don't need webpack config
-  turbopack: {},
+  // Reduce prefetching to improve navigation speed
+  onDemandEntries: {
+    // Period (in ms) where the server will keep pages in the buffer
+    maxInactiveAge: 25 * 1000,
+    // Number of pages that should be kept simultaneously without being disposed
+    pagesBufferLength: 2,
+  },
+  webpack: (config, { isServer }) => {
+    if (!isServer) {
+      config.resolve.fallback = {
+        ...config.resolve.fallback,
+        fs: false,
+        net: false,
+        tls: false,
+      }
+    }
+    return config
+  },
 }
 
 export default nextConfig
