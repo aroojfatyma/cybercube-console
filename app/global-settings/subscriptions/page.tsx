@@ -227,13 +227,10 @@ export default function GlobalSubscriptionsPage() {
                   filtered.map((sub) => (
                     <TableRow key={sub.id} className="text-sm">
                       <TableCell>
-                        <div className="space-y-1">
-                          <p className="font-semibold text-foreground">{sub.name || 'Unnamed Subscription'}</p>
-                          <p className="text-xs text-muted-foreground">{sub.id || 'N/A'}</p>
-                        </div>
+                        <p className="font-semibold text-foreground">{sub.name || 'Unnamed Subscription'}</p>
                       </TableCell>
                     <TableCell>
-                      <Badge variant={statusVariant(sub.status)}>{sub.status}</Badge>
+                      <Badge variant={statusVariant(sub?.status || '')}>{sub?.status || 'N/A'}</Badge>
                     </TableCell>
                     <TableCell className="text-xs text-muted-foreground">
                       {sub.termStart} → {sub.termEnd}
