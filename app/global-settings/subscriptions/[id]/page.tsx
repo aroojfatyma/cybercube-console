@@ -17,6 +17,7 @@ import { Checkbox } from "@/components/ui/checkbox"
 import { Textarea } from "@/components/ui/textarea"
 import { ShieldCheck, Users, Loader2 } from "lucide-react"
 import { apiClient } from "@/lib/api-client"
+import { extractDomainsFromRawData } from "@/lib/api-utils"
 import { toast } from "sonner"
 
 interface Subscription {
@@ -33,6 +34,7 @@ interface Subscription {
   autoRenew?: boolean
   graceDays?: number | string
   rateLimit?: string
+  numberOfUsers?: number
   organization?: {
     id?: number
     name?: string
@@ -41,6 +43,7 @@ interface Subscription {
     org_id?: string
     organization_id?: string
     country?: string
+    rawData?: any
   }
   orgs?: Array<{
     name?: string
@@ -167,6 +170,13 @@ export default function SubscriptionDetailPage({ params }: { params: Promise<{ i
   const [adjustUnit, setAdjustUnit] = useState("")
   const [adjustReason, setAdjustReason] = useState("")
   const [isAdjusting, setIsAdjusting] = useState(false)
+  const [isEditDialogOpen, setIsEditDialogOpen] = useState(false)
+  const [editSubscriptionName, setEditSubscriptionName] = useState("")
+  const [editStartDate, setEditStartDate] = useState("")
+  const [editEndDate, setEditEndDate] = useState("")
+  const [editPlatformAccess, setEditPlatformAccess] = useState<string[]>([])
+  const [editNumberOfUsers, setEditNumberOfUsers] = useState("")
+  const [isSavingEdit, setIsSavingEdit] = useState(false)
   const [productState, setProductState] = useState(() =>
     Object.fromEntries(
       productCatalog.map((product) => [
@@ -212,11 +222,17 @@ export default function SubscriptionDetailPage({ params }: { params: Promise<{ i
       } else {
         const sub = response.data
         if (sub) {
+          // Extract domains from organization rawData
+          const domainsFromRawData = sub.organization?.rawData 
+            ? extractDomainsFromRawData(sub.organization.rawData)
+            : []
+          
           // Convert organization object to array for UI compatibility
           const orgs = sub.organization ? [{
             id: sub.organization.id,
             name: sub.organization.brandName || sub.organization.brand_name || sub.organization.name,
             country: sub.organization.country,
+            domains: domainsFromRawData,
           }] : (sub.orgs || [])
           
           setSubscription({
@@ -233,6 +249,14 @@ export default function SubscriptionDetailPage({ params }: { params: Promise<{ i
             organization: sub.organization,
             moduleAccesses: sub.moduleAccesses || [],
           })
+          
+          // Set domains from rawData if available, otherwise fetch from API
+          if (domainsFromRawData.length > 0) {
+            setOrganizationDomains(domainsFromRawData.map((domain: string) => ({ domain })))
+          } else if (sub.organization?.id) {
+            // Fallback to API call if no domains in rawData
+            fetchOrganizationDomains(sub.organization.id)
+          }
           
           // Set module state from API response
           if (sub.moduleAccesses && Array.isArray(sub.moduleAccesses) && sub.moduleAccesses.length > 0) {
@@ -269,11 +293,6 @@ export default function SubscriptionDetailPage({ params }: { params: Promise<{ i
           } else {
             // If no moduleAccesses in response, keep default state
             setModuleAccesses([])
-          }
-          
-          // Fetch organization domains if organization exists
-          if (sub.organization?.id) {
-            fetchOrganizationDomains(sub.organization.id)
           }
         }
       }
@@ -616,7 +635,21 @@ export default function SubscriptionDetailPage({ params }: { params: Promise<{ i
           {subscription.status || 'Active'}
         </Badge>
         <div className="ml-auto flex flex-wrap items-center gap-2">
-          <Button size="sm" variant="outline" className="bg-transparent">
+          <Button 
+            size="sm" 
+            variant="outline" 
+            className="bg-transparent"
+            onClick={() => {
+              if (subscription) {
+                setEditSubscriptionName(subscription.name || subscription.subscriptionName || "")
+                setEditStartDate(subscription.startDate || subscription.termStart || "")
+                setEditEndDate(subscription.endDate || subscription.termEnd || "")
+                setEditPlatformAccess(subscription.platformAccess || [])
+                setEditNumberOfUsers(subscription.numberOfUsers?.toString() || "")
+                setIsEditDialogOpen(true)
+              }
+            }}
+          >
             Edit Subscription
           </Button>
           {subscription?.status === 'Draft' && (
@@ -1108,7 +1141,7 @@ export default function SubscriptionDetailPage({ params }: { params: Promise<{ i
                           <TableCell>
                             {editingUserRole?.userId === user.userId ? (
                               <Select
-                                value={editingUserRole.currentRole}
+                                value={editingUserRole?.currentRole || ''}
                                 onValueChange={(value) => {
                                   handleUpdateUserRole(user.userId, value)
                                   setEditingUserRole(null)
@@ -1343,6 +1376,130 @@ export default function SubscriptionDetailPage({ params }: { params: Promise<{ i
             <Button onClick={handleAttachOrganizations} disabled={isAttachingOrgs || selectedOrgIds.length === 0}>
               {isAttachingOrgs ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
               Attach Organizations
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Edit Subscription Dialog */}
+      <Dialog open={isEditDialogOpen} onOpenChange={setIsEditDialogOpen}>
+        <DialogContent className="max-w-2xl max-h-[80vh] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle>Edit Subscription</DialogTitle>
+            <DialogDescription>
+              Update subscription details. Note: Some fields may have restrictions based on subscription status.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-4 py-4">
+            <div className="space-y-2">
+              <Label htmlFor="editSubscriptionName">Subscription Name *</Label>
+              <Input
+                id="editSubscriptionName"
+                value={editSubscriptionName}
+                onChange={(e) => setEditSubscriptionName(e.target.value)}
+                placeholder="Enter subscription name"
+              />
+            </div>
+            <div className="grid gap-4 md:grid-cols-2">
+              <div className="space-y-2">
+                <Label htmlFor="editStartDate">Start Date *</Label>
+                <Input
+                  id="editStartDate"
+                  type="date"
+                  value={editStartDate}
+                  onChange={(e) => setEditStartDate(e.target.value)}
+                />
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="editEndDate">End Date *</Label>
+                <Input
+                  id="editEndDate"
+                  type="date"
+                  value={editEndDate}
+                  onChange={(e) => setEditEndDate(e.target.value)}
+                />
+              </div>
+            </div>
+            <div className="space-y-2">
+              <Label>Platform Access *</Label>
+              <div className="space-y-2">
+                {['EASM', 'DRP', 'CUBEINTEL'].map((platform) => (
+                  <div key={platform} className="flex items-center space-x-2">
+                    <Checkbox
+                      id={`edit-platform-${platform}`}
+                      checked={editPlatformAccess.includes(platform)}
+                      onCheckedChange={(checked) => {
+                        if (checked) {
+                          setEditPlatformAccess([...editPlatformAccess, platform])
+                        } else {
+                          setEditPlatformAccess(editPlatformAccess.filter(p => p !== platform))
+                        }
+                      }}
+                    />
+                    <label
+                      htmlFor={`edit-platform-${platform}`}
+                      className="text-sm font-medium leading-none peer-disabled:cursor-not-allowed peer-disabled:opacity-70 cursor-pointer"
+                    >
+                      {platform === 'EASM' ? 'EASM (CubeSight)' : platform === 'DRP' ? 'DRP (CubeX)' : 'CubeIntel'}
+                    </label>
+                  </div>
+                ))}
+              </div>
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="editNumberOfUsers">Number of Users *</Label>
+              <Input
+                id="editNumberOfUsers"
+                type="number"
+                min="1"
+                value={editNumberOfUsers}
+                onChange={(e) => setEditNumberOfUsers(e.target.value)}
+                placeholder="Enter number of users"
+              />
+            </div>
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setIsEditDialogOpen(false)}>
+              Cancel
+            </Button>
+            <Button
+              onClick={async () => {
+                if (!editSubscriptionName.trim() || !editStartDate || !editEndDate || editPlatformAccess.length === 0 || !editNumberOfUsers) {
+                  toast.error('Please fill all required fields')
+                  return
+                }
+                if (new Date(editStartDate) >= new Date(editEndDate)) {
+                  toast.error('End date must be after start date')
+                  return
+                }
+                setIsSavingEdit(true)
+                try {
+                  const response = await apiClient.patch(`/subscriptions/${subscriptionId}`, {
+                    subscriptionName: editSubscriptionName.trim(),
+                    startDate: editStartDate,
+                    endDate: editEndDate,
+                    platformAccess: editPlatformAccess,
+                    numberOfUsers: Number(editNumberOfUsers),
+                  })
+                  if (response.error) {
+                    toast.error(response.error)
+                  } else {
+                    toast.success('Subscription updated successfully')
+                    setIsEditDialogOpen(false)
+                    await fetchSubscription(subscriptionId!)
+                  }
+                } catch (err: any) {
+                  const errorMsg = err?.response?.data?.message || err?.message || 'Failed to update subscription'
+                  const errorText = Array.isArray(errorMsg) ? errorMsg.join('. ') : errorMsg
+                  toast.error(errorText)
+                } finally {
+                  setIsSavingEdit(false)
+                }
+              }}
+              disabled={isSavingEdit}
+            >
+              {isSavingEdit ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
+              Save Changes
             </Button>
           </DialogFooter>
         </DialogContent>

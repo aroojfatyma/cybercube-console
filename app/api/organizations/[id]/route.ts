@@ -69,6 +69,11 @@ export async function PATCH(
       body: JSON.stringify(bodyWithoutOrgId),
     })
 
+    // Forward error responses with proper status code
+    if (status >= 400) {
+      return NextResponse.json(data || { error: 'Request failed' }, { status })
+    }
+
     return NextResponse.json(data, { status })
   } catch (error: any) {
     console.error('Organization PATCH route error:', {

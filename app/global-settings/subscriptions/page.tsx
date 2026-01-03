@@ -11,7 +11,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { Search, ShieldCheck } from "lucide-react"
 import { apiClient } from "@/lib/api-client"
-import { extractArrayData } from "@/lib/api-utils"
+import { extractArrayData, extractDomainsFromRawData } from "@/lib/api-utils"
 import { toast } from "sonner"
 
 interface Subscription {
@@ -30,9 +30,17 @@ interface Subscription {
   platforms?: string[]
   seatUsed?: number
   seatTotal?: number
+  numberOfUsers?: number
   creditsHealth?: number
   orgNames?: string[]
   domainList?: string[]
+  organization?: {
+    id?: number
+    brandName?: string
+    brand_name?: string
+    name?: string
+    rawData?: any
+  }
 }
 
 const statusVariant = (status: string) => {
@@ -105,6 +113,19 @@ export default function GlobalSubscriptionsPage() {
           const orgCount = sub.orgs || (sub.organization ? 1 : 0)
           const orgNames = sub.orgNames || (sub.organization ? [sub.organization.brandName || sub.organization.brand_name || sub.organization.name || 'Unnamed Organization'] : [])
           
+          // Extract domains from organization rawData
+          const domainsFromRawData = sub.organization?.rawData 
+            ? extractDomainsFromRawData(sub.organization.rawData)
+            : []
+          
+          // Use domains from rawData if available, otherwise fall back to existing domainList
+          const domainList = domainsFromRawData.length > 0 
+            ? domainsFromRawData 
+            : (sub.domainList || [])
+          
+          // Calculate domain count
+          const domainCount = domainList.length || sub.domains || 0
+          
           return {
             ...sub,
             id: sub.id?.toString() || 'N/A',
@@ -114,12 +135,12 @@ export default function GlobalSubscriptionsPage() {
             termEnd: sub.endDate || sub.termEnd || '',
             products: sub.platformAccess || sub.platforms || sub.products || [],
             orgs: orgCount,
-            domains: sub.domains || 0,
+            domains: domainCount,
             seatUsed: sub.seatUsed || sub.numberOfUsers || 0,
             seatTotal: sub.seatTotal || sub.numberOfUsers || 0,
             creditsHealth: sub.creditsHealth || 0,
             orgNames: orgNames,
-            domainList: sub.domainList || [],
+            domainList: domainList,
           }
         })
         setSubscriptions(subList)

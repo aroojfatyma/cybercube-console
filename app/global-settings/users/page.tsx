@@ -7,7 +7,8 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Checkbox } from "@/components/ui/checkbox"
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog"
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
+import { Label } from "@/components/ui/label"
 import { Input } from "@/components/ui/input"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion"
@@ -70,6 +71,12 @@ export default function GlobalUsersPage() {
   const [allUsers, setAllUsers] = useState<User[]>([])
   const [isLoading, setIsLoading] = useState(false)
   const fetchingUsersRef = useRef(false)
+  const [viewingUser, setViewingUser] = useState<User | null>(null)
+  const [isViewDialogOpen, setIsViewDialogOpen] = useState(false)
+  const [editingUser, setEditingUser] = useState<User | null>(null)
+  const [isEditDialogOpen, setIsEditDialogOpen] = useState(false)
+  const [editUserRole, setEditUserRole] = useState("")
+  const [isSavingEdit, setIsSavingEdit] = useState(false)
 
   const fetchUsers = useCallback(async () => {
     // Prevent duplicate calls
@@ -361,10 +368,40 @@ export default function GlobalUsersPage() {
                             </TableCell>
                             <TableCell>
                               <div className="flex flex-wrap gap-2">
-                                <Button size="sm" variant="outline" className="bg-transparent">
+                                <Button 
+                                  size="sm" 
+                                  variant="outline" 
+                                  className="bg-transparent"
+                                  onClick={() => {
+                                    setViewingUser(user)
+                                    setIsViewDialogOpen(true)
+                                  }}
+                                >
                                   View
                                 </Button>
-                                <Button size="sm" variant="outline" className="bg-transparent">
+                                <Button 
+                                  size="sm" 
+                                  variant="outline" 
+                                  className="bg-transparent"
+                                  onClick={() => {
+                                    setEditingUser(user)
+                                    // Map display role to API enum value
+                                    let roleValue = ''
+                                    if (user.type?.toLowerCase() === 'internal') {
+                                      if (user.role === 'Trainee') roleValue = 'internal_trainee'
+                                      else if (user.role === 'Security Analyst') roleValue = 'internal_security_analyst'
+                                      else if (user.role === 'Super Admin') roleValue = 'internal_super_admin'
+                                      else roleValue = user.role || 'internal_security_analyst'
+                                    } else {
+                                      if (user.role === 'View-Only') roleValue = 'client_view_only'
+                                      else if (user.role === 'Custom') roleValue = 'client_custom'
+                                      else if (user.role === 'Admin') roleValue = 'client_admin'
+                                      else roleValue = user.role || 'client_view_only'
+                                    }
+                                    setEditUserRole(roleValue)
+                                    setIsEditDialogOpen(true)
+                                  }}
+                                >
                                   Edit
                                 </Button>
                                 <Button size="sm" variant="ghost">
@@ -504,10 +541,40 @@ export default function GlobalUsersPage() {
                             </TableCell>
                             <TableCell>
                               <div className="flex flex-wrap gap-2">
-                                <Button size="sm" variant="outline" className="bg-transparent">
+                                <Button 
+                                  size="sm" 
+                                  variant="outline" 
+                                  className="bg-transparent"
+                                  onClick={() => {
+                                    setViewingUser(user)
+                                    setIsViewDialogOpen(true)
+                                  }}
+                                >
                                   View
                                 </Button>
-                                <Button size="sm" variant="outline" className="bg-transparent">
+                                <Button 
+                                  size="sm" 
+                                  variant="outline" 
+                                  className="bg-transparent"
+                                  onClick={() => {
+                                    setEditingUser(user)
+                                    // Map display role to API enum value
+                                    let roleValue = ''
+                                    if (user.type?.toLowerCase() === 'internal') {
+                                      if (user.role === 'Trainee') roleValue = 'internal_trainee'
+                                      else if (user.role === 'Security Analyst') roleValue = 'internal_security_analyst'
+                                      else if (user.role === 'Super Admin') roleValue = 'internal_super_admin'
+                                      else roleValue = user.role || 'internal_security_analyst'
+                                    } else {
+                                      if (user.role === 'View-Only') roleValue = 'client_view_only'
+                                      else if (user.role === 'Custom') roleValue = 'client_custom'
+                                      else if (user.role === 'Admin') roleValue = 'client_admin'
+                                      else roleValue = user.role || 'client_view_only'
+                                    }
+                                    setEditUserRole(roleValue)
+                                    setIsEditDialogOpen(true)
+                                  }}
+                                >
                                   Edit
                                 </Button>
                                 <Button size="sm" variant="ghost">
@@ -1137,6 +1204,156 @@ export default function GlobalUsersPage() {
               </Button>
             </div>
           ) : null}
+        </DialogContent>
+      </Dialog>
+
+      {/* View User Dialog */}
+      <Dialog open={isViewDialogOpen} onOpenChange={setIsViewDialogOpen}>
+        <DialogContent className="max-w-2xl">
+          <DialogHeader>
+            <DialogTitle>User Details</DialogTitle>
+            <DialogDescription>
+              View user information and access details.
+            </DialogDescription>
+          </DialogHeader>
+          {viewingUser && (
+            <div className="space-y-4 py-4">
+              <div className="grid gap-4 md:grid-cols-2">
+                <div className="space-y-2">
+                  <Label>Name</Label>
+                  <p className="text-sm font-medium">{viewingUser.name || 'N/A'}</p>
+                </div>
+                <div className="space-y-2">
+                  <Label>Email</Label>
+                  <p className="text-sm font-medium">{viewingUser.email || 'N/A'}</p>
+                </div>
+                <div className="space-y-2">
+                  <Label>Username</Label>
+                  <p className="text-sm font-medium">{viewingUser.username || 'N/A'}</p>
+                </div>
+                <div className="space-y-2">
+                  <Label>User Type</Label>
+                  <Badge variant="outline">{viewingUser.type || viewingUser.userType || 'N/A'}</Badge>
+                </div>
+                <div className="space-y-2">
+                  <Label>Role</Label>
+                  <Badge variant={viewingUser.role === "Admin" ? "default" : "secondary"}>
+                    {viewingUser.role || 'N/A'}
+                  </Badge>
+                </div>
+                <div className="space-y-2">
+                  <Label>Status</Label>
+                  <Badge variant={viewingUser.status === "Active" ? "default" : "secondary"}>
+                    {viewingUser.status || 'N/A'}
+                  </Badge>
+                </div>
+                <div className="space-y-2">
+                  <Label>MFA</Label>
+                  <p className="text-sm font-medium">{viewingUser.mfa ? 'Enforced' : 'Optional'}</p>
+                </div>
+                <div className="space-y-2">
+                  <Label>Subscription</Label>
+                  <p className="text-sm font-medium">{viewingUser.subscription || 'N/A'}</p>
+                </div>
+              </div>
+              {viewingUser.scopes && viewingUser.scopes.length > 0 && (
+                <div className="space-y-2">
+                  <Label>Access Scopes</Label>
+                  <div className="flex flex-wrap gap-2">
+                    {viewingUser.scopes.map((scope, idx) => (
+                      <Badge key={idx} variant="outline">{scope}</Badge>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setIsViewDialogOpen(false)}>
+              Close
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Edit User Dialog */}
+      <Dialog open={isEditDialogOpen} onOpenChange={setIsEditDialogOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Edit User Role</DialogTitle>
+            <DialogDescription>
+              Update the role for {editingUser?.name || editingUser?.email || 'this user'}.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-4 py-4">
+            <div className="space-y-2">
+              <Label htmlFor="editUserRole">Role *</Label>
+              <Select value={editUserRole} onValueChange={setEditUserRole}>
+                <SelectTrigger>
+                  <SelectValue placeholder="Select role" />
+                </SelectTrigger>
+                <SelectContent>
+                  {editingUser?.type?.toLowerCase() === 'internal' ? (
+                    <>
+                      <SelectItem value="internal_trainee">Trainee</SelectItem>
+                      <SelectItem value="internal_security_analyst">Security Analyst</SelectItem>
+                      <SelectItem value="internal_super_admin">Super Admin</SelectItem>
+                    </>
+                  ) : (
+                    <>
+                      <SelectItem value="client_view_only">View-Only</SelectItem>
+                      <SelectItem value="client_custom">Custom</SelectItem>
+                      <SelectItem value="client_admin">Admin</SelectItem>
+                    </>
+                  )}
+                </SelectContent>
+              </Select>
+            </div>
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setIsEditDialogOpen(false)}>
+              Cancel
+            </Button>
+            <Button
+              onClick={async () => {
+                if (!editingUser?.id || !editUserRole) {
+                  toast.error('User ID and role are required')
+                  return
+                }
+                setIsSavingEdit(true)
+                try {
+                  if (editingUser.type?.toLowerCase() === 'internal') {
+                    // Update internal user role
+                    const response = await apiClient.put(`/internal/users/${editingUser.id}/role`, {
+                      roleInternal: editUserRole,
+                    })
+                    if (response.error) {
+                      toast.error(response.error)
+                    } else {
+                      toast.success('User role updated successfully')
+                      setIsEditDialogOpen(false)
+                      fetchUsers()
+                    }
+                  } else {
+                    // For client users, we need to find their subscription and update role there
+                    // This is a simplified version - in production, you'd need to handle multiple subscriptions
+                    toast.info('Client user role updates require subscription context. Please update from the subscription page.')
+                    setIsEditDialogOpen(false)
+                  }
+                } catch (err: any) {
+                  const errorMsg = err?.response?.data?.message || err?.message || 'Failed to update user role'
+                  const errorText = Array.isArray(errorMsg) ? errorMsg.join('. ') : errorMsg
+                  toast.error(errorText)
+                } finally {
+                  setIsSavingEdit(false)
+                }
+              }}
+              disabled={isSavingEdit || !editUserRole}
+            >
+              {isSavingEdit ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
+              Save Changes
+            </Button>
+          </DialogFooter>
         </DialogContent>
       </Dialog>
     </div>

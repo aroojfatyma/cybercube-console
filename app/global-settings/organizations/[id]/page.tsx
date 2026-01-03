@@ -46,6 +46,13 @@ export default function OrganizationDetailPage({ params }: { params: Promise<{ i
   const [isAddDomainDialogOpen, setIsAddDomainDialogOpen] = useState(false)
   const [newDomains, setNewDomains] = useState("")
   const [isAddingDomains, setIsAddingDomains] = useState(false)
+  const [isEditDialogOpen, setIsEditDialogOpen] = useState(false)
+  const [editBrandName, setEditBrandName] = useState("")
+  const [editDomain, setEditDomain] = useState("")
+  const [editCountry, setEditCountry] = useState("")
+  const [editRegion, setEditRegion] = useState("")
+  const [editIndustry, setEditIndustry] = useState("")
+  const [isSavingEdit, setIsSavingEdit] = useState(false)
 
   useEffect(() => {
     params.then(setResolvedParams)
@@ -165,6 +172,25 @@ export default function OrganizationDetailPage({ params }: { params: Promise<{ i
         {organization.subscription && (
           <Badge variant="outline">{organization.subscription}</Badge>
         )}
+        <div className="ml-auto">
+          <Button 
+            size="sm" 
+            variant="outline" 
+            className="bg-transparent"
+            onClick={() => {
+              if (organization) {
+                setEditBrandName(organization.brandName || organization.brand_name || organization.name || "")
+                setEditDomain(organization.domain || "")
+                setEditCountry(organization.country || "")
+                setEditRegion(organization.region || (organization.regions && organization.regions.length > 0 ? organization.regions[0] : ""))
+                setEditIndustry(organization.industry || "")
+                setIsEditDialogOpen(true)
+              }
+            }}
+          >
+            Edit Organization
+          </Button>
+        </div>
       </div>
 
       <Tabs value={activeTab} onValueChange={setActiveTab}>
@@ -351,6 +377,114 @@ export default function OrganizationDetailPage({ params }: { params: Promise<{ i
           </Card>
         </TabsContent>
       </Tabs>
+
+      {/* Edit Organization Dialog */}
+      <Dialog open={isEditDialogOpen} onOpenChange={setIsEditDialogOpen}>
+        <DialogContent className="max-w-2xl">
+          <DialogHeader>
+            <DialogTitle>Edit Organization</DialogTitle>
+            <DialogDescription>
+              Update organization details.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-4 py-4">
+            <div className="space-y-2">
+              <Label htmlFor="editBrandName">Brand Name *</Label>
+              <Input
+                id="editBrandName"
+                value={editBrandName}
+                onChange={(e) => setEditBrandName(e.target.value)}
+                placeholder="Enter brand name"
+              />
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="editDomain">Domain *</Label>
+              <Input
+                id="editDomain"
+                value={editDomain}
+                onChange={(e) => setEditDomain(e.target.value)}
+                placeholder="example.com"
+              />
+            </div>
+            <div className="grid gap-4 md:grid-cols-2">
+              <div className="space-y-2">
+                <Label htmlFor="editCountry">Country</Label>
+                <Input
+                  id="editCountry"
+                  value={editCountry}
+                  onChange={(e) => setEditCountry(e.target.value)}
+                  placeholder="Enter country"
+                />
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="editRegion">Region</Label>
+                <Input
+                  id="editRegion"
+                  value={editRegion}
+                  onChange={(e) => setEditRegion(e.target.value)}
+                  placeholder="Enter region"
+                />
+              </div>
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="editIndustry">Industry</Label>
+              <Input
+                id="editIndustry"
+                value={editIndustry}
+                onChange={(e) => setEditIndustry(e.target.value)}
+                placeholder="Enter industry"
+              />
+            </div>
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setIsEditDialogOpen(false)}>
+              Cancel
+            </Button>
+            <Button
+              onClick={async () => {
+                if (!editBrandName.trim() || !editDomain.trim()) {
+                  toast.error('Brand name and domain are required')
+                  return
+                }
+                setIsSavingEdit(true)
+                try {
+                  const orgId = organization?.id || organization?.organization_id || organization?.org_id || resolvedParams?.id
+                  const response = await apiClient.patch(`/organizations/${orgId}`, {
+                    brandName: editBrandName.trim(),
+                    domain: editDomain.trim(),
+                    country: editCountry.trim() || undefined,
+                    region: editRegion.trim() || undefined,
+                    industry: editIndustry.trim() || undefined,
+                  })
+                  if (response.error) {
+                    toast.error(response.error)
+                  } else {
+                    toast.success('Organization updated successfully')
+                    setIsEditDialogOpen(false)
+                    // Refresh organization data
+                    if (resolvedParams) {
+                      const fetchResponse = await apiClient.get<Organization>(`/organizations/${resolvedParams.id}`)
+                      if (!fetchResponse.error && fetchResponse.data) {
+                        setOrganization(fetchResponse.data)
+                      }
+                    }
+                  }
+                } catch (err: any) {
+                  const errorMsg = err?.response?.data?.message || err?.message || 'Failed to update organization'
+                  const errorText = Array.isArray(errorMsg) ? errorMsg.join('. ') : errorMsg
+                  toast.error(errorText)
+                } finally {
+                  setIsSavingEdit(false)
+                }
+              }}
+              disabled={isSavingEdit}
+            >
+              {isSavingEdit ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
+              Save Changes
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       {/* Add Domain Dialog */}
       <Dialog open={isAddDomainDialogOpen} onOpenChange={setIsAddDomainDialogOpen}>

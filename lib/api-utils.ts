@@ -326,3 +326,53 @@ export async function safeFetchWithAuth(
   })
 }
 
+/**
+ * Extracts domains from organization rawData
+ * Handles the rawData.domains array structure where domains can be:
+ * - String values
+ * - Objects with name property (string or object with nested name)
+ * - Objects with domain property
+ * @param rawData - The rawData object from organization
+ * @returns Array of domain strings
+ */
+export function extractDomainsFromRawData(rawData: any): string[] {
+  if (!rawData || typeof rawData !== 'object') {
+    return []
+  }
+
+  const domains: string[] = []
+
+  // Check if rawData has a domains array
+  if (rawData.domains && Array.isArray(rawData.domains)) {
+    rawData.domains.forEach((item: any) => {
+      if (typeof item === 'string') {
+        domains.push(item)
+      } else if (typeof item === 'object' && item !== null) {
+        // Handle nested name structure: { name: { name: "domain.com", supplier: 1 } }
+        if (item.name) {
+          if (typeof item.name === 'string') {
+            domains.push(item.name)
+          } else if (typeof item.name === 'object' && item.name.name) {
+            domains.push(item.name.name)
+          }
+        }
+        // Handle direct domain property
+        if (item.domain && typeof item.domain === 'string') {
+          domains.push(item.domain)
+        }
+      }
+    })
+  }
+
+  // Also check for single domain/primaryDomain fields
+  if (rawData.domain && typeof rawData.domain === 'string') {
+    domains.push(rawData.domain)
+  }
+  if (rawData.primaryDomain && typeof rawData.primaryDomain === 'string') {
+    domains.push(rawData.primaryDomain)
+  }
+
+  // Remove duplicates and filter out empty strings
+  return [...new Set(domains.filter(domain => domain && domain.trim()))]
+}
+
