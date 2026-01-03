@@ -29,6 +29,11 @@ export async function GET(request: NextRequest) {
       headers,
     })
 
+    // Forward error responses with proper status code
+    if (status >= 400) {
+      return NextResponse.json(data || { error: 'Request failed' }, { status })
+    }
+
     return NextResponse.json(data, { status })
   } catch (error: any) {
     console.error('Users GET route error:', {
@@ -64,6 +69,11 @@ export async function POST(request: NextRequest) {
       },
       body: JSON.stringify(body),
     })
+
+    // Forward error responses with proper status code
+    if (status >= 400) {
+      return NextResponse.json(data || { error: 'Request failed' }, { status })
+    }
 
     return NextResponse.json(data, { status })
   } catch (error: any) {

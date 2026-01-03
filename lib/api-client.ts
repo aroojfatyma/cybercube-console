@@ -200,21 +200,32 @@ class ApiClient {
         let data = await this.parseResponseBody(response)
 
         if (!response.ok) {
+          // Extract error message - handle both array (validation errors) and string messages
+          let errorMessage: string
+          if (Array.isArray(data?.message)) {
+            // Join array of validation errors
+            errorMessage = data.message.join('. ')
+          } else if (data?.message) {
+            errorMessage = data.message
+          } else if (data?.error) {
+            errorMessage = data.error
+          } else {
+            errorMessage = `HTTP ${response.status}: ${response.statusText}`
+          }
+
           if (response.status === 401) {
             this.handleUnauthorizedRedirect()
-            const errorMessage = data?.message || data?.error || `HTTP ${response.status}: ${response.statusText}`
             return {
               error: errorMessage,
-              message: data?.message,
+              message: Array.isArray(data?.message) ? data.message.join('. ') : data?.message,
               status: response.status,
               data,
             }
           }
 
-          const errorMessage = data?.message || data?.error || `HTTP ${response.status}: ${response.statusText}`
           return {
             error: errorMessage,
-            message: data?.message,
+            message: Array.isArray(data?.message) ? data.message.join('. ') : data?.message,
             status: response.status,
             data,
           }

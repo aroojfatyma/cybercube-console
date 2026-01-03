@@ -183,6 +183,17 @@ export default function SubscriptionDetailPage({ params }: { params: Promise<{ i
     ),
   )
 
+  const fetchOrganizationDomains = useCallback(async (orgId: number) => {
+    try {
+      const response = await apiClient.get(`/organizations/${orgId}/domains`)
+      if (!response.error && response.data) {
+        setOrganizationDomains(Array.isArray(response.data) ? response.data : [])
+      }
+    } catch (err: any) {
+      console.error('Failed to fetch organization domains:', err)
+    }
+  }, [])
+
   const fetchSubscription = useCallback(async (id: string) => {
     // Prevent duplicate calls
     if (fetchingSubscriptionRef.current) {
@@ -273,7 +284,7 @@ export default function SubscriptionDetailPage({ params }: { params: Promise<{ i
       setIsLoading(false)
       fetchingSubscriptionRef.current = false
     }
-  }, [router])
+  }, [router, fetchOrganizationDomains])
 
   const fetchCreditBalances = useCallback(async (id: string) => {
     try {
@@ -294,17 +305,6 @@ export default function SubscriptionDetailPage({ params }: { params: Promise<{ i
       }
     } catch (err: any) {
       console.error('Failed to fetch subscription users:', err)
-    }
-  }, [])
-
-  const fetchOrganizationDomains = useCallback(async (orgId: number) => {
-    try {
-      const response = await apiClient.get(`/organizations/${orgId}/domains`)
-      if (!response.error && response.data) {
-        setOrganizationDomains(Array.isArray(response.data) ? response.data : [])
-      }
-    } catch (err: any) {
-      console.error('Failed to fetch organization domains:', err)
     }
   }, [])
 
@@ -382,6 +382,8 @@ export default function SubscriptionDetailPage({ params }: { params: Promise<{ i
         toast.error(response.error)
       } else {
         toast.success('Modules updated successfully')
+        // Refresh subscription to get updated moduleAccesses
+        await fetchSubscription(subscriptionId)
       }
     } catch (err: any) {
       toast.error(err.message || 'Failed to save modules')
@@ -546,7 +548,8 @@ export default function SubscriptionDetailPage({ params }: { params: Promise<{ i
         setAdjustDelta("")
         setAdjustUnit("")
         setAdjustReason("")
-        fetchCreditBalances(subscriptionId)
+        // Refresh credit balances after adjustment
+        await fetchCreditBalances(subscriptionId)
       }
     } catch (err: any) {
       toast.error(err.message || 'Failed to adjust credits')
@@ -1375,12 +1378,12 @@ export default function SubscriptionDetailPage({ params }: { params: Promise<{ i
                   <SelectValue placeholder="Select credit type" />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="USER_SEATS">User Seats</SelectItem>
-                  <SelectItem value="ISSUES_RESCAN">Issues Rescan</SelectItem>
-                  <SelectItem value="TAKEDOWN">Takedown</SelectItem>
-                  <SelectItem value="CUSTOM_ANALYSIS">Custom Analysis</SelectItem>
-                  <SelectItem value="THIRD_PARTY_MONITORING">Third Party Monitoring</SelectItem>
-                  <SelectItem value="VVIP_MONITORING">VVIP Monitoring</SelectItem>
+                  <SelectItem value="user_seats">User Seats</SelectItem>
+                  <SelectItem value="issues_rescan">Issues Rescan</SelectItem>
+                  <SelectItem value="takedown">Takedown</SelectItem>
+                  <SelectItem value="custom_analysis">Custom Analysis</SelectItem>
+                  <SelectItem value="third_party_watchlist">Third Party Watchlist</SelectItem>
+                  <SelectItem value="vvip_profile">VVIP Profile</SelectItem>
                 </SelectContent>
               </Select>
             </div>

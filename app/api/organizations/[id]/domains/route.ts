@@ -26,6 +26,11 @@ export async function GET(
       },
     })
 
+    // Forward error responses with proper status code
+    if (status >= 400) {
+      return NextResponse.json(data || { error: 'Request failed' }, { status })
+    }
+
     return NextResponse.json(data, { status })
   } catch (error: any) {
     console.error('Organization get domains route error:', {
@@ -65,6 +70,11 @@ export async function POST(
       },
       body: JSON.stringify(body),
     })
+
+    // Forward error responses with proper status code
+    if (status >= 400) {
+      return NextResponse.json(data || { error: 'Request failed' }, { status })
+    }
 
     return NextResponse.json(data, { status })
   } catch (error: any) {

@@ -23,6 +23,11 @@ export async function POST(request: NextRequest) {
       body: JSON.stringify(body),
     })
 
+    // Forward error responses with proper status code
+    if (status >= 400) {
+      return NextResponse.json(data || { error: 'Request failed' }, { status })
+    }
+
     return NextResponse.json(data, { status })
   } catch (error: any) {
     console.error('Internal users create route error:', {

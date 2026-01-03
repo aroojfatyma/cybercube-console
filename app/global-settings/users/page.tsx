@@ -1044,8 +1044,59 @@ export default function GlobalUsersPage() {
                       <p className="text-xs text-amber-200">Seat capacity reached. Invite blocked.</p>
                     ) : null}
                     <div className="mt-4 grid gap-2">
-                      <Button className="w-full" disabled={!seatAvailable}>
-                        Send Invitation
+                      <Button 
+                        className="w-full" 
+                        disabled={!seatAvailable || !clientEmail || !clientFullName}
+                        onClick={async () => {
+                          if (!clientEmail || !clientFullName) {
+                            toast.error('Email and full name are required')
+                            return
+                          }
+                          
+                          // Extract first and last name
+                          const nameParts = clientFullName.trim().split(' ')
+                          const firstname = nameParts[0] || ''
+                          const lastname = nameParts.slice(1).join(' ') || firstname
+                          const username = clientEmail.split('@')[0] || clientEmail
+                          
+                          // Map role to API enum
+                          const roleMap: Record<string, string> = {
+                            'View-Only': 'CLIENT_VIEW_ONLY',
+                            'Custom': 'CLIENT_CUSTOM',
+                            'Admin': 'CLIENT_ADMIN',
+                          }
+                          const roles = clientRole ? [roleMap[clientRole] || 'CLIENT_VIEW_ONLY'] : undefined
+                          
+                          try {
+                            // Create user via POST /users
+                            const response = await apiClient.post('/users', {
+                              firstname,
+                              lastname,
+                              username,
+                              email: clientEmail,
+                              userType: 'CLIENT' as const,
+                              roles: roles,
+                            })
+                            
+                            if (response.error) {
+                              toast.error(response.error)
+                            } else {
+                              toast.success('User created successfully')
+                              setIsCreateOpen(false)
+                              resetWizard()
+                              setClientEmail("")
+                              setClientFullName("")
+                              setClientPhone("")
+                              setClientSubscription("")
+                              setClientRole("View-Only")
+                              fetchUsers()
+                            }
+                          } catch (err: any) {
+                            toast.error(err.message || 'Failed to create user')
+                          }
+                        }}
+                      >
+                        Create User
                       </Button>
                       <Button variant="outline" className="w-full bg-transparent">
                         Save as Draft

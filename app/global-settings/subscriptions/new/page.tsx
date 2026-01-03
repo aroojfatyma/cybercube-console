@@ -2,7 +2,7 @@
 
 import Link from "next/link"
 import { useRouter } from "next/navigation"
-import { useMemo, useState } from "react"
+import { useMemo, useState, useEffect } from "react"
 import { AuditLogTimeline } from "@/components/audit-log-timeline"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -14,9 +14,10 @@ import { Switch } from "@/components/ui/switch"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { Textarea } from "@/components/ui/textarea"
 import { cn } from "@/lib/utils"
-import { ShieldCheck } from "lucide-react"
+import { ShieldCheck, Loader2 } from "lucide-react"
 import { apiClient } from "@/lib/api-client"
 import { toast } from "sonner"
+import { useAuth } from "@/contexts/auth-context"
 
 const steps = [
   "Basics",
@@ -91,12 +92,13 @@ type OrgEntry = {
 
 export default function NewSubscriptionPage() {
   const router = useRouter()
+  const { user } = useAuth()
   const [stepIndex, setStepIndex] = useState(0)
   const [subscriptionName, setSubscriptionName] = useState("")
   const [notes, setNotes] = useState("")
-  const [orgs, setOrgs] = useState<OrgEntry[]>([
-    { id: "org-1", name: "Northwind Holdings", domains: ["northwind.com"], sharedApproved: false },
-  ])
+  const [availableOrganizations, setAvailableOrganizations] = useState<any[]>([])
+  const [isLoadingOrgs, setIsLoadingOrgs] = useState(false)
+  const [orgs, setOrgs] = useState<OrgEntry[]>([])
   const [domainInputs, setDomainInputs] = useState<Record<string, string>>({})
   const [domainErrors, setDomainErrors] = useState<Record<string, string>>({})
   const [productState, setProductState] = useState(() =>
@@ -131,6 +133,25 @@ export default function NewSubscriptionPage() {
   const [rateLimit, setRateLimit] = useState("120 req/min")
   const [isActivated, setIsActivated] = useState(false)
   const [isSubmitting, setIsSubmitting] = useState(false)
+
+  // Fetch available organizations
+  useEffect(() => {
+    const fetchOrganizations = async () => {
+      setIsLoadingOrgs(true)
+      try {
+        const response = await apiClient.get('/organizations')
+        if (!response.error && response.data) {
+          const orgList = Array.isArray(response.data) ? response.data : []
+          setAvailableOrganizations(orgList)
+        }
+      } catch (err: any) {
+        console.error('Failed to fetch organizations:', err)
+      } finally {
+        setIsLoadingOrgs(false)
+      }
+    }
+    fetchOrganizations()
+  }, [])
 
   const nameError =
     subscriptionName.trim().length > 0 &&
@@ -183,11 +204,31 @@ export default function NewSubscriptionPage() {
 
   const canActivate = activationChecks.every((check) => check.ok) && !nameError
 
-  const handleAddOrg = () => {
-    setOrgs((prev) => [
-      ...prev,
-      { id: `org-${prev.length + 1}`, name: "", domains: [], sharedApproved: false },
-    ])
+  const handleAddOrg = (orgId?: number, orgName?: string) => {
+    if (orgId && orgName) {
+      // Add from available organizations
+      setOrgs((prev) => {
+        // Check if already added
+        if (prev.some(org => org.id === orgId.toString() || org.name === orgName)) {
+          toast.warning('Organization already added')
+          return prev
+        }
+        return [
+          ...prev,
+          { id: orgId.toString(), name: orgName, domains: [], sharedApproved: false },
+        ]
+      })
+    } else {
+      // Add empty org entry (for manual entry)
+      setOrgs((prev) => [
+        ...prev,
+        { id: `org-${prev.length + 1}`, name: "", domains: [], sharedApproved: false },
+      ])
+    }
+  }
+
+  const handleRemoveOrg = (orgId: string) => {
+    setOrgs((prev) => prev.filter((org) => org.id !== orgId))
   }
 
   const handleDomainAdd = (orgId: string) => {
@@ -214,39 +255,232 @@ export default function NewSubscriptionPage() {
       return
     }
 
+    // Validation
+    if (!subscriptionName.trim()) {
+      toast.error('Subscription name is required')
+      return
+    }
+    if (orgs.length === 0) {
+      toast.error('At least one organization is required')
+      return
+    }
+    if (!termStart || !termEnd) {
+      toast.error('Start date and end date are required')
+      return
+    }
+    if (new Date(termStart) >= new Date(termEnd)) {
+      toast.error('End date must be after start date')
+      return
+    }
+
+    // Get the first organization ID
+    const firstOrg = orgs[0]
+    if (!firstOrg) {
+      toast.error('At least one organization is required')
+      return
+    }
+
+    // Try to get org ID - could be number or string that needs lookup
+    let orgId: number | null = null
+    if (typeof firstOrg.id === 'number') {
+      orgId = firstOrg.id
+    } else if (typeof firstOrg.id === 'string' && !firstOrg.id.startsWith('org-')) {
+      orgId = Number(firstOrg.id)
+    } else {
+      // Need to find organization by name
+      const foundOrg = availableOrganizations.find(o => 
+        (o.brandName || o.brand_name || o.name) === firstOrg.name
+      )
+      if (foundOrg) {
+        orgId = foundOrg.id || foundOrg.organization_id || foundOrg.org_id || null
+      }
+    }
+
+    if (!orgId) {
+      toast.error('Could not find organization ID. Please select a valid organization.')
+      return
+    }
+
+    // Map products to platformAccess
+    const platformAccess: string[] = []
+    if (productState.CubeSight?.enabled) platformAccess.push('EASM')
+    if (productState.CubeX?.enabled) platformAccess.push('DRP')
+    if (productState.CubeIntel?.enabled) platformAccess.push('EASM') // CubeIntel might map to EASM or be separate
+    
+    if (platformAccess.length === 0) {
+      toast.error('At least one product must be enabled')
+      return
+    }
+
+    // Calculate numberOfUsers from seat allocations
+    const numberOfUsers = totalSeats || 1
+
+    // Get createdBy from user context or default to 1
+    const createdBy = user?.id ? Number(user.id) : 1
+
     setIsSubmitting(true)
     try {
-      // Build the subscription payload
+      // Step 1: Create the subscription
       const payload = {
-        subscriptionName: subscriptionName.trim() || 'Untitled Subscription',
-        status: activate ? 'Active' : 'Draft',
-        startDate: termStart || null,
-        endDate: termEnd || null,
-        sla: slaTier,
-        autoRenew: autoRenew,
-        graceDays: parseInt(graceDays) || 14,
-        rateLimit: rateLimit,
-        notes: notes || null,
-        // Add organizations, products, modules, and credits as needed
-        // This structure may need to be adjusted based on your backend API
+        subscriptionName: subscriptionName.trim(),
+        organizationId: orgId,
+        startDate: termStart,
+        endDate: termEnd,
+        platformAccess: platformAccess,
+        numberOfUsers: numberOfUsers,
+        createdBy: createdBy,
       }
 
       const response = await apiClient.post('/subscriptions', payload)
 
       if (response.error) {
         toast.error(response.error)
-      } else {
-        toast.success(activate ? 'Subscription activated successfully' : 'Subscription saved as draft')
-        // Redirect to the subscription detail page or list
-        const subscriptionId = response.data?.id || response.data?.data?.id
-        if (subscriptionId) {
-          router.push(`/global-settings/subscriptions/${subscriptionId}`)
-        } else {
-          router.push('/global-settings/subscriptions')
+        setIsSubmitting(false)
+        return
+      }
+
+      const subscriptionId = response.data?.id || response.data?.data?.id
+      if (!subscriptionId) {
+        toast.error('Subscription created but could not get ID')
+        setIsSubmitting(false)
+        return
+      }
+
+      // Step 2: Attach organizations (if multiple)
+      if (orgs.length > 1) {
+        const orgIds = orgs.map(org => {
+          if (typeof org.id === 'number') return org.id
+          const found = availableOrganizations.find(o => 
+            (o.brandName || o.brand_name || o.name) === org.name
+          )
+          return found?.id || found?.organization_id || found?.org_id
+        }).filter(Boolean) as number[]
+
+        if (orgIds.length > 0) {
+          try {
+            await apiClient.post(`/subscriptions/${subscriptionId}/organizations`, {
+              organizationIds: orgIds
+            })
+          } catch (err: any) {
+            console.error('Failed to attach organizations:', err)
+            // Show error but continue with subscription creation
+            const errorMsg = err?.response?.data?.message || err?.message || 'Failed to attach organizations'
+            const errorText = Array.isArray(errorMsg) ? errorMsg.join('. ') : errorMsg
+            toast.error(errorText)
+            // Continue anyway
+          }
         }
       }
+
+      // Step 3: Set modules
+      const modules = Object.entries(productState)
+        .filter(([_, state]) => state.enabled)
+        .map(([productName, state]) => ({
+          product: productName === "CubeSight" ? "EASM" : productName === "CubeX" ? "DRP" : "CUBEINTEL",
+          subModules: Object.entries(state.modules)
+            .filter(([_, enabled]) => enabled)
+            .map(([module, _]) => module),
+        }))
+
+      if (modules.length > 0) {
+        try {
+          await apiClient.put(`/subscriptions/${subscriptionId}/modules`, { modules })
+        } catch (err: any) {
+          console.error('Failed to set modules:', err)
+          // Show error but continue
+          const errorMsg = err?.response?.data?.message || err?.message || 'Failed to set modules'
+          const errorText = Array.isArray(errorMsg) ? errorMsg.join('. ') : errorMsg
+          toast.error(errorText)
+          // Continue anyway
+        }
+      }
+
+      // Step 4: Set policy
+      try {
+        await apiClient.put(`/subscriptions/${subscriptionId}/policy`, {
+          startDate: termStart,
+          endDate: termEnd,
+          autoRenew: autoRenew,
+          graceDays: parseInt(graceDays) || 14,
+          slaTier: slaTier,
+        })
+      } catch (err: any) {
+        console.error('Failed to set policy:', err)
+        // Show error but continue
+        const errorMsg = err?.response?.data?.message || err?.message || 'Failed to set policy'
+        const errorText = Array.isArray(errorMsg) ? errorMsg.join('. ') : errorMsg
+        toast.error(errorText)
+        // Continue anyway
+      }
+
+      // Step 5: Allocate credits if any
+      const creditAllocationsToSend = Object.entries(creditAllocations)
+        .filter(([_, allocation]) => allocation.value > 0)
+        .map(([key, allocation]) => {
+          // Map credit keys to product and creditType
+          const isCubeSight = key.includes('cubesight')
+          const isCubeX = key.includes('cubex')
+          const product = isCubeSight ? 'EASM' : isCubeX ? 'DRP' : 'CUBEINTEL'
+          
+          // Map credit keys to API creditType enum values (lowercase with underscores)
+          let creditType = 'user_seats' // default
+          if (key.includes('issues_rescan')) {
+            creditType = 'issues_rescan'
+          } else if (key.includes('third_party')) {
+            // Handle both third_party_monitoring and third_party_watchlist
+            creditType = 'third_party_watchlist'
+          } else if (key.includes('vvip')) {
+            // Handle both vvip_monitoring and vvip_profile
+            creditType = 'vvip_profile'
+          } else if (key.includes('takedown')) {
+            creditType = 'takedown'
+          } else if (key.includes('custom_analysis')) {
+            creditType = 'custom_analysis'
+          }
+
+          return {
+            product,
+            creditType,
+            quantity: allocation.value,
+            unit: key.includes('seats') ? 'seats' : 'credits',
+            reason: allocation.reason || 'initial_allocation',
+          }
+        })
+
+      if (creditAllocationsToSend.length > 0) {
+        try {
+          await apiClient.post(`/subscriptions/${subscriptionId}/credits/allocate`, {
+            allocations: creditAllocationsToSend
+          })
+        } catch (err: any) {
+          console.error('Failed to allocate credits:', err)
+          // Show error but continue
+          const errorMsg = err?.response?.data?.message || err?.message || 'Failed to allocate credits'
+          const errorText = Array.isArray(errorMsg) ? errorMsg.join('. ') : errorMsg
+          toast.error(errorText)
+          // Continue anyway
+        }
+      }
+
+      // Step 6: Activate if requested
+      if (activate) {
+        try {
+          await apiClient.post(`/subscriptions/${subscriptionId}/activate`)
+        } catch (err: any) {
+          console.error('Failed to activate subscription:', err)
+          const errorMsg = err?.response?.data?.message || err?.message || 'Failed to activate subscription'
+          const errorText = Array.isArray(errorMsg) ? errorMsg.join('. ') : errorMsg
+          toast.warning(`Subscription created but activation failed: ${errorText}. You can activate it manually.`)
+        }
+      }
+
+      toast.success(activate ? 'Subscription created and activated successfully' : 'Subscription created successfully')
+      router.push(`/global-settings/subscriptions/${subscriptionId}`)
     } catch (err: any) {
-      toast.error(err.message || 'Failed to create subscription')
+      // Extract error message from API response
+      const errorMsg = err?.response?.data?.message || err?.message || 'Failed to create subscription'
+      const errorText = Array.isArray(errorMsg) ? errorMsg.join('. ') : errorMsg
+      toast.error(errorText)
     } finally {
       setIsSubmitting(false)
     }
@@ -340,9 +574,42 @@ export default function NewSubscriptionPage() {
                     Add organizations and attach domains to scope the subscription.
                   </p>
                 </div>
-                <Button size="sm" variant="outline" className="bg-transparent" onClick={handleAddOrg}>
-                  Add Organization
-                </Button>
+                <div className="flex gap-2">
+                  {availableOrganizations.length > 0 && (
+                    <Select
+                      onValueChange={(value) => {
+                        const org = availableOrganizations.find(o => 
+                          (o.id?.toString() || o.organization_id?.toString() || o.org_id?.toString()) === value
+                        )
+                        if (org) {
+                          const orgId = org.id || org.organization_id || org.org_id
+                          const orgName = org.brandName || org.brand_name || org.name
+                          if (orgId && orgName) {
+                            handleAddOrg(Number(orgId), orgName)
+                          }
+                        }
+                      }}
+                    >
+                      <SelectTrigger className="w-[200px]">
+                        <SelectValue placeholder="Select Organization" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {availableOrganizations.map((org) => {
+                          const orgId = org.id || org.organization_id || org.org_id
+                          const orgName = org.brandName || org.brand_name || org.name
+                          return (
+                            <SelectItem key={orgId} value={orgId?.toString() || ''}>
+                              {orgName || 'Unnamed Organization'}
+                            </SelectItem>
+                          )
+                        })}
+                      </SelectContent>
+                    </Select>
+                  )}
+                  <Button size="sm" variant="outline" className="bg-transparent" onClick={() => handleAddOrg()}>
+                    Add Manually
+                  </Button>
+                </div>
               </div>
               <div className="grid gap-4">
                 {orgs.map((org) => {
@@ -350,65 +617,77 @@ export default function NewSubscriptionPage() {
                   return (
                     <Card key={org.id} className="border border-border/80">
                       <CardContent className="space-y-4 p-4">
-                        <div className="grid gap-3 md:grid-cols-[1.1fr_0.9fr]">
-                          <div className="space-y-2">
-                            <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                              Organization Name
-                            </p>
-                            <Input
-                              value={org.name}
-                              onChange={(event) =>
-                                setOrgs((prev) =>
-                                  prev.map((item) => (item.id === org.id ? { ...item, name: event.target.value } : item)),
-                                )
-                              }
-                              placeholder="Northwind Holdings"
-                            />
-                          </div>
-                          <div className="space-y-2">
-                            <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                              Add Domain
-                            </p>
-                            <div className="flex gap-2">
-                              <Input
-                                value={domainInputs[org.id] ?? ""}
-                                onChange={(event) =>
-                                  setDomainInputs((prev) => ({ ...prev, [org.id]: event.target.value }))
-                                }
-                                placeholder="example.com"
-                              />
-                              <Button type="button" onClick={() => handleDomainAdd(org.id)}>
-                                Add
-                              </Button>
+                        <div className="flex items-start justify-between gap-4">
+                          <div className="flex-1 space-y-4">
+                            <div className="grid gap-3 md:grid-cols-[1.1fr_0.9fr]">
+                              <div className="space-y-2">
+                                <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                                  Organization Name
+                                </p>
+                                <Input
+                                  value={org.name}
+                                  onChange={(event) =>
+                                    setOrgs((prev) =>
+                                      prev.map((item) => (item.id === org.id ? { ...item, name: event.target.value } : item)),
+                                    )
+                                  }
+                                  placeholder="Northwind Holdings"
+                                />
+                              </div>
+                              <div className="space-y-2">
+                                <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                                  Add Domain
+                                </p>
+                                <div className="flex gap-2">
+                                  <Input
+                                    value={domainInputs[org.id] ?? ""}
+                                    onChange={(event) =>
+                                      setDomainInputs((prev) => ({ ...prev, [org.id]: event.target.value }))
+                                    }
+                                    placeholder="example.com"
+                                  />
+                                  <Button type="button" onClick={() => handleDomainAdd(org.id)}>
+                                    Add
+                                  </Button>
+                                </div>
+                                {domainErrors[org.id] ? (
+                                  <p className="text-xs text-destructive">{domainErrors[org.id]}</p>
+                                ) : null}
+                              </div>
                             </div>
-                            {domainErrors[org.id] ? (
-                              <p className="text-xs text-destructive">{domainErrors[org.id]}</p>
+                            <div className="flex flex-wrap gap-2">
+                              {org.domains.map((domain) => (
+                                <Badge key={domain} variant="outline">
+                                  {domain}
+                                </Badge>
+                              ))}
+                            </div>
+                            {sharedDetected ? (
+                              <div className="rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-amber-200">
+                                shared_domain detected. Approve to continue.
+                                <div className="mt-2 flex items-center justify-between">
+                                  <span>Approve shared domain</span>
+                                  <Switch
+                                    checked={org.sharedApproved}
+                                    onCheckedChange={(checked) =>
+                                      setOrgs((prev) =>
+                                        prev.map((item) => (item.id === org.id ? { ...item, sharedApproved: checked } : item)),
+                                      )
+                                    }
+                                  />
+                                </div>
+                              </div>
                             ) : null}
                           </div>
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            onClick={() => handleRemoveOrg(org.id)}
+                            className="text-destructive hover:text-destructive"
+                          >
+                            Remove
+                          </Button>
                         </div>
-                        <div className="flex flex-wrap gap-2">
-                          {org.domains.map((domain) => (
-                            <Badge key={domain} variant="outline">
-                              {domain}
-                            </Badge>
-                          ))}
-                        </div>
-                        {sharedDetected ? (
-                          <div className="rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-amber-200">
-                            shared_domain detected. Approve to continue.
-                            <div className="mt-2 flex items-center justify-between">
-                              <span>Approve shared domain</span>
-                              <Switch
-                                checked={org.sharedApproved}
-                                onCheckedChange={(checked) =>
-                                  setOrgs((prev) =>
-                                    prev.map((item) => (item.id === org.id ? { ...item, sharedApproved: checked } : item)),
-                                  )
-                                }
-                              />
-                            </div>
-                          </div>
-                        ) : null}
                       </CardContent>
                     </Card>
                   )

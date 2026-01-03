@@ -12,6 +12,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Building2, FileCheck2, Loader2 } from "lucide-react"
 import { apiClient } from "@/lib/api-client"
 import { toast } from "sonner"
+import { useAuth } from "@/contexts/auth-context"
 
 const industries = [
   "Technology",
@@ -41,6 +42,7 @@ const regionOptions = [
 
 export default function NewOrganizationPage() {
   const router = useRouter()
+  const { user } = useAuth()
   const [isLoading, setIsLoading] = useState(false)
   const [formData, setFormData] = useState({
     brandName: "",
@@ -70,13 +72,19 @@ export default function NewOrganizationPage() {
 
     setIsLoading(true)
     try {
+      // Get createdBy from user context or default to 1
+      const createdBy = user?.id ? Number(user.id) : 1
+      
+      // API expects region as a single string, not array
+      const region = formData.region || (formData.regions.length > 0 ? formData.regions[0] : undefined)
+      
       const orgData = {
         brandName: formData.brandName,
         domain: formData.domain,
         country: formData.country || undefined,
         industry: formData.industry || undefined,
-        region: formData.regions.length > 0 ? formData.regions.join(',') : (formData.region || undefined),
-        createdBy: 1
+        region: region,
+        createdBy: createdBy
       }
       
       const response = await apiClient.post('/organizations', orgData)

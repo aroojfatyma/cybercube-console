@@ -27,6 +27,11 @@ export async function POST(
       body: JSON.stringify(body),
     })
 
+    // Forward the error response with proper status code
+    if (status >= 400) {
+      return NextResponse.json(data || { error: 'Request failed' }, { status })
+    }
+
     return NextResponse.json(data, { status })
   } catch (error: any) {
     console.error('Subscription allocate credits route error:', {

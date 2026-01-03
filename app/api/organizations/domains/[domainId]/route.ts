@@ -31,12 +31,9 @@ export async function DELETE(
       return new NextResponse(null, { status: 204 })
     }
 
-    // If there's an error from the backend, preserve it
+    // Forward error responses with proper status code
     if (status >= 400) {
-      return NextResponse.json(
-        data || { error: `HTTP ${status}: Request failed` },
-        { status }
-      )
+      return NextResponse.json(data || { error: 'Request failed' }, { status })
     }
 
     return NextResponse.json(data || { message: 'Domain removed successfully' }, { status })
