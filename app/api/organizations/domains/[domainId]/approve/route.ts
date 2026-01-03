@@ -1,0 +1,44 @@
+import { NextRequest, NextResponse } from 'next/server'
+import { API_CONFIG } from '@/lib/api-config'
+import { safeFetch } from '@/lib/api-utils'
+
+export async function POST(
+  request: NextRequest,
+  { params }: { params: Promise<{ domainId: string }> }
+) {
+  try {
+    const resolvedParams = await params
+    const authHeader = request.headers.get('authorization')
+    const { domainId } = resolvedParams
+    const body = await request.json()
+    
+    if (!authHeader) {
+      return NextResponse.json(
+        { error: 'Authorization header is required' },
+        { status: 401 }
+      )
+    }
+
+    const { data, status } = await safeFetch(`${API_CONFIG.baseURL}/organizations/domains/${domainId}/approve`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': authHeader,
+      },
+      body: JSON.stringify(body),
+    })
+
+    return NextResponse.json(data, { status })
+  } catch (error: any) {
+    console.error('Approve shared domain route error:', {
+      message: error.message,
+      stack: error.stack,
+      apiUrl: API_CONFIG.baseURL,
+    })
+    return NextResponse.json(
+      { error: error.message || 'Internal server error' },
+      { status: 500 }
+    )
+  }
+}
+

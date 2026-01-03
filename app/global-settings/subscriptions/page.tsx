@@ -101,6 +101,10 @@ export default function GlobalSubscriptionsPage() {
             }
           }
           
+          // Handle organization data from API
+          const orgCount = sub.orgs || (sub.organization ? 1 : 0)
+          const orgNames = sub.orgNames || (sub.organization ? [sub.organization.brandName || sub.organization.brand_name || sub.organization.name || 'Unnamed Organization'] : [])
+          
           return {
             ...sub,
             id: sub.id?.toString() || 'N/A',
@@ -109,12 +113,12 @@ export default function GlobalSubscriptionsPage() {
             termStart: sub.startDate || sub.termStart || '',
             termEnd: sub.endDate || sub.termEnd || '',
             products: sub.platformAccess || sub.platforms || sub.products || [],
-            orgs: sub.orgs || 0,
+            orgs: orgCount,
             domains: sub.domains || 0,
-            seatUsed: sub.seatUsed || 0,
-            seatTotal: sub.seatTotal || 0,
+            seatUsed: sub.seatUsed || sub.numberOfUsers || 0,
+            seatTotal: sub.seatTotal || sub.numberOfUsers || 0,
             creditsHealth: sub.creditsHealth || 0,
-            orgNames: sub.orgNames || [],
+            orgNames: orgNames,
             domainList: sub.domainList || [],
           }
         })
@@ -270,9 +274,28 @@ export default function GlobalSubscriptionsPage() {
                         <Button size="sm" variant="ghost">
                           Edit
                         </Button>
-                        <Button size="sm" variant="ghost">
-                          Close
-                        </Button>
+                        {sub.status === 'Active' && (
+                          <Button 
+                            size="sm" 
+                            variant="ghost"
+                            onClick={async () => {
+                              if (!confirm('Are you sure you want to close this subscription? This action cannot be undone.')) return
+                              try {
+                                const response = await apiClient.post(`/subscriptions/${sub.id}/close`)
+                                if (response.error) {
+                                  toast.error(response.error)
+                                } else {
+                                  toast.success('Subscription closed successfully')
+                                  fetchSubscriptions()
+                                }
+                              } catch (err: any) {
+                                toast.error(err.message || 'Failed to close subscription')
+                              }
+                            }}
+                          >
+                            Close
+                          </Button>
+                        )}
                       </div>
                     </TableCell>
                   </TableRow>

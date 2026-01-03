@@ -1,6 +1,6 @@
 "use client"
 
-import { useMemo, useState, useEffect } from "react"
+import { useMemo, useState, useEffect, useCallback } from "react"
 import { useRouter } from "next/navigation"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -13,6 +13,8 @@ import { Textarea } from "@/components/ui/textarea"
 import { Building2, ShieldCheck, Loader2 } from "lucide-react"
 import { apiClient } from "@/lib/api-client"
 import { toast } from "sonner"
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
+import { Label } from "@/components/ui/label"
 
 interface Organization {
   id?: number
@@ -39,6 +41,11 @@ export default function OrganizationDetailPage({ params }: { params: Promise<{ i
   const [organization, setOrganization] = useState<Organization | null>(null)
   const [isLoading, setIsLoading] = useState(true)
   const [resolvedParams, setResolvedParams] = useState<{ id: string } | null>(null)
+  const [domains, setDomains] = useState<any[]>([])
+  const [isLoadingDomains, setIsLoadingDomains] = useState(false)
+  const [isAddDomainDialogOpen, setIsAddDomainDialogOpen] = useState(false)
+  const [newDomains, setNewDomains] = useState("")
+  const [isAddingDomains, setIsAddingDomains] = useState(false)
 
   useEffect(() => {
     params.then(setResolvedParams)
@@ -69,6 +76,71 @@ export default function OrganizationDetailPage({ params }: { params: Promise<{ i
     fetchOrganization()
   }, [resolvedParams, router])
 
+  const fetchDomains = useCallback(async (orgId: string | number) => {
+    setIsLoadingDomains(true)
+    try {
+      const response = await apiClient.get(`/organizations/${orgId}/domains`)
+      if (!response.error && response.data) {
+        setDomains(Array.isArray(response.data) ? response.data : [])
+      }
+    } catch (err: any) {
+      console.error('Failed to fetch domains:', err)
+      setDomains([])
+    } finally {
+      setIsLoadingDomains(false)
+    }
+  }, [])
+
+  useEffect(() => {
+    if (resolvedParams?.id) {
+      const orgId = organization?.id || organization?.organization_id || organization?.org_id || resolvedParams.id
+      fetchDomains(orgId as string)
+    }
+  }, [resolvedParams, organization, fetchDomains])
+
+  const handleAddDomains = async () => {
+    if (!resolvedParams?.id || !newDomains.trim()) {
+      toast.error('Please enter at least one domain')
+      return
+    }
+    const orgId = organization?.id || organization?.organization_id || organization?.org_id || resolvedParams.id
+    setIsAddingDomains(true)
+    try {
+      const domainList = newDomains.split(',').map(d => d.trim()).filter(d => d.length > 0)
+      const response = await apiClient.post(`/organizations/${orgId}/domains`, {
+        domains: domainList,
+      })
+      if (response.error) {
+        toast.error(response.error)
+      } else {
+        toast.success('Domains added successfully')
+        setIsAddDomainDialogOpen(false)
+        setNewDomains("")
+        fetchDomains(orgId as string)
+      }
+    } catch (err: any) {
+      toast.error(err.message || 'Failed to add domains')
+    } finally {
+      setIsAddingDomains(false)
+    }
+  }
+
+  const handleRemoveDomain = async (domainId: number) => {
+    if (!confirm('Are you sure you want to remove this domain?')) return
+    try {
+      const response = await apiClient.delete(`/organizations/domains/${domainId}`)
+      if (response.error) {
+        toast.error(response.error)
+      } else {
+        toast.success('Domain removed successfully')
+        const orgId = organization?.id || organization?.organization_id || organization?.org_id || resolvedParams?.id
+        if (orgId) fetchDomains(orgId as string)
+      }
+    } catch (err: any) {
+      toast.error(err.message || 'Failed to remove domain')
+    }
+  }
+
   if (isLoading || !organization) {
     return (
       <div className="flex items-center justify-center p-8">
@@ -79,7 +151,6 @@ export default function OrganizationDetailPage({ params }: { params: Promise<{ i
 
   const orgId = organization.organization_id || organization.org_id || organization.id || resolvedParams?.id || 'N/A'
   const orgName = organization.brandName || organization.brand_name || organization.name || 'Unnamed Organization'
-  const domains = organization.domains || (organization.domain ? [organization.domain] : [])
   const regions = organization.regions || (organization.region ? [organization.region] : [])
 
   return (
@@ -145,38 +216,58 @@ export default function OrganizationDetailPage({ params }: { params: Promise<{ i
           <Card>
             <CardHeader className="flex flex-col gap-2 md:flex-row md:items-center md:justify-between">
               <CardTitle>Domains & Brand Names</CardTitle>
-              <Button size="sm">Add Domain</Button>
+              <Button size="sm" onClick={() => setIsAddDomainDialogOpen(true)}>Add Domain</Button>
             </CardHeader>
             <CardContent>
               <div className="rounded-lg border border-border bg-card/60">
-                <Table>
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead>Domain</TableHead>
-                      <TableHead>Status</TableHead>
-                      <TableHead>Validation</TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {domains.length > 0 ? (
-                      domains.map((domain, idx) => (
-                        <TableRow key={idx} className="text-sm">
-                          <TableCell className="font-semibold text-foreground">{domain}</TableCell>
-                          <TableCell>
-                            <Badge variant="secondary">Active</Badge>
-                          </TableCell>
-                          <TableCell className="text-muted-foreground">DNS verified</TableCell>
-                        </TableRow>
-                      ))
-                    ) : (
+                {isLoadingDomains ? (
+                  <div className="flex items-center justify-center p-8">
+                    <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
+                  </div>
+                ) : (
+                  <Table>
+                    <TableHeader>
                       <TableRow>
-                        <TableCell colSpan={3} className="text-center text-muted-foreground">
-                          No domains configured
-                        </TableCell>
+                        <TableHead>Domain</TableHead>
+                        <TableHead>Status</TableHead>
+                        <TableHead>Type</TableHead>
+                        <TableHead>Actions</TableHead>
                       </TableRow>
-                    )}
-                  </TableBody>
-                </Table>
+                    </TableHeader>
+                    <TableBody>
+                      {domains.length > 0 ? (
+                        domains.map((domain: any) => (
+                          <TableRow key={domain.id || domain.domain} className="text-sm">
+                            <TableCell className="font-semibold text-foreground">{domain.domain || domain.name}</TableCell>
+                            <TableCell>
+                              <Badge variant={domain.status === 'approved' || domain.isShared === false ? "default" : "secondary"}>
+                                {domain.status === 'pending' ? 'Pending' : domain.isShared ? 'Shared' : 'Active'}
+                              </Badge>
+                            </TableCell>
+                            <TableCell className="text-muted-foreground">
+                              {domain.isShared ? 'Shared Domain' : 'Organization Domain'}
+                            </TableCell>
+                            <TableCell>
+                              <Button 
+                                size="sm" 
+                                variant="ghost"
+                                onClick={() => handleRemoveDomain(domain.id)}
+                              >
+                                Remove
+                              </Button>
+                            </TableCell>
+                          </TableRow>
+                        ))
+                      ) : (
+                        <TableRow>
+                          <TableCell colSpan={4} className="text-center text-muted-foreground">
+                            No domains configured
+                          </TableCell>
+                        </TableRow>
+                      )}
+                    </TableBody>
+                  </Table>
+                )}
               </div>
             </CardContent>
           </Card>
@@ -260,6 +351,42 @@ export default function OrganizationDetailPage({ params }: { params: Promise<{ i
           </Card>
         </TabsContent>
       </Tabs>
+
+      {/* Add Domain Dialog */}
+      <Dialog open={isAddDomainDialogOpen} onOpenChange={setIsAddDomainDialogOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Add Domains</DialogTitle>
+            <DialogDescription>
+              Add one or more domains to this organization. Separate multiple domains with commas.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-4 py-4">
+            <div className="space-y-2">
+              <Label htmlFor="newDomains">Domains *</Label>
+              <Textarea
+                id="newDomains"
+                value={newDomains}
+                onChange={(e) => setNewDomains(e.target.value)}
+                placeholder="example.com, www.example.com, api.example.com"
+                rows={4}
+              />
+              <p className="text-xs text-muted-foreground">
+                Enter domains separated by commas. Each domain will be added to the organization.
+              </p>
+            </div>
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setIsAddDomainDialogOpen(false)}>
+              Cancel
+            </Button>
+            <Button onClick={handleAddDomains} disabled={isAddingDomains || !newDomains.trim()}>
+              {isAddingDomains ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
+              Add Domains
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   )
 }

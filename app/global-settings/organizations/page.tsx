@@ -9,10 +9,13 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
-import { Building2, Plus, Search, Loader2 } from "lucide-react"
+import { Building2, Plus, Search, Loader2, AlertCircle } from "lucide-react"
 import { apiClient } from "@/lib/api-client"
 import { extractArrayData } from "@/lib/api-utils"
 import { toast } from "sonner"
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
+import { Label } from "@/components/ui/label"
+import { Textarea } from "@/components/ui/textarea"
 
 interface Organization {
   id?: number
@@ -41,6 +44,11 @@ export default function GlobalOrganizationsPage() {
   const [organizations, setOrganizations] = useState<Organization[]>([])
   const [isLoading, setIsLoading] = useState(false)
   const fetchingOrganizationsRef = useRef(false)
+  const [pendingSharedDomains, setPendingSharedDomains] = useState<any[]>([])
+  const [isPendingDomainsDialogOpen, setIsPendingDomainsDialogOpen] = useState(false)
+  const [isApproving, setIsApproving] = useState(false)
+  const [approvingDomainId, setApprovingDomainId] = useState<number | null>(null)
+  const [approveReason, setApproveReason] = useState("")
 
   const fetchOrganizations = useCallback(async () => {
     // Prevent duplicate calls
@@ -70,9 +78,50 @@ export default function GlobalOrganizationsPage() {
     }
   }, [])
 
+  const fetchPendingSharedDomains = useCallback(async () => {
+    try {
+      const response = await apiClient.get('/organizations/domains/shared/pending')
+      if (!response.error && response.data) {
+        setPendingSharedDomains(Array.isArray(response.data) ? response.data : [])
+      }
+    } catch (err: any) {
+      console.error('Failed to fetch pending shared domains:', err)
+      setPendingSharedDomains([])
+    }
+  }, [])
+
+  const handleApproveSharedDomain = async (domainId: number) => {
+    if (!approveReason.trim()) {
+      toast.error('Please provide a reason for approval')
+      return
+    }
+    setIsApproving(true)
+    setApprovingDomainId(domainId)
+    try {
+      const response = await apiClient.post(`/organizations/domains/${domainId}/approve`, {
+        reason: approveReason,
+        approvedBy: 1, // Should come from authenticated user
+      })
+      if (response.error) {
+        toast.error(response.error)
+      } else {
+        toast.success('Shared domain approved successfully')
+        setApproveReason("")
+        setApprovingDomainId(null)
+        fetchPendingSharedDomains()
+      }
+    } catch (err: any) {
+      toast.error(err.message || 'Failed to approve shared domain')
+    } finally {
+      setIsApproving(false)
+      setApprovingDomainId(null)
+    }
+  }
+
   useEffect(() => {
     fetchOrganizations()
-  }, [fetchOrganizations])
+    fetchPendingSharedDomains()
+  }, [fetchOrganizations, fetchPendingSharedDomains])
 
   const filteredOrganizations = useMemo(() => {
     const query = searchQuery.trim().toLowerCase()
@@ -115,12 +164,27 @@ export default function GlobalOrganizationsPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-center gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2">
           <Building2 className="h-5 w-5" />
           <h1 className="text-3xl font-bold">Organization Management</h1>
         </div>
-        <Badge variant="secondary">Applies across DRP + EASM immediately</Badge>
+        <div className="flex items-center gap-2">
+          {pendingSharedDomains.length > 0 && (
+            <Button 
+              variant="outline" 
+              onClick={() => setIsPendingDomainsDialogOpen(true)}
+              className="relative"
+            >
+              <AlertCircle className="mr-2 h-4 w-4" />
+              Pending Shared Domains
+              <span className="ml-2 rounded-full bg-destructive px-2 py-0.5 text-xs text-destructive-foreground">
+                {pendingSharedDomains.length}
+              </span>
+            </Button>
+          )}
+          <Badge variant="secondary">Applies across DRP + EASM immediately</Badge>
+        </div>
       </div>
 
       <Card>
@@ -247,6 +311,71 @@ export default function GlobalOrganizationsPage() {
         </CardContent>
       </Card>
 
+      {/* Pending Shared Domains Dialog */}
+      <Dialog open={isPendingDomainsDialogOpen} onOpenChange={setIsPendingDomainsDialogOpen}>
+        <DialogContent className="max-w-3xl max-h-[80vh] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle>Pending Shared Domains</DialogTitle>
+            <DialogDescription>
+              Review and approve shared domains that require approval.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-4 py-4">
+            {pendingSharedDomains.length === 0 ? (
+              <p className="text-sm text-muted-foreground text-center py-8">No pending shared domains</p>
+            ) : (
+              <div className="space-y-4">
+                {pendingSharedDomains.map((domain: any) => (
+                  <Card key={domain.id} className="border border-border">
+                    <CardContent className="p-4 space-y-3">
+                      <div className="flex items-start justify-between">
+                        <div>
+                          <p className="font-semibold text-foreground">{domain.domain || domain.name}</p>
+                          {domain.organization && (
+                            <p className="text-sm text-muted-foreground">
+                              Organization: {domain.organization.name || domain.organization.brandName || 'N/A'}
+                            </p>
+                          )}
+                        </div>
+                        <Badge variant="secondary">Pending Approval</Badge>
+                      </div>
+                      <div className="space-y-2">
+                        <Label htmlFor={`reason-${domain.id}`}>Approval Reason *</Label>
+                        <Textarea
+                          id={`reason-${domain.id}`}
+                          value={approvingDomainId === domain.id ? approveReason : ""}
+                          onChange={(e) => setApproveReason(e.target.value)}
+                          placeholder="Reason for approving this shared domain"
+                          rows={2}
+                        />
+                      </div>
+                      <Button
+                        size="sm"
+                        onClick={() => handleApproveSharedDomain(domain.id)}
+                        disabled={isApproving && approvingDomainId === domain.id}
+                      >
+                        {isApproving && approvingDomainId === domain.id ? (
+                          <>
+                            <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                            Approving...
+                          </>
+                        ) : (
+                          'Approve'
+                        )}
+                      </Button>
+                    </CardContent>
+                  </Card>
+                ))}
+              </div>
+            )}
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setIsPendingDomainsDialogOpen(false)}>
+              Close
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   )
 }

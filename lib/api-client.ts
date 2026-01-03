@@ -84,24 +84,36 @@ class ApiClient {
       
       // Special handling for organizations endpoint - route to specific API route
       if (path.startsWith('/organizations')) {
-        // Route /organizations/{id} to /api/organizations/[id], otherwise route to /api/organizations
-        const orgIdMatch = path.match(/^\/organizations\/([^\/]+)$/)
-        if (orgIdMatch) {
-          return `/api/organizations/${orgIdMatch[1]}${query}`
-        }
-        // Route organizations endpoint to specific API route, preserving query parameters
-        return `/api/organizations${query}`
+        // Handle nested organization routes like /organizations/{id}/domains, /organizations/domains/shared/pending, etc.
+        // Extract the path after /organizations and route it
+        const orgPath = path.replace(/^\/organizations/, '')
+        return `/api/organizations${orgPath}${query}`
       }
       
       // Special handling for subscriptions endpoint - route to specific API route
       if (path.startsWith('/subscriptions')) {
-        // Route /subscriptions/{id} to /api/subscriptions/[id], otherwise route to /api/subscriptions
-        const subIdMatch = path.match(/^\/subscriptions\/([^\/]+)$/)
-        if (subIdMatch) {
-          return `/api/subscriptions/${subIdMatch[1]}${query}`
+        // Handle nested subscription routes like /subscriptions/{id}/organizations, /subscriptions/{id}/credits/allocate, etc.
+        // Route these through Next.js API routes (they will be handled by dynamic routes)
+        // Extract the path after /subscriptions and route it
+        const subPath = path.replace(/^\/subscriptions/, '')
+        return `/api/subscriptions${subPath}${query}`
+      }
+      
+      // Special handling for internal/users endpoint
+      if (path.startsWith('/internal/users')) {
+        // Route /internal/users/{id}/role to /api/internal/users/[id]/role
+        const userIdRoleMatch = path.match(/^\/internal\/users\/([^\/]+)\/role$/)
+        if (userIdRoleMatch) {
+          return `/api/internal/users/${userIdRoleMatch[1]}/role${query}`
         }
-        // Route subscriptions endpoint to specific API route, preserving query parameters
-        return `/api/subscriptions${query}`
+        // Route /internal/users to /api/internal/users
+        return `/api/internal/users${query}`
+      }
+      
+      // Special handling for usage endpoint
+      if (path.startsWith('/usage')) {
+        // Route /usage/debit to /api/usage/debit
+        return `/api${path}${query}`
       }
       
       // For all other endpoints: route through Next.js API proxy to avoid CORS issues

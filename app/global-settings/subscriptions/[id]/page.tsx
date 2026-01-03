@@ -11,7 +11,11 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Switch } from "@/components/ui/switch"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
-import { ShieldCheck, Users } from "lucide-react"
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
+import { Label } from "@/components/ui/label"
+import { Checkbox } from "@/components/ui/checkbox"
+import { Textarea } from "@/components/ui/textarea"
+import { ShieldCheck, Users, Loader2 } from "lucide-react"
 import { apiClient } from "@/lib/api-client"
 import { toast } from "sonner"
 
@@ -25,14 +29,30 @@ interface Subscription {
   startDate?: string
   endDate?: string
   sla?: string
+  slaTier?: string
   autoRenew?: boolean
   graceDays?: number | string
   rateLimit?: string
+  organization?: {
+    id?: number
+    name?: string
+    brandName?: string
+    brand_name?: string
+    org_id?: string
+    organization_id?: string
+    country?: string
+  }
   orgs?: Array<{
     name?: string
     domains?: string[]
     country?: string
   }>
+  moduleAccesses?: Array<{
+    id?: number
+    product?: string
+    subModules?: string[]
+  }>
+  platformAccess?: string[]
 }
 
 const productCatalog = [
@@ -119,6 +139,34 @@ export default function SubscriptionDetailPage({ params }: { params: Promise<{ i
   const [isLoading, setIsLoading] = useState(true)
   const [subscriptionId, setSubscriptionId] = useState<string | null>(null)
   const fetchingSubscriptionRef = useRef(false)
+  const [creditBalances, setCreditBalances] = useState<any[]>([])
+  const [subscriptionUsers, setSubscriptionUsers] = useState<any[]>([])
+  const [moduleAccesses, setModuleAccesses] = useState<any[]>([])
+  const [organizationDomains, setOrganizationDomains] = useState<any[]>([])
+  const [isRenewDialogOpen, setIsRenewDialogOpen] = useState(false)
+  const [isCloseDialogOpen, setIsCloseDialogOpen] = useState(false)
+  const [renewEndDate, setRenewEndDate] = useState("")
+  const [isSavingModules, setIsSavingModules] = useState(false)
+  const [isSavingPolicy, setIsSavingPolicy] = useState(false)
+  const [isActivating, setIsActivating] = useState(false)
+  const [isInviteDialogOpen, setIsInviteDialogOpen] = useState(false)
+  const [inviteEmail, setInviteEmail] = useState("")
+  const [invitePhone, setInvitePhone] = useState("")
+  const [inviteRole, setInviteRole] = useState("client_admin")
+  const [isInviting, setIsInviting] = useState(false)
+  const [editingUserRole, setEditingUserRole] = useState<{ userId: number; currentRole: string } | null>(null)
+  const [isAttachOrgDialogOpen, setIsAttachOrgDialogOpen] = useState(false)
+  const [availableOrganizations, setAvailableOrganizations] = useState<any[]>([])
+  const [selectedOrgIds, setSelectedOrgIds] = useState<number[]>([])
+  const [isAttachingOrgs, setIsAttachingOrgs] = useState(false)
+  const [isAllocateCreditsDialogOpen, setIsAllocateCreditsDialogOpen] = useState(false)
+  const [isAdjustCreditsDialogOpen, setIsAdjustCreditsDialogOpen] = useState(false)
+  const [adjustCreditProduct, setAdjustCreditProduct] = useState("")
+  const [adjustCreditType, setAdjustCreditType] = useState("")
+  const [adjustDelta, setAdjustDelta] = useState("")
+  const [adjustUnit, setAdjustUnit] = useState("")
+  const [adjustReason, setAdjustReason] = useState("")
+  const [isAdjusting, setIsAdjusting] = useState(false)
   const [productState, setProductState] = useState(() =>
     Object.fromEntries(
       productCatalog.map((product) => [
@@ -153,18 +201,69 @@ export default function SubscriptionDetailPage({ params }: { params: Promise<{ i
       } else {
         const sub = response.data
         if (sub) {
+          // Convert organization object to array for UI compatibility
+          const orgs = sub.organization ? [{
+            id: sub.organization.id,
+            name: sub.organization.brandName || sub.organization.brand_name || sub.organization.name,
+            country: sub.organization.country,
+          }] : (sub.orgs || [])
+          
           setSubscription({
             id: sub.id?.toString() || id,
             name: sub.subscriptionName || sub.name || 'Unnamed Subscription',
             status: sub.status || 'Active',
             termStart: sub.startDate || sub.termStart || '',
             termEnd: sub.endDate || sub.termEnd || '',
-            sla: sub.sla || 'Gold',
+            sla: sub.slaTier || sub.sla || 'Gold',
             autoRenew: sub.autoRenew ?? true,
             graceDays: sub.graceDays || 14,
             rateLimit: sub.rateLimit || '120 req/min',
-            orgs: sub.orgs || [],
+            orgs: orgs,
+            organization: sub.organization,
+            moduleAccesses: sub.moduleAccesses || [],
           })
+          
+          // Set module state from API response
+          if (sub.moduleAccesses && Array.isArray(sub.moduleAccesses) && sub.moduleAccesses.length > 0) {
+            setModuleAccesses(sub.moduleAccesses)
+            // Update product state based on API response
+            const newProductState = { ...productState }
+            sub.moduleAccesses.forEach((ma: any) => {
+              const productName = ma.product === 'EASM' ? 'CubeSight' : ma.product === 'DRP' ? 'CubeX' : 'CubeIntel'
+              if (newProductState[productName]) {
+                newProductState[productName].enabled = true
+                // Map sub-modules - match module names to enabled state
+                if (ma.subModules && Array.isArray(ma.subModules)) {
+                  // Reset all modules for this product first
+                  Object.keys(newProductState[productName].modules).forEach(moduleKey => {
+                    newProductState[productName].modules[moduleKey] = false
+                  })
+                  // Then enable the ones from API
+                  ma.subModules.forEach((subModule: string) => {
+                    // Try to match the subModule name to our catalog modules
+                    const matchingModule = productCatalog
+                      .find(p => p.name === productName)
+                      ?.modules.find(m => m.toLowerCase().includes(subModule.toLowerCase()) || subModule.toLowerCase().includes(m.toLowerCase()))
+                    if (matchingModule) {
+                      newProductState[productName].modules[matchingModule] = true
+                    } else {
+                      // If no exact match, enable by subModule name
+                      newProductState[productName].modules[subModule] = true
+                    }
+                  })
+                }
+              }
+            })
+            setProductState(newProductState)
+          } else {
+            // If no moduleAccesses in response, keep default state
+            setModuleAccesses([])
+          }
+          
+          // Fetch organization domains if organization exists
+          if (sub.organization?.id) {
+            fetchOrganizationDomains(sub.organization.id)
+          }
         }
       }
     } catch (err: any) {
@@ -176,12 +275,303 @@ export default function SubscriptionDetailPage({ params }: { params: Promise<{ i
     }
   }, [router])
 
+  const fetchCreditBalances = useCallback(async (id: string) => {
+    try {
+      const response = await apiClient.get(`/subscriptions/${id}/credits/balances`)
+      if (!response.error && response.data) {
+        setCreditBalances(Array.isArray(response.data) ? response.data : [])
+      }
+    } catch (err: any) {
+      console.error('Failed to fetch credit balances:', err)
+    }
+  }, [])
+
+  const fetchSubscriptionUsers = useCallback(async (id: string) => {
+    try {
+      const response = await apiClient.get(`/subscriptions/${id}/access-review`)
+      if (!response.error && response.data) {
+        setSubscriptionUsers(Array.isArray(response.data) ? response.data : [])
+      }
+    } catch (err: any) {
+      console.error('Failed to fetch subscription users:', err)
+    }
+  }, [])
+
+  const fetchOrganizationDomains = useCallback(async (orgId: number) => {
+    try {
+      const response = await apiClient.get(`/organizations/${orgId}/domains`)
+      if (!response.error && response.data) {
+        setOrganizationDomains(Array.isArray(response.data) ? response.data : [])
+      }
+    } catch (err: any) {
+      console.error('Failed to fetch organization domains:', err)
+    }
+  }, [])
+
+  const handleActivate = async () => {
+    if (!subscriptionId) return
+    setIsActivating(true)
+    try {
+      const response = await apiClient.post(`/subscriptions/${subscriptionId}/activate`)
+      if (response.error) {
+        toast.error(response.error)
+      } else {
+        toast.success('Subscription activated successfully')
+        fetchSubscription(subscriptionId)
+      }
+    } catch (err: any) {
+      toast.error(err.message || 'Failed to activate subscription')
+    } finally {
+      setIsActivating(false)
+    }
+  }
+
+  const handleRenew = async () => {
+    if (!subscriptionId || !renewEndDate) {
+      toast.error('Please provide an end date')
+      return
+    }
+    try {
+      const response = await apiClient.post(`/subscriptions/${subscriptionId}/renew`, {
+        endDate: renewEndDate,
+      })
+      if (response.error) {
+        toast.error(response.error)
+      } else {
+        toast.success('Subscription renewed successfully')
+        setIsRenewDialogOpen(false)
+        setRenewEndDate("")
+        fetchSubscription(subscriptionId)
+      }
+    } catch (err: any) {
+      toast.error(err.message || 'Failed to renew subscription')
+    }
+  }
+
+  const handleClose = async () => {
+    if (!subscriptionId) return
+    try {
+      const response = await apiClient.post(`/subscriptions/${subscriptionId}/close`)
+      if (response.error) {
+        toast.error(response.error)
+      } else {
+        toast.success('Subscription closed successfully')
+        setIsCloseDialogOpen(false)
+        fetchSubscription(subscriptionId)
+      }
+    } catch (err: any) {
+      toast.error(err.message || 'Failed to close subscription')
+    }
+  }
+
+  const handleSaveModules = async () => {
+    if (!subscriptionId) return
+    setIsSavingModules(true)
+    try {
+      const modules = Object.entries(productState)
+        .filter(([_, state]) => state.enabled)
+        .map(([productName, state]) => ({
+          product: productName === "CubeSight" ? "EASM" : productName === "CubeX" ? "DRP" : "CUBEINTEL",
+          subModules: Object.entries(state.modules)
+            .filter(([_, enabled]) => enabled)
+            .map(([module, _]) => module),
+        }))
+
+      const response = await apiClient.put(`/subscriptions/${subscriptionId}/modules`, { modules })
+      if (response.error) {
+        toast.error(response.error)
+      } else {
+        toast.success('Modules updated successfully')
+      }
+    } catch (err: any) {
+      toast.error(err.message || 'Failed to save modules')
+    } finally {
+      setIsSavingModules(false)
+    }
+  }
+
+  const handleSavePolicy = async () => {
+    if (!subscriptionId || !subscription) return
+    setIsSavingPolicy(true)
+    try {
+      const policyData: any = {}
+      if (subscription.termStart) policyData.startDate = subscription.termStart
+      if (subscription.termEnd) policyData.endDate = subscription.termEnd
+      if (subscription.autoRenew !== undefined) policyData.autoRenew = subscription.autoRenew
+      if (subscription.graceDays) policyData.graceDays = Number(subscription.graceDays)
+      if (subscription.sla) policyData.slaTier = subscription.sla
+
+      const response = await apiClient.put(`/subscriptions/${subscriptionId}/policy`, policyData)
+      if (response.error) {
+        toast.error(response.error)
+      } else {
+        toast.success('Policy updated successfully')
+        fetchSubscription(subscriptionId)
+      }
+    } catch (err: any) {
+      toast.error(err.message || 'Failed to save policy')
+    } finally {
+      setIsSavingPolicy(false)
+    }
+  }
+
+  const handleInviteUser = async () => {
+    if (!subscriptionId || !inviteEmail || !invitePhone) {
+      toast.error('Email and phone are required')
+      return
+    }
+    setIsInviting(true)
+    try {
+      const response = await apiClient.post(`/subscriptions/${subscriptionId}/users/invite`, {
+        email: inviteEmail,
+        phone: invitePhone,
+        role: inviteRole,
+        scopeBindings: [
+          {
+            scopeType: 'subscription',
+            scopeId: Number(subscriptionId),
+          },
+        ],
+      })
+      if (response.error) {
+        toast.error(response.error)
+      } else {
+        toast.success('User invited successfully')
+        setIsInviteDialogOpen(false)
+        setInviteEmail("")
+        setInvitePhone("")
+        setInviteRole("client_admin")
+        fetchSubscriptionUsers(subscriptionId)
+      }
+    } catch (err: any) {
+      toast.error(err.message || 'Failed to invite user')
+    } finally {
+      setIsInviting(false)
+    }
+  }
+
+  const handleUpdateUserRole = async (userId: number, newRole: string) => {
+    if (!subscriptionId) return
+    try {
+      const response = await apiClient.put(`/subscriptions/${subscriptionId}/users/${userId}/role`, {
+        role: newRole,
+      })
+      if (response.error) {
+        toast.error(response.error)
+      } else {
+        toast.success('User role updated successfully')
+        setEditingUserRole(null)
+        fetchSubscriptionUsers(subscriptionId)
+      }
+    } catch (err: any) {
+      toast.error(err.message || 'Failed to update user role')
+    }
+  }
+
+  const handleRemoveUser = async (userId: number) => {
+    if (!subscriptionId) return
+    if (!confirm('Are you sure you want to remove this user from the subscription?')) return
+    try {
+      const response = await apiClient.delete(`/subscriptions/${subscriptionId}/users/${userId}`)
+      if (response.error) {
+        toast.error(response.error)
+      } else {
+        toast.success('User removed successfully')
+        fetchSubscriptionUsers(subscriptionId)
+      }
+    } catch (err: any) {
+      toast.error(err.message || 'Failed to remove user')
+    }
+  }
+
+  const fetchAvailableOrganizations = useCallback(async () => {
+    try {
+      const response = await apiClient.get('/organizations')
+      if (!response.error && response.data) {
+        const orgs = Array.isArray(response.data) ? response.data : []
+        setAvailableOrganizations(orgs)
+      }
+    } catch (err: any) {
+      console.error('Failed to fetch organizations:', err)
+    }
+  }, [])
+
+  const handleAttachOrganizations = async () => {
+    if (!subscriptionId || selectedOrgIds.length === 0) {
+      toast.error('Please select at least one organization')
+      return
+    }
+    setIsAttachingOrgs(true)
+    try {
+      const response = await apiClient.post(`/subscriptions/${subscriptionId}/organizations`, {
+        organizationIds: selectedOrgIds,
+      })
+      if (response.error) {
+        toast.error(response.error)
+      } else {
+        toast.success('Organizations attached successfully')
+        setIsAttachOrgDialogOpen(false)
+        setSelectedOrgIds([])
+        // Refresh subscription data after attaching organizations
+        await fetchSubscription(subscriptionId)
+      }
+    } catch (err: any) {
+      toast.error(err.message || 'Failed to attach organizations')
+    } finally {
+      setIsAttachingOrgs(false)
+    }
+  }
+
+  const handleAdjustCredits = async () => {
+    if (!subscriptionId || !adjustCreditProduct || !adjustCreditType || !adjustDelta || !adjustUnit || !adjustReason) {
+      toast.error('Please fill all fields')
+      return
+    }
+    setIsAdjusting(true)
+    try {
+      const response = await apiClient.post(`/subscriptions/${subscriptionId}/credits/adjust`, {
+        product: adjustCreditProduct,
+        creditType: adjustCreditType,
+        delta: Number(adjustDelta),
+        unit: adjustUnit,
+        reason: adjustReason,
+      })
+      if (response.error) {
+        toast.error(response.error)
+      } else {
+        toast.success('Credits adjusted successfully')
+        setIsAdjustCreditsDialogOpen(false)
+        setAdjustCreditProduct("")
+        setAdjustCreditType("")
+        setAdjustDelta("")
+        setAdjustUnit("")
+        setAdjustReason("")
+        fetchCreditBalances(subscriptionId)
+      }
+    } catch (err: any) {
+      toast.error(err.message || 'Failed to adjust credits')
+    } finally {
+      setIsAdjusting(false)
+    }
+  }
+
   useEffect(() => {
     params.then(({ id }) => {
       setSubscriptionId(id)
       fetchSubscription(id)
+      fetchCreditBalances(id)
+      fetchSubscriptionUsers(id)
     })
-  }, [params, fetchSubscription])
+  }, [params, fetchSubscription, fetchCreditBalances, fetchSubscriptionUsers])
+  
+  // Refresh organization domains when subscription orgs change
+  useEffect(() => {
+    if (subscription?.organization?.id) {
+      fetchOrganizationDomains(subscription.organization.id)
+    } else if (subscription?.orgs && subscription.orgs.length > 0 && (subscription.orgs[0] as any).id) {
+      fetchOrganizationDomains((subscription.orgs[0] as any).id)
+    }
+  }, [subscription?.organization?.id, subscription?.orgs, fetchOrganizationDomains])
 
   if (isLoading) {
     return (
@@ -226,7 +616,18 @@ export default function SubscriptionDetailPage({ params }: { params: Promise<{ i
           <Button size="sm" variant="outline" className="bg-transparent">
             Edit Subscription
           </Button>
-          <Button size="sm">Renew</Button>
+          {subscription?.status === 'Draft' && (
+            <Button size="sm" onClick={handleActivate} disabled={isActivating}>
+              {isActivating ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
+              Activate
+            </Button>
+          )}
+          {subscription?.status === 'Active' && (
+            <>
+              <Button size="sm" onClick={() => setIsRenewDialogOpen(true)}>Renew</Button>
+              <Button size="sm" variant="destructive" onClick={() => setIsCloseDialogOpen(true)}>Close</Button>
+            </>
+          )}
         </div>
       </div>
 
@@ -262,12 +663,12 @@ export default function SubscriptionDetailPage({ params }: { params: Promise<{ i
               </div>
               <div className="rounded-lg border border-border bg-muted/20 p-4">
                 <p className="text-xs uppercase tracking-wide text-muted-foreground">Organizations</p>
-                <p className="mt-2 text-lg font-semibold text-foreground">{subscription.orgs?.length || 0}</p>
+                <p className="mt-2 text-lg font-semibold text-foreground">{subscription.orgs?.length || (subscription.organization ? 1 : 0)}</p>
               </div>
               <div className="rounded-lg border border-border bg-muted/20 p-4">
                 <p className="text-xs uppercase tracking-wide text-muted-foreground">Domains</p>
                 <p className="mt-2 text-lg font-semibold text-foreground">
-                  {subscription.orgs?.reduce((sum, org) => sum + (org.domains?.length || 0), 0) || 0}
+                  {organizationDomains.length || 0}
                 </p>
               </div>
             </CardContent>
@@ -278,7 +679,10 @@ export default function SubscriptionDetailPage({ params }: { params: Promise<{ i
           <Card>
             <CardHeader className="flex flex-col gap-2 md:flex-row md:items-center md:justify-between">
               <CardTitle>Organizations & Domains</CardTitle>
-              <Button size="sm">Add Organization</Button>
+              <Button size="sm" onClick={() => {
+                setIsAttachOrgDialogOpen(true)
+                fetchAvailableOrganizations()
+              }}>Add Organization</Button>
             </CardHeader>
             <CardContent>
               <div className="rounded-lg border border-border bg-card/60">
@@ -293,30 +697,79 @@ export default function SubscriptionDetailPage({ params }: { params: Promise<{ i
                   </TableHeader>
                   <TableBody>
                     {subscription.orgs && subscription.orgs.length > 0 ? (
-                      subscription.orgs.map((org, index) => (
-                        <TableRow key={org.name || index} className="text-sm">
-                          <TableCell className="font-semibold text-foreground">{org.name || 'Unnamed Organization'}</TableCell>
-                          <TableCell>
-                            <div className="flex flex-wrap gap-1">
-                              {(org.domains || []).length > 0 ? (
-                                org.domains!.map((domain) => (
-                                  <Badge key={domain} variant="outline">
-                                    {domain}
-                                  </Badge>
-                                ))
-                              ) : (
-                                <span className="text-xs text-muted-foreground">No domains</span>
+                      subscription.orgs.map((org, index) => {
+                        // Get domains for this organization
+                        const orgId = (org as any).id || subscription.organization?.id
+                        const orgDomains = orgId ? organizationDomains.filter(d => d.organizationId === orgId || d.organization?.id === orgId) : []
+                        
+                        return (
+                          <TableRow key={org.name || orgId || index} className="text-sm">
+                            <TableCell className="font-semibold text-foreground">{org.name || 'Unnamed Organization'}</TableCell>
+                            <TableCell>
+                              <div className="flex flex-wrap gap-1">
+                                {orgDomains.length > 0 ? (
+                                  orgDomains.map((domain: any) => (
+                                    <Badge key={domain.id || domain.domain} variant="outline">
+                                      {domain.domain || domain.name}
+                                    </Badge>
+                                  ))
+                                ) : (org as any).domains && (org as any).domains.length > 0 ? (
+                                  (org as any).domains.map((domain: string) => (
+                                    <Badge key={domain} variant="outline">
+                                      {domain}
+                                    </Badge>
+                                  ))
+                                ) : (
+                                  <span className="text-xs text-muted-foreground">No domains</span>
+                                )}
+                              </div>
+                            </TableCell>
+                            <TableCell>{org.country || 'N/A'}</TableCell>
+                            <TableCell>
+                              {orgId && (
+                                <Button 
+                                  size="sm" 
+                                  variant="outline" 
+                                  className="bg-transparent"
+                                  onClick={() => router.push(`/global-settings/organizations/${orgId}`)}
+                                >
+                                  Manage Domains
+                                </Button>
                               )}
-                            </div>
-                          </TableCell>
-                          <TableCell>{org.country || 'N/A'}</TableCell>
-                          <TableCell>
-                            <Button size="sm" variant="outline" className="bg-transparent">
-                              Manage Domains
-                            </Button>
-                          </TableCell>
-                        </TableRow>
-                      ))
+                            </TableCell>
+                          </TableRow>
+                        )
+                      })
+                    ) : subscription.organization ? (
+                      <TableRow className="text-sm">
+                        <TableCell className="font-semibold text-foreground">
+                          {subscription.organization.brandName || subscription.organization.brand_name || subscription.organization.name || 'Unnamed Organization'}
+                        </TableCell>
+                        <TableCell>
+                          <div className="flex flex-wrap gap-1">
+                            {organizationDomains.length > 0 ? (
+                              organizationDomains.map((domain: any) => (
+                                <Badge key={domain.id || domain.domain} variant="outline">
+                                  {domain.domain || domain.name}
+                                </Badge>
+                              ))
+                            ) : (
+                              <span className="text-xs text-muted-foreground">No domains</span>
+                            )}
+                          </div>
+                        </TableCell>
+                        <TableCell>{subscription.organization.country || 'N/A'}</TableCell>
+                        <TableCell>
+                          <Button 
+                            size="sm" 
+                            variant="outline" 
+                            className="bg-transparent"
+                            onClick={() => router.push(`/global-settings/organizations/${subscription.organization?.id}`)}
+                          >
+                            Manage Domains
+                          </Button>
+                        </TableCell>
+                      </TableRow>
                     ) : (
                       <TableRow>
                         <TableCell colSpan={4} className="text-center text-muted-foreground">
@@ -332,6 +785,12 @@ export default function SubscriptionDetailPage({ params }: { params: Promise<{ i
         </TabsContent>
 
         <TabsContent value="modules" className="mt-4 space-y-4">
+          <div className="flex justify-end mb-4">
+            <Button onClick={handleSaveModules} disabled={isSavingModules}>
+              {isSavingModules ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
+              Save Modules
+            </Button>
+          </div>
           <div className="grid gap-4 lg:grid-cols-3">
             {productCatalog.map((product) => {
               const current = productState[product.name]
@@ -405,23 +864,41 @@ export default function SubscriptionDetailPage({ params }: { params: Promise<{ i
 
         <TabsContent value="credits" className="mt-4 space-y-4">
           <Card>
-            <CardHeader>
+            <CardHeader className="flex flex-row items-center justify-between">
               <CardTitle>Credit Balances</CardTitle>
+              <div className="flex gap-2">
+                <Button size="sm" variant="outline" onClick={() => setIsAllocateCreditsDialogOpen(true)}>
+                  Allocate Credits
+                </Button>
+                <Button size="sm" variant="outline" onClick={() => setIsAdjustCreditsDialogOpen(true)}>
+                  Adjust Credits
+                </Button>
+              </div>
             </CardHeader>
             <CardContent className="grid gap-3 md:grid-cols-3">
-              {[
-                { label: "CubeX takedown", value: 320, threshold: "80%" },
-                { label: "CubeSight rescan", value: 1400, threshold: "50%" },
-                { label: "CubeX user seats", value: 28, threshold: "100%" },
-                { label: "CubeSight monitoring", value: 90, threshold: "60%" },
-                { label: "CubeSight VVIP", value: 45, threshold: "70%" },
-              ].map((item) => (
-                <div key={item.label} className="rounded-lg border border-border bg-muted/20 p-3">
-                  <p className="text-xs text-muted-foreground">{item.label}</p>
-                  <p className="mt-2 text-lg font-semibold text-foreground">{item.value}</p>
-                  <p className="text-xs text-amber-300">Threshold alert {item.threshold}</p>
-                </div>
-              ))}
+              {creditBalances.length > 0 ? (
+                creditBalances.map((balance: any) => (
+                  <div key={`${balance.product}-${balance.creditType}`} className="rounded-lg border border-border bg-muted/20 p-3">
+                    <p className="text-xs text-muted-foreground">{balance.product} {balance.creditType}</p>
+                    <p className="mt-2 text-lg font-semibold text-foreground">{balance.balance || 0}</p>
+                    <p className="text-xs text-amber-300">Unit: {balance.unit || 'N/A'}</p>
+                  </div>
+                ))
+              ) : (
+                [
+                  { label: "CubeX takedown", value: 320, threshold: "80%" },
+                  { label: "CubeSight rescan", value: 1400, threshold: "50%" },
+                  { label: "CubeX user seats", value: 28, threshold: "100%" },
+                  { label: "CubeSight monitoring", value: 90, threshold: "60%" },
+                  { label: "CubeSight VVIP", value: 45, threshold: "70%" },
+                ].map((item) => (
+                  <div key={item.label} className="rounded-lg border border-border bg-muted/20 p-3">
+                    <p className="text-xs text-muted-foreground">{item.label}</p>
+                    <p className="mt-2 text-lg font-semibold text-foreground">{item.value}</p>
+                    <p className="text-xs text-amber-300">Threshold alert {item.threshold}</p>
+                  </div>
+                ))
+              )}
             </CardContent>
           </Card>
 
@@ -509,21 +986,36 @@ export default function SubscriptionDetailPage({ params }: { params: Promise<{ i
 
         <TabsContent value="policy" className="mt-4 space-y-4">
           <Card>
-            <CardHeader>
+            <CardHeader className="flex flex-row items-center justify-between">
               <CardTitle>Policies & Renewal</CardTitle>
+              <Button onClick={handleSavePolicy} disabled={isSavingPolicy} size="sm">
+                {isSavingPolicy ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
+                Save Policy
+              </Button>
             </CardHeader>
             <CardContent className="grid gap-4 md:grid-cols-2">
               <div className="space-y-2">
                 <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Term Start</p>
-                <Input defaultValue={subscription.termStart || ''} />
+                <Input 
+                  value={subscription.termStart || ''} 
+                  onChange={(e) => setSubscription(prev => prev ? { ...prev, termStart: e.target.value } : null)}
+                  type="date"
+                />
               </div>
               <div className="space-y-2">
                 <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Term End</p>
-                <Input defaultValue={subscription.termEnd || ''} />
+                <Input 
+                  value={subscription.termEnd || ''} 
+                  onChange={(e) => setSubscription(prev => prev ? { ...prev, termEnd: e.target.value } : null)}
+                  type="date"
+                />
               </div>
               <div className="space-y-2">
                 <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">SLA Tier</p>
-                <Select defaultValue={subscription.sla || 'Gold'}>
+                <Select 
+                  value={subscription.sla || 'Gold'}
+                  onValueChange={(value) => setSubscription(prev => prev ? { ...prev, sla: value } : null)}
+                >
                   <SelectTrigger>
                     <SelectValue />
                   </SelectTrigger>
@@ -538,7 +1030,11 @@ export default function SubscriptionDetailPage({ params }: { params: Promise<{ i
               </div>
               <div className="space-y-2">
                 <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Grace Days</p>
-                <Input defaultValue={subscription.graceDays?.toString() || '14'} />
+                <Input 
+                  value={subscription.graceDays?.toString() || '14'} 
+                  onChange={(e) => setSubscription(prev => prev ? { ...prev, graceDays: e.target.value } : null)}
+                  type="number"
+                />
               </div>
               <div className="space-y-2">
                 <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Rate Limits</p>
@@ -549,14 +1045,17 @@ export default function SubscriptionDetailPage({ params }: { params: Promise<{ i
                   <p className="text-sm font-semibold">Auto-Renew</p>
                   <p className="text-xs text-muted-foreground">Apply renewal at term end.</p>
                 </div>
-                <Switch defaultChecked={subscription.autoRenew ?? true} />
+                <Switch 
+                  checked={subscription.autoRenew ?? true}
+                  onCheckedChange={(checked) => setSubscription(prev => prev ? { ...prev, autoRenew: checked } : null)}
+                />
               </div>
             </CardContent>
           </Card>
           <Card>
             <CardHeader className="flex flex-col gap-2 md:flex-row md:items-center md:justify-between">
               <CardTitle>Renewal Notices</CardTitle>
-              <Button size="sm">Renew Subscription</Button>
+              <Button size="sm" onClick={() => setIsRenewDialogOpen(true)}>Renew Subscription</Button>
             </CardHeader>
             <CardContent className="space-y-2 text-sm text-muted-foreground">
               <div className="rounded-lg border border-border bg-muted/20 p-3">T-30: Renewal reminder</div>
@@ -570,7 +1069,7 @@ export default function SubscriptionDetailPage({ params }: { params: Promise<{ i
           <Card>
             <CardHeader className="flex flex-col gap-2 md:flex-row md:items-center md:justify-between">
               <CardTitle>Subscription Users</CardTitle>
-              <Button size="sm">
+              <Button size="sm" onClick={() => setIsInviteDialogOpen(true)}>
                 <Users className="mr-2 h-4 w-4" />
                 Invite User
               </Button>
@@ -588,37 +1087,86 @@ export default function SubscriptionDetailPage({ params }: { params: Promise<{ i
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {subscriptionUsers.map((user) => (
-                      <TableRow key={user.id} className="text-sm">
-                        <TableCell>
-                          <div className="space-y-1">
-                            <p className="font-semibold text-foreground">{user.name}</p>
-                            <p className="text-xs text-muted-foreground">{user.email}</p>
-                          </div>
-                        </TableCell>
-                        <TableCell>{user.role}</TableCell>
-                        <TableCell>
-                          <Badge variant={user.status === "Active" ? "default" : "secondary"}>{user.status}</Badge>
-                        </TableCell>
-                        <TableCell className="text-muted-foreground">{user.scope}</TableCell>
-                        <TableCell>
-                          <div className="flex flex-wrap gap-2">
-                            <Button size="sm" variant="outline" className="bg-transparent">
-                              Change Role
-                            </Button>
-                            <Button size="sm" variant="ghost">
-                              Suspend
-                            </Button>
-                          </div>
+                    {subscriptionUsers.length === 0 ? (
+                      <TableRow>
+                        <TableCell colSpan={5} className="text-center text-muted-foreground">
+                          No users found
                         </TableCell>
                       </TableRow>
-                    ))}
+                    ) : (
+                      subscriptionUsers.map((user: any) => (
+                        <TableRow key={user.userId} className="text-sm">
+                          <TableCell>
+                            <div className="space-y-1">
+                              <p className="font-semibold text-foreground">{user.email}</p>
+                              <p className="text-xs text-muted-foreground">User ID: {user.userId}</p>
+                            </div>
+                          </TableCell>
+                          <TableCell>
+                            {editingUserRole?.userId === user.userId ? (
+                              <Select
+                                value={editingUserRole.currentRole}
+                                onValueChange={(value) => {
+                                  handleUpdateUserRole(user.userId, value)
+                                  setEditingUserRole(null)
+                                }}
+                              >
+                                <SelectTrigger className="w-[140px]">
+                                  <SelectValue />
+                                </SelectTrigger>
+                                <SelectContent>
+                                  <SelectItem value="client_admin">Admin</SelectItem>
+                                  <SelectItem value="client_user">View-Only</SelectItem>
+                                </SelectContent>
+                              </Select>
+                            ) : (
+                              <span>{user.role || 'N/A'}</span>
+                            )}
+                          </TableCell>
+                          <TableCell>
+                            <Badge variant="secondary">
+                              {user.expiresAt && new Date(user.expiresAt) > new Date() ? "Active" : "Invited"}
+                            </Badge>
+                          </TableCell>
+                          <TableCell className="text-muted-foreground">
+                            {user.scopeType || 'Subscription'}
+                          </TableCell>
+                          <TableCell>
+                            <div className="flex flex-wrap gap-2">
+                              <Button 
+                                size="sm" 
+                                variant="outline" 
+                                className="bg-transparent"
+                                onClick={() => setEditingUserRole({ userId: user.userId, currentRole: user.role || 'client_admin' })}
+                              >
+                                Change Role
+                              </Button>
+                              <Button 
+                                size="sm" 
+                                variant="ghost"
+                                onClick={() => handleRemoveUser(user.userId)}
+                              >
+                                Remove
+                              </Button>
+                            </div>
+                          </TableCell>
+                        </TableRow>
+                      ))
+                    )}
                   </TableBody>
                 </Table>
               </div>
               <div className="mt-4 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-                <Button size="sm" variant="outline" className="bg-transparent">
-                  Access Review
+                <Button 
+                  size="sm" 
+                  variant="outline" 
+                  className="bg-transparent"
+                  onClick={() => {
+                    fetchSubscriptionUsers(subscriptionId!)
+                    toast.info('Access review data refreshed')
+                  }}
+                >
+                  Refresh Access Review
                 </Button>
                 <span>Quarterly reviews recommended for subscription-scoped users.</span>
               </div>
@@ -630,6 +1178,261 @@ export default function SubscriptionDetailPage({ params }: { params: Promise<{ i
           <AuditLogTimeline title="Audit Log" entries={auditEntries} />
         </TabsContent>
       </Tabs>
+
+      {/* Renew Dialog */}
+      <Dialog open={isRenewDialogOpen} onOpenChange={setIsRenewDialogOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Renew Subscription</DialogTitle>
+            <DialogDescription>
+              Set a new end date for this subscription renewal.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-4 py-4">
+            <div className="space-y-2">
+              <Label htmlFor="renewEndDate">End Date</Label>
+              <Input
+                id="renewEndDate"
+                type="date"
+                value={renewEndDate}
+                onChange={(e) => setRenewEndDate(e.target.value)}
+              />
+            </div>
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setIsRenewDialogOpen(false)}>
+              Cancel
+            </Button>
+            <Button onClick={handleRenew} disabled={!renewEndDate}>
+              Renew
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Close Dialog */}
+      <Dialog open={isCloseDialogOpen} onOpenChange={setIsCloseDialogOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Close Subscription</DialogTitle>
+            <DialogDescription>
+              Are you sure you want to permanently close this subscription? This action cannot be undone.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setIsCloseDialogOpen(false)}>
+              Cancel
+            </Button>
+            <Button variant="destructive" onClick={handleClose}>
+              Close Subscription
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Invite User Dialog */}
+      <Dialog open={isInviteDialogOpen} onOpenChange={setIsInviteDialogOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Invite User to Subscription</DialogTitle>
+            <DialogDescription>
+              Invite a client user to this subscription. They will receive an email invitation.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-4 py-4">
+            <div className="space-y-2">
+              <Label htmlFor="inviteEmail">Email *</Label>
+              <Input
+                id="inviteEmail"
+                type="email"
+                value={inviteEmail}
+                onChange={(e) => setInviteEmail(e.target.value)}
+                placeholder="user@example.com"
+              />
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="invitePhone">Phone *</Label>
+              <Input
+                id="invitePhone"
+                type="tel"
+                value={invitePhone}
+                onChange={(e) => setInvitePhone(e.target.value)}
+                placeholder="+1234567890"
+              />
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="inviteRole">Role *</Label>
+              <Select value={inviteRole} onValueChange={setInviteRole}>
+                <SelectTrigger>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="client_admin">Admin</SelectItem>
+                  <SelectItem value="client_user">View-Only</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setIsInviteDialogOpen(false)}>
+              Cancel
+            </Button>
+            <Button onClick={handleInviteUser} disabled={isInviting || !inviteEmail || !invitePhone}>
+              {isInviting ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
+              Invite User
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Attach Organizations Dialog */}
+      <Dialog open={isAttachOrgDialogOpen} onOpenChange={setIsAttachOrgDialogOpen}>
+        <DialogContent className="max-w-2xl max-h-[80vh] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle>Attach Organizations</DialogTitle>
+            <DialogDescription>
+              Select organizations to attach to this subscription.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-4 py-4">
+            {availableOrganizations.length === 0 ? (
+              <p className="text-sm text-muted-foreground">No organizations available</p>
+            ) : (
+              <div className="space-y-3 max-h-[400px] overflow-y-auto">
+                {availableOrganizations.map((org: any) => {
+                  const orgId = org.id || org.organization_id || org.org_id
+                  const orgName = org.brandName || org.brand_name || org.name || 'Unnamed Organization'
+                  return (
+                    <div key={orgId} className="flex items-center space-x-2 p-2 rounded-lg border border-border">
+                      <Checkbox
+                        id={`org-${orgId}`}
+                        checked={selectedOrgIds.includes(orgId)}
+                        onCheckedChange={(checked) => {
+                          if (checked) {
+                            setSelectedOrgIds([...selectedOrgIds, orgId])
+                          } else {
+                            setSelectedOrgIds(selectedOrgIds.filter(id => id !== orgId))
+                          }
+                        }}
+                      />
+                      <label
+                        htmlFor={`org-${orgId}`}
+                        className="text-sm font-medium leading-none peer-disabled:cursor-not-allowed peer-disabled:opacity-70 flex-1 cursor-pointer"
+                      >
+                        {orgName}
+                        {org.country && (
+                          <span className="text-xs text-muted-foreground ml-2">({org.country})</span>
+                        )}
+                      </label>
+                    </div>
+                  )
+                })}
+              </div>
+            )}
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => {
+              setIsAttachOrgDialogOpen(false)
+              setSelectedOrgIds([])
+            }}>
+              Cancel
+            </Button>
+            <Button onClick={handleAttachOrganizations} disabled={isAttachingOrgs || selectedOrgIds.length === 0}>
+              {isAttachingOrgs ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
+              Attach Organizations
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Adjust Credits Dialog */}
+      <Dialog open={isAdjustCreditsDialogOpen} onOpenChange={setIsAdjustCreditsDialogOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Adjust Credits</DialogTitle>
+            <DialogDescription>
+              Adjust credits for this subscription. Use positive values to add credits, negative values to reduce.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-4 py-4">
+            <div className="space-y-2">
+              <Label htmlFor="adjustProduct">Product *</Label>
+              <Select value={adjustCreditProduct} onValueChange={setAdjustCreditProduct}>
+                <SelectTrigger>
+                  <SelectValue placeholder="Select product" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="EASM">EASM (CubeSight)</SelectItem>
+                  <SelectItem value="DRP">DRP (CubeX)</SelectItem>
+                  <SelectItem value="CUBEINTEL">CubeIntel</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="adjustCreditType">Credit Type *</Label>
+              <Select value={adjustCreditType} onValueChange={setAdjustCreditType}>
+                <SelectTrigger>
+                  <SelectValue placeholder="Select credit type" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="USER_SEATS">User Seats</SelectItem>
+                  <SelectItem value="ISSUES_RESCAN">Issues Rescan</SelectItem>
+                  <SelectItem value="TAKEDOWN">Takedown</SelectItem>
+                  <SelectItem value="CUSTOM_ANALYSIS">Custom Analysis</SelectItem>
+                  <SelectItem value="THIRD_PARTY_MONITORING">Third Party Monitoring</SelectItem>
+                  <SelectItem value="VVIP_MONITORING">VVIP Monitoring</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="adjustDelta">Delta (change amount) *</Label>
+              <Input
+                id="adjustDelta"
+                type="number"
+                value={adjustDelta}
+                onChange={(e) => setAdjustDelta(e.target.value)}
+                placeholder="e.g., 10 or -5"
+              />
+              <p className="text-xs text-muted-foreground">Positive to add, negative to reduce</p>
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="adjustUnit">Unit *</Label>
+              <Input
+                id="adjustUnit"
+                value={adjustUnit}
+                onChange={(e) => setAdjustUnit(e.target.value)}
+                placeholder="e.g., seats, credits, tasks"
+              />
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="adjustReason">Reason *</Label>
+              <Textarea
+                id="adjustReason"
+                value={adjustReason}
+                onChange={(e) => setAdjustReason(e.target.value)}
+                placeholder="Reason for adjustment"
+                rows={3}
+              />
+            </div>
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => {
+              setIsAdjustCreditsDialogOpen(false)
+              setAdjustCreditProduct("")
+              setAdjustCreditType("")
+              setAdjustDelta("")
+              setAdjustUnit("")
+              setAdjustReason("")
+            }}>
+              Cancel
+            </Button>
+            <Button onClick={handleAdjustCredits} disabled={isAdjusting || !adjustCreditProduct || !adjustCreditType || !adjustDelta || !adjustUnit || !adjustReason}>
+              {isAdjusting ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
+              Adjust Credits
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   )
 }
