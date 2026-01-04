@@ -21,18 +21,18 @@ export function GlobalSettingsBreadcrumb() {
   const sectionLabel = section ? labelMap[section] ?? section : "Overview"
 
   return (
-    <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-      <Link href="/" className="hover:text-foreground">
+    <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 text-[10px] sm:text-xs text-muted-foreground">
+      <Link href="/" className="hover:text-foreground truncate">
         Home
       </Link>
-      <span>→</span>
-      <Link href="/global-settings" className="hover:text-foreground">
+      <span className="flex-shrink-0">→</span>
+      <Link href="/global-settings" className="hover:text-foreground truncate">
         Global Settings
       </Link>
       {section && (
         <>
-          <span>→</span>
-          <span className="text-foreground">{sectionLabel}</span>
+          <span className="flex-shrink-0">→</span>
+          <span className="text-foreground truncate">{sectionLabel}</span>
         </>
       )}
     </div>

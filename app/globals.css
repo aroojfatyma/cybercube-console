@@ -193,11 +193,11 @@
 
 @media (min-width: 768px) {
   :root {
-    --sidebar-offset: 16rem;
+    --sidebar-offset: 18rem; /* w-72 = 18rem */
   }
 
   :root[data-sidebar="collapsed"] {
-    --sidebar-offset: 4rem;
+    --sidebar-offset: 4rem; /* w-16 = 4rem */
   }
 
   :root .ml-64 {
@@ -214,6 +214,12 @@
 
   :root .md\:left-72 {
     left: var(--sidebar-offset) !important;
+  }
+  
+  /* Global settings specific sidebar offset */
+  :root .global-settings-content {
+    margin-left: var(--sidebar-offset) !important;
+    transition: margin-left 0.3s cubic-bezier(0.4, 0, 0.2, 1);
   }
 }
 

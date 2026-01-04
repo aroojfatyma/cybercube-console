@@ -173,40 +173,42 @@ export default function GlobalSubscriptionsPage() {
   }, [searchQuery, statusFilter, subscriptions])
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div className="flex items-center gap-3">
-          <ShieldCheck className="h-5 w-5" />
-          <div>
-            <h1 className="text-3xl font-bold">Subscriptions</h1>
-            <p className="text-sm text-muted-foreground">Commercial scope, entitlements, and credit coverage.</p>
+    <div className="space-y-4 sm:space-y-6 min-w-0">
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 sm:gap-4">
+        <div className="flex items-center gap-2 sm:gap-3 min-w-0 flex-1">
+          <ShieldCheck className="h-4 w-4 sm:h-5 sm:w-5 flex-shrink-0" />
+          <div className="min-w-0">
+            <h1 className="text-lg sm:text-xl md:text-2xl lg:text-3xl font-bold">Subscriptions</h1>
+            <p className="text-xs sm:text-sm text-muted-foreground">Commercial scope, entitlements, and credit coverage.</p>
           </div>
         </div>
-        <Button asChild>
-          <Link href="/global-settings/subscriptions/new">Create Subscription</Link>
+        <Button asChild size="sm" className="w-full sm:w-auto flex-shrink-0">
+          <Link href="/global-settings/subscriptions/new">
+            <span className="text-xs sm:text-sm">Create Subscription</span>
+          </Link>
         </Button>
       </div>
 
       <Card>
-        <CardHeader className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
-          <div>
-            <CardTitle>Subscription Registry</CardTitle>
-            <p className="text-sm text-muted-foreground">
+        <CardHeader className="flex flex-col gap-3 sm:gap-4 sm:flex-row sm:items-center sm:justify-between">
+          <div className="min-w-0 flex-1">
+            <CardTitle className="text-base sm:text-lg">Subscription Registry</CardTitle>
+            <p className="text-xs sm:text-sm text-muted-foreground">
               Search active contracts, draft builds, and suspended agreements.
             </p>
           </div>
-          <div className="flex flex-wrap items-center gap-3">
-            <div className="relative w-full max-w-sm">
+          <div className="flex flex-wrap items-center gap-2 sm:gap-3">
+            <div className="relative w-full sm:max-w-sm min-w-0 flex-1">
               <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
               <Input
                 value={searchQuery}
                 onChange={(event) => setSearchQuery(event.target.value)}
                 placeholder="Search by subscription name, org, domain"
-                className="pl-9"
+                className="pl-9 text-sm"
               />
             </div>
             <Select value={statusFilter} onValueChange={setStatusFilter}>
-              <SelectTrigger className="h-9 w-[180px]">
+              <SelectTrigger className="h-9 w-full sm:w-[140px] md:w-[180px] text-sm flex-shrink-0">
                 <SelectValue placeholder="Filter status" />
               </SelectTrigger>
               <SelectContent>
@@ -220,7 +222,7 @@ export default function GlobalSubscriptionsPage() {
           </div>
         </CardHeader>
         <CardContent>
-          <div className="rounded-lg border border-border bg-card/60">
+          <div className="rounded-lg border border-border bg-card/60 overflow-x-auto">
             <Table>
               <TableHeader>
                 <TableRow>
@@ -250,49 +252,49 @@ export default function GlobalSubscriptionsPage() {
                   </TableRow>
                 ) : (
                   filtered.map((sub) => (
-                    <TableRow key={sub.id} className="text-sm">
+                    <TableRow key={sub.id} className="text-xs sm:text-sm">
                       <TableCell>
-                        <p className="font-semibold text-foreground">{sub.name || 'Unnamed Subscription'}</p>
+                        <p className="font-semibold text-foreground break-words">{sub.name || 'Unnamed Subscription'}</p>
                       </TableCell>
                     <TableCell>
-                      <Badge variant={statusVariant(sub?.status || '')}>{sub?.status || 'N/A'}</Badge>
+                      <Badge variant={statusVariant(sub?.status || '')} className="text-[10px] sm:text-xs">{sub?.status || 'N/A'}</Badge>
                     </TableCell>
-                    <TableCell className="text-xs text-muted-foreground">
+                    <TableCell className="text-[10px] sm:text-xs text-muted-foreground break-words">
                       {sub.termStart} → {sub.termEnd}
                     </TableCell>
-                    <TableCell>{sub.orgs}</TableCell>
-                    <TableCell>{sub.domains}</TableCell>
+                    <TableCell className="text-xs sm:text-sm">{sub.orgs}</TableCell>
+                    <TableCell className="text-xs sm:text-sm">{sub.domains}</TableCell>
                     <TableCell>
                       <div className="flex flex-wrap gap-1">
                         {(sub.products || []).length > 0 ? (
                           sub.products!.map((product) => (
-                            <Badge key={product} variant="outline">
+                            <Badge key={product} variant="outline" className="text-[10px] sm:text-xs">
                               {product}
                             </Badge>
                           ))
                         ) : (
-                          <span className="text-xs text-muted-foreground">N/A</span>
+                          <span className="text-[10px] sm:text-xs text-muted-foreground">N/A</span>
                         )}
                       </div>
                     </TableCell>
-                    <TableCell className="text-xs text-muted-foreground">
+                    <TableCell className="text-[10px] sm:text-xs text-muted-foreground">
                       {sub.seatUsed || 0} / {sub.seatTotal || 0}
                     </TableCell>
                     <TableCell>
-                      <div className="space-y-2">
-                        <Progress value={sub.creditsHealth || 0} className="h-2" />
-                        <div className="flex items-center justify-between text-xs text-muted-foreground">
+                      <div className="space-y-1 sm:space-y-2">
+                        <Progress value={sub.creditsHealth || 0} className="h-1.5 sm:h-2" />
+                        <div className="flex items-center justify-between text-[10px] sm:text-xs text-muted-foreground">
                           <span>{sub.creditsHealth || 0}%</span>
                           <span className={healthClass(sub.creditsHealth || 0)}>{healthLabel(sub.creditsHealth || 0)}</span>
                         </div>
                       </div>
                     </TableCell>
                     <TableCell>
-                      <div className="flex flex-wrap items-center gap-2">
-                        <Button asChild size="sm" variant="outline" className="bg-transparent">
+                      <div className="flex flex-wrap items-center gap-1 sm:gap-2">
+                        <Button asChild size="sm" variant="outline" className="bg-transparent text-xs sm:text-sm h-7 sm:h-8">
                           <Link href={`/global-settings/subscriptions/${sub.id}`}>View</Link>
                         </Button>
-                        <Button size="sm" variant="ghost">
+                        <Button size="sm" variant="ghost" className="text-xs sm:text-sm h-7 sm:h-8">
                           Edit
                         </Button>
                         {sub.status === 'Active' && (

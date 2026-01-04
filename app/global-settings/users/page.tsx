@@ -481,23 +481,23 @@ export default function GlobalUsersPage() {
   const goBack = () => setStepIndex((prev) => Math.max(0, prev - 1))
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4 sm:space-y-6 min-w-0">
       <div className="flex items-center gap-2">
-        <Users className="h-5 w-5" />
-        <h1 className="text-3xl font-bold">Users</h1>
+        <Users className="h-4 w-4 sm:h-5 sm:w-5 flex-shrink-0" />
+        <h1 className="text-lg sm:text-xl md:text-2xl lg:text-3xl font-bold">Users</h1>
       </div>
 
       <Card>
-        <CardContent className="flex flex-wrap items-center justify-between gap-4 p-4">
-          <div className="flex flex-wrap items-center gap-3">
+        <CardContent className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 sm:gap-4 p-3 sm:p-4">
+          <div className="flex flex-wrap items-center gap-2 sm:gap-3 w-full sm:w-auto">
             <Input
               value={searchQuery}
               onChange={(event) => setSearchQuery(event.target.value)}
               placeholder="Search by name or email..."
-              className="h-10 w-[280px]"
+              className="h-9 sm:h-10 w-full sm:w-[200px] md:w-[280px] text-sm"
             />
             <Select value={roleFilter} onValueChange={setRoleFilter}>
-              <SelectTrigger className="h-10 w-[180px]">
+              <SelectTrigger className="h-9 sm:h-10 w-full sm:w-[140px] md:w-[180px] text-sm">
                 <SelectValue placeholder="Role" />
               </SelectTrigger>
               <SelectContent>
@@ -509,7 +509,7 @@ export default function GlobalUsersPage() {
               </SelectContent>
             </Select>
             <Select value={typeFilter} onValueChange={setTypeFilter}>
-              <SelectTrigger className="h-10 w-[160px]">
+              <SelectTrigger className="h-9 sm:h-10 w-full sm:w-[120px] md:w-[160px] text-sm">
                 <SelectValue placeholder="User Type" />
               </SelectTrigger>
               <SelectContent>
@@ -521,7 +521,7 @@ export default function GlobalUsersPage() {
               </SelectContent>
             </Select>
             <Select value={statusFilter} onValueChange={setStatusFilter}>
-              <SelectTrigger className="h-10 w-[160px]">
+              <SelectTrigger className="h-9 sm:h-10 w-full sm:w-[120px] md:w-[160px] text-sm">
                 <SelectValue placeholder="Status" />
               </SelectTrigger>
               <SelectContent>
@@ -562,14 +562,14 @@ export default function GlobalUsersPage() {
 
         <TabsContent value="internal" className="mt-4 space-y-4">
           <Card>
-            <CardHeader className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
-              <div>
-                <CardTitle>Internal Users</CardTitle>
-                <p className="text-sm text-muted-foreground">Internal users are global and MFA-enforced.</p>
+            <CardHeader className="flex flex-col gap-2 sm:gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <div className="min-w-0 flex-1">
+                <CardTitle className="text-base sm:text-lg">Internal Users</CardTitle>
+                <p className="text-xs sm:text-sm text-muted-foreground">Internal users are global and MFA-enforced.</p>
               </div>
             </CardHeader>
-            <CardContent className="space-y-4">
-              <div className="rounded-lg border border-border bg-card/60">
+            <CardContent className="space-y-3 sm:space-y-4">
+              <div className="rounded-lg border border-border bg-card/60 overflow-x-auto">
                 <Table>
                   <TableHeader>
                     <TableRow>
@@ -735,14 +735,14 @@ export default function GlobalUsersPage() {
 
         <TabsContent value="client" className="mt-4 space-y-4">
           <Card>
-            <CardHeader className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
-              <div>
-                <CardTitle>Client Users</CardTitle>
-                <p className="text-sm text-muted-foreground">Client users are scoped by subscription.</p>
+            <CardHeader className="flex flex-col gap-2 sm:gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <div className="min-w-0 flex-1">
+                <CardTitle className="text-base sm:text-lg">Client Users</CardTitle>
+                <p className="text-xs sm:text-sm text-muted-foreground">Client users are scoped by subscription.</p>
               </div>
             </CardHeader>
-            <CardContent className="space-y-4">
-              <div className="rounded-lg border border-border bg-card/60">
+            <CardContent className="space-y-3 sm:space-y-4">
+              <div className="rounded-lg border border-border bg-card/60 overflow-x-auto">
                 <Table>
                   <TableHeader>
                     <TableRow>

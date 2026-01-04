@@ -163,46 +163,48 @@ export default function GlobalOrganizationsPage() {
   }
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-2">
-          <Building2 className="h-5 w-5" />
-          <h1 className="text-3xl font-bold">Organization Management</h1>
+    <div className="space-y-4 sm:space-y-6 min-w-0">
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+        <div className="flex items-center gap-2 min-w-0 flex-1">
+          <Building2 className="h-4 w-4 sm:h-5 sm:w-5 flex-shrink-0" />
+          <h1 className="text-lg sm:text-xl md:text-2xl lg:text-3xl font-bold truncate">Organization Management</h1>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2 flex-shrink-0">
           {pendingSharedDomains.length > 0 && (
             <Button 
               variant="outline" 
               onClick={() => setIsPendingDomainsDialogOpen(true)}
-              className="relative"
+              className="relative text-xs sm:text-sm h-8 sm:h-9"
+              size="sm"
             >
-              <AlertCircle className="mr-2 h-4 w-4" />
-              Pending Shared Domains
-              <span className="ml-2 rounded-full bg-destructive px-2 py-0.5 text-xs text-destructive-foreground">
+              <AlertCircle className="mr-1 sm:mr-2 h-3 w-3 sm:h-4 sm:w-4" />
+              <span className="hidden sm:inline">Pending Shared Domains</span>
+              <span className="sm:hidden">Pending</span>
+              <span className="ml-1 sm:ml-2 rounded-full bg-destructive px-1.5 sm:px-2 py-0.5 text-[10px] sm:text-xs text-destructive-foreground">
                 {pendingSharedDomains.length}
               </span>
             </Button>
           )}
-          <Badge variant="secondary">Applies across DRP + EASM immediately</Badge>
+          <Badge variant="secondary" className="text-[10px] sm:text-xs md:text-sm whitespace-normal sm:whitespace-nowrap">Applies across DRP + EASM immediately</Badge>
         </div>
       </div>
 
       <Card>
-        <CardHeader className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
-          <div>
-            <CardTitle>Organizations</CardTitle>
-            <p className="text-sm text-muted-foreground">Central registry of organizations across all platforms.</p>
+        <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div className="min-w-0 flex-1">
+            <CardTitle className="text-base sm:text-lg">Organizations</CardTitle>
+            <p className="text-xs sm:text-sm text-muted-foreground">Central registry of organizations across all platforms.</p>
           </div>
-          <Button asChild>
+          <Button asChild size="sm" className="w-full sm:w-auto flex-shrink-0">
             <Link href="/global-settings/organizations/new">
               <Plus className="mr-2 h-4 w-4" />
-              Create Organization
+              <span className="text-xs sm:text-sm">Create Organization</span>
             </Link>
           </Button>
         </CardHeader>
         <CardContent className="space-y-4">
           <div className="flex flex-wrap items-center gap-3">
-            <div className="relative max-w-md">
+            <div className="relative w-full sm:max-w-md min-w-0 flex-1">
               <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
               <Input
                 value={searchQuery}
@@ -212,7 +214,7 @@ export default function GlobalOrganizationsPage() {
               />
             </div>
             <Select value={statusFilter} onValueChange={setStatusFilter}>
-              <SelectTrigger className="h-9 w-[160px]">
+              <SelectTrigger className="h-9 w-full sm:w-[160px] flex-shrink-0">
                 <SelectValue placeholder="Status" />
               </SelectTrigger>
               <SelectContent>
@@ -224,89 +226,91 @@ export default function GlobalOrganizationsPage() {
               </SelectContent>
             </Select>
           </div>
-          <div className="rounded-lg border border-border bg-card/60">
-            {isLoading ? (
-              <div className="flex items-center justify-center p-8">
-                <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
-              </div>
-            ) : visibleOrganizations.length === 0 ? (
-              <div className="p-8 text-center text-muted-foreground">
-                {organizations.length === 0 ? 'No organizations found' : 'No organizations match your filters'}
-              </div>
-            ) : (
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Brand ID</TableHead>
-                    <TableHead>Brand Name</TableHead>
-                    <TableHead>Subscription</TableHead>
-                    <TableHead>Country</TableHead>
-                    <TableHead>Regions</TableHead>
-                    <TableHead>Industry</TableHead>
-                    <TableHead>Domains</TableHead>
-                    <TableHead>Status</TableHead>
-                    <TableHead>Last Updated</TableHead>
-                    <TableHead>Actions</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {visibleOrganizations.map((org) => {
-                    const orgId = getOrgId(org)
-                    const orgName = getOrgName(org)
-                    const domains = org.domains || (org.domain ? [org.domain] : [])
-                    const regions = org.regions || (org.region ? [org.region] : [])
-                    const status = org.status || 'Active'
-                    
+          <div className="rounded-lg border border-border bg-card/60 overflow-x-auto -mx-4 sm:mx-0">
+            <div className="min-w-[800px] sm:min-w-0">
+              {isLoading ? (
+                <div className="flex items-center justify-center p-8">
+                  <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
+                </div>
+              ) : visibleOrganizations.length === 0 ? (
+                <div className="p-8 text-center text-muted-foreground">
+                  {organizations.length === 0 ? 'No organizations found' : 'No organizations match your filters'}
+                </div>
+              ) : (
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead className="min-w-[100px]">Brand ID</TableHead>
+                      <TableHead className="min-w-[150px]">Brand Name</TableHead>
+                      <TableHead className="min-w-[120px]">Subscription</TableHead>
+                      <TableHead className="min-w-[80px]">Country</TableHead>
+                      <TableHead className="min-w-[120px]">Regions</TableHead>
+                      <TableHead className="min-w-[100px]">Industry</TableHead>
+                      <TableHead className="min-w-[150px]">Domains</TableHead>
+                      <TableHead className="min-w-[80px]">Status</TableHead>
+                      <TableHead className="min-w-[140px]">Last Updated</TableHead>
+                      <TableHead className="min-w-[80px]">Actions</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {visibleOrganizations.map((org) => {
+                      const orgId = getOrgId(org)
+                      const orgName = getOrgName(org)
+                      const domains = org.domains || (org.domain ? [org.domain] : [])
+                      const regions = org.regions || (org.region ? [org.region] : [])
+                      const status = org.status || 'Active'
+                      
                     return (
-                      <TableRow key={orgId} className="text-sm">
-                        <TableCell className="font-semibold text-foreground">{orgId}</TableCell>
-                        <TableCell>{orgName}</TableCell>
-                        <TableCell className="text-muted-foreground">{org.subscription || 'N/A'}</TableCell>
-                        <TableCell>{org.country || 'N/A'}</TableCell>
+                      <TableRow key={orgId} className="text-xs sm:text-sm">
+                        <TableCell className="font-semibold text-foreground break-words">{orgId}</TableCell>
+                        <TableCell className="break-words">{orgName}</TableCell>
+                        <TableCell className="text-muted-foreground break-words">{org.subscription || 'N/A'}</TableCell>
+                        <TableCell className="break-words">{org.country || 'N/A'}</TableCell>
+                          <TableCell>
+                            {regions.length > 0 ? (
+                              <div className="flex flex-wrap gap-1">
+                                {regions.map((region, idx) => (
+                                  <Badge key={idx} variant="outline" className="text-xs">
+                                    {region}
+                                  </Badge>
+                                ))}
+                              </div>
+                            ) : (
+                              <span className="text-muted-foreground">N/A</span>
+                            )}
+                          </TableCell>
+                          <TableCell className="break-words">{org.industry || 'N/A'}</TableCell>
+                          <TableCell>
+                            {domains.length > 0 ? (
+                              <div className="flex flex-wrap gap-1">
+                                {domains.map((domain, idx) => (
+                                  <Badge key={idx} variant="secondary" className="text-xs break-all">
+                                    {domain}
+                                  </Badge>
+                                ))}
+                              </div>
+                            ) : (
+                              <span className="text-muted-foreground">N/A</span>
+                            )}
+                          </TableCell>
+                          <TableCell>
+                            <Badge variant={status === "Active" ? "default" : "secondary"}>{status}</Badge>
+                          </TableCell>
+                          <TableCell className="text-muted-foreground text-xs break-words">
+                            {formatDate(org.updatedAt || org.updated)}
+                          </TableCell>
                         <TableCell>
-                          {regions.length > 0 ? (
-                            <div className="flex flex-wrap gap-1">
-                              {regions.map((region, idx) => (
-                                <Badge key={idx} variant="outline">
-                                  {region}
-                                </Badge>
-                              ))}
-                            </div>
-                          ) : (
-                            <span className="text-muted-foreground">N/A</span>
-                          )}
-                        </TableCell>
-                        <TableCell>{org.industry || 'N/A'}</TableCell>
-                        <TableCell>
-                          {domains.length > 0 ? (
-                            <div className="flex flex-wrap gap-1">
-                              {domains.map((domain, idx) => (
-                                <Badge key={idx} variant="secondary">
-                                  {domain}
-                                </Badge>
-                              ))}
-                            </div>
-                          ) : (
-                            <span className="text-muted-foreground">N/A</span>
-                          )}
-                        </TableCell>
-                        <TableCell>
-                          <Badge variant={status === "Active" ? "default" : "secondary"}>{status}</Badge>
-                        </TableCell>
-                        <TableCell className="text-muted-foreground">
-                          {formatDate(org.updatedAt || org.updated)}
-                        </TableCell>
-                        <TableCell>
-                          <Button asChild size="sm" variant="outline" className="bg-transparent">
+                          <Button asChild size="sm" variant="outline" className="bg-transparent whitespace-nowrap text-xs sm:text-sm h-7 sm:h-8">
                             <Link href={`/global-settings/organizations/${orgId}`}>View</Link>
                           </Button>
                         </TableCell>
-                      </TableRow>
-                    )
-                  })}
-                </TableBody>
-              </Table>
-            )}
+                        </TableRow>
+                      )
+                    })}
+                  </TableBody>
+                </Table>
+              )}
+            </div>
           </div>
         </CardContent>
       </Card>

@@ -1,11 +1,14 @@
 "use client"
 
+import { useEffect, useState } from "react"
 import Link from "next/link"
 import { usePathname } from "next/navigation"
 import { cn } from "@/lib/utils"
-import { Globe2, PanelLeft, ShieldHalf } from "lucide-react"
+import { Globe2, PanelLeft, ShieldHalf, Menu } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { useSidebarState } from "@/hooks/use-sidebar-state"
+import { useIsMobile } from "@/components/ui/use-mobile"
+import { Sheet, SheetContent, SheetTrigger } from "@/components/ui/sheet"
 
 const navGroups = [
   {
@@ -34,14 +37,117 @@ const navGroups = [
   },
 ]
 
+const GlobalSettingsSidebarContent = ({ 
+  pathname, 
+  open, 
+  onItemClick 
+}: { 
+  pathname: string
+  open: boolean
+  onItemClick?: () => void
+}) => {
+  return (
+    <>
+      <div className="relative flex h-[92px] items-center justify-center border-b border-sidebar-border px-6">
+        <div className={cn("text-center transition-opacity", open ? "opacity-100" : "sr-only")}>
+          <p className="text-xs uppercase tracking-[0.4em] text-muted-foreground">CyberCube</p>
+          <p className="text-lg font-semibold text-sidebar-foreground">Global Settings</p>
+        </div>
+      </div>
+      <nav className="flex-1 space-y-4 overflow-y-auto p-4">
+        {navGroups.map((group) => (
+          <div key={group.label} className="space-y-2">
+            <p
+              className={cn(
+                "text-xs font-semibold uppercase tracking-wide text-muted-foreground transition-opacity",
+                open ? "opacity-100" : "sr-only",
+              )}
+            >
+              {group.label}
+            </p>
+            <div className="space-y-1">
+              {group.items.map((item) => {
+                const isActive = pathname === item.href
+                return (
+                  <Link key={item.href} href={item.href} onClick={onItemClick}>
+                    <Button
+                      variant={isActive ? "secondary" : "ghost"}
+                      className={cn(
+                        "w-full text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground",
+                        open ? "justify-start" : "justify-center",
+                        isActive && "bg-sidebar-accent text-sidebar-accent-foreground",
+                      )}
+                    >
+                      {open ? (
+                        <span className="transition-opacity">{item.label}</span>
+                      ) : (
+                        <span className="text-xs font-semibold text-muted-foreground">
+                          {item.label
+                            .split(" ")
+                            .map((word) => word[0])
+                            .join("")}
+                        </span>
+                      )}
+                    </Button>
+                  </Link>
+                )
+              })}
+            </div>
+          </div>
+        ))}
+      </nav>
+      <div className="border-t border-sidebar-border p-4 text-xs text-muted-foreground">
+        <div className={cn("flex items-center justify-between", open ? "" : "justify-center")}>
+          <span className={cn("flex items-center gap-2", open ? "opacity-100" : "sr-only")}>
+            <ShieldHalf className="h-4 w-4" />
+            Applies globally
+          </span>
+          <Globe2 className="h-4 w-4" />
+        </div>
+      </div>
+    </>
+  )
+}
+
 export function GlobalSettingsSidebar() {
   const pathname = usePathname()
   const { open, toggle } = useSidebarState({ expandedWidth: "18rem", collapsedWidth: "4rem" })
+  const isMobile = useIsMobile()
+  const [mobileOpen, setMobileOpen] = useState(false)
 
+  // Close mobile sidebar when route changes
+  useEffect(() => {
+    if (isMobile) {
+      setMobileOpen(false)
+    }
+  }, [pathname, isMobile])
+
+  // On mobile, show a sheet/drawer
+  if (isMobile) {
+    return (
+      <Sheet open={mobileOpen} onOpenChange={setMobileOpen}>
+        <SheetTrigger asChild>
+          <Button
+            variant="ghost"
+            size="icon"
+            className="fixed left-2 top-2 z-40 h-10 w-10 md:hidden"
+            aria-label="Open menu"
+          >
+            <Menu className="h-5 w-5" />
+          </Button>
+        </SheetTrigger>
+        <SheetContent side="left" className="w-72 p-0 bg-sidebar border-sidebar-border">
+          <GlobalSettingsSidebarContent pathname={pathname} open={true} onItemClick={() => setMobileOpen(false)} />
+        </SheetContent>
+      </Sheet>
+    )
+  }
+
+  // On desktop, show fixed sidebar
   return (
     <aside
       className={cn(
-        "fixed left-0 top-0 z-30 flex h-screen flex-col border-r border-border bg-sidebar transition-[width] duration-300",
+        "fixed left-0 top-0 z-30 hidden md:flex h-screen flex-col border-r border-border bg-sidebar transition-[width] duration-300",
         open ? "w-72" : "w-16",
       )}
     >
