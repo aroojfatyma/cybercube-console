@@ -16,6 +16,7 @@ import { Textarea } from "@/components/ui/textarea"
 import { cn } from "@/lib/utils"
 import { ShieldCheck, Loader2 } from "lucide-react"
 import { apiClient } from "@/lib/api-client"
+import { extractDomainsFromRawData } from "@/lib/api-utils"
 import { toast } from "sonner"
 import { useAuth } from "@/contexts/auth-context"
 
@@ -204,20 +205,52 @@ export default function NewSubscriptionPage() {
 
   const canActivate = activationChecks.every((check) => check.ok) && !nameError
 
-  const handleAddOrg = (orgId?: number, orgName?: string) => {
+  const handleAddOrg = async (orgId?: number, orgName?: string, orgRawData?: any) => {
     if (orgId && orgName) {
-      // Add from available organizations
-      setOrgs((prev) => {
-        // Check if already added
-        if (prev.some(org => org.id === orgId.toString() || org.name === orgName)) {
-          toast.warning('Organization already added')
-          return prev
+      // Check if already added
+      const isAlreadyAdded = orgs.some(org => org.id === orgId.toString() || org.name === orgName)
+      if (isAlreadyAdded) {
+        toast.warning('Organization already added')
+        return
+      }
+
+      // Try to extract domains from rawData first
+      let domains: string[] = []
+      if (orgRawData) {
+        domains = extractDomainsFromRawData(orgRawData)
+      }
+
+      // If no domains from rawData, fetch from API
+      if (domains.length === 0) {
+        try {
+          const response = await apiClient.get(`/organizations/${orgId}/domains`)
+          if (!response.error && response.data) {
+            const fetchedDomains = Array.isArray(response.data) ? response.data : []
+            // Handle different domain formats (strings or objects)
+            domains = fetchedDomains.map((domain: any) => {
+              if (typeof domain === 'string') {
+                return domain
+              } else if (typeof domain === 'object' && domain !== null) {
+                return domain.name || domain.domain || domain.hostname || String(domain)
+              }
+              return String(domain || '')
+            }).filter((domain: string) => domain && domain.trim() !== '')
+          }
+        } catch (err: any) {
+          console.error('Failed to fetch domains:', err)
+          // Continue with empty domains array
         }
-        return [
-          ...prev,
-          { id: orgId.toString(), name: orgName, domains: [], sharedApproved: false },
-        ]
-      })
+      }
+
+      // Add organization with fetched domains
+      setOrgs((prev) => [
+        ...prev,
+        { id: orgId.toString(), name: orgName, domains: domains, sharedApproved: false },
+      ])
+      
+      if (domains.length > 0) {
+        toast.success(`Added organization with ${domains.length} domain(s)`)
+      }
     } else {
       // Add empty org entry (for manual entry)
       setOrgs((prev) => [
@@ -577,15 +610,16 @@ export default function NewSubscriptionPage() {
                 <div className="flex gap-2">
                   {availableOrganizations.length > 0 && (
                     <Select
-                      onValueChange={(value) => {
+                      onValueChange={async (value) => {
                         const org = availableOrganizations.find(o => 
                           (o.id?.toString() || o.organization_id?.toString() || o.org_id?.toString()) === value
                         )
                         if (org) {
                           const orgId = org.id || org.organization_id || org.org_id
                           const orgName = org.brandName || org.brand_name || org.name
+                          const orgRawData = org.rawData
                           if (orgId && orgName) {
-                            handleAddOrg(Number(orgId), orgName)
+                            await handleAddOrg(Number(orgId), orgName, orgRawData)
                           }
                         }
                       }}
