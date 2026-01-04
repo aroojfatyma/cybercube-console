@@ -210,9 +210,9 @@ export default function EnvironmentMapPage() {
   return (
     <div className="flex min-h-screen">
       <NavSidebar />
-      <div className="ml-64 flex-1">
+      <div className="md:ml-64 flex-1 w-full">
         <TopHeader />
-        <main className="p-6">
+        <main className="p-4 sm:p-6">
           <div className="mb-6 flex flex-wrap items-center justify-between gap-4">
             <div>
               <h1 className="text-3xl font-bold text-balance">Environment &amp; Technology Map</h1>

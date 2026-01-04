@@ -8,9 +8,9 @@ export default function CubeXLayout({ children }: { children: React.ReactNode })
     <ThreatHubUIProvider>
       <div className="flex min-h-screen">
         <CubeXSidebar />
-        <div className="ml-64 flex-1">
+        <div className="md:ml-64 flex-1 w-full">
           <CubeXTopHeader />
-          <main className="p-6">{children}</main>
+          <main className="p-4 sm:p-6">{children}</main>
         </div>
       </div>
     </ThreatHubUIProvider>

@@ -25,24 +25,27 @@ export const TopHeader = memo(function TopHeader() {
 
   return (
     <>
-      <header className="fixed left-0 right-0 top-0 z-30 grid h-14 grid-cols-[1fr_auto_1fr] items-center border-b border-border bg-card px-4 md:left-64">
-        <div className="flex items-center gap-2">
-          <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-primary/15 text-primary">
+      <header className="fixed left-0 right-0 top-0 z-30 flex h-14 items-center justify-between border-b border-border bg-card px-2 sm:px-4 md:left-64">
+        {/* Left section - Logo/Brand */}
+        <div className="flex items-center gap-2 min-w-0 flex-shrink-0">
+          <div className="hidden sm:flex h-8 w-8 items-center justify-center rounded-lg bg-primary/15 text-primary flex-shrink-0">
             <Eye className="h-4 w-4" />
           </div>
-          <div className="leading-tight">
-            <p className="text-[10px] uppercase tracking-[0.3em] text-muted-foreground">CyberCube</p>
-            <p className="text-sm font-semibold text-foreground">CubeSight</p>
+          <div className="leading-tight min-w-0">
+            <p className="text-[10px] uppercase tracking-[0.3em] text-muted-foreground hidden sm:block">CyberCube</p>
+            <p className="text-xs sm:text-sm font-semibold text-foreground truncate">CubeSight</p>
           </div>
         </div>
 
-        <div className="flex items-center justify-center gap-2">
+        {/* Center section - Platform switcher */}
+        <div className="flex items-center justify-center gap-1 sm:gap-2 flex-shrink-0">
           <HeaderHomeButton />
           <PlatformSwitcher />
         </div>
 
-        <div className="flex items-center justify-end gap-2">
-          <div className="hidden min-w-[160px] md:flex">
+        {/* Right section - Actions */}
+        <div className="flex items-center justify-end gap-1 sm:gap-2 min-w-0 flex-shrink-0">
+          <div className="hidden lg:flex min-w-[160px]">
             <Select
               value={selectValue}
               onValueChange={selectOrganization}
@@ -63,7 +66,7 @@ export const TopHeader = memo(function TopHeader() {
               </SelectContent>
             </Select>
           </div>
-          <Button variant="ghost" size="icon" className="relative h-8 w-8">
+          <Button variant="ghost" size="icon" className="relative h-8 w-8 flex-shrink-0">
             <Bell className="h-4 w-4" />
             <Badge className="absolute -right-1 -top-1 h-4 w-4 rounded-full bg-destructive p-0 text-[10px]">
               3

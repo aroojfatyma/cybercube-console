@@ -16,9 +16,9 @@ export default function TprmSchedulePage() {
   return (
     <div className="flex min-h-screen">
       <NavSidebar />
-      <div className="ml-64 flex-1">
+      <div className="md:ml-64 flex-1 w-full">
         <TopHeader />
-        <main className="space-y-6 p-6">
+        <main className="space-y-4 sm:space-y-6 p-4 sm:p-6">
           <div className="flex items-center justify-between">
             <Button asChild variant="ghost">
               <Link href="/tprm" className="flex items-center gap-2">

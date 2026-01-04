@@ -1739,9 +1739,9 @@ export default function AssetsPage() {
   return (
     <div className="flex min-h-screen bg-background text-foreground">
       <NavSidebar />
-      <div className="ml-64 flex-1">
+      <div className="md:ml-64 flex-1 w-full">
         <TopHeader />
-        <main className="px-6 pb-10 pt-6">
+        <main className="px-4 sm:px-6 pb-8 sm:pb-10 pt-4 sm:pt-6">
           <div className="flex flex-wrap items-start justify-between gap-4">
             <div>
               <h1 className="text-3xl font-bold text-balance">Asset Inventory</h1>

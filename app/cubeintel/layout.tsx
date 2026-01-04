@@ -6,9 +6,9 @@ export default function CubeIntelLayout({ children }: { children: React.ReactNod
   return (
     <div className="flex min-h-screen">
       <CubeIntelSidebar />
-      <div className="ml-72 flex-1 print-reset">
+      <div className="md:ml-72 flex-1 w-full print-reset">
         <CubeIntelTopHeader />
-        <main className="space-y-6 p-6">{children}</main>
+        <main className="space-y-4 sm:space-y-6 p-4 sm:p-6">{children}</main>
       </div>
     </div>
   )

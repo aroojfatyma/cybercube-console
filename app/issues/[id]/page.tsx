@@ -178,9 +178,9 @@ export default async function IssueDetailPage({ params }: { params: Promise<{ id
   return (
     <div className="flex min-h-screen">
       <NavSidebar />
-      <div className="ml-64 flex-1">
+      <div className="md:ml-64 flex-1 w-full">
         <TopHeader />
-        <main className="p-6">
+        <main className="p-4 sm:p-6">
           {/* Back Button */}
           <Link href="/issues">
             <Button variant="ghost" className="mb-4">
@@ -190,29 +190,29 @@ export default async function IssueDetailPage({ params }: { params: Promise<{ id
           </Link>
 
           {/* Header */}
-          <div className="mb-6 flex items-start justify-between">
-            <div className="flex items-start gap-4">
-              <div className="flex h-12 w-12 items-center justify-center rounded-lg bg-destructive/10">
-                <AlertTriangle className="h-6 w-6 text-destructive" />
+          <div className="mb-4 sm:mb-6 flex flex-col sm:flex-row items-start justify-between gap-4">
+            <div className="flex items-start gap-3 sm:gap-4 flex-1 min-w-0">
+              <div className="flex h-10 w-10 sm:h-12 sm:w-12 items-center justify-center rounded-lg bg-destructive/10 flex-shrink-0">
+                <AlertTriangle className="h-5 w-5 sm:h-6 sm:w-6 text-destructive" />
               </div>
-              <div>
-                <div className="flex items-center gap-2">
-                  <span className="font-mono text-sm text-muted-foreground">{issueData.id}</span>
+              <div className="min-w-0 flex-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="font-mono text-xs sm:text-sm text-muted-foreground">{issueData.id}</span>
                   {getSeverityBadge(issueData.severity)}
                   {getStatusBadge(issueData.status)}
                 </div>
-                <h1 className="mt-1 text-3xl font-bold text-balance">{issueData.title}</h1>
-                <p className="mt-2 text-muted-foreground">{issueData.description}</p>
+                <h1 className="mt-1 text-xl sm:text-2xl md:text-3xl font-bold text-balance break-words">{issueData.title}</h1>
+                <p className="mt-2 text-sm sm:text-base text-muted-foreground">{issueData.description}</p>
               </div>
             </div>
-            <div className="flex gap-2">
-              <Button variant="outline" size="icon">
+            <div className="flex gap-2 flex-shrink-0">
+              <Button variant="outline" size="icon" className="h-9 w-9 sm:h-10 sm:w-10">
                 <Download className="h-4 w-4" />
               </Button>
-              <Button variant="outline" size="icon">
+              <Button variant="outline" size="icon" className="h-9 w-9 sm:h-10 sm:w-10">
                 <Edit className="h-4 w-4" />
               </Button>
-              <Button>Mark as Resolved</Button>
+              <Button className="text-xs sm:text-sm">Mark as Resolved</Button>
             </div>
           </div>
 

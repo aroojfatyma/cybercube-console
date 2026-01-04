@@ -164,9 +164,9 @@ export default function MonitoringPage() {
   return (
     <div className="flex min-h-screen">
       <NavSidebar />
-      <div className="ml-64 flex-1">
+      <div className="md:ml-64 flex-1 w-full">
         <TopHeader />
-        <main className="space-y-8 p-6">
+        <main className="space-y-6 sm:space-y-8 p-4 sm:p-6">
           <div>
             <div className="flex flex-wrap items-center gap-3">
               <h1 className="text-3xl font-bold text-balance">Monitoring & Intelligence Center</h1>

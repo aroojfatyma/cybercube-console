@@ -186,6 +186,11 @@
   --color-sidebar-ring: var(--sidebar-ring);
 }
 
+/* Mobile-first: no sidebar offset on small screens */
+:root {
+  --sidebar-offset: 0rem;
+}
+
 @media (min-width: 768px) {
   :root {
     --sidebar-offset: 16rem;
@@ -431,6 +436,27 @@
   }
   html {
     @apply h-full;
+  }
+  
+  /* Responsive utilities */
+  .container-responsive {
+    @apply w-full px-4 sm:px-6 lg:px-8;
+    max-width: 100%;
+  }
+  
+  /* Ensure tables are scrollable on mobile */
+  .table-responsive {
+    @apply overflow-x-auto -mx-4 sm:mx-0;
+  }
+  
+  /* Responsive text sizing */
+  .text-responsive {
+    @apply text-sm sm:text-base;
+  }
+  
+  /* Responsive spacing */
+  .gap-responsive {
+    @apply gap-2 sm:gap-4 lg:gap-6;
   }
 }
 

@@ -136,9 +136,9 @@ export default function RemediationDetailPage({ params }: { params: { id: string
   return (
     <div className="flex min-h-screen">
       <NavSidebar />
-      <div className="ml-64 flex-1">
+      <div className="md:ml-64 flex-1 w-full">
         <TopHeader />
-        <main className="p-6">
+        <main className="p-4 sm:p-6">
           <Link href="/remediation">
             <Button variant="ghost" className="mb-4">
               <ArrowLeft className="mr-2 h-4 w-4" />

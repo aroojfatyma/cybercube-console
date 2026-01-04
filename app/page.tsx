@@ -79,16 +79,16 @@ export default function LandingPage() {
         <div className="radar-scan-bg">
           <div className="radar-blips" />
         </div>
-        <main className="relative z-10 mx-auto flex min-h-screen w-full max-w-6xl flex-col items-center gap-10 px-6 py-14 text-center text-foreground">
-          <div className="space-y-4 pt-6">
-            <p className="text-xs uppercase tracking-[0.4em] text-muted-foreground">CyberCube</p>
-            <h1 className="text-4xl font-semibold md:text-5xl">Security Operations Hub</h1>
-            <p className="mx-auto max-w-2xl text-sm text-muted-foreground md:text-base">
+        <main className="relative z-10 mx-auto flex min-h-screen w-full max-w-6xl flex-col items-center gap-6 sm:gap-8 lg:gap-10 px-4 sm:px-6 py-8 sm:py-12 lg:py-14 text-center text-foreground">
+          <div className="space-y-3 sm:space-y-4 pt-4 sm:pt-6">
+            <p className="text-[10px] sm:text-xs uppercase tracking-[0.3em] sm:tracking-[0.4em] text-muted-foreground">CyberCube</p>
+            <h1 className="text-2xl sm:text-3xl md:text-4xl lg:text-5xl font-semibold">Security Operations Hub</h1>
+            <p className="mx-auto max-w-2xl text-xs sm:text-sm text-muted-foreground md:text-base px-4">
               One platform, three products. Launch CubeSight today and monitor every external risk surface with clarity.
             </p>
           </div>
 
-          <div className="grid w-full auto-rows-fr gap-6 md:grid-cols-2 lg:grid-cols-4">
+          <div className="grid w-full auto-rows-fr gap-4 sm:gap-6 grid-cols-1 sm:grid-cols-2 lg:grid-cols-4">
             {products.map((product) => {
               const Icon = product.icon
               return (
@@ -123,25 +123,25 @@ export default function LandingPage() {
             })}
           </div>
 
-          <div className="grid w-full gap-4 rounded-2xl border border-white/10 bg-white/5 p-6 text-sm text-muted-foreground/80 md:grid-cols-3">
+          <div className="grid w-full gap-4 sm:gap-6 rounded-xl sm:rounded-2xl border border-white/10 bg-white/5 p-4 sm:p-6 text-xs sm:text-sm text-muted-foreground/80 grid-cols-1 sm:grid-cols-3">
             <div>
-              <p className="text-xl font-semibold text-foreground/80">8.6K+</p>
+              <p className="text-lg sm:text-xl font-semibold text-foreground/80">8.6K+</p>
               <p>Total threats monitored</p>
             </div>
             <div>
-              <p className="text-xl font-semibold text-foreground/80">99.2%</p>
+              <p className="text-lg sm:text-xl font-semibold text-foreground/80">99.2%</p>
               <p>Platform uptime</p>
             </div>
             <div>
-              <p className="text-xl font-semibold text-foreground/80">190+</p>
+              <p className="text-lg sm:text-xl font-semibold text-foreground/80">190+</p>
               <p>Countries covered</p>
             </div>
           </div>
 
-          <footer className="w-full border-t border-white/10 pt-6 text-xs text-muted-foreground">
-            <div className="flex flex-wrap items-center justify-between gap-3">
+          <footer className="w-full border-t border-white/10 pt-4 sm:pt-6 text-[10px] sm:text-xs text-muted-foreground">
+            <div className="flex flex-col sm:flex-row items-center justify-between gap-2 sm:gap-3">
               <span>© 2025 CyberCube Security Platform</span>
-              <div className="flex items-center gap-3">
+              <div className="flex flex-wrap items-center justify-center gap-2 sm:gap-3">
                 <Link href="/documentation" className="hover:text-foreground">
                   Documentation
                 </Link>

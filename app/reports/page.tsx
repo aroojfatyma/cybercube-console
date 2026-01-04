@@ -60,9 +60,9 @@ export default function ReportsPage() {
   return (
     <div className="flex min-h-screen">
       <NavSidebar />
-      <div className="ml-64 flex-1">
+      <div className="md:ml-64 flex-1 w-full">
         <TopHeader />
-        <main className="p-6">
+        <main className="p-4 sm:p-6">
           {/* Page Header */}
           <div className="mb-6 flex items-center justify-between">
             <div>

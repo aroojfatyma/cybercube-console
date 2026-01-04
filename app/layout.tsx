@@ -20,6 +20,11 @@ export const metadata: Metadata = {
   title: "EASM Platform - External Attack Surface Management",
   description: "Comprehensive security dashboard for managing your external attack surface",
   generator: "v0.app",
+  viewport: {
+    width: "device-width",
+    initialScale: 1,
+    maximumScale: 5,
+  },
   icons: {
     icon: [
       {

@@ -1,6 +1,6 @@
 "use client"
 
-import { memo } from "react"
+import { memo, useEffect, useState } from "react"
 import Image from "next/image"
 import Link from "next/link"
 import { usePathname } from "next/navigation"
@@ -16,10 +16,13 @@ import {
   Building2,
   Globe,
   PanelLeft,
+  Menu,
 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
 import { useSidebarState } from "@/hooks/use-sidebar-state"
+import { useIsMobile } from "@/components/ui/use-mobile"
+import { Sheet, SheetContent, SheetTrigger } from "@/components/ui/sheet"
 
 const navGroups = [
   {
@@ -48,28 +51,34 @@ const navGroups = [
   },
 ]
 
-export const NavSidebar = memo(function NavSidebar() {
-  const pathname = usePathname()
-  const { open, toggle } = useSidebarState()
-
+const SidebarContent = memo(function SidebarContent({ 
+  pathname, 
+  open, 
+  onItemClick,
+  showToggle = false,
+  onToggle
+}: { 
+  pathname: string
+  open: boolean
+  onItemClick?: () => void
+  showToggle?: boolean
+  onToggle?: () => void
+}) {
   return (
-    <aside
-      className={cn(
-        "fixed left-0 top-0 z-30 flex h-screen flex-col border-r border-border bg-sidebar transition-[width] duration-300",
-        open ? "w-64" : "w-16",
-      )}
-    >
+    <>
       {/* Header */}
       <div className="relative flex h-[92px] items-center justify-center border-b border-sidebar-border px-4">
-        <Button
-          variant="ghost"
-          size="icon"
-          className="absolute right-3 top-3 h-8 w-8 text-sidebar-foreground"
-          onClick={toggle}
-          aria-label={open ? "Collapse sidebar" : "Expand sidebar"}
-        >
-          <PanelLeft className={cn("h-4 w-4 transition", open ? "" : "-scale-x-100")} />
-        </Button>
+        {showToggle && (
+          <Button
+            variant="ghost"
+            size="icon"
+            className="absolute right-3 top-3 h-8 w-8 text-sidebar-foreground"
+            onClick={onToggle}
+            aria-label={open ? "Collapse sidebar" : "Expand sidebar"}
+          >
+            <PanelLeft className={cn("h-4 w-4 transition", open ? "" : "-scale-x-100")} />
+          </Button>
+        )}
         <Image
           src="/cyber-cube-logo.png"
           alt="Cyber Cube logo"
@@ -97,7 +106,7 @@ export const NavSidebar = memo(function NavSidebar() {
                 const Icon = item.icon
                 const isActive = pathname === item.href
                 return (
-                  <Link key={item.href} href={item.href}>
+                  <Link key={item.href} href={item.href} onClick={onItemClick}>
                     <Button
                       variant={isActive ? "secondary" : "ghost"}
                       className={cn(
@@ -134,6 +143,53 @@ export const NavSidebar = memo(function NavSidebar() {
           </div>
         </div>
       </div>
+    </>
+  )
+})
+
+export const NavSidebar = memo(function NavSidebar() {
+  const pathname = usePathname()
+  const { open, toggle } = useSidebarState()
+  const isMobile = useIsMobile()
+  const [mobileOpen, setMobileOpen] = useState(false)
+
+  // Close mobile sidebar when route changes
+  useEffect(() => {
+    if (isMobile) {
+      setMobileOpen(false)
+    }
+  }, [pathname, isMobile])
+
+  // On mobile, show a sheet/drawer
+  if (isMobile) {
+    return (
+      <Sheet open={mobileOpen} onOpenChange={setMobileOpen}>
+        <SheetTrigger asChild>
+          <Button
+            variant="ghost"
+            size="icon"
+            className="fixed left-2 top-2 z-40 h-10 w-10 md:hidden"
+            aria-label="Open menu"
+          >
+            <Menu className="h-5 w-5" />
+          </Button>
+        </SheetTrigger>
+        <SheetContent side="left" className="w-64 p-0 bg-sidebar border-sidebar-border">
+          <SidebarContent pathname={pathname} open={true} onItemClick={() => setMobileOpen(false)} />
+        </SheetContent>
+      </Sheet>
+    )
+  }
+
+  // On desktop, show fixed sidebar
+  return (
+    <aside
+      className={cn(
+        "fixed left-0 top-0 z-30 hidden md:flex h-screen flex-col border-r border-border bg-sidebar transition-[width] duration-300",
+        open ? "w-64" : "w-16",
+      )}
+    >
+      <SidebarContent pathname={pathname} open={open} showToggle={true} onToggle={toggle} />
     </aside>
   )
 })
