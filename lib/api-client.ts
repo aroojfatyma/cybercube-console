@@ -116,6 +116,15 @@ class ApiClient {
         return `/api${path}${query}`
       }
       
+      // Special handling for invites endpoint
+      if (path.startsWith('/invites')) {
+        // Route /invites/verify to /api/invites/verify
+        // Route /invites/complete to /api/invites/complete
+        // Route /invites/send to /api/invites/send (if needed)
+        const invitePath = path.replace(/^\/invites/, '')
+        return `/api/invites${invitePath}${query}`
+      }
+      
       // For all other endpoints: route through Next.js API proxy to avoid CORS issues
       const cleanEndpoint = path.startsWith('/') 
         ? path.slice(1)
