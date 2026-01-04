@@ -20,7 +20,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { cn } from "@/lib/utils"
 import { ShieldCheck, Users, Loader2 } from "lucide-react"
 import { apiClient } from "@/lib/api-client"
-import { extractArrayData } from "@/lib/api-utils"
+import { extractArrayData, extractDomainsFromRawData } from "@/lib/api-utils"
 import { toast } from "sonner"
 
 interface User {
@@ -44,11 +44,21 @@ interface User {
   name?: string // Added for mapped display name
 }
 
-const subscriptions = [
-  { id: "sub-1", name: "Northwind Global", status: "Active", seatsUsed: 18, seatsTotal: 25 },
-  { id: "sub-2", name: "Blue Harbor Annual", status: "Active", seatsUsed: 3, seatsTotal: 3 },
-  { id: "sub-3", name: "Sable Health Enterprise", status: "Suspended", seatsUsed: 0, seatsTotal: 12 },
-]
+interface Subscription {
+  id?: string | number
+  name?: string
+  subscriptionName?: string
+  status?: string
+  termStart?: string
+  termEnd?: string
+  startDate?: string
+  endDate?: string
+  seatUsed?: number
+  seatTotal?: number
+  seatsUsed?: number
+  seatsTotal?: number
+  numberOfUsers?: number
+}
 
 const roleSummary = {
   "View-Only": "Read-only access to findings and reports.",
@@ -77,6 +87,9 @@ export default function GlobalUsersPage() {
   const [isEditDialogOpen, setIsEditDialogOpen] = useState(false)
   const [editUserRole, setEditUserRole] = useState("")
   const [isSavingEdit, setIsSavingEdit] = useState(false)
+  const [subscriptions, setSubscriptions] = useState<Subscription[]>([])
+  const [isLoadingSubscriptions, setIsLoadingSubscriptions] = useState(false)
+  const fetchingSubscriptionsRef = useRef(false)
 
   const fetchUsers = useCallback(async () => {
     // Prevent duplicate calls
@@ -117,16 +130,93 @@ export default function GlobalUsersPage() {
     }
   }, [])
 
+  const fetchSubscriptions = useCallback(async () => {
+    // Prevent duplicate calls
+    if (fetchingSubscriptionsRef.current) {
+      return
+    }
+    
+    fetchingSubscriptionsRef.current = true
+    setIsLoadingSubscriptions(true)
+    
+    try {
+      const response = await apiClient.get<Subscription[]>('/subscriptions')
+      
+      if (response.error) {
+        toast.error(response.error || 'Failed to fetch subscriptions')
+        setSubscriptions([])
+      } else {
+        let subList = extractArrayData(response)
+        // Map API fields to display format and calculate status based on dates
+        const today = new Date()
+        today.setHours(0, 0, 0, 0) // Set to start of day for comparison
+        
+        subList = subList.map(sub => {
+          let calculatedStatus = 'Active' // Default
+          
+          if (sub.startDate && sub.endDate) {
+            const startDate = new Date(sub.startDate)
+            startDate.setHours(0, 0, 0, 0)
+            const endDate = new Date(sub.endDate)
+            endDate.setHours(23, 59, 59, 999) // Set to end of day
+            
+            if (today < startDate) {
+              calculatedStatus = 'Pending'
+            } else if (today > endDate) {
+              calculatedStatus = 'Expired'
+            } else {
+              calculatedStatus = 'Active'
+            }
+          }
+          
+          return {
+            ...sub,
+            id: sub.id?.toString() || 'N/A',
+            name: sub.subscriptionName || sub.name || 'Unnamed Subscription',
+            status: sub.status || calculatedStatus,
+            seatsUsed: sub.seatUsed || sub.seatsUsed || sub.numberOfUsers || 0,
+            seatsTotal: sub.seatTotal || sub.seatsTotal || sub.numberOfUsers || 0,
+          }
+        })
+        setSubscriptions(subList)
+      }
+    } catch (err: any) {
+      toast.error(err.message || 'Failed to fetch subscriptions')
+      setSubscriptions([])
+    } finally {
+      setIsLoadingSubscriptions(false)
+      fetchingSubscriptionsRef.current = false
+    }
+  }, [])
+
   useEffect(() => {
     fetchUsers()
-  }, [fetchUsers])
+    fetchSubscriptions()
+  }, [fetchUsers, fetchSubscriptions])
+
+  // Set initial subscription when subscriptions are loaded
+  useEffect(() => {
+    if (subscriptions.length > 0 && !clientSubscription) {
+      // Try to find an Active subscription first, then any subscription
+      const firstActiveSub = subscriptions.find(sub => 
+        (sub.status || '').toLowerCase() === 'active'
+      )
+      const firstSub = firstActiveSub || subscriptions[0]
+      if (firstSub) {
+        setClientSubscription(firstSub.name || "")
+        setClientSubscriptionId(firstSub.id || "")
+      }
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [subscriptions])
 
   const [internalEmail, setInternalEmail] = useState("")
   const [internalName, setInternalName] = useState("")
   const [internalRole, setInternalRole] = useState("Security Analyst")
   const [internalSsoOnly, setInternalSsoOnly] = useState(false)
 
-  const [clientSubscription, setClientSubscription] = useState(subscriptions[0]?.name ?? "")
+  const [clientSubscription, setClientSubscription] = useState("")
+  const [clientSubscriptionId, setClientSubscriptionId] = useState<string | number>("")
   const [clientEmail, setClientEmail] = useState("")
   const [clientPhone, setClientPhone] = useState("")
   const [clientFullName, setClientFullName] = useState("")
@@ -145,6 +235,15 @@ export default function GlobalUsersPage() {
     drp_comment: true,
   })
   const [scopeAllOrgs, setScopeAllOrgs] = useState(true)
+  const [selectedOrgIds, setSelectedOrgIds] = useState<number[]>([])
+  const [selectedDomainIds, setSelectedDomainIds] = useState<number[]>([])
+  const [subscriptionDetails, setSubscriptionDetails] = useState<any>(null)
+  const [subscriptionOrgs, setSubscriptionOrgs] = useState<any[]>([])
+  const [subscriptionDomains, setSubscriptionDomains] = useState<any[]>([])
+  const [isLoadingSubscriptionDetails, setIsLoadingSubscriptionDetails] = useState(false)
+  const fetchingSubscriptionDetailsRef = useRef(false)
+  const [userSeatsBalance, setUserSeatsBalance] = useState<number | null>(null)
+  const [isLoadingSeatsBalance, setIsLoadingSeatsBalance] = useState(false)
   const [moduleBindings, setModuleBindings] = useState<Record<string, boolean>>({
     "CubeSight/Threat Surface": true,
     "CubeSight/Monitoring": true,
@@ -154,7 +253,8 @@ export default function GlobalUsersPage() {
   })
 
   const selectedSubscription = subscriptions.find((sub) => sub.name === clientSubscription)
-  const seatAvailable = selectedSubscription ? selectedSubscription.seatsUsed < selectedSubscription.seatsTotal : false
+  // Check seat availability from credit balance (user_seats) instead of subscription fields
+  const seatAvailable = userSeatsBalance !== null && userSeatsBalance > 0
 
   // Filter users by type (internal vs client)
   const users = useMemo(() => {
@@ -190,7 +290,192 @@ export default function GlobalUsersPage() {
   const resetWizard = () => {
     setUserType("")
     setStepIndex(0)
+    // Reset client subscription to first available active subscription, or any subscription
+    const firstActiveSub = subscriptions.find(sub => 
+      (sub.status || '').toLowerCase() === 'active'
+    )
+    const firstSub = firstActiveSub || subscriptions[0]
+    setClientSubscription(firstSub?.name || "")
+    setClientSubscriptionId(firstSub?.id || "")
+    // Reset scope selections
+    setScopeAllOrgs(true)
+    setSelectedOrgIds([])
+    setSelectedDomainIds([])
+    setSubscriptionDetails(null)
+    setSubscriptionOrgs([])
+    setSubscriptionDomains([])
   }
+
+  const fetchSubscriptionDetails = useCallback(async (subscriptionId: string | number) => {
+    if (!subscriptionId || subscriptionId === 'N/A' || subscriptionId === '') {
+      return
+    }
+    
+    if (fetchingSubscriptionDetailsRef.current) {
+      return
+    }
+    
+    fetchingSubscriptionDetailsRef.current = true
+    setIsLoadingSubscriptionDetails(true)
+    
+    try {
+      const response = await apiClient.get(`/subscriptions/${subscriptionId}`)
+      
+      if (response.error) {
+        console.error('Failed to fetch subscription details:', response.error)
+        setSubscriptionDetails(null)
+        setSubscriptionOrgs([])
+        setSubscriptionDomains([])
+      } else {
+        const sub = response.data
+        if (sub) {
+          setSubscriptionDetails(sub)
+          
+          // Extract organizations
+          const orgs = sub.organization ? [{
+            id: sub.organization.id,
+            org_id: sub.organization.org_id || sub.organization.organization_id || sub.organization.id,
+            name: sub.organization.brandName || sub.organization.brand_name || sub.organization.name || 'Unnamed Organization',
+            country: sub.organization.country,
+          }] : (sub.orgs || []).map((org: any) => ({
+            ...org,
+            org_id: org.org_id || org.organization_id || org.id,
+            id: org.id || org.org_id || org.organization_id,
+          }))
+          setSubscriptionOrgs(orgs)
+          
+          // Extract domains from organization rawData or fetch from API
+          const domainsFromRawData = sub.organization?.rawData 
+            ? extractDomainsFromRawData(sub.organization.rawData)
+            : []
+          
+          if (domainsFromRawData.length > 0) {
+            const domains = domainsFromRawData.map((domain: string, idx: number) => ({
+              id: idx,
+              domain: domain,
+              name: domain,
+            }))
+            setSubscriptionDomains(domains)
+            // Auto-select all domains if "All organizations" is selected
+            if (scopeAllOrgs) {
+              setSelectedDomainIds(domains.map((d, idx) => d.id || idx))
+            }
+          } else {
+            // Fetch domains from API for all organizations using org_id
+            const orgIdsToFetch = orgs
+              .map((org: any) => org.org_id || org.organization_id || org.id)
+              .filter((id: any): id is string | number => Boolean(id))
+            
+            // Fetch domains for each organization
+            if (orgIdsToFetch.length > 0) {
+              try {
+                const domainPromises = orgIdsToFetch.map(async (orgId: string | number) => {
+                  try {
+                    const domainsResponse = await apiClient.get(`/organizations/${orgId}/domains`)
+                    if (!domainsResponse.error && domainsResponse.data) {
+                      const domains = Array.isArray(domainsResponse.data) ? domainsResponse.data : []
+                      return domains.map((d: any) => ({
+                        id: d.id || d.domain_id || Math.random(),
+                        domain: d.domain || d.name || d,
+                        name: d.domain || d.name || d,
+                        org_id: orgId,
+                      }))
+                    }
+                    return []
+                  } catch (err) {
+                    console.error(`Failed to fetch domains for org ${orgId}:`, err)
+                    return []
+                  }
+                })
+                
+                const domainResults = await Promise.all(domainPromises)
+                const flattenedDomains = domainResults.flat()
+                setSubscriptionDomains(flattenedDomains)
+                
+                // Auto-select all domains if "All organizations" is selected
+                if (scopeAllOrgs) {
+                  setSelectedDomainIds(flattenedDomains.map(d => Number(d.id)))
+                }
+              } catch (err) {
+                console.error('Failed to fetch domains:', err)
+              }
+            }
+          }
+          
+          // Extract modules from subscription
+          if (sub.moduleAccesses && Array.isArray(sub.moduleAccesses) && sub.moduleAccesses.length > 0) {
+            const newModuleBindings: Record<string, boolean> = {}
+            sub.moduleAccesses.forEach((ma: any) => {
+              if (ma.subModules && Array.isArray(ma.subModules)) {
+                ma.subModules.forEach((module: string) => {
+                  // Map module names to our format
+                  const moduleKey = module.includes('/') ? module : `${ma.product}/${module}`
+                  newModuleBindings[moduleKey] = true
+                })
+              }
+            })
+            // Merge with existing bindings, keeping defaults for unmapped modules
+            setModuleBindings(prev => ({
+              ...prev,
+              ...newModuleBindings,
+            }))
+          }
+        }
+      }
+    } catch (err: any) {
+      console.error('Failed to fetch subscription details:', err)
+      setSubscriptionDetails(null)
+      setSubscriptionOrgs([])
+      setSubscriptionDomains([])
+    } finally {
+      setIsLoadingSubscriptionDetails(false)
+      fetchingSubscriptionDetailsRef.current = false
+    }
+  }, [])
+
+  // Fetch user seats credit balance
+  const fetchUserSeatsBalance = useCallback(async (subscriptionId: string | number) => {
+    if (!subscriptionId || subscriptionId === 'N/A' || subscriptionId === '') {
+      setUserSeatsBalance(null)
+      return
+    }
+    
+    setIsLoadingSeatsBalance(true)
+    try {
+      const response = await apiClient.get(`/subscriptions/${subscriptionId}/credits/balances`)
+      if (!response.error && response.data) {
+        const balances = Array.isArray(response.data) ? response.data : []
+        // Find user_seats credit balance (can be from DRP or EASM product)
+        const userSeatsBalance = balances.find((b: any) => 
+          b.creditType === 'user_seats' || b.creditType === 'USER_SEATS'
+        )
+        setUserSeatsBalance(userSeatsBalance?.balance ?? 0)
+      } else {
+        setUserSeatsBalance(null)
+      }
+    } catch (err) {
+      console.error('Failed to fetch user seats balance:', err)
+      setUserSeatsBalance(null)
+    } finally {
+      setIsLoadingSeatsBalance(false)
+    }
+  }, [])
+
+  // Fetch subscription details when subscription changes or when entering step 2
+  useEffect(() => {
+    if (userType === "client" && clientSubscriptionId && (stepIndex === 2 || stepIndex === 1)) {
+      fetchSubscriptionDetails(clientSubscriptionId)
+    }
+  }, [clientSubscriptionId, stepIndex, userType, fetchSubscriptionDetails])
+
+  // Fetch user seats balance when subscription changes
+  useEffect(() => {
+    if (userType === "client" && clientSubscriptionId) {
+      fetchUserSeatsBalance(clientSubscriptionId)
+    } else {
+      setUserSeatsBalance(null)
+    }
+  }, [clientSubscriptionId, userType, fetchUserSeatsBalance])
 
   const goNext = () => setStepIndex((prev) => Math.min(steps.length - 1, prev + 1))
   const goBack = () => setStepIndex((prev) => Math.max(0, prev - 1))
@@ -253,6 +538,15 @@ export default function GlobalUsersPage() {
               setIsCreateOpen(true)
               setUserType(activeTab === "internal" ? "internal" : "client")
               setStepIndex(0)
+              // Set initial subscription for client users
+              if (activeTab === "client") {
+                const firstActiveSub = subscriptions.find(sub => 
+                  (sub.status || '').toLowerCase() === 'active'
+                )
+                const firstSub = firstActiveSub || subscriptions[0]
+                setClientSubscription(firstSub?.name || "")
+                setClientSubscriptionId(firstSub?.id || "")
+              }
             }}
           >
             Create User
@@ -796,23 +1090,48 @@ export default function GlobalUsersPage() {
                 <CardContent className="space-y-6">
                   <div className="space-y-2">
                     <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Subscription</p>
-                    <Select value={clientSubscription} onValueChange={setClientSubscription}>
+                    <Select 
+                      value={clientSubscription} 
+                      onValueChange={(value) => {
+                        setClientSubscription(value)
+                        const selected = subscriptions.find(sub => sub.name === value)
+                        setClientSubscriptionId(selected?.id || "")
+                      }}
+                    >
                       <SelectTrigger>
                         <SelectValue placeholder="Select subscription" />
                       </SelectTrigger>
                       <SelectContent>
-                        {subscriptions
-                          .filter((sub) => sub.status === "Active")
-                          .map((sub) => (
-                            <SelectItem key={sub.id} value={sub.name}>
-                              {sub.name}
+                        {isLoadingSubscriptions ? (
+                          <SelectItem value="loading" disabled>Loading subscriptions...</SelectItem>
+                        ) : subscriptions.length === 0 ? (
+                          <SelectItem value="no-subscriptions" disabled>No subscriptions available</SelectItem>
+                        ) : (() => {
+                          // Filter and sort: Active subscriptions first, then others
+                          const activeSubs = subscriptions.filter((sub) => 
+                            (sub.status || '').toLowerCase() === 'active'
+                          )
+                          const otherSubs = subscriptions.filter((sub) => 
+                            (sub.status || '').toLowerCase() !== 'active'
+                          )
+                          const allSubs = [...activeSubs, ...otherSubs]
+                          
+                          if (allSubs.length === 0) {
+                            return <SelectItem value="no-active" disabled>No subscriptions available</SelectItem>
+                          }
+                          
+                          return allSubs.map((sub) => (
+                            <SelectItem key={sub.id} value={sub.name || ''}>
+                              {sub.name || 'Unnamed Subscription'}
+                              {sub.status && (sub.status.toLowerCase() !== 'active') && ` (${sub.status})`}
                             </SelectItem>
-                          ))}
+                          ))
+                        })()}
                       </SelectContent>
                     </Select>
                     {selectedSubscription ? (
                       <p className="text-xs text-muted-foreground">
-                        Seats: {selectedSubscription.seatsUsed} / {selectedSubscription.seatsTotal}
+                        Seats: {selectedSubscription.seatsUsed ?? 0} / {selectedSubscription.seatsTotal ?? 0}
                       </p>
                     ) : null}
                   </div>
@@ -966,7 +1285,11 @@ export default function GlobalUsersPage() {
                                   size="sm"
                                   variant={scopeAllOrgs ? "secondary" : "outline"}
                                   className="bg-transparent"
-                                  onClick={() => setScopeAllOrgs(true)}
+                                  onClick={() => {
+                                    setScopeAllOrgs(true)
+                                    // Auto-select all domains when selecting all orgs
+                                    setSelectedDomainIds(subscriptionDomains.map((d, idx) => d.id || idx))
+                                  }}
                                 >
                                   All organizations
                                 </Button>
@@ -974,34 +1297,98 @@ export default function GlobalUsersPage() {
                                   size="sm"
                                   variant={!scopeAllOrgs ? "secondary" : "outline"}
                                   className="bg-transparent"
-                                  onClick={() => setScopeAllOrgs(false)}
+                                  onClick={() => {
+                                    setScopeAllOrgs(false)
+                                    // Clear selections when switching to selected mode
+                                    setSelectedOrgIds([])
+                                    setSelectedDomainIds([])
+                                  }}
                                 >
                                   Selected organizations
                                 </Button>
                               </div>
-                              {!scopeAllOrgs ? (
-                                <div className="grid gap-3">
-                                  {["Northwind Holdings", "Northwind Health"].map((org) => (
-                                    <label key={org} className="flex items-start gap-3 rounded-md border border-border/60 bg-muted/10 px-3 py-2 text-sm leading-snug">
-                                      <Checkbox />
-                                      <span className="min-w-0 break-words">{org}</span>
-                                    </label>
-                                  ))}
+                              {isLoadingSubscriptionDetails ? (
+                                <div className="flex items-center justify-center p-4">
+                                  <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />
+                                  <span className="ml-2 text-sm text-muted-foreground">Loading organizations...</span>
                                 </div>
-                              ) : null}
+                              ) : subscriptionOrgs.length === 0 ? (
+                                <p className="text-sm text-muted-foreground p-3">No organizations available for this subscription</p>
+                              ) : (
+                                <div className="grid gap-3">
+                                    {subscriptionOrgs.map((org) => {
+                                      const orgId = (org as any).org_id || (org as any).organization_id || org.id
+                                      const orgName = org.name || (org as any).brandName || (org as any).brand_name || 'Unnamed Organization'
+                                      const isSelected = scopeAllOrgs || selectedOrgIds.includes(Number(orgId))
+                                      return (
+                                        <label 
+                                          key={orgId || orgName} 
+                                          className={cn(
+                                            "flex items-start gap-3 rounded-md border border-border/60 bg-muted/10 px-3 py-2 text-sm leading-snug",
+                                            scopeAllOrgs ? "cursor-default" : "cursor-pointer hover:bg-muted/20"
+                                          )}
+                                        >
+                                          <Checkbox 
+                                            checked={isSelected}
+                                            disabled={scopeAllOrgs}
+                                            onCheckedChange={(checked) => {
+                                              if (!scopeAllOrgs) {
+                                                if (checked) {
+                                                  setSelectedOrgIds(prev => [...prev, Number(orgId)])
+                                                } else {
+                                                  setSelectedOrgIds(prev => prev.filter(id => id !== Number(orgId)))
+                                                }
+                                              }
+                                            }}
+                                          />
+                                          <span className="min-w-0 break-words">{orgName}</span>
+                                          {scopeAllOrgs && (
+                                            <Badge variant="outline" className="ml-auto text-xs">All</Badge>
+                                          )}
+                                    </label>
+                                      )
+                                    })}
+                                </div>
+                              )}
                             </AccordionContent>
                           </AccordionItem>
                           <AccordionItem value="domains">
                             <AccordionTrigger>Domains</AccordionTrigger>
                             <AccordionContent>
+                              {isLoadingSubscriptionDetails ? (
+                                <div className="flex items-center justify-center p-4">
+                                  <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />
+                                  <span className="ml-2 text-sm text-muted-foreground">Loading domains...</span>
+                                </div>
+                              ) : subscriptionDomains.length === 0 ? (
+                                <p className="text-sm text-muted-foreground p-3">No domains available for this subscription</p>
+                              ) : (
                               <div className="grid gap-3">
-                                {["northwind.com", "northwind.io", "northwindhealth.com"].map((domain) => (
-                                  <label key={domain} className="flex items-start gap-3 rounded-md border border-border/60 bg-muted/10 px-3 py-2 text-sm leading-snug">
-                                    <Checkbox defaultChecked />
-                                    <span className="min-w-0 break-words">{domain}</span>
+                                  {subscriptionDomains.map((domain) => {
+                                    const domainId = domain.id || domain.domain_id || Math.random()
+                                    const domainName = domain.domain || domain.name || String(domain)
+                                    const isSelected = selectedDomainIds.includes(Number(domainId))
+                                    return (
+                                      <label 
+                                        key={domainId || domainName} 
+                                        className="flex items-start gap-3 rounded-md border border-border/60 bg-muted/10 px-3 py-2 text-sm leading-snug cursor-pointer hover:bg-muted/20"
+                                      >
+                                        <Checkbox 
+                                          checked={isSelected}
+                                          onCheckedChange={(checked) => {
+                                            if (checked) {
+                                              setSelectedDomainIds(prev => [...prev, Number(domainId)])
+                                            } else {
+                                              setSelectedDomainIds(prev => prev.filter(id => id !== Number(domainId)))
+                                            }
+                                          }}
+                                        />
+                                        <span className="min-w-0 break-words">{domainName}</span>
                                   </label>
-                                ))}
+                                    )
+                                  })}
                               </div>
+                              )}
                             </AccordionContent>
                           </AccordionItem>
                           <AccordionItem value="modules">
@@ -1043,7 +1430,17 @@ export default function GlobalUsersPage() {
                     <div className="rounded-lg border border-border bg-muted/20 p-3">
                       <p className="text-xs text-muted-foreground">Organizations</p>
                       <p className="text-sm text-foreground">
-                        {scopeAllOrgs ? "All organizations" : "Selected organizations"}
+                        {scopeAllOrgs 
+                          ? `All organizations (${subscriptionOrgs.length})` 
+                          : `Selected organizations (${selectedOrgIds.length} of ${subscriptionOrgs.length})`}
+                      </p>
+                    </div>
+                    <div className="rounded-lg border border-border bg-muted/20 p-3">
+                      <p className="text-xs text-muted-foreground">Domains</p>
+                      <p className="text-sm text-foreground">
+                        {scopeAllOrgs 
+                          ? `All domains (${subscriptionDomains.length})` 
+                          : `Selected domains (${selectedDomainIds.length} of ${subscriptionDomains.length})`}
                       </p>
                     </div>
                     <div className="rounded-lg border border-border bg-muted/20 p-3">
@@ -1107,59 +1504,99 @@ export default function GlobalUsersPage() {
                     <p>Subscription: <span className="text-foreground">{clientSubscription}</span></p>
                     <p>Role: <span className="text-foreground">{clientRole}</span></p>
                     <p>Seat consumption: <span className="text-foreground">On accept invite</span></p>
-                    {!seatAvailable ? (
-                      <p className="text-xs text-amber-200">Seat capacity reached. Invite blocked.</p>
+                    {isLoadingSeatsBalance ? (
+                      <div className="flex items-center gap-2 text-xs text-muted-foreground">
+                        <Loader2 className="h-3 w-3 animate-spin" />
+                        Checking seat availability...
+                      </div>
+                    ) : userSeatsBalance !== null && !seatAvailable ? (
+                      <p className="text-xs text-amber-200">
+                        Seat capacity reached ({userSeatsBalance} remaining). Invite blocked.
+                      </p>
+                    ) : userSeatsBalance !== null && seatAvailable ? (
+                      <p className="text-xs text-emerald-200">
+                        {userSeatsBalance} seat{userSeatsBalance !== 1 ? 's' : ''} available.
+                      </p>
                     ) : null}
                     <div className="mt-4 grid gap-2">
                       <Button 
                         className="w-full" 
-                        disabled={!seatAvailable || !clientEmail || !clientFullName}
+                        disabled={!seatAvailable || !clientEmail || !clientFullName || !clientPhone || !clientSubscriptionId}
                         onClick={async () => {
                           if (!clientEmail || !clientFullName) {
                             toast.error('Email and full name are required')
                             return
                           }
-                          
-                          // Extract first and last name
-                          const nameParts = clientFullName.trim().split(' ')
-                          const firstname = nameParts[0] || ''
-                          const lastname = nameParts.slice(1).join(' ') || firstname
-                          const username = clientEmail.split('@')[0] || clientEmail
-                          
-                          // Map role to API enum
-                          const roleMap: Record<string, string> = {
-                            'View-Only': 'CLIENT_VIEW_ONLY',
-                            'Custom': 'CLIENT_CUSTOM',
-                            'Admin': 'CLIENT_ADMIN',
+                          if (!clientPhone) {
+                            toast.error('Phone number is required')
+                            return
                           }
-                          const roles = clientRole ? [roleMap[clientRole] || 'CLIENT_VIEW_ONLY'] : undefined
+                          if (!clientSubscriptionId) {
+                            toast.error('Please select a subscription')
+                            return
+                          }
+                          
+                          // Map role to API enum format
+                          const roleMap: Record<string, string> = {
+                            'View-Only': 'client_view_only',
+                            'Custom': 'client_custom',
+                            'Admin': 'client_admin',
+                          }
+                          const role = roleMap[clientRole] || 'client_view_only'
                           
                           try {
-                            // Create user via POST /users
-                            const response = await apiClient.post('/users', {
-                              firstname,
-                              lastname,
-                              username,
+                            // Build scope bindings
+                            const scopeBindings: any[] = [
+                              {
+                                scopeType: 'subscription',
+                                scopeId: Number(clientSubscriptionId),
+                              },
+                            ]
+                            
+                            // Add organization bindings
+                            if (!scopeAllOrgs && selectedOrgIds.length > 0) {
+                              selectedOrgIds.forEach(orgId => {
+                                scopeBindings.push({
+                                  scopeType: 'organization',
+                                  scopeId: orgId,
+                                })
+                              })
+                            }
+                            
+                            // Add domain bindings
+                            if (!scopeAllOrgs && selectedDomainIds.length > 0) {
+                              selectedDomainIds.forEach(domainId => {
+                                scopeBindings.push({
+                                  scopeType: 'domain',
+                                  scopeId: domainId,
+                                })
+                              })
+                            }
+                            
+                            // Invite user via subscription invite endpoint
+                            const response = await apiClient.post(`/subscriptions/${clientSubscriptionId}/users/invite`, {
                               email: clientEmail,
-                              userType: 'CLIENT' as const,
-                              roles: roles,
+                              phone: clientPhone,
+                              role: role,
+                              scopeBindings: scopeBindings,
                             })
                             
                             if (response.error) {
                               toast.error(response.error)
                             } else {
-                              toast.success('User created successfully')
+                              toast.success('User invited successfully')
                               setIsCreateOpen(false)
                               resetWizard()
                               setClientEmail("")
                               setClientFullName("")
                               setClientPhone("")
                               setClientSubscription("")
+                              setClientSubscriptionId("")
                               setClientRole("View-Only")
                               fetchUsers()
                             }
                           } catch (err: any) {
-                            toast.error(err.message || 'Failed to create user')
+                            toast.error(err.message || 'Failed to invite user')
                           }
                         }}
                       >
@@ -1194,6 +1631,17 @@ export default function GlobalUsersPage() {
               </Button>
               <Button
                 onClick={() => {
+                  // Validate before proceeding to next step
+                  if (userType === "client" && stepIndex === 0) {
+                    if (!clientSubscriptionId) {
+                      toast.error('Please select a subscription')
+                      return
+                    }
+                    if (!clientEmail || !clientFullName || !clientPhone) {
+                      toast.error('Please fill in all required fields')
+                      return
+                    }
+                  }
                   if (stepIndex < steps.length - 1) {
                     goNext()
                   }
