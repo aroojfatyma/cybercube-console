@@ -1022,49 +1022,6 @@ export default function GlobalUsersPage() {
                     <p>Email: <span className="text-foreground">{internalEmail || "user@company.com"}</span></p>
                     <p>Role: <span className="text-foreground">{internalRole}</span></p>
                     <p>SSO-only: <span className="text-foreground">{internalSsoOnly ? "Enabled" : "Disabled"}</span></p>
-                    <Button 
-                      className="mt-2 w-full" 
-                      onClick={async () => {
-                        if (!internalEmail) {
-                          toast.error('Email is required')
-                          return
-                        }
-                        
-                        // Map role names to enum values
-                        const roleMap: Record<string, string> = {
-                          'Trainee': 'internal_security_analyst',
-                          'Security Analyst': 'internal_security_analyst',
-                          'Super Admin': 'internal_super_admin',
-                        }
-                        
-                        const roleInternal = roleMap[internalRole] || 'internal_security_analyst'
-                        
-                        try {
-                          const response = await apiClient.post('/internal/users', {
-                            email: internalEmail,
-                            roleInternal,
-                            ssoOnly: internalSsoOnly,
-                          })
-                          
-                          if (response.error) {
-                            toast.error(response.error)
-                          } else {
-                            toast.success('Internal user created and invited successfully')
-                            setIsCreateOpen(false)
-                            resetWizard()
-                            setInternalEmail("")
-                            setInternalName("")
-                            setInternalRole("Security Analyst")
-                            setInternalSsoOnly(false)
-                            fetchUsers()
-                          }
-                        } catch (err: any) {
-                          toast.error(err.message || 'Failed to create internal user')
-                        }
-                      }}
-                    >
-                      Invite
-                    </Button>
                   </CardContent>
                 </Card>
                 <AuditLogTimeline
@@ -1630,7 +1587,48 @@ export default function GlobalUsersPage() {
                 Back
               </Button>
               <Button
-                onClick={() => {
+                onClick={async () => {
+                  // If at the last step for internal users, perform the invite/create action
+                  if (userType === "internal" && stepIndex === steps.length - 1) {
+                    if (!internalEmail) {
+                      toast.error('Email is required')
+                      return
+                    }
+                    
+                    // Map role names to enum values
+                    const roleMap: Record<string, string> = {
+                      'Trainee': 'internal_security_analyst',
+                      'Security Analyst': 'internal_security_analyst',
+                      'Super Admin': 'internal_super_admin',
+                    }
+                    
+                    const roleInternal = roleMap[internalRole] || 'internal_security_analyst'
+                    
+                    try {
+                      const response = await apiClient.post('/internal/users', {
+                        email: internalEmail,
+                        roleInternal,
+                        ssoOnly: internalSsoOnly,
+                      })
+                      
+                      if (response.error) {
+                        toast.error(response.error)
+                      } else {
+                        toast.success('Internal user created and invited successfully')
+                        setIsCreateOpen(false)
+                        resetWizard()
+                        setInternalEmail("")
+                        setInternalName("")
+                        setInternalRole("Security Analyst")
+                        setInternalSsoOnly(false)
+                        fetchUsers()
+                      }
+                    } catch (err: any) {
+                      toast.error(err.message || 'Failed to create internal user')
+                    }
+                    return
+                  }
+                  
                   // Validate before proceeding to next step
                   if (userType === "client" && stepIndex === 0) {
                     if (!clientSubscriptionId) {
@@ -1646,9 +1644,11 @@ export default function GlobalUsersPage() {
                     goNext()
                   }
                 }}
-                disabled={stepIndex >= steps.length - 1}
+                disabled={userType === "internal" && stepIndex === steps.length - 1 ? false : stepIndex >= steps.length - 1}
               >
-                Next
+                {userType === "internal" && stepIndex === steps.length - 1
+                  ? (internalSsoOnly ? "Invite User" : "Create User")
+                  : "Next"}
               </Button>
             </div>
           ) : null}
