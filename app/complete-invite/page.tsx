@@ -483,6 +483,27 @@ function CompleteInviteContent() {
                   }
                 }
 
+                // Call /invites/complete API again to ensure invite is marked as complete
+                if (token) {
+                  try {
+                    // Only token is required, other fields are optional
+                    const completePayload: any = {
+                      token: token,
+                    }
+
+                    const completeResponse = await apiClient.post('/invites/complete', completePayload)
+                    
+                    // Show message from complete response if available
+                    if (completeResponse.data?.message || completeResponse.message) {
+                      const completeMessage = completeResponse.data?.message || completeResponse.message
+                      toast.success(completeMessage)
+                    }
+                  } catch (completeError: any) {
+                    // Don't block redirect if complete API fails, just log it
+                    console.error('Error calling /invites/complete:', completeError)
+                  }
+                }
+
                 // Success - redirect to login page immediately
                 // Show message from response if available, otherwise use default
                 const retrySuccessMessage = retryResponse.data?.message || retryResponse.message
@@ -669,6 +690,27 @@ function CompleteInviteContent() {
         }
       }
 
+      // Call /invites/complete API again to ensure invite is marked as complete
+      if (token) {
+        try {
+          // Only token is required, other fields are optional
+          const completePayload: any = {
+            token: token,
+          }
+
+          const completeResponse = await apiClient.post('/invites/complete', completePayload)
+          
+          // Show message from complete response if available
+          if (completeResponse.data?.message || completeResponse.message) {
+            const completeMessage = completeResponse.data?.message || completeResponse.message
+            toast.success(completeMessage)
+          }
+        } catch (completeError: any) {
+          // Don't block redirect if complete API fails, just log it
+          console.error('Error calling /invites/complete:', completeError)
+        }
+      }
+
       // Success - redirect to login page immediately
       // Show message from response if available, otherwise use default
       const inviteSuccessMessage = inviteResponse.data?.message || inviteResponse.message
@@ -751,6 +793,27 @@ function CompleteInviteContent() {
       // Dispatch custom event to notify other components
       if (typeof window !== 'undefined') {
         window.dispatchEvent(new Event('cybercube-auth-sync'))
+      }
+
+      // Call /invites/complete API before redirecting to ensure invite is marked as complete
+      if (token) {
+        try {
+          // Only token is required, other fields are optional
+          const completePayload: any = {
+            token: token,
+          }
+
+          const completeResponse = await apiClient.post('/invites/complete', completePayload)
+          
+          // Show message from complete response if available
+          if (completeResponse.data?.message || completeResponse.message) {
+            const completeMessage = completeResponse.data?.message || completeResponse.message
+            toast.success(completeMessage)
+          }
+        } catch (completeError: any) {
+          // Don't block redirect if complete API fails, just log it
+          console.error('Error calling /invites/complete:', completeError)
+        }
       }
 
       // Success - clear data and redirect to login page
