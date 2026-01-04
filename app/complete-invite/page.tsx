@@ -100,10 +100,15 @@ function CompleteInviteContent() {
         return
       }
 
-      // Store user data
-      if (response.data) {
-        setUserData(response.data)
-      }
+        // Store user data
+        if (response.data) {
+          setUserData(response.data)
+          // Show message from response if available (check both response.data.message and response.message)
+          const userMessage = response.data.message || response.message
+          if (userMessage) {
+            toast.success(userMessage)
+          }
+        }
 
       // Skip user-info form and proceed directly to TOTP setup
       setIsLoading(false)
@@ -260,14 +265,16 @@ function CompleteInviteContent() {
         if (setupCodes.length > 0) setBackupCodes(setupCodes)
         setStep('totp')
         setIsLoading(false)
-        toast.success('Scan the QR code with your authenticator app, or enter the secret manually')
+        // Show message from response if available, otherwise use default
+        const totpMessage = totpResponse.data?.message || totpResponse.message
+        toast.success(totpMessage || 'Scan the QR code with your authenticator app, or enter the secret manually')
       } else {
-        toast.error('QR code not received. Please try again.')
+        const totpErrorMessage = totpResponse.data?.message || totpResponse.message || totpResponse.error
+        toast.error(totpErrorMessage || 'QR code not received. Please try again.')
         setIsLoading(false)
       }
     } catch (error: any) {
-      const errorMessage = error.message || 'An error occurred. Please try again.'
-      toast.error(errorMessage)
+      toast.error(getErrorMessage(error, 'An error occurred. Please try again.'))
       setIsLoading(false)
     }
   }
@@ -280,6 +287,14 @@ function CompleteInviteContent() {
 
     try {
       let response = await apiClient.get<any>(`/invites/verify?token=${encodeURIComponent(token)}`)
+      
+      // Show success message if available (check both response.data.message and response.message)
+      if (!response.error) {
+        const message = response.data?.message || response.message
+        if (message) {
+          toast.success(message)
+        }
+      }
       
       // If verification fails with expired/invalid token error, try to relogin with existing token
       if (response.error && (response.error.includes('expired') || response.error.includes('Invalid') || response.error.includes('invalid'))) {
@@ -299,6 +314,11 @@ function CompleteInviteContent() {
             // If retry succeeds, use the retry response
             if (!retryResponse.error) {
               response = retryResponse
+              // Show success message if available (check both response.data.message and response.message)
+              const retryMessage = retryResponse.data?.message || retryResponse.message
+              if (retryMessage) {
+                toast.success(retryMessage)
+              }
             } else {
               // Retry failed, but we'll proceed with existing auth token anyway
               // Don't show error - user is authenticated, allow them to proceed
@@ -464,12 +484,17 @@ function CompleteInviteContent() {
                 }
 
                 // Success - redirect to login page immediately
-                toast.success('Invite completed successfully!')
+                // Show message from response if available, otherwise use default
+                const retrySuccessMessage = retryResponse.data?.message || retryResponse.message
+                toast.success(retrySuccessMessage || 'Invite completed successfully!')
                 setIsLoading(false)
                 setTimeout(() => {
                   router.push('/login')
                 }, 1500)
                 return
+              } else {
+                // Show error message from retry response if available
+                toast.error(getErrorMessage(retryResponse, 'Failed to complete invite. Please try again.'))
               }
             } catch (retryError: any) {
               // Retry failed, continue with original error handling
@@ -589,10 +614,13 @@ function CompleteInviteContent() {
                       if (codes.length > 0) setBackupCodes(codes)
                       setStep('totp')
                       setIsLoading(false)
-                      toast.success('Setup Two-Factor Authentication by scanning the QR code.')
+                      // Show message from response if available, otherwise use default
+                      const totpSetupMessage = totpResponse.data?.message || totpResponse.message
+                      toast.success(totpSetupMessage || 'Setup Two-Factor Authentication by scanning the QR code.')
                       return // Don't show error message, proceed with TOTP setup
                     } else {
-                      toast.info('TOTP setup initiated.')
+                      const totpInfoMessage = totpResponse.data?.message || totpResponse.message
+                      toast.info(totpInfoMessage || 'TOTP setup initiated.')
                       setIsLoading(false)
                       return
                     }
@@ -610,7 +638,9 @@ function CompleteInviteContent() {
                 return
               }
             } else {
-              toast.success('User record created successfully.')
+              // Show message from response if available, otherwise use default
+              const userPostMessage = userPostResponse.data?.message || userPostResponse.message
+              toast.success(userPostMessage || 'User record created successfully.')
             }
           } catch (userPostError: any) {
             console.error('Error calling POST /users:', userPostError)
@@ -640,15 +670,16 @@ function CompleteInviteContent() {
       }
 
       // Success - redirect to login page immediately
-      toast.success('Invite completed successfully!')
+      // Show message from response if available, otherwise use default
+      const inviteSuccessMessage = inviteResponse.data?.message || inviteResponse.message
+      toast.success(inviteSuccessMessage || 'Invite completed successfully!')
       setIsLoading(false)
       setTimeout(() => {
         router.push('/login')
       }, 1500)
       return
     } catch (error: any) {
-      const errorMessage = error.message || 'An error occurred. Please try again.'
-      toast.error(errorMessage)
+      toast.error(getErrorMessage(error, 'An error occurred. Please try again.'))
       setIsLoading(false)
     }
   }
@@ -723,7 +754,8 @@ function CompleteInviteContent() {
       }
 
       // Success - clear data and redirect to login page
-      toast.success(enableResponse.data?.message || 'TOTP enabled successfully! Please log in to continue.')
+      const enableSuccessMessage = enableResponse.data?.message || enableResponse.message
+      toast.success(enableSuccessMessage || 'TOTP enabled successfully! Please log in to continue.')
       setIsLoading(false)
       
       setTimeout(() => {
