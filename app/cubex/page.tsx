@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
+import { useTheme } from "next-themes"
 import { buildDashboardLink } from "@/lib/dashboard-links"
 import { useThreatHubUI } from "@/hooks/use-threat-hub-ui"
 import {
@@ -36,6 +37,7 @@ import {
   XCircle,
 } from "lucide-react"
 import {
+  Area,
   CartesianGrid,
   Cell,
   Legend,
@@ -48,8 +50,9 @@ import {
   XAxis,
   YAxis,
 } from "@/components/charts/dynamic-charts"
+import mockIncidents from "@/src/mock/incidents.json"
 
-const totalIncidents = 22
+const totalIncidents = mockIncidents.length
 const monitoredIncidents = 14
 
 const platformDistribution = [
@@ -111,6 +114,7 @@ const severityBadge = (severity: string) => {
 
 export default function CubeXDashboardPage() {
   const router = useRouter()
+  const { theme } = useTheme()
   const { selectedOrganizations } = useThreatHubUI()
   const [platformActiveIndex, setPlatformActiveIndex] = useState<number | null>(null)
   const [mobileStatus, setMobileStatus] = useState("Awaiting Feedback")
@@ -121,6 +125,46 @@ export default function CubeXDashboardPage() {
     wip: true,
     closed: true,
   })
+  // Compute CSS variable values for tooltip to work correctly in portals (especially light theme)
+  // Only needed for light theme; other themes work with CSS variables
+  const tooltipStyles = useMemo(() => {
+    if (theme !== "cyber-light" || typeof document === "undefined") {
+      return { backgroundColor: "", color: "", borderColor: "" }
+    }
+
+    // For light theme, compute actual color values since CSS variables don't work in Recharts portals
+    const tempEl = document.createElement("div")
+    tempEl.className = "cyber-light"
+    tempEl.style.cssText = 
+      "position:absolute;visibility:hidden;pointer-events:none;width:1px;height:1px;" +
+      "background-color:var(--foreground);color:var(--background);border-color:var(--border)"
+    document.body.appendChild(tempEl)
+
+    // Force reflow to ensure styles are computed
+    void tempEl.offsetHeight
+
+    const computedStyle = getComputedStyle(tempEl)
+    const bgColor = computedStyle.backgroundColor
+    const textColor = computedStyle.color
+    const borderColor = computedStyle.borderColor
+
+    document.body.removeChild(tempEl)
+
+    // Return computed values if valid, otherwise fallback to white text
+    if (bgColor && textColor && bgColor !== "rgba(0, 0, 0, 0)" && textColor !== "rgba(0, 0, 0, 0)") {
+      return {
+        backgroundColor: bgColor,
+        color: textColor,
+        borderColor: borderColor || "transparent",
+      }
+    }
+
+    return {
+      backgroundColor: "",
+      color: "#ffffff",
+      borderColor: "",
+    }
+  }, [theme])
 
   const animatedTotalIncidents = useCountUp(totalIncidents)
   const animatedMonitoredIncidents = useCountUp(monitoredIncidents)
@@ -165,8 +209,53 @@ export default function CubeXDashboardPage() {
     [],
   )
 
-  const highSeverityCount = useMemo(
-    () => latestIncidents.filter((incident) => incident.severity === "High").length,
+  // Chart configuration constants
+  const lineConfig = useMemo(
+    () => [
+      {
+        dataKey: "takedownCompleted",
+        name: "Takedown Completed",
+        stroke: "#22c55e",
+        gradientId: "gradientTakedownCompleted",
+        status: "Takedown Completed",
+      },
+      {
+        dataKey: "awaiting",
+        name: "Awaiting Feedback",
+        stroke: "#f59e0b",
+        gradientId: "gradientAwaiting",
+        status: "Awaiting Feedback",
+      },
+      {
+        dataKey: "wip",
+        name: "Work In Progress",
+        stroke: "#3b82f6",
+        gradientId: "gradientWip",
+        status: "Work In Progress",
+      },
+      {
+        dataKey: "closed",
+        name: "Closed",
+        stroke: "#94a3b8",
+        gradientId: "gradientClosed",
+        status: "Closed",
+      },
+    ],
+    [],
+  )
+
+  const statusMap = useMemo(
+    () => ({
+      takedownCompleted: "Takedown Completed",
+      awaiting: "Awaiting Feedback",
+      wip: "Work In Progress",
+      closed: "Closed",
+    }),
+    [],
+  )
+
+  const criticalSeverityCount = useMemo(
+    () => mockIncidents.filter((incident) => incident.severity === "Critical").length,
     [],
   )
 
@@ -214,12 +303,12 @@ export default function CubeXDashboardPage() {
         href: threatHubBaseLink,
       },
       {
-        label: "High Severity",
-        value: highSeverityCount,
+        label: "Critical Severity",
+        value: criticalSeverityCount,
         subtext: "Critical attention",
         trend: "-2%",
         icon: ShieldAlert,
-        href: buildDashboardLink({ page: "threat-hub", ...baseLinkParams, severity: "High" }),
+        href: buildDashboardLink({ page: "threat-hub", ...baseLinkParams, severity: "Critical" }),
       },
       {
         label: "Takedown Completed",
@@ -234,7 +323,7 @@ export default function CubeXDashboardPage() {
       animatedMonitoredIncidents,
       animatedTotalIncidents,
       baseLinkParams,
-      highSeverityCount,
+      criticalSeverityCount,
       takedownCompletedCount,
       threatHubBaseLink,
     ],
@@ -308,360 +397,331 @@ export default function CubeXDashboardPage() {
         })}
       </div>
 
-      <div className="grid gap-4 xl:grid-cols-12">
-        <Card className="xl:col-span-7">
+      <div className="grid gap-4 md:grid-cols-2">
+        <Card>
           <CardHeader className="border-b border-border/60">
             <CardTitle className="flex items-center gap-2">
-              <Activity className="h-4 w-4 text-primary" />
-              Activity Tracker
+              <PieChartIcon className="h-4 w-4 text-primary" />
+              Platform Distribution
             </CardTitle>
-            <CardDescription>Status movement over the last 30 days.</CardDescription>
+            <CardDescription>Share of incidents by channel.</CardDescription>
           </CardHeader>
-          <CardContent className="pt-4">
-            <div className="mb-3 flex md:hidden">
+          <CardContent className="grid gap-4 pt-4 md:grid-cols-[1.1fr_0.9fr]">
+            <div className="md:hidden">
               <Select
-                value={mobileStatus}
+                value={mobilePlatform}
                 onValueChange={(value) => {
-                  setMobileStatus(value)
+                  setMobilePlatform(value)
                   router.push(
                     buildDashboardLink({
                       page: "threat-hub",
                       ...baseLinkParams,
-                      status: value,
+                      platform: value,
                     }),
                   )
                 }}
               >
                 <SelectTrigger>
-                  <SelectValue placeholder="Select status" />
+                  <SelectValue placeholder="Select channel" />
                 </SelectTrigger>
                 <SelectContent>
-                  {["Awaiting Feedback", "Work In Progress", "Takedown Completed", "Closed"].map((status) => (
-                    <SelectItem key={status} value={status}>
-                      {status}
+                  {platformDistribution.map((item) => (
+                    <SelectItem key={item.name} value={item.name}>
+                      {item.name}
                     </SelectItem>
                   ))}
                 </SelectContent>
               </Select>
             </div>
-            <ResponsiveContainer width="100%" height={260}>
-              <LineChart data={activityTrackerData}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#2a2c36" />
-                <XAxis dataKey="date" stroke="#9ca3af" />
-                <YAxis stroke="#9ca3af" />
-                <Tooltip
-                  contentStyle={{
-                    backgroundColor: "#1f2026",
-                    border: "1px solid #2a2c36",
-                    borderRadius: "8px",
-                  }}
-                />
-                <Legend
-                  className="hidden md:flex"
-                  verticalAlign="top"
-                  align="right"
-                  onClick={(payload) => {
-                    const key = payload?.dataKey as keyof typeof visibleSeries
-                    if (!key) return
-                    const statusMap: Record<string, string> = {
-                      takedownCompleted: "Takedown Completed",
-                      awaiting: "Awaiting Feedback",
-                      wip: "Work In Progress",
-                      closed: "Closed",
-                    }
-                    const status = statusMap[key]
-                    if (!status) return
+            <div className="space-y-3 text-sm">
+              {platformDistribution.map((item) => (
+                <UiTooltip key={item.name}>
+                  <UiTooltipTrigger asChild>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        router.push(
+                          buildDashboardLink({
+                            page: "threat-hub",
+                            ...baseLinkParams,
+                            platform: item.name,
+                          }),
+                        )
+                      }}
+                      className="hidden w-full items-center justify-between rounded-md px-1 py-1 text-left transition hover:bg-muted/20 md:flex"
+                    >
+                      <div className="flex items-center gap-2">
+                        <span className="h-2 w-2 rounded-full" style={{ backgroundColor: item.color }} />
+                        <span className="flex items-center gap-2">
+                          {item.name === "Social Media" && <UserRound className="h-3.5 w-3.5" />}
+                          {item.name === "Data Exposure" && <Database className="h-3.5 w-3.5" />}
+                          {item.name === "Malicious Sites" && <Globe className="h-3.5 w-3.5" />}
+                          {item.name === "Other Incidents" && <Layers className="h-3.5 w-3.5" />}
+                          {item.name}
+                        </span>
+                      </div>
+                      <span className="ml-auto flex items-center gap-4 text-muted-foreground">
+                        <span>{item.count}</span>
+                        <span>{item.value}%</span>
+                      </span>
+                    </button>
+                  </UiTooltipTrigger>
+                  <UiTooltipContent side="left">View in Threat Hub</UiTooltipContent>
+                </UiTooltip>
+              ))}
+            </div>
+            <ResponsiveContainer width="100%" height={180}>
+              <PieChart>
+                <Pie
+                  data={platformDistribution}
+                  dataKey="value"
+                  innerRadius={45}
+                  outerRadius={70}
+                  onMouseLeave={() => setPlatformActiveIndex(null)}
+                  onMouseEnter={(_, index) => setPlatformActiveIndex(index)}
+                  onClick={(_, index) => {
+                    const entry = platformDistribution[index]
+                    if (!entry) return
                     router.push(
                       buildDashboardLink({
                         page: "threat-hub",
                         ...baseLinkParams,
-                        status,
-                      }),
-                    )
-                  }}
-                />
-                <Line
-                  type="monotone"
-                  dataKey="takedownCompleted"
-                  name="Takedown Completed"
-                  stroke="#22c55e"
-                  strokeWidth={1.6}
-                  dot={(props) => (
-                    <ChartDot
-                      {...props}
-                      status="Takedown Completed"
-                      onClick={(date) =>
-                        router.push(
-                          buildDashboardLink({
-                            page: "threat-hub",
-                            ...baseLinkParams,
-                            status: "Takedown Completed",
-                            from: date,
-                            to: date,
-                          }),
-                        )
-                      }
-                    />
-                  )}
-                  activeDot={{ r: 5 }}
-                  hide={!visibleSeries.takedownCompleted}
-                />
-                <Line
-                  type="monotone"
-                  dataKey="awaiting"
-                  name="Awaiting Feedback"
-                  stroke="#f59e0b"
-                  strokeWidth={1.6}
-                  dot={(props) => (
-                    <ChartDot
-                      {...props}
-                      status="Awaiting Feedback"
-                      onClick={(date) =>
-                        router.push(
-                          buildDashboardLink({
-                            page: "threat-hub",
-                            ...baseLinkParams,
-                            status: "Awaiting Feedback",
-                            from: date,
-                            to: date,
-                          }),
-                        )
-                      }
-                    />
-                  )}
-                  activeDot={{ r: 5 }}
-                  hide={!visibleSeries.awaiting}
-                />
-                <Line
-                  type="monotone"
-                  dataKey="wip"
-                  name="Work In Progress"
-                  stroke="#3b82f6"
-                  strokeWidth={1.6}
-                  dot={(props) => (
-                    <ChartDot
-                      {...props}
-                      status="Work In Progress"
-                      onClick={(date) =>
-                        router.push(
-                          buildDashboardLink({
-                            page: "threat-hub",
-                            ...baseLinkParams,
-                            status: "Work In Progress",
-                            from: date,
-                            to: date,
-                          }),
-                        )
-                      }
-                    />
-                  )}
-                  activeDot={{ r: 5 }}
-                  hide={!visibleSeries.wip}
-                />
-                <Line
-                  type="monotone"
-                  dataKey="closed"
-                  name="Closed"
-                  stroke="#94a3b8"
-                  strokeWidth={1.6}
-                  dot={(props) => (
-                    <ChartDot
-                      {...props}
-                      status="Closed"
-                      onClick={(date) =>
-                        router.push(
-                          buildDashboardLink({
-                            page: "threat-hub",
-                            ...baseLinkParams,
-                            status: "Closed",
-                            from: date,
-                            to: date,
-                          }),
-                        )
-                      }
-                    />
-                  )}
-                  activeDot={{ r: 5 }}
-                  hide={!visibleSeries.closed}
-                />
-              </LineChart>
-            </ResponsiveContainer>
-          </CardContent>
-        </Card>
-
-        <div className="space-y-4 xl:col-span-5">
-          <Card>
-            <CardHeader className="border-b border-border/60">
-              <CardTitle className="flex items-center gap-2">
-                <PieChartIcon className="h-4 w-4 text-primary" />
-                Platform Distribution
-              </CardTitle>
-              <CardDescription>Share of incidents by channel.</CardDescription>
-            </CardHeader>
-            <CardContent className="grid gap-4 pt-4 md:grid-cols-[1.1fr_0.9fr]">
-              <div className="md:hidden">
-                <Select
-                  value={mobilePlatform}
-                  onValueChange={(value) => {
-                    setMobilePlatform(value)
-                    router.push(
-                      buildDashboardLink({
-                        page: "threat-hub",
-                        ...baseLinkParams,
-                        platform: value,
+                        platform: entry.name,
                       }),
                     )
                   }}
                 >
-                  <SelectTrigger>
-                    <SelectValue placeholder="Select channel" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {platformDistribution.map((item) => (
-                      <SelectItem key={item.name} value={item.name}>
-                        {item.name}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-              <div className="space-y-3 text-sm">
-                {platformDistribution.map((item) => (
-                  <UiTooltip key={item.name}>
-                    <UiTooltipTrigger asChild>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          router.push(
-                            buildDashboardLink({
-                              page: "threat-hub",
-                              ...baseLinkParams,
-                              platform: item.name,
-                            }),
-                          )
-                        }}
-                        className="hidden w-full items-center justify-between rounded-md px-1 py-1 text-left transition hover:bg-muted/20 md:flex"
-                      >
-                        <div className="flex items-center gap-2">
-                          <span className="h-2 w-2 rounded-full" style={{ backgroundColor: item.color }} />
-                          <span className="flex items-center gap-2">
-                            {item.name === "Social Media" && <UserRound className="h-3.5 w-3.5" />}
-                            {item.name === "Data Exposure" && <Database className="h-3.5 w-3.5" />}
-                            {item.name === "Malicious Sites" && <Globe className="h-3.5 w-3.5" />}
-                            {item.name === "Other Incidents" && <Layers className="h-3.5 w-3.5" />}
-                            {item.name}
-                          </span>
-                        </div>
-                        <span className="ml-auto flex items-center gap-4 text-muted-foreground">
-                          <span>{item.count}</span>
-                          <span>{item.value}%</span>
-                        </span>
-                      </button>
-                    </UiTooltipTrigger>
-                    <UiTooltipContent side="left">View in Threat Hub</UiTooltipContent>
-                  </UiTooltip>
-                ))}
-              </div>
-              <ResponsiveContainer width="100%" height={180}>
-                <PieChart>
-                  <Pie
-                    data={platformDistribution}
-                    dataKey="value"
-                    innerRadius={45}
-                    outerRadius={70}
-                    onMouseLeave={() => setPlatformActiveIndex(null)}
-                    onMouseEnter={(_, index) => setPlatformActiveIndex(index)}
-                    onClick={(_, index) => {
-                      const entry = platformDistribution[index]
-                      if (!entry) return
-                      router.push(
-                        buildDashboardLink({
-                          page: "threat-hub",
-                          ...baseLinkParams,
-                          platform: entry.name,
-                        }),
-                      )
-                    }}
-                  >
-                    {platformDistribution.map((entry, index) => (
-                      <Cell
-                        key={entry.name}
-                        fill={entry.color}
-                        opacity={platformActiveIndex === null || platformActiveIndex === index ? 1 : 0.3}
-                        stroke={platformActiveIndex === index ? "#8b5cf6" : "transparent"}
-                        strokeWidth={platformActiveIndex === index ? 2 : 0}
-                      />
-                    ))}
-                  </Pie>
-                  <Tooltip
-                    contentStyle={{
-                      backgroundColor: "#1f2026",
-                      border: "1px solid #2a2c36",
-                      borderRadius: "8px",
-                    }}
-                    formatter={(value: number, _name, payload) => {
-                      const count = payload?.payload?.count ?? 0
-                      return [`${value}% (${count})`, "Share"]
-                    }}
-                  />
-                </PieChart>
-              </ResponsiveContainer>
-            </CardContent>
-          </Card>
+                  {platformDistribution.map((entry, index) => (
+                    <Cell
+                      key={entry.name}
+                      fill={entry.color}
+                      opacity={platformActiveIndex === null || platformActiveIndex === index ? 1 : 0.3}
+                      stroke={platformActiveIndex === index ? "#8b5cf6" : "transparent"}
+                      strokeWidth={platformActiveIndex === index ? 2 : 0}
+                    />
+                  ))}
+                </Pie>
+                <Tooltip
+                  contentStyle={{
+                    backgroundColor: tooltipStyles.backgroundColor || "var(--foreground)",
+                    color: tooltipStyles.color || "var(--background)",
+                    border: tooltipStyles.borderColor 
+                      ? `1px solid ${tooltipStyles.borderColor}` 
+                      : "1px solid var(--border)",
+                    borderRadius: "6px",
+                    padding: "6px 12px",
+                    fontSize: "12px",
+                  }}
+                  wrapperStyle={tooltipStyles.color ? { color: tooltipStyles.color } : undefined}
+                  itemStyle={tooltipStyles.color ? { color: tooltipStyles.color } : undefined}
+                  labelStyle={tooltipStyles.color ? { color: tooltipStyles.color } : undefined}
+                  formatter={(value: number, _name, payload) => {
+                    const count = payload?.payload?.count ?? 0
+                    return [`${value}% (${count})`, "Share"]
+                  }}
+                />
+              </PieChart>
+            </ResponsiveContainer>
+          </CardContent>
+        </Card>
 
-          <Card>
-            <CardHeader className="border-b border-border/60">
-              <CardTitle className="flex items-center gap-2">
-                <Eye className="h-4 w-4 text-primary" />
-                Monitoring Overview
-              </CardTitle>
-            </CardHeader>
-            <CardContent className="space-y-4 pt-4">
-              <UiTooltip>
-                <UiTooltipTrigger asChild>
-                  <Link
-                    href={threatHubBaseLink}
-                    className="flex items-center justify-between rounded-lg border border-border/70 bg-muted/10 px-4 py-3 transition hover:border-border/90"
-                  >
-                    <div>
-                      <p className="text-xs text-muted-foreground">Active Monitoring</p>
-                      <p className="text-2xl font-semibold text-foreground">{animatedMonitoredIncidents}</p>
-                    </div>
-                    <Shield className="h-5 w-5 text-muted-foreground" />
-                  </Link>
-                </UiTooltipTrigger>
-                <UiTooltipContent side="top">View in Threat Hub</UiTooltipContent>
-              </UiTooltip>
-              <div className="space-y-2 text-xs">
-                {monitoredBreakdown.map((item) => (
-                  <UiTooltip key={item.label}>
-                    <UiTooltipTrigger asChild>
-                      <Link
-                        href={buildDashboardLink({
-                          page: "workspace",
-                          ...baseLinkParams,
-                          category: item.label,
-                        })}
-                        className="group flex items-center justify-between rounded-lg border border-border/70 bg-muted/10 px-3 py-2 transition hover:border-border/90"
-                      >
-                        <span className="flex items-center gap-2 text-muted-foreground">
-                          <span className="h-2 w-2 rounded-full bg-primary/60" />
-                          {item.label}
-                        </span>
-                        <span className="flex items-center gap-2 text-muted-foreground">
-                          {item.value}
-                          <ChevronRight className="h-3.5 w-3.5 opacity-0 transition group-hover:opacity-100" />
-                        </span>
-                      </Link>
-                    </UiTooltipTrigger>
-                    <UiTooltipContent side="right">View in Workspace</UiTooltipContent>
-                  </UiTooltip>
-                ))}
-              </div>
-            </CardContent>
-          </Card>
-        </div>
+        <Card>
+          <CardHeader className="border-b border-border/60">
+            <CardTitle className="flex items-center gap-2">
+              <Eye className="h-4 w-4 text-primary" />
+              Monitoring Overview
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-4 pt-4">
+            <UiTooltip>
+              <UiTooltipTrigger asChild>
+                <Link
+                  href={threatHubBaseLink}
+                  className="flex items-center justify-between rounded-lg border border-border/70 bg-muted/10 px-4 py-3 transition hover:border-border/90"
+                >
+                  <div>
+                    <p className="text-xs text-muted-foreground">Active Monitoring</p>
+                    <p className="text-2xl font-semibold text-foreground">{animatedMonitoredIncidents}</p>
+                  </div>
+                  <Shield className="h-5 w-5 text-muted-foreground" />
+                </Link>
+              </UiTooltipTrigger>
+              <UiTooltipContent side="top">View in Threat Hub</UiTooltipContent>
+            </UiTooltip>
+            <div className="space-y-2 text-xs">
+              {monitoredBreakdown.map((item) => (
+                <UiTooltip key={item.label}>
+                  <UiTooltipTrigger asChild>
+                    <Link
+                      href={buildDashboardLink({
+                        page: "workspace",
+                        ...baseLinkParams,
+                        category: item.label,
+                      })}
+                      className="group flex items-center justify-between rounded-lg border border-border/70 bg-muted/10 px-3 py-2 transition hover:border-border/90"
+                    >
+                      <span className="flex items-center gap-2 text-muted-foreground">
+                        <span className="h-2 w-2 rounded-full bg-primary/60" />
+                        {item.label}
+                      </span>
+                      <span className="flex items-center gap-2 text-muted-foreground">
+                        {item.value}
+                        <ChevronRight className="h-3.5 w-3.5 opacity-0 transition group-hover:opacity-100" />
+                      </span>
+                    </Link>
+                  </UiTooltipTrigger>
+                  <UiTooltipContent side="right">View in Workspace</UiTooltipContent>
+                </UiTooltip>
+              ))}
+            </div>
+          </CardContent>
+        </Card>
       </div>
+
+      <Card>
+        <CardHeader className="border-b border-border/60">
+          <CardTitle className="flex items-center gap-2">
+            <Activity className="h-4 w-4 text-primary" />
+            Activity Tracker
+          </CardTitle>
+          <CardDescription>Status movement over the last 30 days.</CardDescription>
+        </CardHeader>
+        <CardContent className="pt-4">
+          <div className="mb-3 flex md:hidden">
+            <Select
+              value={mobileStatus}
+              onValueChange={(value) => {
+                setMobileStatus(value)
+                router.push(
+                  buildDashboardLink({
+                    page: "threat-hub",
+                    ...baseLinkParams,
+                    status: value,
+                  }),
+                )
+              }}
+            >
+              <SelectTrigger>
+                <SelectValue placeholder="Select status" />
+              </SelectTrigger>
+              <SelectContent>
+                {["Awaiting Feedback", "Work In Progress", "Takedown Completed", "Closed"].map((status) => (
+                  <SelectItem key={status} value={status}>
+                    {status}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+          <ResponsiveContainer width="100%" height={260}>
+            <LineChart
+              data={activityTrackerData}
+              margin={{ top: 5, right: 5, left: 5, bottom: 5 }}
+            >
+              <defs>
+                <linearGradient id="gradientTakedownCompleted" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stopColor="#22c55e" stopOpacity={0.3} />
+                  <stop offset="100%" stopColor="#22c55e" stopOpacity={0} />
+                </linearGradient>
+                <linearGradient id="gradientAwaiting" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stopColor="#f59e0b" stopOpacity={0.3} />
+                  <stop offset="100%" stopColor="#f59e0b" stopOpacity={0} />
+                </linearGradient>
+                <linearGradient id="gradientWip" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stopColor="#3b82f6" stopOpacity={0.3} />
+                  <stop offset="100%" stopColor="#3b82f6" stopOpacity={0} />
+                </linearGradient>
+                <linearGradient id="gradientClosed" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stopColor="#94a3b8" stopOpacity={0.3} />
+                  <stop offset="100%" stopColor="#94a3b8" stopOpacity={0} />
+                </linearGradient>
+              </defs>
+              <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" opacity={0.3} />
+              <XAxis dataKey="date" stroke="var(--muted-foreground)" />
+              <YAxis stroke="var(--muted-foreground)" />
+              <Tooltip
+                contentStyle={{
+                  backgroundColor: tooltipStyles.backgroundColor || "var(--foreground)",
+                  color: tooltipStyles.color || "var(--background)",
+                  border: tooltipStyles.borderColor 
+                    ? `1px solid ${tooltipStyles.borderColor}` 
+                    : "1px solid var(--border)",
+                  borderRadius: "8px",
+                }}
+                wrapperStyle={tooltipStyles.color ? { color: tooltipStyles.color } : undefined}
+                itemStyle={tooltipStyles.color ? { color: tooltipStyles.color } : undefined}
+                labelStyle={tooltipStyles.color ? { color: tooltipStyles.color } : undefined}
+              />
+              <Legend
+                className="hidden md:flex"
+                verticalAlign="top"
+                align="right"
+                onClick={(payload) => {
+                  const key = payload?.dataKey as keyof typeof statusMap
+                  if (!key) return
+                  const status = statusMap[key]
+                  if (!status) return
+                  router.push(
+                    buildDashboardLink({
+                      page: "threat-hub",
+                      ...baseLinkParams,
+                      status,
+                    }),
+                  )
+                }}
+              />
+              {/* Shadow gradients under lines */}
+              {lineConfig.map((config) => (
+                <Area
+                  key={`area-${config.dataKey}`}
+                  type="monotone"
+                  dataKey={config.dataKey}
+                  stroke="none"
+                  fill={`url(#${config.gradientId})`}
+                  isAnimationActive={true}
+                  animationDuration={800}
+                  connectNulls={true}
+                  hide={!visibleSeries[config.dataKey as keyof typeof visibleSeries]}
+                />
+              ))}
+              {/* Lines on top */}
+              {lineConfig.map((config) => (
+                <Line
+                  key={`line-${config.dataKey}`}
+                  type="monotone"
+                  dataKey={config.dataKey}
+                  name={config.name}
+                  stroke={config.stroke}
+                  strokeWidth={2}
+                  dot={(props) => (
+                    <ChartDot
+                      {...props}
+                      status={config.status}
+                      onClick={(date) =>
+                        router.push(
+                          buildDashboardLink({
+                            page: "threat-hub",
+                            ...baseLinkParams,
+                            status: config.status,
+                            from: date,
+                            to: date,
+                          }),
+                        )
+                      }
+                    />
+                  )}
+                  activeDot={{ r: 6, strokeWidth: 2, stroke: config.stroke }}
+                  isAnimationActive={true}
+                  animationDuration={800}
+                  animationEasing="ease-out"
+                  connectNulls={true}
+                  hide={!visibleSeries[config.dataKey as keyof typeof visibleSeries]}
+                />
+              ))}
+            </LineChart>
+          </ResponsiveContainer>
+        </CardContent>
+      </Card>
 
       <Card>
         <CardHeader className="border-b border-border/60">

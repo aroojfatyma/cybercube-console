@@ -63,3 +63,5 @@ logs
 *.tmp
 *.temp
 
+# Legacy/old projects (merged into this project)
+cybercube-cubex/

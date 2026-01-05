@@ -1,0 +1,161 @@
+[
+  {
+    "id": "4227",
+    "findingId": "FND-9102",
+    "title": "Brand support portal impersonation",
+    "summary": "Fraudulent support page requesting account recovery details.",
+    "url": "https://facebook.com/brand-support-login",
+    "platform": "Facebook",
+    "organizationId": "org-cybercube",
+    "organizationName": "CyberCube",
+    "severity": "High",
+    "status": "To Check By Customer",
+    "type": "Brand Impersonation",
+    "source": "CyberCube",
+    "added": "2025-09-21 17:03:18",
+    "modified": "2025-09-21 17:04:02",
+    "screenshots": ["/placeholder.jpg", "/placeholder-logo.png", "/placeholder.jpg"],
+    "comments": [
+      {
+        "id": "c-1",
+        "author": "Sana K.",
+        "role": "Analyst",
+        "message": "Captured the login flow and verified brand assets misuse.",
+        "time": "2025-09-21 17:10"
+      },
+      {
+        "id": "c-2",
+        "author": "System",
+        "role": "System",
+        "message": "Evidence bundle attached to incident record.",
+        "time": "2025-09-21 17:12"
+      }
+    ],
+    "timeline": [
+      {
+        "id": "t-1",
+        "type": "created",
+        "label": "Incident created by analyst",
+        "time": "2025-09-21 17:03"
+      },
+      {
+        "id": "t-2",
+        "type": "status",
+        "label": "Status changed to To Check By Customer",
+        "time": "2025-09-21 17:04"
+      },
+      {
+        "id": "t-3",
+        "type": "action",
+        "label": "Takedown requested",
+        "time": "2025-09-21 17:20"
+      }
+    ]
+  },
+  {
+    "id": "4230",
+    "findingId": "FND-9111",
+    "title": "Executive social media impersonation",
+    "summary": "Executive profile used to solicit vendors via DMs.",
+    "url": "https://instagram.com/secure-brand-official",
+    "platform": "Instagram",
+    "organizationId": "org-nimbus",
+    "organizationName": "Nimbus Retail",
+    "severity": "Critical",
+    "status": "Approved",
+    "type": "VVIP Impersonation",
+    "source": "CyberCube",
+    "added": "2025-09-21 15:22:11",
+    "modified": "2025-09-21 16:10:30",
+    "screenshots": ["/placeholder.jpg", "/placeholder.jpg"],
+    "comments": [
+      {
+        "id": "c-3",
+        "author": "R. Alvarez",
+        "role": "Analyst",
+        "message": "Profile is active and contacting vendor list. Escalation recommended.",
+        "time": "2025-09-21 15:30"
+      },
+      {
+        "id": "c-4",
+        "author": "System",
+        "role": "System",
+        "message": "Status auto-updated to Approved after legal review.",
+        "time": "2025-09-21 16:10"
+      }
+    ],
+    "timeline": [
+      {
+        "id": "t-4",
+        "type": "created",
+        "label": "Incident created by analyst",
+        "time": "2025-09-21 15:22"
+      },
+      {
+        "id": "t-5",
+        "type": "status",
+        "label": "Status changed to Approved",
+        "time": "2025-09-21 16:10"
+      },
+      {
+        "id": "t-6",
+        "type": "success",
+        "label": "Successful takedown completed",
+        "time": "2025-09-21 18:40"
+      }
+    ]
+  },
+  {
+    "id": "4238",
+    "findingId": "FND-9123",
+    "title": "Helpdesk credential phishing kit",
+    "summary": "Spoofed login flow targeting internal employees.",
+    "url": "https://login-brand-helpdesk.io",
+    "platform": "TikTok",
+    "organizationId": "org-cybercube",
+    "organizationName": "CyberCube",
+    "severity": "Medium",
+    "status": "Investigating",
+    "type": "Phishing",
+    "source": "CyberCube",
+    "added": "2025-09-20 10:18:05",
+    "modified": "2025-09-20 12:01:02",
+    "screenshots": ["/placeholder.jpg", "/placeholder-logo.png"],
+    "comments": [
+      {
+        "id": "c-5",
+        "author": "T. Hamid",
+        "role": "Analyst",
+        "message": "Phishing kit confirmed. Coordinating with email team.",
+        "time": "2025-09-20 10:40"
+      },
+      {
+        "id": "c-6",
+        "author": "System",
+        "role": "System",
+        "message": "IOCs added to monitoring rules.",
+        "time": "2025-09-20 11:05"
+      }
+    ],
+    "timeline": [
+      {
+        "id": "t-7",
+        "type": "created",
+        "label": "Incident created by analyst",
+        "time": "2025-09-20 10:18"
+      },
+      {
+        "id": "t-8",
+        "type": "status",
+        "label": "Status changed to Investigating",
+        "time": "2025-09-20 10:40"
+      },
+      {
+        "id": "t-9",
+        "type": "warning",
+        "label": "Incident escalated",
+        "time": "2025-09-20 11:30"
+      }
+    ]
+  }
+]
