@@ -1,1 +1,1 @@
-export const BACKEND_MODE = "mock" as const
+export const BACKEND_MODE: "mock" | "api" = "api"

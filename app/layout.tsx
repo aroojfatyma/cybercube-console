@@ -5,6 +5,7 @@ import { Geist } from "next/font/google"
 import { Analytics } from "@vercel/analytics/next"
 import { ThemeProvider } from "@/components/theme-provider"
 import { OrganizationsProvider } from "@/hooks/use-organizations"
+import { CubeSightUIProvider } from "@/hooks/use-cubesight-ui"
 import { AuthProvider } from "@/contexts/auth-context"
 import { Toaster } from "@/components/ui/sonner"
 import "./globals.css"
@@ -61,10 +62,12 @@ export default function RootLayout({
         >
           <AuthProvider>
             <OrganizationsProvider>
-              <Suspense fallback={<div className="flex h-screen items-center justify-center">Loading...</div>}>
-                {children}
-              </Suspense>
-              <Analytics />
+              <CubeSightUIProvider>
+                <Suspense fallback={<div className="flex h-screen items-center justify-center">Loading...</div>}>
+                  {children}
+                </Suspense>
+                <Analytics />
+              </CubeSightUIProvider>
             </OrganizationsProvider>
           </AuthProvider>
         </ThemeProvider>

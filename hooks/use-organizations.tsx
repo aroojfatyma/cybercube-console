@@ -4,6 +4,8 @@ import { createContext, type ReactNode, useCallback, useContext, useEffect, useM
 import type { IssueScanResult, ScanReport } from "@/types/scan"
 import { BACKEND_MODE } from "@/src/config/featureFlags"
 import { loadMockOrganizations, queueMockScan } from "@/src/services/mockClient"
+import { apiClient } from "@/lib/api-client"
+import { extractArrayData } from "@/lib/api-utils"
 
 const STORAGE_KEY = "easm.organizations"
 const SELECTED_STORAGE_KEY = "easm.selectedOrganization"
@@ -60,30 +62,116 @@ const generateId = () => {
 
 const OrganizationsContext = createContext<OrganizationsContextValue | undefined>(undefined)
 
+// Map API organization to our Organization type
+function mapApiOrganizationToOrganization(apiOrg: any): Organization {
+  const orgId = String(apiOrg.id || apiOrg.org_id || apiOrg.organization_id || "")
+  const orgName = apiOrg.name || apiOrg.brandName || apiOrg.brand_name || "Unknown Organization"
+  const primaryDomain = apiOrg.domain || (Array.isArray(apiOrg.domains) && apiOrg.domains.length > 0 ? apiOrg.domains[0] : undefined)
+  
+  return {
+    id: orgId,
+    name: orgName,
+    primaryDomain,
+    industry: apiOrg.industry || "Unknown",
+    primaryContact: apiOrg.primaryContact || apiOrg.contact || "",
+    tier: apiOrg.tier || apiOrg.subscription || "Standard",
+    assets: apiOrg.assets ?? 0,
+    criticalIssues: apiOrg.criticalIssues ?? 0,
+    status: (apiOrg.status === "Active" || apiOrg.status === "Monitored" || apiOrg.status === "Paused") 
+      ? apiOrg.status 
+      : "Active",
+    createdAt: apiOrg.createdAt || apiOrg.created_at || new Date().toISOString(),
+    lastAssetScan: apiOrg.lastAssetScan,
+    lastIssueScan: apiOrg.lastIssueScan,
+    assetScanStatus: apiOrg.assetScanStatus || "Idle",
+    issueScanStatus: apiOrg.issueScanStatus || "Idle",
+    lastAssetScanResult: apiOrg.lastAssetScanResult,
+    lastIssueScanResult: apiOrg.lastIssueScanResult,
+    scanHistory: apiOrg.scanHistory || [],
+  }
+}
+
 function useProvideOrganizations(): OrganizationsContextValue {
   const [organizations, setOrganizations] = useState<Organization[]>(defaultOrganizations)
   const [selectedOrganizationId, setSelectedOrganizationId] = useState<string | null>(null)
+  const [isLoading, setIsLoading] = useState(BACKEND_MODE === "api")
 
+  // Fetch organizations from API when not in mock mode
   useEffect(() => {
-    if (typeof window === "undefined") return
-    const stored = window.localStorage.getItem(STORAGE_KEY)
-    if (stored) {
+    if (BACKEND_MODE === "mock") {
+      // Load from localStorage for mock mode
+      if (typeof window === "undefined") return
+      const stored = window.localStorage.getItem(STORAGE_KEY)
+      if (stored) {
+        try {
+          const parsed = JSON.parse(stored) as Organization[]
+          const hydrated = parsed.map((org) => ({
+            ...org,
+            assets: org.assets ?? 0,
+            criticalIssues: org.criticalIssues ?? 0,
+            status: org.status ?? "Active",
+            assetScanStatus: org.assetScanStatus ?? "Idle",
+            issueScanStatus: org.issueScanStatus ?? "Idle",
+            scanHistory: org.scanHistory ?? [],
+          }))
+          setOrganizations(hydrated)
+        } catch (error) {
+          console.error("Failed to parse stored organizations", error)
+        }
+      }
+      return
+    }
+
+    // Fetch from API
+    const fetchOrganizations = async () => {
+      setIsLoading(true)
       try {
-        const parsed = JSON.parse(stored) as Organization[]
-        const hydrated = parsed.map((org) => ({
-          ...org,
-          assets: org.assets ?? 0,
-          criticalIssues: org.criticalIssues ?? 0,
-          status: org.status ?? "Active",
-          assetScanStatus: org.assetScanStatus ?? "Idle",
-          issueScanStatus: org.issueScanStatus ?? "Idle",
-          scanHistory: org.scanHistory ?? [],
-        }))
-        setOrganizations(hydrated)
-      } catch (error) {
-        console.error("Failed to parse stored organizations", error)
+        const response = await apiClient.get<any[]>('/organizations')
+        
+        if (response.error) {
+          console.error("Failed to fetch organizations:", response.error)
+          // Fallback to localStorage if API fails
+          if (typeof window !== "undefined") {
+            const stored = window.localStorage.getItem(STORAGE_KEY)
+            if (stored) {
+              try {
+                const parsed = JSON.parse(stored) as Organization[]
+                setOrganizations(parsed)
+              } catch (error) {
+                console.error("Failed to parse stored organizations", error)
+              }
+            }
+          }
+        } else {
+          const apiOrgs = extractArrayData(response)
+          const mappedOrgs = apiOrgs.map(mapApiOrganizationToOrganization)
+          setOrganizations(mappedOrgs)
+          
+          // Also store in localStorage for offline access
+          if (typeof window !== "undefined") {
+            window.localStorage.setItem(STORAGE_KEY, JSON.stringify(mappedOrgs))
+          }
+        }
+      } catch (error: any) {
+        console.error("Error fetching organizations:", error)
+        // Fallback to localStorage
+        if (typeof window !== "undefined") {
+          const stored = window.localStorage.getItem(STORAGE_KEY)
+          if (stored) {
+            try {
+              const parsed = JSON.parse(stored) as Organization[]
+              setOrganizations(parsed)
+            } catch (parseError) {
+              console.error("Failed to parse stored organizations", parseError)
+            }
+          }
+        }
+      } finally {
+        setIsLoading(false)
       }
     }
+
+    fetchOrganizations()
   }, [])
 
   useEffect(() => {
@@ -187,17 +275,18 @@ function useProvideOrganizations(): OrganizationsContextValue {
           prev.map((org) => {
             if (org.id !== orgId) return org
             if (type === "assets") {
-              const completionTimestamp = (report as ScanReport | undefined)?.scanTimestamp ?? timestamp
-              const criticalIssues = report
-                ? report.issues.filter((issue) => issue.severity === "Critical" || issue.severity === "High").length
+              const scanReport = report as ScanReport | undefined
+              const completionTimestamp = scanReport?.scanTimestamp ?? timestamp
+              const criticalIssues = scanReport
+                ? scanReport.issues.filter((issue) => issue.severity === "Critical" || issue.severity === "High").length
                 : org.criticalIssues
-              const assetsCount = report ? report.subdomains.length : org.assets
+              const assetsCount = scanReport && "subdomains" in scanReport ? scanReport.subdomains.length : org.assets
               return {
                 ...org,
                 assetScanStatus: "Completed",
                 assets: Math.max(org.assets, assetsCount),
                 criticalIssues,
-                lastAssetScanResult: report ?? org.lastAssetScanResult,
+                lastAssetScanResult: scanReport ?? org.lastAssetScanResult,
                 lastAssetScan: completionTimestamp,
               }
             }
@@ -216,7 +305,8 @@ function useProvideOrganizations(): OrganizationsContextValue {
           }),
         )
 
-        return report
+        // Return ScanReport for assets, undefined for issues (since return type is ScanReport | undefined)
+        return type === "assets" ? (report as ScanReport | undefined) : undefined
       } catch (error) {
         setOrganizations((prev) =>
           prev.map((org) => {

@@ -1,27 +1,19 @@
 "use client"
 
-import { memo, useMemo } from "react"
+import { memo } from "react"
 import { Bell, Eye } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
-import { useOrganizations, ALL_ORGS_VALUE } from "@/hooks/use-organizations"
+import { useOrganizations } from "@/hooks/use-organizations"
+import { useCubeSightUI } from "@/hooks/use-cubesight-ui"
 import { PlatformSwitcher } from "@/components/platform-switcher"
 import { ProfileMenu } from "@/components/profile-menu"
 import { HeaderHomeButton } from "@/components/header-home-button"
+import { OrganizationMultiSelect } from "@/components/organization-multi-select"
 
 export const TopHeader = memo(function TopHeader() {
-  const { organizations, selectedOrganization, selectedOrganizationId, selectOrganization } = useOrganizations()
-
-  const selectValue = useMemo(
-    () => selectedOrganizationId ?? ALL_ORGS_VALUE,
-    [selectedOrganizationId],
-  )
-
-  const displayName = useMemo(
-    () => selectedOrganization?.name ?? "All organizations",
-    [selectedOrganization?.name],
-  )
+  const { organizations } = useOrganizations()
+  const { selectedOrganizations, setSelectedOrganizations } = useCubeSightUI()
 
   return (
     <>
@@ -45,26 +37,12 @@ export const TopHeader = memo(function TopHeader() {
 
         {/* Right section - Actions */}
         <div className="flex items-center justify-end gap-1 sm:gap-2 min-w-0 flex-shrink-0">
-          <div className="hidden lg:flex min-w-[160px]">
-            <Select
-              value={selectValue}
-              onValueChange={selectOrganization}
-              disabled={organizations.length === 0}
-            >
-              <SelectTrigger className="h-8 text-xs">
-                <SelectValue placeholder="Select organization">
-                  {displayName}
-                </SelectValue>
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value={ALL_ORGS_VALUE}>All organizations</SelectItem>
-                {organizations.map((org) => (
-                  <SelectItem key={org.id} value={org.id}>
-                    {org.name}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+          <div className="hidden min-w-[220px] md:flex">
+            <OrganizationMultiSelect
+              organizations={organizations.map((org) => ({ id: org.id, name: org.name }))}
+              selectedIds={selectedOrganizations}
+              onChange={setSelectedOrganizations}
+            />
           </div>
           <Button variant="ghost" size="icon" className="relative h-8 w-8 flex-shrink-0">
             <Bell className="h-4 w-4" />

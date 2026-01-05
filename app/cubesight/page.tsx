@@ -7,6 +7,7 @@ import { TopHeader } from "@/components/top-header"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
 import { useOrganizations } from "@/hooks/use-organizations"
+import { useCubeSightUI } from "@/hooks/use-cubesight-ui"
 import { collectAssetRows, summarizeAssets } from "@/lib/asset-utils"
 import {
   Server,
@@ -125,12 +126,17 @@ const recentChanges = [
 ]
 
 export default function DashboardPage() {
-  const { organizations, selectedOrganization } = useOrganizations()
+  const { organizations } = useOrganizations()
+  const { selectedOrganizations } = useCubeSightUI()
   
-  const scopedOrganizations = useMemo(
-    () => selectedOrganization ? [selectedOrganization] : organizations,
-    [selectedOrganization, organizations],
-  )
+  const scopedOrganizations = useMemo(() => {
+    if (selectedOrganizations.length === 0) {
+      // If no organizations selected, show all
+      return organizations
+    }
+    // Filter to only selected organizations
+    return organizations.filter((org) => selectedOrganizations.includes(org.id))
+  }, [organizations, selectedOrganizations])
   
   const assetRows = useMemo(
     () => collectAssetRows(scopedOrganizations),
@@ -196,16 +202,25 @@ export default function DashboardPage() {
           <div className="mb-6">
             <div className="flex flex-wrap items-center gap-3">
               <h1 className="text-3xl font-bold text-balance">Security Dashboard</h1>
-              {selectedOrganization && (
-                <Badge variant="secondary" className="text-sm font-medium">
-                  {selectedOrganization.name}
-                </Badge>
+              {selectedOrganizations.length > 0 && selectedOrganizations.length < organizations.length && (
+                <div className="flex flex-wrap gap-2">
+                  {selectedOrganizations.map((orgId) => {
+                    const org = organizations.find((o) => o.id === orgId)
+                    return org ? (
+                      <Badge key={orgId} variant="secondary" className="text-sm font-medium">
+                        {org.name}
+                      </Badge>
+                    ) : null
+                  })}
+                </div>
               )}
             </div>
             <p className="mt-1 text-muted-foreground">
-              {selectedOrganization
-                ? `Real-time view scoped to ${selectedOrganization.name}`
-                : "Monitor all organizations in real-time"}
+              {selectedOrganizations.length === 0
+                ? "Monitor all organizations in real-time"
+                : selectedOrganizations.length === 1
+                  ? `Real-time view scoped to ${organizations.find((o) => o.id === selectedOrganizations[0])?.name ?? "selected organization"}`
+                  : `Real-time view scoped to ${selectedOrganizations.length} organizations`}
             </p>
           </div>
 
@@ -215,7 +230,7 @@ export default function DashboardPage() {
               <Card className="cursor-pointer transition-all hover:border-primary/50 hover:shadow-lg">
                 <CardHeader className="flex flex-row items-center justify-between pb-2">
                   <CardTitle className="text-sm font-medium">
-                    {selectedOrganization ? "Assets in scope" : "Total assets"}
+                    {selectedOrganizations.length > 0 ? "Assets in scope" : "Total assets"}
                   </CardTitle>
                   <Server className="h-4 w-4 text-muted-foreground" />
                 </CardHeader>
@@ -234,7 +249,7 @@ export default function DashboardPage() {
               <Card className="cursor-pointer transition-all hover:border-primary/50 hover:shadow-lg">
                 <CardHeader className="flex flex-row items-center justify-between pb-2">
                   <CardTitle className="text-sm font-medium">
-                    {selectedOrganization ? "Critical issues" : "Open issues"}
+                    {selectedOrganizations.length > 0 ? "Critical issues" : "Open issues"}
                   </CardTitle>
                   <AlertTriangle className="h-4 w-4 text-muted-foreground" />
                 </CardHeader>
@@ -243,7 +258,7 @@ export default function DashboardPage() {
                   <div className="flex items-center gap-1 text-xs text-muted-foreground">
                     <TrendingDown className="h-3 w-3 text-chart-3" />
                     <span className="text-chart-3">-8</span>
-                    <span>{selectedOrganization ? "vs last scan" : "vs last month"}</span>
+                    <span>{selectedOrganizations.length > 0 ? "vs last scan" : "vs last month"}</span>
                   </div>
                 </CardContent>
               </Card>

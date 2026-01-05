@@ -65,36 +65,51 @@ export const OrganizationMultiSelect = memo(function OrganizationMultiSelect({
     setOpen(false)
   }, [onChange])
 
+  const displayedOrganizations = useMemo(() => {
+    return selectedOrganizations.slice(0, 2)
+  }, [selectedOrganizations])
+
+  const remainingCount = useMemo(() => {
+    return Math.max(0, selectedOrganizations.length - 2)
+  }, [selectedOrganizations.length])
+
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
         <Button variant="outline" className="h-9 min-w-[220px] justify-between gap-2 bg-transparent">
-          <div className="flex flex-1 flex-wrap items-center gap-1">
+          <div className="flex flex-1 items-center gap-1 overflow-hidden">
             {selectedOrganizations.length === 0 ? (
               <span className="text-sm text-muted-foreground">All organizations</span>
             ) : (
-              selectedOrganizations.map((org) => (
-                <Badge key={org.id} variant="secondary" className="flex items-center gap-1">
-                  {org.name}
-                  <span
-                    role="button"
-                    tabIndex={0}
-                    className="cursor-pointer text-muted-foreground hover:text-foreground"
-                    onClick={(event) => handleRemove(org.id, event)}
-                    onKeyDown={(event) => {
-                      if (event.key === "Enter" || event.key === " ") {
-                        event.preventDefault()
-                        handleRemove(org.id, event)
-                      }
-                    }}
-                  >
-                    <X className="h-3 w-3" />
+              <>
+                {displayedOrganizations.map((org) => (
+                  <Badge key={org.id} variant="secondary" className="flex items-center gap-1 flex-shrink-0">
+                    <span className="truncate max-w-[120px]">{org.name}</span>
+                    <span
+                      role="button"
+                      tabIndex={0}
+                      className="cursor-pointer text-muted-foreground hover:text-foreground flex-shrink-0"
+                      onClick={(event) => handleRemove(org.id, event)}
+                      onKeyDown={(event) => {
+                        if (event.key === "Enter" || event.key === " ") {
+                          event.preventDefault()
+                          handleRemove(org.id, event)
+                        }
+                      }}
+                    >
+                      <X className="h-3 w-3" />
+                    </span>
+                  </Badge>
+                ))}
+                {remainingCount > 0 && (
+                  <span className="text-sm text-muted-foreground flex-shrink-0">
+                    ...
                   </span>
-                </Badge>
-              ))
+                )}
+              </>
             )}
           </div>
-          <ChevronDown className="h-4 w-4 text-muted-foreground" />
+          <ChevronDown className="h-4 w-4 text-muted-foreground flex-shrink-0" />
         </Button>
       </PopoverTrigger>
       <PopoverContent align="start" className="w-72 p-2">
