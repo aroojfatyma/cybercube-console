@@ -50,7 +50,7 @@ export const TopHeader = memo(function TopHeader() {
               3
             </Badge>
           </Button>
-          <ProfileMenu initials="CS" />
+          <ProfileMenu />
         </div>
       </header>
       <div className="h-14" />

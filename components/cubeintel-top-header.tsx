@@ -58,7 +58,7 @@ export function CubeIntelTopHeader() {
               2
             </Badge>
           </Button>
-          <ProfileMenu initials="CI" />
+          <ProfileMenu />
         </div>
       </header>
       <div className="h-14" />

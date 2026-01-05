@@ -3,6 +3,7 @@
 import Link from "next/link"
 import { usePathname } from "next/navigation"
 import { cn } from "@/lib/utils"
+import { useMemo } from "react"
 import {
   AlertTriangle,
   FileText,
@@ -17,6 +18,37 @@ import {
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
 import { useSidebarState } from "@/hooks/use-sidebar-state"
+import { useAuth } from "@/contexts/auth-context"
+
+// Utility function to calculate user initials
+function getUserInitials(user: any | null): string {
+  if (!user) return "U"
+  
+  // Try first_name and last_name first (may exist in stored user data even if not in type)
+  const firstName = user.first_name
+  const lastName = user.last_name
+  
+  if (firstName && lastName) {
+    return `${firstName[0]}${lastName[0]}`.toUpperCase()
+  }
+  if (firstName) {
+    return firstName.substring(0, 2).toUpperCase()
+  }
+  if (lastName) {
+    return lastName.substring(0, 2).toUpperCase()
+  }
+  
+  // Fallback to username or email
+  const name = user.username || user.email || ""
+  if (name.includes("@")) {
+    // Email: use first letter before @
+    return name[0].toUpperCase()
+  }
+  if (name.length >= 2) {
+    return name.substring(0, 2).toUpperCase()
+  }
+  return name.toUpperCase() || "U"
+}
 
 const navGroups = [
   {
@@ -47,6 +79,35 @@ const navGroups = [
 export function CubeXSidebar() {
   const pathname = usePathname()
   const { open, toggle } = useSidebarState()
+  const { user } = useAuth()
+  
+  const userInitials = useMemo(() => getUserInitials(user), [user])
+  const userDisplayName = useMemo(() => {
+    if (!user) return "User"
+    const firstName = (user as any).first_name
+    const lastName = (user as any).last_name
+    
+    if (firstName && lastName) {
+      return `${firstName} ${lastName}`
+    }
+    if (firstName) {
+      return firstName
+    }
+    if (lastName) {
+      return lastName
+    }
+    return user.username || user.email?.split("@")[0] || "User"
+  }, [user])
+  
+  const userEmail = useMemo(() => {
+    return user?.email || ""
+  }, [user])
+  
+  const userRole = useMemo(() => {
+    const role = user?.role || "User"
+    // Capitalize first letter
+    return role.charAt(0).toUpperCase() + role.slice(1).toLowerCase()
+  }, [user])
 
   return (
     <aside
@@ -98,9 +159,9 @@ export function CubeXSidebar() {
                     >
                       <Icon className="h-4 w-4" />
                       <span className={cn("transition-opacity", open ? "opacity-100" : "sr-only")}>{item.label}</span>
-                      {item.badge && open && (
+                      {(item as any).badge && open && (
                         <Badge variant="outline" className="ml-auto h-5 min-w-5 rounded-full px-2 text-[10px]">
-                          {item.badge}
+                          {(item as any).badge}
                         </Badge>
                       )}
                     </Button>
@@ -111,6 +172,19 @@ export function CubeXSidebar() {
           </div>
         ))}
       </nav>
+
+      {/* Footer */}
+      <div className="border-t border-sidebar-border p-4">
+        <div className={cn("flex items-center gap-3 rounded-lg bg-sidebar-accent p-3", open ? "" : "justify-center")}>
+          <div className="flex h-8 w-8 items-center justify-center rounded-full bg-primary text-xs font-semibold text-primary-foreground">
+            {userInitials}
+          </div>
+          <div className={cn("flex-1 overflow-hidden", open ? "opacity-100" : "sr-only")}>
+            <p className="truncate text-sm font-medium text-sidebar-accent-foreground">{userRole}</p>
+            <p className="truncate text-xs text-muted-foreground">{userEmail || userDisplayName}</p>
+          </div>
+        </div>
+      </div>
     </aside>
   )
 }

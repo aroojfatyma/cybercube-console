@@ -46,7 +46,7 @@ export function CubeXTopHeader() {
               5
             </Badge>
           </Button>
-          <ProfileMenu initials="CX" />
+          <ProfileMenu />
         </div>
       </header>
       <div className="h-14" />

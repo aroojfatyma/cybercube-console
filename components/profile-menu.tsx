@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useState } from "react"
+import { useEffect, useState, useMemo } from "react"
 import { useTheme } from "next-themes"
 import Link from "next/link"
 import { LogOut, Settings, SlidersHorizontal, SunMoon } from "lucide-react"
@@ -23,16 +23,51 @@ const themeOptions = [
   { value: "cyber-cube", label: "CUBE Theme" },
 ]
 
+// Utility function to calculate user initials
+function getUserInitials(user: any | null): string {
+  if (!user) return "U"
+  
+  // Try first_name and last_name first (may exist in stored user data even if not in type)
+  const firstName = user.first_name
+  const lastName = user.last_name
+  
+  if (firstName && lastName) {
+    return `${firstName[0]}${lastName[0]}`.toUpperCase()
+  }
+  if (firstName) {
+    return firstName.substring(0, 2).toUpperCase()
+  }
+  if (lastName) {
+    return lastName.substring(0, 2).toUpperCase()
+  }
+  
+  // Fallback to username or email
+  const name = user.username || user.email || ""
+  if (name.includes("@")) {
+    // Email: use first letter before @
+    return name[0].toUpperCase()
+  }
+  if (name.length >= 2) {
+    return name.substring(0, 2).toUpperCase()
+  }
+  return name.toUpperCase() || "U"
+}
+
 type ProfileMenuProps = {
   initials?: string
 }
 
-export function ProfileMenu({ initials = "CC" }: ProfileMenuProps) {
+export function ProfileMenu({ initials: propInitials }: ProfileMenuProps) {
   const { theme, setTheme } = useTheme()
-  const { logout } = useAuth()
+  const { logout, user } = useAuth()
   const [mounted, setMounted] = useState(false)
 
   useEffect(() => setMounted(true), [])
+
+  const userInitials = useMemo(() => {
+    if (propInitials) return propInitials
+    return getUserInitials(user)
+  }, [propInitials, user])
 
   return (
     <DropdownMenu>
@@ -43,7 +78,7 @@ export function ProfileMenu({ initials = "CC" }: ProfileMenuProps) {
           aria-label="Open profile menu"
         >
           <Avatar className="size-8">
-            <AvatarFallback className="text-xs font-semibold">{initials}</AvatarFallback>
+            <AvatarFallback className="text-xs font-semibold">{userInitials}</AvatarFallback>
           </Avatar>
         </button>
       </DropdownMenuTrigger>
