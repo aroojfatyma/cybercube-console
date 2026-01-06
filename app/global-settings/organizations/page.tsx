@@ -9,13 +9,14 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
-import { Building2, Plus, Search, Loader2, AlertCircle } from "lucide-react"
+import { Building2, Plus, Search, Loader2, AlertCircle, Trash2 } from "lucide-react"
 import { apiClient } from "@/lib/api-client"
 import { extractArrayData } from "@/lib/api-utils"
 import { toast } from "sonner"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
+import { DeleteConfirmationModal } from "@/components/shared/delete-confirmation-modal"
 
 interface Organization {
   id?: number
@@ -49,6 +50,9 @@ export default function GlobalOrganizationsPage() {
   const [isApproving, setIsApproving] = useState(false)
   const [approvingDomainId, setApprovingDomainId] = useState<number | null>(null)
   const [approveReason, setApproveReason] = useState("")
+  const [deleteModalOpen, setDeleteModalOpen] = useState(false)
+  const [orgToDelete, setOrgToDelete] = useState<Organization | null>(null)
+  const [deleteError, setDeleteError] = useState<string | null>(null)
 
   const fetchOrganizations = useCallback(async () => {
     // Prevent duplicate calls
@@ -174,6 +178,41 @@ export default function GlobalOrganizationsPage() {
 
   const getOrgName = (org: Organization) => {
     return org.brandName || org.brand_name || org.name || 'Unnamed Organization'
+  }
+
+  const handleDeleteOrganization = (org: Organization) => {
+    setOrgToDelete(org)
+    setDeleteModalOpen(true)
+    setDeleteError(null)
+  }
+
+  const confirmDeleteOrganization = async () => {
+    const orgId = orgToDelete?.id || orgToDelete?.org_id || orgToDelete?.organization_id
+    if (!orgToDelete || !orgId) return
+    
+    setIsLoading(true)
+    setDeleteError(null)
+    try {
+      const response = await apiClient.delete(`/organizations/${orgId}`)
+      
+      if (response.error) {
+        toast.error(response.error)
+        setDeleteError(response.error)
+        setIsLoading(false)
+      } else {
+        toast.success("Organization deleted successfully")
+        setDeleteError(null)
+        setIsLoading(false)
+        setDeleteModalOpen(false)
+        setOrgToDelete(null)
+        // Refresh organizations list after deletion
+        await fetchOrganizations()
+      }
+    } catch (err: any) {
+      toast.error(err.message || 'Failed to delete organization')
+      setDeleteError(err.message || 'Failed to delete organization')
+      setIsLoading(false)
+    }
   }
 
   return (
@@ -315,13 +354,25 @@ export default function GlobalOrganizationsPage() {
                             {formatDate(org.updatedAt || org.updated)}
                           </TableCell>
                         <TableCell>
-                          {orgIdForUrl ? (
-                            <Button asChild size="sm" variant="outline" className="bg-transparent whitespace-nowrap text-xs sm:text-sm h-7 sm:h-8">
-                              <Link href={`/global-settings/organizations/${orgIdForUrl}`}>View</Link>
-                            </Button>
-                          ) : (
-                            <span className="text-xs text-muted-foreground">N/A</span>
-                          )}
+                          <div className="flex items-center gap-2">
+                            {orgIdForUrl ? (
+                              <Button asChild size="sm" variant="outline" className="bg-transparent whitespace-nowrap text-xs sm:text-sm h-7 sm:h-8">
+                                <Link href={`/global-settings/organizations/${orgIdForUrl}`}>View</Link>
+                              </Button>
+                            ) : (
+                              <span className="text-xs text-muted-foreground">N/A</span>
+                            )}
+                            {orgIdForUrl && (
+                              <Button 
+                                size="sm" 
+                                variant="outline" 
+                                className="bg-transparent whitespace-nowrap text-xs sm:text-sm h-7 sm:h-8 text-destructive hover:text-destructive hover:bg-destructive/10"
+                                onClick={() => handleDeleteOrganization(org)}
+                              >
+                                <Trash2 className="h-3 w-3 sm:h-4 sm:w-4" />
+                              </Button>
+                            )}
+                          </div>
                         </TableCell>
                         </TableRow>
                       )
@@ -399,6 +450,22 @@ export default function GlobalOrganizationsPage() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      {/* Delete Confirmation Modal */}
+      <DeleteConfirmationModal
+        isOpen={deleteModalOpen}
+        onClose={() => {
+          setDeleteModalOpen(false)
+          setOrgToDelete(null)
+          setDeleteError(null)
+        }}
+        onConfirm={confirmDeleteOrganization}
+        title="Delete Organization"
+        description={`Are you sure you want to delete "${orgToDelete?.brandName || orgToDelete?.brand_name || orgToDelete?.name || orgToDelete?.domain || 'this organization'}"? This action cannot be undone and will remove all associated data.`}
+        itemName={orgToDelete?.brandName || orgToDelete?.brand_name || orgToDelete?.name || orgToDelete?.domain || undefined}
+        isLoading={isLoading}
+        error={deleteError}
+      />
     </div>
   )
 }
