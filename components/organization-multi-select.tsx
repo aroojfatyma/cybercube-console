@@ -1,6 +1,6 @@
 "use client"
 
-import { memo, useCallback, useMemo, useState } from "react"
+import { memo, useCallback, useMemo, useState, useEffect } from "react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
@@ -23,13 +23,29 @@ export const OrganizationMultiSelect = memo(function OrganizationMultiSelect({
   organizations,
   selectedIds,
   onChange,
+  onRefetch,
 }: {
   organizations: OrganizationOption[]
   selectedIds: string[]
   onChange: (ids: string[]) => void
+  onRefetch?: () => Promise<void>
 }) {
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState("")
+
+  // Refetch organizations when dropdown opens if organizations list is null/empty
+  useEffect(() => {
+    if (open && onRefetch) {
+      // Check if organizations are null/empty (only showing "All organizations")
+      const hasNoOrganizations = !organizations || organizations.length === 0
+      
+      if (hasNoOrganizations) {
+        onRefetch().catch((error) => {
+          console.warn('Failed to refetch organizations:', error)
+        })
+      }
+    }
+  }, [open, organizations, onRefetch])
 
   const filteredOrganizations = useMemo(
     () => organizations.filter((org) => org.name.toLowerCase().includes(query.toLowerCase())),

@@ -223,7 +223,7 @@ export default function NewSubscriptionPage() {
       // If no domains from rawData, fetch from API
       if (domains.length === 0) {
         try {
-          const response = await apiClient.get(`/organizations/${orgId}/domains`)
+          const response = await apiClient.get(`/organizations/domains?org_id=${orgId}`)
           if (!response.error && response.data) {
             const fetchedDomains = Array.isArray(response.data) ? response.data : []
             // Handle different domain formats (strings or objects)

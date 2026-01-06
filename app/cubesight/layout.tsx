@@ -1,0 +1,50 @@
+"use client"
+
+import type React from "react"
+import { useEffect } from "react"
+import { apiClient } from "@/lib/api-client"
+import { extractArrayData } from "@/lib/api-utils"
+
+export default function CubeSightLayout({ children }: { children: React.ReactNode }) {
+  // Fetch organizations when navigating to cubesight route if not already present
+  useEffect(() => {
+    const fetchOrganizationsIfNeeded = async () => {
+      // Check if organizations already exist in localStorage
+      if (typeof window !== 'undefined') {
+        const existingOrgs = localStorage.getItem('cybercube_organizations')
+        if (existingOrgs) {
+          try {
+            const parsed = JSON.parse(existingOrgs)
+            if (Array.isArray(parsed) && parsed.length > 0) {
+              // Organizations already exist, no need to fetch
+              return
+            }
+          } catch (error) {
+            // Invalid data, fetch fresh
+          }
+        }
+      }
+
+      // Fetch organizations if not present
+      try {
+        const orgResponse = await apiClient.get<any[]>('/organizations')
+        if (!orgResponse.error && orgResponse.data) {
+          const organizations = extractArrayData(orgResponse)
+          
+          // Save organizations to localStorage in cubex-compatible format
+          if (organizations.length > 0 && typeof window !== 'undefined') {
+            localStorage.setItem('cybercube_organizations', JSON.stringify(organizations))
+          }
+        }
+      } catch (orgError) {
+        console.warn('Failed to fetch organizations on cubesight route:', orgError)
+        // Don't block navigation if organization fetch fails
+      }
+    }
+
+    fetchOrganizationsIfNeeded()
+  }, [])
+
+  return <>{children}</>
+}
+

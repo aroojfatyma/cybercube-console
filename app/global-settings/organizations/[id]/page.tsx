@@ -58,6 +58,13 @@ export default function OrganizationDetailPage({ params }: { params: Promise<{ i
     params.then(setResolvedParams)
   }, [params])
 
+  // Helper function to get org_id from organization response (prioritize org_id field)
+  const getOrgIdFromOrganization = useCallback((org: Organization | null): string | number | null => {
+    if (!org) return null
+    // Prioritize org_id from the API response
+    return org.org_id ?? org.organization_id ?? org.id ?? null
+  }, [])
+
   useEffect(() => {
     if (!resolvedParams) return
     
@@ -86,7 +93,7 @@ export default function OrganizationDetailPage({ params }: { params: Promise<{ i
   const fetchDomains = useCallback(async (orgId: string | number) => {
     setIsLoadingDomains(true)
     try {
-      const response = await apiClient.get(`/organizations/${orgId}/domains`)
+      const response = await apiClient.get(`/organizations/domains?org_id=${orgId}`)
       if (!response.error && response.data) {
         setDomains(Array.isArray(response.data) ? response.data : [])
       }
@@ -100,21 +107,27 @@ export default function OrganizationDetailPage({ params }: { params: Promise<{ i
 
   useEffect(() => {
     if (resolvedParams?.id) {
-      const orgId = organization?.id || organization?.organization_id || organization?.org_id || resolvedParams.id
-      fetchDomains(orgId as string)
+      const orgId = getOrgIdFromOrganization(organization) || resolvedParams.id
+      if (orgId) {
+        fetchDomains(orgId as string)
+      }
     }
-  }, [resolvedParams, organization, fetchDomains])
+  }, [resolvedParams, organization, fetchDomains, getOrgIdFromOrganization])
 
   const handleAddDomains = async () => {
     if (!resolvedParams?.id || !newDomains.trim()) {
       toast.error('Please enter at least one domain')
       return
     }
-    const orgId = organization?.id || organization?.organization_id || organization?.org_id || resolvedParams.id
+    const orgId = getOrgIdFromOrganization(organization) || resolvedParams.id
+    if (!orgId) {
+      toast.error('Organization ID not found')
+      return
+    }
     setIsAddingDomains(true)
     try {
       const domainList = newDomains.split(',').map(d => d.trim()).filter(d => d.length > 0)
-      const response = await apiClient.post(`/organizations/${orgId}/domains`, {
+      const response = await apiClient.post(`/organizations/domains?org_id=${orgId}`, {
         domains: domainList,
       })
       if (response.error) {
@@ -140,7 +153,7 @@ export default function OrganizationDetailPage({ params }: { params: Promise<{ i
         toast.error(response.error)
       } else {
         toast.success('Domain removed successfully')
-        const orgId = organization?.id || organization?.organization_id || organization?.org_id || resolvedParams?.id
+        const orgId = getOrgIdFromOrganization(organization) || resolvedParams?.id
         if (orgId) fetchDomains(orgId as string)
       }
     } catch (err: any) {
@@ -156,7 +169,7 @@ export default function OrganizationDetailPage({ params }: { params: Promise<{ i
     )
   }
 
-  const orgId = organization.organization_id || organization.org_id || organization.id || resolvedParams?.id || 'N/A'
+  const orgId = getOrgIdFromOrganization(organization) || resolvedParams?.id || 'N/A'
   const orgName = organization.brandName || organization.brand_name || organization.name || 'Unnamed Organization'
   const regions = organization.regions || (organization.region ? [organization.region] : [])
 
@@ -448,7 +461,12 @@ export default function OrganizationDetailPage({ params }: { params: Promise<{ i
                 }
                 setIsSavingEdit(true)
                 try {
-                  const orgId = organization?.id || organization?.organization_id || organization?.org_id || resolvedParams?.id
+                  const orgId = getOrgIdFromOrganization(organization) || resolvedParams?.id
+                  if (!orgId) {
+                    toast.error('Organization ID not found')
+                    setIsSavingEdit(false)
+                    return
+                  }
                   const response = await apiClient.patch(`/organizations/${orgId}`, {
                     brandName: editBrandName.trim(),
                     domain: editDomain.trim(),
