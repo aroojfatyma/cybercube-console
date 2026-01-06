@@ -12,7 +12,7 @@ import { HeaderHomeButton } from "@/components/header-home-button"
 import { OrganizationMultiSelect } from "@/components/organization-multi-select"
 
 export const TopHeader = memo(function TopHeader() {
-  const { organizations } = useOrganizations()
+  const { organizations, refetchOrganizations } = useOrganizations()
   const { selectedOrganizations, setSelectedOrganizations } = useCubeSightUI()
 
   return (
@@ -42,6 +42,7 @@ export const TopHeader = memo(function TopHeader() {
               organizations={organizations.map((org) => ({ id: org.id, name: org.name }))}
               selectedIds={selectedOrganizations}
               onChange={setSelectedOrganizations}
+              onRefetch={refetchOrganizations}
             />
           </div>
           <Button variant="ghost" size="icon" className="relative h-8 w-8 flex-shrink-0">

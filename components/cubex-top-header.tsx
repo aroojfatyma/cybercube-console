@@ -11,7 +11,7 @@ import { ProfileMenu } from "@/components/profile-menu"
 import { HeaderHomeButton } from "@/components/header-home-button"
 
 export function CubeXTopHeader() {
-  const { organizations } = useOrganizations()
+  const { organizations, refetchOrganizations } = useOrganizations()
   const { selectedOrganizations, setSelectedOrganizations } = useThreatHubUI()
 
   return (
@@ -38,6 +38,7 @@ export function CubeXTopHeader() {
               organizations={organizations.map((org) => ({ id: org.id, name: org.name }))}
               selectedIds={selectedOrganizations}
               onChange={setSelectedOrganizations}
+              onRefetch={refetchOrganizations}
             />
           </div>
           <Button variant="ghost" size="icon" className="relative h-8 w-8">

@@ -49,6 +49,7 @@ type OrganizationsContextValue = {
   importAssets: (orgId: string, assets: number) => void
   triggerScan: (orgId: string, type: "assets" | "issues") => Promise<ScanReport | undefined>
   selectOrganization: (orgId: string) => void
+  refetchOrganizations: () => Promise<void>
 }
 
 const defaultOrganizations: Organization[] = BACKEND_MODE === "mock" ? loadMockOrganizations() : []
@@ -336,6 +337,81 @@ function useProvideOrganizations(): OrganizationsContextValue {
     [organizations],
   )
 
+  const refetchOrganizations = useCallback(async () => {
+    if (BACKEND_MODE === "mock") {
+      // Load from localStorage for mock mode
+      if (typeof window === "undefined") return
+      const stored = window.localStorage.getItem(STORAGE_KEY)
+      if (stored) {
+        try {
+          const parsed = JSON.parse(stored) as Organization[]
+          const hydrated = parsed.map((org) => ({
+            ...org,
+            assets: org.assets ?? 0,
+            criticalIssues: org.criticalIssues ?? 0,
+            status: org.status ?? "Active",
+            assetScanStatus: org.assetScanStatus ?? "Idle",
+            issueScanStatus: org.issueScanStatus ?? "Idle",
+            scanHistory: org.scanHistory ?? [],
+          }))
+          setOrganizations(hydrated)
+        } catch (error) {
+          console.error("Failed to parse stored organizations", error)
+        }
+      }
+      return
+    }
+
+    // Fetch from API
+    setIsLoading(true)
+    try {
+      const response = await apiClient.get<any[]>('/organizations')
+      
+      if (response.error) {
+        console.error("Failed to fetch organizations:", response.error)
+        // Fallback to localStorage if API fails
+        if (typeof window !== "undefined") {
+          const stored = window.localStorage.getItem(STORAGE_KEY)
+          if (stored) {
+            try {
+              const parsed = JSON.parse(stored) as Organization[]
+              setOrganizations(parsed)
+            } catch (error) {
+              console.error("Failed to parse stored organizations", error)
+            }
+          }
+        }
+      } else {
+        const apiOrgs = extractArrayData(response)
+        const mappedOrgs = apiOrgs.map(mapApiOrganizationToOrganization)
+        setOrganizations(mappedOrgs)
+        
+        // Also store in localStorage for offline access and cubex compatibility
+        if (typeof window !== "undefined") {
+          window.localStorage.setItem(STORAGE_KEY, JSON.stringify(mappedOrgs))
+          // Also save to cubex-compatible format
+          localStorage.setItem('cybercube_organizations', JSON.stringify(apiOrgs))
+        }
+      }
+    } catch (error: any) {
+      console.error("Error fetching organizations:", error)
+      // Fallback to localStorage
+      if (typeof window !== "undefined") {
+        const stored = window.localStorage.getItem(STORAGE_KEY)
+        if (stored) {
+          try {
+            const parsed = JSON.parse(stored) as Organization[]
+            setOrganizations(parsed)
+          } catch (parseError) {
+            console.error("Failed to parse stored organizations", parseError)
+          }
+        }
+      }
+    } finally {
+      setIsLoading(false)
+    }
+  }, [])
+
   const selectedOrganization = useMemo(
     () => organizations.find((org) => org.id === selectedOrganizationId),
     [organizations, selectedOrganizationId],
@@ -349,6 +425,7 @@ function useProvideOrganizations(): OrganizationsContextValue {
     importAssets,
     triggerScan,
     selectOrganization,
+    refetchOrganizations,
   }
 }
 
