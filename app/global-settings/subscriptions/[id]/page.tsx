@@ -195,7 +195,7 @@ export default function SubscriptionDetailPage({ params }: { params: Promise<{ i
 
   const fetchOrganizationDomains = useCallback(async (orgId: number) => {
     try {
-      const response = await apiClient.get(`/organizations/domains?org_id=${orgId}`)
+      const response = await apiClient.get(`/organizations/${orgId}/domains`)
       if (!response.error && response.data) {
         setOrganizationDomains(Array.isArray(response.data) ? response.data : [])
       }
