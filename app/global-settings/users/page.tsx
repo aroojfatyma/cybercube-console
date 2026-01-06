@@ -371,7 +371,7 @@ export default function GlobalUsersPage() {
               try {
                 const domainPromises = orgIdsToFetch.map(async (orgId: string | number) => {
                   try {
-                    const domainsResponse = await apiClient.get(`/organizations/${orgId}/domains`)
+                    const domainsResponse = await apiClient.get(`/organizations/domains?org_id=${orgId}`)
                     if (!domainsResponse.error && domainsResponse.data) {
                       const domains = Array.isArray(domainsResponse.data) ? domainsResponse.data : []
                       return domains.map((d: any) => ({
