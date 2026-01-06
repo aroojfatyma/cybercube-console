@@ -193,6 +193,23 @@ export default function LoginPage() {
           window.dispatchEvent(new Event('cybercube-auth-sync'))
         }
 
+        // Fetch organizations after successful login
+        try {
+          const orgResponse = await apiClient.get<any[]>('/organizations')
+          if (!orgResponse.error && orgResponse.data) {
+            const { extractArrayData } = await import('@/lib/api-utils')
+            const organizations = extractArrayData(orgResponse)
+            
+            // Save organizations to localStorage in cubex-compatible format
+            if (organizations.length > 0 && typeof window !== 'undefined') {
+              localStorage.setItem('cybercube_organizations', JSON.stringify(organizations))
+            }
+          }
+        } catch (orgError) {
+          console.warn('Failed to fetch organizations on login:', orgError)
+          // Don't block login if organization fetch fails
+        }
+
         // Success - redirect to home
         toast.success(response.data?.message || 'Login successful!')
         
