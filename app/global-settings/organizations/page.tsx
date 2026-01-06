@@ -154,8 +154,22 @@ export default function GlobalOrganizationsPage() {
     }
   }
 
-  const getOrgId = (org: Organization) => {
-    return org.organization_id || org.org_id || org.id || 'N/A'
+  const getOrgId = (org: Organization): string => {
+    // Prioritize numeric ID fields and convert to string
+    const id = org.id || org.organization_id || org.org_id
+    if (id == null) return 'N/A'
+    // Convert to string and ensure it's numeric
+    const idStr = String(id)
+    // Return the string representation (backend expects numeric string)
+    return idStr
+  }
+
+  const getOrgIdForUrl = (org: Organization): string | null => {
+    // Get the numeric ID for URL usage (must be numeric)
+    const id = org.id || org.organization_id || org.org_id
+    if (id == null) return null
+    // Convert to string - backend ParseIntPipe will validate it's numeric
+    return String(id)
   }
 
   const getOrgName = (org: Organization) => {
@@ -255,6 +269,7 @@ export default function GlobalOrganizationsPage() {
                   <TableBody>
                     {visibleOrganizations.map((org) => {
                       const orgId = getOrgId(org)
+                      const orgIdForUrl = getOrgIdForUrl(org)
                       const orgName = getOrgName(org)
                       const domains = org.domains || (org.domain ? [org.domain] : [])
                       const regions = org.regions || (org.region ? [org.region] : [])
@@ -300,9 +315,13 @@ export default function GlobalOrganizationsPage() {
                             {formatDate(org.updatedAt || org.updated)}
                           </TableCell>
                         <TableCell>
-                          <Button asChild size="sm" variant="outline" className="bg-transparent whitespace-nowrap text-xs sm:text-sm h-7 sm:h-8">
-                            <Link href={`/global-settings/organizations/${orgId}`}>View</Link>
-                          </Button>
+                          {orgIdForUrl ? (
+                            <Button asChild size="sm" variant="outline" className="bg-transparent whitespace-nowrap text-xs sm:text-sm h-7 sm:h-8">
+                              <Link href={`/global-settings/organizations/${orgIdForUrl}`}>View</Link>
+                            </Button>
+                          ) : (
+                            <span className="text-xs text-muted-foreground">N/A</span>
+                          )}
                         </TableCell>
                         </TableRow>
                       )
