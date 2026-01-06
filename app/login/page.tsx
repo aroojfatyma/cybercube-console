@@ -1,7 +1,7 @@
 "use client"
 
 import { useState, useEffect } from 'react'
-import { useRouter } from 'next/navigation'
+import { useRouter, useSearchParams } from 'next/navigation'
 import Image from 'next/image'
 import { useAuth } from '@/contexts/auth-context'
 import { apiClient } from '@/lib/api-client'
@@ -21,6 +21,7 @@ export default function LoginPage() {
   const [mounted, setMounted] = useState(false)
   const { isAuthenticated, isLoading: authLoading, syncAuthFromStorage } = useAuth()
   const router = useRouter()
+  const searchParams = useSearchParams()
   const [isRedirecting, setIsRedirecting] = useState(false)
 
   // Track mount state to prevent hydration mismatches
@@ -32,9 +33,10 @@ export default function LoginPage() {
   useEffect(() => {
     if (mounted && !authLoading && isAuthenticated && !isRedirecting) {
       setIsRedirecting(true)
-      router.push('/')
+      const redirectPath = searchParams?.get('redirect') || '/'
+      router.push(redirectPath)
     }
-  }, [mounted, isAuthenticated, authLoading, router, isRedirecting])
+  }, [mounted, isAuthenticated, authLoading, router, isRedirecting, searchParams])
 
   // Show loading while checking authentication or before mount
   if (!mounted || authLoading || isRedirecting) {
@@ -210,13 +212,14 @@ export default function LoginPage() {
           // Don't block login if organization fetch fails
         }
 
-        // Success - redirect to home
+        // Success - redirect to home or the redirect path
         toast.success(response.data?.message || 'Login successful!')
         
         // Wait a moment for auth context to update, then redirect
         setIsRedirecting(true)
         setTimeout(() => {
-          router.push('/')
+          const redirectPath = searchParams?.get('redirect') || '/'
+          router.push(redirectPath)
         }, 300)
       } else {
         toast.error('No access token received. Please try again.')

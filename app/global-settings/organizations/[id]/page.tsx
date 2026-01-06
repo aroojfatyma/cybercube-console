@@ -93,7 +93,7 @@ export default function OrganizationDetailPage({ params }: { params: Promise<{ i
   const fetchDomains = useCallback(async (orgId: string | number) => {
     setIsLoadingDomains(true)
     try {
-      const response = await apiClient.get(`/organizations/domains?org_id=${orgId}`)
+      const response = await apiClient.get(`/organizations/${orgId}/domains`)
       if (!response.error && response.data) {
         setDomains(Array.isArray(response.data) ? response.data : [])
       }
@@ -127,7 +127,7 @@ export default function OrganizationDetailPage({ params }: { params: Promise<{ i
     setIsAddingDomains(true)
     try {
       const domainList = newDomains.split(',').map(d => d.trim()).filter(d => d.length > 0)
-      const response = await apiClient.post(`/organizations/domains?org_id=${orgId}`, {
+      const response = await apiClient.post(`/organizations/${orgId}/domains`, {
         domains: domainList,
       })
       if (response.error) {

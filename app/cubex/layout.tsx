@@ -7,10 +7,18 @@ import { CubeXTopHeader } from "@/components/cubex-top-header"
 import { ThreatHubUIProvider } from "@/hooks/use-threat-hub-ui"
 import { apiClient } from "@/lib/api-client"
 import { extractArrayData } from "@/lib/api-utils"
+import { useAuth } from "@/contexts/auth-context"
 
 export default function CubeXLayout({ children }: { children: React.ReactNode }) {
+  const { isAuthenticated, isLoading: authLoading } = useAuth()
+
   // Fetch organizations when navigating to cubex route if not already present
   useEffect(() => {
+    // Don't fetch if user is not authenticated yet
+    if (authLoading || !isAuthenticated) {
+      return
+    }
+
     const fetchOrganizationsIfNeeded = async () => {
       // Check if organizations already exist in localStorage
       if (typeof window !== 'undefined') {
@@ -46,7 +54,7 @@ export default function CubeXLayout({ children }: { children: React.ReactNode })
     }
 
     fetchOrganizationsIfNeeded()
-  }, [])
+  }, [isAuthenticated, authLoading])
 
   return (
     <ThreatHubUIProvider>
