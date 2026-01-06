@@ -6,6 +6,8 @@ import { BACKEND_MODE } from "@/src/config/featureFlags"
 import { loadMockOrganizations, queueMockScan } from "@/src/services/mockClient"
 import { apiClient } from "@/lib/api-client"
 import { extractArrayData } from "@/lib/api-utils"
+import { useAuth } from "@/contexts/auth-context"
+import { usePathname } from "next/navigation"
 
 const STORAGE_KEY = "easm.organizations"
 const SELECTED_STORAGE_KEY = "easm.selectedOrganization"
@@ -96,9 +98,21 @@ function useProvideOrganizations(): OrganizationsContextValue {
   const [organizations, setOrganizations] = useState<Organization[]>(defaultOrganizations)
   const [selectedOrganizationId, setSelectedOrganizationId] = useState<string | null>(null)
   const [isLoading, setIsLoading] = useState(BACKEND_MODE === "api")
+  const { isAuthenticated, isLoading: authLoading } = useAuth()
+  const pathname = usePathname()
 
   // Fetch organizations from API when not in mock mode
   useEffect(() => {
+    // Don't fetch if we're on the login page
+    if (pathname?.startsWith('/login')) {
+      return
+    }
+
+    // Don't fetch if user is not authenticated yet
+    if (authLoading || !isAuthenticated) {
+      return
+    }
+
     if (BACKEND_MODE === "mock") {
       // Load from localStorage for mock mode
       if (typeof window === "undefined") return
@@ -173,7 +187,7 @@ function useProvideOrganizations(): OrganizationsContextValue {
     }
 
     fetchOrganizations()
-  }, [])
+  }, [isAuthenticated, authLoading, pathname])
 
   useEffect(() => {
     if (typeof window === "undefined") return
@@ -338,6 +352,11 @@ function useProvideOrganizations(): OrganizationsContextValue {
   )
 
   const refetchOrganizations = useCallback(async () => {
+    // Don't refetch if user is not authenticated
+    if (!isAuthenticated) {
+      return
+    }
+
     if (BACKEND_MODE === "mock") {
       // Load from localStorage for mock mode
       if (typeof window === "undefined") return
@@ -410,7 +429,7 @@ function useProvideOrganizations(): OrganizationsContextValue {
     } finally {
       setIsLoading(false)
     }
-  }, [])
+  }, [isAuthenticated])
 
   const selectedOrganization = useMemo(
     () => organizations.find((org) => org.id === selectedOrganizationId),
