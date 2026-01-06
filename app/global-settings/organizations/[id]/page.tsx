@@ -461,7 +461,7 @@ export default function OrganizationDetailPage({ params }: { params: Promise<{ i
                 }
                 setIsSavingEdit(true)
                 try {
-                  const orgId = getOrgIdFromOrganization(organization) || resolvedParams?.id
+                  const orgId = resolvedParams?.id
                   if (!orgId) {
                     toast.error('Organization ID not found')
                     setIsSavingEdit(false)
