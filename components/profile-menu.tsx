@@ -64,9 +64,31 @@ export function ProfileMenu({ initials: propInitials }: ProfileMenuProps) {
 
   useEffect(() => setMounted(true), [])
 
-  const userInitials = useMemo(() => {
+  // Initialize userInitials synchronously from localStorage to avoid hydration errors
+  const getInitialUserInitials = (): string => {
     if (propInitials) return propInitials
-    return getUserInitials(user)
+    if (typeof window === 'undefined') return "U"
+    try {
+      const savedUser = localStorage.getItem('cybercube_user')
+      if (savedUser) {
+        const userData = JSON.parse(savedUser)
+        return getUserInitials(userData)
+      }
+    } catch (error) {
+      // Ignore errors
+    }
+    return "U"
+  }
+
+  const [userInitials, setUserInitials] = useState(getInitialUserInitials)
+
+  // Update userInitials when user or propInitials changes
+  useEffect(() => {
+    if (propInitials) {
+      setUserInitials(propInitials)
+    } else {
+      setUserInitials(getUserInitials(user))
+    }
   }, [propInitials, user])
 
   return (
@@ -78,7 +100,7 @@ export function ProfileMenu({ initials: propInitials }: ProfileMenuProps) {
           aria-label="Open profile menu"
         >
           <Avatar className="size-8">
-            <AvatarFallback className="text-xs font-semibold">{userInitials}</AvatarFallback>
+            <AvatarFallback className="text-xs font-semibold" suppressHydrationWarning>{userInitials}</AvatarFallback>
           </Avatar>
         </button>
       </DropdownMenuTrigger>

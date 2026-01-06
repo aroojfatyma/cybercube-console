@@ -1,7 +1,7 @@
 "use client"
 
 import type React from "react"
-import { useEffect, useMemo, useRef, useState } from "react"
+import { useEffect, useMemo, useRef, useState, useCallback } from "react"
 import { useSearchParams } from "next/navigation"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -30,6 +30,9 @@ import {
 } from "@/components/ui/select"
 import { useOrganizations } from "@/hooks/use-organizations"
 import { useThreatHubUI } from "@/hooks/use-threat-hub-ui"
+import { useThreats, type Incident, type Comment, type TimelineEvent } from "@/hooks/use-threats"
+import { apiClient } from "@/lib/api-client"
+import { extractArrayData } from "@/lib/api-utils"
 import {
   enablePreAuthorizationRules,
   getPreAuthRules,
@@ -92,9 +95,7 @@ import {
   X,
 } from "lucide-react"
 
-import mockIncidents from "@/src/mock/incidents.json"
-
-const initialIncidents = mockIncidents
+// Helper functions and types are now imported from useThreats hook
 
 type ViewMode = "cards" | "table"
 type ColumnKey = "platform" | "type" | "created" | "severity" | "status"
@@ -127,6 +128,8 @@ type SubmittedThreat = {
   reviewerComment?: string
   incidentId?: string
 }
+
+// Types are now imported from useThreats hook
 
 const severityMap: Record<string, "destructive" | "default" | "secondary" | "outline"> = {
   Critical: "destructive",
@@ -221,8 +224,23 @@ export default function ThreatsHubPage() {
   const searchParams = useSearchParams()
   const { organizations, selectedOrganizationId } = useOrganizations()
   const { selectedOrganizations, setSelectedOrganizations } = useThreatHubUI()
-  const [incidentRows, setIncidentRows] = useState(initialIncidents)
-  const [activeIncidentId, setActiveIncidentId] = useState(initialIncidents[0]?.id ?? "")
+  const { incidents: incidentRows, isLoading, error, refetch } = useThreats()
+  const [mounted, setMounted] = useState(false)
+  
+  // Track client-side mount to prevent hydration mismatches for client-only data
+  useEffect(() => {
+    setMounted(true)
+  }, [])
+  const [activeIncidentId, setActiveIncidentId] = useState("")
+  
+  // Update activeIncidentId when incidentRows changes
+  useEffect(() => {
+    if (incidentRows.length > 0 && (!activeIncidentId || !incidentRows.find(inc => inc.id === activeIncidentId))) {
+      setActiveIncidentId(incidentRows[0].id)
+    } else if (incidentRows.length === 0) {
+      setActiveIncidentId("")
+    }
+  }, [incidentRows, activeIncidentId])
   const [selectedIncidentIds, setSelectedIncidentIds] = useState<string[]>([])
   const [globalSearchQuery, setGlobalSearchQuery] = useState("")
   const [debouncedGlobalSearchQuery, setDebouncedGlobalSearchQuery] = useState("")
@@ -236,7 +254,7 @@ export default function ThreatsHubPage() {
   const [customEndDate, setCustomEndDate] = useState("")
   const [isSidePanelOpen, setIsSidePanelOpen] = useState(false)
   const [activeSidePanelTab, setActiveSidePanelTab] = useState("details")
-  const [activeScreenshot, setActiveScreenshot] = useState(initialIncidents[0].screenshots[0])
+  const [activeScreenshot, setActiveScreenshot] = useState("")
   const [isDescriptionExpanded, setIsDescriptionExpanded] = useState(false)
   const [viewMode, setViewMode] = useState<ViewMode>("cards")
   const [visibleColumns, setVisibleColumns] = useState<Record<ColumnKey, boolean>>({
@@ -274,15 +292,40 @@ export default function ThreatsHubPage() {
   const [imagePreviewSrc, setImagePreviewSrc] = useState<string | null>(null)
   const [takedownRequestId, setTakedownRequestId] = useState<string | null>(null)
   const commentsEndRef = useRef<HTMLDivElement | null>(null)
-  const hasInitializedOrgSelection = useRef(false)
   const canEditPreAuthRules = true
   const preAuthIncidentTypes = useMemo(
     () => Array.from(new Set(incidentTypeOptions)),
     [],
   )
 
+  // Default empty incident to prevent undefined errors
+  const defaultIncident = {
+    id: "",
+    findingId: "",
+    title: "No incident selected",
+    summary: "",
+    url: "",
+    platform: "",
+    organizationId: "",
+    organizationName: "",
+    severity: "Low",
+    status: "Open",
+    type: "",
+    source: "",
+    added: new Date().toISOString(),
+    modified: new Date().toISOString(),
+    screenshots: ["/placeholder.jpg"],
+    comments: [],
+    timeline: [],
+  }
+
   const selectedIncident = useMemo(
-    () => incidentRows.find((incident) => incident.id === activeIncidentId) ?? incidentRows[0],
+    () => {
+      if (incidentRows.length === 0) {
+        return defaultIncident
+      }
+      return incidentRows.find((incident) => incident.id === activeIncidentId) ?? incidentRows[0] ?? defaultIncident
+    },
     [activeIncidentId, incidentRows],
   )
 
@@ -328,15 +371,8 @@ export default function ThreatsHubPage() {
     [incidentRows],
   )
 
-  useEffect(() => {
-    if (hasInitializedOrgSelection.current) return
-    if (organizationOptions.length === 0) return
-    const defaultId = selectedOrganizationId ?? organizationOptions[0]?.id
-    if (defaultId) {
-      setSelectedOrganizations([defaultId])
-    }
-    hasInitializedOrgSelection.current = true
-  }, [organizationOptions, selectedOrganizationId])
+  // Removed initialization logic - let useThreatHubUI handle persistence from localStorage
+  // This matches the approach used in cubesight module
 
   useEffect(() => {
     if (!enablePreAuthorizationRules) return
@@ -356,26 +392,15 @@ export default function ThreatsHubPage() {
     return () => window.removeEventListener(PREAUTH_UPDATED_EVENT, handleUpdate)
   }, [preAuthOrgId])
 
+  // Update active screenshot when incident changes
   useEffect(() => {
-    if (typeof window === "undefined") return
-    const mergePromoted = () => {
-      const promoted = getPromotedIncidents()
-      if (promoted.length === 0) return
-      setIncidentRows((prev) => {
-        const existing = new Set(prev.map((item) => item.findingId))
-        const additions = promoted.filter((item) => !existing.has(item.findingId))
-        return additions.length ? [...additions, ...prev] : prev
-      })
+    if (incidentRows.length > 0 && activeIncidentId) {
+      const incident = incidentRows.find(inc => inc.id === activeIncidentId)
+      if (incident && incident.screenshots && incident.screenshots.length > 0) {
+        setActiveScreenshot(incident.screenshots[0])
+      }
     }
-    mergePromoted()
-    const handlePromotion = () => mergePromoted()
-    window.addEventListener(PROMOTION_EVENT, handlePromotion)
-    window.addEventListener("storage", handlePromotion)
-    return () => {
-      window.removeEventListener(PROMOTION_EVENT, handlePromotion)
-      window.removeEventListener("storage", handlePromotion)
-    }
-  }, [])
+  }, [activeIncidentId, incidentRows])
 
   useEffect(() => {
     const normalized = globalSearchQuery.trim()
@@ -389,8 +414,8 @@ export default function ThreatsHubPage() {
       : normalizedLower
     const isExactMatch = incidentRows.some(
       (incident) =>
-        incident.id.toLowerCase() === normalizedIncidentId ||
-        incident.findingId.toLowerCase() === normalizedLower,
+        incident.id?.toLowerCase() === normalizedIncidentId ||
+        (incident.findingId && String(incident.findingId).toLowerCase() === normalizedLower),
     )
     if (isExactMatch) {
       setDebouncedGlobalSearchQuery(normalized)
@@ -476,10 +501,10 @@ export default function ThreatsHubPage() {
       const incidentDate = new Date(incident.added)
       const matchesQuery =
         !normalizedQuery ||
-        incident.url.toLowerCase().includes(normalizedQuery) ||
-        incident.id.toLowerCase().includes(normalizedIncidentId) ||
-        incident.findingId.toLowerCase().includes(normalizedQuery) ||
-        incident.title.toLowerCase().includes(normalizedQuery)
+        (incident.url && incident.url.toLowerCase().includes(normalizedQuery)) ||
+        (incident.id && incident.id.toLowerCase().includes(normalizedIncidentId)) ||
+        (incident.findingId && String(incident.findingId).toLowerCase().includes(normalizedQuery)) ||
+        (incident.title && incident.title.toLowerCase().includes(normalizedQuery))
       const matchesStatus = statusFilter === "all" || incident.status === statusFilter
       const matchesSeverity = severityFilter === "all" || incident.severity === severityFilter
       const matchesType = typeFilter === "all" || incident.type === typeFilter
@@ -892,33 +917,9 @@ export default function ThreatsHubPage() {
         ),
       )
 
-      setIncidentRows((prev) => {
-        if (prev.some((incident) => incident.id === normalizedIncidentId)) {
-          return prev
-        }
-        const submission = submittedThreats.find((item) => item.id === reviewAction.submissionId)
-        if (!submission) return prev
-        const newIncident = {
-          id: normalizedIncidentId,
-          findingId: `FND-${normalizedIncidentId}`,
-          title: "Submitted threat review",
-          summary: submission.notes ?? "Client submitted threat for review.",
-          url: submission.url,
-          platform: "Website",
-          organizationId: submission.organizationId,
-          organizationName: submission.organizationName,
-          severity: "Medium",
-          status: "Investigating",
-          type: "Submitted Threat",
-          source: "Client",
-          added: new Date().toISOString(),
-          modified: new Date().toISOString(),
-          screenshots: ["/placeholder.jpg"],
-          comments: [],
-          timeline: [],
-        }
-        return [newIncident, ...prev]
-      })
+      // Note: New incidents from submissions will be fetched on next refetch
+      // For now, we just show a success message - the hook will handle refetching
+      // If immediate update is needed, we could call refetch() here
       toast({ title: "Submission approved" })
     }
 
@@ -1208,7 +1209,7 @@ export default function ThreatsHubPage() {
             </div>
           )}
           <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-            {selectedOrganizations.length > 0 && (
+            {mounted && selectedOrganizations.length > 0 && (
               <Badge variant="outline">
                 Orgs: {(selectedOrganizationNames.length > 0 ? selectedOrganizationNames : selectedOrganizations).join(", ")}
               </Badge>
@@ -1550,10 +1551,9 @@ export default function ThreatsHubPage() {
         </CardContent>
       </Card>
 
+      {isSidePanelOpen && selectedIncident && (
       <div
-        className={`fixed right-0 top-0 z-40 h-full w-full max-w-xl border-l border-border bg-background/95 shadow-2xl backdrop-blur transition-transform duration-300 ${
-          isSidePanelOpen ? "translate-x-0" : "translate-x-full"
-        } ${isSidePanelOpen ? "pointer-events-auto" : "pointer-events-none"}`}
+        className={`fixed right-0 top-0 z-40 h-full w-full max-w-xl border-l border-border bg-background/95 shadow-2xl backdrop-blur transition-transform duration-300 translate-x-0 pointer-events-auto`}
         role="dialog"
         aria-modal="false"
       >
@@ -1662,7 +1662,7 @@ export default function ThreatsHubPage() {
                     />
                   </div>
                   <div className="grid grid-cols-3 gap-2">
-                    {selectedIncident.screenshots.map((src, index) => (
+                    {selectedIncident.screenshots.map((src: string, index: number) => (
                       <button
                         key={`${selectedIncident.id}-shot-${index}`}
                         type="button"
@@ -1751,7 +1751,7 @@ export default function ThreatsHubPage() {
 
               <TabsContent value="timeline" className="mt-4 space-y-4">
                 <div className="space-y-4">
-                  {selectedIncident.timeline.map((event, index) => (
+                  {selectedIncident.timeline.map((event, index: number) => (
                     <div key={event.id} className="relative flex gap-4">
                       <div className="flex flex-col items-center">
                         <div
@@ -1784,6 +1784,7 @@ export default function ThreatsHubPage() {
           </div>
         </div>
       </div>
+      )}
 
       <Dialog
         open={Boolean(imagePreviewSrc)}

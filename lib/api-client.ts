@@ -20,6 +20,35 @@ const RETRY_DELAY = 1000 // 1 second base delay
 class ApiClient {
   private isRedirectingToLogin = false
 
+  /**
+   * Get current organization ID from localStorage
+   * Checks both selected_org_id (set by setCurrentOrgId) and persisted_organization
+   */
+  private getCurrentOrgId(): string | null {
+    if (typeof window === 'undefined') return null
+    
+    // First check selected_org_id (set by setCurrentOrgId)
+    const selectedOrgId = localStorage.getItem('selected_org_id')
+    if (selectedOrgId) {
+      return selectedOrgId
+    }
+    
+    // Then check persisted_organization (from organization context)
+    try {
+      const persisted = localStorage.getItem('persisted_organization')
+      if (persisted) {
+        const parsed = JSON.parse(persisted)
+        if (parsed.orgId) {
+          return parsed.orgId
+        }
+      }
+    } catch (error) {
+      console.warn('[API] Error reading persisted organization:', error)
+    }
+    
+    return null
+  }
+
   private getAuthToken(): string | null {
     if (typeof window === 'undefined') return null
     
@@ -296,7 +325,7 @@ class ApiClient {
   private async request<T>(
     endpoint: string,
     options: RequestInit = {},
-    skipOrgId: boolean = false
+    skipOrgId: boolean = true // Default to true for backward compatibility
   ): Promise<ApiResponse<T>> {
     const token = this.getAuthToken()
     let url = this.buildUrl(endpoint)
@@ -312,6 +341,44 @@ class ApiClient {
     // Add bearer token if available
     if (token) {
       headers['Authorization'] = `Bearer ${token}`
+    }
+
+    // Handle organization ID (opt-in when skipOrgId=false)
+    // Skip org_id for auth-related endpoints
+    const isAuthEndpoint = endpoint.startsWith('/auth/') || 
+                           endpoint.startsWith('/api/auth/') ||
+                           endpoint.startsWith('/api/login') ||
+                           endpoint.includes('/auth/login') ||
+                           endpoint.includes('/auth/totp')
+    
+    const shouldSkipOrgId = skipOrgId || isAuthEndpoint
+    const orgId = shouldSkipOrgId ? null : this.getCurrentOrgId()
+
+    // Add org_id to query parameters for GET requests
+    // Skip org_id for organizations endpoints (to get all organizations)
+    const isOrganizationsEndpoint = endpoint === '/organizations' || 
+                                    endpoint.startsWith('/organizations/') ||
+                                    url.includes('/organizations') && !url.includes('/organizations/threats') && !url.includes('/organizations/incidents')
+    if (orgId && (method === 'GET' || !method) && !isOrganizationsEndpoint) {
+      const separator = url.includes('?') ? '&' : '?'
+      url = `${url}${separator}org_id=${encodeURIComponent(orgId)}`
+    }
+
+    // Add org_id to request body for POST, PUT, PATCH requests
+    if (orgId && body && (method === 'POST' || method === 'PUT' || method === 'PATCH')) {
+      try {
+        const bodyObj = typeof body === 'string' ? JSON.parse(body) : body
+        // Only add org_id if not already present
+        if (!bodyObj.org_id && !bodyObj.organizationId && !bodyObj.organization_id) {
+          body = JSON.stringify({ ...bodyObj, org_id: orgId })
+        }
+      } catch (error) {
+        // If body is not JSON, create new body with org_id
+        body = JSON.stringify({ org_id: orgId })
+      }
+    } else if (orgId && (method === 'POST' || method === 'PUT' || method === 'PATCH')) {
+      // If no body exists, create one with org_id
+      body = JSON.stringify({ org_id: orgId })
     }
 
     // Create the request with retry logic
@@ -380,6 +447,24 @@ class ApiClient {
       localStorage.removeItem('cybercube_token') // DRP format
       localStorage.removeItem('cyber_cube_auth_token') // ESM format
     }
+  }
+
+  /**
+   * Set current organization ID for API requests
+   * This will be used when skipOrgId=false in API calls
+   */
+  setCurrentOrgId(orgId: string): void {
+    if (typeof window !== 'undefined') {
+      localStorage.setItem('selected_org_id', orgId)
+    }
+  }
+
+  /**
+   * Clear cache (for future use)
+   */
+  clearCache(): void {
+    // Placeholder for cache clearing functionality
+    // Can be implemented if caching is added later
   }
 }
 

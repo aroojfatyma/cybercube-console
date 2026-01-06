@@ -64,7 +64,7 @@ const OrganizationsContext = createContext<OrganizationsContextValue | undefined
 
 // Map API organization to our Organization type
 function mapApiOrganizationToOrganization(apiOrg: any): Organization {
-  const orgId = String(apiOrg.id || apiOrg.org_id || apiOrg.organization_id || "")
+  const orgId = String(apiOrg.org_id || apiOrg.organization_id || apiOrg.id || "")
   const orgName = apiOrg.name || apiOrg.brandName || apiOrg.brand_name || "Unknown Organization"
   const primaryDomain = apiOrg.domain || (Array.isArray(apiOrg.domains) && apiOrg.domains.length > 0 ? apiOrg.domains[0] : undefined)
   
@@ -147,6 +147,24 @@ function useProvideOrganizations(): OrganizationsContextValue {
           const mappedOrgs = apiOrgs.map(mapApiOrganizationToOrganization)
           setOrganizations(mappedOrgs)
           
+          // Handle migration from old numeric ID to new hash format
+          if (typeof window !== "undefined") {
+            const oldNumericId = window.localStorage.getItem('_migration_old_org_id')
+            if (oldNumericId) {
+              // Find the organization with matching numeric id in raw API data
+              const matchingOrg = apiOrgs.find((org: any) => String(org.id) === oldNumericId)
+              if (matchingOrg && matchingOrg.org_id) {
+                // Found it! Update to use the hash org_id
+                const newHashId = matchingOrg.org_id
+                setSelectedOrganizationId(newHashId)
+                window.localStorage.setItem(SELECTED_STORAGE_KEY, newHashId)
+                console.log(`[Organizations] Migrated org ID from ${oldNumericId} to ${newHashId}`)
+              }
+              // Clear the migration flag
+              window.localStorage.removeItem('_migration_old_org_id')
+            }
+          }
+          
           // Also store in localStorage for offline access
           if (typeof window !== "undefined") {
             window.localStorage.setItem(STORAGE_KEY, JSON.stringify(mappedOrgs))
@@ -183,7 +201,17 @@ function useProvideOrganizations(): OrganizationsContextValue {
     if (typeof window === "undefined") return
     const stored = window.localStorage.getItem(SELECTED_STORAGE_KEY)
     if (stored) {
-      setSelectedOrganizationId(stored)
+      // Check if stored ID is in old numeric format (just digits)
+      const isNumericId = /^\d+$/.test(stored)
+      if (isNumericId) {
+        // This is an old numeric ID, we'll handle it when organizations are loaded
+        // Store it temporarily to check against organizations later
+        window.localStorage.setItem('_migration_old_org_id', stored)
+        // Don't set it yet, wait for organizations to load
+      } else {
+        // It's already in the new hash format, use it directly
+        setSelectedOrganizationId(stored)
+      }
     }
   }, [])
 
@@ -197,11 +225,57 @@ function useProvideOrganizations(): OrganizationsContextValue {
   }, [selectedOrganizationId])
 
   useEffect(() => {
-    if (!selectedOrganizationId && organizations.length > 0) {
-      setSelectedOrganizationId(organizations[0].id)
+    if (organizations.length === 0) return
+    
+    // Handle migration from old numeric ID format to new hash format
+    if (typeof window !== "undefined") {
+      const oldNumericId = window.localStorage.getItem('_migration_old_org_id')
+      if (oldNumericId && !selectedOrganizationId) {
+        // Try to find organization by numeric ID in the raw API data
+        // Since we now use org_id (hash) as the id, we need to check if any org has this as a numeric id
+        // Actually, the API returns both 'id' (numeric) and 'org_id' (hash)
+        // But our mapping now uses org_id as the id, so we need to check the raw data
+        // For now, just clear the old ID and let it default to first org
+        // The user can manually select their preferred org
+        window.localStorage.removeItem('_migration_old_org_id')
+        // Don't auto-select, let user choose
+      }
     }
+    
+    // Check if selected organization exists in the list first
+    // If not found, try to preserve it if it looks like a valid hash (32+ chars)
     if (selectedOrganizationId && !organizations.some((org) => org.id === selectedOrganizationId)) {
-      setSelectedOrganizationId(organizations[0]?.id ?? null)
+      // Check if it's a valid hash format (32+ hex characters)
+      const isValidHash = /^[a-f0-9]{32,}$/i.test(selectedOrganizationId)
+      if (isValidHash) {
+        // It's a valid hash but not in the list - might be from a different session
+        // Keep it for now, don't reset - let the user's selection persist
+        console.warn(`Selected organization ${selectedOrganizationId} not found in organizations list, but keeping selection`)
+        return // Don't auto-select, preserve user's choice
+      } else {
+        // Invalid format or not found, but only reset if it's clearly invalid
+        // Don't reset valid-looking IDs that just aren't in the current list
+        console.warn(`Selected organization ${selectedOrganizationId} has invalid format, resetting`)
+        setSelectedOrganizationId(organizations[0]?.id ?? null)
+        return
+      }
+    }
+    
+    // Only set default if no organization is selected AND nothing is stored in localStorage
+    // This prevents overriding user's persisted selection on page reload
+    if (!selectedOrganizationId && organizations.length > 0) {
+      // Check if there's a stored selection that we should respect
+      if (typeof window !== "undefined") {
+        const stored = window.localStorage.getItem(SELECTED_STORAGE_KEY)
+        if (!stored) {
+          // No stored selection, safe to default to first org
+          setSelectedOrganizationId(organizations[0].id)
+        }
+        // If stored exists, it should have been loaded in the earlier useEffect
+      } else {
+        // Server-side, default to first
+        setSelectedOrganizationId(organizations[0].id)
+      }
     }
   }, [organizations, selectedOrganizationId])
 

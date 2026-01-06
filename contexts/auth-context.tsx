@@ -25,11 +25,32 @@ interface AuthContextType {
 const AuthContext = createContext<AuthContextType | undefined>(undefined)
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
-  const [user, setUser] = useState<User | null>(null)
+  // Initialize user from localStorage synchronously to avoid hydration errors
+  const getInitialUser = (): User | null => {
+    if (typeof window === 'undefined') return null
+    try {
+      const savedUser = localStorage.getItem('cybercube_user')
+      const savedToken = localStorage.getItem('cybercube_token')
+      
+      if (savedUser && savedToken) {
+        const userData = JSON.parse(savedUser)
+        return userData
+      }
+    } catch (error) {
+      // If parsing fails, clear corrupted data
+      if (typeof window !== 'undefined') {
+        localStorage.removeItem('cybercube_user')
+        localStorage.removeItem('cybercube_token')
+      }
+    }
+    return null
+  }
+
+  const [user, setUser] = useState<User | null>(getInitialUser)
   const [isLoading, setIsLoading] = useState(true)
   const router = useRouter()
 
-  // Function to sync auth state from localStorage
+  // Function to sync auth state from localStorage (for updates after initial load)
   const syncAuthFromStorage = React.useCallback(() => {
     if (typeof window === 'undefined') return
     
@@ -51,7 +72,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, [])
 
   useEffect(() => {
-    // Check for existing session on mount
+    // Sync on mount to catch any changes (though initial state is already set)
     syncAuthFromStorage()
     setIsLoading(false)
   }, [syncAuthFromStorage])

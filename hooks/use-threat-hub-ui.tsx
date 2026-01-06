@@ -12,23 +12,24 @@ type ThreatHubUIContextValue = {
 const ThreatHubUIContext = createContext<ThreatHubUIContextValue | undefined>(undefined)
 
 export function ThreatHubUIProvider({ children }: { children: ReactNode }) {
-  const [selectedOrganizations, setSelectedOrganizations] = useState<string[]>([])
-
-  // Load persisted selected organizations from localStorage on mount
-  useEffect(() => {
-    if (typeof window === "undefined") return
+  // Initialize from localStorage synchronously to avoid race conditions
+  const getInitialSelectedOrganizations = (): string[] => {
+    if (typeof window === "undefined") return []
     try {
       const stored = window.localStorage.getItem(SHARED_SELECTED_ORGS_STORAGE_KEY)
       if (stored) {
         const parsed = JSON.parse(stored) as string[]
-        if (Array.isArray(parsed)) {
-          setSelectedOrganizations(parsed)
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          return parsed
         }
       }
     } catch (error) {
       console.error("Failed to load selected organizations", error)
     }
-  }, [])
+    return []
+  }
+
+  const [selectedOrganizations, setSelectedOrganizations] = useState<string[]>(getInitialSelectedOrganizations)
 
   // Persist selected organizations to localStorage
   useEffect(() => {

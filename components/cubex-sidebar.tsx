@@ -176,12 +176,12 @@ export function CubeXSidebar() {
       {/* Footer */}
       <div className="border-t border-sidebar-border p-4">
         <div className={cn("flex items-center gap-3 rounded-lg bg-sidebar-accent p-3", open ? "" : "justify-center")}>
-          <div className="flex h-8 w-8 items-center justify-center rounded-full bg-primary text-xs font-semibold text-primary-foreground">
+          <div className="flex h-8 w-8 items-center justify-center rounded-full bg-primary text-xs font-semibold text-primary-foreground" suppressHydrationWarning>
             {userInitials}
           </div>
           <div className={cn("flex-1 overflow-hidden", open ? "opacity-100" : "sr-only")}>
-            <p className="truncate text-sm font-medium text-sidebar-accent-foreground">{userRole}</p>
-            <p className="truncate text-xs text-muted-foreground">{userEmail || userDisplayName}</p>
+            <p className="truncate text-sm font-medium text-sidebar-accent-foreground" suppressHydrationWarning>{userRole}</p>
+            <p className="truncate text-xs text-muted-foreground" suppressHydrationWarning>{userEmail || userDisplayName}</p>
           </div>
         </div>
       </div>

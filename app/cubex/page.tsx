@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation"
 import { useTheme } from "next-themes"
 import { buildDashboardLink } from "@/lib/dashboard-links"
 import { useThreatHubUI } from "@/hooks/use-threat-hub-ui"
+import { useThreats, type Incident } from "@/hooks/use-threats"
 import {
   Tooltip as UiTooltip,
   TooltipContent as UiTooltipContent,
@@ -14,6 +15,7 @@ import {
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
+import { Input } from "@/components/ui/input"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import {
   Activity,
@@ -50,61 +52,19 @@ import {
   XAxis,
   YAxis,
 } from "@/components/charts/dynamic-charts"
-import mockIncidents from "@/src/mock/incidents.json"
-
-const totalIncidents = mockIncidents.length
-const monitoredIncidents = 14
-
-const platformDistribution = [
-  { name: "Social Media", value: 40.9, count: 9, color: "#8b5cf6" },
-  { name: "Data Exposure", value: 13.6, count: 3, color: "#7c6ae6" },
-  { name: "Malicious Sites", value: 5.0, count: 1, color: "#a855f7" },
-  { name: "Other Incidents", value: 40.5, count: 9, color: "#94a3b8" },
-]
-
-const monitoredBreakdown = [
-  { label: "Phishing", value: 0 },
-  { label: "Impersonation", value: 14 },
-  { label: "Fake Apps", value: 0 },
-  { label: "Rogue Ads", value: 0 },
-  { label: "Fraud Pages", value: 0 },
-  { label: "Leaked Docs", value: 0 },
-]
-
-const activityTracker = [
-  { date: "Dec 9", resolved: 0, awaiting: 14, wip: 0, closed: 8 },
-  { date: "Dec 13", resolved: 0, awaiting: 12, wip: 0, closed: 6 },
-  { date: "Dec 16", resolved: 0, awaiting: 9, wip: 0, closed: 4 },
-  { date: "Dec 19", resolved: 0, awaiting: 6, wip: 0, closed: 2 },
-  { date: "Dec 22", resolved: 0, awaiting: 3, wip: 0, closed: 0 },
-]
-
-const latestIncidents = [
-  {
-    id: "03b21a0e-4ec2-431c-b849-b450a853381f",
-    url: "https://www.linkedin.com/in/saud-ajabar-515948167/",
-    date: "09/12/2025",
-    type: "brand-impersonation",
-    severity: "Medium",
-    status: "Awaiting Feedback",
-  },
-  {
-    id: "0c7421e1-3b88-4f14-86f6-91c5d5b61222",
-    url: "https://facebook.com/brand.support.verify",
-    date: "09/11/2025",
-    type: "phishing",
-    severity: "High",
-    status: "To Check By Customer",
-  },
-  {
-    id: "9c3baf07-ead1-4b1f-8b43-2a6c2b7f1180",
-    url: "https://brand-secure-login.app",
-    date: "09/10/2025",
-    type: "fraud-page",
-    severity: "Low",
-    status: "Monitoring",
-  },
-]
+// Platform colors for distribution chart
+const platformColors: Record<string, string> = {
+  "Social Media": "#8b5cf6",
+  "Facebook": "#8b5cf6",
+  "Instagram": "#8b5cf6",
+  "LinkedIn": "#8b5cf6",
+  "Twitter": "#8b5cf6",
+  "TikTok": "#8b5cf6",
+  "Data Exposure": "#7c6ae6",
+  "Malicious Sites": "#a855f7",
+  "Website": "#94a3b8",
+  "Other": "#94a3b8",
+}
 
 const severityBadge = (severity: string) => {
   if (severity === "High") return "bg-rose-400"
@@ -112,10 +72,14 @@ const severityBadge = (severity: string) => {
   return "bg-emerald-400"
 }
 
+type DateFilterMode = "last24" | "last7" | "last30" | "custom"
+
 export default function CubeXDashboardPage() {
   const router = useRouter()
   const { theme } = useTheme()
   const { selectedOrganizations } = useThreatHubUI()
+  const { incidents, isLoading } = useThreats()
+  const [mounted, setMounted] = useState(false)
   const [platformActiveIndex, setPlatformActiveIndex] = useState<number | null>(null)
   const [mobileStatus, setMobileStatus] = useState("Awaiting Feedback")
   const [mobilePlatform, setMobilePlatform] = useState("Social Media")
@@ -125,6 +89,14 @@ export default function CubeXDashboardPage() {
     wip: true,
     closed: true,
   })
+  const [dateFilterMode, setDateFilterMode] = useState<DateFilterMode>("last30")
+  const [customStartDate, setCustomStartDate] = useState("")
+  const [customEndDate, setCustomEndDate] = useState("")
+
+  // Track client-side mount to prevent hydration mismatches
+  useEffect(() => {
+    setMounted(true)
+  }, [])
   // Compute CSS variable values for tooltip to work correctly in portals (especially light theme)
   // Only needed for light theme; other themes work with CSS variables
   const tooltipStyles = useMemo(() => {
@@ -166,48 +138,260 @@ export default function CubeXDashboardPage() {
     }
   }, [theme])
 
+  // Filter incidents based on date filter
+  const filteredIncidents = useMemo(() => {
+    const now = new Date()
+    const startOfDay = (date: Date) => new Date(date.getFullYear(), date.getMonth(), date.getDate())
+    const endOfDay = (date: Date) => new Date(date.getFullYear(), date.getMonth(), date.getDate(), 23, 59, 59, 999)
+
+    let dateThreshold: Date | null = null
+    let customStart: Date | null = null
+    let customEnd: Date | null = null
+
+    if (dateFilterMode === "last24") {
+      const date = new Date(now)
+      date.setHours(now.getHours() - 24)
+      dateThreshold = date
+    } else if (dateFilterMode === "last7") {
+      const date = new Date(now)
+      date.setDate(now.getDate() - 7)
+      dateThreshold = startOfDay(date)
+    } else if (dateFilterMode === "last30") {
+      const date = new Date(now)
+      date.setDate(now.getDate() - 30)
+      dateThreshold = startOfDay(date)
+    } else if (dateFilterMode === "custom") {
+      if (customStartDate) {
+        // Parse date string (YYYY-MM-DD) and create date in local timezone
+        const [year, month, day] = customStartDate.split('-').map(Number)
+        customStart = startOfDay(new Date(year, month - 1, day))
+      }
+      if (customEndDate) {
+        // Parse date string (YYYY-MM-DD) and create date in local timezone
+        const [year, month, day] = customEndDate.split('-').map(Number)
+        customEnd = endOfDay(new Date(year, month - 1, day))
+      }
+    }
+
+    return incidents.filter((incident) => {
+      const incidentDate = new Date(incident.added)
+      
+      // Check if date is valid
+      if (isNaN(incidentDate.getTime())) {
+        return false
+      }
+      
+      // Normalize incident date to start of day for consistent comparison
+      const incidentDateStart = startOfDay(incidentDate)
+      
+      if (dateFilterMode === "custom") {
+        // For custom range, require at least one date to be set
+        // If both are set, filter between them (inclusive)
+        // If only one is set, use that as the boundary
+        if (customStart && customEnd) {
+          return incidentDateStart >= customStart && incidentDateStart <= customEnd
+        } else if (customStart) {
+          return incidentDateStart >= customStart
+        } else if (customEnd) {
+          return incidentDateStart <= customEnd
+        }
+        // If neither date is set, don't filter (show all)
+        return true
+      } else if (dateThreshold) {
+        return incidentDate >= dateThreshold
+      }
+      
+      return true // No filter
+    })
+  }, [incidents, dateFilterMode, customStartDate, customEndDate])
+
+  // Calculate stats from filtered incidents
+  const totalIncidents = filteredIncidents.length
+  const criticalSeverityCount = filteredIncidents.filter((incident) => incident.severity === "Critical").length
+  
+  // Calculate status breakdown
+  const statusCards = useMemo(
+    () => {
+      const takedownCompleted = filteredIncidents.filter((inc) => inc.status === "Takedown Completed").length
+      const awaitingFeedback = filteredIncidents.filter((inc) => inc.status === "Awaiting Feedback").length
+      const workInProgress = filteredIncidents.filter((inc) => inc.status === "Work In Progress").length
+      const closed = filteredIncidents.filter((inc) => inc.status === "Closed").length
+      
+      return [
+        {
+          label: "Takedown Completed",
+          value: takedownCompleted,
+          tone: "text-emerald-300",
+          trend: "up",
+        },
+        {
+          label: "Awaiting Feedback",
+          value: awaitingFeedback,
+          tone: "text-amber-300",
+          trend: "up",
+          pulse: awaitingFeedback > 0,
+        },
+        {
+          label: "Work In Progress",
+          value: workInProgress,
+          tone: "text-blue-300",
+          trend: "down",
+        },
+        {
+          label: "Closed",
+          value: closed,
+          tone: "text-slate-200",
+          trend: "down",
+        },
+      ]
+    },
+    [incidents],
+  )
+
+  // Calculate platform distribution
+  const platformDistribution = useMemo(() => {
+    const platformCounts: Record<string, number> = {}
+    filteredIncidents.forEach((incident) => {
+      const platform = incident.platform || "Other"
+      platformCounts[platform] = (platformCounts[platform] || 0) + 1
+    })
+
+    const total = filteredIncidents.length
+    if (total === 0) {
+      return [
+        { name: "No Data", value: 100, count: 0, color: "#94a3b8" },
+      ]
+    }
+
+    // Group platforms into categories
+    const categorized: Record<string, number> = {
+      "Social Media": 0,
+      "Data Exposure": 0,
+      "Malicious Sites": 0,
+      "Other": 0,
+    }
+
+    Object.entries(platformCounts).forEach(([platform, count]) => {
+      const lowerPlatform = platform.toLowerCase()
+      if (lowerPlatform.includes("facebook") || lowerPlatform.includes("instagram") || 
+          lowerPlatform.includes("linkedin") || lowerPlatform.includes("twitter") || 
+          lowerPlatform.includes("tiktok") || lowerPlatform.includes("social")) {
+        categorized["Social Media"] += count
+      } else if (lowerPlatform.includes("exposure") || lowerPlatform.includes("leak") || 
+                 lowerPlatform.includes("data")) {
+        categorized["Data Exposure"] += count
+      } else if (lowerPlatform.includes("malicious") || lowerPlatform.includes("phishing") || 
+                 lowerPlatform.includes("fraud")) {
+        categorized["Malicious Sites"] += count
+      } else {
+        categorized["Other"] += count
+      }
+    })
+
+    return Object.entries(categorized)
+      .filter(([_, count]) => count > 0)
+      .map(([name, count]) => ({
+        name,
+        value: Math.round((count / total) * 100 * 10) / 10,
+        count,
+        color: platformColors[name] || "#94a3b8",
+      }))
+      .sort((a, b) => b.count - a.count)
+  }, [filteredIncidents])
+
+  // Calculate monitored breakdown by type (only for "Awaiting Feedback" status)
+  const monitoredBreakdown = useMemo(() => {
+    // Filter only incidents with "Awaiting Feedback" status
+    const awaitingFeedbackIncidents = filteredIncidents.filter((inc) => inc.status === "Awaiting Feedback")
+    
+    const typeCounts: Record<string, number> = {}
+    awaitingFeedbackIncidents.forEach((incident) => {
+      const type = incident.type || "Other"
+      typeCounts[type] = (typeCounts[type] || 0) + 1
+    })
+
+    return [
+      { label: "Phishing", value: typeCounts["Phishing"] || typeCounts["phishing"] || 0 },
+      { label: "Impersonation", value: typeCounts["Impersonation"] || typeCounts["impersonation"] || typeCounts["Brand Impersonation"] || 0 },
+      { label: "Fake Apps", value: typeCounts["Fake Apps"] || typeCounts["fake-apps"] || 0 },
+      { label: "Rogue Ads", value: typeCounts["Rogue Ads"] || typeCounts["rogue-ads"] || 0 },
+      { label: "Fraud Pages", value: typeCounts["Fraud Pages"] || typeCounts["fraud-page"] || 0 },
+      { label: "Leaked Docs", value: typeCounts["Leaked Docs"] || typeCounts["leaked-docs"] || 0 },
+    ]
+  }, [filteredIncidents])
+
+  // Calculate activity tracker (based on date filter, grouped by date)
+  // Only tracks the 4 statuses: "Awaiting Feedback", "Work In Progress", "Takedown Completed", "Closed"
+  const activityTrackerData = useMemo(() => {
+    // Filter incidents based on date filter and only include the 4 valid statuses
+    const validStatuses = ["Awaiting Feedback", "Work In Progress", "Takedown Completed", "Closed"]
+    const recentIncidents = filteredIncidents.filter((incident) => {
+      return validStatuses.includes(incident.status)
+    })
+
+    // Group by date and status
+    const dateGroups: Record<string, { awaiting: number; wip: number; takedownCompleted: number; closed: number }> = {}
+    
+    recentIncidents.forEach((incident) => {
+      const date = new Date(incident.added)
+      const dateKey = date.toLocaleDateString("en-US", { month: "short", day: "numeric" })
+      
+      if (!dateGroups[dateKey]) {
+        dateGroups[dateKey] = { awaiting: 0, wip: 0, takedownCompleted: 0, closed: 0 }
+      }
+
+      const status = incident.status
+      if (status === "Takedown Completed") {
+        dateGroups[dateKey].takedownCompleted++
+      } else if (status === "Awaiting Feedback") {
+        dateGroups[dateKey].awaiting++
+      } else if (status === "Work In Progress") {
+        dateGroups[dateKey].wip++
+      } else if (status === "Closed") {
+        dateGroups[dateKey].closed++
+      }
+    })
+
+    // Convert to array and sort by date
+    return Object.entries(dateGroups)
+      .map(([date, counts]) => ({
+        date,
+        awaiting: counts.awaiting,
+        wip: counts.wip,
+        takedownCompleted: counts.takedownCompleted,
+        closed: counts.closed,
+      }))
+      .sort((a, b) => {
+        // Parse dates for proper sorting
+        const dateA = new Date(a.date + " " + new Date().getFullYear())
+        const dateB = new Date(b.date + " " + new Date().getFullYear())
+        return dateA.getTime() - dateB.getTime()
+      })
+      .slice(-5) // Last 5 data points
+  }, [filteredIncidents])
+
+  // Calculate latest incidents (most recently modified)
+  const latestIncidents = useMemo(() => {
+    return filteredIncidents
+      .sort((a, b) => new Date(b.modified).getTime() - new Date(a.modified).getTime())
+      .slice(0, 3)
+      .map((incident) => ({
+        id: incident.id,
+        url: incident.url,
+        date: new Date(incident.added).toLocaleDateString("en-US", { month: "2-digit", day: "2-digit", year: "numeric" }),
+        type: incident.type.toLowerCase().replace(/\s+/g, "-"),
+        severity: incident.severity,
+        status: incident.status,
+      }))
+  }, [filteredIncidents])
+
+  // Calculate active monitoring count (only incidents with "Awaiting Feedback" status)
+  const monitoredIncidents = useMemo(() => {
+    return filteredIncidents.filter((inc) => inc.status === "Awaiting Feedback").length
+  }, [filteredIncidents])
+
   const animatedTotalIncidents = useCountUp(totalIncidents)
   const animatedMonitoredIncidents = useCountUp(monitoredIncidents)
-
-  const statusCards = useMemo(
-    () => [
-      {
-        label: "Takedown Completed",
-        value: 0,
-        tone: "text-emerald-300",
-        trend: "up",
-      },
-      {
-        label: "Awaiting Feedback",
-        value: 14,
-        tone: "text-amber-300",
-        trend: "up",
-        pulse: true,
-      },
-      {
-        label: "Work In Progress",
-        value: 0,
-        tone: "text-blue-300",
-        trend: "down",
-      },
-      {
-        label: "Closed",
-        value: 8,
-        tone: "text-slate-200",
-        trend: "down",
-      },
-    ],
-    [],
-  )
-
-  const activityTrackerData = useMemo(
-    () =>
-      activityTracker.map((item) => ({
-        ...item,
-        takedownCompleted: item.resolved,
-      })),
-    [],
-  )
 
   // Chart configuration constants
   const lineConfig = useMemo(
@@ -254,28 +438,54 @@ export default function CubeXDashboardPage() {
     [],
   )
 
-  const criticalSeverityCount = useMemo(
-    () => mockIncidents.filter((incident) => incident.severity === "Critical").length,
-    [],
-  )
-
   const takedownCompletedCount = statusCards.find((status) => status.label === "Takedown Completed")?.value ?? 0
 
+  // Calculate date range for links based on date filter
+  // Only calculate after mount to prevent hydration mismatches
   const { fromDate, toDate } = useMemo(() => {
-    const to = new Date()
-    const from = new Date()
-    from.setDate(to.getDate() - 30)
+    if (!mounted) {
+      // Return stable default values during SSR
+      const defaultTo = new Date()
+      const defaultFrom = new Date()
+      defaultFrom.setDate(defaultTo.getDate() - 30)
+      return {
+        fromDate: defaultFrom.toISOString().slice(0, 10),
+        toDate: defaultTo.toISOString().slice(0, 10),
+      }
+    }
+
+    const now = new Date()
     const format = (date: Date) => date.toISOString().slice(0, 10)
-    return { fromDate: format(from), toDate: format(to) }
-  }, [])
+    
+    if (dateFilterMode === "custom") {
+      return {
+        fromDate: customStartDate || format(new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000)),
+        toDate: customEndDate || format(now),
+      }
+    } else if (dateFilterMode === "last24") {
+      const from = new Date(now)
+      from.setHours(now.getHours() - 24)
+      return { fromDate: format(from), toDate: format(now) }
+    } else if (dateFilterMode === "last7") {
+      const from = new Date(now)
+      from.setDate(now.getDate() - 7)
+      return { fromDate: format(from), toDate: format(now) }
+    } else {
+      // last30 (default)
+      const from = new Date(now)
+      from.setDate(now.getDate() - 30)
+      return { fromDate: format(from), toDate: format(now) }
+    }
+  }, [mounted, dateFilterMode, customStartDate, customEndDate])
 
   const baseLinkParams = useMemo(
     () => ({
-      orgIds: selectedOrganizations,
+      // Only include orgIds after mount to prevent hydration mismatch
+      orgIds: mounted ? selectedOrganizations : [],
       from: fromDate,
       to: toDate,
     }),
-    [fromDate, selectedOrganizations, toDate],
+    [mounted, fromDate, selectedOrganizations, toDate],
   )
 
   const threatHubBaseLink = useMemo(
@@ -342,10 +552,50 @@ export default function CubeXDashboardPage() {
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <Button size="sm" variant="outline" className="bg-transparent">
-            <Calendar className="mr-2 h-4 w-4" />
-            Last 30 days
-          </Button>
+          <Select
+            value={dateFilterMode}
+            onValueChange={(value) => setDateFilterMode(value as DateFilterMode)}
+          >
+            <SelectTrigger className="h-9 min-w-[160px] bg-transparent">
+              <Calendar className="mr-2 h-4 w-4" />
+              <SelectValue placeholder="Select date range">
+                {dateFilterMode === "last24" && "Last 24 hours"}
+                {dateFilterMode === "last7" && "Last 7 days"}
+                {dateFilterMode === "last30" && "Last 30 days"}
+                {dateFilterMode === "custom" && "Custom range"}
+              </SelectValue>
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="last24">Last 24 hours</SelectItem>
+              <SelectItem value="last7">Last 7 days</SelectItem>
+              <SelectItem value="last30">Last 30 days</SelectItem>
+              <SelectItem value="custom">Custom range</SelectItem>
+            </SelectContent>
+          </Select>
+          {dateFilterMode === "custom" && (
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="flex items-center gap-2">
+                <Calendar className="h-4 w-4 text-muted-foreground" />
+                <span className="text-xs text-muted-foreground">From</span>
+                <Input
+                  type="date"
+                  value={customStartDate}
+                  onChange={(event) => setCustomStartDate(event.target.value)}
+                  className="h-9 w-[160px]"
+                />
+              </div>
+              <div className="flex items-center gap-2">
+                <Calendar className="h-4 w-4 text-muted-foreground" />
+                <span className="text-xs text-muted-foreground">To</span>
+                <Input
+                  type="date"
+                  value={customEndDate}
+                  onChange={(event) => setCustomEndDate(event.target.value)}
+                  className="h-9 w-[160px]"
+                />
+              </div>
+            </div>
+          )}
           <Button size="sm">
             <Shield className="mr-2 h-4 w-4" />
             AI Summary
@@ -651,6 +901,60 @@ export default function CubeXDashboardPage() {
                 wrapperStyle={tooltipStyles.color ? { color: tooltipStyles.color } : undefined}
                 itemStyle={tooltipStyles.color ? { color: tooltipStyles.color } : undefined}
                 labelStyle={tooltipStyles.color ? { color: tooltipStyles.color } : undefined}
+                content={({ active, payload, label }) => {
+                  if (!active || !payload?.length) return null
+                  
+                  // Filter payload to only show Line components (exclude Area components)
+                  // Area components don't have a 'name' property, only Line components do
+                  const filteredPayload = payload.filter((item) => {
+                    // Only include items that have a name matching our lineConfig
+                    return item.name && lineConfig.some((config) => config.name === item.name)
+                  })
+                  
+                  if (filteredPayload.length === 0) return null
+                  
+                  return (
+                    <div
+                      style={{
+                        backgroundColor: tooltipStyles.backgroundColor || "var(--foreground)",
+                        color: tooltipStyles.color || "var(--background)",
+                        border: tooltipStyles.borderColor 
+                          ? `1px solid ${tooltipStyles.borderColor}` 
+                          : "1px solid var(--border)",
+                        borderRadius: "8px",
+                        padding: "8px 12px",
+                      }}
+                    >
+                      <p style={{ marginBottom: "8px", fontWeight: 600 }}>{label}</p>
+                      {filteredPayload.map((entry, index) => {
+                        const config = lineConfig.find((c) => c.name === entry.name)
+                        return (
+                          <div
+                            key={index}
+                            style={{
+                              display: "flex",
+                              alignItems: "center",
+                              gap: "8px",
+                              marginBottom: index < filteredPayload.length - 1 ? "4px" : "0",
+                            }}
+                          >
+                            <div
+                              style={{
+                                width: "12px",
+                                height: "12px",
+                                borderRadius: "2px",
+                                backgroundColor: config?.stroke || entry.color || "#000",
+                              }}
+                            />
+                            <span style={{ color: tooltipStyles.color || "var(--background)" }}>
+                              {entry.name}: {entry.value}
+                            </span>
+                          </div>
+                        )
+                      })}
+                    </div>
+                  )
+                }}
               />
               <Legend
                 className="hidden md:flex"
@@ -682,6 +986,7 @@ export default function CubeXDashboardPage() {
                   animationDuration={800}
                   connectNulls={true}
                   hide={!visibleSeries[config.dataKey as keyof typeof visibleSeries]}
+                  legendType="none"
                 />
               ))}
               {/* Lines on top */}
