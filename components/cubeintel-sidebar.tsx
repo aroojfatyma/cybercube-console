@@ -6,38 +6,28 @@ import { cn } from "@/lib/utils"
 import {
   AlertTriangle,
   Bell,
-  BookOpen,
-  FileText,
-  Key,
   Newspaper,
   PanelLeft,
   Plug,
-  Radar,
+  BarChart3,
   Shield,
-  Settings,
-  Sigma,
-  Tag,
-  Terminal,
-  Bug,
+  Target,
+  Users,
+  FlaskConical,
 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { useSidebarState } from "@/hooks/use-sidebar-state"
 
 const navItems = [
-  { label: "Threat Landscape", href: "/cubeintel", icon: Radar },
-  { label: "Adversary Profiles", href: "/cubeintel/adversaries", icon: Shield },
-  { label: "Adversary Claims", href: "/cubeintel/adversary-claims", icon: AlertTriangle },
-  { label: "Indicators of Compromise", href: "/cubeintel/iocs", icon: Tag },
-  { label: "CVE Intelligence", href: "/cubeintel/cve", icon: Bug },
-  { label: "News Intelligence", href: "/cubeintel/news", icon: Newspaper },
-  { label: "Rules Lab", href: "/cubeintel/rules-lab", icon: Terminal },
-  { label: "Sigma Rules", href: "/cubeintel/sigma-rules", icon: Sigma },
-  { label: "YARA Rules", href: "/cubeintel/yara-rules", icon: FileText },
-  { label: "Notifications", href: "/cubeintel/notifications", icon: Bell },
-  { label: "Integrations (TAXII / STIX)", href: "/cubeintel/integrations", icon: Plug },
-  { label: "API Keys", href: "/cubeintel/api-keys", icon: Key },
-  { label: "Global Settings", href: "/global-settings", icon: Settings },
-  { label: "Help", href: "/cubeintel/help", icon: BookOpen },
+  { label: "THREAT LANDSCAPE", href: "/cubeintel", icon: BarChart3 },
+  { label: "ADVERSARY PROFILES", href: "/cubeintel/adversaries", icon: Users },
+  { label: "ADVERSARY CLAIMS", href: "/cubeintel/adversary-claims", icon: Target },
+  { label: "IOCs", href: "/cubeintel/iocs", icon: Shield },
+  { label: "CVE INTELLIGENCE", href: "/cubeintel/cve", icon: AlertTriangle },
+  { label: "NEWS INTELLIGENCE", href: "/cubeintel/news", icon: Newspaper },
+  { label: "RULES LAB", href: "/cubeintel/rules-lab", icon: FlaskConical },
+  { label: "NOTIFICATIONS", href: "/cubeintel/notifications", icon: Bell },
+  { label: "INTEGRATIONS", href: "/cubeintel/integrations", icon: Plug },
 ]
 
 export function CubeIntelSidebar() {
@@ -63,14 +53,14 @@ export function CubeIntelSidebar() {
         </Button>
         <div className={cn("text-center transition-opacity", open ? "opacity-100" : "sr-only")}>
           <p className="text-xs uppercase tracking-[0.4em] text-muted-foreground">CyberCube</p>
-          <p className="text-lg font-semibold text-sidebar-foreground">CubeIntel</p>
+          <p className="text-lg font-semibold text-sidebar-foreground">Threat Intel</p>
         </div>
       </div>
 
       <nav className="flex-1 space-y-1 overflow-y-auto p-4">
         {navItems.map((item) => {
           const Icon = item.icon
-          const isActive = pathname === item.href
+          const isActive = pathname === item.href || (pathname === "/cubeintel" && item.href === "/cubeintel") || (item.href !== "/cubeintel" && pathname.startsWith(item.href + "/"))
           return (
             <Link key={item.href} href={item.href}>
               <Button
