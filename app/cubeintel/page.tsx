@@ -878,7 +878,7 @@ export default function ThreatLandscapePage() {
             {data.topRansomwareGroups.length > 0 ? (
               <ResponsiveContainer width="100%" height={300}>
                 <BarChart data={data.topRansomwareGroups} margin={{ top: 0, right: 5, bottom: 40, left: 0 }}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#2a2a3a" />
+                <CartesianGrid strokeDasharray="3 3" stroke="#2a2a3a" />
                   <XAxis
                     dataKey="name"
                     angle={-45}
@@ -890,12 +890,12 @@ export default function ThreatLandscapePage() {
                     tick={{ fill: "#9ca3af" }}
                   />
                   <YAxis stroke="#9ca3af" width={35} />
-                  <Tooltip
+                <Tooltip
                     contentStyle={{ backgroundColor: "#151525", border: "1px solid #2a2a3a", color: "#fff" }}
-                  />
+                />
                   <Bar dataKey="count" fill="#ef4444" radius={[4, 4, 0, 0]} />
-                </BarChart>
-              </ResponsiveContainer>
+              </BarChart>
+            </ResponsiveContainer>
             ) : (
               <div className="h-[300px] flex items-center justify-center">
                 <p className="text-muted-foreground text-sm">No ransomware groups found</p>
