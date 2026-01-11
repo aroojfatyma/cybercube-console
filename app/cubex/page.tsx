@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useMemo, useState } from "react"
+import { useCallback, useEffect, useMemo, useState } from "react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { useTheme } from "next-themes"
@@ -18,6 +18,15 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Input } from "@/components/ui/input"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog"
+import { useToast } from "@/components/ui/use-toast"
+import { useOrganizations } from "@/hooks/use-organizations"
+import {
   Activity,
   AlertTriangle,
   Calendar,
@@ -29,7 +38,9 @@ import {
   Globe,
   Layers,
   Link2,
+  Loader2,
   PieChart as PieChartIcon,
+  Rocket,
   Shield,
   ShieldAlert,
   Sparkles,
@@ -77,9 +88,15 @@ type DateFilterMode = "last24" | "last7" | "last30" | "custom"
 export default function CubeXDashboardPage() {
   const router = useRouter()
   const { theme } = useTheme()
+  const { toast } = useToast()
+  const { organizations, selectedOrganizationId } = useOrganizations()
   const { selectedOrganizations } = useThreatHubUI()
   const { incidents, isLoading } = useThreats()
   const [mounted, setMounted] = useState(false)
+  const [isAISummaryOpen, setIsAISummaryOpen] = useState(false)
+  const [aiSummary, setAiSummary] = useState<string>("")
+  const [isGeneratingSummary, setIsGeneratingSummary] = useState(false)
+  const [currentStep, setCurrentStep] = useState(0)
   const [platformActiveIndex, setPlatformActiveIndex] = useState<number | null>(null)
   const [mobileStatus, setMobileStatus] = useState("Awaiting Feedback")
   const [mobilePlatform, setMobilePlatform] = useState("Social Media")
@@ -493,6 +510,120 @@ export default function CubeXDashboardPage() {
     [baseLinkParams],
   )
 
+  // Get selected organization name
+  const selectedOrgName = useMemo(() => {
+    if (selectedOrganizations.length === 1) {
+      const org = organizations.find((o) => o.id === selectedOrganizations[0])
+      return org?.name || null
+    }
+    return null
+  }, [selectedOrganizations, organizations])
+
+  // Loading steps for AI summary generation
+  const loadingSteps = [
+    { icon: Database, text: "Analyzing dashboard data...", color: "text-blue-400" },
+    { icon: Rocket, text: "Processing with AI...", color: "text-yellow-400" },
+    { icon: Sparkles, text: "Generating summary...", color: "text-purple-400" },
+    { icon: CheckCircle2, text: "Finalizing...", color: "text-green-400" },
+  ]
+
+  // Generate AI Summary function
+  const generateAISummary = useCallback(async () => {
+    if (!filteredIncidents || filteredIncidents.length === 0) {
+      toast({
+        title: "Error",
+        description: "No dashboard data available to generate summary",
+        variant: "destructive",
+      })
+      return
+    }
+
+    // Open modal immediately
+    setIsAISummaryOpen(true)
+    setIsGeneratingSummary(true)
+    setAiSummary("")
+    setCurrentStep(0)
+
+    try {
+      // Prepare dashboard data for API
+      const dashboardData = {
+        totalIncidents: filteredIncidents.length,
+        statusBreakdown: {
+          "Takedown Completed": statusCards.find((s) => s.label === "Takedown Completed")?.value || 0,
+          "Work In Progress": statusCards.find((s) => s.label === "Work In Progress")?.value || 0,
+          "Awaiting Feedback": statusCards.find((s) => s.label === "Awaiting Feedback")?.value || 0,
+          "Closed": statusCards.find((s) => s.label === "Closed")?.value || 0,
+        },
+        platformDistribution: platformDistribution.reduce((acc, item) => {
+          acc[item.name] = item.count
+          return acc
+        }, {} as Record<string, number>),
+        monitoredIncidents: {
+          total: monitoredIncidents,
+          breakdown: monitoredBreakdown.reduce((acc, item) => {
+            acc[item.label] = item.value
+            return acc
+          }, {} as Record<string, number>),
+        },
+        severityDistribution: {
+          critical: criticalSeverityCount,
+          high: filteredIncidents.filter((inc) => inc.severity === "High").length,
+          medium: filteredIncidents.filter((inc) => inc.severity === "Medium").length,
+          low: filteredIncidents.filter((inc) => inc.severity === "Low").length,
+        },
+      }
+
+      // Step 1: Analyzing dashboard data
+      setCurrentStep(0)
+      await new Promise((resolve) => setTimeout(resolve, 500))
+
+      // Step 2: Processing with AI
+      setCurrentStep(1)
+      await new Promise((resolve) => setTimeout(resolve, 300))
+
+      const response = await fetch("/api/dashboard/ai-summary", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          dashboardData,
+          brandName: selectedOrgName || "Organization",
+          periodStart: fromDate,
+          periodEnd: toDate,
+        }),
+      })
+
+      // Step 3: Generating summary
+      setCurrentStep(2)
+      await new Promise((resolve) => setTimeout(resolve, 200))
+
+      if (!response.ok) {
+        const errorData = await response.json().catch(() => ({ error: "Failed to generate summary" }))
+        throw new Error(errorData.error || "Failed to generate summary")
+      }
+
+      const data = await response.json()
+
+      // Step 4: Finalizing
+      setCurrentStep(3)
+      await new Promise((resolve) => setTimeout(resolve, 300))
+
+      setAiSummary(data.summary || "No summary generated")
+    } catch (err: any) {
+      console.error("AI Summary generation error:", err)
+      toast({
+        title: "Error",
+        description: err.message || "Failed to generate AI summary",
+        variant: "destructive",
+      })
+      setIsAISummaryOpen(false)
+    } finally {
+      setIsGeneratingSummary(false)
+      setCurrentStep(0)
+    }
+  }, [filteredIncidents, statusCards, platformDistribution, monitoredIncidents, monitoredBreakdown, criticalSeverityCount, selectedOrgName, fromDate, toDate, toast])
+
   const kpiCards = useMemo(
     () => [
       {
@@ -596,9 +727,22 @@ export default function CubeXDashboardPage() {
               </div>
             </div>
           )}
-          <Button size="sm">
-            <Shield className="mr-2 h-4 w-4" />
-            AI Summary
+          <Button
+            size="sm"
+            onClick={generateAISummary}
+            disabled={isGeneratingSummary || filteredIncidents.length === 0}
+          >
+            {isGeneratingSummary ? (
+              <>
+                <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                Generating...
+              </>
+            ) : (
+              <>
+                <Sparkles className="mr-2 h-4 w-4" />
+                AI Summary
+              </>
+            )}
           </Button>
         </div>
       </div>
@@ -1208,6 +1352,160 @@ export default function CubeXDashboardPage() {
           </div>
         </CardContent>
       </Card>
+
+      {/* AI Summary Modal */}
+      <Dialog open={isAISummaryOpen} onOpenChange={(open) => {
+        if (!isGeneratingSummary) {
+          setIsAISummaryOpen(open)
+        }
+      }}>
+        <DialogContent className="max-w-5xl w-[95vw] max-h-[85vh] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle className="text-2xl font-bold flex items-center gap-3">
+              <Sparkles className="w-6 h-6 text-primary" />
+              AI Summary
+            </DialogTitle>
+            <DialogDescription>
+              {isGeneratingSummary 
+                ? "Generating your brand protection summary..." 
+                : "Brand Protection Summary generated by AI"}
+            </DialogDescription>
+          </DialogHeader>
+          
+          {isGeneratingSummary ? (
+            <div className="py-6 space-y-6">
+              {/* Animated Spinner */}
+              <div className="flex justify-center">
+                <div className="relative">
+                  <Loader2 className="h-16 w-16 animate-spin text-primary" />
+                  <div className="absolute inset-0 flex items-center justify-center">
+                    <div className="h-8 w-8 rounded-full bg-primary/20 animate-pulse" />
+                  </div>
+                </div>
+              </div>
+
+              {/* Loading Steps */}
+              <div className="space-y-3">
+                {loadingSteps.map((step, index) => {
+                  const StepIcon = step.icon
+                  const isActive = index === currentStep
+                  const isCompleted = index < currentStep
+                  
+                  return (
+                    <div
+                      key={index}
+                      className={`flex items-center gap-4 p-3 rounded-lg transition-all duration-500 ${
+                        isActive
+                          ? "bg-primary/10 border border-primary/30 scale-105"
+                          : isCompleted
+                          ? "bg-emerald-500/10 border border-emerald-500/20 opacity-70"
+                          : "bg-muted/30 border border-border opacity-40"
+                      }`}
+                    >
+                      <div className={`flex-shrink-0 ${
+                        isActive ? "animate-pulse" : isCompleted ? "text-emerald-500" : "text-muted-foreground"
+                      }`}>
+                        {isCompleted ? (
+                          <CheckCircle2 className="h-5 w-5" />
+                        ) : (
+                          <StepIcon className={`h-5 w-5 ${isActive ? step.color : "text-muted-foreground"}`} />
+                        )}
+                      </div>
+                      <span
+                        className={`text-sm font-medium flex-1 ${
+                          isActive ? "text-foreground" : isCompleted ? "text-emerald-500" : "text-muted-foreground"
+                        }`}
+                      >
+                        {step.text}
+                      </span>
+                      {isActive && (
+                        <Loader2 className="h-4 w-4 animate-spin text-primary" />
+                      )}
+                    </div>
+                  )
+                })}
+              </div>
+
+              {/* Organization Info */}
+              {selectedOrgName && (
+                <div className="text-center space-y-1 pt-2 border-t border-border">
+                  <p className="text-xs text-muted-foreground">Generating summary for</p>
+                  <p className="text-sm font-semibold text-foreground">{selectedOrgName}</p>
+                </div>
+              )}
+            </div>
+          ) : (
+            <div className="mt-4">
+              <div className="bg-muted/30 p-6 rounded-lg border border-border">
+                {aiSummary ? (
+                  <div className="text-foreground/90 leading-relaxed">
+                    {aiSummary.split("\n").map((line, index) => {
+                      const trimmedLine = line.trim()
+                      
+                      // Skip empty lines
+                      if (!trimmedLine) {
+                        return null
+                      }
+                      
+                      // Format headings with **text** pattern
+                      const headingMatch = trimmedLine.match(/^\*\*(.+?)\*\*$/)
+                      if (headingMatch) {
+                        const headingText = headingMatch[1]
+                        return (
+                          <h3 key={index} className="text-foreground font-bold text-xl mb-3 mt-6 first:mt-0 flex items-center gap-3">
+                            <span className="flex-1 border-b border-border pb-2">
+                              {headingText}
+                            </span>
+                          </h3>
+                        )
+                      }
+                      
+                      // Format numbered headings
+                      if (trimmedLine.match(/^\d+\.\s+/)) {
+                        return (
+                          <div key={index} className="mt-6 mb-3 first:mt-0">
+                            <h3 className="text-foreground font-bold text-xl mb-3 flex items-center gap-3">
+                              <span className="flex-shrink-0 w-8 h-8 rounded-lg bg-primary/20 border border-primary/30 flex items-center justify-center text-sm font-bold text-primary">
+                                {trimmedLine.match(/^\d+/)?.[0]}
+                              </span>
+                              <span className="flex-1 border-b border-border pb-2">
+                                {trimmedLine.replace(/^\d+\.\s+/, "")}
+                              </span>
+                            </h3>
+                          </div>
+                        )
+                      }
+                      
+                      // Format bullet points
+                      if (trimmedLine.startsWith("-") || trimmedLine.startsWith("•")) {
+                        return (
+                          <div key={index} className="flex items-start gap-3 my-2 pl-2">
+                            <div className="flex-shrink-0 mt-1.5">
+                              <div className="w-1.5 h-1.5 rounded-full bg-primary" />
+                            </div>
+                            <span className="flex-1 text-foreground/90 leading-relaxed">
+                              {trimmedLine.replace(/^[-•]\s*/, "")}
+                            </span>
+                          </div>
+                        )
+                      }
+                      
+                      // Regular paragraphs
+                      return (
+                        <p key={index} className="my-3 text-foreground/90 leading-relaxed text-base">
+                          {trimmedLine}
+                        </p>
+                      )
+                    })}
+                  </div>
+                ) : (
+                  <p className="text-muted-foreground">No summary available</p>
+                )}
+              </div>
+            </div>
+          )}
+        </DialogContent>
+      </Dialog>
     </div>
   )
 }

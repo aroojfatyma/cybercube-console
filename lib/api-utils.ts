@@ -247,18 +247,27 @@ export async function safeFetchWithAuth(
   requireAuth: boolean = true,
   orgId?: string | null
 ): Promise<{ data: any; status: number; response: Response }> {
-  const authHeader = request.headers.get('authorization')
-  
-  if (requireAuth && !authHeader) {
-    throw new Error('Authorization header is required')
-  }
-  
-  // Get org_id from parameter, query params, or request body
-  let finalOrgId = orgId
-  if (!finalOrgId) {
-    // Check query parameters first
-    const { searchParams } = new URL(request.url)
-    finalOrgId = searchParams.get('org_id')
+  try {
+    const authHeader = request.headers.get('authorization')
+    
+    if (requireAuth && !authHeader) {
+      throw new Error('Authorization header is required')
+    }
+    
+    // Get org_id from parameter, query params, or request body
+    let finalOrgId = orgId
+    if (!finalOrgId) {
+      try {
+        // Check query parameters first
+        const { searchParams } = new URL(request.url)
+        finalOrgId = searchParams.get('org_id')
+      } catch (urlError) {
+        console.warn('[safeFetchWithAuth] Failed to parse request.url:', {
+          url: request.url,
+          error: urlError instanceof Error ? urlError.message : String(urlError),
+        })
+        finalOrgId = null
+      }
     
     // For POST/PUT/PATCH, also check if body has org_id
     if (!finalOrgId && options.body && (options.method === 'POST' || options.method === 'PUT' || options.method === 'PATCH')) {
@@ -273,26 +282,51 @@ export async function safeFetchWithAuth(
     }
   }
   
-  // Use getApiUrl to route login and organization-limitations to portal,
-  // all other endpoints to http://13.60.179.238
-  let url = endpoint.startsWith('http') 
-    ? endpoint 
-    : getApiUrl(endpoint)
-  
-  // Add org_id to query parameters for GET requests
-  // Skip org_id for organizations endpoints (to get all organizations)
-  const isOrganizationsEndpoint = endpoint === '/organizations' || 
-                                  endpoint.startsWith('/organizations/') ||
-                                  (url.includes('/organizations') && !url.includes('/organizations/incidents'))
-  // Check if org_id is already in the URL to avoid duplicates
-  if (finalOrgId && (options.method === 'GET' || !options.method) && !isOrganizationsEndpoint) {
-    const urlObj = new URL(url)
-    // Only add org_id if it's not already present
-    if (!urlObj.searchParams.has('org_id')) {
-      urlObj.searchParams.set('org_id', finalOrgId)
-      url = urlObj.toString()
+    // Use getApiUrl to route login and organization-limitations to portal,
+    // all other endpoints to http://13.60.179.238
+    let url = endpoint.startsWith('http') 
+      ? endpoint 
+      : getApiUrl(endpoint)
+    
+    console.log('[safeFetchWithAuth] Constructed URL:', {
+      endpoint,
+      url,
+      finalOrgId,
+      method: options.method || 'GET',
+    })
+    
+    // Add org_id to query parameters for GET requests
+    // Skip org_id for organizations endpoints (to get all organizations)
+    // Skip org_id for endpoints that already have organization ID in the path (e.g., /organization/{id})
+    const isOrganizationsEndpoint = endpoint === '/organizations' || 
+                                    endpoint.startsWith('/organizations/') ||
+                                    (url.includes('/organizations') && !url.includes('/organizations/incidents'))
+    const hasOrgIdInPath = endpoint.includes('/organization/') || url.includes('/organization/')
+    
+    console.log('[safeFetchWithAuth] Org ID handling:', {
+      isOrganizationsEndpoint,
+      hasOrgIdInPath,
+      willAddOrgId: finalOrgId && (options.method === 'GET' || !options.method) && !isOrganizationsEndpoint && !hasOrgIdInPath,
+    })
+    
+    // Check if org_id is already in the URL to avoid duplicates
+    if (finalOrgId && (options.method === 'GET' || !options.method) && !isOrganizationsEndpoint && !hasOrgIdInPath) {
+      try {
+        const urlObj = new URL(url)
+        // Only add org_id if it's not already present
+        if (!urlObj.searchParams.has('org_id')) {
+          urlObj.searchParams.set('org_id', finalOrgId)
+          url = urlObj.toString()
+          console.log('[safeFetchWithAuth] Added org_id to URL:', url)
+        }
+      } catch (urlError) {
+        console.error('[safeFetchWithAuth] Failed to add org_id to URL:', {
+          url,
+          error: urlError instanceof Error ? urlError.message : String(urlError),
+        })
+        // Continue without adding org_id
+      }
     }
-  }
   
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
@@ -319,11 +353,35 @@ export async function safeFetchWithAuth(
     body = JSON.stringify({ org_id: finalOrgId })
   }
   
-  return safeFetch(url, {
-    ...options,
-    headers,
-    body,
-  })
+    console.log('[safeFetchWithAuth] Calling safeFetch:', {
+      url,
+      method: options.method || 'GET',
+      hasAuthHeader: !!authHeader,
+    })
+
+    const result = await safeFetch(url, {
+      ...options,
+      headers,
+      body,
+    })
+
+    console.log('[safeFetchWithAuth] safeFetch result:', {
+      status: result.status,
+      hasData: !!result.data,
+      dataKeys: result.data ? Object.keys(result.data) : [],
+    })
+
+    return result
+  } catch (error: any) {
+    console.error('[safeFetchWithAuth] Error:', {
+      message: error?.message,
+      stack: error?.stack,
+      name: error?.name,
+      endpoint,
+      url: request.url,
+    })
+    throw error
+  }
 }
 
 /**

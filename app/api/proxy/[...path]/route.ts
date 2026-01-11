@@ -8,10 +8,12 @@ import { safeFetchWithAuth } from '@/lib/api-utils'
  */
 export async function GET(
   request: NextRequest,
-  { params }: { params: { path: string[] } }
+  { params }: { params: Promise<{ path: string[] }> | { path: string[] } }
 ) {
   try {
-    const path = params.path.join('/')
+    // Handle Next.js 15 where params might be a Promise
+    const resolvedParams = params instanceof Promise ? await params : params
+    const path = resolvedParams.path.join('/')
     const endpoint = `/${path}`
     
     // Forward query parameters
@@ -32,24 +34,47 @@ export async function GET(
     // For /users endpoint, don't require auth (used for login verification)
     const requireAuth = endpoint !== '/users'
 
-    const { data, status } = await safeFetchWithAuth(
-      request,
-      fullEndpoint,
-      {
-        method: 'GET',
-      },
-      requireAuth
-    )
+    console.log('[Proxy GET] Calling safeFetchWithAuth:', {
+      endpoint: fullEndpoint,
+      requireAuth,
+      url: request.url,
+    })
+
+    let result
+    try {
+      result = await safeFetchWithAuth(
+        request,
+        fullEndpoint,
+        {
+          method: 'GET',
+        },
+        requireAuth
+      )
+    } catch (fetchError: any) {
+      console.error('[Proxy GET] safeFetchWithAuth threw error:', {
+        message: fetchError?.message,
+        stack: fetchError?.stack,
+        name: fetchError?.name,
+        cause: fetchError?.cause,
+        endpoint: fullEndpoint,
+      })
+      throw fetchError
+    }
+
+    const { data, status } = result
+    console.log('[Proxy GET] Response:', { status, hasData: !!data })
 
     return NextResponse.json(data, { status })
   } catch (error: any) {
-    const path = params.path.join('/')
+    // Handle Next.js 15 where params might be a Promise
+    const resolvedParams = params instanceof Promise ? await params : params
+    const path = resolvedParams.path.join('/')
     const endpoint = `/${path}`
     
     console.error('Proxy GET route error:', {
       message: error.message,
       stack: error.stack,
-      path: params.path,
+      path: resolvedParams.path,
       endpoint,
       url: request.url,
       errorName: error.name,
@@ -71,10 +96,12 @@ export async function GET(
 
 export async function POST(
   request: NextRequest,
-  { params }: { params: { path: string[] } }
+  { params }: { params: Promise<{ path: string[] }> | { path: string[] } }
 ) {
   try {
-    const path = params.path.join('/')
+    // Handle Next.js 15 where params might be a Promise
+    const resolvedParams = params instanceof Promise ? await params : params
+    const path = resolvedParams.path.join('/')
     const endpoint = `/${path}`
     
     // Try to parse body, but handle empty body gracefully
@@ -114,10 +141,15 @@ export async function POST(
 
     return NextResponse.json(data, { status })
   } catch (error: any) {
+    // Handle Next.js 15 where params might be a Promise
+    const resolvedParams = params instanceof Promise ? await params : params
+    const path = resolvedParams.path.join('/')
+    const endpoint = `/${path}`
+    
     console.error('Proxy POST route error:', {
       message: error.message,
       stack: error.stack,
-      path: params.path,
+      path: resolvedParams.path,
       endpoint,
       url: request.url,
     })
@@ -133,10 +165,12 @@ export async function POST(
 
 export async function PUT(
   request: NextRequest,
-  { params }: { params: { path: string[] } }
+  { params }: { params: Promise<{ path: string[] }> | { path: string[] } }
 ) {
   try {
-    const path = params.path.join('/')
+    // Handle Next.js 15 where params might be a Promise
+    const resolvedParams = params instanceof Promise ? await params : params
+    const path = resolvedParams.path.join('/')
     const endpoint = `/${path}`
     
     const body = await request.json()
@@ -155,10 +189,13 @@ export async function PUT(
 
     return NextResponse.json(data, { status })
   } catch (error: any) {
+    // Handle Next.js 15 where params might be a Promise
+    const resolvedParams = params instanceof Promise ? await params : params
+    
     console.error('Proxy PUT route error:', {
       message: error.message,
       stack: error.stack,
-      path: params.path,
+      path: resolvedParams.path,
     })
     return NextResponse.json(
       { error: error.message || 'Internal server error' },
@@ -169,10 +206,12 @@ export async function PUT(
 
 export async function PATCH(
   request: NextRequest,
-  { params }: { params: { path: string[] } }
+  { params }: { params: Promise<{ path: string[] }> | { path: string[] } }
 ) {
   try {
-    const path = params.path.join('/')
+    // Handle Next.js 15 where params might be a Promise
+    const resolvedParams = params instanceof Promise ? await params : params
+    const path = resolvedParams.path.join('/')
     const endpoint = `/${path}`
     
     const body = await request.json()
@@ -191,10 +230,13 @@ export async function PATCH(
 
     return NextResponse.json(data, { status })
   } catch (error: any) {
+    // Handle Next.js 15 where params might be a Promise
+    const resolvedParams = params instanceof Promise ? await params : params
+    
     console.error('Proxy PATCH route error:', {
       message: error.message,
       stack: error.stack,
-      path: params.path,
+      path: resolvedParams.path,
     })
     return NextResponse.json(
       { error: error.message || 'Internal server error' },
@@ -205,10 +247,12 @@ export async function PATCH(
 
 export async function DELETE(
   request: NextRequest,
-  { params }: { params: { path: string[] } }
+  { params }: { params: Promise<{ path: string[] }> | { path: string[] } }
 ) {
   try {
-    const path = params.path.join('/')
+    // Handle Next.js 15 where params might be a Promise
+    const resolvedParams = params instanceof Promise ? await params : params
+    const path = resolvedParams.path.join('/')
     const endpoint = `/${path}`
 
     const { data, status } = await safeFetchWithAuth(
@@ -222,10 +266,13 @@ export async function DELETE(
     // Pass through the status code from the backend, even if it's an error
     return NextResponse.json(data, { status })
   } catch (error: any) {
+    // Handle Next.js 15 where params might be a Promise
+    const resolvedParams = params instanceof Promise ? await params : params
+    
     console.error('Proxy DELETE route error:', {
       message: error.message,
       stack: error.stack,
-      path: params.path,
+      path: resolvedParams.path,
     })
     
     // If the error has a status code, use it; otherwise default to 500

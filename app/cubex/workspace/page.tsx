@@ -6,6 +6,7 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
+import { DeleteConfirmationModal } from "@/components/shared/delete-confirmation-modal"
 import { Input } from "@/components/ui/input"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Separator } from "@/components/ui/separator"
@@ -14,12 +15,19 @@ import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Textarea } from "@/components/ui/textarea"
 import { useToast } from "@/components/ui/use-toast"
 import { useOrganizations } from "@/hooks/use-organizations"
+import { useThreatHubUI } from "@/hooks/use-threat-hub-ui"
+import { useDomainWatch } from "@/hooks/use-domain-watch"
+import { useSocialMedia } from "@/hooks/use-social-media"
+import { useDataExposure } from "@/hooks/use-data-exposure"
+import { useMaliciousSites } from "@/hooks/use-malicious-sites"
+import { useFakeAds } from "@/hooks/use-fake-ads"
+import { apiClient } from "@/lib/api-client"
 import { addPromotedIncident, enablePreAuthorizationRules, getInitialIncidentStatus, normalizeIncidentType } from "@/lib/pre-authorization"
 import { cn } from "@/lib/utils"
 import {
   BadgeCheck,
   Bug,
-  FileDown,
+  Edit,
   Globe,
   MailWarning,
   MapPin,
@@ -27,6 +35,7 @@ import {
   Network,
   ShieldAlert,
   Smartphone,
+  Trash2,
   Users,
   X,
 } from "lucide-react"
@@ -173,28 +182,6 @@ const findings = [
       tags: ["token", "repo", "credentials"],
     },
     notes: "Rotation requested. Waiting for owner confirmation.",
-  },
-  {
-    id: "FND-2419",
-    section: "Malicious Sites",
-    subsection: "Phishing",
-    title: "Credential harvest form hosted on typosquat",
-    url: "https://secure-brand-login.info",
-    severity: "Medium",
-    status: "Approved",
-    source: "CyberCube",
-    created: "2025-09-22 08:45:44",
-    modified: "2025-09-22 09:30:29",
-    evidence: {
-      screenshots: ["/placeholder.jpg"],
-      text: "Form posts to external endpoint collecting credentials.",
-    },
-    metadata: {
-      platform: "Web",
-      type: "Phishing",
-      tags: ["typosquat", "login", "form"],
-    },
-    notes: "Approved for takedown. Pending registrar response.",
   },
   {
     id: "FND-2426",
@@ -371,94 +358,6 @@ const findings = [
       tags: ["paste", "credentials"],
     },
     notes: "Reset campaign prepared for affected users.",
-  },
-  {
-    id: "FND-2482",
-    section: "Malicious Sites",
-    subsection: "Bogus Site",
-    title: "Fake support landing page with phone scam",
-    url: "https://brand-support-assist.com",
-    severity: "High",
-    status: "In-Review",
-    source: "Manual",
-    created: "2025-09-23 11:06:33",
-    modified: "2025-09-23 12:10:09",
-    evidence: {
-      screenshots: ["/placeholder.jpg"],
-      text: "Calls route to third-party scam center requesting payment.",
-    },
-    metadata: {
-      platform: "Web",
-      type: "Bogus Site",
-      tags: ["support", "phone", "scam"],
-    },
-    notes: "Tracking phone numbers and registrar details.",
-  },
-  {
-    id: "FND-2488",
-    section: "Malicious Sites",
-    subsection: "Clone Site",
-    title: "Clone storefront mimicking brand shop",
-    url: "https://brand-shop-clone.com",
-    severity: "Critical",
-    status: "In-Review",
-    source: "CyberCube",
-    created: "2025-09-24 02:12:51",
-    modified: "2025-09-24 04:22:38",
-    evidence: {
-      screenshots: ["/placeholder.jpg"],
-      text: "Checkout collects card details and redirects to unknown gateway.",
-    },
-    metadata: {
-      platform: "Web",
-      type: "Clone Site",
-      tags: ["storefront", "payment"],
-    },
-    notes: "Working with fraud team to notify customers.",
-  },
-  {
-    id: "FND-2494",
-    section: "Malicious Sites",
-    subsection: "Fake Survey",
-    title: "Survey claiming rewards for customer data",
-    url: "https://brand-survey-rewards.com",
-    severity: "Medium",
-    status: "Monitoring",
-    source: "External",
-    created: "2025-09-21 15:32:17",
-    modified: "2025-09-21 16:08:44",
-    evidence: {
-      screenshots: ["/placeholder.jpg"],
-      text: "Collects PII in exchange for fake gift cards.",
-    },
-    metadata: {
-      platform: "Web",
-      type: "Fake Survey",
-      tags: ["survey", "PII"],
-    },
-    notes: "Awaiting hosting provider response.",
-  },
-  {
-    id: "FND-2500",
-    section: "Malicious Sites",
-    subsection: "Malicious Redirect",
-    title: "Redirect chain from expired blog post",
-    url: "https://brand-blog.example.com/redirect",
-    severity: "Medium",
-    status: "In-Review",
-    source: "Automated",
-    created: "2025-09-24 01:12:14",
-    modified: "2025-09-24 01:30:02",
-    evidence: {
-      screenshots: ["/placeholder.jpg"],
-      text: "Redirect chain leads to malware download.",
-    },
-    metadata: {
-      platform: "Web",
-      type: "Malicious Redirect",
-      tags: ["redirect", "malware"],
-    },
-    notes: "Needs content cleanup and redirect removal.",
   },
   {
     id: "FND-2506",
@@ -1092,20 +991,185 @@ const statusVariant = (status: string) => {
   return "outline"
 }
 
-const statusOptions = ["In-Review", "Monitoring", "Approved"]
+const statusOptions = ["Monitoring", "Approved", "Disregarded", "Pending"]
+
+// Status mapping: UI -> API
+const statusToApiMap: Record<string, string> = {
+  "Monitoring": "MONITOR",
+  "Approved": "APPROVED",
+  "Disregarded": "DISREGARDED",
+  "Pending": "PENDING",
+}
+
+// Severity mapping: UI -> API
+const severityToApiMap: Record<string, string> = {
+  "Critical": "CRITICAL",
+  "High": "HIGH",
+  "Medium": "MEDIUM",
+  "Low": "LOW",
+}
+
+// Helper function to extract domain ID from finding
+const extractDomainId = (finding: any): string | null => {
+  if (!finding) return null
+  
+  // Try findingId first, then id, then fallback
+  const findingId = finding.findingId?.replace("FND-", "") || finding.id?.replace("FND-", "") || finding.id
+  
+  if (!findingId) return null
+  
+  // Validate it's a valid ID (numeric or alphanumeric, no special chars that could cause path injection)
+  const isValidId = /^[a-zA-Z0-9_-]+$/.test(String(findingId))
+  if (!isValidId) return null
+  
+  return String(findingId)
+}
+
+// Helper function to validate domain format
+const isValidDomain = (domain: string): boolean => {
+  if (!domain || !domain.trim()) return false
+  
+  // Basic domain validation: must contain at least one dot, valid characters
+  const domainPattern = /^[a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(\.[a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)*\.[a-zA-Z]{2,}$/
+  return domainPattern.test(domain.trim())
+}
+
+// Helper function to normalize URL - adds https:// if missing, but preserves http:// if explicitly provided
+const normalizeUrl = (url: string): string => {
+  if (!url || !url.trim()) return url
+  
+  const trimmed = url.trim()
+  
+  // If it already has http:// or https://, return as is
+  if (trimmed.startsWith('http://') || trimmed.startsWith('https://')) {
+    return trimmed
+  }
+  
+  // Otherwise, add https://
+  return `https://${trimmed}`
+}
+
+// Helper function to validate URL format
+const isValidUrl = (url: string): boolean => {
+  if (!url || !url.trim()) return false
+  
+  try {
+    const urlObj = new URL(url.trim())
+    // Check for valid protocol (http or https)
+    return urlObj.protocol === 'http:' || urlObj.protocol === 'https:'
+  } catch {
+    // If URL parsing fails, it's invalid
+    return false
+  }
+}
+
+// Helper function to validate and prepare Data Exposure request body
+const validateAndPrepareDataExposureBody = (
+  formUrl: string,
+  formTags: string,
+  orgId: string | null,
+  formSeverity: string
+): { isValid: boolean; error?: string; requestBody?: any } => {
+  if (!formUrl.trim()) {
+    return { isValid: false, error: "URL/Asset is required" }
+  }
+  
+  if (!orgId) {
+    return { isValid: false, error: "Please select an organization" }
+  }
+  
+  // Normalize URL (add https:// if missing, preserve http:// if explicitly provided)
+  const normalizedUrl = normalizeUrl(formUrl.trim())
+  
+  // Validate URL format
+  if (!isValidUrl(normalizedUrl)) {
+    return { isValid: false, error: "Please enter a valid URL" }
+  }
+  
+  const tagsArray = formTags
+    .split(",")
+    .map((tag) => tag.trim())
+    .filter((tag) => tag.length > 0)
+    .slice(0, 50) // Limit to 50 tags
+  
+  // Map UI severity to API severity (uppercase)
+  const apiSeverity = severityToApiMap[formSeverity] || "MEDIUM"
+  
+  const now = new Date().toISOString()
+  
+  const requestBody: any = {
+    url: normalizedUrl,
+    org_id: orgId, // Add organization ID
+    severity: apiSeverity,
+    status: "MONITOR", // Default status for new findings
+    discoveryDate: now,
+  }
+  
+  if (tagsArray.length > 0) {
+    requestBody.tags = tagsArray
+  }
+  
+  return { isValid: true, requestBody }
+}
+
+// Helper function to extract domain from URL
+const extractDomainFromUrl = (url: string): string | null => {
+  if (!url || !url.trim()) return null
+  
+  let domain = url.trim()
+  
+  // If it's a full URL, extract hostname
+  if (domain.startsWith("http://") || domain.startsWith("https://")) {
+    try {
+      const urlObj = new URL(domain)
+      domain = urlObj.hostname
+    } catch {
+      // If URL parsing fails, try manual extraction
+      domain = domain.replace(/^https?:\/\//, "").split("/")[0].split("?")[0].split("#")[0]
+    }
+  } else {
+    // Remove any path/query/fragment if present
+    domain = domain.split("/")[0].split("?")[0].split("#")[0]
+  }
+  
+  // Validate the extracted domain
+  if (isValidDomain(domain)) {
+    return domain
+  }
+  
+  return null
+}
 
 export default function WorkspacePage() {
   const searchParams = useSearchParams()
   const { toast } = useToast()
-  const { organizations } = useOrganizations()
+  const { organizations, selectedOrganizationId } = useOrganizations()
+  const { selectedOrganizations } = useThreatHubUI()
+  const { findings: domainWatchFindings, isLoading: isLoadingDomainWatch, refetch: refetchDomainWatch } = useDomainWatch()
+  const { findings: socialMediaFindings, isLoading: isLoadingSocialMedia, refetch: refetchSocialMedia } = useSocialMedia()
+  const { findings: dataExposureFindings, isLoading: isLoadingDataExposure, refetch: refetchDataExposure } = useDataExposure()
+  const { findings: maliciousSitesFindings, isLoading: isLoadingMaliciousSites, refetch: refetchMaliciousSites } = useMaliciousSites()
+  const { findings: fakeAdsFindings, isLoading: isLoadingFakeAds, refetch: refetchFakeAds } = useFakeAds()
   const [activeSection, setActiveSection] = useState(workspaceSections[0].label)
   const [activeSubsection, setActiveSubsection] = useState("")
-  const [selectedFindingId, setSelectedFindingId] = useState(findings[0]?.id ?? "")
+  const [selectedFindingId, setSelectedFindingId] = useState("")
   const [isDetailsOpen, setIsDetailsOpen] = useState(false)
   const [showDialog, setShowDialog] = useState(false)
   const [formSection, setFormSection] = useState(workspaceSections[0].label)
   const [formSubsection, setFormSubsection] = useState("Impersonated Domain")
   const [formSeverity, setFormSeverity] = useState("Medium")
+  const [formUrl, setFormUrl] = useState("")
+  const [formTags, setFormTags] = useState("")
+  const [formOrganizationId, setFormOrganizationId] = useState<string | null>(null)
+  const [isCreatingFinding, setIsCreatingFinding] = useState(false)
+  const [isLoadingDomainDetails, setIsLoadingDomainDetails] = useState(false)
+  const [domainDetails, setDomainDetails] = useState<any>(null)
+  const [isUpdatingStatus, setIsUpdatingStatus] = useState<string | null>(null)
+  const [isDeletingFinding, setIsDeletingFinding] = useState<string | null>(null)
+  const [deleteModalOpen, setDeleteModalOpen] = useState(false)
+  const [findingToDelete, setFindingToDelete] = useState<any>(null)
+  const [isEditingFinding, setIsEditingFinding] = useState(false)
+  const [editingFinding, setEditingFinding] = useState<any>(null)
   const [statusOverrides, setStatusOverrides] = useState<Record<string, string>>({})
   const [statusFilter, setStatusFilter] = useState("All")
   const [dateRangePreset, setDateRangePreset] = useState("Last 30 days")
@@ -1123,13 +1187,56 @@ export default function WorkspacePage() {
 
   const resolvedActiveSubsection = activeSubsection || availableSubsections[0]
 
+  // Determine available organizations for dropdown (selected orgs or single selected org)
+  const availableOrganizations = useMemo(() => {
+    if (selectedOrganizations.length > 0) {
+      return organizations.filter(org => selectedOrganizations.includes(org.id))
+    } else if (selectedOrganizationId) {
+      return organizations.filter(org => org.id === selectedOrganizationId)
+    }
+    return []
+  }, [organizations, selectedOrganizations, selectedOrganizationId])
+
+  // Set default organization when available organizations change
+  useEffect(() => {
+    if (availableOrganizations.length > 0 && !formOrganizationId) {
+      setFormOrganizationId(availableOrganizations[0].id)
+    }
+  }, [availableOrganizations, formOrganizationId])
+
+  // Merge Domain Watch, Social Media, Data Exposure, and Malicious Sites API data with mock data for other sections
+  const allFindings = useMemo(() => {
+    // For Domain Watch section, use API data
+    if (currentSection.label === "Domain Watch") {
+      return domainWatchFindings
+    }
+    // For Social Media section, use API data
+    if (currentSection.label === "Social Media") {
+      return socialMediaFindings
+    }
+    // For Data Exposure section, use API data
+    if (currentSection.label === "Data Exposure") {
+      return dataExposureFindings
+    }
+    // For Malicious Sites section, use API data
+    if (currentSection.label === "Malicious Sites") {
+      return maliciousSitesFindings
+    }
+    // For Fake Ads section, use API data
+    if (currentSection.label === "Fake Ads") {
+      return fakeAdsFindings
+    }
+    // Filter mock findings for other sections (exclude Domain Watch, Social Media, Data Exposure, Malicious Sites, and Fake Ads)
+    return findings.filter((finding) => finding.section !== "Domain Watch" && finding.section !== "Social Media" && finding.section !== "Data Exposure" && finding.section !== "Malicious Sites" && finding.section !== "Fake Ads")
+  }, [currentSection.label, domainWatchFindings, socialMediaFindings, dataExposureFindings, maliciousSitesFindings, fakeAdsFindings])
+
   const activeFindings = useMemo(() => {
-    return findings.filter((finding) => {
+    return allFindings.filter((finding) => {
       if (finding.section !== currentSection.label) return false
       const key = finding.subsection || currentSection.label
       return key === resolvedActiveSubsection
     })
-  }, [currentSection.label, resolvedActiveSubsection])
+  }, [allFindings, currentSection.label, resolvedActiveSubsection])
 
   const dateRange = useMemo(() => {
     if (dateRangePreset === "Custom") {
@@ -1138,29 +1245,58 @@ export default function WorkspacePage() {
         to: customDateRange.to || new Date().toISOString().slice(0, 10),
       }
     }
-    const dates = activeFindings.map((finding) => new Date(finding.created))
-    const latest = dates.length ? new Date(Math.max(...dates.map((date) => date.getTime()))) : new Date()
+    // For "Last N days" presets, use today's date as the reference point
+    // This ensures "Last 7 days" means "last 7 days from today", not "last 7 days from latest finding"
+    const today = new Date()
     const days = dateRangePreset === "Last 7 days" ? 7 : dateRangePreset === "Last 90 days" ? 90 : 30
-    const start = new Date(latest)
-    start.setDate(latest.getDate() - days)
+    const start = new Date(today)
+    start.setDate(today.getDate() - days)
     const format = (date: Date) => date.toISOString().slice(0, 10)
-    return { from: format(start), to: format(latest) }
-  }, [activeFindings, customDateRange.from, customDateRange.to, dateRangePreset])
+    return { from: format(start), to: format(today) }
+  }, [customDateRange.from, customDateRange.to, dateRangePreset])
 
   const baseFilteredFindings = useMemo(() => {
     const normalized = searchQuery.trim().toLowerCase()
     return activeFindings.filter((finding) => {
       const matchesSearch =
         !normalized ||
-        finding.id.toLowerCase().includes(normalized) ||
-        finding.title.toLowerCase().includes(normalized) ||
-        finding.url.toLowerCase().includes(normalized) ||
+        finding.id?.toLowerCase().includes(normalized) ||
+        finding.title?.toLowerCase().includes(normalized) ||
+        (finding.url && finding.url.toLowerCase().includes(normalized)) ||
         finding.metadata.type?.toLowerCase().includes(normalized) ||
         finding.metadata.tags?.some((tag) => tag.toLowerCase().includes(normalized)) ||
-        finding.evidence.text.toLowerCase().includes(normalized)
-      const createdDate = new Date(finding.created)
+        finding.evidence?.text?.toLowerCase().includes(normalized)
+      
+      // Parse date - handle both "YYYY-MM-DD HH:mm:ss" and ISO format
+      let createdDate: Date
+      try {
+        // Check if finding.created exists and is a valid string
+        if (!finding.created || typeof finding.created !== 'string') {
+          createdDate = new Date()
+        } else if (finding.created.includes(' ')) {
+          // Try parsing as "YYYY-MM-DD HH:mm:ss" first
+          const [datePart, timePart] = finding.created.split(' ')
+          const [year, month, day] = datePart.split('-').map(Number)
+          const [hours, minutes, seconds] = timePart.split(':').map(Number)
+          createdDate = new Date(year, month - 1, day, hours, minutes, seconds)
+        } else {
+          createdDate = new Date(finding.created)
+        }
+      } catch {
+        createdDate = new Date()
+      }
+      
+      // Parse date range boundaries - extract date-only for proper comparison
+      // dateRange.from and dateRange.to are in "YYYY-MM-DD" format
+      // Use local timezone to avoid timezone conversion issues
+      const [fromYear, fromMonth, fromDay] = dateRange.from.split('-').map(Number)
+      const rangeFrom = new Date(fromYear, fromMonth - 1, fromDay, 0, 0, 0, 0)
+      // For range.to, we want to include the entire day, so set to end of day (23:59:59.999)
+      const [toYear, toMonth, toDay] = dateRange.to.split('-').map(Number)
+      const rangeTo = new Date(toYear, toMonth - 1, toDay, 23, 59, 59, 999)
+      
       const matchesDate =
-        createdDate >= new Date(dateRange.from) && createdDate <= new Date(dateRange.to)
+        createdDate >= rangeFrom && createdDate <= rangeTo
       return matchesSearch && matchesDate
     })
   }, [activeFindings, dateRange.from, dateRange.to, searchQuery])
@@ -1236,14 +1372,2962 @@ export default function WorkspacePage() {
       setIsDetailsOpen(false)
       return
     }
-    if (!filteredActiveFindings.find((finding) => finding.id === selectedFindingId)) {
+    if (!selectedFindingId || !filteredActiveFindings.find((finding) => finding.id === selectedFindingId)) {
       setSelectedFindingId(filteredActiveFindings[0].id)
     }
   }, [filteredActiveFindings, selectedFindingId])
+  
+  // Fetch domain details when Domain Watch finding is selected
+  useEffect(() => {
+    const fetchDomainDetails = async () => {
+      if (!selectedFindingId || !isDetailsOpen) {
+        setDomainDetails(null)
+        return
+      }
+      
+      const finding = filteredActiveFindings.find((f) => f.id === selectedFindingId)
+      
+      // Only fetch details for Domain Watch findings
+      if (finding?.section !== "Domain Watch") {
+        setDomainDetails(null)
+        return
+      }
+      
+      setIsLoadingDomainDetails(true)
+      
+      try {
+        const domainId = extractDomainId(finding) || selectedFindingId
+        
+        if (!domainId) {
+          toast({
+            title: "Error",
+            description: "Invalid domain ID",
+            variant: "destructive",
+          })
+          setDomainDetails(null)
+          return
+        }
+        
+        const response = await apiClient.get(`/domain-watch/impersonated-domains/${domainId}`)
+        
+        if (response.error) {
+          toast({
+            title: "Error",
+            description: response.error?.message || response.error || "Failed to fetch domain details",
+            variant: "destructive",
+          })
+          setDomainDetails(null)
+          return
+        }
+        
+        if (response.data) {
+          setDomainDetails(response.data)
+        }
+      } catch (error: any) {
+        toast({
+          title: "Error",
+          description: error?.message || "Failed to fetch domain details",
+          variant: "destructive",
+        })
+        setDomainDetails(null)
+      } finally {
+        setIsLoadingDomainDetails(false)
+      }
+    }
+    
+    fetchDomainDetails()
+  }, [selectedFindingId, isDetailsOpen, filteredActiveFindings])
+
+  // Handle creating a new finding
+  const handleCreateFinding = async () => {
+    // Validate organization selection
+    if (!formOrganizationId) {
+      toast({
+        title: "Validation Error",
+        description: "Please select an organization",
+        variant: "destructive",
+      })
+      return
+    }
+
+    // Handle Domain Watch
+    if (formSection === "Domain Watch" && formSubsection === "Impersonated Domain") {
+      if (!formUrl.trim()) {
+      toast({
+        title: "Validation Error",
+        description: "URL/Asset is required",
+        variant: "destructive",
+      })
+      return
+    }
+    
+    setIsCreatingFinding(true)
+    
+    try {
+      const now = new Date().toISOString()
+      
+      // Normalize URL (add https:// if missing, preserve http:// if explicitly provided)
+      const normalizedUrl = normalizeUrl(formUrl.trim())
+      
+      // Extract and validate domain from URL
+      const domain = extractDomainFromUrl(normalizedUrl)
+      if (!domain) {
+        toast({
+          title: "Validation Error",
+          description: "Please enter a valid domain URL",
+          variant: "destructive",
+        })
+        setIsCreatingFinding(false)
+        return
+      }
+      
+      // Map UI severity to API severity (uppercase)
+      const apiSeverity = severityToApiMap[formSeverity] || "HIGH"
+      
+      // Convert tags from comma-separated string to array
+      const tagsArray = formTags
+        .split(",")
+        .map((tag) => tag.trim())
+        .filter((tag) => tag.length > 0)
+      
+      // Prepare request body
+      const requestBody: any = {
+        domain: domain,
+        firstSeen: now,
+        lastSeen: now,
+        status: "MONITOR", // Default status
+        severity: apiSeverity,
+        org_id: formOrganizationId, // Add organization ID
+      }
+      
+      // Add optional fields only if they have values
+      if (tagsArray.length > 0) {
+        requestBody.tags = tagsArray
+      }
+      
+      const response = await apiClient.post("/domain-watch/impersonated-domains", requestBody)
+      
+      if (response.error) {
+        toast({
+          title: "Error",
+          description: response.error || "Failed to create domain",
+          variant: "destructive",
+        })
+        setIsCreatingFinding(false)
+        return
+      }
+      
+      toast({
+        title: "Success",
+        description: "Domain added successfully",
+      })
+      
+      // Reset form
+      setFormUrl("")
+      setFormTags("")
+      setFormSeverity("Medium")
+      setFormOrganizationId(availableOrganizations[0]?.id || null)
+      setShowDialog(false)
+      
+      // Refresh domain watch data
+      await refetchDomainWatch()
+    } catch (error: any) {
+      toast({
+        title: "Error",
+        description: error?.message || "Failed to create domain",
+        variant: "destructive",
+      })
+    } finally {
+      setIsCreatingFinding(false)
+    }
+    return
+    }
+    
+    // Handle Social Media - Brand Impersonation
+    if (formSection === "Social Media" && formSubsection === "Brand Impersonation") {
+      if (!formUrl.trim()) {
+        toast({
+          title: "Validation Error",
+          description: "URL/Asset is required",
+          variant: "destructive",
+        })
+        setIsCreatingFinding(false)
+        return
+      }
+      
+      // Normalize URL (add https:// if missing, preserve http:// if explicitly provided)
+      const normalizedUrl = normalizeUrl(formUrl.trim())
+      
+      setIsCreatingFinding(true)
+      
+      try {
+        const now = new Date().toISOString()
+        const apiStatus = statusToApiMap[formSeverity === "Critical" ? "Approved" : "Monitoring"] || "MONITOR"
+        
+        // Convert tags from comma-separated string to array
+        const tagsArray = formTags
+          .split(",")
+          .map((tag) => tag.trim())
+          .filter((tag) => tag.length > 0)
+        
+        const requestBody: any = {
+          url: normalizedUrl,
+          discoveryDate: now,
+          status: apiStatus,
+          platform: "TWITTER", // Default, can be enhanced later
+          org_id: formOrganizationId, // Add organization ID
+        }
+        
+        if (tagsArray.length > 0) {
+          requestBody.tags = tagsArray
+        }
+        
+        const response = await apiClient.post("/social-media/brand-impersonation", requestBody)
+        
+        if (response.error) {
+          toast({
+            title: "Error",
+            description: response.error?.message || response.error || "Failed to create brand impersonation",
+            variant: "destructive",
+          })
+          setIsCreatingFinding(false)
+          return
+        }
+        
+        toast({
+          title: "Success",
+          description: "Brand impersonation added successfully",
+        })
+        
+        // Reset form
+        setFormUrl("")
+        setFormTags("")
+        setFormSeverity("Medium")
+        setFormOrganizationId(availableOrganizations[0]?.id || null)
+        setShowDialog(false)
+        
+        // Refresh social media data
+        await refetchSocialMedia()
+      } catch (error: any) {
+        toast({
+          title: "Error",
+          description: error?.message || "Failed to create brand impersonation",
+          variant: "destructive",
+        })
+      } finally {
+        setIsCreatingFinding(false)
+      }
+      return
+    }
+    
+    // Handle Social Media - VVIP Impersonation
+    if (formSection === "Social Media" && formSubsection === "VVIP Impersonation") {
+      if (!formUrl.trim()) {
+        toast({
+          title: "Validation Error",
+          description: "URL/Asset is required",
+          variant: "destructive",
+        })
+        setIsCreatingFinding(false)
+        return
+      }
+      
+      // Normalize URL (add https:// if missing, preserve http:// if explicitly provided)
+      const normalizedUrl = normalizeUrl(formUrl.trim())
+      
+      setIsCreatingFinding(true)
+      
+      try {
+        const now = new Date().toISOString()
+        const apiStatus = statusToApiMap[formSeverity === "Critical" ? "Approved" : "Monitoring"] || "MONITOR"
+        
+        // Convert tags from comma-separated string to array
+        const tagsArray = formTags
+          .split(",")
+          .map((tag) => tag.trim())
+          .filter((tag) => tag.length > 0)
+        
+        const requestBody: any = {
+          url: normalizedUrl,
+          targetExecutive: "Executive", // Default value
+          discoveryDate: now,
+          status: apiStatus,
+          platform: "LINKEDIN", // Default for VVIP
+          org_id: formOrganizationId, // Add organization ID
+        }
+        
+        if (tagsArray.length > 0) {
+          requestBody.tags = tagsArray
+        }
+        
+        const response = await apiClient.post("/social-media/vvip-impersonation", requestBody)
+        
+        if (response.error) {
+          toast({
+            title: "Error",
+            description: response.error?.message || response.error || "Failed to create VVIP impersonation",
+            variant: "destructive",
+          })
+          setIsCreatingFinding(false)
+          return
+        }
+        
+        toast({
+          title: "Success",
+          description: "VVIP impersonation added successfully",
+        })
+        
+        // Reset form
+        setFormUrl("")
+        setFormTags("")
+        setFormSeverity("Medium")
+        setFormOrganizationId(availableOrganizations[0]?.id || null)
+        setShowDialog(false)
+        
+        // Refresh social media data
+        await refetchSocialMedia()
+      } catch (error: any) {
+        toast({
+          title: "Error",
+          description: error?.message || "Failed to create VVIP impersonation",
+          variant: "destructive",
+        })
+      } finally {
+        setIsCreatingFinding(false)
+      }
+      return
+    }
+    
+    // Handle Data Exposure - Exposed Docs
+    if (formSection === "Data Exposure" && formSubsection === "Exposed Docs") {
+      if (!formUrl.trim()) {
+        toast({
+          title: "Validation Error",
+          description: "URL/Asset is required",
+          variant: "destructive",
+        })
+        return
+      }
+      
+      if (!formOrganizationId) {
+        toast({
+          title: "Validation Error",
+          description: "Please select an organization",
+          variant: "destructive",
+        })
+        return
+      }
+      
+      setIsCreatingFinding(true)
+      
+      try {
+        const validation = validateAndPrepareDataExposureBody(formUrl, formTags, formOrganizationId, formSeverity)
+        
+        if (!validation.isValid) {
+          toast({
+            title: "Validation Error",
+            description: validation.error || "Invalid input",
+            variant: "destructive",
+          })
+          setIsCreatingFinding(false)
+          return
+        }
+        
+        const response = await apiClient.post("/data-exposure/exposed-docs", validation.requestBody!)
+        
+        if (response.error) {
+          toast({
+            title: "Error",
+            description: response.error?.message || response.error || "Failed to create exposed document",
+            variant: "destructive",
+          })
+          setIsCreatingFinding(false)
+          return
+        }
+        
+        toast({
+          title: "Success",
+          description: "Exposed document added successfully",
+        })
+        
+        // Reset form
+        setFormUrl("")
+        setFormTags("")
+        setFormSeverity("Medium")
+        setFormOrganizationId(availableOrganizations[0]?.id || null)
+        setShowDialog(false)
+        
+        // Refresh data exposure data
+        await refetchDataExposure()
+      } catch (error: any) {
+        toast({
+          title: "Error",
+          description: error?.message || "Failed to create exposed document",
+          variant: "destructive",
+        })
+      } finally {
+        setIsCreatingFinding(false)
+      }
+      return
+    }
+    
+    // Handle Data Exposure - Exposed Emails
+    if (formSection === "Data Exposure" && formSubsection === "Exposed Emails") {
+      if (!formUrl.trim()) {
+        toast({
+          title: "Validation Error",
+          description: "URL/Asset is required",
+          variant: "destructive",
+        })
+        return
+      }
+      
+      if (!formOrganizationId) {
+        toast({
+          title: "Validation Error",
+          description: "Please select an organization",
+          variant: "destructive",
+        })
+        return
+      }
+      
+      setIsCreatingFinding(true)
+      
+      try {
+        const validation = validateAndPrepareDataExposureBody(formUrl, formTags, formOrganizationId, formSeverity)
+        
+        if (!validation.isValid) {
+          toast({
+            title: "Validation Error",
+            description: validation.error || "Invalid input",
+            variant: "destructive",
+          })
+          setIsCreatingFinding(false)
+          return
+        }
+        
+        const response = await apiClient.post("/data-exposure/exposed-emails", validation.requestBody!)
+        
+        if (response.error) {
+          toast({
+            title: "Error",
+            description: response.error?.message || response.error || "Failed to create exposed email",
+            variant: "destructive",
+          })
+          setIsCreatingFinding(false)
+          return
+        }
+        
+        toast({
+          title: "Success",
+          description: "Exposed email added successfully",
+        })
+        
+        // Reset form
+        setFormUrl("")
+        setFormTags("")
+        setFormSeverity("Medium")
+        setFormOrganizationId(availableOrganizations[0]?.id || null)
+        setShowDialog(false)
+        
+        // Refresh data exposure data
+        await refetchDataExposure()
+      } catch (error: any) {
+        toast({
+          title: "Error",
+          description: error?.message || "Failed to create exposed email",
+          variant: "destructive",
+        })
+      } finally {
+        setIsCreatingFinding(false)
+      }
+      return
+    }
+    
+    // Handle Data Exposure - Exposed Tokens
+    if (formSection === "Data Exposure" && formSubsection === "Exposed Tokens") {
+      if (!formUrl.trim()) {
+        toast({
+          title: "Validation Error",
+          description: "URL/Asset is required",
+          variant: "destructive",
+        })
+        return
+      }
+      
+      if (!formOrganizationId) {
+        toast({
+          title: "Validation Error",
+          description: "Please select an organization",
+          variant: "destructive",
+        })
+        return
+      }
+      
+      setIsCreatingFinding(true)
+      
+      try {
+        const validation = validateAndPrepareDataExposureBody(formUrl, formTags, formOrganizationId, formSeverity)
+        
+        if (!validation.isValid) {
+          toast({
+            title: "Validation Error",
+            description: validation.error || "Invalid input",
+            variant: "destructive",
+          })
+          setIsCreatingFinding(false)
+          return
+        }
+        
+        const response = await apiClient.post("/data-exposure/exposed-tokens", validation.requestBody!)
+        
+        if (response.error) {
+          toast({
+            title: "Error",
+            description: response.error?.message || response.error || "Failed to create exposed token",
+            variant: "destructive",
+          })
+          setIsCreatingFinding(false)
+          return
+        }
+        
+        toast({
+          title: "Success",
+          description: "Exposed token added successfully",
+        })
+        
+        // Reset form
+        setFormUrl("")
+        setFormTags("")
+        setFormSeverity("Medium")
+        setFormOrganizationId(availableOrganizations[0]?.id || null)
+        setShowDialog(false)
+        
+        // Refresh data exposure data
+        await refetchDataExposure()
+      } catch (error: any) {
+        toast({
+          title: "Error",
+          description: error?.message || "Failed to create exposed token",
+          variant: "destructive",
+        })
+      } finally {
+        setIsCreatingFinding(false)
+      }
+      return
+    }
+    
+    // Handle Data Exposure - Exposed Repositories
+    if (formSection === "Data Exposure" && formSubsection === "Exposed Repositories") {
+      if (!formUrl.trim()) {
+        toast({
+          title: "Validation Error",
+          description: "URL/Asset is required",
+          variant: "destructive",
+        })
+        return
+      }
+      
+      if (!formOrganizationId) {
+        toast({
+          title: "Validation Error",
+          description: "Please select an organization",
+          variant: "destructive",
+        })
+        return
+      }
+      
+      setIsCreatingFinding(true)
+      
+      try {
+        const validation = validateAndPrepareDataExposureBody(formUrl, formTags, formOrganizationId, formSeverity)
+        
+        if (!validation.isValid) {
+          toast({
+            title: "Validation Error",
+            description: validation.error || "Invalid input",
+            variant: "destructive",
+          })
+          setIsCreatingFinding(false)
+          return
+        }
+        
+        const response = await apiClient.post("/data-exposure/exposed-repos", validation.requestBody!)
+        
+        if (response.error) {
+          toast({
+            title: "Error",
+            description: response.error?.message || response.error || "Failed to create exposed repository",
+            variant: "destructive",
+          })
+          setIsCreatingFinding(false)
+          return
+        }
+        
+        toast({
+          title: "Success",
+          description: "Exposed repository added successfully",
+        })
+        
+        // Reset form
+        setFormUrl("")
+        setFormTags("")
+        setFormSeverity("Medium")
+        setFormOrganizationId(availableOrganizations[0]?.id || null)
+        setShowDialog(false)
+        
+        // Refresh data exposure data
+        await refetchDataExposure()
+      } catch (error: any) {
+        toast({
+          title: "Error",
+          description: error?.message || "Failed to create exposed repository",
+          variant: "destructive",
+        })
+      } finally {
+        setIsCreatingFinding(false)
+      }
+      return
+    }
+    
+    // Handle Data Exposure - Exposed Buckets
+    if (formSection === "Data Exposure" && formSubsection === "Exposed Buckets") {
+      if (!formUrl.trim()) {
+        toast({
+          title: "Validation Error",
+          description: "URL/Asset is required",
+          variant: "destructive",
+        })
+        return
+      }
+      
+      if (!formOrganizationId) {
+        toast({
+          title: "Validation Error",
+          description: "Please select an organization",
+          variant: "destructive",
+        })
+        return
+      }
+      
+      setIsCreatingFinding(true)
+      
+      try {
+        const validation = validateAndPrepareDataExposureBody(formUrl, formTags, formOrganizationId, formSeverity)
+        
+        if (!validation.isValid) {
+          toast({
+            title: "Validation Error",
+            description: validation.error || "Invalid input",
+            variant: "destructive",
+          })
+          setIsCreatingFinding(false)
+          return
+        }
+        
+        const response = await apiClient.post("/data-exposure/exposed-buckets", validation.requestBody!)
+        
+        if (response.error) {
+          toast({
+            title: "Error",
+            description: response.error?.message || response.error || "Failed to create exposed bucket",
+            variant: "destructive",
+          })
+          setIsCreatingFinding(false)
+          return
+        }
+        
+        toast({
+          title: "Success",
+          description: "Exposed bucket added successfully",
+        })
+        
+        // Reset form
+        setFormUrl("")
+        setFormTags("")
+        setFormSeverity("Medium")
+        setFormOrganizationId(availableOrganizations[0]?.id || null)
+        setShowDialog(false)
+        
+        // Refresh data exposure data
+        await refetchDataExposure()
+      } catch (error: any) {
+        toast({
+          title: "Error",
+          description: error?.message || "Failed to create exposed bucket",
+          variant: "destructive",
+        })
+      } finally {
+        setIsCreatingFinding(false)
+      }
+      return
+    }
+    
+    // Handle Data Exposure - Exposed Pastes
+    if (formSection === "Data Exposure" && formSubsection === "Exposed Pastes") {
+      if (!formUrl.trim()) {
+        toast({
+          title: "Validation Error",
+          description: "URL/Asset is required",
+          variant: "destructive",
+        })
+        return
+      }
+      
+      if (!formOrganizationId) {
+        toast({
+          title: "Validation Error",
+          description: "Please select an organization",
+          variant: "destructive",
+        })
+        return
+      }
+      
+      setIsCreatingFinding(true)
+      
+      try {
+        const validation = validateAndPrepareDataExposureBody(formUrl, formTags, formOrganizationId, formSeverity)
+        
+        if (!validation.isValid) {
+          toast({
+            title: "Validation Error",
+            description: validation.error || "Invalid input",
+            variant: "destructive",
+          })
+          setIsCreatingFinding(false)
+          return
+        }
+        
+        // Note: Exposed Pastes uses pasteUrl instead of url
+        const requestBody = { ...validation.requestBody!, pasteUrl: validation.requestBody!.url, url: undefined }
+        delete requestBody.url
+        
+        const response = await apiClient.post("/data-exposure/exposed-pastes", requestBody)
+        
+        if (response.error) {
+          toast({
+            title: "Error",
+            description: response.error?.message || response.error || "Failed to create exposed paste",
+            variant: "destructive",
+          })
+          setIsCreatingFinding(false)
+          return
+        }
+        
+        toast({
+          title: "Success",
+          description: "Exposed paste added successfully",
+        })
+        
+        // Reset form
+        setFormUrl("")
+        setFormTags("")
+        setFormSeverity("Medium")
+        setFormOrganizationId(availableOrganizations[0]?.id || null)
+        setShowDialog(false)
+        
+        // Refresh data exposure data
+        await refetchDataExposure()
+      } catch (error: any) {
+        toast({
+          title: "Error",
+          description: error?.message || "Failed to create exposed paste",
+          variant: "destructive",
+        })
+      } finally {
+        setIsCreatingFinding(false)
+      }
+      return
+    }
+    
+    // Handle Malicious Sites - Phishing
+    if (formSection === "Malicious Sites" && formSubsection === "Phishing") {
+      if (!formUrl.trim()) {
+        toast({
+          title: "Validation Error",
+          description: "URL is required",
+          variant: "destructive",
+        })
+        setIsCreatingFinding(false)
+        return
+      }
+      
+      // Normalize URL (add https:// if missing, preserve http:// if explicitly provided)
+      const normalizedUrl = normalizeUrl(formUrl.trim())
+      
+      // Validate URL format
+      if (!isValidUrl(normalizedUrl)) {
+        toast({
+          title: "Validation Error",
+          description: "Please enter a valid URL",
+          variant: "destructive",
+        })
+        setIsCreatingFinding(false)
+        return
+      }
+      
+      setIsCreatingFinding(true)
+      
+      try {
+        // Extract domain from URL
+        const domain = extractDomainFromUrl(normalizedUrl)
+        if (!domain) {
+          toast({
+            title: "Validation Error",
+            description: "Could not extract domain from URL. Please provide a valid URL.",
+            variant: "destructive",
+          })
+          setIsCreatingFinding(false)
+          return
+        }
+        
+        // Map UI severity to API severity
+        const apiSeverity = severityToApiMap[formSeverity] || "MEDIUM"
+        
+        // Prepare request body
+        const requestBody: any = {
+          url: normalizedUrl,
+          domain: domain,
+          severity: apiSeverity,
+          status: "MONITOR", // Default status for new findings
+          detectionDate: new Date().toISOString(),
+          org_id: formOrganizationId, // Add organization ID
+        }
+        
+        // Add optional fields
+        const tagsArray = formTags
+          .split(",")
+          .map((tag) => tag.trim())
+          .filter((tag) => tag.length > 0)
+          .slice(0, 50)
+        
+        if (tagsArray.length > 0) {
+          requestBody.tags = tagsArray
+        }
+        
+        const response = await apiClient.post("/malicious-sites/phishing", requestBody)
+        
+        if (response.error) {
+          toast({
+            title: "Error",
+            description: response.error?.message || response.error || "Failed to create phishing finding",
+            variant: "destructive",
+          })
+          setIsCreatingFinding(false)
+          return
+        }
+        
+        toast({
+          title: "Success",
+          description: "Phishing finding added successfully",
+        })
+        
+        // Reset form
+        setFormUrl("")
+        setFormTags("")
+        setFormSeverity("Medium")
+        setFormOrganizationId(availableOrganizations[0]?.id || null)
+        setShowDialog(false)
+        
+        // Refresh malicious sites data
+        await refetchMaliciousSites()
+      } catch (error: any) {
+        toast({
+          title: "Error",
+          description: error?.message || "Failed to create phishing finding",
+          variant: "destructive",
+        })
+      } finally {
+        setIsCreatingFinding(false)
+      }
+      return
+    }
+    
+    // Handle Malicious Sites - Bogus Site
+    if (formSection === "Malicious Sites" && formSubsection === "Bogus Site") {
+      if (!formUrl.trim()) {
+        toast({
+          title: "Validation Error",
+          description: "URL is required",
+          variant: "destructive",
+        })
+        setIsCreatingFinding(false)
+        return
+      }
+      
+      // Normalize URL (add https:// if missing, preserve http:// if explicitly provided)
+      const normalizedUrl = normalizeUrl(formUrl.trim())
+      
+      // Validate URL format
+      if (!isValidUrl(normalizedUrl)) {
+        toast({
+          title: "Validation Error",
+          description: "Please enter a valid URL",
+          variant: "destructive",
+        })
+        setIsCreatingFinding(false)
+        return
+      }
+      
+      setIsCreatingFinding(true)
+      
+      try {
+        // Extract domain from URL
+        const domain = extractDomainFromUrl(normalizedUrl)
+        if (!domain) {
+          toast({
+            title: "Validation Error",
+            description: "Could not extract domain from URL. Please provide a valid URL.",
+            variant: "destructive",
+          })
+          setIsCreatingFinding(false)
+          return
+        }
+        
+        // Map UI severity to API severity
+        const apiSeverity = severityToApiMap[formSeverity] || "MEDIUM"
+        
+        // Prepare request body
+        const requestBody: any = {
+          url: normalizedUrl,
+          domain: domain,
+          severity: apiSeverity,
+          status: "MONITOR", // Default status for new findings
+          detectionDate: new Date().toISOString(),
+          org_id: formOrganizationId, // Add organization ID
+        }
+        
+        const response = await apiClient.post("/malicious-sites/bogus-site", requestBody)
+        
+        if (response.error) {
+          toast({
+            title: "Error",
+            description: response.error?.message || response.error || "Failed to create bogus site finding",
+            variant: "destructive",
+          })
+          setIsCreatingFinding(false)
+          return
+        }
+        
+        toast({
+          title: "Success",
+          description: "Bogus site finding added successfully",
+        })
+        
+        // Reset form
+        setFormUrl("")
+        setFormTags("")
+        setFormSeverity("Medium")
+        setFormOrganizationId(availableOrganizations[0]?.id || null)
+        setShowDialog(false)
+        
+        // Refresh malicious sites data
+        await refetchMaliciousSites()
+      } catch (error: any) {
+        toast({
+          title: "Error",
+          description: error?.message || "Failed to create bogus site finding",
+          variant: "destructive",
+        })
+      } finally {
+        setIsCreatingFinding(false)
+      }
+      return
+    }
+    
+    // Handle Malicious Sites - Clone Site
+    if (formSection === "Malicious Sites" && formSubsection === "Clone Site") {
+      if (!formUrl.trim()) {
+        toast({
+          title: "Validation Error",
+          description: "URL is required",
+          variant: "destructive",
+        })
+        setIsCreatingFinding(false)
+        return
+      }
+      
+      // Normalize URL (add https:// if missing, preserve http:// if explicitly provided)
+      const normalizedUrl = normalizeUrl(formUrl.trim())
+      
+      // Validate URL format
+      if (!isValidUrl(normalizedUrl)) {
+        toast({
+          title: "Validation Error",
+          description: "Please enter a valid URL",
+          variant: "destructive",
+        })
+        setIsCreatingFinding(false)
+        return
+      }
+      
+      setIsCreatingFinding(true)
+      
+      try {
+        // Map UI severity to API severity
+        const apiSeverity = severityToApiMap[formSeverity] || "MEDIUM"
+        
+        // Prepare request body
+        const requestBody: any = {
+          url: normalizedUrl,
+          severity: apiSeverity,
+          status: "MONITOR", // Default status for new findings
+          detectionDate: new Date().toISOString(),
+          org_id: formOrganizationId, // Add organization ID
+        }
+        
+        const response = await apiClient.post("/malicious-sites/clone-site", requestBody)
+        
+        if (response.error) {
+          toast({
+            title: "Error",
+            description: response.error?.message || response.error || "Failed to create clone site finding",
+            variant: "destructive",
+          })
+          setIsCreatingFinding(false)
+          return
+        }
+        
+        toast({
+          title: "Success",
+          description: "Clone site finding added successfully",
+        })
+        
+        // Reset form
+        setFormUrl("")
+        setFormTags("")
+        setFormSeverity("Medium")
+        setFormOrganizationId(availableOrganizations[0]?.id || null)
+        setShowDialog(false)
+        
+        // Refresh malicious sites data
+        await refetchMaliciousSites()
+      } catch (error: any) {
+        toast({
+          title: "Error",
+          description: error?.message || "Failed to create clone site finding",
+          variant: "destructive",
+        })
+      } finally {
+        setIsCreatingFinding(false)
+      }
+      return
+    }
+    
+    // Handle Malicious Sites - Fake Survey
+    if (formSection === "Malicious Sites" && formSubsection === "Fake Survey") {
+      if (!formUrl.trim()) {
+        toast({
+          title: "Validation Error",
+          description: "URL is required",
+          variant: "destructive",
+        })
+        setIsCreatingFinding(false)
+        return
+      }
+      
+      // Normalize URL (add https:// if missing, preserve http:// if explicitly provided)
+      const normalizedUrl = normalizeUrl(formUrl.trim())
+      
+      // Validate URL format
+      if (!isValidUrl(normalizedUrl)) {
+        toast({
+          title: "Validation Error",
+          description: "Please enter a valid URL",
+          variant: "destructive",
+        })
+        setIsCreatingFinding(false)
+        return
+      }
+      
+      setIsCreatingFinding(true)
+      
+      try {
+        // Map UI severity to API severity
+        const apiSeverity = severityToApiMap[formSeverity] || "MEDIUM"
+        
+        // Prepare request body
+        const requestBody: any = {
+          url: normalizedUrl,
+          severity: apiSeverity,
+          status: "MONITOR", // Default status for new findings
+          detectionDate: new Date().toISOString(),
+          org_id: formOrganizationId, // Add organization ID
+        }
+        
+        const response = await apiClient.post("/malicious-sites/fake-survey", requestBody)
+        
+        if (response.error) {
+          toast({
+            title: "Error",
+            description: response.error?.message || response.error || "Failed to create fake survey finding",
+            variant: "destructive",
+          })
+          setIsCreatingFinding(false)
+          return
+        }
+        
+        toast({
+          title: "Success",
+          description: "Fake survey finding added successfully",
+        })
+        
+        // Reset form
+        setFormUrl("")
+        setFormTags("")
+        setFormSeverity("Medium")
+        setFormOrganizationId(availableOrganizations[0]?.id || null)
+        setShowDialog(false)
+        
+        // Refresh malicious sites data
+        await refetchMaliciousSites()
+      } catch (error: any) {
+        toast({
+          title: "Error",
+          description: error?.message || "Failed to create fake survey finding",
+          variant: "destructive",
+        })
+      } finally {
+        setIsCreatingFinding(false)
+      }
+      return
+    }
+    
+    // Handle Malicious Sites - Malicious Redirect
+    if (formSection === "Malicious Sites" && formSubsection === "Malicious Redirect") {
+      if (!formUrl.trim()) {
+        toast({
+          title: "Validation Error",
+          description: "URL/Asset is required",
+          variant: "destructive",
+        })
+        setIsCreatingFinding(false)
+        return
+      }
+      
+      // Normalize URL (add https:// if missing, preserve http:// if explicitly provided)
+      const normalizedUrl = normalizeUrl(formUrl.trim())
+      
+      // Validate URL format
+      if (!isValidUrl(normalizedUrl)) {
+        toast({
+          title: "Validation Error",
+          description: "Please enter a valid URL",
+          variant: "destructive",
+        })
+        setIsCreatingFinding(false)
+        return
+      }
+      
+      setIsCreatingFinding(true)
+      
+      try {
+        // Malicious Redirect uses sourceUrl instead of url
+        const requestBody: any = {
+          sourceUrl: normalizedUrl,
+          severity: severityToApiMap[formSeverity] || "MEDIUM",
+          status: "MONITOR", // Default status for new findings
+          detectionDate: new Date().toISOString(),
+          org_id: formOrganizationId, // Add organization ID
+        }
+        
+        const response = await apiClient.post("/malicious-sites/malicious-redirect", requestBody)
+        
+        if (response.error) {
+          toast({
+            title: "Error",
+            description: response.error?.message || response.error || "Failed to create malicious redirect finding",
+            variant: "destructive",
+          })
+          setIsCreatingFinding(false)
+          return
+        }
+        
+        toast({
+          title: "Success",
+          description: "Malicious redirect finding added successfully",
+        })
+        
+        // Reset form
+        setFormUrl("")
+        setFormTags("")
+        setFormSeverity("Medium")
+        setFormOrganizationId(availableOrganizations[0]?.id || null)
+        setShowDialog(false)
+        
+        // Refresh malicious sites data
+        await refetchMaliciousSites()
+      } catch (error: any) {
+        toast({
+          title: "Error",
+          description: error?.message || "Failed to create malicious redirect finding",
+          variant: "destructive",
+        })
+      } finally {
+        setIsCreatingFinding(false)
+      }
+      return
+    }
+    
+    // Handle Fake Ads - Social Media Ads
+    if (formSection === "Fake Ads" && formSubsection === "Social Media Ads") {
+      if (!formUrl.trim()) {
+        toast({
+          title: "Validation Error",
+          description: "Ad URL is required",
+          variant: "destructive",
+        })
+        setIsCreatingFinding(false)
+        return
+      }
+      
+      // Normalize URL (add https:// if missing, preserve http:// if explicitly provided)
+      const normalizedUrl = normalizeUrl(formUrl.trim())
+      
+      // Validate URL format
+      if (!isValidUrl(normalizedUrl)) {
+        toast({
+          title: "Validation Error",
+          description: "Please enter a valid URL",
+          variant: "destructive",
+        })
+        setIsCreatingFinding(false)
+        return
+      }
+      
+      setIsCreatingFinding(true)
+      
+      try {
+        const now = new Date().toISOString()
+        const apiSeverity = severityToApiMap[formSeverity] || "MEDIUM"
+        
+        // Convert tags from comma-separated string to array
+        const tagsArray = formTags
+          .split(",")
+          .map((tag) => tag.trim())
+          .filter((tag) => tag.length > 0)
+          .slice(0, 50)
+        
+        // Prepare request body
+        const requestBody: any = {
+          adUrl: normalizedUrl,
+          detectionDate: now,
+          severity: apiSeverity,
+          status: "MONITOR", // Default status
+          org_id: formOrganizationId, // Add organization ID
+        }
+        
+        // Add optional fields
+        if (tagsArray.length > 0) {
+          requestBody.tags = tagsArray
+        }
+        
+        const response = await apiClient.post("/malvertising/social-media-ads", requestBody)
+        
+        if (response.error) {
+          toast({
+            title: "Error",
+            description: response.error?.message || response.error || "Failed to create social media ad",
+            variant: "destructive",
+          })
+          setIsCreatingFinding(false)
+          return
+        }
+        
+        toast({
+          title: "Success",
+          description: "Social media ad added successfully",
+        })
+        
+        // Reset form
+        setFormUrl("")
+        setFormTags("")
+        setFormSeverity("Medium")
+        setFormOrganizationId(availableOrganizations[0]?.id || null)
+        setShowDialog(false)
+        
+        // Refresh fake ads data
+        await refetchFakeAds()
+      } catch (error: any) {
+        toast({
+          title: "Error",
+          description: error?.message || "Failed to create social media ad",
+          variant: "destructive",
+        })
+      } finally {
+        setIsCreatingFinding(false)
+      }
+      return
+    }
+    
+    // Handle Fake Ads - Google Ads
+    if (formSection === "Fake Ads" && formSubsection === "Google Ads") {
+      if (!formUrl.trim()) {
+        toast({
+          title: "Validation Error",
+          description: "Ad URL is required",
+          variant: "destructive",
+        })
+        setIsCreatingFinding(false)
+        return
+      }
+      
+      // Normalize URL (add https:// if missing, preserve http:// if explicitly provided)
+      const normalizedUrl = normalizeUrl(formUrl.trim())
+      
+      // Validate URL format
+      if (!isValidUrl(normalizedUrl)) {
+        toast({
+          title: "Validation Error",
+          description: "Please enter a valid URL",
+          variant: "destructive",
+        })
+        setIsCreatingFinding(false)
+        return
+      }
+      
+      setIsCreatingFinding(true)
+      
+      try {
+        const now = new Date().toISOString()
+        const apiSeverity = severityToApiMap[formSeverity] || "MEDIUM"
+        
+        // Convert tags from comma-separated string to array
+        const tagsArray = formTags
+          .split(",")
+          .map((tag) => tag.trim())
+          .filter((tag) => tag.length > 0)
+          .slice(0, 50)
+        
+        // Prepare request body
+        const requestBody: any = {
+          adUrl: normalizedUrl,
+          detectionDate: now,
+          severity: apiSeverity,
+          status: "MONITOR", // Default status
+          org_id: formOrganizationId, // Add organization ID
+        }
+        
+        // Add optional fields
+        if (tagsArray.length > 0) {
+          requestBody.tags = tagsArray
+        }
+        
+        const response = await apiClient.post("/malvertising/google-ads", requestBody)
+        
+        if (response.error) {
+          toast({
+            title: "Error",
+            description: response.error?.message || response.error || "Failed to create Google ad",
+            variant: "destructive",
+          })
+          setIsCreatingFinding(false)
+          return
+        }
+        
+        toast({
+          title: "Success",
+          description: "Google ad added successfully",
+        })
+        
+        // Reset form
+        setFormUrl("")
+        setFormTags("")
+        setFormSeverity("Medium")
+        setFormOrganizationId(availableOrganizations[0]?.id || null)
+        setShowDialog(false)
+        
+        // Refresh fake ads data
+        await refetchFakeAds()
+      } catch (error: any) {
+        toast({
+          title: "Error",
+          description: error?.message || "Failed to create Google ad",
+          variant: "destructive",
+        })
+      } finally {
+        setIsCreatingFinding(false)
+      }
+      return
+    }
+    
+    // For other sections, show not implemented
+    toast({
+      title: "Not implemented",
+      description: "Creating findings for this section is not yet implemented",
+      variant: "destructive",
+    })
+    setIsCreatingFinding(false)
+  }
+
+  // Handle editing a finding
+  // Helper to extract organization ID from finding
+  const extractOrgIdFromFinding = (finding: any): string | null => {
+    // Try to extract from finding's organization field (standardized structure: {id, name})
+    const orgId = finding.organization?.id || finding.organization?.org_id || finding.organizationId
+    if (orgId) return orgId
+    
+    // Fallback: use first available organization (since finding is already filtered by selected orgs)
+    return availableOrganizations[0]?.id || selectedOrganizationId || null
+  }
+
+  const handleEditFinding = (finding: any) => {
+    // Extract and set organization ID
+    const findingOrgId = extractOrgIdFromFinding(finding)
+    setFormOrganizationId(findingOrgId)
+    
+    if (finding.section === "Domain Watch") {
+      setEditingFinding(finding)
+      // Populate form with finding data
+      setFormUrl(finding.url || "")
+      setFormTags(finding.metadata?.tags?.join(", ") || "")
+      setFormSeverity(finding.severity || "Medium")
+      setFormSection(finding.section || "Domain Watch")
+      setFormSubsection(finding.subsection || "Impersonated Domain")
+      setIsEditingFinding(true)
+      setShowDialog(true)
+      return
+    }
+    
+    if (finding.section === "Social Media") {
+      setEditingFinding(finding)
+      // Populate form with finding data
+      setFormUrl(finding.url || "")
+      setFormTags(finding.metadata?.tags?.join(", ") || "")
+      setFormSeverity(finding.severity || "Medium")
+      setFormSection(finding.section || "Social Media")
+      setFormSubsection(finding.subsection || "Brand Impersonation")
+      setIsEditingFinding(true)
+      setShowDialog(true)
+      return
+    }
+    
+    if (finding.section === "Data Exposure") {
+      setEditingFinding(finding)
+      // Populate form with finding data
+      setFormUrl(finding.url || "")
+      setFormTags(finding.metadata?.tags?.join(", ") || "")
+      setFormSeverity(finding.severity || "Medium")
+      setFormSection(finding.section || "Data Exposure")
+      setFormSubsection(finding.subsection || "Exposed Docs")
+      setIsEditingFinding(true)
+      setShowDialog(true)
+      return
+    }
+    
+    if (finding.section === "Malicious Sites") {
+      setEditingFinding(finding)
+      // Populate form with finding data
+      setFormUrl(finding.url || "")
+      setFormTags(finding.metadata?.tags?.join(", ") || "")
+      setFormSeverity(finding.severity || "Medium")
+      setFormSection(finding.section || "Malicious Sites")
+      setFormSubsection(finding.subsection || "Phishing")
+      setIsEditingFinding(true)
+      setShowDialog(true)
+      return
+    }
+    
+    if (finding.section === "Fake Ads") {
+      setEditingFinding(finding)
+      // Populate form with finding data
+      setFormUrl(finding.url || "")
+      setFormTags(finding.metadata?.tags?.join(", ") || "")
+      setFormSeverity(finding.severity || "Medium")
+      setFormSection(finding.section || "Fake Ads")
+      setFormSubsection(finding.subsection || "Social Media Ads")
+      setIsEditingFinding(true)
+      setShowDialog(true)
+      return
+    }
+    
+    toast({
+      title: "Not implemented",
+      description: "Editing findings for this section is not yet implemented",
+      variant: "destructive",
+    })
+  }
+  
+  // Handle deleting a finding
+  const handleDeleteFinding = (finding: any) => {
+    if (finding.section === "Domain Watch" || finding.section === "Social Media" || finding.section === "Data Exposure" || finding.section === "Malicious Sites" || finding.section === "Fake Ads") {
+      setFindingToDelete(finding)
+      setDeleteModalOpen(true)
+      return
+    }
+    
+    toast({
+      title: "Not implemented",
+      description: "Deleting findings for this section is not yet implemented",
+      variant: "destructive",
+    })
+  }
+  
+  // Confirm delete
+  const confirmDeleteFinding = async () => {
+    if (!findingToDelete) return
+    
+    setIsDeletingFinding(findingToDelete.id)
+    
+    try {
+      const findingId = extractDomainId(findingToDelete) || findingToDelete.id
+      
+      if (!findingId) {
+        toast({
+          title: "Error",
+          description: "Invalid finding ID",
+          variant: "destructive",
+        })
+        setIsDeletingFinding(null)
+        return
+      }
+      
+      let endpoint = ""
+      let successMessage = ""
+      
+      if (findingToDelete.section === "Domain Watch") {
+        endpoint = `/domain-watch/impersonated-domains/${findingId}`
+        successMessage = "Domain deleted successfully"
+      } else if (findingToDelete.section === "Social Media") {
+        if (findingToDelete.subsection === "Brand Impersonation") {
+          endpoint = `/social-media/brand-impersonation/${findingId}`
+          successMessage = "Brand impersonation deleted successfully"
+        } else if (findingToDelete.subsection === "VVIP Impersonation") {
+          endpoint = `/social-media/vvip-impersonation/${findingId}`
+          successMessage = "VVIP impersonation deleted successfully"
+        } else {
+          toast({
+            title: "Error",
+            description: "Unknown social media type",
+            variant: "destructive",
+          })
+          setIsDeletingFinding(null)
+          return
+        }
+      } else if (findingToDelete.section === "Data Exposure") {
+        if (findingToDelete.subsection === "Exposed Docs") {
+          endpoint = `/data-exposure/exposed-docs/${findingId}`
+          successMessage = "Exposed document deleted successfully"
+        } else if (findingToDelete.subsection === "Exposed Emails") {
+          endpoint = `/data-exposure/exposed-emails/${findingId}`
+          successMessage = "Exposed email deleted successfully"
+        } else if (findingToDelete.subsection === "Exposed Tokens") {
+          endpoint = `/data-exposure/exposed-tokens/${findingId}`
+          successMessage = "Exposed token deleted successfully"
+        } else if (findingToDelete.subsection === "Exposed Repositories") {
+          endpoint = `/data-exposure/exposed-repos/${findingId}`
+          successMessage = "Exposed repository deleted successfully"
+        } else if (findingToDelete.subsection === "Exposed Buckets") {
+          endpoint = `/data-exposure/exposed-buckets/${findingId}`
+          successMessage = "Exposed bucket deleted successfully"
+        } else if (findingToDelete.subsection === "Exposed Pastes") {
+          endpoint = `/data-exposure/exposed-pastes/${findingId}`
+          successMessage = "Exposed paste deleted successfully"
+        } else {
+          toast({
+            title: "Error",
+            description: "Unknown data exposure type",
+            variant: "destructive",
+          })
+          setIsDeletingFinding(null)
+          return
+        }
+      } else if (findingToDelete.section === "Malicious Sites") {
+        if (findingToDelete.subsection === "Phishing") {
+          endpoint = `/malicious-sites/phishing/${findingId}`
+          successMessage = "Phishing finding deleted successfully"
+        } else if (findingToDelete.subsection === "Bogus Site") {
+          endpoint = `/malicious-sites/bogus-site/${findingId}`
+          successMessage = "Bogus site finding deleted successfully"
+        } else if (findingToDelete.subsection === "Clone Site") {
+          endpoint = `/malicious-sites/clone-site/${findingId}`
+          successMessage = "Clone site finding deleted successfully"
+        } else if (findingToDelete.subsection === "Fake Survey") {
+          endpoint = `/malicious-sites/fake-survey/${findingId}`
+          successMessage = "Fake survey finding deleted successfully"
+        } else if (findingToDelete.subsection === "Malicious Redirect") {
+          endpoint = `/malicious-sites/malicious-redirect/${findingId}`
+          successMessage = "Malicious redirect finding deleted successfully"
+        } else {
+          toast({
+            title: "Error",
+            description: "Unknown malicious sites type",
+            variant: "destructive",
+          })
+          setIsDeletingFinding(null)
+          return
+        }
+      } else if (findingToDelete.section === "Fake Ads") {
+        if (findingToDelete.subsection === "Social Media Ads") {
+          endpoint = `/malvertising/social-media-ads/${findingId}`
+          successMessage = "Social media ad deleted successfully"
+        } else if (findingToDelete.subsection === "Google Ads") {
+          endpoint = `/malvertising/google-ads/${findingId}`
+          successMessage = "Google ad deleted successfully"
+        } else {
+          toast({
+            title: "Error",
+            description: "Unknown fake ads type",
+            variant: "destructive",
+          })
+          setIsDeletingFinding(null)
+          return
+        }
+      } else {
+        toast({
+          title: "Error",
+          description: "Unknown section",
+          variant: "destructive",
+        })
+        setIsDeletingFinding(null)
+        return
+      }
+      
+      const response = await apiClient.delete(endpoint)
+      
+      if (response.error) {
+        toast({
+          title: "Error",
+          description: response.error?.message || response.error || "Failed to delete finding",
+          variant: "destructive",
+        })
+        setIsDeletingFinding(null)
+        return
+      }
+      
+      toast({
+        title: "Success",
+        description: successMessage,
+      })
+      
+      setDeleteModalOpen(false)
+      setFindingToDelete(null)
+      
+      // Refresh data based on section
+      if (findingToDelete.section === "Domain Watch") {
+        await refetchDomainWatch()
+      } else if (findingToDelete.section === "Social Media") {
+        await refetchSocialMedia()
+      } else if (findingToDelete.section === "Data Exposure") {
+        await refetchDataExposure()
+      } else if (findingToDelete.section === "Malicious Sites") {
+        await refetchMaliciousSites()
+      } else if (findingToDelete.section === "Fake Ads") {
+        await refetchFakeAds()
+      }
+      
+      // Close details panel if deleted finding was selected
+      if (selectedFindingId === findingToDelete.id) {
+        setSelectedFindingId("")
+        setIsDetailsOpen(false)
+      }
+    } catch (error: any) {
+      toast({
+        title: "Error",
+        description: error?.message || "Failed to delete finding",
+        variant: "destructive",
+      })
+    } finally {
+      setIsDeletingFinding(null)
+    }
+  }
+  
+  // Handle updating a finding
+  const handleUpdateFinding = async () => {
+    if (!editingFinding) return
+    
+    if (!formUrl.trim()) {
+      toast({
+        title: "Validation Error",
+        description: "URL/Asset is required",
+        variant: "destructive",
+      })
+      return
+    }
+    
+    setIsCreatingFinding(true) // Reuse this state for update too
+    
+    try {
+      // Handle Domain Watch update
+      if (editingFinding.section === "Domain Watch") {
+        // Extract and validate domain from URL
+        const domain = extractDomainFromUrl(formUrl)
+        if (!domain) {
+          toast({
+            title: "Validation Error",
+            description: "Please enter a valid domain URL",
+            variant: "destructive",
+          })
+          setIsCreatingFinding(false)
+          return
+        }
+        
+        // Map UI severity to API severity
+        const apiSeverity = severityToApiMap[formSeverity] || "HIGH"
+        
+        // Convert tags to array
+        const tagsArray = formTags
+          .split(",")
+          .map((tag) => tag.trim())
+          .filter((tag) => tag.length > 0)
+        
+        // Extract org_id from finding
+        const orgId = extractOrgIdFromFinding(editingFinding)
+        if (!orgId) {
+          toast({
+            title: "Error",
+            description: "Could not determine organization for this finding",
+            variant: "destructive",
+          })
+          setIsCreatingFinding(false)
+          return
+        }
+        
+        // Prepare request body
+        const requestBody: any = {
+          domain: domain,
+          severity: apiSeverity,
+          org_id: orgId, // Add organization ID
+        }
+        
+        if (tagsArray.length > 0) {
+          requestBody.tags = tagsArray
+        }
+        
+        const domainId = extractDomainId(editingFinding)
+        
+        if (!domainId) {
+          toast({
+            title: "Error",
+            description: "Invalid domain ID",
+            variant: "destructive",
+          })
+          setIsCreatingFinding(false)
+          return
+        }
+        
+        const response = await apiClient.patch(`/domain-watch/impersonated-domains/${domainId}`, requestBody)
+      
+      if (response.error) {
+        toast({
+          title: "Error",
+          description: response.error?.message || response.error || "Failed to update domain",
+          variant: "destructive",
+        })
+        setIsCreatingFinding(false)
+        return
+      }
+      
+      toast({
+        title: "Success",
+        description: "Domain updated successfully",
+      })
+      
+      // Reset form
+      setFormUrl("")
+      setFormTags("")
+      setFormSeverity("Medium")
+      setFormOrganizationId(availableOrganizations[0]?.id || null)
+      setIsEditingFinding(false)
+      setEditingFinding(null)
+      setShowDialog(false)
+      
+        // Refresh domain watch data
+        await refetchDomainWatch()
+        return
+      }
+      
+      // Handle Social Media - Brand Impersonation update
+      if (editingFinding.section === "Social Media" && editingFinding.subsection === "Brand Impersonation") {
+        const findingId = extractDomainId(editingFinding) || editingFinding.id
+        
+        if (!findingId) {
+          toast({
+            title: "Error",
+            description: "Invalid finding ID",
+            variant: "destructive",
+          })
+          setIsCreatingFinding(false)
+          return
+        }
+        
+        const tagsArray = formTags
+          .split(",")
+          .map((tag) => tag.trim())
+          .filter((tag) => tag.length > 0)
+        
+        // Extract org_id from finding
+        const orgId = extractOrgIdFromFinding(editingFinding)
+        if (!orgId) {
+          toast({
+            title: "Error",
+            description: "Could not determine organization for this finding",
+            variant: "destructive",
+          })
+          setIsCreatingFinding(false)
+          return
+        }
+        
+        const requestBody: any = {
+          url: formUrl.trim(),
+          org_id: orgId, // Add organization ID
+        }
+        
+        if (tagsArray.length > 0) {
+          requestBody.tags = tagsArray
+        }
+        
+        const response = await apiClient.patch(`/social-media/brand-impersonation/${findingId}`, requestBody)
+        
+        if (response.error) {
+          toast({
+            title: "Error",
+            description: response.error?.message || response.error || "Failed to update brand impersonation",
+            variant: "destructive",
+          })
+          setIsCreatingFinding(false)
+          return
+        }
+        
+        toast({
+          title: "Success",
+          description: "Brand impersonation updated successfully",
+        })
+        
+        // Reset form
+        setFormUrl("")
+        setFormTags("")
+        setFormSeverity("Medium")
+        setIsEditingFinding(false)
+        setEditingFinding(null)
+        setShowDialog(false)
+        
+        // Refresh social media data
+        await refetchSocialMedia()
+        return
+      }
+      
+      // Handle Social Media - VVIP Impersonation update
+      if (editingFinding.section === "Social Media" && editingFinding.subsection === "VVIP Impersonation") {
+        const findingId = extractDomainId(editingFinding) || editingFinding.id
+        
+        if (!findingId) {
+          toast({
+            title: "Error",
+            description: "Invalid finding ID",
+            variant: "destructive",
+          })
+          setIsCreatingFinding(false)
+          return
+        }
+        
+        const tagsArray = formTags
+          .split(",")
+          .map((tag) => tag.trim())
+          .filter((tag) => tag.length > 0)
+        
+        // Extract org_id from finding
+        const orgId = extractOrgIdFromFinding(editingFinding)
+        if (!orgId) {
+          toast({
+            title: "Error",
+            description: "Could not determine organization for this finding",
+            variant: "destructive",
+          })
+          setIsCreatingFinding(false)
+          return
+        }
+        
+        const requestBody: any = {
+          url: formUrl.trim(),
+          targetExecutive: "Executive", // Default value
+          org_id: orgId, // Add organization ID
+        }
+        
+        if (tagsArray.length > 0) {
+          requestBody.tags = tagsArray
+        }
+        
+        const response = await apiClient.patch(`/social-media/vvip-impersonation/${findingId}`, requestBody)
+        
+        if (response.error) {
+          toast({
+            title: "Error",
+            description: response.error?.message || response.error || "Failed to update VVIP impersonation",
+            variant: "destructive",
+          })
+          setIsCreatingFinding(false)
+          return
+        }
+        
+        toast({
+          title: "Success",
+          description: "VVIP impersonation updated successfully",
+        })
+        
+        // Reset form
+        setFormUrl("")
+        setFormTags("")
+        setFormSeverity("Medium")
+        setIsEditingFinding(false)
+        setEditingFinding(null)
+        setShowDialog(false)
+        
+        // Refresh social media data
+        await refetchSocialMedia()
+        return
+      }
+      
+      // Handle Data Exposure - Exposed Docs update
+      if (editingFinding.section === "Data Exposure" && editingFinding.subsection === "Exposed Docs") {
+        const findingId = extractDomainId(editingFinding) || editingFinding.id
+        
+        if (!findingId) {
+          toast({
+            title: "Error",
+            description: "Invalid finding ID",
+            variant: "destructive",
+          })
+          setIsCreatingFinding(false)
+          return
+        }
+        
+        const tagsArray = formTags
+          .split(",")
+          .map((tag) => tag.trim())
+          .filter((tag) => tag.length > 0)
+        
+        const requestBody: any = {
+          url: formUrl.trim(),
+        }
+        
+        if (tagsArray.length > 0) {
+          requestBody.tags = tagsArray
+        }
+        
+        // Extract org_id from finding
+        const orgId = extractOrgIdFromFinding(editingFinding)
+        if (!orgId) {
+          toast({
+            title: "Error",
+            description: "Could not determine organization for this finding",
+            variant: "destructive",
+          })
+          setIsCreatingFinding(false)
+          return
+        }
+        requestBody.org_id = orgId // Add organization ID
+        
+        const response = await apiClient.patch(`/data-exposure/exposed-docs/${findingId}`, requestBody)
+        
+        if (response.error) {
+          toast({
+            title: "Error",
+            description: response.error?.message || response.error || "Failed to update exposed document",
+            variant: "destructive",
+          })
+          setIsCreatingFinding(false)
+          return
+        }
+        
+        toast({
+          title: "Success",
+          description: "Exposed document updated successfully",
+        })
+        
+        // Reset form
+        setFormUrl("")
+        setFormTags("")
+        setFormSeverity("Medium")
+        setIsEditingFinding(false)
+        setEditingFinding(null)
+        setShowDialog(false)
+        
+        // Refresh data exposure data
+        await refetchDataExposure()
+        return
+      }
+      
+      // Handle Data Exposure - Exposed Emails update
+      if (editingFinding.section === "Data Exposure" && editingFinding.subsection === "Exposed Emails") {
+        const findingId = extractDomainId(editingFinding) || editingFinding.id
+        
+        if (!findingId) {
+          toast({
+            title: "Error",
+            description: "Invalid finding ID",
+            variant: "destructive",
+          })
+          setIsCreatingFinding(false)
+          return
+        }
+        
+        const validation = validateAndPrepareDataExposureBody(formUrl, formTags, formOrganizationId, formSeverity)
+        
+        if (!validation.isValid) {
+          toast({
+            title: "Validation Error",
+            description: validation.error || "Invalid input",
+            variant: "destructive",
+          })
+          setIsCreatingFinding(false)
+          return
+        }
+        
+        const response = await apiClient.patch(`/data-exposure/exposed-emails/${findingId}`, validation.requestBody!)
+        
+        if (response.error) {
+          toast({
+            title: "Error",
+            description: response.error?.message || response.error || "Failed to update exposed email",
+            variant: "destructive",
+          })
+          setIsCreatingFinding(false)
+          return
+        }
+        
+        toast({
+          title: "Success",
+          description: "Exposed email updated successfully",
+        })
+        
+        // Reset form
+        setFormUrl("")
+        setFormTags("")
+        setFormSeverity("Medium")
+        setIsEditingFinding(false)
+        setEditingFinding(null)
+        setShowDialog(false)
+        
+        // Refresh data exposure data
+        await refetchDataExposure()
+        return
+      }
+      
+      // Handle Data Exposure - Exposed Tokens update
+      if (editingFinding.section === "Data Exposure" && editingFinding.subsection === "Exposed Tokens") {
+        const findingId = extractDomainId(editingFinding) || editingFinding.id
+        
+        if (!findingId) {
+          toast({
+            title: "Error",
+            description: "Invalid finding ID",
+            variant: "destructive",
+          })
+          setIsCreatingFinding(false)
+          return
+        }
+        
+        const validation = validateAndPrepareDataExposureBody(formUrl, formTags, formOrganizationId, formSeverity)
+        
+        if (!validation.isValid) {
+          toast({
+            title: "Validation Error",
+            description: validation.error || "Invalid input",
+            variant: "destructive",
+          })
+          setIsCreatingFinding(false)
+          return
+        }
+        
+        const response = await apiClient.patch(`/data-exposure/exposed-tokens/${findingId}`, validation.requestBody!)
+        
+        if (response.error) {
+          toast({
+            title: "Error",
+            description: response.error?.message || response.error || "Failed to update exposed token",
+            variant: "destructive",
+          })
+          setIsCreatingFinding(false)
+          return
+        }
+        
+        toast({
+          title: "Success",
+          description: "Exposed token updated successfully",
+        })
+        
+        // Reset form
+        setFormUrl("")
+        setFormTags("")
+        setFormSeverity("Medium")
+        setIsEditingFinding(false)
+        setEditingFinding(null)
+        setShowDialog(false)
+        
+        // Refresh data exposure data
+        await refetchDataExposure()
+        return
+      }
+      
+      // Handle Data Exposure - Exposed Repositories update
+      if (editingFinding.section === "Data Exposure" && editingFinding.subsection === "Exposed Repositories") {
+        const findingId = extractDomainId(editingFinding) || editingFinding.id
+        
+        if (!findingId) {
+          toast({
+            title: "Error",
+            description: "Invalid finding ID",
+            variant: "destructive",
+          })
+          setIsCreatingFinding(false)
+          return
+        }
+        
+        const validation = validateAndPrepareDataExposureBody(formUrl, formTags, formOrganizationId, formSeverity)
+        
+        if (!validation.isValid) {
+          toast({
+            title: "Validation Error",
+            description: validation.error || "Invalid input",
+            variant: "destructive",
+          })
+          setIsCreatingFinding(false)
+          return
+        }
+        
+        const response = await apiClient.patch(`/data-exposure/exposed-repos/${findingId}`, validation.requestBody!)
+        
+        if (response.error) {
+          toast({
+            title: "Error",
+            description: response.error?.message || response.error || "Failed to update exposed repository",
+            variant: "destructive",
+          })
+          setIsCreatingFinding(false)
+          return
+        }
+        
+        toast({
+          title: "Success",
+          description: "Exposed repository updated successfully",
+        })
+        
+        // Reset form
+        setFormUrl("")
+        setFormTags("")
+        setFormSeverity("Medium")
+        setIsEditingFinding(false)
+        setEditingFinding(null)
+        setShowDialog(false)
+        
+        // Refresh data exposure data
+        await refetchDataExposure()
+        return
+      }
+      
+      // Handle Data Exposure - Exposed Buckets update
+      if (editingFinding.section === "Data Exposure" && editingFinding.subsection === "Exposed Buckets") {
+        const findingId = extractDomainId(editingFinding) || editingFinding.id
+        
+        if (!findingId) {
+          toast({
+            title: "Error",
+            description: "Invalid finding ID",
+            variant: "destructive",
+          })
+          setIsCreatingFinding(false)
+          return
+        }
+        
+        const validation = validateAndPrepareDataExposureBody(formUrl, formTags, formOrganizationId, formSeverity)
+        
+        if (!validation.isValid) {
+          toast({
+            title: "Validation Error",
+            description: validation.error || "Invalid input",
+            variant: "destructive",
+          })
+          setIsCreatingFinding(false)
+          return
+        }
+        
+        const response = await apiClient.patch(`/data-exposure/exposed-buckets/${findingId}`, validation.requestBody!)
+        
+        if (response.error) {
+          toast({
+            title: "Error",
+            description: response.error?.message || response.error || "Failed to update exposed bucket",
+            variant: "destructive",
+          })
+          setIsCreatingFinding(false)
+          return
+        }
+        
+        toast({
+          title: "Success",
+          description: "Exposed bucket updated successfully",
+        })
+        
+        // Reset form
+        setFormUrl("")
+        setFormTags("")
+        setFormSeverity("Medium")
+        setIsEditingFinding(false)
+        setEditingFinding(null)
+        setShowDialog(false)
+        
+        // Refresh data exposure data
+        await refetchDataExposure()
+        return
+      }
+      
+      // Handle Data Exposure - Exposed Pastes update
+      if (editingFinding.section === "Data Exposure" && editingFinding.subsection === "Exposed Pastes") {
+        const findingId = extractDomainId(editingFinding) || editingFinding.id
+        
+        if (!findingId) {
+          toast({
+            title: "Error",
+            description: "Invalid finding ID",
+            variant: "destructive",
+          })
+          setIsCreatingFinding(false)
+          return
+        }
+        
+        const validation = validateAndPrepareDataExposureBody(formUrl, formTags, formOrganizationId, formSeverity)
+        
+        if (!validation.isValid) {
+          toast({
+            title: "Validation Error",
+            description: validation.error || "Invalid input",
+            variant: "destructive",
+          })
+          setIsCreatingFinding(false)
+          return
+        }
+        
+        // Note: Exposed Pastes uses pasteUrl instead of url
+        const requestBody = { ...validation.requestBody!, pasteUrl: validation.requestBody!.url, url: undefined }
+        delete requestBody.url
+        
+        const response = await apiClient.patch(`/data-exposure/exposed-pastes/${findingId}`, requestBody)
+        
+        if (response.error) {
+          toast({
+            title: "Error",
+            description: response.error?.message || response.error || "Failed to update exposed paste",
+            variant: "destructive",
+          })
+          setIsCreatingFinding(false)
+          return
+        }
+        
+        toast({
+          title: "Success",
+          description: "Exposed paste updated successfully",
+        })
+        
+        // Reset form
+        setFormUrl("")
+        setFormTags("")
+        setFormSeverity("Medium")
+        setIsEditingFinding(false)
+        setEditingFinding(null)
+        setShowDialog(false)
+        
+        // Refresh data exposure data
+        await refetchDataExposure()
+        return
+      }
+      
+      // Handle Malicious Sites - Phishing update
+      if (editingFinding.section === "Malicious Sites" && editingFinding.subsection === "Phishing") {
+        const findingId = extractDomainId(editingFinding) || editingFinding.id
+        
+        if (!findingId) {
+          toast({
+            title: "Error",
+            description: "Invalid finding ID",
+            variant: "destructive",
+          })
+          setIsCreatingFinding(false)
+          return
+        }
+        
+        // Extract org_id from finding
+        const orgId = extractOrgIdFromFinding(editingFinding)
+        if (!orgId) {
+          toast({
+            title: "Error",
+            description: "Could not determine organization for this finding",
+            variant: "destructive",
+          })
+          setIsCreatingFinding(false)
+          return
+        }
+        
+        // Validate URL
+        if (!formUrl.trim()) {
+          toast({
+            title: "Validation Error",
+            description: "URL/Asset is required",
+            variant: "destructive",
+          })
+          setIsCreatingFinding(false)
+          return
+        }
+        
+        if (!isValidUrl(formUrl.trim())) {
+          toast({
+            title: "Validation Error",
+            description: "Please enter a valid URL (must start with http:// or https://)",
+            variant: "destructive",
+          })
+          setIsCreatingFinding(false)
+          return
+        }
+        
+        // Extract domain from URL
+        const domain = extractDomainFromUrl(formUrl.trim())
+        if (!domain) {
+          toast({
+            title: "Validation Error",
+            description: "Could not extract domain from URL",
+            variant: "destructive",
+          })
+          setIsCreatingFinding(false)
+          return
+        }
+        
+        // Map UI severity to API severity
+        const apiSeverity = severityToApiMap[formSeverity] || "MEDIUM"
+        
+        // Convert tags to array
+        const tagsArray = formTags
+          .split(",")
+          .map((tag) => tag.trim())
+          .filter((tag) => tag.length > 0)
+          .slice(0, 50)
+        
+        // Prepare request body
+        const requestBody: any = {
+          url: formUrl.trim(),
+          domain: domain,
+          severity: apiSeverity,
+          status: statusToApiMap[statusOverrides[editingFinding.id] || editingFinding.status] || "MONITOR",
+          org_id: orgId, // Add organization ID
+        }
+        
+        if (tagsArray.length > 0) {
+          requestBody.tags = tagsArray
+        }
+        
+        const response = await apiClient.patch(`/malicious-sites/phishing/${findingId}`, requestBody)
+        
+        if (response.error) {
+          toast({
+            title: "Error",
+            description: response.error?.message || response.error || "Failed to update phishing finding",
+            variant: "destructive",
+          })
+          setIsCreatingFinding(false)
+          return
+        }
+        
+        toast({
+          title: "Success",
+          description: "Phishing finding updated successfully",
+        })
+        
+        // Reset form
+        setFormUrl("")
+        setFormTags("")
+        setFormSeverity("Medium")
+        setIsEditingFinding(false)
+        setEditingFinding(null)
+        setShowDialog(false)
+        
+        // Refresh malicious sites data
+        await refetchMaliciousSites()
+        return
+      }
+      
+      // Handle Malicious Sites - Bogus Site update
+      if (editingFinding.section === "Malicious Sites" && editingFinding.subsection === "Bogus Site") {
+        const findingId = extractDomainId(editingFinding) || editingFinding.id
+        
+        if (!findingId) {
+          toast({
+            title: "Error",
+            description: "Invalid finding ID",
+            variant: "destructive",
+          })
+          setIsCreatingFinding(false)
+          return
+        }
+        
+        if (!formUrl.trim()) {
+          toast({
+            title: "Validation Error",
+            description: "URL is required",
+            variant: "destructive",
+          })
+          setIsCreatingFinding(false)
+          return
+        }
+        
+        // Validate URL format
+        if (!isValidUrl(formUrl.trim())) {
+          toast({
+            title: "Validation Error",
+            description: "Please enter a valid URL (must start with http:// or https://)",
+            variant: "destructive",
+          })
+          setIsCreatingFinding(false)
+          return
+        }
+        
+        // Extract domain from URL
+        const domain = extractDomainFromUrl(formUrl.trim())
+        if (!domain) {
+          toast({
+            title: "Validation Error",
+            description: "Could not extract domain from URL. Please provide a valid URL.",
+            variant: "destructive",
+          })
+          setIsCreatingFinding(false)
+          return
+        }
+        
+        // Map UI severity to API severity
+        const apiSeverity = severityToApiMap[formSeverity] || "MEDIUM"
+        
+        // Extract org_id from finding
+        const orgId = extractOrgIdFromFinding(editingFinding)
+        if (!orgId) {
+          toast({
+            title: "Error",
+            description: "Could not determine organization for this finding",
+            variant: "destructive",
+          })
+          setIsCreatingFinding(false)
+          return
+        }
+        
+        // Prepare request body
+        const requestBody: any = {
+          url: formUrl.trim(),
+          domain: domain,
+          severity: apiSeverity,
+          status: statusToApiMap[statusOverrides[editingFinding.id] || editingFinding.status] || "MONITOR",
+          org_id: orgId, // Add organization ID
+        }
+        
+        const response = await apiClient.patch(`/malicious-sites/bogus-site/${findingId}`, requestBody)
+        
+        if (response.error) {
+          toast({
+            title: "Error",
+            description: response.error?.message || response.error || "Failed to update bogus site finding",
+            variant: "destructive",
+          })
+          setIsCreatingFinding(false)
+          return
+        }
+        
+        toast({
+          title: "Success",
+          description: "Bogus site finding updated successfully",
+        })
+        
+        // Reset form
+        setFormUrl("")
+        setFormTags("")
+        setFormSeverity("Medium")
+        setIsEditingFinding(false)
+        setEditingFinding(null)
+        setShowDialog(false)
+        
+        // Refresh malicious sites data
+        await refetchMaliciousSites()
+        return
+      }
+      
+      // Handle Malicious Sites - Clone Site update
+      if (editingFinding.section === "Malicious Sites" && editingFinding.subsection === "Clone Site") {
+        const findingId = extractDomainId(editingFinding) || editingFinding.id
+        
+        if (!findingId) {
+          toast({
+            title: "Error",
+            description: "Invalid finding ID",
+            variant: "destructive",
+          })
+          setIsCreatingFinding(false)
+          return
+        }
+        
+        if (!formUrl.trim()) {
+          toast({
+            title: "Validation Error",
+            description: "URL is required",
+            variant: "destructive",
+          })
+          setIsCreatingFinding(false)
+          return
+        }
+        
+        // Validate URL format
+        if (!isValidUrl(formUrl.trim())) {
+          toast({
+            title: "Validation Error",
+            description: "Please enter a valid URL (must start with http:// or https://)",
+            variant: "destructive",
+          })
+          setIsCreatingFinding(false)
+          return
+        }
+        
+        // Map UI severity to API severity
+        const apiSeverity = severityToApiMap[formSeverity] || "MEDIUM"
+        
+        // Extract org_id from finding
+        const orgId = extractOrgIdFromFinding(editingFinding)
+        if (!orgId) {
+          toast({
+            title: "Error",
+            description: "Could not determine organization for this finding",
+            variant: "destructive",
+          })
+          setIsCreatingFinding(false)
+          return
+        }
+        
+        // Prepare request body
+        const requestBody: any = {
+          url: formUrl.trim(),
+          severity: apiSeverity,
+          status: statusToApiMap[statusOverrides[editingFinding.id] || editingFinding.status] || "MONITOR",
+          org_id: orgId, // Add organization ID
+        }
+        
+        const response = await apiClient.patch(`/malicious-sites/clone-site/${findingId}`, requestBody)
+        
+        if (response.error) {
+          toast({
+            title: "Error",
+            description: response.error?.message || response.error || "Failed to update clone site finding",
+            variant: "destructive",
+          })
+          setIsCreatingFinding(false)
+          return
+        }
+        
+        toast({
+          title: "Success",
+          description: "Clone site finding updated successfully",
+        })
+        
+        // Reset form
+        setFormUrl("")
+        setFormTags("")
+        setFormSeverity("Medium")
+        setIsEditingFinding(false)
+        setEditingFinding(null)
+        setShowDialog(false)
+        
+        // Refresh malicious sites data
+        await refetchMaliciousSites()
+        return
+      }
+      
+      // Handle Malicious Sites - Fake Survey update
+      if (editingFinding.section === "Malicious Sites" && editingFinding.subsection === "Fake Survey") {
+        const findingId = extractDomainId(editingFinding) || editingFinding.id
+        
+        if (!findingId) {
+          toast({
+            title: "Error",
+            description: "Invalid finding ID",
+            variant: "destructive",
+          })
+          setIsCreatingFinding(false)
+          return
+        }
+        
+        if (!formUrl.trim()) {
+          toast({
+            title: "Validation Error",
+            description: "URL is required",
+            variant: "destructive",
+          })
+          setIsCreatingFinding(false)
+          return
+        }
+        
+        // Validate URL format
+        if (!isValidUrl(formUrl.trim())) {
+          toast({
+            title: "Validation Error",
+            description: "Please enter a valid URL (must start with http:// or https://)",
+            variant: "destructive",
+          })
+          setIsCreatingFinding(false)
+          return
+        }
+        
+        // Map UI severity to API severity
+        const apiSeverity = severityToApiMap[formSeverity] || "MEDIUM"
+        
+        // Extract org_id from finding
+        const orgId = extractOrgIdFromFinding(editingFinding)
+        if (!orgId) {
+          toast({
+            title: "Error",
+            description: "Could not determine organization for this finding",
+            variant: "destructive",
+          })
+          setIsCreatingFinding(false)
+          return
+        }
+        
+        // Prepare request body
+        const requestBody: any = {
+          url: formUrl.trim(),
+          severity: apiSeverity,
+          status: statusToApiMap[statusOverrides[editingFinding.id] || editingFinding.status] || "MONITOR",
+          org_id: orgId, // Add organization ID
+        }
+        
+        const response = await apiClient.patch(`/malicious-sites/fake-survey/${findingId}`, requestBody)
+        
+        if (response.error) {
+          toast({
+            title: "Error",
+            description: response.error?.message || response.error || "Failed to update fake survey finding",
+            variant: "destructive",
+          })
+          setIsCreatingFinding(false)
+          return
+        }
+        
+        toast({
+          title: "Success",
+          description: "Fake survey finding updated successfully",
+        })
+        
+        // Reset form
+        setFormUrl("")
+        setFormTags("")
+        setFormSeverity("Medium")
+        setIsEditingFinding(false)
+        setEditingFinding(null)
+        setShowDialog(false)
+        
+        // Refresh malicious sites data
+        await refetchMaliciousSites()
+        return
+      }
+      
+      // Handle Malicious Sites - Malicious Redirect update
+      if (editingFinding.section === "Malicious Sites" && editingFinding.subsection === "Malicious Redirect") {
+        const findingId = extractDomainId(editingFinding) || editingFinding.id
+        
+        if (!findingId) {
+          toast({
+            title: "Error",
+            description: "Invalid finding ID",
+            variant: "destructive",
+          })
+          setIsCreatingFinding(false)
+          return
+        }
+        
+        if (!formUrl.trim()) {
+          toast({
+            title: "Validation Error",
+            description: "URL/Asset is required",
+            variant: "destructive",
+          })
+          setIsCreatingFinding(false)
+          return
+        }
+        
+        // Validate URL format
+        if (!isValidUrl(formUrl.trim())) {
+          toast({
+            title: "Validation Error",
+            description: "Please enter a valid URL (must start with http:// or https://)",
+            variant: "destructive",
+          })
+          setIsCreatingFinding(false)
+          return
+        }
+        
+        // Extract org_id from finding
+        const orgId = extractOrgIdFromFinding(editingFinding)
+        if (!orgId) {
+          toast({
+            title: "Error",
+            description: "Could not determine organization for this finding",
+            variant: "destructive",
+          })
+          setIsCreatingFinding(false)
+          return
+        }
+        
+        // Malicious Redirect uses sourceUrl instead of url
+        const requestBody: any = {
+          sourceUrl: formUrl.trim(),
+          severity: severityToApiMap[formSeverity] || "MEDIUM",
+          status: statusToApiMap[statusOverrides[editingFinding.id] || editingFinding.status] || "MONITOR",
+          org_id: orgId, // Add organization ID
+        }
+        
+        const response = await apiClient.patch(`/malicious-sites/malicious-redirect/${findingId}`, requestBody)
+        
+        if (response.error) {
+          toast({
+            title: "Error",
+            description: response.error?.message || response.error || "Failed to update malicious redirect finding",
+            variant: "destructive",
+          })
+          setIsCreatingFinding(false)
+          return
+        }
+        
+        toast({
+          title: "Success",
+          description: "Malicious redirect finding updated successfully",
+        })
+        
+        // Reset form
+        setFormUrl("")
+        setFormTags("")
+        setFormSeverity("Medium")
+        setIsEditingFinding(false)
+        setEditingFinding(null)
+        setShowDialog(false)
+        
+        // Refresh malicious sites data
+        await refetchMaliciousSites()
+        return
+      }
+      
+      // Handle Fake Ads - Social Media Ads update
+      if (editingFinding.section === "Fake Ads" && editingFinding.subsection === "Social Media Ads") {
+        const findingId = extractDomainId(editingFinding) || editingFinding.id
+        
+        if (!findingId) {
+          toast({
+            title: "Error",
+            description: "Invalid finding ID",
+            variant: "destructive",
+          })
+          setIsCreatingFinding(false)
+          return
+        }
+        
+        if (!formUrl.trim()) {
+          toast({
+            title: "Validation Error",
+            description: "Ad URL is required",
+            variant: "destructive",
+          })
+          setIsCreatingFinding(false)
+          return
+        }
+        
+        // Normalize URL
+        const normalizedUrl = normalizeUrl(formUrl.trim())
+        
+        // Validate URL format
+        if (!isValidUrl(normalizedUrl)) {
+          toast({
+            title: "Validation Error",
+            description: "Please enter a valid URL",
+            variant: "destructive",
+          })
+          setIsCreatingFinding(false)
+          return
+        }
+        
+        // Extract org_id from finding
+        const orgId = extractOrgIdFromFinding(editingFinding)
+        if (!orgId) {
+          toast({
+            title: "Error",
+            description: "Could not determine organization for this finding",
+            variant: "destructive",
+          })
+          setIsCreatingFinding(false)
+          return
+        }
+        
+        // Convert tags to array
+        const tagsArray = formTags
+          .split(",")
+          .map((tag) => tag.trim())
+          .filter((tag) => tag.length > 0)
+          .slice(0, 50)
+        
+        // Prepare request body
+        const requestBody: any = {
+          adUrl: normalizedUrl,
+          org_id: orgId, // Add organization ID
+        }
+        
+        if (tagsArray.length > 0) {
+          requestBody.tags = tagsArray
+        }
+        
+        const response = await apiClient.patch(`/malvertising/social-media-ads/${findingId}`, requestBody)
+        
+        if (response.error) {
+          toast({
+            title: "Error",
+            description: response.error?.message || response.error || "Failed to update social media ad",
+            variant: "destructive",
+          })
+          setIsCreatingFinding(false)
+          return
+        }
+        
+        toast({
+          title: "Success",
+          description: "Social media ad updated successfully",
+        })
+        
+        // Reset form
+        setFormUrl("")
+        setFormTags("")
+        setFormSeverity("Medium")
+        setIsEditingFinding(false)
+        setEditingFinding(null)
+        setShowDialog(false)
+        
+        // Refresh fake ads data
+        await refetchFakeAds()
+        return
+      }
+      
+      // Handle Fake Ads - Google Ads update
+      if (editingFinding.section === "Fake Ads" && editingFinding.subsection === "Google Ads") {
+        const findingId = extractDomainId(editingFinding) || editingFinding.id
+        
+        if (!findingId) {
+          toast({
+            title: "Error",
+            description: "Invalid finding ID",
+            variant: "destructive",
+          })
+          setIsCreatingFinding(false)
+          return
+        }
+        
+        if (!formUrl.trim()) {
+          toast({
+            title: "Validation Error",
+            description: "Ad URL is required",
+            variant: "destructive",
+          })
+          setIsCreatingFinding(false)
+          return
+        }
+        
+        // Normalize URL
+        const normalizedUrl = normalizeUrl(formUrl.trim())
+        
+        // Validate URL format
+        if (!isValidUrl(normalizedUrl)) {
+          toast({
+            title: "Validation Error",
+            description: "Please enter a valid URL",
+            variant: "destructive",
+          })
+          setIsCreatingFinding(false)
+          return
+        }
+        
+        // Extract org_id from finding
+        const orgId = extractOrgIdFromFinding(editingFinding)
+        if (!orgId) {
+          toast({
+            title: "Error",
+            description: "Could not determine organization for this finding",
+            variant: "destructive",
+          })
+          setIsCreatingFinding(false)
+          return
+        }
+        
+        // Convert tags to array
+        const tagsArray = formTags
+          .split(",")
+          .map((tag) => tag.trim())
+          .filter((tag) => tag.length > 0)
+          .slice(0, 50)
+        
+        // Prepare request body
+        const requestBody: any = {
+          adUrl: normalizedUrl,
+          org_id: orgId, // Add organization ID
+        }
+        
+        if (tagsArray.length > 0) {
+          requestBody.tags = tagsArray
+        }
+        
+        const response = await apiClient.patch(`/malvertising/google-ads/${findingId}`, requestBody)
+        
+        if (response.error) {
+          toast({
+            title: "Error",
+            description: response.error?.message || response.error || "Failed to update Google ad",
+            variant: "destructive",
+          })
+          setIsCreatingFinding(false)
+          return
+        }
+        
+        toast({
+          title: "Success",
+          description: "Google ad updated successfully",
+        })
+        
+        // Reset form
+        setFormUrl("")
+        setFormTags("")
+        setFormSeverity("Medium")
+        setIsEditingFinding(false)
+        setEditingFinding(null)
+        setShowDialog(false)
+        
+        // Refresh fake ads data
+        await refetchFakeAds()
+        return
+      }
+      
+      // Unknown section
+      toast({
+        title: "Error",
+        description: "Unknown section for update",
+        variant: "destructive",
+      })
+      setIsCreatingFinding(false)
+    } catch (error: any) {
+      toast({
+        title: "Error",
+        description: error?.message || "Failed to update finding",
+        variant: "destructive",
+      })
+    } finally {
+      setIsCreatingFinding(false)
+    }
+  }
 
   const openManualCreate = (section: string, subsection: string) => {
     setFormSection(section)
     setFormSubsection(subsection)
+    setIsEditingFinding(false)
+    setEditingFinding(null)
+    // Reset form
+    setFormUrl("")
+    setFormTags("")
+    setFormSeverity("Medium")
+    setFormOrganizationId(availableOrganizations[0]?.id || null)
     setShowDialog(true)
   }
 
@@ -1255,15 +4339,453 @@ export default function WorkspacePage() {
     return section.subsections
   }
 
-  const handleFindingStatusChange = (findingId: string, nextStatus: string) => {
-    const currentStatus = statusOverrides[findingId] ?? findings.find((finding) => finding.id === findingId)?.status
+  const handleFindingStatusChange = async (findingId: string, nextStatus: string) => {
+    const finding = allFindings.find((f) => f.id === findingId)
+    const currentStatus = statusOverrides[findingId] ?? finding?.status
+    
+    // If it's a Domain Watch finding, update via API
+    if (finding?.section === "Domain Watch") {
+      setIsUpdatingStatus(findingId)
+      
+      try {
+        // Map UI status to API status (uppercase)
+        const apiStatus = statusToApiMap[nextStatus] || "MONITOR"
+        
+        const domainId = extractDomainId(finding) || findingId
+        
+        if (!domainId) {
+          toast({
+            title: "Error",
+            description: "Invalid domain ID",
+            variant: "destructive",
+          })
+          setIsUpdatingStatus(null)
+          return
+        }
+        
+        // Extract org_id from finding
+        const orgId = extractOrgIdFromFinding(finding)
+        if (!orgId) {
+          toast({
+            title: "Error",
+            description: "Could not determine organization for this finding",
+            variant: "destructive",
+          })
+          setIsUpdatingStatus(null)
+          return
+        }
+        
+        const response = await apiClient.patch(`/domain-watch/impersonated-domains/${domainId}`, {
+          status: apiStatus,
+          org_id: orgId, // Add organization ID
+        })
+        
+        if (response.error) {
+          toast({
+            title: "Error",
+            description: response.error?.message || response.error || "Failed to update status",
+            variant: "destructive",
+          })
+          setIsUpdatingStatus(null)
+          return
+        }
+        
+        // Update local state
+        setStatusOverrides((prev) => ({
+          ...prev,
+          [findingId]: nextStatus,
+        }))
+        
+        toast({
+          title: "Success",
+          description: "Status updated successfully",
+        })
+        
+        // Refresh domain watch data
+        await refetchDomainWatch()
+      } catch (error: any) {
+        toast({
+          title: "Error",
+          description: error?.message || "Failed to update status",
+          variant: "destructive",
+        })
+      } finally {
+        setIsUpdatingStatus(null)
+      }
+      return
+    }
+    
+    // If it's a Social Media finding, update via API
+    if (finding?.section === "Social Media") {
+      setIsUpdatingStatus(findingId)
+      
+      try {
+        // Map UI status to API status (uppercase)
+        const apiStatus = statusToApiMap[nextStatus] || "MONITOR"
+        
+        const findingIdStr = extractDomainId(finding) || findingId
+        
+        if (!findingIdStr) {
+          toast({
+            title: "Error",
+            description: "Invalid finding ID",
+            variant: "destructive",
+          })
+          setIsUpdatingStatus(null)
+          return
+        }
+        
+        let endpoint = ""
+        if (finding.subsection === "Brand Impersonation") {
+          endpoint = `/social-media/brand-impersonation/${findingIdStr}`
+        } else if (finding.subsection === "VVIP Impersonation") {
+          endpoint = `/social-media/vvip-impersonation/${findingIdStr}`
+        } else {
+          toast({
+            title: "Error",
+            description: "Unknown social media type",
+            variant: "destructive",
+          })
+          setIsUpdatingStatus(null)
+          return
+        }
+        
+        // Extract org_id from finding
+        const orgId = extractOrgIdFromFinding(finding)
+        if (!orgId) {
+          toast({
+            title: "Error",
+            description: "Could not determine organization for this finding",
+            variant: "destructive",
+          })
+          setIsUpdatingStatus(null)
+          return
+        }
+        
+        const response = await apiClient.patch(endpoint, {
+          status: apiStatus,
+          org_id: orgId, // Add organization ID
+        })
+        
+        if (response.error) {
+          toast({
+            title: "Error",
+            description: response.error?.message || response.error || "Failed to update status",
+            variant: "destructive",
+          })
+          setIsUpdatingStatus(null)
+          return
+        }
+        
+        // Update local state
+        setStatusOverrides((prev) => ({
+          ...prev,
+          [findingId]: nextStatus,
+        }))
+        
+        toast({
+          title: "Success",
+          description: "Status updated successfully",
+        })
+        
+        // Refresh social media data
+        await refetchSocialMedia()
+      } catch (error: any) {
+        toast({
+          title: "Error",
+          description: error?.message || "Failed to update status",
+          variant: "destructive",
+        })
+      } finally {
+        setIsUpdatingStatus(null)
+      }
+      return
+    }
+    
+    // If it's a Data Exposure finding, update via API
+    if (finding?.section === "Data Exposure") {
+      setIsUpdatingStatus(findingId)
+      
+      try {
+        // Map UI status to API status (uppercase)
+        const apiStatus = statusToApiMap[nextStatus] || "MONITOR"
+        
+        const findingIdStr = extractDomainId(finding) || findingId
+        
+        if (!findingIdStr) {
+          toast({
+            title: "Error",
+            description: "Invalid finding ID",
+            variant: "destructive",
+          })
+          setIsUpdatingStatus(null)
+          return
+        }
+        
+        let endpoint = ""
+        if (finding.subsection === "Exposed Docs") {
+          endpoint = `/data-exposure/exposed-docs/${findingIdStr}`
+        } else if (finding.subsection === "Exposed Emails") {
+          endpoint = `/data-exposure/exposed-emails/${findingIdStr}`
+        } else if (finding.subsection === "Exposed Tokens") {
+          endpoint = `/data-exposure/exposed-tokens/${findingIdStr}`
+        } else if (finding.subsection === "Exposed Repositories") {
+          endpoint = `/data-exposure/exposed-repos/${findingIdStr}`
+        } else if (finding.subsection === "Exposed Buckets") {
+          endpoint = `/data-exposure/exposed-buckets/${findingIdStr}`
+        } else if (finding.subsection === "Exposed Pastes") {
+          endpoint = `/data-exposure/exposed-pastes/${findingIdStr}`
+        } else {
+          toast({
+            title: "Error",
+            description: "Unknown data exposure type",
+            variant: "destructive",
+          })
+          setIsUpdatingStatus(null)
+          return
+        }
+        
+        // Extract org_id from finding
+        const orgId = extractOrgIdFromFinding(finding)
+        if (!orgId) {
+          toast({
+            title: "Error",
+            description: "Could not determine organization for this finding",
+            variant: "destructive",
+          })
+          setIsUpdatingStatus(null)
+          return
+        }
+        
+        const response = await apiClient.patch(endpoint, {
+          status: apiStatus,
+          org_id: orgId, // Add organization ID
+        })
+        
+        if (response.error) {
+          toast({
+            title: "Error",
+            description: response.error?.message || response.error || "Failed to update status",
+            variant: "destructive",
+          })
+          setIsUpdatingStatus(null)
+          return
+        }
+        
+        // Update local state
+        setStatusOverrides((prev) => ({
+          ...prev,
+          [findingId]: nextStatus,
+        }))
+        
+        toast({
+          title: "Success",
+          description: "Status updated successfully",
+        })
+        
+        // Refresh data exposure data
+        await refetchDataExposure()
+      } catch (error: any) {
+        toast({
+          title: "Error",
+          description: error?.message || "Failed to update status",
+          variant: "destructive",
+        })
+      } finally {
+        setIsUpdatingStatus(null)
+      }
+      return
+    }
+    
+    // If it's a Malicious Sites finding, update via API
+    if (finding?.section === "Malicious Sites") {
+      setIsUpdatingStatus(findingId)
+      
+      try {
+        // Map UI status to API status (uppercase)
+        const apiStatus = statusToApiMap[nextStatus] || "MONITOR"
+        
+        const findingIdStr = extractDomainId(finding) || findingId
+        
+        if (!findingIdStr) {
+          toast({
+            title: "Error",
+            description: "Invalid finding ID",
+            variant: "destructive",
+          })
+          setIsUpdatingStatus(null)
+          return
+        }
+        
+        let endpoint = ""
+        if (finding.subsection === "Phishing") {
+          endpoint = `/malicious-sites/phishing/${findingIdStr}`
+        } else if (finding.subsection === "Bogus Site") {
+          endpoint = `/malicious-sites/bogus-site/${findingIdStr}`
+        } else if (finding.subsection === "Clone Site") {
+          endpoint = `/malicious-sites/clone-site/${findingIdStr}`
+        } else if (finding.subsection === "Fake Survey") {
+          endpoint = `/malicious-sites/fake-survey/${findingIdStr}`
+        } else if (finding.subsection === "Malicious Redirect") {
+          endpoint = `/malicious-sites/malicious-redirect/${findingIdStr}`
+        } else {
+          toast({
+            title: "Error",
+            description: "Unknown malicious sites type",
+            variant: "destructive",
+          })
+          setIsUpdatingStatus(null)
+          return
+        }
+        
+        // Extract org_id from finding
+        const orgId = extractOrgIdFromFinding(finding)
+        if (!orgId) {
+          toast({
+            title: "Error",
+            description: "Could not determine organization for this finding",
+            variant: "destructive",
+          })
+          setIsUpdatingStatus(null)
+          return
+        }
+        
+        const response = await apiClient.patch(endpoint, {
+          status: apiStatus,
+          org_id: orgId, // Add organization ID
+        })
+        
+        if (response.error) {
+          toast({
+            title: "Error",
+            description: response.error?.message || response.error || "Failed to update status",
+            variant: "destructive",
+          })
+          setIsUpdatingStatus(null)
+          return
+        }
+        
+        // Update local state
+        setStatusOverrides((prev) => ({
+          ...prev,
+          [findingId]: nextStatus,
+        }))
+        
+        toast({
+          title: "Success",
+          description: "Status updated successfully",
+        })
+        
+        // Refresh malicious sites data
+        await refetchMaliciousSites()
+      } catch (error: any) {
+        toast({
+          title: "Error",
+          description: error?.message || "Failed to update status",
+          variant: "destructive",
+        })
+      } finally {
+        setIsUpdatingStatus(null)
+      }
+      return
+    }
+    
+    // If it's a Fake Ads finding, update via API
+    if (finding?.section === "Fake Ads") {
+      setIsUpdatingStatus(findingId)
+      
+      try {
+        // Map UI status to API status (uppercase)
+        const apiStatus = statusToApiMap[nextStatus] || "MONITOR"
+        
+        const findingIdStr = extractDomainId(finding) || findingId
+        
+        if (!findingIdStr) {
+          toast({
+            title: "Error",
+            description: "Invalid finding ID",
+            variant: "destructive",
+          })
+          setIsUpdatingStatus(null)
+          return
+        }
+        
+        let endpoint = ""
+        if (finding.subsection === "Social Media Ads") {
+          endpoint = `/malvertising/social-media-ads/${findingIdStr}`
+        } else if (finding.subsection === "Google Ads") {
+          endpoint = `/malvertising/google-ads/${findingIdStr}`
+        } else {
+          toast({
+            title: "Error",
+            description: "Unknown fake ads type",
+            variant: "destructive",
+          })
+          setIsUpdatingStatus(null)
+          return
+        }
+        
+        // Extract org_id from finding
+        const orgId = extractOrgIdFromFinding(finding)
+        if (!orgId) {
+          toast({
+            title: "Error",
+            description: "Could not determine organization for this finding",
+            variant: "destructive",
+          })
+          setIsUpdatingStatus(null)
+          return
+        }
+        
+        const response = await apiClient.patch(endpoint, {
+          status: apiStatus,
+          org_id: orgId, // Add organization ID
+        })
+        
+        if (response.error) {
+          toast({
+            title: "Error",
+            description: response.error?.message || response.error || "Failed to update status",
+            variant: "destructive",
+          })
+          setIsUpdatingStatus(null)
+          return
+        }
+        
+        // Update local state
+        setStatusOverrides((prev) => ({
+          ...prev,
+          [findingId]: nextStatus,
+        }))
+        
+        toast({
+          title: "Success",
+          description: "Status updated successfully",
+        })
+        
+        // Refresh fake ads data
+        await refetchFakeAds()
+      } catch (error: any) {
+        toast({
+          title: "Error",
+          description: error?.message || "Failed to update status",
+          variant: "destructive",
+        })
+      } finally {
+        setIsUpdatingStatus(null)
+      }
+      return
+    }
+    
+    // For other findings, just update local state
     setStatusOverrides((prev) => ({
       ...prev,
       [findingId]: nextStatus,
     }))
 
-    if (nextStatus === "Approved" && currentStatus !== "Approved") {
-      const finding = findings.find((item) => item.id === findingId)
+    // Keep existing approved logic for non-Domain Watch, non-Social Media, non-Malicious Sites, and non-Fake Ads findings
+    if (nextStatus === "Approved" && currentStatus !== "Approved" && finding?.section !== "Domain Watch" && finding?.section !== "Social Media" && finding?.section !== "Malicious Sites" && finding?.section !== "Fake Ads") {
+      const finding = allFindings.find((item) => item.id === findingId)
       if (!finding) return
       const incidentType = normalizeIncidentType(finding.metadata.type || finding.subsection || finding.section)
       const incidentStatus = getInitialIncidentStatus(activeOrgId, incidentType)
@@ -1460,7 +4982,8 @@ export default function WorkspacePage() {
                   </Tabs>
                   <Button
                     size="sm"
-                    variant="ghost"
+                    variant="default"
+                    className="shadow-md hover:shadow-lg hover:!bg-primary/80 transition-shadow"
                     onClick={() => openManualCreate(currentSection.label, resolvedActiveSubsection)}
                   >
                     Add finding
@@ -1468,6 +4991,14 @@ export default function WorkspacePage() {
                 </div>
 
                 {(() => {
+                  if (isLoadingDomainWatch && currentSection.label === "Domain Watch") {
+                    return (
+                      <div className="rounded-lg border border-dashed border-border bg-muted/30 p-4 text-xs text-muted-foreground">
+                        Loading domain watch data...
+                      </div>
+                    )
+                  }
+                  
                   if (filteredActiveFindings.length === 0) {
                     return (
                       <div className="rounded-lg border border-dashed border-border bg-muted/30 p-4 text-xs text-muted-foreground">
@@ -1489,7 +5020,7 @@ export default function WorkspacePage() {
                               <TableHead>Source</TableHead>
                               <TableHead>Created</TableHead>
                               <TableHead>Last Modified</TableHead>
-                              <TableHead className="text-right">Actions</TableHead>
+                              <TableHead className="text-center">Actions</TableHead>
                             </TableRow>
                           </TableHeader>
                           <TableBody>
@@ -1517,35 +5048,40 @@ export default function WorkspacePage() {
                                   </TableCell>
                                   <TableCell>
                                     <div className="space-y-1">
-                                      <p className="text-sm font-semibold text-foreground">{finding.title}</p>
-                                      <p className="text-muted-foreground">{finding.url}</p>
-                                      <p className="text-muted-foreground">ID: {finding.id}</p>
+                                      <div className="flex items-center gap-2 flex-wrap">
+                                        <p className="text-sm font-semibold text-foreground">
+                                          {finding.public_id || finding.findingId || finding.id}
+                                        </p>
+                                        {finding.organization?.name ? (
+                                          <Badge variant="outline" className="bg-purple-500/20 text-purple-400 border-purple-500/50">
+                                            {finding.organization.name}
+                                          </Badge>
+                                        ) : null}
+                                      </div>
+                                      {finding.url && (
+                                        <p className="text-muted-foreground">{finding.url}</p>
+                                      )}
                                     </div>
                                   </TableCell>
                                   <TableCell>
                                     <Badge variant={severityMap[finding.severity]}>{finding.severity}</Badge>
                                   </TableCell>
                                   <TableCell>
-                                    <Badge variant={statusVariant(statusOverrides[finding.id] ?? finding.status)}>
-                                      {statusOverrides[finding.id] ?? finding.status}
-                                    </Badge>
-                                  </TableCell>
-                                  <TableCell>
-                                    <Badge variant="outline">{finding.source}</Badge>
-                                  </TableCell>
-                                  <TableCell>{finding.created}</TableCell>
-                                  <TableCell>{finding.modified}</TableCell>
-                                  <TableCell className="text-right">
-                                    <div className="flex flex-wrap justify-end gap-2">
-                                      <Button size="sm" variant="ghost" disabled={!isSelected}>
-                                        Escalate
-                                      </Button>
+                                    {(statusOverrides[finding.id] ?? finding.status) === "Approved" ? (
+                                      <Badge 
+                                        className="bg-green-500/20 text-green-400 border-green-500/50 shadow-[0_0_8px_rgba(34,197,94,0.3)] hover:shadow-[0_0_12px_rgba(34,197,94,0.4)] transition-shadow"
+                                        variant="outline"
+                                      >
+                                        Approved
+                                      </Badge>
+                                    ) : (
                                       <Select
                                         value={statusOverrides[finding.id] ?? finding.status}
                                         onValueChange={(value) => handleFindingStatusChange(finding.id, value)}
+                                        disabled={isUpdatingStatus === finding.id}
                                       >
                                         <SelectTrigger className="h-8 w-[160px] text-xs">
-                                          <SelectValue placeholder="Update status" />
+                                          <SelectValue placeholder={isUpdatingStatus === finding.id ? "Updating..." : "Update status"} />
                                         </SelectTrigger>
                                         <SelectContent>
                                           {statusOptions.map((status) => (
@@ -1555,10 +5091,59 @@ export default function WorkspacePage() {
                                           ))}
                                         </SelectContent>
                                       </Select>
-                                      <Button size="sm" variant="outline" className="bg-transparent">
-                                        <FileDown className="mr-2 h-4 w-4" />
-                                        Export
+                                    )}
+                                  </TableCell>
+                                  <TableCell>
+                                    <Badge variant="outline">{finding.source}</Badge>
+                                  </TableCell>
+                                  <TableCell>{finding.created}</TableCell>
+                                  <TableCell>{finding.modified}</TableCell>
+                                  <TableCell className="text-center">
+                                    <div className="flex flex-wrap justify-center gap-2">
+                                      <Button 
+                                        size="sm" 
+                                        variant="default" 
+                                        className="shadow-md hover:shadow-lg hover:!bg-primary/80 transition-shadow"
+                                        disabled={isUpdatingStatus === finding.id || (statusOverrides[finding.id] ?? finding.status) === "Approved"}
+                                        onClick={(e) => {
+                                          e.stopPropagation()
+                                          handleFindingStatusChange(finding.id, "Approved")
+                                        }}
+                                      >
+                                        Escalate
                                       </Button>
+                                      {(finding.section === "Domain Watch" || finding.section === "Social Media" || finding.section === "Data Exposure" || finding.section === "Malicious Sites" || finding.section === "Fake Ads") && (
+                                        <>
+                                          <Button
+                                            size="sm"
+                                            variant="ghost"
+                                            onClick={(e) => {
+                                              e.stopPropagation()
+                                              handleEditFinding(finding)
+                                            }}
+                                            disabled={isDeletingFinding === finding.id}
+                                            className="text-blue-600 hover:text-blue-700 hover:bg-blue-50"
+                                          >
+                                            <Edit className="h-4 w-4" />
+                                          </Button>
+                                          <Button
+                                            size="sm"
+                                            variant="ghost"
+                                            onClick={(e) => {
+                                              e.stopPropagation()
+                                              handleDeleteFinding(finding)
+                                            }}
+                                            disabled={isDeletingFinding === finding.id}
+                                            className="text-red-600 hover:text-red-700 hover:bg-red-50"
+                                          >
+                                            {isDeletingFinding === finding.id ? (
+                                              <X className="h-4 w-4 animate-spin" />
+                                            ) : (
+                                              <Trash2 className="h-4 w-4" />
+                                            )}
+                                          </Button>
+                                        </>
+                                      )}
                                     </div>
                                   </TableCell>
                                 </TableRow>
@@ -1602,6 +5187,10 @@ export default function WorkspacePage() {
             {!selectedFinding ? (
               <div className="rounded-lg border border-dashed border-border bg-muted/30 p-4 text-xs text-muted-foreground">
                 Select a finding in the table to review details.
+              </div>
+            ) : isLoadingDomainDetails && selectedFinding.section === "Domain Watch" ? (
+              <div className="rounded-lg border border-dashed border-border bg-muted/30 p-4 text-xs text-muted-foreground">
+                Loading domain details...
               </div>
             ) : (
               <>
@@ -1648,8 +5237,74 @@ export default function WorkspacePage() {
                   <CardHeader className="space-y-1">
                     <CardTitle className="text-base">Analyst Notes</CardTitle>
                   </CardHeader>
-                  <CardContent className="text-xs text-muted-foreground">{selectedFinding.notes}</CardContent>
+                  <CardContent className="text-xs text-muted-foreground">{selectedFinding.notes || domainDetails?.notes || "No notes available"}</CardContent>
                 </Card>
+                
+                {domainDetails && selectedFinding.section === "Domain Watch" && (
+                  <>
+                    {domainDetails.whois && (
+                      <Card className="border border-border bg-card/60">
+                        <CardHeader className="space-y-1">
+                          <CardTitle className="text-base">WHOIS</CardTitle>
+                        </CardHeader>
+                        <CardContent className="text-xs text-muted-foreground">
+                          {typeof domainDetails.whois === "string" ? (
+                            <div className="font-mono break-all">{domainDetails.whois}</div>
+                          ) : (
+                            <div className="space-y-2">
+                              {domainDetails.whois.registrar && (
+                                <div className="flex justify-between">
+                                  <span>Registrar:</span>
+                                  <span className="font-medium text-foreground">{domainDetails.whois.registrar}</span>
+                                </div>
+                              )}
+                              {domainDetails.whois.registrant && (
+                                <div className="flex justify-between">
+                                  <span>Registrant:</span>
+                                  <span>{domainDetails.whois.registrant}</span>
+                                </div>
+                              )}
+                              {domainDetails.whois.registrantEmail && (
+                                <div className="flex justify-between">
+                                  <span>Email:</span>
+                                  <span className="font-mono">{domainDetails.whois.registrantEmail}</span>
+                                </div>
+                              )}
+                            </div>
+                          )}
+                        </CardContent>
+                      </Card>
+                    )}
+                    
+                    {domainDetails.certificate && (
+                      <Card className="border border-border bg-card/60">
+                        <CardHeader className="space-y-1">
+                          <CardTitle className="text-base">Certificate</CardTitle>
+                        </CardHeader>
+                        <CardContent className="text-xs text-muted-foreground">
+                          {typeof domainDetails.certificate === "string" ? (
+                            <div className="font-mono break-all">{domainDetails.certificate}</div>
+                          ) : (
+                            <div className="space-y-2">
+                              {domainDetails.certificate.issuer && (
+                                <div className="flex justify-between">
+                                  <span>Issuer:</span>
+                                  <span>{domainDetails.certificate.issuer}</span>
+                                </div>
+                              )}
+                              {domainDetails.certificate.validTo && (
+                                <div className="flex justify-between">
+                                  <span>Valid To:</span>
+                                  <span>{new Date(domainDetails.certificate.validTo).toLocaleDateString()}</span>
+                                </div>
+                              )}
+                            </div>
+                          )}
+                        </CardContent>
+                      </Card>
+                    )}
+                  </>
+                )}
 
                 <Card className="border border-border bg-card/60">
                   <CardHeader className="space-y-1">
@@ -1672,8 +5327,13 @@ export default function WorkspacePage() {
       <Dialog open={showDialog} onOpenChange={setShowDialog}>
         <DialogContent className="max-w-2xl">
           <DialogHeader>
-            <DialogTitle>Create Manual Finding</DialogTitle>
-            <DialogDescription>Add a new finding to the workspace section of your choice.</DialogDescription>
+            <DialogTitle>{isEditingFinding ? "Edit Finding" : "Create Manual Finding"}</DialogTitle>
+            <DialogDescription>
+              {isEditingFinding 
+                ? "Update the finding information." 
+                : "Add a new finding to the workspace section of your choice."
+              }
+            </DialogDescription>
           </DialogHeader>
           <div className="grid gap-4 md:grid-cols-2">
             <div className="space-y-2">
@@ -1714,12 +5374,31 @@ export default function WorkspacePage() {
               </Select>
             </div>
             <div className="space-y-2">
-              <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">URL / Asset</p>
-              <Input placeholder="https://example.com" />
+              <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Organization</p>
+              <Select 
+                value={formOrganizationId || ""} 
+                onValueChange={setFormOrganizationId}
+                disabled={isEditingFinding}
+              >
+                <SelectTrigger className={isEditingFinding ? "opacity-50 cursor-not-allowed" : ""}>
+                  <SelectValue placeholder="Select organization" />
+                </SelectTrigger>
+                <SelectContent>
+                  {availableOrganizations.map((org) => (
+                    <SelectItem key={org.id} value={org.id}>
+                      {org.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             </div>
             <div className="space-y-2">
-              <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Finding type</p>
-              <Input placeholder="e.g. Domain Squatting" />
+              <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">URL / Asset</p>
+              <Input 
+                placeholder="https://example.com" 
+                value={formUrl}
+                onChange={(e) => setFormUrl(e.target.value)}
+              />
             </div>
             <div className="space-y-2">
               <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Severity</p>
@@ -1738,29 +5417,56 @@ export default function WorkspacePage() {
             </div>
             <div className="space-y-2">
               <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Tags</p>
-              <Input placeholder="login, brand, phishing" />
+              <Input 
+                placeholder="login, brand, phishing" 
+                value={formTags}
+                onChange={(e) => setFormTags(e.target.value)}
+              />
             </div>
           </div>
-          <div className="space-y-2">
-            <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Description</p>
-            <Textarea placeholder="Describe the finding in short form..." rows={3} />
-          </div>
-          <div className="space-y-2">
-            <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Evidence upload</p>
-            <Input type="file" multiple />
-          </div>
-          <div className="space-y-2">
-            <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Notes</p>
-            <Textarea placeholder="Optional analyst notes or context..." rows={2} />
-          </div>
           <DialogFooter>
-            <Button onClick={() => setShowDialog(false)}>Create finding</Button>
-            <Button variant="outline" className="bg-transparent" onClick={() => setShowDialog(false)}>
+            <Button 
+              onClick={isEditingFinding ? handleUpdateFinding : handleCreateFinding}
+              disabled={isCreatingFinding}
+            >
+              {isCreatingFinding 
+                ? (isEditingFinding ? "Updating..." : "Creating...") 
+                : (isEditingFinding ? "Update finding" : "Create finding")
+              }
+            </Button>
+            <Button 
+              variant="outline" 
+              className="bg-transparent" 
+              onClick={() => {
+                setShowDialog(false)
+                setIsEditingFinding(false)
+                setEditingFinding(null)
+                // Reset form
+                setFormUrl("")
+                setFormTags("")
+                setFormSeverity("Medium")
+                setFormOrganizationId(availableOrganizations[0]?.id || null)
+              }}
+            >
               Cancel
             </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      {/* Delete Confirmation Modal */}
+      <DeleteConfirmationModal
+        isOpen={deleteModalOpen}
+        onClose={() => {
+          setDeleteModalOpen(false)
+          setFindingToDelete(null)
+        }}
+        onConfirm={confirmDeleteFinding}
+        title="Delete Domain Finding"
+        description={`Are you sure you want to delete "${findingToDelete?.title || findingToDelete?.url || 'this domain finding'}"? This action cannot be undone and will remove all associated data.`}
+        itemName={findingToDelete?.title || findingToDelete?.url || undefined}
+        isLoading={isDeletingFinding !== null}
+      />
     </div>
   )
 }

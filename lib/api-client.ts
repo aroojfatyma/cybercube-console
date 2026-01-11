@@ -22,18 +22,24 @@ class ApiClient {
 
   /**
    * Get current organization ID from localStorage
-   * Checks both selected_org_id (set by setCurrentOrgId) and persisted_organization
+   * Checks easm.selectedOrganization (used by useOrganizations) first, then legacy keys
    */
   private getCurrentOrgId(): string | null {
     if (typeof window === 'undefined') return null
     
-    // First check selected_org_id (set by setCurrentOrgId)
+    // First check easm.selectedOrganization (primary - used by useOrganizations)
+    const easmSelectedOrg = localStorage.getItem('easm.selectedOrganization')
+    if (easmSelectedOrg) {
+      return easmSelectedOrg
+    }
+    
+    // Then check selected_org_id (legacy - set by setCurrentOrgId)
     const selectedOrgId = localStorage.getItem('selected_org_id')
     if (selectedOrgId) {
       return selectedOrgId
     }
     
-    // Then check persisted_organization (from organization context)
+    // Finally check persisted_organization (legacy - from organization context)
     try {
       const persisted = localStorage.getItem('persisted_organization')
       if (persisted) {

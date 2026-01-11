@@ -1,0 +1,332 @@
+"use client"
+
+import { useState, useEffect, useCallback, useRef } from "react"
+import { useOrganizations } from "@/hooks/use-organizations"
+import { useThreatHubUI } from "@/hooks/use-threat-hub-ui"
+import { apiClient } from "@/lib/api-client"
+import { extractArrayData } from "@/lib/api-utils"
+import { getSafeDate, formatDate, normalizeStatus, normalizeSeverity } from "@/lib/finding-utils"
+
+export type DataExposureFinding = {
+  id: string
+  findingId: string
+  public_id?: string
+  section: "Data Exposure"
+  subsection: "Exposed Docs" | "Exposed Emails" | "Exposed Tokens" | "Exposed Repositories" | "Exposed Buckets" | "Exposed Pastes"
+  title: string
+  url: string
+  severity: "Critical" | "High" | "Medium" | "Low"
+  status: string
+  source: string
+  created: string
+  modified: string
+  evidence: {
+    screenshots: string[]
+    text: string
+  }
+  metadata: {
+    platform: string
+    type: string
+    tags: string[]
+  }
+  notes: string
+  organization?: {
+    id: string
+    name: string
+  }
+}
+
+
+export function useDataExposure() {
+  const { organizations, selectedOrganizationId } = useOrganizations()
+  const { selectedOrganizations } = useThreatHubUI()
+  const [findings, setFindings] = useState<DataExposureFinding[]>([])
+  const [isLoading, setIsLoading] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const fetchingRef = useRef(false)
+  const hasInitializedFromStorage = useRef(false)
+
+  // Fetch data exposure data from API
+  const fetchDataExposure = useCallback(async () => {
+    if (fetchingRef.current || organizations.length === 0) {
+      return
+    }
+    
+    // Determine which organizations to fetch for
+    // Priority: selectedOrganizations > selectedOrganizationId > first org (default)
+    const orgsToFetch = selectedOrganizations.length > 0 
+      ? selectedOrganizations 
+      : selectedOrganizationId 
+        ? [selectedOrganizationId]
+        : organizations.length > 0 
+          ? [organizations[0].id]
+          : []
+
+    if (orgsToFetch.length === 0) {
+      return
+    }
+
+    fetchingRef.current = true
+    setIsLoading(true)
+    setError(null)
+    
+    try {
+      // Fetch all six types: Docs, Emails, Tokens, Repos, Buckets, Pastes
+      // Use robust approach: try org-specific endpoints when numeric ID available, fallback to general + client-side filtering
+      const allFindingsPromises = orgsToFetch.map(async (orgIdHash) => {
+        // Find the organization to get its numeric ID
+        const org = organizations.find(o => o.id === orgIdHash)
+        
+        // Try to get numeric ID from localStorage (where raw API data might be stored)
+        let numericOrgId: string | null = null
+        
+        // Check if we can get numeric ID from stored raw API data
+        if (typeof window !== 'undefined') {
+          try {
+            const storedOrgs = localStorage.getItem('cybercube_organizations')
+            if (storedOrgs) {
+              const parsed = JSON.parse(storedOrgs)
+              const rawOrg = Array.isArray(parsed) 
+                ? parsed.find((o: any) => o.org_id === orgIdHash || o.organization_id === orgIdHash || String(o.id) === orgIdHash)
+                : null
+              if (rawOrg && rawOrg.id) {
+                numericOrgId = String(rawOrg.id)
+              }
+            }
+          } catch (e) {
+            // Failed to get numeric ID from localStorage, will use general endpoint
+          }
+        }
+        
+        // Fetch all 6 subsections for this organization
+        const docsEndpoint = numericOrgId
+          ? `/data-exposure/exposed-docs/organization/${numericOrgId}`
+          : `/data-exposure/exposed-docs`
+        
+        const emailsEndpoint = numericOrgId
+          ? `/data-exposure/exposed-emails/organization/${numericOrgId}`
+          : `/data-exposure/exposed-emails`
+        
+        const tokensEndpoint = numericOrgId
+          ? `/data-exposure/exposed-tokens/organization/${numericOrgId}`
+          : `/data-exposure/exposed-tokens`
+        
+        const reposEndpoint = numericOrgId
+          ? `/data-exposure/exposed-repos/organization/${numericOrgId}`
+          : `/data-exposure/exposed-repos`
+        
+        const bucketsEndpoint = numericOrgId
+          ? `/data-exposure/exposed-buckets/organization/${numericOrgId}`
+          : `/data-exposure/exposed-buckets`
+        
+        const pastesEndpoint = numericOrgId
+          ? `/data-exposure/exposed-pastes/organization/${numericOrgId}`
+          : `/data-exposure/exposed-pastes`
+        
+        // Fetch all endpoints in parallel
+        const [docsResponse, emailsResponse, tokensResponse, reposResponse, bucketsResponse, pastesResponse] = await Promise.allSettled([
+          apiClient.get<any[]>(docsEndpoint, undefined, numericOrgId ? true : false),
+          apiClient.get<any[]>(emailsEndpoint, undefined, numericOrgId ? true : false),
+          apiClient.get<any[]>(tokensEndpoint, undefined, numericOrgId ? true : false),
+          apiClient.get<any[]>(reposEndpoint, undefined, numericOrgId ? true : false),
+          apiClient.get<any[]>(bucketsEndpoint, undefined, numericOrgId ? true : false),
+          apiClient.get<any[]>(pastesEndpoint, undefined, numericOrgId ? true : false),
+        ])
+        
+        // Helper to extract response from Promise.allSettled result
+        const getResponse = (result: PromiseSettledResult<any>) => {
+          if (result.status === 'fulfilled') {
+            return result.value
+          } else {
+            return { error: result.reason?.message || 'Request failed', data: null }
+          }
+        }
+        
+        const docsRes = getResponse(docsResponse)
+        const emailsRes = getResponse(emailsResponse)
+        const tokensRes = getResponse(tokensResponse)
+        const reposRes = getResponse(reposResponse)
+        const bucketsRes = getResponse(bucketsResponse)
+        const pastesRes = getResponse(pastesResponse)
+        
+        // Process each subsection with fallback logic
+        const processSubsection = async (response: any, fallbackEndpoint: string, subsectionName: string): Promise<any[]> => {
+          let items: any[] = []
+          
+          if (response.error) {
+            // If org-specific endpoint fails, try the general endpoint
+            const fallbackResponse = await apiClient.get<any[]>(fallbackEndpoint, undefined, false)
+            if (!fallbackResponse.error && fallbackResponse.data) {
+              const allItems = extractArrayData(fallbackResponse)
+              // Filter by organization if possible - match by org_id hash
+              items = allItems.filter((item: any) => {
+                const itemOrgId = item.organization?.org_id || item.organization?.organization_id || item.organization?.id || item.organizationId
+                return itemOrgId === orgIdHash
+              })
+            }
+          } else {
+            const itemsList = extractArrayData(response)
+            // If we used the general endpoint, filter by org_id hash
+            if (!numericOrgId) {
+              items = itemsList.filter((item: any) => {
+                const itemOrgId = item.organization?.org_id || item.organization?.organization_id || item.organization?.id || item.organizationId
+                return itemOrgId === orgIdHash
+              })
+            } else {
+              items = itemsList
+            }
+          }
+          
+          return items.map((item: any) => ({ ...item, _subsection: subsectionName }))
+        }
+        
+        // Process all subsections
+        const [docs, emails, tokens, repos, buckets, pastes] = await Promise.all([
+          processSubsection(docsRes, "/data-exposure/exposed-docs", "Exposed Docs"),
+          processSubsection(emailsRes, "/data-exposure/exposed-emails", "Exposed Emails"),
+          processSubsection(tokensRes, "/data-exposure/exposed-tokens", "Exposed Tokens"),
+          processSubsection(reposRes, "/data-exposure/exposed-repos", "Exposed Repositories"),
+          processSubsection(bucketsRes, "/data-exposure/exposed-buckets", "Exposed Buckets"),
+          processSubsection(pastesRes, "/data-exposure/exposed-pastes", "Exposed Pastes"),
+        ])
+        
+        // Return all findings for this organization
+        return [...docs, ...emails, ...tokens, ...repos, ...buckets, ...pastes]
+      })
+      
+      // Wait for all requests to complete
+      const allFindingsArrays = await Promise.all(allFindingsPromises)
+      const allRawFindings = allFindingsArrays.flat()
+      
+      // Transform API response to match our finding structure
+      const allFindings: DataExposureFinding[] = allRawFindings.map((item: any) => {
+      
+        // Determine subsection-specific fields
+        const subsection = item._subsection as "Exposed Docs" | "Exposed Emails" | "Exposed Tokens" | "Exposed Repositories" | "Exposed Buckets" | "Exposed Pastes"
+        
+        // Generate ID based on subsection
+        let itemId: string
+        if (item.id) {
+          itemId = String(item.id)
+        } else {
+          const prefix = subsection === "Exposed Docs" ? "DOC" 
+            : subsection === "Exposed Emails" ? "EMAIL"
+            : subsection === "Exposed Tokens" ? "TOKEN"
+            : subsection === "Exposed Repositories" ? "REPO"
+            : subsection === "Exposed Buckets" ? "BUCKET"
+            : "PASTE"
+          
+          const urlField = subsection === "Exposed Repositories" ? item.repositoryUrl
+            : subsection === "Exposed Buckets" ? item.bucketUrl
+            : subsection === "Exposed Pastes" ? item.pasteUrl
+            : subsection === "Exposed Emails" ? item.email
+            : item.url
+          
+          itemId = `${prefix}-${(urlField || "").replace(/[^a-zA-Z0-9]/g, "").substring(0, 8).toUpperCase() || "UNKNOWN"}`
+        }
+        
+        // Get organization info
+        const itemOrgId = item.organization?.org_id || item.organization?.organization_id || item.organization?.id || item.organizationId
+        const org = itemOrgId ? organizations.find(o => o.id === itemOrgId) : null
+        
+        // Get dates
+        const fallbackDate = '2025-01-01T00:00:00.000Z'
+        const createdDate = getSafeDate(item, "discoveryDate", "created", "createdAt", "detectedAt") || fallbackDate
+        const modifiedDate = getSafeDate(item, "updatedAt", "modified", "updated") || createdDate
+        
+        const created = formatDate(createdDate)
+        const modified = formatDate(modifiedDate)
+        
+        // Determine title and URL based on subsection
+        let title: string
+        let url: string
+        
+        if (subsection === "Exposed Docs") {
+          title = item.title || item.filename || item.url || "Exposed Document"
+          url = item.url || ""
+        } else if (subsection === "Exposed Emails") {
+          title = item.title || item.email || "Exposed Email"
+          url = item.url || ""
+        } else if (subsection === "Exposed Tokens") {
+          title = item.title || item.tokenType || "Exposed Token"
+          url = item.url || ""
+        } else if (subsection === "Exposed Repositories") {
+          title = item.title || item.repositoryUrl || "Exposed Repository"
+          url = item.repositoryUrl || item.url || ""
+        } else if (subsection === "Exposed Buckets") {
+          title = item.title || item.bucketUrl || "Exposed Bucket"
+          url = item.bucketUrl || item.url || ""
+        } else { // Exposed Pastes
+          title = item.title || item.pasteUrl || "Exposed Paste"
+          url = item.pasteUrl || item.url || ""
+        }
+        
+        // Determine platform based on subsection
+        const platform = subsection === "Exposed Repositories" ? "Git"
+          : subsection === "Exposed Buckets" ? "Cloud Storage"
+          : subsection === "Exposed Pastes" ? "Pastebin"
+          : item.platform || "Web"
+        
+        return {
+          id: itemId,
+          findingId: `FND-${itemId}`,
+          public_id: item.public_id || item.publicId || undefined,
+          section: "Data Exposure" as const,
+          subsection,
+          title,
+          url,
+          severity: normalizeSeverity(item.severity, "Medium"),
+          status: normalizeStatus(item.status),
+          source: item.source || "External",
+          created,
+          modified,
+          evidence: {
+            screenshots: item.screenshot ? [item.screenshot] : [],
+            text: item.description || item.summary || "",
+          },
+          metadata: {
+            platform,
+            type: subsection,
+            tags: item.tags || [],
+          },
+          notes: item.notes || "",
+          organization: org ? { id: org.id, name: org.name } : undefined,
+        }
+      })
+      
+      setFindings(allFindings)
+    } catch (err: any) {
+      setError(err?.message || "Failed to fetch data exposure findings")
+      setFindings([])
+    } finally {
+      setIsLoading(false)
+      fetchingRef.current = false
+    }
+  }, [organizations, selectedOrganizationId, selectedOrganizations])
+
+  // Initial fetch on mount and when dependencies change
+  useEffect(() => {
+    if (organizations.length > 0 && !hasInitializedFromStorage.current) {
+      // Small delay to ensure localStorage is initialized
+      const timer = setTimeout(() => {
+        hasInitializedFromStorage.current = true
+        fetchDataExposure()
+      }, 50)
+      return () => clearTimeout(timer)
+    }
+  }, [organizations.length, fetchDataExposure])
+
+  // Refetch when selected organizations change
+  useEffect(() => {
+    if (hasInitializedFromStorage.current) {
+      fetchDataExposure()
+    }
+  }, [selectedOrganizationId, selectedOrganizations.length, fetchDataExposure])
+
+  return {
+    findings,
+    isLoading,
+    error,
+    refetch: fetchDataExposure,
+  }
+}
