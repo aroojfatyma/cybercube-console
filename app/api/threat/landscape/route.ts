@@ -17,15 +17,26 @@ export async function GET(request: NextRequest) {
   }
 
   // Check if database environment variables are set
-  const missingDbVars = ['DB_HOST', 'DB_NAME', 'DB_USER', 'DB_PASSWORD'].filter(
-    (varName) => !process.env[varName]
-  )
+  const dbVars = {
+    DB_HOST: process.env.DB_HOST,
+    DB_NAME: process.env.DB_NAME,
+    DB_USER: process.env.DB_USER,
+    DB_PASSWORD: process.env.DB_PASSWORD ? '***' : undefined,
+  }
+  
+  const missingDbVars = Object.entries(dbVars)
+    .filter(([key, value]) => !value)
+    .map(([key]) => key)
   
   if (missingDbVars.length > 0) {
-    console.error("[Threat Landscape] Missing database environment variables:", missingDbVars)
+    console.error("[Threat Landscape] Missing database environment variables:", {
+      missing: missingDbVars,
+      available: Object.keys(dbVars).filter(key => dbVars[key as keyof typeof dbVars]),
+      allEnvVars: Object.keys(process.env).filter(key => key.startsWith('DB_')),
+    })
     return NextResponse.json(
       {
-        error: `Database configuration missing: ${missingDbVars.join(', ')}. Please configure environment variables.`,
+        error: `Database configuration missing: ${missingDbVars.join(', ')}. Please configure environment variables in AWS Amplify Console and redeploy.`,
       },
       { status: 500 }
     )
