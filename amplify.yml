@@ -122,6 +122,46 @@ frontend:
           fi
         
         # ============================================
+        # Database Configuration Environment Variables
+        # ============================================
+        # PostgreSQL database connection variables (used in API routes)
+        - |
+          if [ -n "$DB_HOST" ]; then
+            export DB_HOST="$DB_HOST"
+            echo "DB_HOST is set: $DB_HOST"
+          else
+            echo "WARNING: DB_HOST not found in environment variables"
+          fi
+        - |
+          if [ -n "$DB_NAME" ]; then
+            export DB_NAME="$DB_NAME"
+            echo "DB_NAME is set: $DB_NAME"
+          else
+            echo "WARNING: DB_NAME not found in environment variables"
+          fi
+        - |
+          if [ -n "$DB_USER" ]; then
+            export DB_USER="$DB_USER"
+            echo "DB_USER is set: $DB_USER"
+          else
+            echo "WARNING: DB_USER not found in environment variables"
+          fi
+        - |
+          if [ -n "$DB_PASSWORD" ]; then
+            export DB_PASSWORD="$DB_PASSWORD"
+            echo "DB_PASSWORD is set (length: ${#DB_PASSWORD})"
+          else
+            echo "WARNING: DB_PASSWORD not found in environment variables"
+          fi
+        - |
+          if [ -n "$DB_PORT" ]; then
+            export DB_PORT="$DB_PORT"
+            echo "DB_PORT is set: $DB_PORT"
+          else
+            echo "INFO: DB_PORT not set, using default 5432"
+          fi
+        
+        # ============================================
         # Cross-Origin Authentication Variables
         # ============================================
         # Cookie domain for cross-subdomain authentication (e.g., '.cc.com.sa')
@@ -193,6 +233,38 @@ frontend:
           fi
         
         # ============================================
+        # CubeIntel/Threat Intelligence API Configuration
+        # ============================================
+        # Threat Intelligence API URL (server-side)
+        # This should point to your deployed threat intelligence/CubeIntel API service
+        # Used by /api/threat/* routes (landscape, actor, feed)
+        # Write environment variables into .env.production for Next.js SSR
+        - printf "DEMO_ACCESS_PASSWORD=%s\n" "$DEMO_ACCESS_PASSWORD" >> .env.production
+        - printf "FALCON_API_KEY=%s\n" "$FALCON_API_KEY" >> .env.production
+        # Database environment variables for threat intelligence API routes
+        - |
+          if [ -n "$DB_HOST" ]; then
+            printf "DB_HOST=%s\n" "$DB_HOST" >> .env.production
+          fi
+        - |
+          if [ -n "$DB_NAME" ]; then
+            printf "DB_NAME=%s\n" "$DB_NAME" >> .env.production
+          fi
+        - |
+          if [ -n "$DB_USER" ]; then
+            printf "DB_USER=%s\n" "$DB_USER" >> .env.production
+          fi
+        - |
+          if [ -n "$DB_PASSWORD" ]; then
+            printf "DB_PASSWORD=%s\n" "$DB_PASSWORD" >> .env.production
+          fi
+        - |
+          if [ -n "$DB_PORT" ]; then
+            printf "DB_PORT=%s\n" "$DB_PORT" >> .env.production
+          fi
+
+        # Now build the Next.js project        
+        # ============================================
         # Environment Variables Summary
         # ============================================
         - echo "=== Environment Variables Summary ==="
@@ -213,6 +285,12 @@ frontend:
         - echo ""
         - echo "DNSTwist Variables:"
         - env | grep -i "DNSTWIST" || echo "  No DNSTWIST_* variables found"
+        - echo ""
+        - echo "Threat Intelligence Variables:"
+        - env | grep -i "THREAT_INTEL" || echo "  No THREAT_INTEL_* variables found"
+        - echo ""
+        - echo "Database Variables:"
+        - env | grep -i "^DB_" || echo "  No DB_* variables found"
         - echo "=== End Environment Variables Summary ==="
         
         - npm run build
@@ -226,6 +304,7 @@ frontend:
       - node_modules/**/*
       - .next/cache/**/*
       - package-lock.json
+      - .npm/**/*
   customHeaders:
     - pattern: '**/*'
       headers:

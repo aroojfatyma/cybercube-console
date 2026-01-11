@@ -80,6 +80,19 @@ export const LabelList = dynamic(() => import("recharts").then((mod) => mod.Labe
   ssr: false,
 })
 
+export const RadialBarChart = dynamic(() => import("recharts").then((mod) => mod.RadialBarChart), {
+  ssr: false,
+  loading: () => <ChartLoading />,
+})
+
+export const RadialBar = dynamic(() => import("recharts").then((mod) => mod.RadialBar), {
+  ssr: false,
+})
+
+export const PolarAngleAxis = dynamic(() => import("recharts").then((mod) => mod.PolarAngleAxis), {
+  ssr: false,
+})
+
 // Wrapper component for Suspense boundaries
 export function ChartWrapper({ children }: { children: React.ReactNode }) {
   return <Suspense fallback={<ChartLoading />}>{children}</Suspense>

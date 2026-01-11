@@ -21,11 +21,8 @@ const nextConfig = {
     // Number of pages that should be kept simultaneously without being disposed
     pagesBufferLength: 2,
   },
-  // Turbopack configuration (Next.js 16 uses Turbopack by default)
-  turbopack: {
-    // Turbopack handles module resolution automatically
-    // The webpack fallbacks for fs, net, tls are handled by Turbopack
-  },
+  // Set empty turbopack config to silence warning (we're using --webpack flag in dev script)
+  turbopack: {},
   webpack: (config, { isServer }) => {
     if (!isServer) {
       config.resolve.fallback = {
