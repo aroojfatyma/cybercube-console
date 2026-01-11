@@ -3,6 +3,7 @@
 import Link from "next/link"
 import { usePathname } from "next/navigation"
 import { cn } from "@/lib/utils"
+import { useMemo } from "react"
 import {
   AlertTriangle,
   Bell,
@@ -17,31 +18,106 @@ import {
 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { useSidebarState } from "@/hooks/use-sidebar-state"
+import { useAuth } from "@/contexts/auth-context"
 
-const navItems = [
-  { label: "THREAT LANDSCAPE", href: "/cubeintel", icon: BarChart3 },
-  { label: "ADVERSARY PROFILES", href: "/cubeintel/adversaries", icon: Users },
-  { label: "ADVERSARY CLAIMS", href: "/cubeintel/adversary-claims", icon: Target },
-  { label: "IOCs", href: "/cubeintel/iocs", icon: Shield },
-  { label: "CVE INTELLIGENCE", href: "/cubeintel/cve", icon: AlertTriangle },
-  { label: "NEWS INTELLIGENCE", href: "/cubeintel/news", icon: Newspaper },
-  { label: "RULES LAB", href: "/cubeintel/rules-lab", icon: FlaskConical },
-  { label: "NOTIFICATIONS", href: "/cubeintel/notifications", icon: Bell },
-  { label: "INTEGRATIONS", href: "/cubeintel/integrations", icon: Plug },
+// Utility function to calculate user initials
+function getUserInitials(user: any | null): string {
+  if (!user) return "U"
+  
+  // Try first_name and last_name first (may exist in stored user data even if not in type)
+  const firstName = user.first_name
+  const lastName = user.last_name
+  
+  if (firstName && lastName) {
+    return `${firstName[0]}${lastName[0]}`.toUpperCase()
+  }
+  if (firstName) {
+    return firstName.substring(0, 2).toUpperCase()
+  }
+  if (lastName) {
+    return lastName.substring(0, 2).toUpperCase()
+  }
+  
+  // Fallback to username or email
+  const name = user.username || user.email || ""
+  if (name.includes("@")) {
+    // Email: use first letter before @
+    return name[0].toUpperCase()
+  }
+  if (name.length >= 2) {
+    return name.substring(0, 2).toUpperCase()
+  }
+  return name.toUpperCase() || "U"
+}
+
+const navGroups = [
+  {
+    title: "Intelligence",
+    items: [
+      { icon: BarChart3, label: "Threat Landscape", href: "/cubeintel" },
+      { icon: Users, label: "Adversary Profiles", href: "/cubeintel/adversaries" },
+      { icon: Target, label: "Adversary Claims", href: "/cubeintel/adversary-claims" },
+      { icon: Shield, label: "IOCs", href: "/cubeintel/iocs" },
+    ],
+  },
+  {
+    title: "Resources",
+    items: [
+      { icon: AlertTriangle, label: "CVE Intelligence", href: "/cubeintel/cve" },
+      { icon: Newspaper, label: "News Intelligence", href: "/cubeintel/news" },
+      { icon: FlaskConical, label: "Rules Lab", href: "/cubeintel/rules-lab" },
+    ],
+  },
+  {
+    title: "Settings",
+    items: [
+      { icon: Bell, label: "Notifications", href: "/cubeintel/notifications" },
+      { icon: Plug, label: "Integrations", href: "/cubeintel/integrations" },
+    ],
+  },
 ]
 
 export function CubeIntelSidebar() {
   const pathname = usePathname()
-  const { open, toggle } = useSidebarState({ expandedWidth: "18rem", collapsedWidth: "4rem" })
+  const { open, toggle } = useSidebarState()
+  const { user } = useAuth()
+  
+  const userInitials = useMemo(() => getUserInitials(user), [user])
+  const userDisplayName = useMemo(() => {
+    if (!user) return "User"
+    const firstName = (user as any).first_name
+    const lastName = (user as any).last_name
+    
+    if (firstName && lastName) {
+      return `${firstName} ${lastName}`
+    }
+    if (firstName) {
+      return firstName
+    }
+    if (lastName) {
+      return lastName
+    }
+    return user.username || user.email?.split("@")[0] || "User"
+  }, [user])
+  
+  const userEmail = useMemo(() => {
+    return user?.email || ""
+  }, [user])
+  
+  const userRole = useMemo(() => {
+    const role = user?.role || "User"
+    // Capitalize first letter
+    return role.charAt(0).toUpperCase() + role.slice(1).toLowerCase()
+  }, [user])
 
   return (
     <aside
       className={cn(
-        "cubeintel-sidebar print-hide fixed left-0 top-0 z-30 flex h-screen flex-col border-r border-border bg-sidebar transition-[width] duration-300",
-        open ? "w-72" : "w-16",
+        "fixed left-0 top-0 z-30 flex h-screen flex-col border-r border-border bg-sidebar transition-[width] duration-300",
+        open ? "w-64" : "w-16",
       )}
     >
-      <div className="relative flex h-[92px] items-center justify-center border-b border-sidebar-border px-6">
+      <div className="relative flex h-[92px] items-center justify-center border-b border-sidebar-border px-4">
         <Button
           variant="ghost"
           size="icon"
@@ -57,27 +133,54 @@ export function CubeIntelSidebar() {
         </div>
       </div>
 
-      <nav className="flex-1 space-y-1 overflow-y-auto p-4">
-        {navItems.map((item) => {
-          const Icon = item.icon
-          const isActive = pathname === item.href || (pathname === "/cubeintel" && item.href === "/cubeintel") || (item.href !== "/cubeintel" && pathname.startsWith(item.href + "/"))
-          return (
-            <Link key={item.href} href={item.href}>
-              <Button
-                variant={isActive ? "secondary" : "ghost"}
-                className={cn(
-                  "w-full gap-3 text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground",
-                  open ? "justify-start" : "justify-center",
-                  isActive && "bg-sidebar-accent text-sidebar-accent-foreground",
-                )}
-              >
-                <Icon className="h-4 w-4" />
-                <span className={cn("transition-opacity", open ? "opacity-100" : "sr-only")}>{item.label}</span>
-              </Button>
-            </Link>
-          )
-        })}
+      <nav className="flex-1 space-y-6 overflow-y-auto p-4">
+        {navGroups.map((group) => (
+          <div key={group.title} className="space-y-2">
+            <p
+              className={cn(
+                "px-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground transition-opacity",
+                open ? "opacity-100" : "sr-only",
+              )}
+            >
+              {group.title}
+            </p>
+            <div className="space-y-1">
+              {group.items.map((item) => {
+                const Icon = item.icon
+                const isActive = pathname === item.href || (pathname === "/cubeintel" && item.href === "/cubeintel") || (item.href !== "/cubeintel" && pathname.startsWith(item.href + "/"))
+                return (
+                  <Link key={item.href} href={item.href}>
+                    <Button
+                      variant={isActive ? "secondary" : "ghost"}
+                      className={cn(
+                        "w-full gap-3 text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground",
+                        open ? "justify-start" : "justify-center",
+                        isActive && "bg-sidebar-accent text-sidebar-accent-foreground",
+                      )}
+                    >
+                      <Icon className="h-4 w-4" />
+                      <span className={cn("transition-opacity", open ? "opacity-100" : "sr-only")}>{item.label}</span>
+                    </Button>
+                  </Link>
+                )
+              })}
+            </div>
+          </div>
+        ))}
       </nav>
+
+      {/* Footer */}
+      <div className="border-t border-sidebar-border p-4">
+        <div className={cn("flex items-center gap-3 rounded-lg bg-sidebar-accent p-3", open ? "" : "justify-center")}>
+          <div className="flex h-8 w-8 items-center justify-center rounded-full bg-primary text-xs font-semibold text-primary-foreground" suppressHydrationWarning>
+            {userInitials}
+          </div>
+          <div className={cn("flex-1 overflow-hidden", open ? "opacity-100" : "sr-only")}>
+            <p className="truncate text-sm font-medium text-sidebar-accent-foreground" suppressHydrationWarning>{userRole}</p>
+            <p className="truncate text-xs text-muted-foreground" suppressHydrationWarning>{userEmail || userDisplayName}</p>
+          </div>
+        </div>
+      </div>
     </aside>
   )
 }
