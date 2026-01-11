@@ -9,7 +9,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Input } from "@/components/ui/input"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { CubeIntelPageHeader } from "@/components/cubeintel-page-header"
-import { Loader2, TrendingUp, Globe, Building2, Shield, Activity, X, AlertTriangle } from "lucide-react"
+import { Loader2, TrendingUp, Globe, Building2, Shield, Activity, X, AlertTriangle, Edit, Trash2, Sparkles } from "lucide-react"
 import { format } from "date-fns"
 import { fetchWithAuth } from "@/lib/utils"
 import {
@@ -170,6 +170,17 @@ export default function ThreatLandscapePage() {
   const [selectedClaimImages, setSelectedClaimImages] = useState<string[]>([])
   const [loadingImages, setLoadingImages] = useState(false)
   const [imageLoadError, setImageLoadError] = useState<string | null>(null)
+  const [generatingReport, setGeneratingReport] = useState(false)
+  const [showDeleteConfirm, setShowDeleteConfirm] = useState(false)
+  const [claimToDelete, setClaimToDelete] = useState<Claim | null>(null)
+  const [saving, setSaving] = useState(false)
+  const [showAIReport, setShowAIReport] = useState(false)
+  const [aiReportData, setAiReportData] = useState<{
+    claim: Claim
+    report: string
+    generatedAt: string
+  } | null>(null)
+  const [reportError, setReportError] = useState<string | null>(null)
 
   // Calculate publishedSince timestamp from time range
   const getPublishedSince = (range: string, startDate?: string, endDate?: string): number => {
@@ -409,6 +420,119 @@ export default function ThreatLandscapePage() {
       setImageLoadError(null)
     } else {
       setError("Claim not found in cache")
+    }
+  }
+
+  // Escape HTML entities to prevent XSS
+  const escapeHtml = (text: string): string => {
+    if (!text) return ""
+    const map: { [key: string]: string } = {
+      '&': '&amp;',
+      '<': '&lt;',
+      '>': '&gt;',
+      '"': '&quot;',
+      "'": '&#39;',
+    }
+    return text.replace(/[&<>"']/g, (char) => map[char])
+  }
+
+  // Parse markdown bold (**text**) to HTML with HTML escaping for security
+  const parseMarkdownBold = (text: string): string => {
+    if (!text) return ""
+    // First escape HTML entities to prevent XSS
+    const escaped = escapeHtml(text)
+    // Then convert **text** to <strong>text</strong>
+    // Handle multiple occurrences
+    return escaped.replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
+  }
+
+  // Parse AI report into sections (7 sections as per company requirements)
+  const parseAIReport = (report: string) => {
+    const sections: {
+      executiveSummary?: string
+      claimDetails?: string
+      victimInformation?: string
+      attackTypeAndTechnicalHighlights?: string
+      assessment?: string
+      visibility?: string
+      notesAndLimitations?: string
+    } = {}
+
+    // Try to extract sections from structured response
+    // Using [\s\S] instead of . with 's' flag for ES2017 compatibility
+    
+    // 1. Executive Summary
+    const execSummaryMatch = report.match(/(?:1\.\s*)?Executive Summary[:\-]?\s*([\s\S]+?)(?=\n\n|\n(?:2\.|Claim Details))/i)
+    if (execSummaryMatch) {
+      sections.executiveSummary = execSummaryMatch[1].trim()
+    }
+
+    // 2. Claim Details
+    const claimDetailsMatch = report.match(/(?:2\.\s*)?Claim Details[:\-]?\s*([\s\S]+?)(?=\n\n|\n(?:3\.|Victim Information))/i)
+    if (claimDetailsMatch) {
+      sections.claimDetails = claimDetailsMatch[1].trim()
+    }
+
+    // 3. Victim Information
+    const victimInfoMatch = report.match(/(?:3\.\s*)?Victim Information[:\-]?\s*([\s\S]+?)(?=\n\n|\n(?:4\.|Attack Type))/i)
+    if (victimInfoMatch) {
+      sections.victimInformation = victimInfoMatch[1].trim()
+    }
+
+    // 4. Attack Type and Technical Highlights
+    const attackTypeMatch = report.match(/(?:4\.\s*)?Attack Type and Technical Highlights[:\-]?\s*([\s\S]+?)(?=\n\n|\n(?:5\.|Assessment))/i)
+    if (attackTypeMatch) {
+      sections.attackTypeAndTechnicalHighlights = attackTypeMatch[1].trim()
+    }
+
+    // 5. Assessment
+    const assessmentMatch = report.match(/(?:5\.\s*)?Assessment[:\-]?\s*([\s\S]+?)(?=\n\n|\n(?:6\.|Visibility))/i)
+    if (assessmentMatch) {
+      sections.assessment = assessmentMatch[1].trim()
+    }
+
+    // 6. Visibility
+    const visibilityMatch = report.match(/(?:6\.\s*)?Visibility[:\-]?\s*([\s\S]+?)(?=\n\n|\n(?:7\.|Notes and Limitations))/i)
+    if (visibilityMatch) {
+      sections.visibility = visibilityMatch[1].trim()
+    }
+
+    // 7. Notes and Limitations
+    const notesMatch = report.match(/(?:7\.\s*)?Notes and Limitations[:\-]?\s*([\s\S]+?)$/i)
+    if (notesMatch) {
+      sections.notesAndLimitations = notesMatch[1].trim()
+    }
+
+    return sections
+  }
+
+  const handleAIReport = async (claim: Claim) => {
+    setGeneratingReport(true)
+    setReportError(null)
+    setShowAIReport(true)
+    setAiReportData(null)
+
+    try {
+      const response = await fetchWithAuth("/api/ai/report", {
+        method: "POST",
+        body: JSON.stringify({ claimId: claim.id }),
+      })
+
+      if (!response.ok) {
+        const errorData = await response.json()
+        throw new Error(errorData.error || "Failed to generate AI report")
+      }
+
+      const data = await response.json()
+      setAiReportData({
+        claim: data.claim,
+        report: data.report,
+        generatedAt: data.generatedAt,
+      })
+    } catch (err: any) {
+      setReportError(err.message || "Failed to generate AI report")
+    } finally {
+      setGeneratingReport(false)
     }
   }
 
@@ -1158,8 +1282,394 @@ export default function ThreatLandscapePage() {
                   )}
                 </div>
               )}
-        </CardContent>
-      </Card>
+
+              {/* Action Buttons */}
+              <div className="flex gap-2 pt-4 border-t border-border">
+                <Button
+                  variant="outline"
+                  onClick={() => {
+                    // Edit functionality - can be implemented when API is ready
+                    alert("Edit functionality coming soon")
+                  }}
+                  disabled={!selectedClaim.isManual || saving}
+                >
+                  <Edit className="w-4 h-4 mr-2" />
+                  Edit Claim
+                </Button>
+                <Button
+                  variant="outline"
+                  className="border-destructive text-destructive hover:bg-destructive/10 hover:text-destructive"
+                  onClick={() => {
+                    setClaimToDelete(selectedClaim)
+                    setShowDeleteConfirm(true)
+                  }}
+                  disabled={!selectedClaim.isManual || saving}
+                >
+                  <Trash2 className="w-4 h-4 mr-2" />
+                  Delete Claim
+                </Button>
+                <Button
+                  variant="outline"
+                  onClick={() => {
+                    if (selectedClaim) {
+                      handleAIReport(selectedClaim)
+                    }
+                  }}
+                  disabled={generatingReport}
+                >
+                  {generatingReport ? (
+                    <>
+                      <Loader2 className="w-4 h-4 mr-2 animate-spin" />
+                      Generating...
+                    </>
+                  ) : (
+                    <>
+                      <Sparkles className="w-4 h-4 mr-2" />
+                      AI Report
+                    </>
+                  )}
+                </Button>
+              </div>
+            </CardContent>
+          </Card>
+        </div>
+      )}
+
+      {/* Delete Confirmation Modal */}
+      {showDeleteConfirm && claimToDelete && (
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-[60]">
+          <Card className="w-full max-w-md">
+            <CardHeader>
+              <CardTitle>Delete Claim</CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              <p className="text-sm text-muted-foreground">
+                Are you sure you want to delete the claim &quot;{claimToDelete.title}&quot;? This action cannot be undone.
+              </p>
+              <div className="flex gap-2 pt-4">
+                <Button
+                  variant="outline"
+                  className="flex-1"
+                  onClick={() => {
+                    setShowDeleteConfirm(false)
+                    setClaimToDelete(null)
+                  }}
+                  disabled={saving}
+                >
+                  Cancel
+                </Button>
+                <Button
+                  className="flex-1 bg-destructive hover:bg-destructive/90 text-destructive-foreground"
+                  onClick={async () => {
+                    if (!claimToDelete) return
+                    setSaving(true)
+                    try {
+                      const response = await fetchWithAuth(`/api/threat/claim/${claimToDelete.id}`, {
+                        method: "DELETE",
+                      })
+                      if (response.ok) {
+                        setShowDeleteConfirm(false)
+                        setClaimToDelete(null)
+                        setSelectedClaim(null)
+                        // Refresh data
+                        fetchLandscapeData()
+                      } else {
+                        const errorData = await response.json()
+                        alert(errorData.error || "Failed to delete claim")
+                      }
+                    } catch (err: any) {
+                      alert(err.message || "Failed to delete claim")
+                    } finally {
+                      setSaving(false)
+                    }
+                  }}
+                  disabled={saving}
+                >
+                  {saving ? "Deleting..." : "Delete"}
+                </Button>
+              </div>
+            </CardContent>
+          </Card>
+        </div>
+      )}
+
+      {/* AI Report Modal */}
+      {showAIReport && (
+        <div
+          className="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-[70]"
+          onClick={() => {
+            setShowAIReport(false)
+            setAiReportData(null)
+            setReportError(null)
+          }}
+        >
+          <Card
+            className="bg-card border-border w-full max-w-5xl max-h-[90vh] overflow-y-auto"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <CardHeader className="flex flex-row items-center justify-between border-b border-border">
+              <div className="flex-1">
+                <div className="flex flex-col items-center mb-4">
+                  <h2 className="text-xl font-bold tracking-wider">THREAT INTELLIGENCE REPORT</h2>
+                  {aiReportData && (
+                    <p className="text-xs text-muted-foreground mt-1">
+                      Generated: {formatPublishedDate(aiReportData.generatedAt)}
+                    </p>
+                  )}
+                </div>
+              </div>
+              <Button
+                variant="ghost"
+                onClick={() => {
+                  setShowAIReport(false)
+                  setAiReportData(null)
+                  setReportError(null)
+                }}
+                className="text-muted-foreground hover:text-foreground"
+              >
+                <X className="w-4 h-4" />
+              </Button>
+            </CardHeader>
+            <CardContent className="space-y-6 p-6">
+              {generatingReport ? (
+                <div className="flex flex-col items-center justify-center py-12">
+                  <Loader2 className="w-12 h-12 animate-spin text-primary mb-4" />
+                  <p className="text-muted-foreground">Generating AI Report...</p>
+                  <p className="text-xs text-muted-foreground mt-2">This may take a few moments</p>
+                </div>
+              ) : reportError ? (
+                <div className="bg-destructive/10 border border-destructive rounded-lg p-4">
+                  <p className="text-destructive text-sm">{reportError}</p>
+                  <Button
+                    variant="outline"
+                    className="mt-4 border-destructive text-destructive hover:bg-destructive/10"
+                    onClick={() => {
+                      setReportError(null)
+                      if (selectedClaim) {
+                        handleAIReport(selectedClaim)
+                      }
+                    }}
+                  >
+                    Try Again
+                  </Button>
+                </div>
+              ) : aiReportData ? (
+                <>
+                  {/* Claim Overview Section */}
+                  <div>
+                    <h3 className="text-sm font-medium tracking-wider mb-3 flex items-center gap-2">
+                      <span>📋</span> CLAIM OVERVIEW
+                    </h3>
+                    <div className="bg-muted/50 rounded-lg p-4 space-y-2">
+                      <div>
+                        <span className="text-xs font-semibold text-muted-foreground tracking-wider">Title:</span>
+                        <p className="text-sm mt-1">{aiReportData.claim.title}</p>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <span className="text-xs font-semibold text-muted-foreground tracking-wider">Category:</span>
+                        <Badge className={getCategoryBadgeClass(aiReportData.claim.category)}>
+                          {aiReportData.claim.category.toUpperCase()}
+                        </Badge>
+                      </div>
+                      <div>
+                        <span className="text-xs font-semibold text-muted-foreground tracking-wider">Threat Actor:</span>
+                        <p className="text-sm mt-1">{aiReportData.claim.threatActor}</p>
+                      </div>
+                      <div>
+                        <span className="text-xs font-semibold text-muted-foreground tracking-wider">Published:</span>
+                        <p className="text-sm mt-1">{formatPublishedDate(aiReportData.claim.publishedDate)}</p>
+                      </div>
+                      <div>
+                        <span className="text-xs font-semibold text-muted-foreground tracking-wider">Source:</span>
+                        <p className="text-sm mt-1">
+                          {aiReportData.claim.source ? aiReportData.claim.source.charAt(0).toUpperCase() + aiReportData.claim.source.slice(1) : "N/A"}
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Victim Information Section */}
+                  <div>
+                    <h3 className="text-sm font-medium tracking-wider mb-3 flex items-center gap-2">
+                      <span>🎯</span> VICTIM INFORMATION
+                    </h3>
+                    <div className="bg-muted/50 rounded-lg p-4 space-y-2">
+                      <div>
+                        <span className="text-xs font-semibold text-muted-foreground tracking-wider">Victim Name:</span>
+                        <p className="text-sm mt-1">{aiReportData.claim.victimName || <span className="text-muted-foreground">N/A</span>}</p>
+                      </div>
+                      <div>
+                        <span className="text-xs font-semibold text-muted-foreground tracking-wider">Victim Domain:</span>
+                        <p className="text-sm mt-1">{aiReportData.claim.victimDomain || <span className="text-muted-foreground">N/A</span>}</p>
+                      </div>
+                      <div>
+                        <span className="text-xs font-semibold text-muted-foreground tracking-wider">Industry:</span>
+                        <p className="text-sm mt-1">{aiReportData.claim.victimIndustry || <span className="text-muted-foreground">N/A</span>}</p>
+                      </div>
+                      <div>
+                        <span className="text-xs font-semibold text-muted-foreground tracking-wider">Region:</span>
+                        <p className="text-sm mt-1">{aiReportData.claim.victimRegion || <span className="text-muted-foreground">N/A</span>}</p>
+                      </div>
+                      <div>
+                        <span className="text-xs font-semibold text-muted-foreground tracking-wider">Country:</span>
+                        <p className="text-sm mt-1">{aiReportData.claim.country || <span className="text-muted-foreground">N/A</span>}</p>
+                      </div>
+                      {aiReportData.claim.subregion && (
+                        <div>
+                          <span className="text-xs font-semibold text-muted-foreground tracking-wider">Subregion:</span>
+                          <p className="text-sm mt-1">{aiReportData.claim.subregion}</p>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Claim Content Section */}
+                  <div>
+                    <h3 className="text-sm font-medium tracking-wider mb-3 flex items-center gap-2">
+                      <span>📄</span> CLAIM CONTENT
+                    </h3>
+                    <div className="bg-muted/50 rounded-lg p-4">
+                      <p className="text-sm whitespace-pre-wrap">{aiReportData.claim.content}</p>
+                    </div>
+                  </div>
+
+                  {/* Divider */}
+                  <div className="border-t border-border my-6"></div>
+
+                  {/* AI-Powered Analysis Section */}
+                  <div>
+                    <h3 className="text-lg font-bold tracking-wider mb-4 flex items-center gap-2">
+                      <Sparkles className="w-5 h-5 text-primary" />
+                      AI-POWERED ANALYSIS
+                    </h3>
+
+                    {(() => {
+                      const parsed = parseAIReport(aiReportData.report)
+                      
+                      return (
+                        <div className="space-y-6">
+                          {/* 1. Executive Summary */}
+                          {parsed.executiveSummary ? (
+                            <div>
+                              <h4 className="text-sm font-medium tracking-wider mb-3 flex items-center gap-2">
+                                <span>📊</span> EXECUTIVE SUMMARY
+                              </h4>
+                              <div className="bg-muted/50 rounded-lg p-4 border-l-4 border-primary">
+                                <p
+                                  className="text-sm leading-relaxed"
+                                  dangerouslySetInnerHTML={{ __html: parseMarkdownBold(parsed.executiveSummary) }}
+                                />
+                              </div>
+                            </div>
+                          ) : null}
+
+                          {/* 2. Claim Details */}
+                          {parsed.claimDetails ? (
+                            <div>
+                              <h4 className="text-sm font-medium tracking-wider mb-3 flex items-center gap-2">
+                                <span>📋</span> CLAIM DETAILS
+                              </h4>
+                              <div className="bg-muted/50 rounded-lg p-4 border-l-4 border-primary">
+                                <p
+                                  className="text-sm leading-relaxed whitespace-pre-wrap"
+                                  dangerouslySetInnerHTML={{ __html: parseMarkdownBold(parsed.claimDetails) }}
+                                />
+                              </div>
+                            </div>
+                          ) : null}
+
+                          {/* 3. Victim Information */}
+                          {parsed.victimInformation ? (
+                            <div>
+                              <h4 className="text-sm font-medium tracking-wider mb-3 flex items-center gap-2">
+                                <span>🎯</span> VICTIM INFORMATION
+                              </h4>
+                              <div className="bg-muted/50 rounded-lg p-4 border-l-4 border-primary">
+                                <p
+                                  className="text-sm leading-relaxed whitespace-pre-wrap"
+                                  dangerouslySetInnerHTML={{ __html: parseMarkdownBold(parsed.victimInformation) }}
+                                />
+                              </div>
+                            </div>
+                          ) : null}
+
+                          {/* 4. Attack Type and Technical Highlights */}
+                          {parsed.attackTypeAndTechnicalHighlights ? (
+                            <div>
+                              <h4 className="text-sm font-medium tracking-wider mb-3 flex items-center gap-2">
+                                <span>⚙️</span> ATTACK TYPE AND TECHNICAL HIGHLIGHTS
+                              </h4>
+                              <div className="bg-muted/50 rounded-lg p-4 border-l-4 border-primary">
+                                <p
+                                  className="text-sm leading-relaxed whitespace-pre-wrap"
+                                  dangerouslySetInnerHTML={{ __html: parseMarkdownBold(parsed.attackTypeAndTechnicalHighlights) }}
+                                />
+                              </div>
+                            </div>
+                          ) : null}
+
+                          {/* 5. Assessment */}
+                          {parsed.assessment ? (
+                            <div>
+                              <h4 className="text-sm font-medium tracking-wider mb-3 flex items-center gap-2">
+                                <span>🔍</span> ASSESSMENT
+                              </h4>
+                              <div className="bg-muted/50 rounded-lg p-4 border-l-4 border-primary">
+                                <p
+                                  className="text-sm leading-relaxed whitespace-pre-wrap"
+                                  dangerouslySetInnerHTML={{ __html: parseMarkdownBold(parsed.assessment) }}
+                                />
+                              </div>
+                            </div>
+                          ) : null}
+
+                          {/* 6. Visibility */}
+                          {parsed.visibility ? (
+                            <div>
+                              <h4 className="text-sm font-medium tracking-wider mb-3 flex items-center gap-2">
+                                <span>👁️</span> VISIBILITY
+                              </h4>
+                              <div className="bg-muted/50 rounded-lg p-4 border-l-4 border-primary">
+                                <p
+                                  className="text-sm leading-relaxed whitespace-pre-wrap"
+                                  dangerouslySetInnerHTML={{ __html: parseMarkdownBold(parsed.visibility) }}
+                                />
+                              </div>
+                            </div>
+                          ) : null}
+
+                          {/* 7. Notes and Limitations */}
+                          {parsed.notesAndLimitations ? (
+                            <div>
+                              <h4 className="text-sm font-medium tracking-wider mb-3 flex items-center gap-2">
+                                <span>📝</span> NOTES AND LIMITATIONS
+                              </h4>
+                              <div className="bg-muted/50 rounded-lg p-4 border-l-4 border-primary">
+                                <p
+                                  className="text-sm leading-relaxed whitespace-pre-wrap"
+                                  dangerouslySetInnerHTML={{ __html: parseMarkdownBold(parsed.notesAndLimitations) }}
+                                />
+                              </div>
+                            </div>
+                          ) : null}
+
+                          {/* Fallback: If parsing fails, show raw report */}
+                          {!parsed.executiveSummary && !parsed.claimDetails && !parsed.victimInformation && !parsed.attackTypeAndTechnicalHighlights && !parsed.assessment && !parsed.visibility && !parsed.notesAndLimitations && (
+                            <div>
+                              <h4 className="text-sm font-medium tracking-wider mb-3">AI ANALYSIS</h4>
+                              <div className="bg-muted/50 rounded-lg p-4">
+                                <p className="text-sm whitespace-pre-wrap leading-relaxed">{aiReportData.report}</p>
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                      )
+                    })()}
+                  </div>
+                </>
+              ) : null}
+            </CardContent>
+          </Card>
         </div>
       )}
 
