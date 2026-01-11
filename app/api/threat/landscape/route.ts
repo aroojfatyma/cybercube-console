@@ -386,9 +386,24 @@ export async function GET(request: NextRequest) {
       latestClaims,
     })
   } catch (error: any) {
-    console.error("[Threat Landscape] Error:", error)
+    console.error("[Threat Landscape] Error:", {
+      message: error.message,
+      stack: error.stack,
+      name: error.name,
+      code: error.code,
+    })
+    
+    // Check if it's a database connection error
+    const isDbError = error.code === 'ECONNREFUSED' || error.code === 'ENOTFOUND' || error.message?.includes('connect')
+    const errorMessage = isDbError 
+      ? "Database connection failed. Please check environment variables."
+      : error.message || "Failed to fetch threat landscape data"
+    
     return NextResponse.json(
-      { error: error.message || "Failed to fetch threat landscape data" },
+      { 
+        error: errorMessage,
+        ...(process.env.NODE_ENV === 'development' && { details: error.message }),
+      },
       { status: 500 }
     )
   }

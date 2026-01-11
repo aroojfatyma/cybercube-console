@@ -307,14 +307,27 @@ export async function GET(request: NextRequest) {
 
       return NextResponse.json(response)
     } catch (error: any) {
-      console.error("[Threat Actor] Database error:", error)
+      console.error("[Threat Actor] Database error:", {
+        message: error.message,
+        stack: error.stack,
+        name: error.name,
+        code: error.code,
+      })
+      
+      // Check if it's a database connection error
+      const isDbError = error.code === 'ECONNREFUSED' || error.code === 'ENOTFOUND' || error.message?.includes('connect')
+      const errorMessage = isDbError 
+        ? "Database connection failed. Please check environment variables."
+        : error.message || "Failed to fetch threat actors from database"
+      
       return NextResponse.json(
         {
           items: [],
           page: 1,
           totalPages: 0,
           total: 0,
-          error: error.message || "Failed to fetch threat actors from database",
+          error: errorMessage,
+          ...(process.env.NODE_ENV === 'development' && { details: error.message }),
         },
         { status: 500 }
       )
