@@ -198,24 +198,11 @@ frontend:
         # Threat Intelligence API URL (server-side)
         # This should point to your deployed threat intelligence/CubeIntel API service
         # Used by /api/threat/* proxy routes (landscape, actor, feed)
-        # IMPORTANT: Set this per branch in Amplify Console:
-        #   - dev branch: Set to staging thread-intelligence URL (e.g., https://stagging.thread-intel.cc.com.sa)
-        #   - main branch: Set to production thread-intelligence URL (e.g., https://thread-intel.cc.com.sa)
-        - |
-          if [ -n "$AWS_BRANCH" ]; then
-            echo "Deploying branch: $AWS_BRANCH"
-          fi
-          if [ -n "$THREAT_INTEL_API_URL" ]; then
-            export THREAT_INTEL_API_URL="$THREAT_INTEL_API_URL"
-            echo "THREAT_INTEL_API_URL is set: $THREAT_INTEL_API_URL"
-          else
-            echo "WARNING: THREAT_INTEL_API_URL not set - CubeIntel APIs will default to localhost:3001"
-            echo "ERROR: CubeIntel APIs will not work in production without THREAT_INTEL_API_URL"
-            echo "INFO: Configure THREAT_INTEL_API_URL per branch in AWS Amplify Console:"
-            echo "      - dev branch: Set to staging thread-intelligence service URL"
-            echo "      - main branch: Set to production thread-intelligence service URL"
-          fi
-        
+        # Write environment variables into .env.production for Next.js SSR
+        - printf "DEMO_ACCESS_PASSWORD=%s\n" "$DEMO_ACCESS_PASSWORD" >> .env.production
+        - printf "FALCON_API_KEY=%s\n" "$FALCON_API_KEY" >> .env.production
+
+        # Now build the Next.js project        
         # ============================================
         # Environment Variables Summary
         # ============================================
@@ -253,6 +240,7 @@ frontend:
       - node_modules/**/*
       - .next/cache/**/*
       - package-lock.json
+      - .npm/**/*
   customHeaders:
     - pattern: '**/*'
       headers:
