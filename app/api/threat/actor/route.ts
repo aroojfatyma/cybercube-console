@@ -102,6 +102,25 @@ export async function GET(request: NextRequest) {
     )
   }
 
+  // Check if database environment variables are set
+  const missingDbVars = ['DB_HOST', 'DB_NAME', 'DB_USER', 'DB_PASSWORD'].filter(
+    (varName) => !process.env[varName]
+  )
+  
+  if (missingDbVars.length > 0) {
+    console.error("[Threat Actor] Missing database environment variables:", missingDbVars)
+    return NextResponse.json(
+      {
+        items: [],
+        page: 1,
+        totalPages: 0,
+        total: 0,
+        error: `Database configuration missing: ${missingDbVars.join(', ')}. Please configure environment variables.`,
+      },
+      { status: 500 }
+    )
+  }
+
   const searchParams = request.nextUrl.searchParams
   
   // Check if fetching single profile by UUID (for modal/detail view)
