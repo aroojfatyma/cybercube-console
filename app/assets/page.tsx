@@ -1,6 +1,6 @@
 "use client"
 
-import { useMemo, useState, useEffect } from "react"
+import React, { useMemo, useState, useEffect } from "react"
 import Link from "next/link"
 import { NavSidebar } from "@/components/nav-sidebar"
 import { TopHeader } from "@/components/top-header"
@@ -56,19 +56,15 @@ type AssetTypeId =
   | "domains"
   | "hosts"
   | "ips"
-  | "ipRanges"
   | "portsServices"
-  | "technologies"
-  | "apis"
-  | "repos"
   | "certificates"
-  | "cloudAssets"
-  | "social"
-  | "executives"
-  | "mobileApps"
   | "webAssets"
+  | "technologies"
+  | "dns"
   | "bins"
-  | "rules"
+  | "executives"
+  | "thirdPartyWebsites"
+  | "social"
 
 type AssetDetail = {
   metadata: { label: string; value: string }[]
@@ -116,21 +112,17 @@ type StatDef = {
 
 const assetTypes: { id: AssetTypeId; label: string }[] = [
   { id: "domains", label: "Domains" },
-  { id: "hosts", label: "Subdomains / Hosts" },
+  { id: "hosts", label: "Hostnames" },
   { id: "ips", label: "IPs" },
-  { id: "ipRanges", label: "IP Ranges" },
-  { id: "portsServices", label: "Ports & Services" },
-  { id: "technologies", label: "Technologies" },
-  { id: "apis", label: "APIs" },
-  { id: "repos", label: "DevOps / Repos" },
+  { id: "portsServices", label: "Open Ports" },
   { id: "certificates", label: "Certificates" },
-  { id: "cloudAssets", label: "Cloud Assets" },
-  { id: "social", label: "Social Media" },
+  { id: "webAssets", label: "Websites" },
+  { id: "technologies", label: "Technologies" },
+  { id: "dns", label: "DNS" },
+  { id: "bins", label: "Card BINs" },
   { id: "executives", label: "Executives" },
-  { id: "mobileApps", label: "Mobile Apps" },
-  { id: "webAssets", label: "Web Assets" },
-  { id: "bins", label: "BINs" },
-  { id: "rules", label: "Rules" },
+  { id: "thirdPartyWebsites", label: "ThirdParty Websites" },
+  { id: "social", label: "Social Media" },
 ]
 
 const mockAssets: Record<AssetTypeId, AssetRow[]> = {
@@ -308,60 +300,6 @@ const mockAssets: Record<AssetTypeId, AssetRow[]> = {
       },
     },
   ],
-  ipRanges: [
-    {
-      id: "range-1",
-      name: "34.120.0.0/16",
-      provider: "Google Cloud",
-      region: "us-central1",
-      exposure: "Public",
-      status: "Active",
-      risk: "Medium",
-      organization: "Northwind Holdings",
-      lastSeen: "2025-10-02",
-      detail: {
-        metadata: [
-          { label: "Range", value: "34.120.0.0/16" },
-          { label: "Provider", value: "Google Cloud" },
-          { label: "Region", value: "us-central1" },
-        ],
-        riskIndicators: ["Public range exposure"],
-        relationships: [{ label: "IPs", items: ["34.120.11.22", "34.120.18.41"] }],
-        timeline: [
-          { label: "Discovered", value: "2025-02-11" },
-          { label: "Last Seen", value: "2025-10-02" },
-        ],
-        notes: ["Review firewall coverage."],
-        tags: ["Cloud"],
-      },
-    },
-    {
-      id: "range-2",
-      name: "172.20.10.0/24",
-      provider: "On-Prem",
-      region: "HQ",
-      exposure: "Private",
-      status: "Monitoring",
-      risk: "Low",
-      organization: "Northwind Holdings",
-      lastSeen: "2025-09-28",
-      detail: {
-        metadata: [
-          { label: "Range", value: "172.20.10.0/24" },
-          { label: "Provider", value: "On-Prem" },
-          { label: "Region", value: "HQ" },
-        ],
-        riskIndicators: ["Private range", "Restricted access"],
-        relationships: [{ label: "Linked Services", items: ["VPN Gateway", "Bastion Hosts"] }],
-        timeline: [
-          { label: "Discovered", value: "2023-07-08" },
-          { label: "Last Seen", value: "2025-09-28" },
-        ],
-        notes: ["Documented in network inventory."],
-        tags: ["Internal"],
-      },
-    },
-  ],
   portsServices: [
     {
       id: "svc-1",
@@ -420,142 +358,6 @@ const mockAssets: Record<AssetTypeId, AssetRow[]> = {
       },
     },
   ],
-  apis: [
-    {
-      id: "api-1",
-      name: "Customer Identity API",
-      visibility: "Public",
-      auth: "OAuth2",
-      exposure: "Exposed",
-      status: "Active",
-      risk: "High",
-      organization: "Northwind Holdings",
-      lastSeen: "2025-10-01",
-      detail: {
-        metadata: [
-          { label: "API", value: "Customer Identity API" },
-          { label: "Visibility", value: "Public" },
-          { label: "Auth", value: "OAuth2" },
-        ],
-        riskIndicators: ["Exposed endpoints", "High usage spikes"],
-        relationships: [{ label: "Linked Repo", items: ["northwind/identity-service"] }],
-        timeline: [
-          { label: "Discovered", value: "2024-09-03" },
-          { label: "Last Seen", value: "2025-10-01" },
-        ],
-        notes: ["Confirm WAF policies."],
-        tags: ["API", "External"],
-      },
-    },
-    {
-      id: "api-2",
-      name: "Partner Fulfillment API",
-      visibility: "Authenticated",
-      auth: "mTLS",
-      exposure: "Restricted",
-      status: "Monitoring",
-      risk: "Medium",
-      organization: "Northwind Holdings",
-      lastSeen: "2025-09-30",
-      detail: {
-        metadata: [
-          { label: "API", value: "Partner Fulfillment API" },
-          { label: "Visibility", value: "Authenticated" },
-          { label: "Auth", value: "mTLS" },
-        ],
-        riskIndicators: ["Partner integrations"],
-        relationships: [{ label: "Linked Domains", items: ["partners.northwind.com"] }],
-        timeline: [
-          { label: "Discovered", value: "2024-02-22" },
-          { label: "Last Seen", value: "2025-09-30" },
-        ],
-        notes: ["Review partner access list quarterly."],
-        tags: ["Partner"],
-      },
-    },
-    {
-      id: "api-3",
-      name: "Legacy Partner API",
-      visibility: "Public",
-      auth: "API Key",
-      exposure: "Exposed",
-      status: "Deprecated",
-      risk: "High",
-      organization: "Northwind Holdings",
-      lastSeen: "2025-08-18",
-      detail: {
-        metadata: [
-          { label: "API", value: "Legacy Partner API" },
-          { label: "Visibility", value: "Public" },
-          { label: "Auth", value: "API Key" },
-        ],
-        riskIndicators: ["Deprecated endpoint", "Exposed traffic"],
-        relationships: [{ label: "Linked Domains", items: ["legacy-api.northwind.com"] }],
-        timeline: [
-          { label: "Discovered", value: "2021-05-10" },
-          { label: "Last Seen", value: "2025-08-18" },
-        ],
-        notes: ["Schedule deprecation alert."],
-        tags: ["API", "Deprecated"],
-      },
-    },
-  ],
-  repos: [
-    {
-      id: "repo-1",
-      name: "northwind/identity-service",
-      platform: "GitHub",
-      visibility: "Private",
-      secrets: "None",
-      lastCommit: "2025-09-28",
-      status: "Active",
-      risk: "Medium",
-      organization: "Northwind Holdings",
-      lastSeen: "2025-10-01",
-      detail: {
-        metadata: [
-          { label: "Repository", value: "northwind/identity-service" },
-          { label: "Platform", value: "GitHub" },
-          { label: "Visibility", value: "Private" },
-        ],
-        riskIndicators: ["Secrets scan clean"],
-        relationships: [{ label: "Linked APIs", items: ["Customer Identity API"] }],
-        timeline: [
-          { label: "Discovered", value: "2023-03-11" },
-          { label: "Last Commit", value: "2025-09-28" },
-        ],
-        notes: ["CI pipeline validated."],
-        tags: ["Repo", "Critical Service"],
-      },
-    },
-    {
-      id: "repo-2",
-      name: "northwind/legacy-portal",
-      platform: "GitLab",
-      visibility: "Public",
-      secrets: "Detected",
-      lastCommit: "2025-06-18",
-      status: "Monitoring",
-      risk: "High",
-      organization: "Northwind Holdings",
-      lastSeen: "2025-09-12",
-      detail: {
-        metadata: [
-          { label: "Repository", value: "northwind/legacy-portal" },
-          { label: "Platform", value: "GitLab" },
-          { label: "Visibility", value: "Public" },
-        ],
-        riskIndicators: ["Secret detected", "Legacy repo"],
-        relationships: [{ label: "Linked Domains", items: ["legacy.northwind.com"] }],
-        timeline: [
-          { label: "Discovered", value: "2022-10-01" },
-          { label: "Last Commit", value: "2025-06-18" },
-        ],
-        notes: ["Rotate leaked tokens."],
-        tags: ["Repo", "Sensitive"],
-      },
-    },
-  ],
   certificates: [
     {
       id: "cert-1",
@@ -605,62 +407,6 @@ const mockAssets: Record<AssetTypeId, AssetRow[]> = {
         ],
         notes: ["Renewal ticket open."],
         tags: ["TLS"],
-      },
-    },
-  ],
-  cloudAssets: [
-    {
-      id: "cloud-1",
-      name: "northwind-prod-bucket",
-      provider: "AWS",
-      region: "us-east-1",
-      service: "S3",
-      exposure: "Public",
-      status: "Active",
-      risk: "High",
-      organization: "Northwind Holdings",
-      lastSeen: "2025-10-02",
-      detail: {
-        metadata: [
-          { label: "Resource", value: "northwind-prod-bucket" },
-          { label: "Provider", value: "AWS" },
-          { label: "Region", value: "us-east-1" },
-        ],
-        riskIndicators: ["Public bucket", "Sensitive data"],
-        relationships: [{ label: "Linked Domains", items: ["cdn.northwind.com"] }],
-        timeline: [
-          { label: "Discovered", value: "2025-03-18" },
-          { label: "Last Seen", value: "2025-10-02" },
-        ],
-        notes: ["Escalated to cloud team."],
-        tags: ["Cloud", "Critical"],
-      },
-    },
-    {
-      id: "cloud-2",
-      name: "northwind-data-lake",
-      provider: "Azure",
-      region: "west-europe",
-      service: "Blob Storage",
-      exposure: "Restricted",
-      status: "Monitoring",
-      risk: "Medium",
-      organization: "Northwind Holdings",
-      lastSeen: "2025-09-27",
-      detail: {
-        metadata: [
-          { label: "Resource", value: "northwind-data-lake" },
-          { label: "Provider", value: "Azure" },
-          { label: "Region", value: "west-europe" },
-        ],
-        riskIndicators: ["Private blob storage"],
-        relationships: [{ label: "Linked Services", items: ["analytics.northwind.com"] }],
-        timeline: [
-          { label: "Discovered", value: "2024-09-10" },
-          { label: "Last Seen", value: "2025-09-27" },
-        ],
-        notes: ["Ensure access reviews."],
-        tags: ["Cloud"],
       },
     },
   ],
@@ -772,58 +518,6 @@ const mockAssets: Record<AssetTypeId, AssetRow[]> = {
       },
     },
   ],
-  mobileApps: [
-    {
-      id: "mobile-1",
-      name: "Northwind Mobile",
-      platform: "iOS",
-      store: "App Store",
-      status: "Active",
-      risk: "Low",
-      organization: "Northwind Holdings",
-      lastSeen: "2025-09-28",
-      detail: {
-        metadata: [
-          { label: "App", value: "Northwind Mobile" },
-          { label: "Platform", value: "iOS" },
-          { label: "Store", value: "App Store" },
-        ],
-        riskIndicators: ["Verified publisher"],
-        relationships: [{ label: "Domains", items: ["mobile.northwind.com"] }],
-        timeline: [
-          { label: "Discovered", value: "2022-11-03" },
-          { label: "Last Seen", value: "2025-09-28" },
-        ],
-        notes: ["Official release."],
-        tags: ["Mobile"],
-      },
-    },
-    {
-      id: "mobile-2",
-      name: "Northwind Rewards",
-      platform: "Android",
-      store: "Google Play",
-      status: "Monitoring",
-      risk: "Medium",
-      organization: "Northwind Holdings",
-      lastSeen: "2025-09-25",
-      detail: {
-        metadata: [
-          { label: "App", value: "Northwind Rewards" },
-          { label: "Platform", value: "Android" },
-          { label: "Store", value: "Google Play" },
-        ],
-        riskIndicators: ["Permissions review"],
-        relationships: [{ label: "Domains", items: ["rewards.northwind.com"] }],
-        timeline: [
-          { label: "Discovered", value: "2024-06-18" },
-          { label: "Last Seen", value: "2025-09-25" },
-        ],
-        notes: ["Review permissions quarterly."],
-        tags: ["Mobile"],
-      },
-    },
-  ],
   webAssets: [
     {
       id: "web-1",
@@ -930,57 +624,111 @@ const mockAssets: Record<AssetTypeId, AssetRow[]> = {
       },
     },
   ],
-  rules: [
+  dns: [
     {
-      id: "rule-1",
-      name: "Shadow Domain Detection",
-      category: "External Exposure",
-      scope: "Domains",
+      id: "dns-1",
+      name: "northwind.com",
+      type: "A",
+      value: "192.168.1.45",
+      ttl: "3600",
       status: "Active",
-      risk: "High",
+      risk: "Low",
       organization: "Northwind Holdings",
-      lastSeen: "2025-10-01",
-      ownerTeam: "Security",
+      lastSeen: "2025-10-02",
       detail: {
         metadata: [
-          { label: "Rule", value: "Shadow Domain Detection" },
-          { label: "Category", value: "External Exposure" },
-          { label: "Scope", value: "Domains" },
+          { label: "Record", value: "northwind.com" },
+          { label: "Type", value: "A" },
+          { label: "Value", value: "192.168.1.45" },
+          { label: "TTL", value: "3600" },
         ],
-        riskIndicators: ["Unregistered brand domains", "High takeover risk"],
-        relationships: [{ label: "Linked Assets", items: ["northwind-support.net"] }],
+        riskIndicators: ["Valid DNS record"],
+        relationships: [{ label: "Linked Domains", items: ["northwind.com"] }],
         timeline: [
-          { label: "Created", value: "2024-09-01" },
-          { label: "Last Updated", value: "2025-10-01" },
+          { label: "Discovered", value: "2024-01-15" },
+          { label: "Last Seen", value: "2025-10-02" },
         ],
-        notes: ["Alert on any newly discovered domain within 24 hours."],
-        tags: ["Detection"],
+        notes: ["Primary DNS record."],
+        tags: ["DNS"],
       },
     },
     {
-      id: "rule-2",
-      name: "Expired Certificate Alert",
-      category: "Compliance",
-      scope: "Certificates",
+      id: "dns-2",
+      name: "api.northwind.com",
+      type: "A",
+      value: "34.120.11.22",
+      ttl: "3600",
+      status: "Active",
+      risk: "Low",
+      organization: "Northwind Holdings",
+      lastSeen: "2025-10-01",
+      detail: {
+        metadata: [
+          { label: "Record", value: "api.northwind.com" },
+          { label: "Type", value: "A" },
+          { label: "Value", value: "34.120.11.22" },
+          { label: "TTL", value: "3600" },
+        ],
+        riskIndicators: ["Valid DNS record"],
+        relationships: [{ label: "Linked Hosts", items: ["api.northwind.com"] }],
+        timeline: [
+          { label: "Discovered", value: "2024-05-12" },
+          { label: "Last Seen", value: "2025-10-01" },
+        ],
+        notes: ["API subdomain DNS."],
+        tags: ["DNS"],
+      },
+    },
+  ],
+  thirdPartyWebsites: [
+    {
+      id: "thirdparty-1",
+      name: "partner-portal.example.com",
+      provider: "Third Party",
+      exposure: "Public",
       status: "Monitoring",
       risk: "Medium",
       organization: "Northwind Holdings",
-      lastSeen: "2025-09-22",
-      ownerTeam: "IT Ops",
+      lastSeen: "2025-10-01",
       detail: {
         metadata: [
-          { label: "Rule", value: "Expired Certificate Alert" },
-          { label: "Category", value: "Compliance" },
-          { label: "Scope", value: "Certificates" },
+          { label: "Website", value: "partner-portal.example.com" },
+          { label: "Provider", value: "Third Party" },
+          { label: "Exposure", value: "Public" },
         ],
-        riskIndicators: ["TLS expiry window < 14 days"],
-        relationships: [{ label: "Linked Assets", items: ["gateway.northwind.com"] }],
+        riskIndicators: ["Third-party managed", "External dependency"],
+        relationships: [{ label: "Linked Services", items: ["Partner API"] }],
         timeline: [
-          { label: "Created", value: "2024-02-14" },
-          { label: "Last Updated", value: "2025-09-22" },
+          { label: "Discovered", value: "2024-08-15" },
+          { label: "Last Seen", value: "2025-10-01" },
         ],
-        notes: ["Send alerts to compliance weekly."],
-        tags: ["Compliance"],
+        notes: ["Monitor third-party access."],
+        tags: ["Third Party"],
+      },
+    },
+    {
+      id: "thirdparty-2",
+      name: "vendor-dashboard.vendor.com",
+      provider: "Third Party",
+      exposure: "Restricted",
+      status: "Active",
+      risk: "Low",
+      organization: "Northwind Holdings",
+      lastSeen: "2025-09-28",
+      detail: {
+        metadata: [
+          { label: "Website", value: "vendor-dashboard.vendor.com" },
+          { label: "Provider", value: "Third Party" },
+          { label: "Exposure", value: "Restricted" },
+        ],
+        riskIndicators: ["Authenticated access"],
+        relationships: [{ label: "Linked Services", items: ["Vendor API"] }],
+        timeline: [
+          { label: "Discovered", value: "2024-03-20" },
+          { label: "Last Seen", value: "2025-09-28" },
+        ],
+        notes: ["Vendor portal access."],
+        tags: ["Third Party"],
       },
     },
   ],
@@ -1002,27 +750,7 @@ const columnsByType: Record<AssetTypeId, ColumnDef[]> = {
     { key: "attributes", label: "Core Attributes" },
     { key: "riskStatus", label: "Risk & Status", className: "w-[200px] text-right" },
   ],
-  ipRanges: [
-    { key: "identity", label: "Asset", className: "w-[320px]" },
-    { key: "attributes", label: "Core Attributes" },
-    { key: "riskStatus", label: "Risk & Status", className: "w-[200px] text-right" },
-  ],
   portsServices: [
-    { key: "identity", label: "Asset", className: "w-[320px]" },
-    { key: "attributes", label: "Core Attributes" },
-    { key: "riskStatus", label: "Risk & Status", className: "w-[200px] text-right" },
-  ],
-  technologies: [
-    { key: "identity", label: "Asset", className: "w-[320px]" },
-    { key: "attributes", label: "Core Attributes" },
-    { key: "riskStatus", label: "Risk & Status", className: "w-[200px] text-right" },
-  ],
-  apis: [
-    { key: "identity", label: "Asset", className: "w-[320px]" },
-    { key: "attributes", label: "Core Attributes" },
-    { key: "riskStatus", label: "Risk & Status", className: "w-[200px] text-right" },
-  ],
-  repos: [
     { key: "identity", label: "Asset", className: "w-[320px]" },
     { key: "attributes", label: "Core Attributes" },
     { key: "riskStatus", label: "Risk & Status", className: "w-[200px] text-right" },
@@ -1032,27 +760,17 @@ const columnsByType: Record<AssetTypeId, ColumnDef[]> = {
     { key: "attributes", label: "Core Attributes" },
     { key: "riskStatus", label: "Risk & Status", className: "w-[200px] text-right" },
   ],
-  cloudAssets: [
-    { key: "identity", label: "Asset", className: "w-[320px]" },
-    { key: "attributes", label: "Core Attributes" },
-    { key: "riskStatus", label: "Risk & Status", className: "w-[200px] text-right" },
-  ],
-  social: [
-    { key: "identity", label: "Asset", className: "w-[320px]" },
-    { key: "attributes", label: "Core Attributes" },
-    { key: "riskStatus", label: "Risk & Status", className: "w-[200px] text-right" },
-  ],
-  executives: [
-    { key: "identity", label: "Asset", className: "w-[320px]" },
-    { key: "attributes", label: "Core Attributes" },
-    { key: "riskStatus", label: "Risk & Status", className: "w-[200px] text-right" },
-  ],
-  mobileApps: [
-    { key: "identity", label: "Asset", className: "w-[320px]" },
-    { key: "attributes", label: "Core Attributes" },
-    { key: "riskStatus", label: "Risk & Status", className: "w-[200px] text-right" },
-  ],
   webAssets: [
+    { key: "identity", label: "Asset", className: "w-[320px]" },
+    { key: "attributes", label: "Core Attributes" },
+    { key: "riskStatus", label: "Risk & Status", className: "w-[200px] text-right" },
+  ],
+  technologies: [
+    { key: "identity", label: "Asset", className: "w-[320px]" },
+    { key: "attributes", label: "Core Attributes" },
+    { key: "riskStatus", label: "Risk & Status", className: "w-[200px] text-right" },
+  ],
+  dns: [
     { key: "identity", label: "Asset", className: "w-[320px]" },
     { key: "attributes", label: "Core Attributes" },
     { key: "riskStatus", label: "Risk & Status", className: "w-[200px] text-right" },
@@ -1062,7 +780,17 @@ const columnsByType: Record<AssetTypeId, ColumnDef[]> = {
     { key: "attributes", label: "Core Attributes" },
     { key: "riskStatus", label: "Risk & Status", className: "w-[200px] text-right" },
   ],
-  rules: [
+  executives: [
+    { key: "identity", label: "Asset", className: "w-[320px]" },
+    { key: "attributes", label: "Core Attributes" },
+    { key: "riskStatus", label: "Risk & Status", className: "w-[200px] text-right" },
+  ],
+  thirdPartyWebsites: [
+    { key: "identity", label: "Asset", className: "w-[320px]" },
+    { key: "attributes", label: "Core Attributes" },
+    { key: "riskStatus", label: "Risk & Status", className: "w-[200px] text-right" },
+  ],
+  social: [
     { key: "identity", label: "Asset", className: "w-[320px]" },
     { key: "attributes", label: "Core Attributes" },
     { key: "riskStatus", label: "Risk & Status", className: "w-[200px] text-right" },
@@ -1086,34 +814,36 @@ const filtersByType: Record<AssetTypeId, FilterDef[]> = {
     { key: "provider", label: "Cloud Provider", options: ["AWS", "Azure", "GCP", "On-Prem"] },
     { key: "exposure", label: "Exposure Type", options: ["Public", "Private"] },
   ],
-  ipRanges: [
-    { key: "provider", label: "Provider", options: ["Google Cloud", "On-Prem"] },
-    { key: "exposure", label: "Exposure", options: ["Public", "Private"] },
-  ],
   portsServices: [
     { key: "protocol", label: "Protocol", options: ["TCP", "UDP", "HTTP"] },
     { key: "serviceTier", label: "Service Tier", options: ["Internet", "Internal"] },
-  ],
-  technologies: [
-    { key: "stack", label: "Stack", options: ["Frontend", "Backend", "Database"] },
-    { key: "coverage", label: "Coverage", options: ["Widespread", "Limited"] },
-  ],
-  apis: [
-    { key: "visibility", label: "Visibility", options: ["Public", "Authenticated"] },
-    { key: "auth", label: "Auth", options: ["OAuth2", "mTLS", "API Key"] },
-    { key: "exposure", label: "Exposure", options: ["Exposed", "Restricted"] },
-  ],
-  repos: [
-    { key: "platform", label: "Platform", options: ["GitHub", "GitLab", "Bitbucket"] },
-    { key: "visibility", label: "Visibility", options: ["Public", "Private"] },
-    { key: "secrets", label: "Secrets Detected", options: ["None", "Detected"] },
   ],
   certificates: [
     { key: "issuer", label: "Issuer", options: ["DigiCert", "Let's Encrypt"] },
     { key: "status", label: "Status", options: ["Valid", "Expiring Soon"] },
   ],
-  cloudAssets: [
-    { key: "provider", label: "Provider", options: ["AWS", "Azure", "GCP"] },
+  webAssets: [
+    { key: "hosting", label: "Hosting", options: ["Cloudflare", "Statuspage"] },
+    { key: "exposure", label: "Exposure", options: ["Public", "Restricted"] },
+  ],
+  technologies: [
+    { key: "stack", label: "Stack", options: ["Frontend", "Backend", "Database"] },
+    { key: "coverage", label: "Coverage", options: ["Widespread", "Limited"] },
+  ],
+  dns: [
+    { key: "type", label: "Type", options: ["A", "AAAA", "MX", "CNAME"] },
+    { key: "ttl", label: "TTL", options: ["3600", "7200", "86400"] },
+  ],
+  bins: [
+    { key: "region", label: "Region", options: ["NA", "EU"] },
+    { key: "exposure", label: "Exposure", options: ["Open", "Restricted"] },
+  ],
+  executives: [
+    { key: "platform", label: "Platform", options: ["LinkedIn", "X"] },
+    { key: "role", label: "Role", options: ["CISO", "CTO", "CEO"] },
+  ],
+  thirdPartyWebsites: [
+    { key: "provider", label: "Provider", options: ["Third Party"] },
     { key: "exposure", label: "Exposure", options: ["Public", "Restricted"] },
   ],
   social: [
@@ -1121,65 +851,36 @@ const filtersByType: Record<AssetTypeId, FilterDef[]> = {
     { key: "verification", label: "Verified", options: ["Verified", "Unverified"] },
     { key: "impersonationRisk", label: "Impersonation Risk", options: ["Low", "High"] },
   ],
-  executives: [
-    { key: "platform", label: "Platform", options: ["LinkedIn", "X"] },
-    { key: "role", label: "Role", options: ["CISO", "CTO", "CEO"] },
-  ],
-  mobileApps: [
-    { key: "platform", label: "Platform", options: ["iOS", "Android"] },
-    { key: "store", label: "Store", options: ["App Store", "Google Play"] },
-  ],
-  webAssets: [
-    { key: "hosting", label: "Hosting", options: ["Cloudflare", "Statuspage"] },
-    { key: "exposure", label: "Exposure", options: ["Public", "Restricted"] },
-  ],
-  bins: [
-    { key: "region", label: "Region", options: ["NA", "EU"] },
-    { key: "exposure", label: "Exposure", options: ["Open", "Restricted"] },
-  ],
-  rules: [
-    { key: "category", label: "Category", options: ["External Exposure", "Compliance"] },
-    { key: "scope", label: "Scope", options: ["Domains", "Certificates"] },
-    { key: "ownerTeam", label: "Owner Team", options: ["Security", "IT Ops"] },
-  ],
 }
 
 const searchFieldsByType: Record<AssetTypeId, string[]> = {
   domains: ["name", "registrar", "dnsProvider"],
   hosts: ["name", "domain", "ip"],
   ips: ["name", "asn", "provider", "country"],
-  ipRanges: ["name", "provider", "region"],
   portsServices: ["name", "host", "port"],
-  technologies: ["name", "version", "coverage"],
-  apis: ["name", "visibility", "auth"],
-  repos: ["name", "platform", "visibility"],
   certificates: ["name", "issuer", "expiry"],
-  cloudAssets: ["name", "provider", "region"],
-  social: ["name", "platform", "verification"],
-  executives: ["name", "role", "platform"],
-  mobileApps: ["name", "platform", "store"],
   webAssets: ["name", "hosting", "exposure"],
+  technologies: ["name", "version", "coverage"],
+  dns: ["name", "type", "value"],
   bins: ["name", "issuer", "region"],
-  rules: ["name", "category", "scope"],
+  executives: ["name", "role", "platform"],
+  thirdPartyWebsites: ["name", "provider", "exposure"],
+  social: ["name", "platform", "verification"],
 }
 
 const searchPlaceholdersByType: Record<AssetTypeId, string> = {
   domains: "Search domain, registrar, keyword...",
   hosts: "Search hostname, parent domain, IP...",
   ips: "Search IP, ASN, country, keyword...",
-  ipRanges: "Search range, provider, region...",
   portsServices: "Search service, port, protocol...",
-  technologies: "Search technology, version, stack...",
-  apis: "Search API, exposure, auth...",
-  repos: "Search repository, platform, visibility...",
   certificates: "Search certificate, issuer, expiry...",
-  cloudAssets: "Search cloud asset, provider, account...",
-  social: "Search account, platform, status...",
-  executives: "Search executive, role, platform...",
-  mobileApps: "Search app, store, platform...",
-  webAssets: "Search web asset, hosting, exposure...",
+  webAssets: "Search website, hosting, exposure...",
+  technologies: "Search technology, version, stack...",
+  dns: "Search DNS record, type, value...",
   bins: "Search BIN, issuer, region...",
-  rules: "Search rule, category, scope...",
+  executives: "Search executive, role, platform...",
+  thirdPartyWebsites: "Search third-party website, provider...",
+  social: "Search account, platform, status...",
 }
 
 type AttributeItem = {
@@ -1194,26 +895,22 @@ type AttributeGroup = {
 
 type AssetTypeMeta = {
   label: string
-  icon: (props: { className?: string }) => JSX.Element
+  icon: React.ComponentType<{ className?: string }>
 }
 
 const assetTypeMeta: Record<AssetTypeId, AssetTypeMeta> = {
   domains: { label: "Domain", icon: Globe },
-  hosts: { label: "Subdomain", icon: Server },
+  hosts: { label: "Hostname", icon: Server },
   ips: { label: "IP", icon: Activity },
-  ipRanges: { label: "IP Range", icon: Layers },
-  portsServices: { label: "Service", icon: Key },
-  technologies: { label: "Technology", icon: Cpu },
-  apis: { label: "API", icon: Key },
-  repos: { label: "Repository", icon: GitBranch },
+  portsServices: { label: "Open Port", icon: Key },
   certificates: { label: "Certificate", icon: ShieldCheck },
-  cloudAssets: { label: "Cloud", icon: Cloud },
-  social: { label: "Social", icon: Users },
+  webAssets: { label: "Website", icon: Monitor },
+  technologies: { label: "Technology", icon: Cpu },
+  dns: { label: "DNS", icon: Globe },
+  bins: { label: "Card BIN", icon: CreditCard },
   executives: { label: "Executive", icon: Users },
-  mobileApps: { label: "Mobile App", icon: Smartphone },
-  webAssets: { label: "Web Asset", icon: Monitor },
-  bins: { label: "BIN", icon: CreditCard },
-  rules: { label: "Rule", icon: ScrollText },
+  thirdPartyWebsites: { label: "ThirdParty Website", icon: Monitor },
+  social: { label: "Social Media", icon: Users },
 }
 
 const mapCriticality = (value: AssetListRow["criticality"]): AssetRow["risk"] => {
@@ -1260,8 +957,8 @@ const getStatIcon = (label: string) => {
   return Activity
 }
 
-const formatAttribute = (label: string, value?: string) => {
-  if (!value) return null
+const formatAttribute = (label: string, value?: string | AssetDetail) => {
+  if (!value || typeof value !== "string") return null
   return { label, value }
 }
 
@@ -1279,34 +976,26 @@ const getSecondaryIdentifier = (activeType: AssetTypeId, row: AssetRow) => {
       return [row.domain, row.ip].filter(Boolean).join(" • ")
     case "ips":
       return [row.asn, row.country].filter(Boolean).join(" • ")
-    case "ipRanges":
-      return [row.region, row.provider].filter(Boolean).join(" • ")
     case "portsServices": {
       const portProtocol = row.port ? `${row.port}${row.protocol ? `/${row.protocol}` : ""}` : ""
       return [row.host, portProtocol].filter(Boolean).join(" • ")
     }
-    case "technologies":
-      return [row.version, row.coverage].filter(Boolean).join(" • ")
-    case "apis":
-      return [row.visibility, row.auth].filter(Boolean).join(" • ")
-    case "repos":
-      return [row.platform, row.visibility].filter(Boolean).join(" • ")
     case "certificates":
       return [row.issuer, row.expiry].filter(Boolean).join(" • ")
-    case "cloudAssets":
-      return [row.provider, row.region].filter(Boolean).join(" • ")
-    case "social":
-      return [row.platform, row.verification].filter(Boolean).join(" • ")
-    case "executives":
-      return [row.role, row.platform].filter(Boolean).join(" • ")
-    case "mobileApps":
-      return [row.platform, row.store].filter(Boolean).join(" • ")
     case "webAssets":
       return [row.hosting, row.exposure].filter(Boolean).join(" • ")
+    case "technologies":
+      return [row.version, row.coverage].filter(Boolean).join(" • ")
+    case "dns":
+      return [row.type, row.value].filter(Boolean).join(" • ")
     case "bins":
       return [row.issuer, row.region].filter(Boolean).join(" • ")
-    case "rules":
-      return [row.category, row.scope].filter(Boolean).join(" • ")
+    case "executives":
+      return [row.role, row.platform].filter(Boolean).join(" • ")
+    case "thirdPartyWebsites":
+      return [row.provider, row.exposure].filter(Boolean).join(" • ")
+    case "social":
+      return [row.platform, row.verification].filter(Boolean).join(" • ")
     default:
       return undefined
   }
@@ -1335,12 +1024,6 @@ const getAttributeGroups = (activeType: AssetTypeId, row: AssetRow): AttributeGr
     activeType === "ips"
       ? buildGroup("Platform", [formatAttribute("Provider", row.provider), formatAttribute("Exposure", row.exposure)])
       : null,
-    activeType === "ipRanges"
-      ? buildGroup("Network", [formatAttribute("Region", row.region), formatAttribute("Provider", row.provider)])
-      : null,
-    activeType === "ipRanges"
-      ? buildGroup("Exposure", [formatAttribute("Exposure", row.exposure), formatAttribute("Status", row.status)])
-      : null,
     activeType === "portsServices"
       ? buildGroup("Service", [formatAttribute("Port", row.port), formatAttribute("Protocol", row.protocol)])
       : null,
@@ -1353,29 +1036,47 @@ const getAttributeGroups = (activeType: AssetTypeId, row: AssetRow): AttributeGr
     activeType === "technologies"
       ? buildGroup("Coverage", [formatAttribute("Coverage", row.coverage), formatAttribute("Last Seen", row.lastSeen)])
       : null,
-    activeType === "apis"
-      ? buildGroup("Access", [formatAttribute("Visibility", row.visibility), formatAttribute("Auth", row.auth)])
-      : null,
-    activeType === "apis"
-      ? buildGroup("Exposure", [formatAttribute("Exposure", row.exposure), formatAttribute("Last Seen", row.lastSeen)])
-      : null,
-    activeType === "repos"
-      ? buildGroup("Platform", [formatAttribute("Platform", row.platform), formatAttribute("Visibility", row.visibility)])
-      : null,
-    activeType === "repos"
-      ? buildGroup("Security", [formatAttribute("Secrets", row.secrets), formatAttribute("Last Commit", row.lastCommit)])
-      : null,
     activeType === "certificates"
       ? buildGroup("Issuer", [formatAttribute("Issuer", row.issuer), formatAttribute("Expiry", row.expiry)])
       : null,
     activeType === "certificates"
       ? buildGroup("State", [formatAttribute("Status", row.status), formatAttribute("Last Seen", row.lastSeen)])
       : null,
-    activeType === "cloudAssets"
-      ? buildGroup("Cloud", [formatAttribute("Provider", row.provider), formatAttribute("Region", row.region)])
+    activeType === "webAssets"
+      ? buildGroup("Hosting", [formatAttribute("Hosting", row.hosting), formatAttribute("Exposure", row.exposure)])
       : null,
-    activeType === "cloudAssets"
-      ? buildGroup("Service", [formatAttribute("Service", row.service), formatAttribute("Exposure", row.exposure)])
+    activeType === "webAssets"
+      ? buildGroup("State", [formatAttribute("Status", row.status), formatAttribute("Last Seen", row.lastSeen)])
+      : null,
+    activeType === "technologies"
+      ? buildGroup("Stack", [formatAttribute("Version", row.version), formatAttribute("Stack", row.stack)])
+      : null,
+    activeType === "technologies"
+      ? buildGroup("Coverage", [formatAttribute("Coverage", row.coverage), formatAttribute("Last Seen", row.lastSeen)])
+      : null,
+    activeType === "dns"
+      ? buildGroup("DNS Record", [formatAttribute("Type", row.type), formatAttribute("Value", row.value)])
+      : null,
+    activeType === "dns"
+      ? buildGroup("TTL", [formatAttribute("TTL", row.ttl), formatAttribute("Last Seen", row.lastSeen)])
+      : null,
+    activeType === "bins"
+      ? buildGroup("Issuer", [formatAttribute("Issuer", row.issuer), formatAttribute("Region", row.region)])
+      : null,
+    activeType === "bins"
+      ? buildGroup("Exposure", [formatAttribute("Exposure", row.exposure), formatAttribute("Last Seen", row.lastSeen)])
+      : null,
+    activeType === "executives"
+      ? buildGroup("Profile", [formatAttribute("Role", row.role), formatAttribute("Platform", row.platform)])
+      : null,
+    activeType === "executives"
+      ? buildGroup("Exposure", [formatAttribute("Asset", row.assetType), formatAttribute("Last Seen", row.lastSeen)])
+      : null,
+    activeType === "thirdPartyWebsites"
+      ? buildGroup("Provider", [formatAttribute("Provider", row.provider), formatAttribute("Exposure", row.exposure)])
+      : null,
+    activeType === "thirdPartyWebsites"
+      ? buildGroup("State", [formatAttribute("Status", row.status), formatAttribute("Last Seen", row.lastSeen)])
       : null,
     activeType === "social"
       ? buildGroup("Account", [formatAttribute("Platform", row.platform), formatAttribute("Verified", row.verification)])
@@ -1385,36 +1086,6 @@ const getAttributeGroups = (activeType: AssetTypeId, row: AssetRow): AttributeGr
           formatAttribute("Impersonation", row.impersonationRisk),
           formatAttribute("Last Seen", row.lastSeen),
         ])
-      : null,
-    activeType === "executives"
-      ? buildGroup("Profile", [formatAttribute("Role", row.role), formatAttribute("Platform", row.platform)])
-      : null,
-    activeType === "executives"
-      ? buildGroup("Exposure", [formatAttribute("Asset", row.assetType), formatAttribute("Last Seen", row.lastSeen)])
-      : null,
-    activeType === "mobileApps"
-      ? buildGroup("Storefront", [formatAttribute("Platform", row.platform), formatAttribute("Store", row.store)])
-      : null,
-    activeType === "mobileApps"
-      ? buildGroup("State", [formatAttribute("Status", row.status), formatAttribute("Last Seen", row.lastSeen)])
-      : null,
-    activeType === "webAssets"
-      ? buildGroup("Hosting", [formatAttribute("Hosting", row.hosting), formatAttribute("Exposure", row.exposure)])
-      : null,
-    activeType === "webAssets"
-      ? buildGroup("State", [formatAttribute("Status", row.status), formatAttribute("Last Seen", row.lastSeen)])
-      : null,
-    activeType === "bins"
-      ? buildGroup("Issuer", [formatAttribute("Issuer", row.issuer), formatAttribute("Region", row.region)])
-      : null,
-    activeType === "bins"
-      ? buildGroup("Exposure", [formatAttribute("Exposure", row.exposure), formatAttribute("Last Seen", row.lastSeen)])
-      : null,
-    activeType === "rules"
-      ? buildGroup("Scope", [formatAttribute("Category", row.category), formatAttribute("Scope", row.scope)])
-      : null,
-    activeType === "rules"
-      ? buildGroup("Lifecycle", [formatAttribute("Status", row.status), formatAttribute("Last Updated", row.lastSeen)])
       : null,
   ]
 
@@ -1682,7 +1353,7 @@ export default function AssetsPage() {
           {
             label: "Cloud IPs",
             value: activeRows.filter((row) => row.provider !== "On-Prem").length,
-            set: { context: { provider: "GCP" } },
+            set: { context: { provider: "GCP", exposure: "Public" } },
           },
           {
             label: "On-Prem IPs",
@@ -1699,13 +1370,6 @@ export default function AssetsPage() {
             value: activeRows.filter((row) => row.exposure === "Public").length,
             set: { context: { exposure: "Public" } },
           },
-        ]
-      case "apis":
-        return [
-          { label: "Public APIs", value: activeRows.filter((row) => row.visibility === "Public").length },
-          { label: "Authenticated APIs", value: activeRows.filter((row) => row.visibility === "Authenticated").length },
-          { label: "Exposed APIs", value: activeRows.filter((row) => row.exposure === "Exposed").length },
-          { label: "Deprecated APIs", value: activeRows.filter((row) => row.status === "Deprecated").length },
         ]
       default:
         return [
