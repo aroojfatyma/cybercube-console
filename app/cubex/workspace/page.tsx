@@ -21,6 +21,8 @@ import { useSocialMedia } from "@/hooks/use-social-media"
 import { useDataExposure } from "@/hooks/use-data-exposure"
 import { useMaliciousSites } from "@/hooks/use-malicious-sites"
 import { useFakeAds } from "@/hooks/use-fake-ads"
+import { useFakeHiring } from "@/hooks/use-fake-hiring"
+import { useRogueApps } from "@/hooks/use-rogue-apps"
 import { apiClient } from "@/lib/api-client"
 import { addPromotedIncident, enablePreAuthorizationRules, getInitialIncidentStatus, normalizeIncidentType } from "@/lib/pre-authorization"
 import { cn } from "@/lib/utils"
@@ -1150,6 +1152,8 @@ export default function WorkspacePage() {
   const { findings: dataExposureFindings, isLoading: isLoadingDataExposure, refetch: refetchDataExposure } = useDataExposure()
   const { findings: maliciousSitesFindings, isLoading: isLoadingMaliciousSites, refetch: refetchMaliciousSites } = useMaliciousSites()
   const { findings: fakeAdsFindings, isLoading: isLoadingFakeAds, refetch: refetchFakeAds } = useFakeAds()
+  const { findings: fakeHiringFindings, isLoading: isLoadingFakeHiring, refetch: refetchFakeHiring } = useFakeHiring()
+  const { findings: rogueAppsFindings, isLoading: isLoadingRogueApps, refetch: refetchRogueApps } = useRogueApps()
   const [activeSection, setActiveSection] = useState(workspaceSections[0].label)
   const [activeSubsection, setActiveSubsection] = useState("")
   const [selectedFindingId, setSelectedFindingId] = useState("")
@@ -1204,7 +1208,7 @@ export default function WorkspacePage() {
     }
   }, [availableOrganizations, formOrganizationId])
 
-  // Merge Domain Watch, Social Media, Data Exposure, and Malicious Sites API data with mock data for other sections
+  // Merge Domain Watch, Social Media, Data Exposure, Malicious Sites, Fake Ads, Fake Hiring, and Rogue Apps API data with mock data for other sections
   const allFindings = useMemo(() => {
     // For Domain Watch section, use API data
     if (currentSection.label === "Domain Watch") {
@@ -1226,9 +1230,17 @@ export default function WorkspacePage() {
     if (currentSection.label === "Fake Ads") {
       return fakeAdsFindings
     }
-    // Filter mock findings for other sections (exclude Domain Watch, Social Media, Data Exposure, Malicious Sites, and Fake Ads)
-    return findings.filter((finding) => finding.section !== "Domain Watch" && finding.section !== "Social Media" && finding.section !== "Data Exposure" && finding.section !== "Malicious Sites" && finding.section !== "Fake Ads")
-  }, [currentSection.label, domainWatchFindings, socialMediaFindings, dataExposureFindings, maliciousSitesFindings, fakeAdsFindings])
+    // For Fake Hiring section, use API data
+    if (currentSection.label === "Fake Hiring") {
+      return fakeHiringFindings
+    }
+    // For Rogue Apps section, use API data
+    if (currentSection.label === "Rogue Apps") {
+      return rogueAppsFindings
+    }
+    // Filter mock findings for other sections (exclude Domain Watch, Social Media, Data Exposure, Malicious Sites, Fake Ads, Fake Hiring, and Rogue Apps)
+    return findings.filter((finding) => finding.section !== "Domain Watch" && finding.section !== "Social Media" && finding.section !== "Data Exposure" && finding.section !== "Malicious Sites" && finding.section !== "Fake Ads" && finding.section !== "Fake Hiring" && finding.section !== "Rogue Apps")
+  }, [currentSection.label, domainWatchFindings, socialMediaFindings, dataExposureFindings, maliciousSitesFindings, fakeAdsFindings, fakeHiringFindings, rogueAppsFindings])
 
   const activeFindings = useMemo(() => {
     return allFindings.filter((finding) => {
@@ -2751,6 +2763,168 @@ export default function WorkspacePage() {
       return
     }
     
+    // Handle Fake Hiring
+    if (formSection === "Fake Hiring") {
+      if (!formUrl.trim()) {
+        toast({
+          title: "Validation Error",
+          description: "URL/Asset is required",
+          variant: "destructive",
+        })
+        setIsCreatingFinding(false)
+        return
+      }
+      
+      setIsCreatingFinding(true)
+      
+      try {
+        const now = new Date().toISOString()
+        
+        // Normalize URL (add https:// if missing, preserve http:// if explicitly provided)
+        const normalizedUrl = normalizeUrl(formUrl.trim())
+        
+        // Map UI severity to API severity (uppercase)
+        const apiSeverity = severityToApiMap[formSeverity] || "MEDIUM"
+        
+        // Convert tags from comma-separated string to array
+        const tagsArray = formTags
+          .split(",")
+          .map((tag) => tag.trim())
+          .filter((tag) => tag.length > 0)
+        
+        // Prepare request body
+        const requestBody: any = {
+          url: normalizedUrl,
+          discoveryDate: now,
+          status: "MONITOR", // Default status
+          severity: apiSeverity,
+          org_id: formOrganizationId, // Add organization ID
+        }
+        
+        // Add optional fields only if they have values
+        if (tagsArray.length > 0) {
+          requestBody.tags = tagsArray
+        }
+        
+        const response = await apiClient.post("/incidents/fake-hiring", requestBody)
+        
+        if (response.error) {
+          toast({
+            title: "Error",
+            description: response.error?.message || response.error || "Failed to create fake hiring finding",
+            variant: "destructive",
+          })
+          setIsCreatingFinding(false)
+          return
+        }
+        
+        toast({
+          title: "Success",
+          description: "Fake hiring finding added successfully",
+        })
+        
+        // Reset form
+        setFormUrl("")
+        setFormTags("")
+        setFormSeverity("Medium")
+        setFormOrganizationId(availableOrganizations[0]?.id || null)
+        setShowDialog(false)
+        
+        // Refresh fake hiring data
+        await refetchFakeHiring()
+      } catch (error: any) {
+        toast({
+          title: "Error",
+          description: error?.message || "Failed to create fake hiring finding",
+          variant: "destructive",
+        })
+      } finally {
+        setIsCreatingFinding(false)
+      }
+      return
+    }
+    
+    // Handle Rogue Apps
+    if (formSection === "Rogue Apps") {
+      if (!formUrl.trim()) {
+        toast({
+          title: "Validation Error",
+          description: "URL/Asset is required",
+          variant: "destructive",
+        })
+        setIsCreatingFinding(false)
+        return
+      }
+      
+      setIsCreatingFinding(true)
+      
+      try {
+        const now = new Date().toISOString()
+        
+        // Normalize URL (add https:// if missing, preserve http:// if explicitly provided)
+        const normalizedUrl = normalizeUrl(formUrl.trim())
+        
+        // Map UI severity to API severity (uppercase)
+        const apiSeverity = severityToApiMap[formSeverity] || "MEDIUM"
+        
+        // Convert tags from comma-separated string to array
+        const tagsArray = formTags
+          .split(",")
+          .map((tag) => tag.trim())
+          .filter((tag) => tag.length > 0)
+        
+        // Prepare request body
+        const requestBody: any = {
+          url: normalizedUrl,
+          discoveryDate: now,
+          status: "MONITOR", // Default status
+          severity: apiSeverity,
+          org_id: formOrganizationId, // Add organization ID
+        }
+        
+        // Add optional fields only if they have values
+        if (tagsArray.length > 0) {
+          requestBody.tags = tagsArray
+        }
+        
+        const response = await apiClient.post("/incidents/rogue-app", requestBody)
+        
+        if (response.error) {
+          toast({
+            title: "Error",
+            description: response.error?.message || response.error || "Failed to create rogue app finding",
+            variant: "destructive",
+          })
+          setIsCreatingFinding(false)
+          return
+        }
+        
+        toast({
+          title: "Success",
+          description: "Rogue app finding added successfully",
+        })
+        
+        // Reset form
+        setFormUrl("")
+        setFormTags("")
+        setFormSeverity("Medium")
+        setFormOrganizationId(availableOrganizations[0]?.id || null)
+        setShowDialog(false)
+        
+        // Refresh rogue apps data
+        await refetchRogueApps()
+      } catch (error: any) {
+        toast({
+          title: "Error",
+          description: error?.message || "Failed to create rogue app finding",
+          variant: "destructive",
+        })
+      } finally {
+        setIsCreatingFinding(false)
+      }
+      return
+    }
+    
     // For other sections, show not implemented
     toast({
       title: "Not implemented",
@@ -2841,6 +3015,32 @@ export default function WorkspacePage() {
       return
     }
     
+    if (finding.section === "Fake Hiring") {
+      setEditingFinding(finding)
+      // Populate form with finding data
+      setFormUrl(finding.url || "")
+      setFormTags(finding.metadata?.tags?.join(", ") || "")
+      setFormSeverity(finding.severity || "Medium")
+      setFormSection(finding.section || "Fake Hiring")
+      setFormSubsection(finding.subsection || "Fake Hiring")
+      setIsEditingFinding(true)
+      setShowDialog(true)
+      return
+    }
+    
+    if (finding.section === "Rogue Apps") {
+      setEditingFinding(finding)
+      // Populate form with finding data
+      setFormUrl(finding.url || "")
+      setFormTags(finding.metadata?.tags?.join(", ") || "")
+      setFormSeverity(finding.severity || "Medium")
+      setFormSection(finding.section || "Rogue Apps")
+      setFormSubsection(finding.subsection || "Rogue Apps")
+      setIsEditingFinding(true)
+      setShowDialog(true)
+      return
+    }
+    
     toast({
       title: "Not implemented",
       description: "Editing findings for this section is not yet implemented",
@@ -2850,7 +3050,7 @@ export default function WorkspacePage() {
   
   // Handle deleting a finding
   const handleDeleteFinding = (finding: any) => {
-    if (finding.section === "Domain Watch" || finding.section === "Social Media" || finding.section === "Data Exposure" || finding.section === "Malicious Sites" || finding.section === "Fake Ads") {
+    if (finding.section === "Domain Watch" || finding.section === "Social Media" || finding.section === "Data Exposure" || finding.section === "Malicious Sites" || finding.section === "Fake Ads" || finding.section === "Fake Hiring" || finding.section === "Rogue Apps") {
       setFindingToDelete(finding)
       setDeleteModalOpen(true)
       return
@@ -2973,6 +3173,12 @@ export default function WorkspacePage() {
           setIsDeletingFinding(null)
           return
         }
+      } else if (findingToDelete.section === "Fake Hiring") {
+        endpoint = `/incidents/fake-hiring/${findingId}`
+        successMessage = "Fake hiring finding deleted successfully"
+      } else if (findingToDelete.section === "Rogue Apps") {
+        endpoint = `/incidents/rogue-app/${findingId}`
+        successMessage = "Rogue app finding deleted successfully"
       } else {
         toast({
           title: "Error",
@@ -3014,6 +3220,10 @@ export default function WorkspacePage() {
         await refetchMaliciousSites()
       } else if (findingToDelete.section === "Fake Ads") {
         await refetchFakeAds()
+      } else if (findingToDelete.section === "Fake Hiring") {
+        await refetchFakeHiring()
+      } else if (findingToDelete.section === "Rogue Apps") {
+        await refetchRogueApps()
       }
       
       // Close details panel if deleted finding was selected
@@ -4300,6 +4510,182 @@ export default function WorkspacePage() {
         return
       }
       
+      // Handle Fake Hiring update
+      if (editingFinding.section === "Fake Hiring") {
+        const findingId = extractDomainId(editingFinding) || editingFinding.id
+        
+        if (!findingId) {
+          toast({
+            title: "Error",
+            description: "Invalid finding ID",
+            variant: "destructive",
+          })
+          setIsCreatingFinding(false)
+          return
+        }
+        
+        if (!formUrl.trim()) {
+          toast({
+            title: "Validation Error",
+            description: "URL/Asset is required",
+            variant: "destructive",
+          })
+          setIsCreatingFinding(false)
+          return
+        }
+        
+        // Normalize URL (add https:// if missing, preserve http:// if explicitly provided)
+        const normalizedUrl = normalizeUrl(formUrl.trim())
+        
+        // Map UI severity to API severity
+        const apiSeverity = severityToApiMap[formSeverity] || "MEDIUM"
+        
+        // Convert tags to array
+        const tagsArray = formTags
+          .split(",")
+          .map((tag) => tag.trim())
+          .filter((tag) => tag.length > 0)
+        
+        // Extract org_id from finding
+        const orgId = extractOrgIdFromFinding(editingFinding)
+        if (!orgId) {
+          toast({
+            title: "Error",
+            description: "Could not determine organization for this finding",
+            variant: "destructive",
+          })
+          setIsCreatingFinding(false)
+          return
+        }
+        
+        const requestBody: any = {
+          url: normalizedUrl,
+          severity: apiSeverity,
+          org_id: orgId, // Add organization ID
+        }
+        
+        if (tagsArray.length > 0) {
+          requestBody.tags = tagsArray
+        }
+        
+        const response = await apiClient.patch(`/incidents/fake-hiring/${findingId}`, requestBody)
+        
+        if (response.error) {
+          toast({
+            title: "Error",
+            description: response.error?.message || response.error || "Failed to update fake hiring finding",
+            variant: "destructive",
+          })
+          setIsCreatingFinding(false)
+          return
+        }
+        
+        toast({
+          title: "Success",
+          description: "Fake hiring finding updated successfully",
+        })
+        
+        // Reset form
+        setFormUrl("")
+        setFormTags("")
+        setFormSeverity("Medium")
+        setIsEditingFinding(false)
+        setEditingFinding(null)
+        setShowDialog(false)
+        
+        // Refresh fake hiring data
+        await refetchFakeHiring()
+        return
+      }
+      
+      // Handle Rogue Apps update
+      if (editingFinding.section === "Rogue Apps") {
+        const findingId = extractDomainId(editingFinding) || editingFinding.id
+        
+        if (!findingId) {
+          toast({
+            title: "Error",
+            description: "Invalid finding ID",
+            variant: "destructive",
+          })
+          setIsCreatingFinding(false)
+          return
+        }
+        
+        if (!formUrl.trim()) {
+          toast({
+            title: "Validation Error",
+            description: "URL/Asset is required",
+            variant: "destructive",
+          })
+          setIsCreatingFinding(false)
+          return
+        }
+        
+        // Normalize URL (add https:// if missing, preserve http:// if explicitly provided)
+        const normalizedUrl = normalizeUrl(formUrl.trim())
+        
+        // Map UI severity to API severity
+        const apiSeverity = severityToApiMap[formSeverity] || "MEDIUM"
+        
+        // Convert tags to array
+        const tagsArray = formTags
+          .split(",")
+          .map((tag) => tag.trim())
+          .filter((tag) => tag.length > 0)
+        
+        // Extract org_id from finding
+        const orgId = extractOrgIdFromFinding(editingFinding)
+        if (!orgId) {
+          toast({
+            title: "Error",
+            description: "Could not determine organization for this finding",
+            variant: "destructive",
+          })
+          setIsCreatingFinding(false)
+          return
+        }
+        
+        const requestBody: any = {
+          url: normalizedUrl,
+          severity: apiSeverity,
+          org_id: orgId, // Add organization ID
+        }
+        
+        if (tagsArray.length > 0) {
+          requestBody.tags = tagsArray
+        }
+        
+        const response = await apiClient.patch(`/incidents/rogue-app/${findingId}`, requestBody)
+        
+        if (response.error) {
+          toast({
+            title: "Error",
+            description: response.error?.message || response.error || "Failed to update rogue app finding",
+            variant: "destructive",
+          })
+          setIsCreatingFinding(false)
+          return
+        }
+        
+        toast({
+          title: "Success",
+          description: "Rogue app finding updated successfully",
+        })
+        
+        // Reset form
+        setFormUrl("")
+        setFormTags("")
+        setFormSeverity("Medium")
+        setIsEditingFinding(false)
+        setEditingFinding(null)
+        setShowDialog(false)
+        
+        // Refresh rogue apps data
+        await refetchRogueApps()
+        return
+      }
+      
       // Unknown section
       toast({
         title: "Error",
@@ -4777,14 +5163,158 @@ export default function WorkspacePage() {
       return
     }
     
+    // If it's a Fake Hiring finding, update via API
+    if (finding?.section === "Fake Hiring") {
+      setIsUpdatingStatus(findingId)
+      
+      try {
+        // Map UI status to API status (uppercase)
+        const apiStatus = statusToApiMap[nextStatus] || "MONITOR"
+        
+        const findingIdStr = extractDomainId(finding) || findingId
+        
+        if (!findingIdStr) {
+          toast({
+            title: "Error",
+            description: "Invalid finding ID",
+            variant: "destructive",
+          })
+          setIsUpdatingStatus(null)
+          return
+        }
+        
+        // Extract org_id from finding
+        const orgId = extractOrgIdFromFinding(finding)
+        if (!orgId) {
+          toast({
+            title: "Error",
+            description: "Could not determine organization for this finding",
+            variant: "destructive",
+          })
+          setIsUpdatingStatus(null)
+          return
+        }
+        
+        const response = await apiClient.patch(`/incidents/fake-hiring/${findingIdStr}`, {
+          status: apiStatus,
+          org_id: orgId, // Add organization ID
+        })
+        
+        if (response.error) {
+          toast({
+            title: "Error",
+            description: response.error?.message || response.error || "Failed to update status",
+            variant: "destructive",
+          })
+          setIsUpdatingStatus(null)
+          return
+        }
+        
+        // Update local state
+        setStatusOverrides((prev) => ({
+          ...prev,
+          [findingId]: nextStatus,
+        }))
+        
+        toast({
+          title: "Success",
+          description: "Status updated successfully",
+        })
+        
+        // Refresh fake hiring data
+        await refetchFakeHiring()
+      } catch (error: any) {
+        toast({
+          title: "Error",
+          description: error?.message || "Failed to update status",
+          variant: "destructive",
+        })
+      } finally {
+        setIsUpdatingStatus(null)
+      }
+      return
+    }
+    
+    // If it's a Rogue Apps finding, update via API
+    if (finding?.section === "Rogue Apps") {
+      setIsUpdatingStatus(findingId)
+      
+      try {
+        // Map UI status to API status (uppercase)
+        const apiStatus = statusToApiMap[nextStatus] || "MONITOR"
+        
+        const findingIdStr = extractDomainId(finding) || findingId
+        
+        if (!findingIdStr) {
+          toast({
+            title: "Error",
+            description: "Invalid finding ID",
+            variant: "destructive",
+          })
+          setIsUpdatingStatus(null)
+          return
+        }
+        
+        // Extract org_id from finding
+        const orgId = extractOrgIdFromFinding(finding)
+        if (!orgId) {
+          toast({
+            title: "Error",
+            description: "Could not determine organization for this finding",
+            variant: "destructive",
+          })
+          setIsUpdatingStatus(null)
+          return
+        }
+        
+        const response = await apiClient.patch(`/incidents/rogue-app/${findingIdStr}`, {
+          status: apiStatus,
+          org_id: orgId, // Add organization ID
+        })
+        
+        if (response.error) {
+          toast({
+            title: "Error",
+            description: response.error?.message || response.error || "Failed to update status",
+            variant: "destructive",
+          })
+          setIsUpdatingStatus(null)
+          return
+        }
+        
+        // Update local state
+        setStatusOverrides((prev) => ({
+          ...prev,
+          [findingId]: nextStatus,
+        }))
+        
+        toast({
+          title: "Success",
+          description: "Status updated successfully",
+        })
+        
+        // Refresh rogue apps data
+        await refetchRogueApps()
+      } catch (error: any) {
+        toast({
+          title: "Error",
+          description: error?.message || "Failed to update status",
+          variant: "destructive",
+        })
+      } finally {
+        setIsUpdatingStatus(null)
+      }
+      return
+    }
+    
     // For other findings, just update local state
     setStatusOverrides((prev) => ({
       ...prev,
       [findingId]: nextStatus,
     }))
 
-    // Keep existing approved logic for non-Domain Watch, non-Social Media, non-Malicious Sites, and non-Fake Ads findings
-    if (nextStatus === "Approved" && currentStatus !== "Approved" && finding?.section !== "Domain Watch" && finding?.section !== "Social Media" && finding?.section !== "Malicious Sites" && finding?.section !== "Fake Ads") {
+    // Keep existing approved logic for non-Domain Watch, non-Social Media, non-Malicious Sites, non-Fake Ads, non-Fake Hiring, and non-Rogue Apps findings
+    if (nextStatus === "Approved" && currentStatus !== "Approved" && finding?.section !== "Domain Watch" && finding?.section !== "Social Media" && finding?.section !== "Malicious Sites" && finding?.section !== "Fake Ads" && finding?.section !== "Fake Hiring" && finding?.section !== "Rogue Apps") {
       const finding = allFindings.find((item) => item.id === findingId)
       if (!finding) return
       const incidentType = normalizeIncidentType(finding.metadata.type || finding.subsection || finding.section)
@@ -5112,7 +5642,7 @@ export default function WorkspacePage() {
                                       >
                                         Escalate
                                       </Button>
-                                      {(finding.section === "Domain Watch" || finding.section === "Social Media" || finding.section === "Data Exposure" || finding.section === "Malicious Sites" || finding.section === "Fake Ads") && (
+                                      {(finding.section === "Domain Watch" || finding.section === "Social Media" || finding.section === "Data Exposure" || finding.section === "Malicious Sites" || finding.section === "Fake Ads" || finding.section === "Fake Hiring" || finding.section === "Rogue Apps") && (
                                         <>
                                           <Button
                                             size="sm"
