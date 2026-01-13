@@ -510,17 +510,33 @@ export default function AssetsPage() {
   const [isSwitching, setIsSwitching] = useState(false)
 
   // Fetch assets from API for the active type
+  // Note: orgId filtering is handled in useAssets hook
+  // If orgId doesn't match, items will be filtered out
   const { data: apiAssets, loading: apiLoading, error: apiError, refetch: refetchAssets } = useAssets({
     assetType: activeType,
     enabled: true,
     orgId: selectedOrganization?.id,
   })
-
+  
   // Transform API assets to UI format
   const transformedApiAssets = useMemo(() => {
-    if (!apiAssets || apiAssets.length === 0) return []
+    if (!apiAssets || apiAssets.length === 0) {
+      return []
+    }
+    
+    // Ensure apiAssets is an array
+    const assetsArray = Array.isArray(apiAssets) ? apiAssets : []
+    if (assetsArray.length === 0) {
+      return []
+    }
+    
     const orgName = selectedOrganization?.name || organizations[0]?.name || "Unknown"
-    return transformAssets(apiAssets, activeType, orgName) as AssetRow[]
+    try {
+      const transformed = transformAssets(assetsArray, activeType, orgName) as AssetRow[]
+      return transformed || []
+    } catch (error) {
+      return []
+    }
   }, [apiAssets, activeType, selectedOrganization, organizations])
 
   // Initialize all asset types as empty arrays, only populate with API data

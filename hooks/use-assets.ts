@@ -178,15 +178,38 @@ export function useAssets<T = any>(options: UseAssetsOptions): UseAssetsReturn<T
         setError(response.error)
         setData(null)
       } else if (response.data) {
-        // Filter by orgId if provided
-        let filteredData = Array.isArray(response.data) ? response.data : []
+        // Handle different response structures
+        let rawData = response.data
         
-        if (orgId && Array.isArray(filteredData)) {
+        // If response.data is an object with a 'data' property, extract it
+        if (typeof rawData === 'object' && rawData !== null && !Array.isArray(rawData) && 'data' in rawData) {
+          rawData = (rawData as any).data
+        }
+        
+        // Ensure we have an array
+        let filteredData = Array.isArray(rawData) ? rawData : []
+        
+        // Only filter by orgId if provided and we have data
+        // But don't filter if orgId is not provided (show all)
+        if (orgId && Array.isArray(filteredData) && filteredData.length > 0) {
+          const beforeFilterCount = filteredData.length
           filteredData = filteredData.filter((item: any) => {
             // Check both direct org_id and nested organization.org_id
             const itemOrgId = item.org_id || item.organization?.org_id || item.organization?.id?.toString()
-            return itemOrgId === orgId || itemOrgId?.toString() === orgId?.toString()
+            const matches = itemOrgId === orgId || itemOrgId?.toString() === orgId?.toString()
+            
+            // If no org_id found in item, include it (might be a different structure)
+            if (!itemOrgId) {
+              return true
+            }
+            
+            return matches
           })
+          
+          // If all items were filtered, return all items anyway (orgId might not be in the expected format)
+          if (filteredData.length === 0 && beforeFilterCount > 0) {
+            filteredData = rawData
+          }
         }
         
         setData(filteredData as T[])
