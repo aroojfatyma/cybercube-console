@@ -23,6 +23,9 @@ import { useMaliciousSites } from "@/hooks/use-malicious-sites"
 import { useFakeAds } from "@/hooks/use-fake-ads"
 import { useFakeHiring } from "@/hooks/use-fake-hiring"
 import { useRogueApps } from "@/hooks/use-rogue-apps"
+import { useLeadGeneration } from "@/hooks/use-lead-generation"
+import { useEmailFraud } from "@/hooks/use-email-fraud"
+import { useFakeLocation } from "@/hooks/use-fake-location"
 import { apiClient } from "@/lib/api-client"
 import { addPromotedIncident, enablePreAuthorizationRules, getInitialIncidentStatus, normalizeIncidentType } from "@/lib/pre-authorization"
 import { cn } from "@/lib/utils"
@@ -1065,6 +1068,12 @@ const isValidUrl = (url: string): boolean => {
   }
 }
 
+// Helper function to validate email format
+const isValidEmail = (email: string): boolean => {
+  const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+  return emailRegex.test(email.trim())
+}
+
 // Helper function to validate and prepare Data Exposure request body
 const validateAndPrepareDataExposureBody = (
   formUrl: string,
@@ -1154,6 +1163,9 @@ export default function WorkspacePage() {
   const { findings: fakeAdsFindings, isLoading: isLoadingFakeAds, refetch: refetchFakeAds } = useFakeAds()
   const { findings: fakeHiringFindings, isLoading: isLoadingFakeHiring, refetch: refetchFakeHiring } = useFakeHiring()
   const { findings: rogueAppsFindings, isLoading: isLoadingRogueApps, refetch: refetchRogueApps } = useRogueApps()
+  const { findings: leadGenerationFindings, isLoading: isLoadingLeadGeneration, refetch: refetchLeadGeneration } = useLeadGeneration()
+  const { findings: emailFraudFindings, isLoading: isLoadingEmailFraud, refetch: refetchEmailFraud } = useEmailFraud()
+  const { findings: fakeLocationFindings, isLoading: isLoadingFakeLocation, refetch: refetchFakeLocation } = useFakeLocation()
   const [activeSection, setActiveSection] = useState(workspaceSections[0].label)
   const [activeSubsection, setActiveSubsection] = useState("")
   const [selectedFindingId, setSelectedFindingId] = useState("")
@@ -1208,7 +1220,7 @@ export default function WorkspacePage() {
     }
   }, [availableOrganizations, formOrganizationId])
 
-  // Merge Domain Watch, Social Media, Data Exposure, Malicious Sites, Fake Ads, Fake Hiring, and Rogue Apps API data with mock data for other sections
+  // Merge Domain Watch, Social Media, Data Exposure, Malicious Sites, Fake Ads, Fake Hiring, Rogue Apps, Lead Generation, Email Fraud, and Fake Location API data with mock data for other sections
   const allFindings = useMemo(() => {
     // For Domain Watch section, use API data
     if (currentSection.label === "Domain Watch") {
@@ -1238,9 +1250,21 @@ export default function WorkspacePage() {
     if (currentSection.label === "Rogue Apps") {
       return rogueAppsFindings
     }
-    // Filter mock findings for other sections (exclude Domain Watch, Social Media, Data Exposure, Malicious Sites, Fake Ads, Fake Hiring, and Rogue Apps)
-    return findings.filter((finding) => finding.section !== "Domain Watch" && finding.section !== "Social Media" && finding.section !== "Data Exposure" && finding.section !== "Malicious Sites" && finding.section !== "Fake Ads" && finding.section !== "Fake Hiring" && finding.section !== "Rogue Apps")
-  }, [currentSection.label, domainWatchFindings, socialMediaFindings, dataExposureFindings, maliciousSitesFindings, fakeAdsFindings, fakeHiringFindings, rogueAppsFindings])
+    // For Lead Generation section, use API data
+    if (currentSection.label === "Lead Generation") {
+      return leadGenerationFindings
+    }
+    // For Email Fraud section, use API data
+    if (currentSection.label === "Email Fraud") {
+      return emailFraudFindings
+    }
+    // For Fake Location section, use API data
+    if (currentSection.label === "Fake Location") {
+      return fakeLocationFindings
+    }
+    // Filter mock findings for other sections (exclude Domain Watch, Social Media, Data Exposure, Malicious Sites, Fake Ads, Fake Hiring, Rogue Apps, Lead Generation, Email Fraud, and Fake Location)
+    return findings.filter((finding) => finding.section !== "Domain Watch" && finding.section !== "Social Media" && finding.section !== "Data Exposure" && finding.section !== "Malicious Sites" && finding.section !== "Fake Ads" && finding.section !== "Fake Hiring" && finding.section !== "Rogue Apps" && finding.section !== "Lead Generation" && finding.section !== "Email Fraud" && finding.section !== "Fake Location")
+  }, [currentSection.label, domainWatchFindings, socialMediaFindings, dataExposureFindings, maliciousSitesFindings, fakeAdsFindings, fakeHiringFindings, rogueAppsFindings, leadGenerationFindings, emailFraudFindings, fakeLocationFindings])
 
   const activeFindings = useMemo(() => {
     return allFindings.filter((finding) => {
@@ -2925,6 +2949,258 @@ export default function WorkspacePage() {
       return
     }
     
+    // Handle Lead Generation
+    if (formSection === "Lead Generation") {
+      if (!formUrl.trim()) {
+        toast({
+          title: "Validation Error",
+          description: "URL/Asset is required",
+          variant: "destructive",
+        })
+        setIsCreatingFinding(false)
+        return
+      }
+      
+      setIsCreatingFinding(true)
+      
+      try {
+        const now = new Date().toISOString()
+        
+        // Normalize URL (add https:// if missing, preserve http:// if explicitly provided)
+        const normalizedUrl = normalizeUrl(formUrl.trim())
+        
+        // Map UI severity to API severity (uppercase)
+        const apiSeverity = severityToApiMap[formSeverity] || "MEDIUM"
+        
+        // Convert tags from comma-separated string to array
+        const tagsArray = formTags
+          .split(",")
+          .map((tag) => tag.trim())
+          .filter((tag) => tag.length > 0)
+        
+        // Prepare request body
+        const requestBody: any = {
+          url: normalizedUrl,
+          detectionDate: now,
+          status: "MONITOR", // Default status
+          severity: apiSeverity,
+          org_id: formOrganizationId, // Add organization ID
+        }
+        
+        // Add optional fields only if they have values
+        if (tagsArray.length > 0) {
+          requestBody.tags = tagsArray
+        }
+        
+        const response = await apiClient.post("/incidents/lead-generation", requestBody)
+        
+        if (response.error) {
+          toast({
+            title: "Error",
+            description: response.error?.message || response.error || "Failed to create lead generation finding",
+            variant: "destructive",
+          })
+          setIsCreatingFinding(false)
+          return
+        }
+        
+        toast({
+          title: "Success",
+          description: "Lead generation finding added successfully",
+        })
+        
+        // Reset form
+        setFormUrl("")
+        setFormTags("")
+        setFormSeverity("Medium")
+        setFormOrganizationId(availableOrganizations[0]?.id || null)
+        setShowDialog(false)
+        
+        // Refresh lead generation data
+        await refetchLeadGeneration()
+      } catch (error: any) {
+        toast({
+          title: "Error",
+          description: error?.message || "Failed to create lead generation finding",
+          variant: "destructive",
+        })
+      } finally {
+        setIsCreatingFinding(false)
+      }
+      return
+    }
+    
+    // Handle Email Fraud
+    if (formSection === "Email Fraud") {
+      if (!formUrl.trim()) {
+        toast({
+          title: "Validation Error",
+          description: "Email address is required",
+          variant: "destructive",
+        })
+        setIsCreatingFinding(false)
+        return
+      }
+      
+      // Validate email format
+      if (!isValidEmail(formUrl.trim())) {
+        toast({
+          title: "Validation Error",
+          description: "Please enter a valid email address",
+          variant: "destructive",
+        })
+        setIsCreatingFinding(false)
+        return
+      }
+      
+      setIsCreatingFinding(true)
+      
+      try {
+        const now = new Date().toISOString()
+        
+        // Map UI severity to API severity (uppercase)
+        const apiSeverity = severityToApiMap[formSeverity] || "MEDIUM"
+        
+        // Convert tags from comma-separated string to array
+        const tagsArray = formTags
+          .split(",")
+          .map((tag) => tag.trim())
+          .filter((tag) => tag.length > 0)
+        
+        // Prepare request body
+        const requestBody: any = {
+          emailAddress: formUrl.trim(), // Use email address, not URL
+          receivedDate: now, // Use receivedDate, not detectionDate
+          source: "Manual", // Required field
+          status: "MONITOR", // Default status
+          severity: apiSeverity,
+          org_id: formOrganizationId, // Add organization ID
+        }
+        
+        // Add optional fields only if they have values
+        if (tagsArray.length > 0) {
+          requestBody.tags = tagsArray
+        }
+        
+        const response = await apiClient.post("/incidents/email-fraud", requestBody)
+        
+        if (response.error) {
+          toast({
+            title: "Error",
+            description: response.error?.message || response.error || "Failed to create email fraud finding",
+            variant: "destructive",
+          })
+          setIsCreatingFinding(false)
+          return
+        }
+        
+        toast({
+          title: "Success",
+          description: "Email fraud finding added successfully",
+        })
+        
+        // Reset form
+        setFormUrl("")
+        setFormTags("")
+        setFormSeverity("Medium")
+        setFormOrganizationId(availableOrganizations[0]?.id || null)
+        setShowDialog(false)
+        
+        // Refresh email fraud data
+        await refetchEmailFraud()
+      } catch (error: any) {
+        toast({
+          title: "Error",
+          description: error?.message || "Failed to create email fraud finding",
+          variant: "destructive",
+        })
+      } finally {
+        setIsCreatingFinding(false)
+      }
+      return
+    }
+    
+    // Handle Fake Location
+    if (formSection === "Fake Location") {
+      if (!formUrl.trim()) {
+        toast({
+          title: "Validation Error",
+          description: "URL/Asset is required",
+          variant: "destructive",
+        })
+        setIsCreatingFinding(false)
+        return
+      }
+      
+      setIsCreatingFinding(true)
+      
+      try {
+        const now = new Date().toISOString()
+        
+        // Normalize URL (add https:// if missing, preserve http:// if explicitly provided)
+        const normalizedUrl = normalizeUrl(formUrl.trim())
+        
+        // Map UI severity to API severity (uppercase)
+        const apiSeverity = severityToApiMap[formSeverity] || "MEDIUM"
+        
+        // Convert tags from comma-separated string to array
+        const tagsArray = formTags
+          .split(",")
+          .map((tag) => tag.trim())
+          .filter((tag) => tag.length > 0)
+        
+        // Prepare request body
+        const requestBody: any = {
+          url: normalizedUrl,
+          discoveryDate: now,
+          status: "MONITOR", // Default status
+          severity: apiSeverity,
+          org_id: formOrganizationId, // Add organization ID
+        }
+        
+        // Add optional fields only if they have values
+        if (tagsArray.length > 0) {
+          requestBody.tags = tagsArray
+        }
+        
+        const response = await apiClient.post("/incidents/fake-location", requestBody)
+        
+        if (response.error) {
+          toast({
+            title: "Error",
+            description: response.error?.message || response.error || "Failed to create fake location finding",
+            variant: "destructive",
+          })
+          setIsCreatingFinding(false)
+          return
+        }
+        
+        toast({
+          title: "Success",
+          description: "Fake location finding added successfully",
+        })
+        
+        // Reset form
+        setFormUrl("")
+        setFormTags("")
+        setFormSeverity("Medium")
+        setFormOrganizationId(availableOrganizations[0]?.id || null)
+        setShowDialog(false)
+        
+        // Refresh fake location data
+        await refetchFakeLocation()
+      } catch (error: any) {
+        toast({
+          title: "Error",
+          description: error?.message || "Failed to create fake location finding",
+          variant: "destructive",
+        })
+      } finally {
+        setIsCreatingFinding(false)
+      }
+      return
+    }
+    
     // For other sections, show not implemented
     toast({
       title: "Not implemented",
@@ -3041,6 +3317,45 @@ export default function WorkspacePage() {
       return
     }
     
+    if (finding.section === "Lead Generation") {
+      setEditingFinding(finding)
+      // Populate form with finding data
+      setFormUrl(finding.url || "")
+      setFormTags(finding.metadata?.tags?.join(", ") || "")
+      setFormSeverity(finding.severity || "Medium")
+      setFormSection(finding.section || "Lead Generation")
+      setFormSubsection(finding.subsection || "Lead Generation")
+      setIsEditingFinding(true)
+      setShowDialog(true)
+      return
+    }
+    
+    if (finding.section === "Email Fraud") {
+      setEditingFinding(finding)
+      // Populate form with finding data
+      setFormUrl(finding.url || "")
+      setFormTags(finding.metadata?.tags?.join(", ") || "")
+      setFormSeverity(finding.severity || "Medium")
+      setFormSection(finding.section || "Email Fraud")
+      setFormSubsection(finding.subsection || "Email Fraud")
+      setIsEditingFinding(true)
+      setShowDialog(true)
+      return
+    }
+    
+    if (finding.section === "Fake Location") {
+      setEditingFinding(finding)
+      // Populate form with finding data
+      setFormUrl(finding.url || "")
+      setFormTags(finding.metadata?.tags?.join(", ") || "")
+      setFormSeverity(finding.severity || "Medium")
+      setFormSection(finding.section || "Fake Location")
+      setFormSubsection(finding.subsection || "Fake Location")
+      setIsEditingFinding(true)
+      setShowDialog(true)
+      return
+    }
+    
     toast({
       title: "Not implemented",
       description: "Editing findings for this section is not yet implemented",
@@ -3050,7 +3365,7 @@ export default function WorkspacePage() {
   
   // Handle deleting a finding
   const handleDeleteFinding = (finding: any) => {
-    if (finding.section === "Domain Watch" || finding.section === "Social Media" || finding.section === "Data Exposure" || finding.section === "Malicious Sites" || finding.section === "Fake Ads" || finding.section === "Fake Hiring" || finding.section === "Rogue Apps") {
+    if (finding.section === "Domain Watch" || finding.section === "Social Media" || finding.section === "Data Exposure" || finding.section === "Malicious Sites" || finding.section === "Fake Ads" || finding.section === "Fake Hiring" || finding.section === "Rogue Apps" || finding.section === "Lead Generation" || finding.section === "Email Fraud" || finding.section === "Fake Location") {
       setFindingToDelete(finding)
       setDeleteModalOpen(true)
       return
@@ -3179,6 +3494,15 @@ export default function WorkspacePage() {
       } else if (findingToDelete.section === "Rogue Apps") {
         endpoint = `/incidents/rogue-app/${findingId}`
         successMessage = "Rogue app finding deleted successfully"
+      } else if (findingToDelete.section === "Lead Generation") {
+        endpoint = `/incidents/lead-generation/${findingId}`
+        successMessage = "Lead generation finding deleted successfully"
+      } else if (findingToDelete.section === "Email Fraud") {
+        endpoint = `/incidents/email-fraud/${findingId}`
+        successMessage = "Email fraud finding deleted successfully"
+      } else if (findingToDelete.section === "Fake Location") {
+        endpoint = `/incidents/fake-location/${findingId}`
+        successMessage = "Fake location finding deleted successfully"
       } else {
         toast({
           title: "Error",
@@ -3224,6 +3548,12 @@ export default function WorkspacePage() {
         await refetchFakeHiring()
       } else if (findingToDelete.section === "Rogue Apps") {
         await refetchRogueApps()
+      } else if (findingToDelete.section === "Lead Generation") {
+        await refetchLeadGeneration()
+      } else if (findingToDelete.section === "Email Fraud") {
+        await refetchEmailFraud()
+      } else if (findingToDelete.section === "Fake Location") {
+        await refetchFakeLocation()
       }
       
       // Close details panel if deleted finding was selected
@@ -4686,6 +5016,278 @@ export default function WorkspacePage() {
         return
       }
       
+      // Handle Lead Generation update
+      if (editingFinding.section === "Lead Generation") {
+        const findingId = extractDomainId(editingFinding) || editingFinding.id
+        
+        if (!findingId) {
+          toast({
+            title: "Error",
+            description: "Invalid finding ID",
+            variant: "destructive",
+          })
+          setIsCreatingFinding(false)
+          return
+        }
+        
+        if (!formUrl.trim()) {
+          toast({
+            title: "Validation Error",
+            description: "URL/Asset is required",
+            variant: "destructive",
+          })
+          setIsCreatingFinding(false)
+          return
+        }
+        
+        // Normalize URL (add https:// if missing, preserve http:// if explicitly provided)
+        const normalizedUrl = normalizeUrl(formUrl.trim())
+        
+        // Map UI severity to API severity
+        const apiSeverity = severityToApiMap[formSeverity] || "MEDIUM"
+        
+        // Convert tags to array
+        const tagsArray = formTags
+          .split(",")
+          .map((tag) => tag.trim())
+          .filter((tag) => tag.length > 0)
+        
+        // Extract org_id from finding
+        const orgId = extractOrgIdFromFinding(editingFinding)
+        if (!orgId) {
+          toast({
+            title: "Error",
+            description: "Could not determine organization for this finding",
+            variant: "destructive",
+          })
+          setIsCreatingFinding(false)
+          return
+        }
+        
+        const requestBody: any = {
+          url: normalizedUrl,
+          severity: apiSeverity,
+          org_id: orgId, // Add organization ID
+        }
+        
+        if (tagsArray.length > 0) {
+          requestBody.tags = tagsArray
+        }
+        
+        const response = await apiClient.patch(`/incidents/lead-generation/${findingId}`, requestBody)
+        
+        if (response.error) {
+          toast({
+            title: "Error",
+            description: response.error?.message || response.error || "Failed to update lead generation finding",
+            variant: "destructive",
+          })
+          setIsCreatingFinding(false)
+          return
+        }
+        
+        toast({
+          title: "Success",
+          description: "Lead generation finding updated successfully",
+        })
+        
+        // Reset form
+        setFormUrl("")
+        setFormTags("")
+        setFormSeverity("Medium")
+        setIsEditingFinding(false)
+        setEditingFinding(null)
+        setShowDialog(false)
+        
+        // Refresh lead generation data
+        await refetchLeadGeneration()
+        return
+      }
+      
+      // Handle Email Fraud update
+      if (editingFinding.section === "Email Fraud") {
+        const findingId = extractDomainId(editingFinding) || editingFinding.id
+        
+        if (!findingId) {
+          toast({
+            title: "Error",
+            description: "Invalid finding ID",
+            variant: "destructive",
+          })
+          setIsCreatingFinding(false)
+          return
+        }
+        
+        if (!formUrl.trim()) {
+          toast({
+            title: "Validation Error",
+            description: "Email address is required",
+            variant: "destructive",
+          })
+          setIsCreatingFinding(false)
+          return
+        }
+        
+        // Validate email format
+        if (!isValidEmail(formUrl.trim())) {
+          toast({
+            title: "Validation Error",
+            description: "Please enter a valid email address",
+            variant: "destructive",
+          })
+          setIsCreatingFinding(false)
+          return
+        }
+        
+        // Map UI severity to API severity
+        const apiSeverity = severityToApiMap[formSeverity] || "MEDIUM"
+        
+        // Convert tags to array
+        const tagsArray = formTags
+          .split(",")
+          .map((tag) => tag.trim())
+          .filter((tag) => tag.length > 0)
+        
+        // Extract org_id from finding
+        const orgId = extractOrgIdFromFinding(editingFinding)
+        if (!orgId) {
+          toast({
+            title: "Error",
+            description: "Could not determine organization for this finding",
+            variant: "destructive",
+          })
+          setIsCreatingFinding(false)
+          return
+        }
+        
+        const requestBody: any = {
+          emailAddress: formUrl.trim(), // Use email address, not URL
+          severity: apiSeverity,
+          org_id: orgId, // Add organization ID
+        }
+        
+        if (tagsArray.length > 0) {
+          requestBody.tags = tagsArray
+        }
+        
+        const response = await apiClient.patch(`/incidents/email-fraud/${findingId}`, requestBody)
+        
+        if (response.error) {
+          toast({
+            title: "Error",
+            description: response.error?.message || response.error || "Failed to update email fraud finding",
+            variant: "destructive",
+          })
+          setIsCreatingFinding(false)
+          return
+        }
+        
+        toast({
+          title: "Success",
+          description: "Email fraud finding updated successfully",
+        })
+        
+        // Reset form
+        setFormUrl("")
+        setFormTags("")
+        setFormSeverity("Medium")
+        setIsEditingFinding(false)
+        setEditingFinding(null)
+        setShowDialog(false)
+        
+        // Refresh email fraud data
+        await refetchEmailFraud()
+        return
+      }
+      
+      // Handle Fake Location update
+      if (editingFinding.section === "Fake Location") {
+        const findingId = extractDomainId(editingFinding) || editingFinding.id
+        
+        if (!findingId) {
+          toast({
+            title: "Error",
+            description: "Invalid finding ID",
+            variant: "destructive",
+          })
+          setIsCreatingFinding(false)
+          return
+        }
+        
+        if (!formUrl.trim()) {
+          toast({
+            title: "Validation Error",
+            description: "URL/Asset is required",
+            variant: "destructive",
+          })
+          setIsCreatingFinding(false)
+          return
+        }
+        
+        // Normalize URL (add https:// if missing, preserve http:// if explicitly provided)
+        const normalizedUrl = normalizeUrl(formUrl.trim())
+        
+        // Map UI severity to API severity
+        const apiSeverity = severityToApiMap[formSeverity] || "MEDIUM"
+        
+        // Convert tags to array
+        const tagsArray = formTags
+          .split(",")
+          .map((tag) => tag.trim())
+          .filter((tag) => tag.length > 0)
+        
+        // Extract org_id from finding
+        const orgId = extractOrgIdFromFinding(editingFinding)
+        if (!orgId) {
+          toast({
+            title: "Error",
+            description: "Could not determine organization for this finding",
+            variant: "destructive",
+          })
+          setIsCreatingFinding(false)
+          return
+        }
+        
+        const requestBody: any = {
+          url: normalizedUrl,
+          severity: apiSeverity,
+          org_id: orgId, // Add organization ID
+        }
+        
+        if (tagsArray.length > 0) {
+          requestBody.tags = tagsArray
+        }
+        
+        const response = await apiClient.patch(`/incidents/fake-location/${findingId}`, requestBody)
+        
+        if (response.error) {
+          toast({
+            title: "Error",
+            description: response.error?.message || response.error || "Failed to update fake location finding",
+            variant: "destructive",
+          })
+          setIsCreatingFinding(false)
+          return
+        }
+        
+        toast({
+          title: "Success",
+          description: "Fake location finding updated successfully",
+        })
+        
+        // Reset form
+        setFormUrl("")
+        setFormTags("")
+        setFormSeverity("Medium")
+        setIsEditingFinding(false)
+        setEditingFinding(null)
+        setShowDialog(false)
+        
+        // Refresh fake location data
+        await refetchFakeLocation()
+        return
+      }
+      
       // Unknown section
       toast({
         title: "Error",
@@ -5307,14 +5909,230 @@ export default function WorkspacePage() {
       return
     }
     
+    // If it's a Lead Generation finding, update via API
+    if (finding?.section === "Lead Generation") {
+      setIsUpdatingStatus(findingId)
+      
+      try {
+        // Map UI status to API status (uppercase)
+        const apiStatus = statusToApiMap[nextStatus] || "MONITOR"
+        
+        const findingIdStr = extractDomainId(finding) || findingId
+        
+        if (!findingIdStr) {
+          toast({
+            title: "Error",
+            description: "Invalid finding ID",
+            variant: "destructive",
+          })
+          setIsUpdatingStatus(null)
+          return
+        }
+        
+        // Extract org_id from finding
+        const orgId = extractOrgIdFromFinding(finding)
+        if (!orgId) {
+          toast({
+            title: "Error",
+            description: "Could not determine organization for this finding",
+            variant: "destructive",
+          })
+          setIsUpdatingStatus(null)
+          return
+        }
+        
+        const response = await apiClient.patch(`/incidents/lead-generation/${findingIdStr}`, {
+          status: apiStatus,
+          org_id: orgId, // Add organization ID
+        })
+        
+        if (response.error) {
+          toast({
+            title: "Error",
+            description: response.error?.message || response.error || "Failed to update status",
+            variant: "destructive",
+          })
+          setIsUpdatingStatus(null)
+          return
+        }
+        
+        // Update local state
+        setStatusOverrides((prev) => ({
+          ...prev,
+          [findingId]: nextStatus,
+        }))
+        
+        toast({
+          title: "Success",
+          description: "Status updated successfully",
+        })
+        
+        // Refresh lead generation data
+        await refetchLeadGeneration()
+      } catch (error: any) {
+        toast({
+          title: "Error",
+          description: error?.message || "Failed to update status",
+          variant: "destructive",
+        })
+      } finally {
+        setIsUpdatingStatus(null)
+      }
+      return
+    }
+    
+    // If it's an Email Fraud finding, update via API
+    if (finding?.section === "Email Fraud") {
+      setIsUpdatingStatus(findingId)
+      
+      try {
+        // Map UI status to API status (uppercase)
+        const apiStatus = statusToApiMap[nextStatus] || "MONITOR"
+        
+        const findingIdStr = extractDomainId(finding) || findingId
+        
+        if (!findingIdStr) {
+          toast({
+            title: "Error",
+            description: "Invalid finding ID",
+            variant: "destructive",
+          })
+          setIsUpdatingStatus(null)
+          return
+        }
+        
+        // Extract org_id from finding
+        const orgId = extractOrgIdFromFinding(finding)
+        if (!orgId) {
+          toast({
+            title: "Error",
+            description: "Could not determine organization for this finding",
+            variant: "destructive",
+          })
+          setIsUpdatingStatus(null)
+          return
+        }
+        
+        const response = await apiClient.patch(`/incidents/email-fraud/${findingIdStr}`, {
+          status: apiStatus,
+          org_id: orgId, // Add organization ID
+        })
+        
+        if (response.error) {
+          toast({
+            title: "Error",
+            description: response.error?.message || response.error || "Failed to update status",
+            variant: "destructive",
+          })
+          setIsUpdatingStatus(null)
+          return
+        }
+        
+        // Update local state
+        setStatusOverrides((prev) => ({
+          ...prev,
+          [findingId]: nextStatus,
+        }))
+        
+        toast({
+          title: "Success",
+          description: "Status updated successfully",
+        })
+        
+        // Refresh email fraud data
+        await refetchEmailFraud()
+      } catch (error: any) {
+        toast({
+          title: "Error",
+          description: error?.message || "Failed to update status",
+          variant: "destructive",
+        })
+      } finally {
+        setIsUpdatingStatus(null)
+      }
+      return
+    }
+    
+    // If it's a Fake Location finding, update via API
+    if (finding?.section === "Fake Location") {
+      setIsUpdatingStatus(findingId)
+      
+      try {
+        // Map UI status to API status (uppercase)
+        const apiStatus = statusToApiMap[nextStatus] || "MONITOR"
+        
+        const findingIdStr = extractDomainId(finding) || findingId
+        
+        if (!findingIdStr) {
+          toast({
+            title: "Error",
+            description: "Invalid finding ID",
+            variant: "destructive",
+          })
+          setIsUpdatingStatus(null)
+          return
+        }
+        
+        // Extract org_id from finding
+        const orgId = extractOrgIdFromFinding(finding)
+        if (!orgId) {
+          toast({
+            title: "Error",
+            description: "Could not determine organization for this finding",
+            variant: "destructive",
+          })
+          setIsUpdatingStatus(null)
+          return
+        }
+        
+        const response = await apiClient.patch(`/incidents/fake-location/${findingIdStr}`, {
+          status: apiStatus,
+          org_id: orgId, // Add organization ID
+        })
+        
+        if (response.error) {
+          toast({
+            title: "Error",
+            description: response.error?.message || response.error || "Failed to update status",
+            variant: "destructive",
+          })
+          setIsUpdatingStatus(null)
+          return
+        }
+        
+        // Update local state
+        setStatusOverrides((prev) => ({
+          ...prev,
+          [findingId]: nextStatus,
+        }))
+        
+        toast({
+          title: "Success",
+          description: "Status updated successfully",
+        })
+        
+        // Refresh fake location data
+        await refetchFakeLocation()
+      } catch (error: any) {
+        toast({
+          title: "Error",
+          description: error?.message || "Failed to update status",
+          variant: "destructive",
+        })
+      } finally {
+        setIsUpdatingStatus(null)
+      }
+      return
+    }
+    
     // For other findings, just update local state
     setStatusOverrides((prev) => ({
       ...prev,
       [findingId]: nextStatus,
     }))
 
-    // Keep existing approved logic for non-Domain Watch, non-Social Media, non-Malicious Sites, non-Fake Ads, non-Fake Hiring, and non-Rogue Apps findings
-    if (nextStatus === "Approved" && currentStatus !== "Approved" && finding?.section !== "Domain Watch" && finding?.section !== "Social Media" && finding?.section !== "Malicious Sites" && finding?.section !== "Fake Ads" && finding?.section !== "Fake Hiring" && finding?.section !== "Rogue Apps") {
+    // Keep existing approved logic for non-Domain Watch, non-Social Media, non-Malicious Sites, non-Fake Ads, non-Fake Hiring, non-Rogue Apps, non-Lead Generation, non-Email Fraud, and non-Fake Location findings
+    if (nextStatus === "Approved" && currentStatus !== "Approved" && finding?.section !== "Domain Watch" && finding?.section !== "Social Media" && finding?.section !== "Malicious Sites" && finding?.section !== "Fake Ads" && finding?.section !== "Fake Hiring" && finding?.section !== "Rogue Apps" && finding?.section !== "Lead Generation" && finding?.section !== "Email Fraud" && finding?.section !== "Fake Location") {
       const finding = allFindings.find((item) => item.id === findingId)
       if (!finding) return
       const incidentType = normalizeIncidentType(finding.metadata.type || finding.subsection || finding.section)
@@ -5642,7 +6460,7 @@ export default function WorkspacePage() {
                                       >
                                         Escalate
                                       </Button>
-                                      {(finding.section === "Domain Watch" || finding.section === "Social Media" || finding.section === "Data Exposure" || finding.section === "Malicious Sites" || finding.section === "Fake Ads" || finding.section === "Fake Hiring" || finding.section === "Rogue Apps") && (
+                                      {(finding.section === "Domain Watch" || finding.section === "Social Media" || finding.section === "Data Exposure" || finding.section === "Malicious Sites" || finding.section === "Fake Ads" || finding.section === "Fake Hiring" || finding.section === "Rogue Apps" || finding.section === "Lead Generation" || finding.section === "Email Fraud" || finding.section === "Fake Location") && (
                                         <>
                                           <Button
                                             size="sm"
@@ -5923,9 +6741,11 @@ export default function WorkspacePage() {
               </Select>
             </div>
             <div className="space-y-2">
-              <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">URL / Asset</p>
+              <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                {formSection === "Email Fraud" ? "Email Address" : "URL / Asset"}
+              </p>
               <Input 
-                placeholder="https://example.com" 
+                placeholder={formSection === "Email Fraud" ? "example@email.com" : "https://example.com"} 
                 value={formUrl}
                 onChange={(e) => setFormUrl(e.target.value)}
               />
