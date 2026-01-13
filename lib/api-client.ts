@@ -472,6 +472,239 @@ class ApiClient {
     // Placeholder for cache clearing functionality
     // Can be implemented if caching is added later
   }
+
+  // ==================== Asset APIs ====================
+  
+  // Domains
+  async getDomains(orgId?: string): Promise<ApiResponse<any[]>> {
+    return this.get('/cs-domains', undefined, !orgId)
+  }
+
+  async getDomain(id: number): Promise<ApiResponse<any>> {
+    return this.get(`/cs-domains/${id}`)
+  }
+
+  async createDomain(data: any): Promise<ApiResponse<any>> {
+    return this.post('/cs-domains', data)
+  }
+
+  async updateDomain(id: number, data: any): Promise<ApiResponse<any>> {
+    return this.patch(`/cs-domains/${id}`, data)
+  }
+
+  async deleteDomain(id: number): Promise<ApiResponse<void>> {
+    return this.delete(`/cs-domains/${id}`)
+  }
+
+  // Hostnames
+  async getHostnames(orgId?: string): Promise<ApiResponse<any[]>> {
+    return this.get('/cs-hostnames', undefined, !orgId)
+  }
+
+  async getHostname(id: number): Promise<ApiResponse<any>> {
+    return this.get(`/cs-hostnames/${id}`)
+  }
+
+  async createHostname(data: any): Promise<ApiResponse<any>> {
+    return this.post('/cs-hostnames', data)
+  }
+
+  async updateHostname(id: number, data: any): Promise<ApiResponse<any>> {
+    return this.patch(`/cs-hostnames/${id}`, data)
+  }
+
+  async deleteHostname(id: number): Promise<ApiResponse<void>> {
+    return this.delete(`/cs-hostnames/${id}`)
+  }
+
+  // IPs
+  async getIps(orgId?: string): Promise<ApiResponse<any[]>> {
+    return this.get('/cs-ips', undefined, !orgId)
+  }
+
+  async getIp(id: number): Promise<ApiResponse<any>> {
+    return this.get(`/cs-ips/${id}`)
+  }
+
+  async createIp(data: any): Promise<ApiResponse<any>> {
+    return this.post('/cs-ips', data)
+  }
+
+  async updateIp(id: number, data: any): Promise<ApiResponse<any>> {
+    return this.patch(`/cs-ips/${id}`, data)
+  }
+
+  async deleteIp(id: number): Promise<ApiResponse<void>> {
+    return this.delete(`/cs-ips/${id}`)
+  }
+
+  // Open Ports
+  async getOpenPorts(orgId?: string): Promise<ApiResponse<any[]>> {
+    return this.get('/cs-open-ports', undefined, !orgId)
+  }
+
+  async getOpenPort(id: number): Promise<ApiResponse<any>> {
+    return this.get(`/cs-open-ports/${id}`)
+  }
+
+  async createOpenPort(data: any): Promise<ApiResponse<any>> {
+    return this.post('/cs-open-ports', data)
+  }
+
+  async updateOpenPort(id: number, data: any): Promise<ApiResponse<any>> {
+    return this.patch(`/cs-open-ports/${id}`, data)
+  }
+
+  async deleteOpenPort(id: number): Promise<ApiResponse<void>> {
+    return this.delete(`/cs-open-ports/${id}`)
+  }
+
+  // Certificates
+  async getCertificates(orgId?: string): Promise<ApiResponse<any[]>> {
+    return this.get('/cs-certificates', undefined, !orgId)
+  }
+
+  async getCertificate(id: number): Promise<ApiResponse<any>> {
+    return this.get(`/cs-certificates/${id}`)
+  }
+
+  async createCertificate(data: any): Promise<ApiResponse<any>> {
+    return this.post('/cs-certificates', data)
+  }
+
+  async updateCertificate(id: number, data: any): Promise<ApiResponse<any>> {
+    return this.patch(`/cs-certificates/${id}`, data)
+  }
+
+  async deleteCertificate(id: number): Promise<ApiResponse<void>> {
+    return this.delete(`/cs-certificates/${id}`)
+  }
+
+  // Websites
+  async getWebsites(orgId?: string): Promise<ApiResponse<any[]>> {
+    return this.get('/cs-websites', undefined, !orgId)
+  }
+
+  async getWebsite(id: number): Promise<ApiResponse<any>> {
+    return this.get(`/cs-websites/${id}`)
+  }
+
+  async createWebsite(data: any): Promise<ApiResponse<any>> {
+    return this.post('/cs-websites', data)
+  }
+
+  async updateWebsite(id: number, data: any): Promise<ApiResponse<any>> {
+    return this.patch(`/cs-websites/${id}`, data)
+  }
+
+  async deleteWebsite(id: number): Promise<ApiResponse<void>> {
+    return this.delete(`/cs-websites/${id}`)
+  }
+
+  // Technologies
+  async getTechnologies(orgId?: string): Promise<ApiResponse<any[]>> {
+    return this.get('/cs-technologies', undefined, !orgId)
+  }
+
+  async getTechnology(id: number): Promise<ApiResponse<any>> {
+    return this.get(`/cs-technologies/${id}`)
+  }
+
+  async createTechnology(data: any): Promise<ApiResponse<any>> {
+    return this.post('/cs-technologies', data)
+  }
+
+  async updateTechnology(id: number, data: any): Promise<ApiResponse<any>> {
+    return this.patch(`/cs-technologies/${id}`, data)
+  }
+
+  async deleteTechnology(id: number): Promise<ApiResponse<void>> {
+    return this.delete(`/cs-technologies/${id}`)
+  }
+
+  // DNS Records
+  async getDnsRecords(orgId?: string): Promise<ApiResponse<any[]>> {
+    return this.get('/cs-dns-records', undefined, !orgId)
+  }
+
+  async getDnsRecord(id: number): Promise<ApiResponse<any>> {
+    return this.get(`/cs-dns-records/${id}`)
+  }
+
+  async createDnsRecord(data: any): Promise<ApiResponse<any>> {
+    return this.post('/cs-dns-records', data)
+  }
+
+  async updateDnsRecord(id: number, data: any): Promise<ApiResponse<any>> {
+    return this.patch(`/cs-dns-records/${id}`, data)
+  }
+
+  async deleteDnsRecord(id: number): Promise<ApiResponse<void>> {
+    return this.delete(`/cs-dns-records/${id}`)
+  }
+
+  // Card BINs
+  async getCardBins(orgId?: string): Promise<ApiResponse<any[]>> {
+    return this.get('/cs-card-bins', undefined, !orgId)
+  }
+
+  async getCardBin(id: number): Promise<ApiResponse<any>> {
+    return this.get(`/cs-card-bins/${id}`)
+  }
+
+  async createCardBin(data: any): Promise<ApiResponse<any>> {
+    return this.post('/cs-card-bins', data)
+  }
+
+  async updateCardBin(id: number, data: any): Promise<ApiResponse<any>> {
+    return this.patch(`/cs-card-bins/${id}`, data)
+  }
+
+  async deleteCardBin(id: number): Promise<ApiResponse<void>> {
+    return this.delete(`/cs-card-bins/${id}`)
+  }
+
+  // Executives
+  async getExecutives(orgId?: string): Promise<ApiResponse<any[]>> {
+    return this.get('/cs-executives', undefined, !orgId)
+  }
+
+  async getExecutive(id: number): Promise<ApiResponse<any>> {
+    return this.get(`/cs-executives/${id}`)
+  }
+
+  async createExecutive(data: any): Promise<ApiResponse<any>> {
+    return this.post('/cs-executives', data)
+  }
+
+  async updateExecutive(id: number, data: any): Promise<ApiResponse<any>> {
+    return this.patch(`/cs-executives/${id}`, data)
+  }
+
+  async deleteExecutive(id: number): Promise<ApiResponse<void>> {
+    return this.delete(`/cs-executives/${id}`)
+  }
+
+  // Social Media Profiles
+  async getSocialMediaProfiles(orgId?: string): Promise<ApiResponse<any[]>> {
+    return this.get('/cs-social-media-profiles', undefined, !orgId)
+  }
+
+  async getSocialMediaProfile(id: number): Promise<ApiResponse<any>> {
+    return this.get(`/cs-social-media-profiles/${id}`)
+  }
+
+  async createSocialMediaProfile(data: any): Promise<ApiResponse<any>> {
+    return this.post('/cs-social-media-profiles', data)
+  }
+
+  async updateSocialMediaProfile(id: number, data: any): Promise<ApiResponse<any>> {
+    return this.patch(`/cs-social-media-profiles/${id}`, data)
+  }
+
+  async deleteSocialMediaProfile(id: number): Promise<ApiResponse<void>> {
+    return this.delete(`/cs-social-media-profiles/${id}`)
+  }
 }
 
 // Export singleton instance

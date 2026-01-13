@@ -1,0 +1,327 @@
+"use client"
+
+import { useState, useEffect, useCallback } from "react"
+import { apiClient } from "@/lib/api-client"
+
+export type AssetType =
+  | "domains"
+  | "hosts"
+  | "ips"
+  | "portsServices"
+  | "certificates"
+  | "webAssets"
+  | "technologies"
+  | "dns"
+  | "bins"
+  | "executives"
+  | "thirdPartyWebsites"
+  | "social"
+
+interface UseAssetsOptions {
+  assetType: AssetType
+  enabled?: boolean
+  orgId?: string
+}
+
+interface UseAssetsReturn<T = any> {
+  data: T[] | null
+  loading: boolean
+  error: string | null
+  refetch: () => Promise<void>
+  create: (data: any) => Promise<T | null>
+  update: (id: number, data: any) => Promise<T | null>
+  remove: (id: number) => Promise<boolean>
+}
+
+// Map asset types to API endpoints
+const getApiEndpoint = (assetType: AssetType): string => {
+  const endpointMap: Record<AssetType, string> = {
+    domains: "cs-domains",
+    hosts: "cs-hostnames",
+    ips: "cs-ips",
+    portsServices: "cs-open-ports",
+    certificates: "cs-certificates",
+    webAssets: "cs-websites",
+    technologies: "cs-technologies",
+    dns: "cs-dns-records",
+    bins: "cs-card-bins",
+    executives: "cs-executives",
+    thirdPartyWebsites: "cs-websites", // Using websites endpoint for third-party
+    social: "cs-social-media-profiles",
+  }
+  return endpointMap[assetType] || "cs-domains"
+}
+
+// Map asset types to API client methods
+const getApiMethods = (assetType: AssetType) => {
+  const endpoint = getApiEndpoint(assetType)
+  
+  switch (assetType) {
+    case "domains":
+      return {
+        getAll: () => apiClient.getDomains(),
+        getOne: (id: number) => apiClient.getDomain(id),
+        create: (data: any) => apiClient.createDomain(data),
+        update: (id: number, data: any) => apiClient.updateDomain(id, data),
+        remove: (id: number) => apiClient.deleteDomain(id),
+      }
+    case "hosts":
+      return {
+        getAll: () => apiClient.getHostnames(),
+        getOne: (id: number) => apiClient.getHostname(id),
+        create: (data: any) => apiClient.createHostname(data),
+        update: (id: number, data: any) => apiClient.updateHostname(id, data),
+        remove: (id: number) => apiClient.deleteHostname(id),
+      }
+    case "ips":
+      return {
+        getAll: () => apiClient.getIps(),
+        getOne: (id: number) => apiClient.getIp(id),
+        create: (data: any) => apiClient.createIp(data),
+        update: (id: number, data: any) => apiClient.updateIp(id, data),
+        remove: (id: number) => apiClient.deleteIp(id),
+      }
+    case "portsServices":
+      return {
+        getAll: () => apiClient.getOpenPorts(),
+        getOne: (id: number) => apiClient.getOpenPort(id),
+        create: (data: any) => apiClient.createOpenPort(data),
+        update: (id: number, data: any) => apiClient.updateOpenPort(id, data),
+        remove: (id: number) => apiClient.deleteOpenPort(id),
+      }
+    case "certificates":
+      return {
+        getAll: () => apiClient.getCertificates(),
+        getOne: (id: number) => apiClient.getCertificate(id),
+        create: (data: any) => apiClient.createCertificate(data),
+        update: (id: number, data: any) => apiClient.updateCertificate(id, data),
+        remove: (id: number) => apiClient.deleteCertificate(id),
+      }
+    case "webAssets":
+    case "thirdPartyWebsites":
+      return {
+        getAll: () => apiClient.getWebsites(),
+        getOne: (id: number) => apiClient.getWebsite(id),
+        create: (data: any) => apiClient.createWebsite(data),
+        update: (id: number, data: any) => apiClient.updateWebsite(id, data),
+        remove: (id: number) => apiClient.deleteWebsite(id),
+      }
+    case "technologies":
+      return {
+        getAll: () => apiClient.getTechnologies(),
+        getOne: (id: number) => apiClient.getTechnology(id),
+        create: (data: any) => apiClient.createTechnology(data),
+        update: (id: number, data: any) => apiClient.updateTechnology(id, data),
+        remove: (id: number) => apiClient.deleteTechnology(id),
+      }
+    case "dns":
+      return {
+        getAll: () => apiClient.getDnsRecords(),
+        getOne: (id: number) => apiClient.getDnsRecord(id),
+        create: (data: any) => apiClient.createDnsRecord(data),
+        update: (id: number, data: any) => apiClient.updateDnsRecord(id, data),
+        remove: (id: number) => apiClient.deleteDnsRecord(id),
+      }
+    case "bins":
+      return {
+        getAll: () => apiClient.getCardBins(),
+        getOne: (id: number) => apiClient.getCardBin(id),
+        create: (data: any) => apiClient.createCardBin(data),
+        update: (id: number, data: any) => apiClient.updateCardBin(id, data),
+        remove: (id: number) => apiClient.deleteCardBin(id),
+      }
+    case "executives":
+      return {
+        getAll: () => apiClient.getExecutives(),
+        getOne: (id: number) => apiClient.getExecutive(id),
+        create: (data: any) => apiClient.createExecutive(data),
+        update: (id: number, data: any) => apiClient.updateExecutive(id, data),
+        remove: (id: number) => apiClient.deleteExecutive(id),
+      }
+    case "social":
+      return {
+        getAll: () => apiClient.getSocialMediaProfiles(),
+        getOne: (id: number) => apiClient.getSocialMediaProfile(id),
+        create: (data: any) => apiClient.createSocialMediaProfile(data),
+        update: (id: number, data: any) => apiClient.updateSocialMediaProfile(id, data),
+        remove: (id: number) => apiClient.deleteSocialMediaProfile(id),
+      }
+    default:
+      return {
+        getAll: () => apiClient.getDomains(),
+        getOne: (id: number) => apiClient.getDomain(id),
+        create: (data: any) => apiClient.createDomain(data),
+        update: (id: number, data: any) => apiClient.updateDomain(id, data),
+        remove: (id: number) => apiClient.deleteDomain(id),
+      }
+  }
+}
+
+export function useAssets<T = any>(options: UseAssetsOptions): UseAssetsReturn<T> {
+  const { assetType, enabled = true, orgId } = options
+  const [data, setData] = useState<T[] | null>(null)
+  const [loading, setLoading] = useState<boolean>(false)
+  const [error, setError] = useState<string | null>(null)
+
+  const fetchData = useCallback(async () => {
+    if (!enabled) return
+
+    setLoading(true)
+    setError(null)
+
+    try {
+      // Get API methods inside the callback to avoid dependency issues
+      const apiMethods = getApiMethods(assetType)
+      const response = await apiMethods.getAll()
+      
+      if (response.error) {
+        setError(response.error)
+        setData(null)
+      } else if (response.data) {
+        // Handle different response structures
+        let rawData = response.data
+        
+        // If response.data is an object with a 'data' property, extract it
+        if (typeof rawData === 'object' && rawData !== null && !Array.isArray(rawData) && 'data' in rawData) {
+          rawData = (rawData as any).data
+        }
+        
+        // Ensure we have an array
+        let filteredData = Array.isArray(rawData) ? rawData : []
+        
+        // Only filter by orgId if provided and we have data
+        // But don't filter if orgId is not provided (show all)
+        if (orgId && Array.isArray(filteredData) && filteredData.length > 0) {
+          const beforeFilterCount = filteredData.length
+          filteredData = filteredData.filter((item: any) => {
+            // Check both direct org_id and nested organization.org_id
+            const itemOrgId = item.org_id || item.organization?.org_id || item.organization?.id?.toString()
+            const matches = itemOrgId === orgId || itemOrgId?.toString() === orgId?.toString()
+            
+            // If no org_id found in item, include it (might be a different structure)
+            if (!itemOrgId) {
+              return true
+            }
+            
+            return matches
+          })
+          
+          // If all items were filtered, return all items anyway (orgId might not be in the expected format)
+          if (filteredData.length === 0 && beforeFilterCount > 0) {
+            filteredData = rawData
+          }
+        }
+        
+        setData(filteredData as T[])
+      } else {
+        setData([])
+      }
+    } catch (err: any) {
+      setError(err.message || "Failed to fetch assets")
+      setData(null)
+    } finally {
+      setLoading(false)
+    }
+  }, [assetType, enabled, orgId])
+
+  useEffect(() => {
+    fetchData()
+  }, [fetchData])
+
+  const create = useCallback(async (createData: any): Promise<T | null> => {
+    setLoading(true)
+    setError(null)
+
+    try {
+      // Get API methods inside the callback
+      const apiMethods = getApiMethods(assetType)
+      // Add org_id if provided
+      const dataWithOrg = orgId ? { ...createData, org_id: orgId } : createData
+      
+      const response = await apiMethods.create(dataWithOrg)
+      
+      if (response.error) {
+        setError(response.error)
+        return null
+      }
+
+      if (response.data) {
+        // Refresh the list
+        await fetchData()
+        return response.data as T
+      }
+
+      return null
+    } catch (err: any) {
+      setError(err.message || "Failed to create asset")
+      return null
+    } finally {
+      setLoading(false)
+    }
+  }, [assetType, orgId, fetchData])
+
+  const update = useCallback(async (id: number, updateData: any): Promise<T | null> => {
+    setLoading(true)
+    setError(null)
+
+    try {
+      // Get API methods inside the callback
+      const apiMethods = getApiMethods(assetType)
+      const response = await apiMethods.update(id, updateData)
+      
+      if (response.error) {
+        setError(response.error)
+        return null
+      }
+
+      if (response.data) {
+        // Refresh the list
+        await fetchData()
+        return response.data as T
+      }
+
+      return null
+    } catch (err: any) {
+      setError(err.message || "Failed to update asset")
+      return null
+    } finally {
+      setLoading(false)
+    }
+  }, [assetType, fetchData])
+
+  const remove = useCallback(async (id: number): Promise<boolean> => {
+    setLoading(true)
+    setError(null)
+
+    try {
+      // Get API methods inside the callback
+      const apiMethods = getApiMethods(assetType)
+      const response = await apiMethods.remove(id)
+      
+      if (response.error) {
+        setError(response.error)
+        return false
+      }
+
+      // Refresh the list
+      await fetchData()
+      return true
+    } catch (err: any) {
+      setError(err.message || "Failed to delete asset")
+      return false
+    } finally {
+      setLoading(false)
+    }
+  }, [assetType, fetchData])
+
+  return {
+    data,
+    loading,
+    error,
+    refetch: fetchData,
+    create,
+    update,
+    remove,
+  }
+}
+

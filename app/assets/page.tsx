@@ -14,7 +14,8 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip"
 import { useOrganizations } from "@/hooks/use-organizations"
-import { collectAssetRows } from "@/lib/asset-utils"
+import { useAssets } from "@/hooks/use-assets"
+import { transformAssets } from "@/lib/asset-transform"
 import { cn } from "@/lib/utils"
 import type { AssetListRow } from "@/types/assets"
 import {
@@ -75,7 +76,7 @@ type AssetDetail = {
   tags: string[]
 }
 
-type AssetRow = {
+export type AssetRow = {
   id: string
   name: string
   organization: string
@@ -125,614 +126,6 @@ const assetTypes: { id: AssetTypeId; label: string }[] = [
   { id: "social", label: "Social Media" },
 ]
 
-const mockAssets: Record<AssetTypeId, AssetRow[]> = {
-  domains: [
-    {
-      id: "domain-1",
-      name: "northwind.com",
-      registrar: "MarkMonitor",
-      dnsProvider: "Cloudflare",
-      tld: ".com",
-      expiryStatus: "Active",
-      status: "Live",
-      risk: "Medium",
-      organization: "Northwind Holdings",
-      lastSeen: "2025-10-02",
-      detail: {
-        metadata: [
-          { label: "Domain", value: "northwind.com" },
-          { label: "Registrar", value: "MarkMonitor" },
-          { label: "DNS Provider", value: "Cloudflare" },
-          { label: "Expiry Status", value: "Active" },
-        ],
-        riskIndicators: ["TLS misconfig", "Open directory"],
-        relationships: [
-          { label: "Subdomains", items: ["api.northwind.com", "portal.northwind.com"] },
-          { label: "Linked IPs", items: ["34.120.11.22"] },
-        ],
-        timeline: [
-          { label: "Discovered", value: "2024-11-12" },
-          { label: "Last Seen", value: "2025-10-02" },
-        ],
-        notes: ["Primary production domain.", "Reviewed weekly."],
-        tags: ["Tier-1", "Production"],
-      },
-    },
-    {
-      id: "domain-2",
-      name: "northwind.ai",
-      registrar: "Namecheap",
-      dnsProvider: "Route53",
-      tld: ".ai",
-      expiryStatus: "Expiring Soon",
-      status: "Monitoring",
-      risk: "High",
-      organization: "Northwind Holdings",
-      lastSeen: "2025-10-01",
-      detail: {
-        metadata: [
-          { label: "Domain", value: "northwind.ai" },
-          { label: "Registrar", value: "Namecheap" },
-          { label: "DNS Provider", value: "Route53" },
-          { label: "Expiry Status", value: "Expiring Soon" },
-        ],
-        riskIndicators: ["Upcoming expiration", "Unverified ownership"],
-        relationships: [{ label: "Subdomains", items: ["docs.northwind.ai"] }],
-        timeline: [
-          { label: "Discovered", value: "2025-01-19" },
-          { label: "Last Seen", value: "2025-10-01" },
-        ],
-        notes: ["Renewal pending confirmation."],
-        tags: ["High Risk"],
-      },
-    },
-    {
-      id: "domain-3",
-      name: "northwind-support.net",
-      registrar: "GoDaddy",
-      dnsProvider: "Akamai",
-      tld: ".net",
-      expiryStatus: "Expired",
-      status: "Expired",
-      risk: "High",
-      organization: "Northwind Holdings",
-      lastSeen: "2025-09-20",
-      detail: {
-        metadata: [
-          { label: "Domain", value: "northwind-support.net" },
-          { label: "Registrar", value: "GoDaddy" },
-          { label: "DNS Provider", value: "Akamai" },
-          { label: "Expiry Status", value: "Expired" },
-        ],
-        riskIndicators: ["Domain expired", "Potential takeover"],
-        relationships: [{ label: "Linked IPs", items: ["103.18.45.90"] }],
-        timeline: [
-          { label: "Discovered", value: "2024-08-30" },
-          { label: "Expired", value: "2025-09-15" },
-        ],
-        notes: ["Remove from marketing lists."],
-        tags: ["Critical"],
-      },
-    },
-  ],
-  hosts: [
-    {
-      id: "host-1",
-      name: "api.northwind.com",
-      domain: "northwind.com",
-      ip: "34.120.11.22",
-      status: "Active",
-      risk: "High",
-      organization: "Northwind Holdings",
-      lastSeen: "2025-10-02",
-      environment: "Production",
-      ownerTeam: "IT Ops",
-      detail: {
-        metadata: [
-          { label: "Host", value: "api.northwind.com" },
-          { label: "Domain", value: "northwind.com" },
-          { label: "IP", value: "34.120.11.22" },
-        ],
-        riskIndicators: ["Public API exposure"],
-        relationships: [{ label: "Services", items: ["HTTPS", "GraphQL"] }],
-        timeline: [
-          { label: "Discovered", value: "2024-05-12" },
-          { label: "Last Seen", value: "2025-10-02" },
-        ],
-        notes: ["Monitor rate limits."],
-        tags: ["Host", "API"],
-      },
-    },
-  ],
-  ips: [
-    {
-      id: "ip-1",
-      name: "34.120.11.22",
-      asn: "AS15169",
-      provider: "GCP",
-      country: "United States",
-      exposure: "Public",
-      status: "Active",
-      risk: "Medium",
-      organization: "Northwind Holdings",
-      lastSeen: "2025-10-01",
-      detail: {
-        metadata: [
-          { label: "IP", value: "34.120.11.22" },
-          { label: "ASN", value: "AS15169" },
-          { label: "Provider", value: "GCP" },
-        ],
-        riskIndicators: ["Public exposure"],
-        relationships: [{ label: "Linked Hosts", items: ["api.northwind.com"] }],
-        timeline: [
-          { label: "Discovered", value: "2024-05-12" },
-          { label: "Last Seen", value: "2025-10-01" },
-        ],
-        notes: ["Public IP in production."],
-        tags: ["IP", "Cloud"],
-      },
-    },
-    {
-      id: "ip-2",
-      name: "172.20.10.11",
-      asn: "AS-private",
-      provider: "On-Prem",
-      country: "United States",
-      exposure: "Private",
-      status: "Monitoring",
-      risk: "Low",
-      organization: "Northwind Holdings",
-      lastSeen: "2025-09-28",
-      detail: {
-        metadata: [
-          { label: "IP", value: "172.20.10.11" },
-          { label: "ASN", value: "AS-private" },
-          { label: "Provider", value: "On-Prem" },
-        ],
-        riskIndicators: ["Internal access"],
-        relationships: [{ label: "Linked Hosts", items: ["vpn.northwind.com"] }],
-        timeline: [
-          { label: "Discovered", value: "2023-07-08" },
-          { label: "Last Seen", value: "2025-09-28" },
-        ],
-        notes: ["Internal only."],
-        tags: ["IP", "Internal"],
-      },
-    },
-  ],
-  portsServices: [
-    {
-      id: "svc-1",
-      name: "HTTPS",
-      port: "443",
-      protocol: "TCP",
-      host: "api.northwind.com",
-      exposure: "Exposed",
-      status: "Active",
-      risk: "Medium",
-      organization: "Northwind Holdings",
-      lastSeen: "2025-10-02",
-      serviceTier: "Internet",
-      detail: {
-        metadata: [
-          { label: "Service", value: "HTTPS" },
-          { label: "Port", value: "443" },
-          { label: "Host", value: "api.northwind.com" },
-        ],
-        riskIndicators: ["TLS review pending"],
-        relationships: [{ label: "Linked Hosts", items: ["api.northwind.com"] }],
-        timeline: [
-          { label: "Discovered", value: "2024-05-12" },
-          { label: "Last Seen", value: "2025-10-02" },
-        ],
-        notes: ["Confirm TLS policy."],
-        tags: ["Service"],
-      },
-    },
-  ],
-  technologies: [
-    {
-      id: "tech-1",
-      name: "Next.js",
-      version: "14.2",
-      coverage: "Widespread",
-      status: "Active",
-      risk: "Low",
-      organization: "Northwind Holdings",
-      lastSeen: "2025-10-01",
-      stack: "Frontend",
-      detail: {
-        metadata: [
-          { label: "Technology", value: "Next.js" },
-          { label: "Version", value: "14.2" },
-          { label: "Coverage", value: "Widespread" },
-        ],
-        riskIndicators: ["Patch cadence OK"],
-        relationships: [{ label: "Linked Hosts", items: ["portal.northwind.com"] }],
-        timeline: [
-          { label: "Discovered", value: "2023-04-22" },
-          { label: "Last Seen", value: "2025-10-01" },
-        ],
-        notes: ["Ensure quarterly upgrades."],
-        tags: ["Tech"],
-      },
-    },
-  ],
-  certificates: [
-    {
-      id: "cert-1",
-      name: "northwind.com",
-      issuer: "DigiCert",
-      expiry: "2026-02-14",
-      status: "Valid",
-      risk: "Low",
-      organization: "Northwind Holdings",
-      lastSeen: "2025-10-01",
-      detail: {
-        metadata: [
-          { label: "Certificate", value: "northwind.com" },
-          { label: "Issuer", value: "DigiCert" },
-          { label: "Expiry", value: "2026-02-14" },
-        ],
-        riskIndicators: ["Valid certificate"],
-        relationships: [{ label: "Domains", items: ["northwind.com", "api.northwind.com"] }],
-        timeline: [
-          { label: "Issued", value: "2024-02-14" },
-          { label: "Last Seen", value: "2025-10-01" },
-        ],
-        notes: ["Auto-renew enabled."],
-        tags: ["TLS"],
-      },
-    },
-    {
-      id: "cert-2",
-      name: "partners.northwind.com",
-      issuer: "Let's Encrypt",
-      expiry: "2025-11-02",
-      status: "Expiring Soon",
-      risk: "Medium",
-      organization: "Northwind Holdings",
-      lastSeen: "2025-09-30",
-      detail: {
-        metadata: [
-          { label: "Certificate", value: "partners.northwind.com" },
-          { label: "Issuer", value: "Let's Encrypt" },
-          { label: "Expiry", value: "2025-11-02" },
-        ],
-        riskIndicators: ["Expiry in 30 days"],
-        relationships: [{ label: "Domains", items: ["partners.northwind.com"] }],
-        timeline: [
-          { label: "Issued", value: "2025-08-04" },
-          { label: "Last Seen", value: "2025-09-30" },
-        ],
-        notes: ["Renewal ticket open."],
-        tags: ["TLS"],
-      },
-    },
-  ],
-  social: [
-    {
-      id: "social-1",
-      name: "Northwind Support",
-      platform: "Instagram",
-      verification: "Unverified",
-      impersonationRisk: "High",
-      status: "Monitoring",
-      risk: "High",
-      organization: "Northwind Holdings",
-      lastSeen: "2025-10-01",
-      detail: {
-        metadata: [
-          { label: "Account", value: "Northwind Support" },
-          { label: "Platform", value: "Instagram" },
-          { label: "Verification", value: "Unverified" },
-        ],
-        riskIndicators: ["Impersonation risk"],
-        relationships: [{ label: "Executives", items: ["Sana Khalid"] }],
-        timeline: [
-          { label: "Discovered", value: "2025-06-14" },
-          { label: "Last Seen", value: "2025-10-01" },
-        ],
-        notes: ["Monitor for takedown."],
-        tags: ["Social", "Impersonation"],
-      },
-    },
-    {
-      id: "social-2",
-      name: "Northwind Careers",
-      platform: "LinkedIn",
-      verification: "Verified",
-      impersonationRisk: "Low",
-      status: "Active",
-      risk: "Low",
-      organization: "Northwind Holdings",
-      lastSeen: "2025-09-29",
-      detail: {
-        metadata: [
-          { label: "Account", value: "Northwind Careers" },
-          { label: "Platform", value: "LinkedIn" },
-          { label: "Verification", value: "Verified" },
-        ],
-        riskIndicators: ["Official account"],
-        relationships: [{ label: "Linked Domains", items: ["careers.northwind.com"] }],
-        timeline: [
-          { label: "Discovered", value: "2022-04-01" },
-          { label: "Last Seen", value: "2025-09-29" },
-        ],
-        notes: ["Primary HR social account."],
-        tags: ["Social"],
-      },
-    },
-  ],
-  executives: [
-    {
-      id: "exec-1",
-      name: "Sana Khalid",
-      role: "CISO",
-      platform: "LinkedIn",
-      assetType: "Executive Profile",
-      status: "Active",
-      risk: "Medium",
-      organization: "Northwind Holdings",
-      lastSeen: "2025-10-01",
-      detail: {
-        metadata: [
-          { label: "Executive", value: "Sana Khalid" },
-          { label: "Role", value: "CISO" },
-          { label: "Platform", value: "LinkedIn" },
-        ],
-        riskIndicators: ["High follower count", "Brand impersonation risk"],
-        relationships: [{ label: "Social Media", items: ["LinkedIn", "X"] }],
-        timeline: [
-          { label: "Discovered", value: "2023-01-18" },
-          { label: "Last Seen", value: "2025-10-01" },
-        ],
-        notes: ["Monitor for impersonation."],
-        tags: ["Executive"],
-      },
-    },
-    {
-      id: "exec-2",
-      name: "Marco Nguyen",
-      role: "CTO",
-      platform: "X",
-      assetType: "Executive Profile",
-      status: "Monitoring",
-      risk: "High",
-      organization: "Northwind Holdings",
-      lastSeen: "2025-09-30",
-      detail: {
-        metadata: [
-          { label: "Executive", value: "Marco Nguyen" },
-          { label: "Role", value: "CTO" },
-          { label: "Platform", value: "X" },
-        ],
-        riskIndicators: ["Impersonation attempts detected"],
-        relationships: [{ label: "Social Media", items: ["X", "LinkedIn"] }],
-        timeline: [
-          { label: "Discovered", value: "2023-08-01" },
-          { label: "Last Seen", value: "2025-09-30" },
-        ],
-        notes: ["Escalate spoofing alerts."],
-        tags: ["Executive"],
-      },
-    },
-  ],
-  webAssets: [
-    {
-      id: "web-1",
-      name: "northwind.com/portal",
-      hosting: "Cloudflare",
-      exposure: "Public",
-      status: "Active",
-      risk: "Medium",
-      organization: "Northwind Holdings",
-      lastSeen: "2025-10-02",
-      detail: {
-        metadata: [
-          { label: "Web Asset", value: "northwind.com/portal" },
-          { label: "Hosting", value: "Cloudflare" },
-          { label: "Exposure", value: "Public" },
-        ],
-        riskIndicators: ["Public portal"],
-        relationships: [{ label: "Linked Services", items: ["SSO", "Payments API"] }],
-        timeline: [
-          { label: "Discovered", value: "2023-04-22" },
-          { label: "Last Seen", value: "2025-10-02" },
-        ],
-        notes: ["Monitor login flows."],
-        tags: ["Web"],
-      },
-    },
-    {
-      id: "web-2",
-      name: "northwind.com/status",
-      hosting: "Statuspage",
-      exposure: "Public",
-      status: "Active",
-      risk: "Low",
-      organization: "Northwind Holdings",
-      lastSeen: "2025-10-01",
-      detail: {
-        metadata: [
-          { label: "Web Asset", value: "northwind.com/status" },
-          { label: "Hosting", value: "Statuspage" },
-          { label: "Exposure", value: "Public" },
-        ],
-        riskIndicators: ["Low risk"],
-        relationships: [{ label: "Linked Domains", items: ["status.northwind.com"] }],
-        timeline: [
-          { label: "Discovered", value: "2022-07-01" },
-          { label: "Last Seen", value: "2025-10-01" },
-        ],
-        notes: ["External status page."],
-        tags: ["Web"],
-      },
-    },
-  ],
-  bins: [
-    {
-      id: "bin-1",
-      name: "542312",
-      issuer: "Northwind Bank",
-      region: "NA",
-      exposure: "Open",
-      status: "Monitoring",
-      risk: "High",
-      organization: "Northwind Holdings",
-      lastSeen: "2025-09-29",
-      detail: {
-        metadata: [
-          { label: "BIN", value: "542312" },
-          { label: "Issuer", value: "Northwind Bank" },
-          { label: "Region", value: "NA" },
-        ],
-        riskIndicators: ["BIN exposure detected"],
-        relationships: [{ label: "Linked Domains", items: ["payments.northwind.com"] }],
-        timeline: [
-          { label: "Discovered", value: "2025-02-18" },
-          { label: "Last Seen", value: "2025-09-29" },
-        ],
-        notes: ["Confirm with compliance team."],
-        tags: ["Financial"],
-      },
-    },
-    {
-      id: "bin-2",
-      name: "542399",
-      issuer: "Northwind Bank",
-      region: "EU",
-      exposure: "Restricted",
-      status: "Active",
-      risk: "Medium",
-      organization: "Northwind Holdings",
-      lastSeen: "2025-09-26",
-      detail: {
-        metadata: [
-          { label: "BIN", value: "542399" },
-          { label: "Issuer", value: "Northwind Bank" },
-          { label: "Region", value: "EU" },
-        ],
-        riskIndicators: ["Limited exposure"],
-        relationships: [{ label: "Linked Services", items: ["Payment Gateway"] }],
-        timeline: [
-          { label: "Discovered", value: "2024-12-09" },
-          { label: "Last Seen", value: "2025-09-26" },
-        ],
-        notes: ["Monitor for carding activity."],
-        tags: ["Financial"],
-      },
-    },
-  ],
-  dns: [
-    {
-      id: "dns-1",
-      name: "northwind.com",
-      type: "A",
-      value: "192.168.1.45",
-      ttl: "3600",
-      status: "Active",
-      risk: "Low",
-      organization: "Northwind Holdings",
-      lastSeen: "2025-10-02",
-      detail: {
-        metadata: [
-          { label: "Record", value: "northwind.com" },
-          { label: "Type", value: "A" },
-          { label: "Value", value: "192.168.1.45" },
-          { label: "TTL", value: "3600" },
-        ],
-        riskIndicators: ["Valid DNS record"],
-        relationships: [{ label: "Linked Domains", items: ["northwind.com"] }],
-        timeline: [
-          { label: "Discovered", value: "2024-01-15" },
-          { label: "Last Seen", value: "2025-10-02" },
-        ],
-        notes: ["Primary DNS record."],
-        tags: ["DNS"],
-      },
-    },
-    {
-      id: "dns-2",
-      name: "api.northwind.com",
-      type: "A",
-      value: "34.120.11.22",
-      ttl: "3600",
-      status: "Active",
-      risk: "Low",
-      organization: "Northwind Holdings",
-      lastSeen: "2025-10-01",
-      detail: {
-        metadata: [
-          { label: "Record", value: "api.northwind.com" },
-          { label: "Type", value: "A" },
-          { label: "Value", value: "34.120.11.22" },
-          { label: "TTL", value: "3600" },
-        ],
-        riskIndicators: ["Valid DNS record"],
-        relationships: [{ label: "Linked Hosts", items: ["api.northwind.com"] }],
-        timeline: [
-          { label: "Discovered", value: "2024-05-12" },
-          { label: "Last Seen", value: "2025-10-01" },
-        ],
-        notes: ["API subdomain DNS."],
-        tags: ["DNS"],
-      },
-    },
-  ],
-  thirdPartyWebsites: [
-    {
-      id: "thirdparty-1",
-      name: "partner-portal.example.com",
-      provider: "Third Party",
-      exposure: "Public",
-      status: "Monitoring",
-      risk: "Medium",
-      organization: "Northwind Holdings",
-      lastSeen: "2025-10-01",
-      detail: {
-        metadata: [
-          { label: "Website", value: "partner-portal.example.com" },
-          { label: "Provider", value: "Third Party" },
-          { label: "Exposure", value: "Public" },
-        ],
-        riskIndicators: ["Third-party managed", "External dependency"],
-        relationships: [{ label: "Linked Services", items: ["Partner API"] }],
-        timeline: [
-          { label: "Discovered", value: "2024-08-15" },
-          { label: "Last Seen", value: "2025-10-01" },
-        ],
-        notes: ["Monitor third-party access."],
-        tags: ["Third Party"],
-      },
-    },
-    {
-      id: "thirdparty-2",
-      name: "vendor-dashboard.vendor.com",
-      provider: "Third Party",
-      exposure: "Restricted",
-      status: "Active",
-      risk: "Low",
-      organization: "Northwind Holdings",
-      lastSeen: "2025-09-28",
-      detail: {
-        metadata: [
-          { label: "Website", value: "vendor-dashboard.vendor.com" },
-          { label: "Provider", value: "Third Party" },
-          { label: "Exposure", value: "Restricted" },
-        ],
-        riskIndicators: ["Authenticated access"],
-        relationships: [{ label: "Linked Services", items: ["Vendor API"] }],
-        timeline: [
-          { label: "Discovered", value: "2024-03-20" },
-          { label: "Last Seen", value: "2025-09-28" },
-        ],
-        notes: ["Vendor portal access."],
-        tags: ["Third Party"],
-      },
-    },
-  ],
-}
 
 const columnsByType: Record<AssetTypeId, ColumnDef[]> = {
   domains: [
@@ -1113,154 +506,67 @@ const getInlineBadges = (row: AssetRow) => {
 
 export default function AssetsPage() {
   const { organizations, selectedOrganization } = useOrganizations()
-  const scopedOrganizations = selectedOrganization ? [selectedOrganization] : organizations
-  const assetRows = useMemo(() => collectAssetRows(scopedOrganizations), [scopedOrganizations])
-
-  const hostRows = useMemo(() => {
-    const rows = assetRows.filter((asset) => asset.category === "host")
-    return rows.map<AssetRow>((asset) => ({
-      id: asset.id,
-      name: asset.name,
-      domain: asset.domain,
-      ip: asset.ip,
-      status: mapStatus(asset.status),
-      risk: mapCriticality(asset.criticality),
-      organization: asset.organization,
-      lastSeen: asset.lastSeen,
-      environment: "Production",
-      ownerTeam: "IT Ops",
-      detail: {
-        metadata: [
-          { label: "Host", value: asset.name },
-          { label: "Domain", value: asset.domain },
-          { label: "IP", value: asset.ip },
-        ],
-        riskIndicators: ["Service exposure", "TLS review"],
-        relationships: [
-          { label: "Linked Services", items: [asset.type] },
-          { label: "Technologies", items: [asset.technology] },
-        ],
-        timeline: [
-          { label: "Discovered", value: asset.discovered },
-          { label: "Last Seen", value: asset.lastSeen },
-        ],
-        notes: ["Imported from existing inventory."],
-        tags: asset.tags,
-      },
-    }))
-  }, [assetRows])
-
-  const ipRows = useMemo(() => {
-    const rows = assetRows.filter((asset) => asset.category === "ip")
-    return rows.map<AssetRow>((asset) => ({
-      id: asset.id,
-      name: asset.ip,
-      asn: "AS15169",
-      provider: "GCP",
-      country: "United States",
-      exposure: "Public",
-      status: mapStatus(asset.status),
-      risk: mapCriticality(asset.criticality),
-      organization: asset.organization,
-      lastSeen: asset.lastSeen,
-      detail: {
-        metadata: [
-          { label: "IP", value: asset.ip },
-          { label: "ASN", value: "AS15169" },
-          { label: "Provider", value: "GCP" },
-        ],
-        riskIndicators: ["Public exposure"],
-        relationships: [
-          { label: "Linked Hosts", items: [asset.name] },
-          { label: "Services", items: [asset.type] },
-        ],
-        timeline: [
-          { label: "Discovered", value: asset.discovered },
-          { label: "Last Seen", value: asset.lastSeen },
-        ],
-        notes: ["Monitor firewall policies."],
-        tags: asset.tags,
-      },
-    }))
-  }, [assetRows])
-
-  const serviceRows = useMemo(() => {
-    const rows = assetRows.filter((asset) => asset.category === "service")
-    return rows.map<AssetRow>((asset) => ({
-      id: asset.id,
-      name: asset.type,
-      port: asset.port?.toString() ?? "443",
-      protocol: asset.protocol ?? "TCP",
-      host: asset.name,
-      exposure: asset.port && asset.port > 1024 ? "Restricted" : "Exposed",
-      status: mapStatus(asset.status),
-      risk: mapCriticality(asset.criticality),
-      organization: asset.organization,
-      lastSeen: asset.lastSeen,
-      serviceTier: "Internet",
-      detail: {
-        metadata: [
-          { label: "Service", value: asset.type },
-          { label: "Port", value: asset.port?.toString() ?? "443" },
-          { label: "Host", value: asset.name },
-        ],
-        riskIndicators: ["Service exposed"],
-        relationships: [{ label: "Linked Hosts", items: [asset.name] }],
-        timeline: [
-          { label: "Discovered", value: asset.discovered },
-          { label: "Last Seen", value: asset.lastSeen },
-        ],
-        notes: ["Review service banner."],
-        tags: asset.tags,
-      },
-    }))
-  }, [assetRows])
-
-  const technologyRows = useMemo(() => {
-    const rows = assetRows.filter((asset) => asset.category === "technology")
-    return rows.map<AssetRow>((asset) => ({
-      id: asset.id,
-      name: asset.technology,
-      version: "v2.4.1",
-      coverage: "Widespread",
-      status: mapStatus(asset.status),
-      risk: mapCriticality(asset.criticality),
-      organization: asset.organization,
-      lastSeen: asset.lastSeen,
-      stack: "Backend",
-      detail: {
-        metadata: [
-          { label: "Technology", value: asset.technology },
-          { label: "Version", value: "v2.4.1" },
-          { label: "Coverage", value: "Widespread" },
-        ],
-        riskIndicators: ["Patch cadence review"],
-        relationships: [{ label: "Linked Hosts", items: [asset.name] }],
-        timeline: [
-          { label: "Discovered", value: asset.discovered },
-          { label: "Last Seen", value: asset.lastSeen },
-        ],
-        notes: ["Track patching schedule."],
-        tags: asset.tags,
-      },
-    }))
-  }, [assetRows])
-
-  const assetsByType: Record<AssetTypeId, AssetRow[]> = useMemo(
-    () => ({
-      ...mockAssets,
-      hosts: hostRows.length ? hostRows : mockAssets.hosts,
-      ips: ipRows.length ? ipRows : mockAssets.ips,
-      portsServices: serviceRows.length ? serviceRows : mockAssets.portsServices,
-      technologies: technologyRows.length ? technologyRows : mockAssets.technologies,
-    }),
-    [hostRows, ipRows, serviceRows, technologyRows],
-  )
-
   const [activeType, setActiveType] = useState<AssetTypeId>("domains")
   const [isSwitching, setIsSwitching] = useState(false)
+
+  // Fetch assets from API for the active type
+  // Note: orgId filtering is handled in useAssets hook
+  // If orgId doesn't match, items will be filtered out
+  const { data: apiAssets, loading: apiLoading, error: apiError, refetch: refetchAssets } = useAssets({
+    assetType: activeType,
+    enabled: true,
+    orgId: selectedOrganization?.id,
+  })
+  
+  // Transform API assets to UI format
+  const transformedApiAssets = useMemo(() => {
+    if (!apiAssets || apiAssets.length === 0) {
+      return []
+    }
+    
+    // Ensure apiAssets is an array
+    const assetsArray = Array.isArray(apiAssets) ? apiAssets : []
+    if (assetsArray.length === 0) {
+      return []
+    }
+    
+    const orgName = selectedOrganization?.name || organizations[0]?.name || "Unknown"
+    try {
+      const transformed = transformAssets(assetsArray, activeType, orgName) as AssetRow[]
+      return transformed || []
+    } catch (error) {
+      return []
+    }
+  }, [apiAssets, activeType, selectedOrganization, organizations])
+
+  // Initialize all asset types as empty arrays, only populate with API data
+  const assetsByType: Record<AssetTypeId, AssetRow[]> = useMemo(
+    () => {
+      const base: Record<AssetTypeId, AssetRow[]> = {
+        domains: [],
+        hosts: [],
+        ips: [],
+        portsServices: [],
+        certificates: [],
+        webAssets: [],
+        technologies: [],
+        dns: [],
+        bins: [],
+        executives: [],
+        thirdPartyWebsites: [],
+        social: [],
+      }
+      
+      // Only use API data - no fallback to mock data
+      if (transformedApiAssets.length > 0) {
+        base[activeType] = transformedApiAssets
+      }
+      
+      return base
+    },
+    [transformedApiAssets, activeType],
+  )
   const [searchQuery, setSearchQuery] = useState("")
-  const [orgFilter, setOrgFilter] = useState(selectedOrganization?.name ?? "All organizations")
   const [statusFilter, setStatusFilter] = useState("All")
   const [riskFilter, setRiskFilter] = useState("All")
   const [contextFilters, setContextFilters] = useState<Record<string, string>>({})
@@ -1274,8 +580,11 @@ export default function AssetsPage() {
     setRiskFilter("All")
     setShowAdvancedFilters(false)
     setIsSwitching(true)
+    // Refetch assets when active type changes
+    refetchAssets()
     const timeout = window.setTimeout(() => setIsSwitching(false), 320)
     return () => window.clearTimeout(timeout)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeType])
 
   const activeRows = assetsByType[activeType]
@@ -1285,7 +594,7 @@ export default function AssetsPage() {
   const searchPlaceholder = searchPlaceholdersByType[activeType]
   const primaryFiltersForType = useMemo(() => contextFiltersForType.slice(0, 2), [contextFiltersForType])
   const advancedFiltersForType = useMemo(() => contextFiltersForType.slice(2), [contextFiltersForType])
-  const hasAdvancedFilters = advancedFiltersForType.length > 0 || organizations.length > 1
+  const hasAdvancedFilters = advancedFiltersForType.length > 0
   const activeTypeLabel = useMemo(
     () => assetTypes.find((type) => type.id === activeType)?.label ?? "Assets",
     [activeType],
@@ -1303,7 +612,6 @@ export default function AssetsPage() {
 
   const filteredRows = useMemo(() => {
     return activeRows.filter((row) => {
-      const matchesOrg = orgFilter === "All organizations" || row.organization === orgFilter
       const matchesStatus = statusFilter === "All" || getAssetStatus(row) === statusFilter
       const matchesRisk = riskFilter === "All" || row.risk === riskFilter
       const matchesContext = contextFiltersForType.every((filter) => {
@@ -1318,9 +626,9 @@ export default function AssetsPage() {
           const value = row[field]
           return typeof value === "string" && value.toLowerCase().includes(query)
         })
-      return matchesOrg && matchesStatus && matchesRisk && matchesContext && matchesSearch
+      return matchesStatus && matchesRisk && matchesContext && matchesSearch
     })
-  }, [activeRows, contextFilters, contextFiltersForType, orgFilter, riskFilter, searchFields, searchQuery, statusFilter])
+  }, [activeRows, contextFilters, contextFiltersForType, riskFilter, searchFields, searchQuery, statusFilter])
 
   const stats = useMemo<StatDef[]>(() => {
     switch (activeType) {
@@ -1393,12 +701,6 @@ export default function AssetsPage() {
     }
   }, [activeRows, activeType])
 
-  const applyStatFilter = (stat: StatDef) => {
-    if (!stat.set) return
-    if (stat.set.status) setStatusFilter(normalizeStatusFilter(stat.set.status))
-    if (stat.set.risk) setRiskFilter(stat.set.risk)
-    if (stat.set.context) setContextFilters((prev) => ({ ...prev, ...stat.set?.context }))
-  }
 
   return (
     <div className="flex min-h-screen bg-background text-foreground">
@@ -1462,11 +764,9 @@ export default function AssetsPage() {
                           : "text-sky-400"
                   const Icon = getStatIcon(stat.label)
                   return (
-                    <button
+                    <div
                       key={stat.label}
-                      type="button"
-                      onClick={() => applyStatFilter(stat)}
-                      className="rounded-xl border border-border/70 bg-muted/20 px-4 py-3 text-left transition hover:border-primary/50"
+                      className="rounded-xl border border-border/70 bg-muted/20 px-4 py-3 text-left"
                     >
                       <div className="flex items-center justify-between">
                         <p className="text-xs uppercase text-muted-foreground">{stat.label}</p>
@@ -1476,7 +776,7 @@ export default function AssetsPage() {
                       </div>
                       <p className={cn("mt-2 text-2xl font-semibold", toneClass)}>{stat.value.toLocaleString()}</p>
                       {stat.hint ? <p className="text-xs text-muted-foreground">{stat.hint}</p> : null}
-                    </button>
+                    </div>
                   )
                 })}
               </div>
@@ -1597,21 +897,6 @@ export default function AssetsPage() {
                           </SelectContent>
                         </Select>
                       ))}
-                      {organizations.length > 1 && (
-                        <Select value={orgFilter} onValueChange={setOrgFilter}>
-                          <SelectTrigger className="h-9">
-                            <SelectValue placeholder="Organization" />
-                          </SelectTrigger>
-                          <SelectContent>
-                            <SelectItem value="All organizations">All organizations</SelectItem>
-                            {organizations.map((org) => (
-                              <SelectItem key={org.id} value={org.name}>
-                                {org.name}
-                              </SelectItem>
-                            ))}
-                          </SelectContent>
-                        </Select>
-                      )}
                     </div>
                   </div>
                 </div>
@@ -1627,7 +912,7 @@ export default function AssetsPage() {
                   </p>
                 </div>
                 <div className="text-xs text-muted-foreground">
-                  {isSwitching ? "Updating inventory..." : "Live data snapshot"}
+                  {isSwitching || apiLoading ? "Updating inventory..." : apiError ? "Error loading data" : "Live data snapshot"}
                 </div>
               </CardHeader>
               <CardContent className="p-0">
@@ -1653,7 +938,7 @@ export default function AssetsPage() {
                         </TableRow>
                       </TableHeader>
                       <TableBody>
-                        {isSwitching &&
+                        {(isSwitching || apiLoading) &&
                           Array.from({ length: 6 }).map((_, index) => (
                             <TableRow key={`skeleton-${index}`} className="group">
                           {activeColumns.map((column, index) => (
@@ -1674,7 +959,45 @@ export default function AssetsPage() {
                           </TableCell>
                         </TableRow>
                       ))}
-                        {!isSwitching && filteredRows.length === 0 && (
+                        {!isSwitching && !apiLoading && apiError && (
+                          <TableRow>
+                            <TableCell colSpan={activeColumns.length + 1} className="py-16 text-center">
+                              <div className="flex flex-col items-center gap-3 text-muted-foreground">
+                                <div className="flex h-12 w-12 items-center justify-center rounded-full bg-destructive/10">
+                                  <AlertCircle className="h-5 w-5 text-destructive" />
+                                </div>
+                                <div>
+                                  <p className="text-sm font-medium text-foreground">Error loading assets</p>
+                                  <p className="text-xs text-muted-foreground">
+                                    {apiError || "Failed to fetch assets. Please try again."}
+                                  </p>
+                                </div>
+                              </div>
+                            </TableCell>
+                          </TableRow>
+                        )}
+                        {!isSwitching && !apiLoading && !apiError && filteredRows.length === 0 && activeRows.length === 0 && (
+                          <TableRow>
+                            <TableCell colSpan={activeColumns.length + 1} className="py-16 text-center">
+                              <div className="flex flex-col items-center gap-3 text-muted-foreground">
+                                <div className="flex h-12 w-12 items-center justify-center rounded-full bg-muted/40">
+                                  <FileSearch className="h-5 w-5" />
+                                </div>
+                                <div>
+                                  <p className="text-sm font-medium text-foreground">No assets found</p>
+                                  <p className="text-xs text-muted-foreground">
+                                    No {assetTypeMeta[activeType].label.toLowerCase()} assets available.{" "}
+                                    <Link href="/assets/new" className="text-primary hover:underline">
+                                      Add your first asset
+                                    </Link>
+                                    {" "}to get started.
+                                  </p>
+                                </div>
+                              </div>
+                            </TableCell>
+                          </TableRow>
+                        )}
+                        {!isSwitching && !apiLoading && !apiError && filteredRows.length === 0 && activeRows.length > 0 && (
                           <TableRow>
                             <TableCell colSpan={activeColumns.length + 1} className="py-16 text-center">
                               <div className="flex flex-col items-center gap-3 text-muted-foreground">
