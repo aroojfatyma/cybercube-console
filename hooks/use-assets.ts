@@ -182,7 +182,11 @@ export function useAssets<T = any>(options: UseAssetsOptions): UseAssetsReturn<T
         let filteredData = Array.isArray(response.data) ? response.data : []
         
         if (orgId && Array.isArray(filteredData)) {
-          filteredData = filteredData.filter((item: any) => item.org_id === orgId)
+          filteredData = filteredData.filter((item: any) => {
+            // Check both direct org_id and nested organization.org_id
+            const itemOrgId = item.org_id || item.organization?.org_id || item.organization?.id?.toString()
+            return itemOrgId === orgId || itemOrgId?.toString() === orgId?.toString()
+          })
         }
         
         setData(filteredData as T[])

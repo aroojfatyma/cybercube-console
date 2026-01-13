@@ -51,12 +51,20 @@ export function transformAssets(
   }
 
   return apiAssets.map((asset) => {
+    // Get status based on asset type
+    const getStatus = () => {
+      if (assetType === "domains") {
+        return asset.domain_status || "Active"
+      }
+      return asset.status || "Active"
+    }
+
     const baseRow: AssetRow = {
       id: asset.id?.toString() || `asset-${Math.random()}`,
       name: "",
       organization: organizationName,
-      status: asset.status || "Active",
-      risk: determineRisk(asset),
+      status: getStatus(),
+      risk: determineRisk(asset, assetType),
       lastSeen: asset.last_seen || asset.updated_date || new Date().toISOString().split("T")[0],
       detail: {
         metadata: [],
@@ -98,34 +106,59 @@ export function transformAssets(
   })
 }
 
-function determineRisk(asset: ApiAsset): "Low" | "Medium" | "High" {
+function determineRisk(asset: ApiAsset, assetType: AssetType): "Low" | "Medium" | "High" {
+  // Get status based on asset type
+  let status: string | undefined
+  if (assetType === "domains") {
+    status = asset.domain_status
+  } else {
+    status = asset.status
+  }
+
   // Simple risk determination logic - can be enhanced
-  if (asset.status === "Expired" || asset.status === "Deprecated") return "High"
-  if (asset.status === "Monitoring" || asset.status === "Expiring Soon") return "Medium"
+  if (status === "Expired" || status === "Deprecated" || status === "expired") return "High"
+  if (status === "Monitoring" || status === "Expiring Soon" || status === "monitoring") return "Medium"
+  
+  // Check expiration date for domains
+  if (assetType === "domains" && asset.expiration_date) {
+    const expiryDate = new Date(asset.expiration_date)
+    const now = new Date()
+    const daysUntilExpiry = Math.floor((expiryDate.getTime() - now.getTime()) / (1000 * 60 * 60 * 24))
+    if (daysUntilExpiry < 0) return "High" // Already expired
+    if (daysUntilExpiry < 30) return "Medium" // Expiring soon
+  }
+  
   return "Low"
 }
 
 function transformDomain(asset: ApiAsset, baseRow: AssetRow): AssetRow {
+  const expiryDate = asset.expiration_date ? new Date(asset.expiration_date) : null
+  const isExpired = expiryDate ? expiryDate < new Date() : false
+  const expiryStatus = isExpired ? "Expired" : expiryDate ? "Active" : "Unknown"
+  
+  // Map domain_status to display status
+  const displayStatus = asset.domain_status === "active" ? "Active" : 
+                       asset.domain_status === "expired" ? "Expired" :
+                       asset.domain_status || baseRow.status
+
   return {
     ...baseRow,
     name: asset.domain_name || asset.domain || "",
+    status: displayStatus,
     registrar: asset.registrar || "",
     dnsProvider: asset.nameservers?.[0] || "",
     tld: asset.domain_name?.split(".").pop() || "",
-    expiryStatus: asset.expiration_date
-      ? new Date(asset.expiration_date) > new Date()
-        ? "Active"
-        : "Expired"
-      : "Active",
+    expiryStatus: expiryStatus,
     detail: {
       ...baseRow.detail,
       metadata: [
         { label: "Domain", value: asset.domain_name || "" },
         { label: "Registrar", value: asset.registrar || "-" },
         { label: "DNS Provider", value: asset.nameservers?.[0] || "-" },
-        { label: "Expiry Status", value: baseRow.expiryStatus || "Active" },
+        { label: "Expiry Status", value: expiryStatus },
+        { label: "Domain Status", value: displayStatus },
       ],
-      riskIndicators: asset.domain_status === "Expired" ? ["Domain expired"] : [],
+      riskIndicators: isExpired || asset.domain_status === "expired" ? ["Domain expired"] : [],
       relationships: [
         { label: "Subdomains", items: asset.subdomains?.map((s: any) => s.hostname || s) || [] },
         { label: "Linked IPs", items: asset.associated_ips || [] },
@@ -133,6 +166,7 @@ function transformDomain(asset: ApiAsset, baseRow: AssetRow): AssetRow {
       timeline: [
         { label: "Discovered", value: asset.first_seen?.split("T")[0] || "-" },
         { label: "Last Seen", value: asset.last_seen?.split("T")[0] || "-" },
+        ...(expiryDate ? [{ label: "Expiration", value: expiryDate.toISOString().split("T")[0] }] : []),
       ],
     },
   }
