@@ -14,7 +14,9 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip"
 import { useOrganizations } from "@/hooks/use-organizations"
+import { useAssets } from "@/hooks/use-assets"
 import { collectAssetRows } from "@/lib/asset-utils"
+import { transformAssets } from "@/lib/asset-transform"
 import { cn } from "@/lib/utils"
 import type { AssetListRow } from "@/types/assets"
 import {
@@ -75,7 +77,7 @@ type AssetDetail = {
   tags: string[]
 }
 
-type AssetRow = {
+export type AssetRow = {
   id: string
   name: string
   organization: string
@@ -1246,19 +1248,42 @@ export default function AssetsPage() {
     }))
   }, [assetRows])
 
-  const assetsByType: Record<AssetTypeId, AssetRow[]> = useMemo(
-    () => ({
-      ...mockAssets,
-      hosts: hostRows.length ? hostRows : mockAssets.hosts,
-      ips: ipRows.length ? ipRows : mockAssets.ips,
-      portsServices: serviceRows.length ? serviceRows : mockAssets.portsServices,
-      technologies: technologyRows.length ? technologyRows : mockAssets.technologies,
-    }),
-    [hostRows, ipRows, serviceRows, technologyRows],
-  )
-
   const [activeType, setActiveType] = useState<AssetTypeId>("domains")
   const [isSwitching, setIsSwitching] = useState(false)
+
+  // Fetch assets from API for the active type
+  const { data: apiAssets, loading: apiLoading, error: apiError, refetch: refetchAssets } = useAssets({
+    assetType: activeType,
+    enabled: true,
+    orgId: selectedOrganization?.id,
+  })
+
+  // Transform API assets to UI format
+  const transformedApiAssets = useMemo(() => {
+    if (!apiAssets || apiAssets.length === 0) return []
+    const orgName = selectedOrganization?.name || organizations[0]?.name || "Unknown"
+    return transformAssets(apiAssets, activeType, orgName) as AssetRow[]
+  }, [apiAssets, activeType, selectedOrganization, organizations])
+
+  const assetsByType: Record<AssetTypeId, AssetRow[]> = useMemo(
+    () => {
+      const base = { ...mockAssets }
+      
+      // Use API data if available, otherwise fall back to existing logic or mock data
+      if (transformedApiAssets.length > 0) {
+        base[activeType] = transformedApiAssets
+      } else {
+        // Keep existing logic for hosts, ips, portsServices, technologies
+        base.hosts = hostRows.length ? hostRows : mockAssets.hosts
+        base.ips = ipRows.length ? ipRows : mockAssets.ips
+        base.portsServices = serviceRows.length ? serviceRows : mockAssets.portsServices
+        base.technologies = technologyRows.length ? technologyRows : mockAssets.technologies
+      }
+      
+      return base
+    },
+    [hostRows, ipRows, serviceRows, technologyRows, transformedApiAssets, activeType],
+  )
   const [searchQuery, setSearchQuery] = useState("")
   const [orgFilter, setOrgFilter] = useState(selectedOrganization?.name ?? "All organizations")
   const [statusFilter, setStatusFilter] = useState("All")
@@ -1274,8 +1299,11 @@ export default function AssetsPage() {
     setRiskFilter("All")
     setShowAdvancedFilters(false)
     setIsSwitching(true)
+    // Refetch assets when active type changes
+    refetchAssets()
     const timeout = window.setTimeout(() => setIsSwitching(false), 320)
     return () => window.clearTimeout(timeout)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeType])
 
   const activeRows = assetsByType[activeType]
@@ -1627,7 +1655,7 @@ export default function AssetsPage() {
                   </p>
                 </div>
                 <div className="text-xs text-muted-foreground">
-                  {isSwitching ? "Updating inventory..." : "Live data snapshot"}
+                  {isSwitching || apiLoading ? "Updating inventory..." : apiError ? "Error loading data" : "Live data snapshot"}
                 </div>
               </CardHeader>
               <CardContent className="p-0">
@@ -1653,7 +1681,7 @@ export default function AssetsPage() {
                         </TableRow>
                       </TableHeader>
                       <TableBody>
-                        {isSwitching &&
+                        {(isSwitching || apiLoading) &&
                           Array.from({ length: 6 }).map((_, index) => (
                             <TableRow key={`skeleton-${index}`} className="group">
                           {activeColumns.map((column, index) => (
