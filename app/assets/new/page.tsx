@@ -1,6 +1,6 @@
 "use client"
 
-import { useState } from "react"
+import { useState, useEffect, useMemo } from "react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { ArrowLeft, Plus, AlertCircle } from "lucide-react"
@@ -10,8 +10,10 @@ import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+import { Badge } from "@/components/ui/badge"
 import { useAssets } from "@/hooks/use-assets"
 import { useOrganizations } from "@/hooks/use-organizations"
+import { useCubeSightUI } from "@/hooks/use-cubesight-ui"
 import { toast } from "@/hooks/use-toast"
 
 type AssetType =
@@ -45,15 +47,69 @@ const assetTypes: { id: AssetType; label: string }[] = [
 
 export default function NewAssetPage() {
   const router = useRouter()
-  const { selectedOrganization } = useOrganizations()
+  const { selectedOrganization, selectedOrganizationId, organizations } = useOrganizations()
+  const { selectedOrganizations: selectedOrgIds } = useCubeSightUI()
   const [assetType, setAssetType] = useState<AssetType>("domains")
   const [formData, setFormData] = useState<Record<string, any>>({})
   const [isSubmitting, setIsSubmitting] = useState(false)
+  const [selectedOrgForAsset, setSelectedOrgForAsset] = useState<string>("")
+  
+  // Check if "All" is selected
+  // "All organizations" is selected when selectedOrgIds is empty array (from OrganizationMultiSelect)
+  // When "All" is selected in OrganizationMultiSelect, it sets selectedIds to [] (empty array)
+  // When specific orgs are selected, selectedOrgIds = [id1, id2, ...]
+  const isAllSelected = selectedOrgIds.length === 0 && organizations.length > 0
+  
+  // Get organizations to show in dropdown
+  // If "All" is selected, show all organizations (excluding "All organizations" option)
+  // Otherwise, show only the selected organizations
+  const organizationsForDropdown = useMemo(() => {
+    if (isAllSelected) {
+      // If "All" is selected, show all organizations
+      return organizations
+    } else if (selectedOrgIds.length > 0) {
+      // If specific organizations are selected via multi-select, filter by IDs
+      return organizations.filter((org) => selectedOrgIds.includes(org.id))
+    } else if (selectedOrganization) {
+      // If single organization is selected via the old method
+      return [selectedOrganization]
+    }
+    return []
+  }, [organizations, selectedOrgIds, selectedOrganization, isAllSelected])
+  
+  // Show dropdown if "All" is selected OR if multiple specific organizations are selected
+  const shouldShowOrgDropdown = isAllSelected || organizationsForDropdown.length > 1
+  
+  // Determine which organization ID to use for the asset
+  const orgIdForAsset = useMemo(() => {
+    if (shouldShowOrgDropdown && selectedOrgForAsset) {
+      return selectedOrgForAsset
+    } else if (selectedOrganization) {
+      return selectedOrganization.id
+    } else if (organizationsForDropdown.length === 1) {
+      return organizationsForDropdown[0].id
+    }
+    return undefined
+  }, [shouldShowOrgDropdown, selectedOrgForAsset, selectedOrganization, organizationsForDropdown])
+  
+  // Set default organization when organizationsForDropdown changes
+  useEffect(() => {
+    if (shouldShowOrgDropdown && organizationsForDropdown.length > 0 && !selectedOrgForAsset) {
+      // Set first organization as default
+      setSelectedOrgForAsset(organizationsForDropdown[0].id)
+    } else if (!shouldShowOrgDropdown && selectedOrganization) {
+      // Single organization selected, use it
+      setSelectedOrgForAsset(selectedOrganization.id)
+    } else if (organizationsForDropdown.length === 1) {
+      // Only one organization available
+      setSelectedOrgForAsset(organizationsForDropdown[0].id)
+    }
+  }, [shouldShowOrgDropdown, organizationsForDropdown, selectedOrganization, selectedOrgForAsset])
 
   const { create } = useAssets({
     assetType,
     enabled: false, // Don't auto-fetch, only use create method
-    orgId: selectedOrganization?.id,
+    orgId: orgIdForAsset,
   })
 
   const handleInputChange = (field: string, value: any) => {
@@ -67,10 +123,27 @@ export default function NewAssetPage() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
+    
+    // Validate that an organization is selected
+    if (!orgIdForAsset) {
+      toast({
+        title: "Error",
+        description: "Please select an organization",
+        variant: "destructive",
+      })
+      return
+    }
+    
     setIsSubmitting(true)
 
     try {
-      const result = await create(formData)
+      // Ensure org_id is included in the form data
+      const dataWithOrg = {
+        ...formData,
+        org_id: orgIdForAsset,
+      }
+      
+      const result = await create(dataWithOrg)
       if (result) {
         toast({
           title: "Success",
@@ -855,24 +928,51 @@ export default function NewAssetPage() {
               <CardDescription>Select the type of asset you want to add</CardDescription>
             </CardHeader>
             <CardContent>
-              <div className="space-y-2">
-                <Label htmlFor="asset-type">Asset Type *</Label>
-                <Select value={assetType} onValueChange={(value) => {
-                  setAssetType(value as AssetType)
-                  setFormData({}) // Reset form when type changes
-                }}>
-                  <SelectTrigger id="asset-type">
-                    <SelectValue placeholder="Select asset type" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {assetTypes.map((type) => (
-                      <SelectItem key={type.id} value={type.id}>
-                        {type.label}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+              <div className="grid gap-4 md:grid-cols-2">
+                <div className="space-y-2">
+                  <Label htmlFor="asset-type">Asset Type *</Label>
+                  <Select value={assetType} onValueChange={(value) => {
+                    setAssetType(value as AssetType)
+                    setFormData({}) // Reset form when type changes
+                  }}>
+                    <SelectTrigger id="asset-type">
+                      <SelectValue placeholder="Select asset type" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {assetTypes.map((type) => (
+                        <SelectItem key={type.id} value={type.id}>
+                          {type.label}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+                {shouldShowOrgDropdown && organizationsForDropdown.length > 0 && (
+                  <div className="space-y-2">
+                    <Label htmlFor="selected-org">Select Organization *</Label>
+                    <Select 
+                      value={selectedOrgForAsset} 
+                      onValueChange={setSelectedOrgForAsset}
+                    >
+                      <SelectTrigger id="selected-org">
+                        <SelectValue placeholder="Select an organization" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {organizationsForDropdown.map((org) => (
+                          <SelectItem key={org.id} value={org.id}>
+                            {org.name}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                )}
               </div>
+              {shouldShowOrgDropdown && organizationsForDropdown.length > 0 && (
+                <p className="mt-2 text-xs text-muted-foreground">
+                  Select which organization this asset will be added to.
+                </p>
+              )}
             </CardContent>
           </Card>
 
