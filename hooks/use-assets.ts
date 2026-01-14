@@ -20,7 +20,8 @@ export type AssetType =
 interface UseAssetsOptions {
   assetType: AssetType
   enabled?: boolean
-  orgId?: string
+  orgId?: string // Deprecated: use orgIds instead
+  orgIds?: string[] // Array of organization IDs. If empty or undefined, show all organizations
 }
 
 interface UseAssetsReturn<T = any> {
@@ -158,7 +159,9 @@ const getApiMethods = (assetType: AssetType) => {
 }
 
 export function useAssets<T = any>(options: UseAssetsOptions): UseAssetsReturn<T> {
-  const { assetType, enabled = true, orgId } = options
+  const { assetType, enabled = true, orgId, orgIds } = options
+  // Use orgIds if provided, otherwise fall back to orgId (for backward compatibility)
+  const selectedOrgIds = orgIds !== undefined ? orgIds : (orgId ? [orgId] : undefined)
   const [data, setData] = useState<T[] | null>(null)
   const [loading, setLoading] = useState<boolean>(false)
   const [error, setError] = useState<string | null>(null)
@@ -189,27 +192,42 @@ export function useAssets<T = any>(options: UseAssetsOptions): UseAssetsReturn<T
         // Ensure we have an array
         let filteredData = Array.isArray(rawData) ? rawData : []
         
-        // Only filter by orgId if provided and we have data
-        // But don't filter if orgId is not provided (show all)
-        if (orgId && Array.isArray(filteredData) && filteredData.length > 0) {
-          const beforeFilterCount = filteredData.length
+        // Filter by orgIds if provided and we have data
+        // If selectedOrgIds is undefined or empty array, show all organizations
+        if (selectedOrgIds && selectedOrgIds.length > 0 && Array.isArray(filteredData) && filteredData.length > 0) {
           filteredData = filteredData.filter((item: any) => {
-            // Check both direct org_id and nested organization.org_id
-            const itemOrgId = item.org_id || item.organization?.org_id || item.organization?.id?.toString()
-            const matches = itemOrgId === orgId || itemOrgId?.toString() === orgId?.toString()
+            // Extract all possible organization identifiers from the item
+            const itemOrgId = item.org_id
+            const itemOrgIdFromNested = item.organization?.org_id
+            const itemOrgIdFromNestedId = item.organization?.id
             
-            // If no org_id found in item, include it (might be a different structure)
-            if (!itemOrgId) {
-              return true
-            }
+            // Check if any of the item's organization IDs match any of the selected organization IDs
+            const matches = selectedOrgIds.some((selectedId) => {
+              // Convert all to strings for comparison
+              const selectedIdStr = selectedId?.toString()
+              
+              // Check direct org_id match
+              if (itemOrgId && (itemOrgId === selectedId || itemOrgId.toString() === selectedIdStr)) {
+                return true
+              }
+              
+              // Check nested organization.org_id match
+              if (itemOrgIdFromNested && (itemOrgIdFromNested === selectedId || itemOrgIdFromNested.toString() === selectedIdStr)) {
+                return true
+              }
+              
+              // Check nested organization.id match
+              if (itemOrgIdFromNestedId !== undefined && itemOrgIdFromNestedId !== null) {
+                if (itemOrgIdFromNestedId === selectedId || itemOrgIdFromNestedId.toString() === selectedIdStr) {
+                  return true
+                }
+              }
+              
+              return false
+            })
             
             return matches
           })
-          
-          // If all items were filtered, return all items anyway (orgId might not be in the expected format)
-          if (filteredData.length === 0 && beforeFilterCount > 0) {
-            filteredData = rawData
-          }
         }
         
         setData(filteredData as T[])
@@ -222,7 +240,7 @@ export function useAssets<T = any>(options: UseAssetsOptions): UseAssetsReturn<T
     } finally {
       setLoading(false)
     }
-  }, [assetType, enabled, orgId])
+  }, [assetType, enabled, selectedOrgIds])
 
   useEffect(() => {
     fetchData()
@@ -235,8 +253,9 @@ export function useAssets<T = any>(options: UseAssetsOptions): UseAssetsReturn<T
     try {
       // Get API methods inside the callback
       const apiMethods = getApiMethods(assetType)
-      // Add org_id if provided
-      const dataWithOrg = orgId ? { ...createData, org_id: orgId } : createData
+      // Add org_id if provided (use first orgId from orgIds if available, otherwise fall back to orgId)
+      const orgIdToUse = selectedOrgIds && selectedOrgIds.length > 0 ? selectedOrgIds[0] : orgId
+      const dataWithOrg = orgIdToUse ? { ...createData, org_id: orgIdToUse } : createData
       
       const response = await apiMethods.create(dataWithOrg)
       
@@ -258,7 +277,7 @@ export function useAssets<T = any>(options: UseAssetsOptions): UseAssetsReturn<T
     } finally {
       setLoading(false)
     }
-  }, [assetType, orgId, fetchData])
+  }, [assetType, selectedOrgIds, orgId, fetchData])
 
   const update = useCallback(async (id: number, updateData: any): Promise<T | null> => {
     setLoading(true)

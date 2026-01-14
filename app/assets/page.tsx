@@ -21,6 +21,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { useOrganizations } from "@/hooks/use-organizations"
+import { useCubeSightUI } from "@/hooks/use-cubesight-ui"
 import { useAssets } from "@/hooks/use-assets"
 import { transformAssets } from "@/lib/asset-transform"
 import { cn } from "@/lib/utils"
@@ -516,16 +517,21 @@ const getInlineBadges = (row: AssetRow) => {
 export default function AssetsPage() {
   const router = useRouter()
   const { organizations, selectedOrganization } = useOrganizations()
+  const { selectedOrganizations: selectedOrgIds } = useCubeSightUI()
   const [activeType, setActiveType] = useState<AssetTypeId>("domains")
   const [isSwitching, setIsSwitching] = useState(false)
 
+  // Determine which organization IDs to use for filtering
+  // If selectedOrgIds is empty array, it means "All organizations" is selected - show all
+  // If selectedOrgIds has values, filter by those organizations
+  const orgIdsForFiltering = selectedOrgIds && selectedOrgIds.length > 0 ? selectedOrgIds : undefined
+
   // Fetch assets from API for the active type
-  // Note: orgId filtering is handled in useAssets hook
-  // If orgId doesn't match, items will be filtered out
+  // Filtering by selected organizations is handled in useAssets hook
   const { data: apiAssets, loading: apiLoading, error: apiError, refetch: refetchAssets } = useAssets({
     assetType: activeType,
     enabled: true,
-    orgId: selectedOrganization?.id,
+    orgIds: orgIdsForFiltering,
   })
   
   // Transform API assets to UI format
