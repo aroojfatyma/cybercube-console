@@ -90,6 +90,21 @@ export default function AssetDetailPage() {
     fetchAsset()
   }, [assetId, assetType, getOne])
 
+  const formatDate = (dateString: string | null | undefined): string => {
+    if (!dateString) return "-"
+    try {
+      const date = new Date(dateString)
+      if (isNaN(date.getTime())) return dateString // Return original if invalid date
+      return date.toLocaleDateString("en-US", {
+        year: "numeric",
+        month: "short",
+        day: "numeric",
+      })
+    } catch {
+      return dateString
+    }
+  }
+
   const getRiskColor = (score: number) => {
     if (score >= 80) return "text-destructive"
     if (score >= 60) return "text-orange-500"
@@ -370,17 +385,17 @@ export default function AssetDetailPage() {
                   <CardContent className="space-y-3">
                     <div className="flex justify-between">
                       <span className="text-sm text-muted-foreground">First Seen</span>
-                      <span className="font-medium">{assetData.firstSeen}</span>
+                      <span className="font-medium">{formatDate(assetData.firstSeen)}</span>
                     </div>
                     <Separator />
                     <div className="flex justify-between">
                       <span className="text-sm text-muted-foreground">Last Seen</span>
-                      <span className="font-medium">{assetData.lastSeen}</span>
+                      <span className="font-medium">{formatDate(assetData.lastSeen)}</span>
                     </div>
                     <Separator />
                     <div className="flex justify-between">
                       <span className="text-sm text-muted-foreground">Last Scanned</span>
-                      <span className="font-medium">{assetData.lastScanned}</span>
+                      <span className="font-medium">{formatDate(assetData.lastScanned)}</span>
                     </div>
                     <Separator />
                     <div className="flex justify-between">

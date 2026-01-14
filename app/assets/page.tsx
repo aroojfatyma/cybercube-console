@@ -366,8 +366,28 @@ const getStatIcon = (label: string) => {
   return Activity
 }
 
+const formatDate = (dateString: string | null | undefined): string => {
+  if (!dateString) return "-"
+  try {
+    const date = new Date(dateString)
+    if (isNaN(date.getTime())) return dateString // Return original if invalid date
+    return date.toLocaleDateString("en-US", {
+      year: "numeric",
+      month: "short",
+      day: "numeric",
+    })
+  } catch {
+    return dateString
+  }
+}
+
 const formatAttribute = (label: string, value?: string | AssetDetail) => {
   if (!value || typeof value !== "string") return null
+  // Format dates for "Last Seen" and similar date fields
+  if (label.toLowerCase().includes("seen") || label.toLowerCase().includes("expiry") || label.toLowerCase().includes("expired")) {
+    const formatted = formatDate(value)
+    return { label, value: formatted }
+  }
   return { label, value }
 }
 
@@ -1322,7 +1342,7 @@ function renderCell(row: AssetRow, key: string, activeType: AssetTypeId) {
     )
   }
   if (key === "lastSeen") {
-    return <span className="text-sm text-muted-foreground">{row.lastSeen}</span>
+    return <span className="text-sm text-muted-foreground">{formatDate(row.lastSeen)}</span>
   }
   const value = row[key]
   return <span>{typeof value === "string" ? value : "-"}</span>
