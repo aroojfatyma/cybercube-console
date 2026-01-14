@@ -6,11 +6,14 @@
 import { getApiUrl } from './api-config'
 import { store } from '@/store'
 import { setToken } from '@/store/slices/authSlice'
-import { setPendingRequest, removePendingRequest, selectIsPending, selectCachedData, setCache } from '@/store/slices/apiCacheSlice'
+import { setPendingRequest, removePendingRequest, selectIsPending, selectCachedData, selectIsCacheStale, setCache } from '@/store/slices/apiCacheSlice'
+import { getCacheDuration, getStaleDuration } from './cache-config'
+import { generateCacheKey, isCacheValid, isCacheStale } from './cache-utils'
 
 // Store promises outside of Redux (non-serializable)
 // This Map is used for request deduplication
 const pendingRequestPromises = new Map<string, Promise<any>>()
+const refreshPromises = new Map<string, Promise<any>>() // Background refresh promises
 
 export interface ApiResponse<T = any> {
   data?: T
@@ -416,7 +419,34 @@ class ApiClient {
       
       // Check for cached data
       const cachedData = selectCachedData(cacheKey)(store.getState())
+      
       if (cachedData) {
+        // Check if stale and trigger background refresh (stale-while-revalidate)
+        const isStale = selectIsCacheStale(cacheKey)(store.getState())
+        
+        if (isStale && !refreshPromises.has(cacheKey)) {
+          // Start background refresh without blocking
+          const refreshPromise = this.requestWithRetry<T>(
+            url,
+            {
+              ...options,
+              headers,
+              body,
+            },
+            MAX_RETRIES
+          ).then((response) => {
+            if (response.data && !response.error) {
+              store.dispatch(setCache({ key: cacheKey, data: response.data }))
+            }
+            refreshPromises.delete(cacheKey)
+          }).catch(() => {
+            refreshPromises.delete(cacheKey)
+          })
+          
+          refreshPromises.set(cacheKey, refreshPromise)
+        }
+        
+        // Return cached data immediately (even if stale)
         return { data: cachedData, status: 200 }
       }
     }

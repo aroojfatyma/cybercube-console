@@ -1,0 +1,103 @@
+/**
+ * Cache Configuration
+ * Defines cache durations and strategies for different types of data
+ */
+
+export enum CacheType {
+  // Short-lived cache (1 minute) - frequently changing data
+  SHORT = 'SHORT',
+  // Medium cache (5 minutes) - moderately changing data
+  MEDIUM = 'MEDIUM',
+  // Long cache (15 minutes) - rarely changing data
+  LONG = 'LONG',
+  // Very long cache (1 hour) - static/semi-static data
+  VERY_LONG = 'VERY_LONG',
+  // No cache - always fetch fresh
+  NO_CACHE = 'NO_CACHE',
+}
+
+export const CACHE_DURATIONS: Record<CacheType, number> = {
+  [CacheType.SHORT]: 1 * 60 * 1000, // 1 minute
+  [CacheType.MEDIUM]: 5 * 60 * 1000, // 5 minutes
+  [CacheType.LONG]: 15 * 60 * 1000, // 15 minutes
+  [CacheType.VERY_LONG]: 60 * 60 * 1000, // 1 hour
+  [CacheType.NO_CACHE]: 0, // No caching
+}
+
+// Stale-while-revalidate: allow stale data for this duration while fetching fresh
+export const STALE_DURATIONS: Record<CacheType, number> = {
+  [CacheType.SHORT]: 30 * 1000, // 30 seconds
+  [CacheType.MEDIUM]: 2 * 60 * 1000, // 2 minutes
+  [CacheType.LONG]: 5 * 60 * 1000, // 5 minutes
+  [CacheType.VERY_LONG]: 15 * 60 * 1000, // 15 minutes
+  [CacheType.NO_CACHE]: 0,
+}
+
+// Map endpoints to cache types
+export const ENDPOINT_CACHE_MAP: Record<string, CacheType> = {
+  // Auth endpoints - no cache
+  '/auth/login': CacheType.NO_CACHE,
+  '/auth/logout': CacheType.NO_CACHE,
+  '/auth/totp': CacheType.NO_CACHE,
+  
+  // Organizations - medium cache (changes occasionally)
+  '/organizations': CacheType.MEDIUM,
+  
+  // Assets - medium cache (can change frequently)
+  '/cs-domains': CacheType.MEDIUM,
+  '/cs-hostnames': CacheType.MEDIUM,
+  '/cs-ips': CacheType.MEDIUM,
+  '/cs-open-ports': CacheType.MEDIUM,
+  '/cs-certificates': CacheType.MEDIUM,
+  '/cs-websites': CacheType.MEDIUM,
+  '/cs-technologies': CacheType.MEDIUM,
+  '/cs-dns-records': CacheType.MEDIUM,
+  '/cs-card-bins': CacheType.MEDIUM,
+  '/cs-executives': CacheType.MEDIUM,
+  '/cs-social-media-profiles': CacheType.MEDIUM,
+  
+  // User data - long cache (rarely changes)
+  '/users': CacheType.LONG,
+  '/users/me': CacheType.LONG,
+  
+  // Settings - very long cache (rarely changes)
+  '/settings': CacheType.VERY_LONG,
+  '/subscriptions': CacheType.LONG,
+}
+
+/**
+ * Get cache type for an endpoint
+ */
+export function getCacheTypeForEndpoint(endpoint: string): CacheType {
+  // Check exact match first
+  if (ENDPOINT_CACHE_MAP[endpoint]) {
+    return ENDPOINT_CACHE_MAP[endpoint]
+  }
+  
+  // Check prefix matches
+  for (const [prefix, cacheType] of Object.entries(ENDPOINT_CACHE_MAP)) {
+    if (endpoint.startsWith(prefix)) {
+      return cacheType
+    }
+  }
+  
+  // Default to medium cache
+  return CacheType.MEDIUM
+}
+
+/**
+ * Get cache duration for an endpoint
+ */
+export function getCacheDuration(endpoint: string): number {
+  const cacheType = getCacheTypeForEndpoint(endpoint)
+  return CACHE_DURATIONS[cacheType]
+}
+
+/**
+ * Get stale duration for an endpoint
+ */
+export function getStaleDuration(endpoint: string): number {
+  const cacheType = getCacheTypeForEndpoint(endpoint)
+  return STALE_DURATIONS[cacheType]
+}
+

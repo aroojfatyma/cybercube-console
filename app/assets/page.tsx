@@ -454,12 +454,6 @@ const getAttributeGroups = (activeType: AssetTypeId, row: AssetRow): AttributeGr
     activeType === "webAssets"
       ? buildGroup("State", [formatAttribute("Status", row.status), formatAttribute("Last Seen", row.lastSeen)])
       : null,
-    activeType === "technologies"
-      ? buildGroup("Stack", [formatAttribute("Version", row.version), formatAttribute("Stack", row.stack)])
-      : null,
-    activeType === "technologies"
-      ? buildGroup("Coverage", [formatAttribute("Coverage", row.coverage), formatAttribute("Last Seen", row.lastSeen)])
-      : null,
     activeType === "dns"
       ? buildGroup("DNS Record", [formatAttribute("Type", row.type), formatAttribute("Value", row.value)])
       : null,
@@ -1228,7 +1222,7 @@ function renderCell(row: AssetRow, key: string, activeType: AssetTypeId) {
       <div className="flex flex-wrap gap-6">
         {groups.map((group, index) => (
           <div
-            key={group.title}
+            key={`${group.title}-${index}-${row.id}`}
             className={cn("min-w-[140px] space-y-1", index > 0 && "border-l border-border/50 pl-4")}
           >
             <p className="text-[10px] uppercase tracking-wide text-muted-foreground">{group.title}</p>

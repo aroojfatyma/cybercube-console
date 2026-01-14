@@ -9,6 +9,7 @@ import { CubeSightUIProvider } from "@/hooks/use-cubesight-ui"
 import { AuthProvider } from "@/contexts/auth-context"
 import { AuthGuard } from "@/components/auth/auth-guard"
 import { ReduxProvider } from "@/components/providers/redux-provider"
+import { CacheWarmup } from "@/components/cache-warmup"
 import { Toaster } from "@/components/ui/sonner"
 import "./globals.css"
 
@@ -67,10 +68,12 @@ export default function RootLayout({
               <AuthGuard>
                 <OrganizationsProvider>
                   <CubeSightUIProvider>
-                    <Suspense fallback={<div className="flex h-screen items-center justify-center">Loading...</div>}>
-                      {children}
-                    </Suspense>
-                    <Analytics />
+                    <CacheWarmup>
+                      <Suspense fallback={<div className="flex h-screen items-center justify-center">Loading...</div>}>
+                        {children}
+                      </Suspense>
+                      <Analytics />
+                    </CacheWarmup>
                   </CubeSightUIProvider>
                 </OrganizationsProvider>
               </AuthGuard>
