@@ -39,7 +39,10 @@ const initialState: AssetsState = {
 }
 
 const getCacheKey = (assetType: AssetType, orgIds?: string[]): string => {
-  const orgIdsKey = orgIds && orgIds.length > 0 ? orgIds.sort().join(',') : 'all'
+  // Create a copy of the array before sorting to avoid mutating read-only arrays
+  const orgIdsKey = orgIds && orgIds.length > 0 
+    ? [...orgIds].sort().join(',') 
+    : 'all'
   return `${assetType}_${orgIdsKey}`
 }
 
