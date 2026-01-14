@@ -59,10 +59,16 @@ export function transformAssets(
       return asset.status || "Active"
     }
 
+    // Extract organization name from asset (prioritize brandName, then organization_name, then fallback)
+    const assetOrgName = asset.organization?.brandName || 
+                         asset.organization?.organization_name || 
+                         asset.organization?.name ||
+                         organizationName
+
     const baseRow: AssetRow = {
       id: asset.id?.toString() || `asset-${Math.random()}`,
       name: "",
-      organization: organizationName,
+      organization: assetOrgName,
       status: getStatus(),
       risk: determineRisk(asset, assetType),
       lastSeen: asset.last_seen || asset.updated_date || new Date().toISOString().split("T")[0],

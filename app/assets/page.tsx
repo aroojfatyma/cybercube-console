@@ -2,6 +2,7 @@
 
 import React, { useMemo, useState, useEffect } from "react"
 import Link from "next/link"
+import { useRouter } from "next/navigation"
 import { NavSidebar } from "@/components/nav-sidebar"
 import { TopHeader } from "@/components/top-header"
 import { Badge } from "@/components/ui/badge"
@@ -13,12 +14,19 @@ import { Separator } from "@/components/ui/separator"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip"
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu"
 import { useOrganizations } from "@/hooks/use-organizations"
 import { useAssets } from "@/hooks/use-assets"
 import { transformAssets } from "@/lib/asset-transform"
 import { cn } from "@/lib/utils"
 import type { AssetListRow } from "@/types/assets"
 import {
+  AlertCircle,
   AlertTriangle,
   Activity,
   Ban,
@@ -26,6 +34,7 @@ import {
   CheckCircle2,
   ChevronDown,
   Download,
+  Edit,
   Eye,
   Filter,
   FileSearch,
@@ -505,6 +514,7 @@ const getInlineBadges = (row: AssetRow) => {
 }
 
 export default function AssetsPage() {
+  const router = useRouter()
   const { organizations, selectedOrganization } = useOrganizations()
   const [activeType, setActiveType] = useState<AssetTypeId>("domains")
   const [isSwitching, setIsSwitching] = useState(false)
@@ -1034,9 +1044,9 @@ export default function AssetsPage() {
                                 </TableCell>
                               ))}
                               <TableCell className="bg-muted/20 px-4 py-4 text-right rounded-r-2xl transition group-hover:bg-muted/40">
+                                <div className="flex justify-end gap-1 opacity-0 transition group-hover:opacity-100">
                                 <Tooltip>
                                   <TooltipTrigger asChild>
-                                    <div className="flex justify-end gap-1 opacity-0 transition group-hover:opacity-100">
                                       <Button
                                         variant="ghost"
                                         size="icon"
@@ -1048,6 +1058,13 @@ export default function AssetsPage() {
                                       >
                                         <Eye className="h-4 w-4" />
                                       </Button>
+                                    </TooltipTrigger>
+                                    <TooltipContent>View Details</TooltipContent>
+                                  </Tooltip>
+                                  <DropdownMenu>
+                                    <Tooltip>
+                                      <TooltipTrigger asChild>
+                                        <DropdownMenuTrigger asChild>
                                       <Button
                                         variant="ghost"
                                         size="icon"
@@ -1056,10 +1073,23 @@ export default function AssetsPage() {
                                       >
                                         <MoreHorizontal className="h-4 w-4" />
                                       </Button>
-                                    </div>
+                                        </DropdownMenuTrigger>
                                   </TooltipTrigger>
                                   <TooltipContent>Actions</TooltipContent>
                                 </Tooltip>
+                                    <DropdownMenuContent align="end">
+                                      <DropdownMenuItem
+                                        onClick={(event) => {
+                                          event.stopPropagation()
+                                          router.push(`/assets/${row.id}/edit?type=${activeType}`)
+                                        }}
+                                      >
+                                        <Edit className="mr-2 h-4 w-4" />
+                                        Edit
+                                      </DropdownMenuItem>
+                                    </DropdownMenuContent>
+                                  </DropdownMenu>
+                                </div>
                               </TableCell>
                             </TableRow>
                           ))}
