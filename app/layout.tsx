@@ -69,7 +69,7 @@ export default function RootLayout({
                 <OrganizationsProvider>
                   <CubeSightUIProvider>
                     <CacheWarmup>
-                      <Suspense fallback={<div className="flex h-screen items-center justify-center">Loading...</div>}>
+                      <Suspense fallback={null}>
                         {children}
                       </Suspense>
                       <Analytics />
