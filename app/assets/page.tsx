@@ -23,7 +23,9 @@ import {
 import { useOrganizations } from "@/hooks/use-organizations"
 import { useCubeSightUI } from "@/hooks/use-cubesight-ui"
 import { useAssets } from "@/hooks/use-assets"
+import { toast } from "@/hooks/use-toast"
 import { transformAssets } from "@/lib/asset-transform"
+import { DeleteConfirmationModal } from "@/components/shared/delete-confirmation-modal"
 import { cn } from "@/lib/utils"
 import type { AssetListRow } from "@/types/assets"
 import {
@@ -60,6 +62,7 @@ import {
   ShieldCheck,
   Cpu,
   SlidersHorizontal,
+  Trash2,
   X,
 } from "lucide-react"
 
@@ -520,6 +523,10 @@ export default function AssetsPage() {
   const { selectedOrganizations: selectedOrgIds } = useCubeSightUI()
   const [activeType, setActiveType] = useState<AssetTypeId>("domains")
   const [isSwitching, setIsSwitching] = useState(false)
+  const [deleteModalOpen, setDeleteModalOpen] = useState(false)
+  const [assetToDelete, setAssetToDelete] = useState<{ id: string; name: string } | null>(null)
+  const [isDeleting, setIsDeleting] = useState(false)
+  const [deleteError, setDeleteError] = useState<string | null>(null)
 
   // Determine which organization IDs to use for filtering
   // If selectedOrgIds is empty array, it means "All organizations" is selected - show all
@@ -528,11 +535,49 @@ export default function AssetsPage() {
 
   // Fetch assets from API for the active type
   // Filtering by selected organizations is handled in useAssets hook
-  const { data: apiAssets, loading: apiLoading, error: apiError, refetch: refetchAssets } = useAssets({
+  const { data: apiAssets, loading: apiLoading, error: apiError, refetch: refetchAssets, remove } = useAssets({
     assetType: activeType,
     enabled: true,
     orgIds: orgIdsForFiltering,
   })
+  
+  const handleDeleteClick = (assetId: string, assetName: string) => {
+    setAssetToDelete({ id: assetId, name: assetName })
+    setDeleteModalOpen(true)
+    setDeleteError(null)
+  }
+
+  const handleDeleteConfirm = async () => {
+    if (!assetToDelete) return
+
+    setIsDeleting(true)
+    setDeleteError(null)
+    
+    try {
+      const success = await remove(parseInt(assetToDelete.id))
+      if (success) {
+        toast({
+          title: "Success",
+          description: "Asset deleted successfully",
+        })
+        setDeleteModalOpen(false)
+        setAssetToDelete(null)
+        refetchAssets()
+      } else {
+        setDeleteError("Failed to delete asset")
+      }
+    } catch (error: any) {
+      setDeleteError(error.message || "Failed to delete asset")
+    } finally {
+      setIsDeleting(false)
+    }
+  }
+
+  const handleDeleteCancel = () => {
+    setDeleteModalOpen(false)
+    setAssetToDelete(null)
+    setDeleteError(null)
+  }
   
   // Transform API assets to UI format
   const transformedApiAssets = useMemo(() => {
@@ -1093,6 +1138,16 @@ export default function AssetsPage() {
                                         <Edit className="mr-2 h-4 w-4" />
                                         Edit
                                       </DropdownMenuItem>
+                                      <DropdownMenuItem
+                                        onClick={(event) => {
+                                          event.stopPropagation()
+                                          handleDeleteClick(row.id, row.name)
+                                        }}
+                                        className="text-destructive focus:text-destructive"
+                                      >
+                                        <Trash2 className="mr-2 h-4 w-4" />
+                                        Delete
+                                      </DropdownMenuItem>
                                     </DropdownMenuContent>
                                   </DropdownMenu>
                                 </div>
@@ -1110,6 +1165,17 @@ export default function AssetsPage() {
       </div>
 
       {selectedAsset && <AssetDetailDrawer asset={selectedAsset} onClose={() => setSelectedAsset(null)} />}
+      
+      <DeleteConfirmationModal
+        isOpen={deleteModalOpen}
+        onClose={handleDeleteCancel}
+        onConfirm={handleDeleteConfirm}
+        title="Delete Asset"
+        description={`Are you sure you want to delete this asset? This action cannot be undone.`}
+        itemName={assetToDelete?.name}
+        isLoading={isDeleting}
+        error={deleteError}
+      />
     </div>
   )
 }

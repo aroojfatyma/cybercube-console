@@ -3,7 +3,7 @@
 import { useState, useEffect, useMemo } from "react"
 import Link from "next/link"
 import { useRouter, useSearchParams, useParams } from "next/navigation"
-import { ArrowLeft, Save, Trash2, AlertCircle } from "lucide-react"
+import { ArrowLeft, Save, AlertCircle } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
@@ -113,7 +113,7 @@ export default function EditAssetPage() {
   }, [asset, isLoading])
 
 
-  const { update, remove } = useAssets({
+  const { update } = useAssets({
     assetType,
     enabled: false,
     orgId: orgIdForAsset,
@@ -239,37 +239,6 @@ export default function EditAssetPage() {
       })
     } finally {
       setIsSubmitting(false)
-    }
-  }
-
-  const handleDelete = async () => {
-    if (!assetId) return
-    
-    if (!confirm("Are you sure you want to delete this asset? This action cannot be undone.")) {
-      return
-    }
-
-    try {
-      const success = await remove(parseInt(assetId))
-      if (success) {
-        toast({
-          title: "Success",
-          description: "Asset deleted successfully",
-        })
-        router.push("/assets")
-      } else {
-        toast({
-          title: "Error",
-          description: "Failed to delete asset",
-          variant: "destructive",
-        })
-      }
-    } catch (error: any) {
-      toast({
-        title: "Error",
-        description: error.message || "Failed to delete asset",
-        variant: "destructive",
-      })
     }
   }
 
@@ -1040,59 +1009,50 @@ export default function EditAssetPage() {
       <NavSidebar />
       <div className="md:ml-64 flex-1 w-full">
         <TopHeader />
-        <div className="border-b border-border bg-card/50">
-          <div className="flex items-center justify-between px-8 py-4">
-            <div className="flex items-center gap-4">
+      <div className="border-b border-border bg-card/50">
+        <div className="flex items-center justify-between px-8 py-4">
+          <div className="flex items-center gap-4">
               <Link href="/assets">
-                <Button variant="ghost" size="icon">
-                  <ArrowLeft className="h-4 w-4" />
-                </Button>
-              </Link>
-              <div>
-                <h1 className="text-2xl font-semibold text-foreground">Edit Asset</h1>
+              <Button variant="ghost" size="icon">
+                <ArrowLeft className="h-4 w-4" />
+              </Button>
+            </Link>
+            <div>
+              <h1 className="text-2xl font-semibold text-foreground">Edit Asset</h1>
                 <p className="text-sm text-muted-foreground">
                   {assetTypes.find((t) => t.id === assetType)?.label || "Asset"}
                 </p>
               </div>
-            </div>
-            <div className="flex items-center gap-2">
-              <Button
-                variant="outline"
-                className="text-destructive hover:bg-destructive/10 bg-transparent"
-                onClick={handleDelete}
-                disabled={isSubmitting}
-              >
-                <Trash2 className="mr-2 h-4 w-4" />
-                Delete Asset
-              </Button>
+          </div>
+          <div className="flex items-center gap-2">
               <Link href="/assets">
                 <Button variant="outline" disabled={isSubmitting}>
                   Cancel
-                </Button>
-              </Link>
+            </Button>
+            </Link>
               <Button
                 type="submit"
                 form="asset-form"
                 className="bg-primary hover:bg-primary/90"
                 disabled={isSubmitting}
               >
-                <Save className="mr-2 h-4 w-4" />
+              <Save className="mr-2 h-4 w-4" />
                 {isSubmitting ? "Saving..." : "Save Changes"}
-              </Button>
-            </div>
+            </Button>
           </div>
         </div>
+      </div>
 
         <form id="asset-form" onSubmit={handleSubmit} className="mx-auto max-w-4xl p-8">
-          <div className="space-y-6">
-            <Card>
-              <CardHeader>
+        <div className="space-y-6">
+          <Card>
+            <CardHeader>
                 <CardTitle>Asset Type</CardTitle>
                 <CardDescription>The type of asset cannot be changed</CardDescription>
-              </CardHeader>
+            </CardHeader>
               <CardContent>
-                <div className="grid gap-4 md:grid-cols-2">
-                  <div className="space-y-2">
+              <div className="grid gap-4 md:grid-cols-2">
+                <div className="space-y-2">
                     <Label htmlFor="asset-type">Asset Type</Label>
                     <Select value={assetType} disabled>
                       <SelectTrigger id="asset-type">
@@ -1106,9 +1066,9 @@ export default function EditAssetPage() {
                         ))}
                       </SelectContent>
                     </Select>
-                  </div>
+                </div>
                   {shouldShowOrgDropdown && organizationsForDropdown.length > 0 && (
-                    <div className="space-y-2">
+                <div className="space-y-2">
                       <Label htmlFor="selected-org">Select Organization *</Label>
                       <Select
                         value={selectedOrgForAsset}
@@ -1127,24 +1087,24 @@ export default function EditAssetPage() {
                       </Select>
                     </div>
                   )}
-                </div>
-              </CardContent>
-            </Card>
+              </div>
+            </CardContent>
+          </Card>
 
-            <Card>
-              <CardHeader>
+          <Card>
+            <CardHeader>
                 <CardTitle>Basic Information</CardTitle>
                 <CardDescription>Primary details about the asset</CardDescription>
-              </CardHeader>
+            </CardHeader>
               <CardContent className="space-y-4">{renderFields()}</CardContent>
-            </Card>
+          </Card>
 
-            <Card>
-              <CardHeader>
+          <Card>
+            <CardHeader>
                 <CardTitle>Additional Information</CardTitle>
                 <CardDescription>Optional metadata and classification</CardDescription>
-              </CardHeader>
-              <CardContent className="space-y-4">
+            </CardHeader>
+            <CardContent className="space-y-4">
                 <div className="space-y-2">
                   <Label htmlFor="tags">Tags</Label>
                   <Input
@@ -1163,8 +1123,8 @@ export default function EditAssetPage() {
                       value={formData.first_seen || ""}
                       onChange={(e) => handleInputChange("first_seen", e.target.value)}
                     />
-                  </div>
-                  <div className="space-y-2">
+                </div>
+                <div className="space-y-2">
                     <Label htmlFor="last_seen">Last Seen</Label>
                     <Input
                       id="last_seen"
@@ -1187,11 +1147,11 @@ export default function EditAssetPage() {
                       This asset will continue to be automatically scanned for vulnerabilities, open ports, technologies,
                       and other security-related information according to your scan settings.
                     </p>
-                  </div>
-                </div>
-              </CardContent>
-            </Card>
-          </div>
+              </div>
+              </div>
+            </CardContent>
+          </Card>
+        </div>
         </form>
       </div>
     </div>

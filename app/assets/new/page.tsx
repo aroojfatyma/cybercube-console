@@ -948,7 +948,7 @@ export default function NewAssetPage() {
                   </Select>
                 </div>
                 {shouldShowOrgDropdown && organizationsForDropdown.length > 0 && (
-                  <div className="space-y-2">
+                <div className="space-y-2">
                     <Label htmlFor="selected-org">Select Organization *</Label>
                     <Select 
                       value={selectedOrgForAsset} 
@@ -965,7 +965,7 @@ export default function NewAssetPage() {
                         ))}
                       </SelectContent>
                     </Select>
-                  </div>
+                </div>
                 )}
               </div>
               {shouldShowOrgDropdown && organizationsForDropdown.length > 0 && (
