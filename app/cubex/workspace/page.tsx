@@ -26,6 +26,7 @@ import { useRogueApps } from "@/hooks/use-rogue-apps"
 import { useLeadGeneration } from "@/hooks/use-lead-generation"
 import { useEmailFraud } from "@/hooks/use-email-fraud"
 import { useFakeLocation } from "@/hooks/use-fake-location"
+import { useMalware } from "@/hooks/use-malware"
 import { apiClient } from "@/lib/api-client"
 import { addPromotedIncident, enablePreAuthorizationRules, getInitialIncidentStatus, normalizeIncidentType } from "@/lib/pre-authorization"
 import { cn } from "@/lib/utils"
@@ -1166,6 +1167,7 @@ export default function WorkspacePage() {
   const { findings: leadGenerationFindings, isLoading: isLoadingLeadGeneration, refetch: refetchLeadGeneration } = useLeadGeneration()
   const { findings: emailFraudFindings, isLoading: isLoadingEmailFraud, refetch: refetchEmailFraud } = useEmailFraud()
   const { findings: fakeLocationFindings, isLoading: isLoadingFakeLocation, refetch: refetchFakeLocation } = useFakeLocation()
+  const { findings: malwareFindings, isLoading: isLoadingMalware, refetch: refetchMalware } = useMalware()
   const [activeSection, setActiveSection] = useState(workspaceSections[0].label)
   const [activeSubsection, setActiveSubsection] = useState("")
   const [selectedFindingId, setSelectedFindingId] = useState("")
@@ -1262,9 +1264,13 @@ export default function WorkspacePage() {
     if (currentSection.label === "Fake Location") {
       return fakeLocationFindings
     }
-    // Filter mock findings for other sections (exclude Domain Watch, Social Media, Data Exposure, Malicious Sites, Fake Ads, Fake Hiring, Rogue Apps, Lead Generation, Email Fraud, and Fake Location)
-    return findings.filter((finding) => finding.section !== "Domain Watch" && finding.section !== "Social Media" && finding.section !== "Data Exposure" && finding.section !== "Malicious Sites" && finding.section !== "Fake Ads" && finding.section !== "Fake Hiring" && finding.section !== "Rogue Apps" && finding.section !== "Lead Generation" && finding.section !== "Email Fraud" && finding.section !== "Fake Location")
-  }, [currentSection.label, domainWatchFindings, socialMediaFindings, dataExposureFindings, maliciousSitesFindings, fakeAdsFindings, fakeHiringFindings, rogueAppsFindings, leadGenerationFindings, emailFraudFindings, fakeLocationFindings])
+    // For Malware section, use API data
+    if (currentSection.label === "Malware") {
+      return malwareFindings
+    }
+    // Filter mock findings for other sections (exclude Domain Watch, Social Media, Data Exposure, Malicious Sites, Fake Ads, Fake Hiring, Rogue Apps, Lead Generation, Email Fraud, Fake Location, and Malware)
+    return findings.filter((finding) => finding.section !== "Domain Watch" && finding.section !== "Social Media" && finding.section !== "Data Exposure" && finding.section !== "Malicious Sites" && finding.section !== "Fake Ads" && finding.section !== "Fake Hiring" && finding.section !== "Rogue Apps" && finding.section !== "Lead Generation" && finding.section !== "Email Fraud" && finding.section !== "Fake Location" && finding.section !== "Malware")
+  }, [currentSection.label, domainWatchFindings, socialMediaFindings, dataExposureFindings, maliciousSitesFindings, fakeAdsFindings, fakeHiringFindings, rogueAppsFindings, leadGenerationFindings, emailFraudFindings, fakeLocationFindings, malwareFindings])
 
   const activeFindings = useMemo(() => {
     return allFindings.filter((finding) => {
@@ -1322,20 +1328,18 @@ export default function WorkspacePage() {
         createdDate = new Date()
       }
       
-      // Parse date range boundaries - extract date-only for proper comparison
-      // dateRange.from and dateRange.to are in "YYYY-MM-DD" format
-      // Use local timezone to avoid timezone conversion issues
-      const [fromYear, fromMonth, fromDay] = dateRange.from.split('-').map(Number)
-      const rangeFrom = new Date(fromYear, fromMonth - 1, fromDay, 0, 0, 0, 0)
-      // For range.to, we want to include the entire day, so set to end of day (23:59:59.999)
-      const [toYear, toMonth, toDay] = dateRange.to.split('-').map(Number)
-      const rangeTo = new Date(toYear, toMonth - 1, toDay, 23, 59, 59, 999)
+      // Extract date-only (YYYY-MM-DD) from createdDate for comparison
+      // This avoids timezone issues by comparing only dates, not times
+      const createdDateOnly = createdDate.toISOString().slice(0, 10) // "YYYY-MM-DD"
       
+      // Parse date range boundaries - dateRange.from and dateRange.to are in "YYYY-MM-DD" format
+      // Compare date-only strings to avoid timezone conversion issues
       const matchesDate =
-        createdDate >= rangeFrom && createdDate <= rangeTo
+        createdDateOnly >= dateRange.from && createdDateOnly <= dateRange.to
+      
       return matchesSearch && matchesDate
     })
-  }, [activeFindings, dateRange.from, dateRange.to, searchQuery])
+  }, [activeFindings, dateRange.from, dateRange.to, searchQuery, currentSection.label])
 
   const filteredActiveFindings = useMemo(() => {
     return baseFilteredFindings.filter((finding) => {
@@ -3201,6 +3205,87 @@ export default function WorkspacePage() {
       return
     }
     
+    // Handle Malware
+    if (formSection === "Malware") {
+      if (!formUrl.trim()) {
+        toast({
+          title: "Validation Error",
+          description: "URL/Asset is required",
+          variant: "destructive",
+        })
+        setIsCreatingFinding(false)
+        return
+      }
+      
+      setIsCreatingFinding(true)
+      
+      try {
+        const now = new Date().toISOString()
+        
+        // Normalize URL (add https:// if missing, preserve http:// if explicitly provided)
+        const normalizedUrl = normalizeUrl(formUrl.trim())
+        
+        // Map UI severity to API severity (uppercase)
+        const apiSeverity = severityToApiMap[formSeverity] || "MEDIUM"
+        
+        // Convert tags from comma-separated string to array
+        const tagsArray = formTags
+          .split(",")
+          .map((tag) => tag.trim())
+          .filter((tag) => tag.length > 0)
+        
+        // Prepare request body
+        const requestBody: any = {
+          url: normalizedUrl,
+          detectionDate: now,
+          status: "MONITOR", // Default status
+          severity: apiSeverity,
+          org_id: formOrganizationId, // Add organization ID
+        }
+        
+        // Add optional fields only if they have values
+        if (tagsArray.length > 0) {
+          requestBody.tags = tagsArray
+        }
+        
+        const response = await apiClient.post("/incidents/malware", requestBody)
+        
+        if (response.error) {
+          toast({
+            title: "Error",
+            description: response.error?.message || response.error || "Failed to create malware finding",
+            variant: "destructive",
+          })
+          setIsCreatingFinding(false)
+          return
+        }
+        
+        toast({
+          title: "Success",
+          description: "Malware finding added successfully",
+        })
+        
+        // Reset form
+        setFormUrl("")
+        setFormTags("")
+        setFormSeverity("Medium")
+        setFormOrganizationId(availableOrganizations[0]?.id || null)
+        setShowDialog(false)
+        
+        // Refresh malware data
+        await refetchMalware()
+      } catch (error: any) {
+        toast({
+          title: "Error",
+          description: error?.message || "Failed to create malware finding",
+          variant: "destructive",
+        })
+      } finally {
+        setIsCreatingFinding(false)
+      }
+      return
+    }
+    
     // For other sections, show not implemented
     toast({
       title: "Not implemented",
@@ -3356,6 +3441,19 @@ export default function WorkspacePage() {
       return
     }
     
+    if (finding.section === "Malware") {
+      setEditingFinding(finding)
+      // Populate form with finding data
+      setFormUrl(finding.url || "")
+      setFormTags(finding.metadata?.tags?.join(", ") || "")
+      setFormSeverity(finding.severity || "Medium")
+      setFormSection(finding.section || "Malware")
+      setFormSubsection(finding.subsection || "Malware")
+      setIsEditingFinding(true)
+      setShowDialog(true)
+      return
+    }
+    
     toast({
       title: "Not implemented",
       description: "Editing findings for this section is not yet implemented",
@@ -3365,7 +3463,7 @@ export default function WorkspacePage() {
   
   // Handle deleting a finding
   const handleDeleteFinding = (finding: any) => {
-    if (finding.section === "Domain Watch" || finding.section === "Social Media" || finding.section === "Data Exposure" || finding.section === "Malicious Sites" || finding.section === "Fake Ads" || finding.section === "Fake Hiring" || finding.section === "Rogue Apps" || finding.section === "Lead Generation" || finding.section === "Email Fraud" || finding.section === "Fake Location") {
+    if (finding.section === "Domain Watch" || finding.section === "Social Media" || finding.section === "Data Exposure" || finding.section === "Malicious Sites" || finding.section === "Fake Ads" || finding.section === "Fake Hiring" || finding.section === "Rogue Apps" || finding.section === "Lead Generation" || finding.section === "Email Fraud" || finding.section === "Fake Location" || finding.section === "Malware") {
       setFindingToDelete(finding)
       setDeleteModalOpen(true)
       return
@@ -3503,6 +3601,9 @@ export default function WorkspacePage() {
       } else if (findingToDelete.section === "Fake Location") {
         endpoint = `/incidents/fake-location/${findingId}`
         successMessage = "Fake location finding deleted successfully"
+      } else if (findingToDelete.section === "Malware") {
+        endpoint = `/incidents/malware/${findingId}`
+        successMessage = "Malware finding deleted successfully"
       } else {
         toast({
           title: "Error",
@@ -3554,6 +3655,8 @@ export default function WorkspacePage() {
         await refetchEmailFraud()
       } else if (findingToDelete.section === "Fake Location") {
         await refetchFakeLocation()
+      } else if (findingToDelete.section === "Malware") {
+        await refetchMalware()
       }
       
       // Close details panel if deleted finding was selected
@@ -5288,6 +5391,94 @@ export default function WorkspacePage() {
         return
       }
       
+      // Handle Malware update
+      if (editingFinding.section === "Malware") {
+        const findingId = extractDomainId(editingFinding) || editingFinding.id
+        
+        if (!findingId) {
+          toast({
+            title: "Error",
+            description: "Invalid finding ID",
+            variant: "destructive",
+          })
+          setIsCreatingFinding(false)
+          return
+        }
+        
+        if (!formUrl.trim()) {
+          toast({
+            title: "Validation Error",
+            description: "URL/Asset is required",
+            variant: "destructive",
+          })
+          setIsCreatingFinding(false)
+          return
+        }
+        
+        // Normalize URL (add https:// if missing, preserve http:// if explicitly provided)
+        const normalizedUrl = normalizeUrl(formUrl.trim())
+        
+        // Map UI severity to API severity
+        const apiSeverity = severityToApiMap[formSeverity] || "MEDIUM"
+        
+        // Convert tags to array
+        const tagsArray = formTags
+          .split(",")
+          .map((tag) => tag.trim())
+          .filter((tag) => tag.length > 0)
+        
+        // Extract org_id from finding
+        const orgId = extractOrgIdFromFinding(editingFinding)
+        if (!orgId) {
+          toast({
+            title: "Error",
+            description: "Could not determine organization for this finding",
+            variant: "destructive",
+          })
+          setIsCreatingFinding(false)
+          return
+        }
+        
+        const requestBody: any = {
+          url: normalizedUrl,
+          severity: apiSeverity,
+          org_id: orgId, // Add organization ID
+        }
+        
+        if (tagsArray.length > 0) {
+          requestBody.tags = tagsArray
+        }
+        
+        const response = await apiClient.patch(`/incidents/malware/${findingId}`, requestBody)
+        
+        if (response.error) {
+          toast({
+            title: "Error",
+            description: response.error?.message || response.error || "Failed to update malware finding",
+            variant: "destructive",
+          })
+          setIsCreatingFinding(false)
+          return
+        }
+        
+        toast({
+          title: "Success",
+          description: "Malware finding updated successfully",
+        })
+        
+        // Reset form
+        setFormUrl("")
+        setFormTags("")
+        setFormSeverity("Medium")
+        setIsEditingFinding(false)
+        setEditingFinding(null)
+        setShowDialog(false)
+        
+        // Refresh malware data
+        await refetchMalware()
+        return
+      }
+      
       // Unknown section
       toast({
         title: "Error",
@@ -6125,6 +6316,78 @@ export default function WorkspacePage() {
       return
     }
     
+    // If it's a Malware finding, update via API
+    if (finding?.section === "Malware") {
+      setIsUpdatingStatus(findingId)
+      
+      try {
+        // Map UI status to API status (uppercase)
+        const apiStatus = statusToApiMap[nextStatus] || "MONITOR"
+        
+        const findingIdStr = extractDomainId(finding) || findingId
+        
+        if (!findingIdStr) {
+          toast({
+            title: "Error",
+            description: "Invalid finding ID",
+            variant: "destructive",
+          })
+          setIsUpdatingStatus(null)
+          return
+        }
+        
+        // Extract org_id from finding
+        const orgId = extractOrgIdFromFinding(finding)
+        if (!orgId) {
+          toast({
+            title: "Error",
+            description: "Could not determine organization for this finding",
+            variant: "destructive",
+          })
+          setIsUpdatingStatus(null)
+          return
+        }
+        
+        const response = await apiClient.patch(`/incidents/malware/${findingIdStr}`, {
+          status: apiStatus,
+          org_id: orgId, // Add organization ID
+        })
+        
+        if (response.error) {
+          toast({
+            title: "Error",
+            description: response.error?.message || response.error || "Failed to update status",
+            variant: "destructive",
+          })
+          setIsUpdatingStatus(null)
+          return
+        }
+        
+        // Update local state
+        setStatusOverrides((prev) => ({
+          ...prev,
+          [findingId]: nextStatus,
+        }))
+        
+        toast({
+          title: "Success",
+          description: "Status updated successfully",
+        })
+        
+        // Refresh malware data
+        await refetchMalware()
+      } catch (error: any) {
+        toast({
+          title: "Error",
+          description: error?.message || "Failed to update status",
+          variant: "destructive",
+        })
+      } finally {
+        setIsUpdatingStatus(null)
+      }
+      return
+    }
+    
     // For other findings, just update local state
     setStatusOverrides((prev) => ({
       ...prev,
@@ -6460,7 +6723,7 @@ export default function WorkspacePage() {
                                       >
                                         Escalate
                                       </Button>
-                                      {(finding.section === "Domain Watch" || finding.section === "Social Media" || finding.section === "Data Exposure" || finding.section === "Malicious Sites" || finding.section === "Fake Ads" || finding.section === "Fake Hiring" || finding.section === "Rogue Apps" || finding.section === "Lead Generation" || finding.section === "Email Fraud" || finding.section === "Fake Location") && (
+                                      {(finding.section === "Domain Watch" || finding.section === "Social Media" || finding.section === "Data Exposure" || finding.section === "Malicious Sites" || finding.section === "Fake Ads" || finding.section === "Fake Hiring" || finding.section === "Rogue Apps" || finding.section === "Lead Generation" || finding.section === "Email Fraud" || finding.section === "Fake Location" || finding.section === "Malware") && (
                                         <>
                                           <Button
                                             size="sm"
