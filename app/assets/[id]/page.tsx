@@ -1,3 +1,7 @@
+"use client"
+
+import { useEffect, useState } from "react"
+import { useParams, useSearchParams } from "next/navigation"
 import { NavSidebar } from "@/components/nav-sidebar"
 import { TopHeader } from "@/components/top-header"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
@@ -6,6 +10,7 @@ import { Button } from "@/components/ui/button"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { Separator } from "@/components/ui/separator"
+import { Skeleton } from "@/components/ui/skeleton"
 import {
   ArrowLeft,
   Globe,
@@ -22,78 +27,68 @@ import {
   CheckCircle2,
 } from "lucide-react"
 import Link from "next/link"
+import { useAssets } from "@/hooks/use-assets"
+import { useRouter } from "next/navigation"
 
-// Mock data - in real app, fetch based on params.id
-const assetData = {
-  id: "1",
-  name: "api.company.com",
-  domain: "company.com",
-  ip: "192.168.1.45",
-  type: "API",
-  technology: "Node.js, Express",
-  tags: ["Production", "Critical"],
-  owner: "Platform Team",
-  firstSeen: "2024-01-15",
-  lastSeen: "2 mins ago",
-  lastScanned: "2024-06-05 14:30:00",
-  riskScore: 85,
-  status: "managed",
-  criticality: "high",
-  description: "Primary REST API endpoint for the company's main product platform",
-  ports: [
-    { port: 80, protocol: "HTTP", status: "open", service: "nginx" },
-    { port: 443, protocol: "HTTPS", status: "open", service: "nginx" },
-    { port: 22, protocol: "SSH", status: "filtered", service: "OpenSSH 8.2" },
-  ],
-  ssl: {
-    issuer: "Let's Encrypt",
-    validFrom: "2024-03-15",
-    validTo: "2024-09-15",
-    algorithm: "RSA 2048",
-    tlsVersion: "TLS 1.3",
-    status: "valid",
-  },
-  technologies: [
-    { name: "Node.js", version: "18.16.0", category: "Runtime" },
-    { name: "Express", version: "4.18.2", category: "Framework" },
-    { name: "PostgreSQL", version: "15.2", category: "Database" },
-    { name: "Redis", version: "7.0.8", category: "Cache" },
-    { name: "nginx", version: "1.24.0", category: "Web Server" },
-  ],
-  dns: [
-    { type: "A", value: "192.168.1.45", ttl: 3600 },
-    { type: "AAAA", value: "2001:db8::1", ttl: 3600 },
-    { type: "MX", value: "mail.company.com", ttl: 3600 },
-  ],
-  issues: [
-    {
-      id: "ISS-002",
-      title: "SQL Injection Vulnerability",
-      severity: "critical",
-      riskScore: 92,
-      status: "in-progress",
-      dateFound: "2024-06-02",
-    },
-    {
-      id: "ISS-004",
-      title: "Weak TLS Configuration",
-      severity: "high",
-      riskScore: 78,
-      status: "open",
-      dateFound: "2024-05-20",
-    },
-  ],
-  history: [
-    { date: "2024-06-05", riskScore: 85, event: "Scan completed" },
-    { date: "2024-06-02", riskScore: 92, event: "Critical vulnerability detected" },
-    { date: "2024-05-20", riskScore: 78, event: "TLS configuration issue found" },
-    { date: "2024-05-01", riskScore: 45, event: "Regular scan - no issues" },
-    { date: "2024-04-15", riskScore: 42, event: "Technology stack updated" },
-  ],
-}
+type AssetType =
+  | "domains"
+  | "hosts"
+  | "ips"
+  | "portsServices"
+  | "certificates"
+  | "webAssets"
+  | "technologies"
+  | "dns"
+  | "bins"
+  | "executives"
+  | "thirdPartyWebsites"
+  | "social"
 
-export default async function AssetDetailPage({ params }: { params: Promise<{ id: string }> }) {
-  const { id } = await params
+export default function AssetDetailPage() {
+  const params = useParams()
+  const searchParams = useSearchParams()
+  const router = useRouter()
+  const assetId = params?.id as string
+  const assetTypeFromQuery = searchParams.get("type") as AssetType | null
+  const [assetType, setAssetType] = useState<AssetType>(assetTypeFromQuery || "domains")
+  const [asset, setAsset] = useState<any>(null)
+  const [isLoading, setIsLoading] = useState(true)
+  const [error, setError] = useState<string | null>(null)
+
+  // Get the getOne method from useAssets hook
+  const { getOne } = useAssets({
+    assetType,
+    enabled: false, // Don't auto-fetch, only use getOne method
+  })
+
+  // Fetch single asset by ID
+  useEffect(() => {
+    const fetchAsset = async () => {
+      if (!assetId || !assetType) {
+        setIsLoading(false)
+        return
+      }
+
+      setIsLoading(true)
+      setError(null)
+      try {
+        const assetData = await getOne(parseInt(assetId))
+        if (assetData) {
+          setAsset(assetData)
+        } else {
+          setError("Asset not found")
+          setAsset(null)
+        }
+      } catch (err: any) {
+        setError(err.message || "Failed to load asset")
+        setAsset(null)
+      } finally {
+        setIsLoading(false)
+      }
+    }
+
+    fetchAsset()
+  }, [assetId, assetType, getOne])
 
   const getRiskColor = (score: number) => {
     if (score >= 80) return "text-destructive"
@@ -131,6 +126,91 @@ export default async function AssetDetailPage({ params }: { params: Promise<{ id
         Unmanaged
       </Badge>
     )
+  }
+
+  // Loading state
+  if (isLoading) {
+    return (
+      <div className="flex min-h-screen">
+        <NavSidebar />
+        <div className="md:ml-64 flex-1 w-full">
+          <TopHeader />
+          <main className="p-4 sm:p-6">
+            <Link href="/assets">
+              <Button variant="ghost" className="mb-4">
+                <ArrowLeft className="mr-2 h-4 w-4" />
+                Back to Assets
+              </Button>
+            </Link>
+            <div className="space-y-4">
+              <Skeleton className="h-12 w-64" />
+              <Skeleton className="h-32 w-full" />
+              <Skeleton className="h-64 w-full" />
+            </div>
+          </main>
+        </div>
+      </div>
+    )
+  }
+
+  // Error state
+  if (error || !asset) {
+    return (
+      <div className="flex min-h-screen">
+        <NavSidebar />
+        <div className="md:ml-64 flex-1 w-full">
+          <TopHeader />
+          <main className="p-4 sm:p-6">
+            <Link href="/assets">
+              <Button variant="ghost" className="mb-4">
+                <ArrowLeft className="mr-2 h-4 w-4" />
+                Back to Assets
+              </Button>
+            </Link>
+            <Card>
+              <CardContent className="p-6 text-center">
+                <AlertTriangle className="h-12 w-12 text-destructive mx-auto mb-4" />
+                <h2 className="text-2xl font-bold mb-2">Asset Not Found</h2>
+                <p className="text-muted-foreground mb-4">{error || "The requested asset could not be found."}</p>
+                <Button onClick={() => router.push("/assets")}>Return to Assets</Button>
+              </CardContent>
+            </Card>
+          </main>
+        </div>
+      </div>
+    )
+  }
+
+  // Extract data from API response (handle different response structures)
+  const assetData = {
+    id: asset.id?.toString() || assetId,
+    name: asset.name || asset.domain || asset.hostname || asset.ip || "Unknown Asset",
+    domain: asset.domain || asset.name || "",
+    ip: asset.ip || asset.ip_address || "",
+    type: asset.type || assetType,
+    technology: asset.technology || asset.stack || "",
+    tags: Array.isArray(asset.tags) ? asset.tags : (asset.tags ? [asset.tags] : []),
+    owner: asset.owner || asset.organization?.name || "",
+    firstSeen: asset.firstSeen || asset.first_seen || asset.createdAt || "",
+    lastSeen: asset.lastSeen || asset.last_seen || asset.updatedAt || "",
+    lastScanned: asset.lastScanned || asset.last_scanned || asset.scanDate || "",
+    riskScore: asset.riskScore || asset.risk_score || asset.risk || 0,
+    status: asset.status || "unmanaged",
+    criticality: asset.criticality || asset.risk || "medium",
+    description: asset.description || asset.notes || "",
+    ports: Array.isArray(asset.ports) ? asset.ports : (asset.port ? [{ port: asset.port, protocol: asset.protocol || "", status: asset.status || "open", service: asset.service || "" }] : []),
+    ssl: asset.ssl || asset.certificate || {
+      issuer: asset.issuer || "",
+      validFrom: asset.validFrom || asset.valid_from || "",
+      validTo: asset.validTo || asset.valid_to || "",
+      algorithm: asset.algorithm || "",
+      tlsVersion: asset.tlsVersion || asset.tls_version || "",
+      status: asset.certificateStatus || "unknown",
+    },
+    technologies: Array.isArray(asset.technologies) ? asset.technologies : [],
+    dns: Array.isArray(asset.dns) ? asset.dns : (asset.dnsRecords ? asset.dnsRecords : []),
+    issues: Array.isArray(asset.issues) ? asset.issues : [],
+    history: Array.isArray(asset.history) ? asset.history : [],
   }
 
   return (
@@ -173,9 +253,11 @@ export default async function AssetDetailPage({ params }: { params: Promise<{ id
               <Button variant="outline" size="icon">
                 <Download className="h-4 w-4" />
               </Button>
-              <Button variant="outline" size="icon">
-                <Edit className="h-4 w-4" />
-              </Button>
+              <Link href={`/assets/${assetId}/edit?type=${assetType}`}>
+                <Button variant="outline" size="icon">
+                  <Edit className="h-4 w-4" />
+                </Button>
+              </Link>
               <Button variant="outline" size="icon">
                 <Trash className="h-4 w-4" />
               </Button>
@@ -327,32 +409,44 @@ export default async function AssetDetailPage({ params }: { params: Promise<{ id
                       </TableRow>
                     </TableHeader>
                     <TableBody>
-                      {assetData.issues.map((issue) => (
-                        <TableRow key={issue.id}>
-                          <TableCell className="font-mono text-sm">{issue.id}</TableCell>
-                          <TableCell className="font-medium">{issue.title}</TableCell>
-                          <TableCell>{getSeverityBadge(issue.severity)}</TableCell>
-                          <TableCell>
-                            <span className={`font-semibold ${getRiskColor(issue.riskScore)}`}>{issue.riskScore}</span>
-                          </TableCell>
-                          <TableCell>
-                            <Badge
-                              variant={issue.status === "in-progress" ? "default" : "outline"}
-                              className={issue.status === "in-progress" ? "bg-primary" : ""}
-                            >
-                              {issue.status}
-                            </Badge>
-                          </TableCell>
-                          <TableCell className="text-sm">{issue.dateFound}</TableCell>
-                          <TableCell>
-                            <Link href={`/issues/${issue.id}`}>
-                              <Button variant="ghost" size="sm">
-                                View Details
-                              </Button>
-                            </Link>
+                      {assetData.issues.length > 0 ? (
+                        assetData.issues.map((issue: any, index: number) => (
+                          <TableRow key={issue.id || `issue-${index}`}>
+                            <TableCell className="font-mono text-sm">{issue.id || `ISS-${index + 1}`}</TableCell>
+                            <TableCell className="font-medium">{issue.title || issue.name || "Unknown Issue"}</TableCell>
+                            <TableCell>{getSeverityBadge(issue.severity || issue.level || "medium")}</TableCell>
+                            <TableCell>
+                              <span className={`font-semibold ${getRiskColor(issue.riskScore || issue.risk_score || 0)}`}>
+                                {issue.riskScore || issue.risk_score || 0}
+                              </span>
+                            </TableCell>
+                            <TableCell>
+                              <Badge
+                                variant={issue.status === "in-progress" ? "default" : "outline"}
+                                className={issue.status === "in-progress" ? "bg-primary" : ""}
+                              >
+                                {issue.status || "open"}
+                              </Badge>
+                            </TableCell>
+                            <TableCell className="text-sm">{issue.dateFound || issue.date_found || issue.createdAt || ""}</TableCell>
+                            <TableCell>
+                              {issue.id && (
+                                <Link href={`/issues/${issue.id}`}>
+                                  <Button variant="ghost" size="sm">
+                                    View Details
+                                  </Button>
+                                </Link>
+                              )}
+                            </TableCell>
+                          </TableRow>
+                        ))
+                      ) : (
+                        <TableRow>
+                          <TableCell colSpan={7} className="text-center text-muted-foreground py-8">
+                            No issues found
                           </TableCell>
                         </TableRow>
-                      ))}
+                      )}
                     </TableBody>
                   </Table>
                 </CardContent>
@@ -375,15 +469,23 @@ export default async function AssetDetailPage({ params }: { params: Promise<{ id
                       </TableRow>
                     </TableHeader>
                     <TableBody>
-                      {assetData.technologies.map((tech) => (
-                        <TableRow key={tech.name}>
-                          <TableCell className="font-medium">{tech.name}</TableCell>
-                          <TableCell className="font-mono text-sm">{tech.version}</TableCell>
-                          <TableCell>
-                            <Badge variant="outline">{tech.category}</Badge>
+                      {assetData.technologies.length > 0 ? (
+                        assetData.technologies.map((tech: any, index: number) => (
+                          <TableRow key={tech.name || `tech-${index}`}>
+                            <TableCell className="font-medium">{tech.name || tech.technology || "Unknown"}</TableCell>
+                            <TableCell className="font-mono text-sm">{tech.version || tech.tech_version || "-"}</TableCell>
+                            <TableCell>
+                              <Badge variant="outline">{tech.category || tech.type || "Other"}</Badge>
+                            </TableCell>
+                          </TableRow>
+                        ))
+                      ) : (
+                        <TableRow>
+                          <TableCell colSpan={3} className="text-center text-muted-foreground py-8">
+                            No technologies detected
                           </TableCell>
                         </TableRow>
-                      ))}
+                      )}
                     </TableBody>
                   </Table>
                 </CardContent>
@@ -407,27 +509,35 @@ export default async function AssetDetailPage({ params }: { params: Promise<{ id
                       </TableRow>
                     </TableHeader>
                     <TableBody>
-                      {assetData.ports.map((port) => (
-                        <TableRow key={port.port}>
-                          <TableCell className="font-mono font-semibold">{port.port}</TableCell>
-                          <TableCell>
-                            <Badge variant="outline">{port.protocol}</Badge>
+                      {assetData.ports.length > 0 ? (
+                        assetData.ports.map((port: any, index: number) => (
+                          <TableRow key={port.port || `port-${index}`}>
+                            <TableCell className="font-mono font-semibold">{port.port || port.port_number || "-"}</TableCell>
+                            <TableCell>
+                              <Badge variant="outline">{port.protocol || port.protocol_type || "TCP"}</Badge>
+                            </TableCell>
+                            <TableCell>
+                              <Badge
+                                variant={port.status === "open" ? "default" : "outline"}
+                                className={
+                                  port.status === "open"
+                                    ? "bg-chart-3 text-white"
+                                    : "border-muted-foreground text-muted-foreground"
+                                }
+                              >
+                                {port.status || "unknown"}
+                              </Badge>
+                            </TableCell>
+                            <TableCell className="font-medium">{port.service || port.service_name || "-"}</TableCell>
+                          </TableRow>
+                        ))
+                      ) : (
+                        <TableRow>
+                          <TableCell colSpan={4} className="text-center text-muted-foreground py-8">
+                            No ports information available
                           </TableCell>
-                          <TableCell>
-                            <Badge
-                              variant={port.status === "open" ? "default" : "outline"}
-                              className={
-                                port.status === "open"
-                                  ? "bg-chart-3 text-white"
-                                  : "border-muted-foreground text-muted-foreground"
-                              }
-                            >
-                              {port.status}
-                            </Badge>
-                          </TableCell>
-                          <TableCell className="font-medium">{port.service}</TableCell>
                         </TableRow>
-                      ))}
+                      )}
                     </TableBody>
                   </Table>
                 </CardContent>
@@ -500,15 +610,23 @@ export default async function AssetDetailPage({ params }: { params: Promise<{ id
                       </TableRow>
                     </TableHeader>
                     <TableBody>
-                      {assetData.dns.map((record, index) => (
-                        <TableRow key={index}>
-                          <TableCell>
-                            <Badge variant="outline">{record.type}</Badge>
+                      {assetData.dns.length > 0 ? (
+                        assetData.dns.map((record: any, index: number) => (
+                          <TableRow key={record.type ? `${record.type}-${index}` : `dns-${index}`}>
+                            <TableCell>
+                              <Badge variant="outline">{record.type || record.record_type || "A"}</Badge>
+                            </TableCell>
+                            <TableCell className="font-mono text-sm">{record.value || record.record_value || "-"}</TableCell>
+                            <TableCell className="text-sm text-muted-foreground">{record.ttl ? `${record.ttl}s` : "-"}</TableCell>
+                          </TableRow>
+                        ))
+                      ) : (
+                        <TableRow>
+                          <TableCell colSpan={3} className="text-center text-muted-foreground py-8">
+                            No DNS records available
                           </TableCell>
-                          <TableCell className="font-mono text-sm">{record.value}</TableCell>
-                          <TableCell className="text-sm text-muted-foreground">{record.ttl}s</TableCell>
                         </TableRow>
-                      ))}
+                      )}
                     </TableBody>
                   </Table>
                 </CardContent>
@@ -523,30 +641,36 @@ export default async function AssetDetailPage({ params }: { params: Promise<{ id
                 </CardHeader>
                 <CardContent>
                   <div className="space-y-4">
-                    {assetData.history.map((entry, index) => (
-                      <div key={index} className="flex items-center gap-4 border-l-2 border-primary pl-4">
-                        <div className="flex-1">
-                          <div className="flex items-center gap-2">
-                            <span className="text-sm font-medium">{entry.date}</span>
-                            <Badge
-                              variant="outline"
-                              className={
-                                entry.riskScore >= 80
-                                  ? "border-destructive text-destructive"
-                                  : entry.riskScore >= 60
-                                    ? "border-orange-500 text-orange-500"
-                                    : entry.riskScore >= 40
-                                      ? "border-yellow-500 text-yellow-500"
-                                      : "border-chart-3 text-chart-3"
-                              }
-                            >
-                              Score: {entry.riskScore}
-                            </Badge>
+                    {assetData.history.length > 0 ? (
+                      assetData.history.map((entry: any, index: number) => (
+                        <div key={entry.date ? `${entry.date}-${index}` : `history-${index}`} className="flex items-center gap-4 border-l-2 border-primary pl-4">
+                          <div className="flex-1">
+                            <div className="flex items-center gap-2">
+                              <span className="text-sm font-medium">{entry.date || entry.createdAt || entry.timestamp || ""}</span>
+                              <Badge
+                                variant="outline"
+                                className={
+                                  (entry.riskScore || entry.risk_score || 0) >= 80
+                                    ? "border-destructive text-destructive"
+                                    : (entry.riskScore || entry.risk_score || 0) >= 60
+                                      ? "border-orange-500 text-orange-500"
+                                      : (entry.riskScore || entry.risk_score || 0) >= 40
+                                        ? "border-yellow-500 text-yellow-500"
+                                        : "border-chart-3 text-chart-3"
+                                }
+                              >
+                                Score: {entry.riskScore || entry.risk_score || 0}
+                              </Badge>
+                            </div>
+                            <p className="mt-1 text-sm text-muted-foreground">{entry.event || entry.description || entry.message || "No description"}</p>
                           </div>
-                          <p className="mt-1 text-sm text-muted-foreground">{entry.event}</p>
                         </div>
+                      ))
+                    ) : (
+                      <div className="text-center text-muted-foreground py-8">
+                        No history available
                       </div>
-                    ))}
+                    )}
                   </div>
                 </CardContent>
               </Card>

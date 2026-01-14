@@ -203,60 +203,63 @@ const columnsByType: Record<AssetTypeId, ColumnDef[]> = {
   ],
 }
 
-const filtersByType: Record<AssetTypeId, FilterDef[]> = {
-  domains: [
-    { key: "tld", label: "TLD", options: [".com", ".ai", ".net"] },
-    { key: "registrar", label: "Registrar", options: ["MarkMonitor", "Namecheap", "GoDaddy"] },
-    { key: "expiryStatus", label: "Expiry Status", options: ["Active", "Expiring Soon", "Expired"] },
-    { key: "dnsProvider", label: "DNS Provider", options: ["Cloudflare", "Route53", "Akamai"] },
-  ],
-  hosts: [
-    { key: "environment", label: "Environment", options: ["Production", "Staging", "Development"] },
-    { key: "ownerTeam", label: "Owner Team", options: ["IT Ops", "Security", "Marketing"] },
-  ],
-  ips: [
-    { key: "asn", label: "ASN", options: ["AS15169", "AS13335", "AS20940"] },
-    { key: "country", label: "Country", options: ["United States", "Canada", "Germany"] },
-    { key: "provider", label: "Cloud Provider", options: ["AWS", "Azure", "GCP", "On-Prem"] },
-    { key: "exposure", label: "Exposure Type", options: ["Public", "Private"] },
-  ],
-  portsServices: [
-    { key: "protocol", label: "Protocol", options: ["TCP", "UDP", "HTTP"] },
-    { key: "serviceTier", label: "Service Tier", options: ["Internet", "Internal"] },
-  ],
-  certificates: [
-    { key: "issuer", label: "Issuer", options: ["DigiCert", "Let's Encrypt"] },
-    { key: "status", label: "Status", options: ["Valid", "Expiring Soon"] },
-  ],
-  webAssets: [
-    { key: "hosting", label: "Hosting", options: ["Cloudflare", "Statuspage"] },
-    { key: "exposure", label: "Exposure", options: ["Public", "Restricted"] },
-  ],
-  technologies: [
-    { key: "stack", label: "Stack", options: ["Frontend", "Backend", "Database"] },
-    { key: "coverage", label: "Coverage", options: ["Widespread", "Limited"] },
-  ],
-  dns: [
-    { key: "type", label: "Type", options: ["A", "AAAA", "MX", "CNAME"] },
-    { key: "ttl", label: "TTL", options: ["3600", "7200", "86400"] },
-  ],
-  bins: [
-    { key: "region", label: "Region", options: ["NA", "EU"] },
-    { key: "exposure", label: "Exposure", options: ["Open", "Restricted"] },
-  ],
-  executives: [
-    { key: "platform", label: "Platform", options: ["LinkedIn", "X"] },
-    { key: "role", label: "Role", options: ["CISO", "CTO", "CEO"] },
-  ],
-  thirdPartyWebsites: [
-    { key: "provider", label: "Provider", options: ["Third Party"] },
-    { key: "exposure", label: "Exposure", options: ["Public", "Restricted"] },
-  ],
-  social: [
-    { key: "platform", label: "Platform", options: ["Instagram", "LinkedIn", "X"] },
-    { key: "verification", label: "Verified", options: ["Verified", "Unverified"] },
-    { key: "impersonationRisk", label: "Impersonation Risk", options: ["Low", "High"] },
-  ],
+// Dynamic filter definitions - will be populated from actual data
+const getFilterDefinitions = (): Record<AssetTypeId, FilterDef[]> => {
+  return {
+    domains: [
+      { key: "tld", label: "TLD", options: [] }, // Will be populated dynamically
+      { key: "registrar", label: "Registrar", options: [] },
+      { key: "expiryStatus", label: "Expiry Status", options: [] },
+      { key: "dnsProvider", label: "DNS Provider", options: [] },
+    ],
+    hosts: [
+      { key: "environment", label: "Environment", options: [] },
+      { key: "ownerTeam", label: "Owner Team", options: [] },
+    ],
+    ips: [
+      { key: "asn", label: "ASN", options: [] },
+      { key: "country", label: "Country", options: [] },
+      { key: "provider", label: "Cloud Provider", options: [] },
+      { key: "exposure", label: "Exposure Type", options: [] },
+    ],
+    portsServices: [
+      { key: "protocol", label: "Protocol", options: [] },
+      { key: "serviceTier", label: "Service Tier", options: [] },
+    ],
+    certificates: [
+      { key: "issuer", label: "Issuer", options: [] },
+      { key: "status", label: "Status", options: [] },
+    ],
+    webAssets: [
+      { key: "hosting", label: "Hosting", options: [] },
+      { key: "exposure", label: "Exposure", options: [] },
+    ],
+    technologies: [
+      { key: "stack", label: "Stack", options: [] },
+      { key: "coverage", label: "Coverage", options: [] },
+    ],
+    dns: [
+      { key: "type", label: "Type", options: [] },
+      { key: "ttl", label: "TTL", options: [] },
+    ],
+    bins: [
+      { key: "region", label: "Region", options: [] },
+      { key: "exposure", label: "Exposure", options: [] },
+    ],
+    executives: [
+      { key: "platform", label: "Platform", options: [] },
+      { key: "role", label: "Role", options: [] },
+    ],
+    thirdPartyWebsites: [
+      { key: "provider", label: "Provider", options: [] },
+      { key: "exposure", label: "Exposure", options: [] },
+    ],
+    social: [
+      { key: "platform", label: "Platform", options: [] },
+      { key: "verification", label: "Verified", options: [] },
+      { key: "impersonationRisk", label: "Impersonation Risk", options: [] },
+    ],
+  }
 }
 
 const searchFieldsByType: Record<AssetTypeId, string[]> = {
@@ -644,7 +647,30 @@ export default function AssetsPage() {
 
   const activeRows = assetsByType[activeType]
   const activeColumns = columnsByType[activeType]
-  const contextFiltersForType = filtersByType[activeType]
+  
+  // Generate dynamic filter options from actual data (no hardcoded mock values)
+  const contextFiltersForType = useMemo(() => {
+    const baseFilters = getFilterDefinitions()[activeType]
+    return baseFilters.map(filter => {
+      // Extract unique values from activeRows for this filter key
+      const uniqueValues = Array.from(
+        new Set(
+          activeRows
+            .map(row => {
+              const value = row[filter.key]
+              return value ? String(value) : null
+            })
+            .filter(Boolean) as string[]
+        )
+      ).sort()
+      
+      return {
+        ...filter,
+        options: uniqueValues, // Use actual data values only
+      }
+    })
+  }, [activeRows, activeType])
+  
   const searchFields = searchFieldsByType[activeType]
   const searchPlaceholder = searchPlaceholdersByType[activeType]
   const primaryFiltersForType = useMemo(() => contextFiltersForType.slice(0, 2), [contextFiltersForType])
@@ -707,7 +733,17 @@ export default function AssetsPage() {
           },
           {
             label: "Recently Discovered",
-            value: activeRows.filter((row) => row.lastSeen >= "2025-09-28").length,
+            value: activeRows.filter((row) => {
+              if (!row.lastSeen) return false
+              try {
+                const lastSeenDate = new Date(row.lastSeen)
+                const thirtyDaysAgo = new Date()
+                thirtyDaysAgo.setDate(thirtyDaysAgo.getDate() - 30)
+                return lastSeenDate >= thirtyDaysAgo
+              } catch {
+                return false
+              }
+            }).length,
           },
         ]
       case "ips":
@@ -715,13 +751,17 @@ export default function AssetsPage() {
           { label: "Total IPs", value: activeRows.length },
           {
             label: "Cloud IPs",
-            value: activeRows.filter((row) => row.provider !== "On-Prem").length,
-            set: { context: { provider: "GCP", exposure: "Public" } },
+            value: activeRows.filter((row) => {
+              const provider = String(row.provider || "").toLowerCase()
+              return provider && provider !== "on-prem" && provider !== "onprem"
+            }).length,
           },
           {
             label: "On-Prem IPs",
-            value: activeRows.filter((row) => row.provider === "On-Prem").length,
-            set: { context: { provider: "On-Prem" } },
+            value: activeRows.filter((row) => {
+              const provider = String(row.provider || "").toLowerCase()
+              return provider === "on-prem" || provider === "onprem"
+            }).length,
           },
           {
             label: "High-Risk IPs",
@@ -994,26 +1034,26 @@ export default function AssetsPage() {
                       </TableHeader>
                       <TableBody>
                         {(isSwitching || apiLoading) &&
-                          Array.from({ length: 6 }).map((_, index) => (
-                            <TableRow key={`skeleton-${index}`} className="group">
-                          {activeColumns.map((column, index) => (
-                            <TableCell
-                              key={column.key}
-                              className={cn(
-                                "bg-muted/20 px-4 py-4",
-                                index === 0 && "rounded-l-2xl",
-                                column.className,
-                                "group-hover:bg-muted/30",
-                              )}
-                            >
-                              <Skeleton className="h-4 w-full" />
-                            </TableCell>
+                          Array.from({ length: 6 }).map((_, rowIndex) => (
+                            <TableRow key={`skeleton-${rowIndex}`} className="group">
+                              {activeColumns.map((column, colIndex) => (
+                                <TableCell
+                                  key={column.key}
+                                  className={cn(
+                                    "bg-muted/20 px-4 py-4",
+                                    colIndex === 0 && "rounded-l-2xl",
+                                    column.className,
+                                    "group-hover:bg-muted/30",
+                                  )}
+                                >
+                                  <Skeleton className="h-4 w-full" />
+                                </TableCell>
+                              ))}
+                              <TableCell className="bg-muted/20 px-4 py-4 text-right rounded-r-2xl group-hover:bg-muted/30">
+                                <Skeleton className="ml-auto h-8 w-8 rounded-full" />
+                              </TableCell>
+                            </TableRow>
                           ))}
-                          <TableCell className="bg-muted/20 px-4 py-4 text-right rounded-r-2xl group-hover:bg-muted/30">
-                            <Skeleton className="ml-auto h-8 w-8 rounded-full" />
-                          </TableCell>
-                        </TableRow>
-                      ))}
                         {!isSwitching && !apiLoading && apiError && (
                           <TableRow>
                             <TableCell colSpan={activeColumns.length + 1} className="py-16 text-center">
