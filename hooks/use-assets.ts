@@ -32,6 +32,7 @@ interface UseAssetsReturn<T = any> {
   create: (data: any) => Promise<T | null>
   update: (id: number, data: any) => Promise<T | null>
   remove: (id: number) => Promise<boolean>
+  getOne: (id: number) => Promise<T | null>
 }
 
 // Map asset types to API endpoints
@@ -333,6 +334,33 @@ export function useAssets<T = any>(options: UseAssetsOptions): UseAssetsReturn<T
     }
   }, [assetType, fetchData])
 
+  const getOne = useCallback(async (id: number): Promise<T | null> => {
+    setLoading(true)
+    setError(null)
+
+    try {
+      // Get API methods inside the callback
+      const apiMethods = getApiMethods(assetType)
+      const response = await apiMethods.getOne(id)
+      
+      if (response.error) {
+        setError(response.error)
+        return null
+      }
+
+      if (response.data) {
+        return response.data as T
+      }
+
+      return null
+    } catch (err: any) {
+      setError(err.message || "Failed to fetch asset")
+      return null
+    } finally {
+      setLoading(false)
+    }
+  }, [assetType])
+
   return {
     data,
     loading,
@@ -341,6 +369,7 @@ export function useAssets<T = any>(options: UseAssetsOptions): UseAssetsReturn<T
     create,
     update,
     remove,
+    getOne,
   }
 }
 

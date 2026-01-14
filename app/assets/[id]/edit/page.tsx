@@ -11,25 +11,18 @@ import { Textarea } from "@/components/ui/textarea"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { useAssets } from "@/hooks/use-assets"
-import { useOrganizations } from "@/hooks/use-organizations"
-import { useCubeSightUI } from "@/hooks/use-cubesight-ui"
+import { useAssetOrganization } from "@/hooks/use-asset-organization"
 import { toast } from "@/hooks/use-toast"
 import { NavSidebar } from "@/components/nav-sidebar"
 import { TopHeader } from "@/components/top-header"
-
-type AssetType =
-  | "domains"
-  | "hosts"
-  | "ips"
-  | "portsServices"
-  | "certificates"
-  | "webAssets"
-  | "technologies"
-  | "dns"
-  | "bins"
-  | "executives"
-  | "thirdPartyWebsites"
-  | "social"
+import {
+  type AssetType,
+  arrayToString,
+  prepareFormDataForDisplay,
+  prepareFormDataForSubmission,
+  cleanUpdateData,
+  extractOrgIdFromAsset,
+} from "@/lib/asset-form-utils"
 
 const assetTypes: { id: AssetType; label: string }[] = [
   { id: "domains", label: "Domains" },
@@ -53,117 +46,72 @@ export default function EditAssetPage() {
   const assetId = params?.id as string
   const assetTypeFromQuery = searchParams.get("type") as AssetType | null
   
-  const { selectedOrganization, organizations } = useOrganizations()
-  const { selectedOrganizations: selectedOrgIds } = useCubeSightUI()
   const [assetType, setAssetType] = useState<AssetType>(assetTypeFromQuery || "domains")
   const [formData, setFormData] = useState<Record<string, any>>({})
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [isLoading, setIsLoading] = useState(true)
-  const [selectedOrgForAsset, setSelectedOrgForAsset] = useState<string>("")
+  const [asset, setAsset] = useState<any>(null)
+  
+  // Organization selection logic
+  const assetOrgId = asset ? extractOrgIdFromAsset(asset) : undefined
+  const {
+    selectedOrgForAsset,
+    setSelectedOrgForAsset,
+    organizationsForDropdown,
+    shouldShowOrgDropdown,
+    orgIdForAsset,
+  } = useAssetOrganization({
+    defaultOrgId: assetOrgId,
+  })
+  
+  // Update selected org when asset loads
+  useEffect(() => {
+    if (assetOrgId && !selectedOrgForAsset) {
+      setSelectedOrgForAsset(assetOrgId)
+    }
+  }, [assetOrgId, selectedOrgForAsset, setSelectedOrgForAsset])
 
-  // Fetch asset data
-  const { data: assetsData, loading: assetsLoading } = useAssets({
+  // Get the getOne method from useAssets hook
+  const { getOne } = useAssets({
     assetType,
-    enabled: !!assetId && !!assetType,
-    orgId: selectedOrganization?.id,
+    enabled: false, // Don't auto-fetch, only use getOne method
   })
 
-  // Find the specific asset by ID
-  const asset = useMemo(() => {
-    if (!assetId || !assetsData || !Array.isArray(assetsData)) return null
-    return assetsData.find((a: any) => a.id?.toString() === assetId.toString())
-  }, [assetId, assetsData])
+  // Fetch single asset by ID
+  useEffect(() => {
+    const fetchAsset = async () => {
+      if (!assetId || !assetType) {
+        setIsLoading(false)
+        return
+      }
+
+      setIsLoading(true)
+      try {
+        const assetData = await getOne(parseInt(assetId))
+        if (assetData) {
+          setAsset(assetData)
+        } else {
+          setAsset(null)
+        }
+      } catch (error) {
+        setAsset(null)
+      } finally {
+        setIsLoading(false)
+      }
+    }
+
+    fetchAsset()
+  }, [assetId, assetType, getOne])
 
   // Populate form data when asset is loaded
   useEffect(() => {
     if (asset && !isLoading) {
-      // Convert asset data to form data format
-      const formattedData: Record<string, any> = { ...asset }
-      
-      // Handle array fields (convert arrays to comma-separated strings)
-      if (Array.isArray(formattedData.nameservers)) {
-        formattedData.nameservers = formattedData.nameservers.join(", ")
-      }
-      if (Array.isArray(formattedData.associated_ips)) {
-        formattedData.associated_ips = formattedData.associated_ips.join(", ")
-      }
-      if (Array.isArray(formattedData.tags)) {
-        formattedData.tags = formattedData.tags.join(", ")
-      }
-      if (Array.isArray(formattedData.discovery_source)) {
-        formattedData.discovery_source = formattedData.discovery_source.join(", ")
-      }
-      
-      // Format dates for date inputs
-      if (formattedData.creation_date) {
-        formattedData.creation_date = formattedData.creation_date.split("T")[0]
-      }
-      if (formattedData.expiration_date) {
-        formattedData.expiration_date = formattedData.expiration_date.split("T")[0]
-      }
-      if (formattedData.first_seen) {
-        formattedData.first_seen = formattedData.first_seen.split("T")[0]
-      }
-      if (formattedData.last_seen) {
-        formattedData.last_seen = formattedData.last_seen.split("T")[0]
-      }
-      if (formattedData.valid_from) {
-        formattedData.valid_from = formattedData.valid_from.split("T")[0]
-      }
-      if (formattedData.valid_to) {
-        formattedData.valid_to = formattedData.valid_to.split("T")[0]
-      }
-
+      const formattedData = prepareFormDataForDisplay(asset)
       setFormData(formattedData)
-      
-      // Set organization if available
-      if (asset.org_id || asset.organization?.org_id || asset.organization?.id) {
-        const orgId = asset.org_id || asset.organization?.org_id || asset.organization?.id?.toString()
-        setSelectedOrgForAsset(orgId)
-      }
-      
-      setIsLoading(false)
-    } else if (!assetsLoading && !asset && assetId) {
       setIsLoading(false)
     }
-  }, [asset, assetsLoading, assetId, isLoading])
+  }, [asset, isLoading])
 
-  // Organization selection logic (same as new form)
-  const isAllSelected = selectedOrgIds.length === 0 && organizations.length > 0
-
-  const organizationsForDropdown = useMemo(() => {
-    if (isAllSelected) {
-      return organizations
-    } else if (selectedOrgIds.length > 0) {
-      return organizations.filter((org) => selectedOrgIds.includes(org.id))
-    } else if (selectedOrganization) {
-      return [selectedOrganization]
-    }
-    return []
-  }, [organizations, selectedOrgIds, selectedOrganization, isAllSelected])
-
-  const shouldShowOrgDropdown = isAllSelected || organizationsForDropdown.length > 1
-
-  const orgIdForAsset = useMemo(() => {
-    if (shouldShowOrgDropdown && selectedOrgForAsset) {
-      return selectedOrgForAsset
-    } else if (selectedOrganization) {
-      return selectedOrganization.id
-    } else if (organizationsForDropdown.length === 1) {
-      return organizationsForDropdown[0].id
-    }
-    return asset?.org_id || asset?.organization?.org_id || asset?.organization?.id?.toString()
-  }, [shouldShowOrgDropdown, selectedOrgForAsset, selectedOrganization, organizationsForDropdown, asset])
-
-  useEffect(() => {
-    if (shouldShowOrgDropdown && organizationsForDropdown.length > 0 && !selectedOrgForAsset) {
-      setSelectedOrgForAsset(organizationsForDropdown[0].id)
-    } else if (!shouldShowOrgDropdown && selectedOrganization) {
-      setSelectedOrgForAsset(selectedOrganization.id)
-    } else if (organizationsForDropdown.length === 1) {
-      setSelectedOrgForAsset(organizationsForDropdown[0].id)
-    }
-  }, [shouldShowOrgDropdown, organizationsForDropdown, selectedOrganization, selectedOrgForAsset])
 
   const { update, remove } = useAssets({
     assetType,
@@ -178,6 +126,71 @@ export default function EditAssetPage() {
   const handleArrayInput = (field: string, value: string) => {
     const array = value.split(",").map((item) => item.trim()).filter(Boolean)
     setFormData((prev) => ({ ...prev, [field]: array.length > 0 ? array : null }))
+  }
+
+  // Convert comma-separated strings back to arrays for fields that require arrays
+  const convertArraysForSubmission = (data: Record<string, any>, type: AssetType): Record<string, any> => {
+    const converted = { ...data }
+    
+    // Helper to convert string to array
+    const toArray = (value: any): string[] | null => {
+      // If already an array, return as is
+      if (Array.isArray(value)) {
+        return value.length > 0 ? value : null
+      }
+      // If string, convert to array
+      if (typeof value === 'string') {
+        const trimmed = value.trim()
+        if (trimmed) {
+          return trimmed.split(',').map(item => item.trim()).filter(Boolean)
+        }
+      }
+      // If null, undefined, or empty, return null
+      return null
+    }
+    
+    switch (type) {
+      case "domains":
+        if (converted.nameservers !== undefined) converted.nameservers = toArray(converted.nameservers)
+        if (converted.associated_ips !== undefined) converted.associated_ips = toArray(converted.associated_ips)
+        if (converted.tags !== undefined) converted.tags = toArray(converted.tags)
+        break
+      case "hosts":
+        if (converted.discovery_source !== undefined) converted.discovery_source = toArray(converted.discovery_source)
+        if (converted.tags !== undefined) converted.tags = toArray(converted.tags)
+        break
+      case "ips":
+        if (converted.technologies !== undefined) converted.technologies = toArray(converted.technologies)
+        if (converted.tags !== undefined) converted.tags = toArray(converted.tags)
+        break
+      case "certificates":
+        if (converted.san_dns !== undefined) converted.san_dns = toArray(converted.san_dns)
+        if (converted.associated_domains !== undefined) converted.associated_domains = toArray(converted.associated_domains)
+        if (converted.associated_hostnames !== undefined) converted.associated_hostnames = toArray(converted.associated_hostnames)
+        if (converted.tags !== undefined) converted.tags = toArray(converted.tags)
+        break
+      case "webAssets":
+      case "thirdPartyWebsites":
+        if (converted.tags !== undefined) converted.tags = toArray(converted.tags)
+        break
+      case "technologies":
+        if (converted.tags !== undefined) converted.tags = toArray(converted.tags)
+        break
+      case "dns":
+        if (converted.tags !== undefined) converted.tags = toArray(converted.tags)
+        break
+      case "bins":
+        if (converted.tags !== undefined) converted.tags = toArray(converted.tags)
+        break
+      case "executives":
+        if (converted.tags !== undefined) converted.tags = toArray(converted.tags)
+        break
+      case "social":
+        if (converted.tags !== undefined) converted.tags = toArray(converted.tags)
+        break
+    }
+    
+    return converted
   }
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -195,12 +208,9 @@ export default function EditAssetPage() {
     setIsSubmitting(true)
 
     try {
-      const updateData = { ...formData }
-      // Remove id from update data if it exists
-      delete updateData.id
-      delete updateData.createdAt
-      delete updateData.updatedAt
-      delete updateData.organization
+      // Convert form data for API submission
+      let updateData = prepareFormDataForSubmission(formData, assetType)
+      updateData = cleanUpdateData(updateData)
       
       // Ensure org_id is included
       if (orgIdForAsset) {
@@ -324,7 +334,7 @@ export default function EditAssetPage() {
         <Label htmlFor="nameservers">Nameservers</Label>
         <Input
           id="nameservers"
-          value={Array.isArray(formData.nameservers) ? formData.nameservers.join(", ") : (formData.nameservers || "")}
+          value={arrayToString(formData.nameservers)}
           onChange={(e) => handleArrayInput("nameservers", e.target.value)}
           placeholder="ns1.example.com, ns2.example.com (comma separated)"
         />
@@ -333,7 +343,7 @@ export default function EditAssetPage() {
         <Label htmlFor="associated_ips">Associated IPs</Label>
         <Input
           id="associated_ips"
-          value={Array.isArray(formData.associated_ips) ? formData.associated_ips.join(", ") : (formData.associated_ips || "")}
+          value={arrayToString(formData.associated_ips)}
           onChange={(e) => handleArrayInput("associated_ips", e.target.value)}
           placeholder="192.168.1.1, 10.0.0.1 (comma separated)"
         />
@@ -381,7 +391,7 @@ export default function EditAssetPage() {
         <Label htmlFor="discovery_source">Discovery Source</Label>
         <Input
           id="discovery_source"
-          value={Array.isArray(formData.discovery_source) ? formData.discovery_source.join(", ") : (formData.discovery_source || "")}
+          value={arrayToString(formData.discovery_source)}
           onChange={(e) => handleArrayInput("discovery_source", e.target.value)}
           placeholder="PassiveDNS, Certificate Logs (comma separated)"
         />
@@ -598,7 +608,7 @@ export default function EditAssetPage() {
         <Label htmlFor="san_dns">SAN DNS Names</Label>
         <Input
           id="san_dns"
-          value={Array.isArray(formData.san_dns) ? formData.san_dns.join(", ") : (formData.san_dns || "")}
+          value={arrayToString(formData.san_dns)}
           onChange={(e) => handleArrayInput("san_dns", e.target.value)}
           placeholder="example.com, www.example.com (comma separated)"
         />
@@ -990,7 +1000,7 @@ export default function EditAssetPage() {
     }
   }
 
-  if (isLoading || assetsLoading) {
+  if (isLoading) {
     return (
       <div className="flex min-h-screen">
         <NavSidebar />
@@ -1139,7 +1149,7 @@ export default function EditAssetPage() {
                   <Label htmlFor="tags">Tags</Label>
                   <Input
                     id="tags"
-                    value={Array.isArray(formData.tags) ? formData.tags.join(", ") : (formData.tags || "")}
+                    value={arrayToString(formData.tags)}
                     onChange={(e) => handleArrayInput("tags", e.target.value)}
                     placeholder="production, public-facing, customer-data (comma separated)"
                   />
