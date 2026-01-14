@@ -8,6 +8,7 @@ import { OrganizationsProvider } from "@/hooks/use-organizations"
 import { CubeSightUIProvider } from "@/hooks/use-cubesight-ui"
 import { AuthProvider } from "@/contexts/auth-context"
 import { AuthGuard } from "@/components/auth/auth-guard"
+import { ReduxProvider } from "@/components/providers/redux-provider"
 import { Toaster } from "@/components/ui/sonner"
 import "./globals.css"
 
@@ -61,18 +62,20 @@ export default function RootLayout({
           themes={["dark", "cyber-light", "cyber-cube"]}
           disableTransitionOnChange
         >
-          <AuthProvider>
-            <AuthGuard>
-              <OrganizationsProvider>
-                <CubeSightUIProvider>
-                  <Suspense fallback={<div className="flex h-screen items-center justify-center">Loading...</div>}>
-                    {children}
-                  </Suspense>
-                  <Analytics />
-                </CubeSightUIProvider>
-              </OrganizationsProvider>
-            </AuthGuard>
-          </AuthProvider>
+          <ReduxProvider>
+            <AuthProvider>
+              <AuthGuard>
+                <OrganizationsProvider>
+                  <CubeSightUIProvider>
+                    <Suspense fallback={<div className="flex h-screen items-center justify-center">Loading...</div>}>
+                      {children}
+                    </Suspense>
+                    <Analytics />
+                  </CubeSightUIProvider>
+                </OrganizationsProvider>
+              </AuthGuard>
+            </AuthProvider>
+          </ReduxProvider>
         </ThemeProvider>
         <Toaster />
       </body>

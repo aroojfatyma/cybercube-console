@@ -4,6 +4,13 @@
  */
 
 import { getApiUrl } from './api-config'
+import { store } from '@/store'
+import { setToken } from '@/store/slices/authSlice'
+import { setPendingRequest, removePendingRequest, selectIsPending, selectCachedData, setCache } from '@/store/slices/apiCacheSlice'
+
+// Store promises outside of Redux (non-serializable)
+// This Map is used for request deduplication
+const pendingRequestPromises = new Map<string, Promise<any>>()
 
 export interface ApiResponse<T = any> {
   data?: T
@@ -21,13 +28,25 @@ class ApiClient {
   private isRedirectingToLogin = false
 
   /**
-   * Get current organization ID from localStorage
-   * Checks easm.selectedOrganization (used by useOrganizations) first, then legacy keys
+   * Get current organization ID from Redux store (primary) or localStorage (fallback)
+   * Checks Redux store first, then localStorage for backward compatibility
    */
   private getCurrentOrgId(): string | null {
     if (typeof window === 'undefined') return null
     
-    // First check easm.selectedOrganization (primary - used by useOrganizations)
+    try {
+      // First check Redux store (primary source of truth)
+      const state = store.getState()
+      const reduxOrgId = state.organizations?.selectedOrganizationId
+      if (reduxOrgId) {
+        return reduxOrgId
+      }
+    } catch (error) {
+      console.warn('[API] Error reading from Redux store:', error)
+    }
+    
+    // Fallback to localStorage for backward compatibility
+    // First check easm.selectedOrganization (used by useOrganizations)
     const easmSelectedOrg = localStorage.getItem('easm.selectedOrganization')
     if (easmSelectedOrg) {
       return easmSelectedOrg
@@ -58,6 +77,18 @@ class ApiClient {
   private getAuthToken(): string | null {
     if (typeof window === 'undefined') return null
     
+    try {
+      // First check Redux store (primary source of truth)
+      const state = store.getState()
+      const reduxToken = state.auth?.token
+      if (reduxToken) {
+        return reduxToken
+      }
+    } catch (error) {
+      console.warn('[API] Error reading token from Redux store:', error)
+    }
+    
+    // Fallback to localStorage for backward compatibility
     // Check both token formats for cross-project compatibility
     let token = localStorage.getItem('cybercube_token') || localStorage.getItem('cyber_cube_auth_token')
     
@@ -369,6 +400,26 @@ class ApiClient {
       const separator = url.includes('?') ? '&' : '?'
       url = `${url}${separator}org_id=${encodeURIComponent(orgId)}`
     }
+    
+    // Create cache key for request deduplication (only for GET requests)
+    // Do this AFTER URL is fully constructed with query params
+    const cacheKey = method === 'GET' ? `${method}:${url}` : null
+    
+    // Check for pending request (deduplication)
+    if (cacheKey) {
+      // Check if there's already a pending promise (outside Redux)
+      const existingPromise = pendingRequestPromises.get(cacheKey)
+      if (existingPromise) {
+        // Return existing pending request
+        return existingPromise
+      }
+      
+      // Check for cached data
+      const cachedData = selectCachedData(cacheKey)(store.getState())
+      if (cachedData) {
+        return { data: cachedData, status: 200 }
+      }
+    }
 
     // Add org_id to request body for POST, PUT, PATCH requests
     if (orgId && body && (method === 'POST' || method === 'PUT' || method === 'PATCH')) {
@@ -388,7 +439,7 @@ class ApiClient {
     }
 
     // Create the request with retry logic
-    return this.requestWithRetry<T>(
+    const requestPromise = this.requestWithRetry<T>(
       url,
       {
         ...options,
@@ -397,6 +448,33 @@ class ApiClient {
       },
       MAX_RETRIES
     )
+    
+    // Store pending request for deduplication (only for GET requests)
+    if (cacheKey && method === 'GET') {
+      // Store promise in Map (outside Redux)
+      pendingRequestPromises.set(cacheKey, requestPromise)
+      
+      // Mark as pending in Redux (boolean flag only)
+      store.dispatch(setPendingRequest({ key: cacheKey }))
+      
+      // Clean up and cache result when request completes
+      requestPromise
+        .then((response) => {
+          if (response.data && !response.error) {
+            store.dispatch(setCache({ key: cacheKey, data: response.data }))
+          }
+          // Remove from both Map and Redux
+          pendingRequestPromises.delete(cacheKey)
+          store.dispatch(removePendingRequest(cacheKey))
+        })
+        .catch(() => {
+          // Remove from both Map and Redux on error
+          pendingRequestPromises.delete(cacheKey)
+          store.dispatch(removePendingRequest(cacheKey))
+        })
+    }
+    
+    return requestPromise
   }
 
   async get<T = any>(endpoint: string, options?: RequestInit, skipOrgId: boolean = false): Promise<ApiResponse<T>> {
@@ -440,7 +518,14 @@ class ApiClient {
   // Helper method to set auth token
   setAuthToken(token: string): void {
     if (typeof window !== 'undefined') {
-      // Store in both formats for cross-project compatibility
+      try {
+        // Update Redux store (primary source of truth)
+        store.dispatch(setToken(token))
+      } catch (error) {
+        console.warn('[API] Failed to update token in Redux store:', error)
+      }
+      
+      // Also store in localStorage for backward compatibility
       localStorage.setItem('cybercube_token', token) // DRP format
       localStorage.setItem('cyber_cube_auth_token', token) // ESM format
     }

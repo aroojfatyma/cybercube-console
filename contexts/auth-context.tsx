@@ -4,6 +4,8 @@ import React, { createContext, useContext, useState, useEffect } from 'react'
 import { useRouter } from 'next/navigation'
 import { apiClient } from '@/lib/api-client'
 import { toast } from 'sonner'
+import { useAppDispatch, useAppSelector } from '@/store/hooks'
+import { setAuth, clearAuth, setLoading as setAuthLoading } from '@/store/slices/authSlice'
 
 interface User {
   id: string
@@ -25,83 +27,49 @@ interface AuthContextType {
 const AuthContext = createContext<AuthContextType | undefined>(undefined)
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
-  // Initialize user from localStorage synchronously to avoid hydration errors
-  const getInitialUser = (): User | null => {
-    if (typeof window === 'undefined') return null
-    try {
+  const dispatch = useAppDispatch()
+  const { user: reduxUser, token: reduxToken, isAuthenticated: reduxIsAuthenticated, isLoading: reduxIsLoading } = useAppSelector(state => state.auth)
+  const router = useRouter()
+  
+  // Use Redux state as primary source, but maintain local state for backward compatibility
+  const [user, setUser] = useState<User | null>(reduxUser)
+  const [isLoading, setIsLoading] = useState(reduxIsLoading)
+
+  // Sync Redux state to local state
+  useEffect(() => {
+    setUser(reduxUser)
+    setIsLoading(reduxIsLoading)
+  }, [reduxUser, reduxIsLoading])
+
+  // Function to sync auth state from localStorage (for backward compatibility during migration)
+  const syncAuthFromStorage = React.useCallback(() => {
+    if (typeof window === 'undefined') return
+    
+    // Only sync from localStorage if Redux doesn't have auth data
+    if (!reduxUser || !reduxToken) {
       const savedUser = localStorage.getItem('cybercube_user')
       const savedToken = localStorage.getItem('cybercube_token')
       
       if (savedUser && savedToken) {
-        const userData = JSON.parse(savedUser)
-        return userData
-      }
-    } catch (error) {
-      // If parsing fails, clear corrupted data
-      if (typeof window !== 'undefined') {
-        localStorage.removeItem('cybercube_user')
-        localStorage.removeItem('cybercube_token')
+        try {
+          const userData = JSON.parse(savedUser)
+          dispatch(setAuth({ user: userData, token: savedToken }))
+        } catch (error) {
+          localStorage.removeItem('cybercube_user')
+          localStorage.removeItem('cybercube_token')
+        }
       }
     }
-    return null
-  }
-
-  const [user, setUser] = useState<User | null>(getInitialUser)
-  const [isLoading, setIsLoading] = useState(true)
-  const router = useRouter()
-
-  // Function to sync auth state from localStorage (for updates after initial load)
-  const syncAuthFromStorage = React.useCallback(() => {
-    if (typeof window === 'undefined') return
-    
-    const savedUser = localStorage.getItem('cybercube_user')
-    const savedToken = localStorage.getItem('cybercube_token')
-    
-    if (savedUser && savedToken) {
-      try {
-        const userData = JSON.parse(savedUser)
-        setUser(userData)
-      } catch (error) {
-        localStorage.removeItem('cybercube_user')
-        localStorage.removeItem('cybercube_token')
-        setUser(null)
-      }
-    } else {
-      setUser(null)
-    }
-  }, [])
+  }, [reduxUser, reduxToken, dispatch])
 
   useEffect(() => {
-    // Sync on mount to catch any changes (though initial state is already set)
+    // Initial sync from localStorage on mount (for migration)
     syncAuthFromStorage()
-    setIsLoading(false)
-  }, [syncAuthFromStorage])
-
-  // Listen for storage changes (e.g., from other tabs or direct localStorage updates)
-  useEffect(() => {
-    if (typeof window === 'undefined') return
-
-    const handleStorageChange = (e: StorageEvent) => {
-      if (e.key === 'cybercube_user' || e.key === 'cybercube_token') {
-        syncAuthFromStorage()
-      }
-    }
-
-    // Listen for custom storage events (for same-tab updates)
-    const handleCustomStorageChange = () => {
-      syncAuthFromStorage()
-    }
-
-    window.addEventListener('storage', handleStorageChange)
-    window.addEventListener('cybercube-auth-sync', handleCustomStorageChange)
-    return () => {
-      window.removeEventListener('storage', handleStorageChange)
-      window.removeEventListener('cybercube-auth-sync', handleCustomStorageChange)
-    }
-  }, [syncAuthFromStorage])
+    dispatch(setAuthLoading(false))
+  }, [dispatch, syncAuthFromStorage])
 
   const login = async (username: string, password: string): Promise<boolean> => {
-    setIsLoading(true)
+    dispatch(setAuthLoading(true))
     
     try {
       // Call the login API endpoint
@@ -121,7 +89,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
       if (response.error) {
         toast.error(response.error || 'Login failed. Please try again.')
-        setIsLoading(false)
+        dispatch(setAuthLoading(false))
         return false
       }
 
@@ -147,30 +115,40 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           role: 'User',
         }
         
-        setUser(userToStore)
-        localStorage.setItem('cybercube_user', JSON.stringify(userToStore))
-        setIsLoading(false)
+        // Update Redux store (this will persist automatically)
+        dispatch(setAuth({ user: userToStore, token }))
+        
+        // Also update localStorage for backward compatibility
+        if (typeof window !== 'undefined') {
+          localStorage.setItem('cybercube_user', JSON.stringify(userToStore))
+          localStorage.setItem('cybercube_token', token)
+        }
+        
+        dispatch(setAuthLoading(false))
         return true
       } else {
         toast.error('No token received from API. Please try again.')
-        setIsLoading(false)
+        dispatch(setAuthLoading(false))
         return false
       }
     } catch (error: any) {
       toast.error(error.message || 'An error occurred during login. Please try again.')
-      setIsLoading(false)
+      dispatch(setAuthLoading(false))
       return false
     }
   }
 
   const logout = () => {
+    // Clear Redux state
+    dispatch(clearAuth())
+    
     // Clear user state
     setUser(null)
     
     // Remove auth token
     apiClient.removeAuthToken()
     
-    // Clear all stored authentication data
+    // Clear all stored authentication data (for backward compatibility)
     if (typeof window !== 'undefined') {
       localStorage.removeItem('cybercube_user')
       localStorage.removeItem('cybercube_token')
@@ -190,13 +168,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     router.push('/login')
   }
 
-  // Check authentication status from both user state and localStorage
-  const isAuthenticated = React.useMemo(() => {
-    if (typeof window === 'undefined') return !!user
-    const savedUser = localStorage.getItem('cybercube_user')
-    const savedToken = localStorage.getItem('cybercube_token')
-    return !!(user || (savedUser && savedToken))
-  }, [user])
+  // Use Redux state for authentication status
+  const isAuthenticated = reduxIsAuthenticated
 
   const value: AuthContextType = {
     user,

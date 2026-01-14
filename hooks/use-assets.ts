@@ -1,7 +1,20 @@
 "use client"
 
-import { useState, useEffect, useCallback, useMemo } from "react"
+import { useState, useEffect, useCallback, useMemo, useRef } from "react"
 import { apiClient } from "@/lib/api-client"
+import { useAppDispatch, useAppSelector } from "@/store/hooks"
+import {
+  setAssets,
+  setLoading as setAssetsLoading,
+  setError as setAssetsError,
+  invalidateCache,
+  selectAssets,
+  selectAssetsLoading,
+  selectAssetsError,
+  selectIsCacheValid,
+  selectIsPending,
+  type AssetType,
+} from "@/store/slices/assetsSlice"
 
 export type AssetType =
   | "domains"
@@ -161,6 +174,7 @@ const getApiMethods = (assetType: AssetType) => {
 
 export function useAssets<T = any>(options: UseAssetsOptions): UseAssetsReturn<T> {
   const { assetType, enabled = true, orgId, orgIds } = options
+  const dispatch = useAppDispatch()
   
   // Memoize selectedOrgIds to prevent unnecessary re-fetches when array reference changes but values are the same
   // Use orgIds if provided, otherwise fall back to orgId (for backward compatibility)
@@ -172,21 +186,47 @@ export function useAssets<T = any>(options: UseAssetsOptions): UseAssetsReturn<T
     return orgId ? [orgId] : undefined
   }, [orgIds, orgId])
   
-  // Create a stable string key for dependency comparison
-  const orgIdsKey = useMemo(() => {
-    if (!selectedOrgIds) return 'all'
-    return selectedOrgIds.sort().join(',')
-  }, [selectedOrgIds])
+  // Get cached data from Redux
+  const cachedData = useAppSelector(selectAssets(assetType, selectedOrgIds))
+  const cachedLoading = useAppSelector(selectAssetsLoading(assetType, selectedOrgIds))
+  const cachedError = useAppSelector(selectAssetsError(assetType, selectedOrgIds))
+  const isCacheValid = useAppSelector(selectIsCacheValid(assetType, selectedOrgIds))
+  const isPending = useAppSelector(selectIsPending(assetType, selectedOrgIds))
   
-  const [data, setData] = useState<T[] | null>(null)
-  const [loading, setLoading] = useState<boolean>(false)
-  const [error, setError] = useState<string | null>(null)
+  // Use Redux state as primary source, maintain local state for backward compatibility
+  const [data, setData] = useState<T[] | null>(cachedData)
+  const [loading, setLoading] = useState<boolean>(cachedLoading)
+  const [error, setError] = useState<string | null>(cachedError)
+  
+  // Sync Redux state to local state
+  useEffect(() => {
+    if (cachedData !== null) {
+      setData(cachedData)
+    }
+  }, [cachedData])
+  
+  useEffect(() => {
+    setLoading(cachedLoading)
+  }, [cachedLoading])
+  
+  useEffect(() => {
+    setError(cachedError)
+  }, [cachedError])
 
   const fetchData = useCallback(async () => {
     if (!enabled) return
 
-    setLoading(true)
-    setError(null)
+    // Check if we have valid cached data
+    if (isCacheValid && cachedData) {
+      return // Use cached data, no need to fetch
+    }
+
+    // Prevent duplicate concurrent requests using Redux state
+    if (isPending) {
+      return // Already fetching, skip
+    }
+    dispatch(setAssetsLoading({ assetType, loading: true, orgIds: selectedOrgIds }))
+    dispatch(setAssetsError({ assetType, error: null, orgIds: selectedOrgIds }))
 
     try {
       // Get API methods inside the callback to avoid dependency issues
@@ -194,8 +234,8 @@ export function useAssets<T = any>(options: UseAssetsOptions): UseAssetsReturn<T
       const response = await apiMethods.getAll()
       
       if (response.error) {
-        setError(response.error)
-        setData(null)
+        dispatch(setAssetsError({ assetType, error: response.error, orgIds: selectedOrgIds }))
+        dispatch(setAssets({ assetType, data: [], orgIds: selectedOrgIds }))
       } else if (response.data) {
         // Handle different response structures
         let rawData = response.data
@@ -246,21 +286,34 @@ export function useAssets<T = any>(options: UseAssetsOptions): UseAssetsReturn<T
           })
         }
         
-        setData(filteredData as T[])
+        // Update Redux cache
+        dispatch(setAssets({ assetType, data: filteredData, orgIds: selectedOrgIds }))
       } else {
-        setData([])
+        dispatch(setAssets({ assetType, data: [], orgIds: selectedOrgIds }))
       }
     } catch (err: any) {
-      setError(err.message || "Failed to fetch assets")
-      setData(null)
+      const errorMessage = err.message || "Failed to fetch assets"
+      dispatch(setAssetsError({ assetType, error: errorMessage, orgIds: selectedOrgIds }))
+      dispatch(setAssets({ assetType, data: [], orgIds: selectedOrgIds }))
     } finally {
-      setLoading(false)
+      dispatch(setAssetsLoading({ assetType, loading: false, orgIds: selectedOrgIds }))
     }
-  }, [assetType, enabled, orgIdsKey])
+  }, [assetType, enabled, selectedOrgIds, isCacheValid, cachedData, isPending, dispatch])
 
+  // Only fetch if we don't have valid cached data and not already pending
   useEffect(() => {
+    // Skip if we have valid cached data
+    if (isCacheValid && cachedData) {
+      return
+    }
+    
+    // Skip if already fetching
+    if (isPending) {
+      return
+    }
+    
     fetchData()
-  }, [fetchData])
+  }, [assetType, enabled, selectedOrgIds, isCacheValid, cachedData, isPending, fetchData])
 
   const create = useCallback(async (createData: any): Promise<T | null> => {
     setLoading(true)
@@ -281,7 +334,8 @@ export function useAssets<T = any>(options: UseAssetsOptions): UseAssetsReturn<T
       }
 
       if (response.data) {
-        // Refresh the list
+        // Invalidate cache and refresh the list
+        dispatch(invalidateCache({ assetType, orgIds: selectedOrgIds }))
         await fetchData()
         return response.data as T
       }
@@ -293,7 +347,7 @@ export function useAssets<T = any>(options: UseAssetsOptions): UseAssetsReturn<T
     } finally {
       setLoading(false)
     }
-  }, [assetType, selectedOrgIds, orgId, fetchData])
+  }, [assetType, selectedOrgIds, orgId, fetchData, dispatch])
 
   const update = useCallback(async (id: number, updateData: any): Promise<T | null> => {
     setLoading(true)
@@ -310,7 +364,8 @@ export function useAssets<T = any>(options: UseAssetsOptions): UseAssetsReturn<T
       }
 
       if (response.data) {
-        // Refresh the list
+        // Invalidate cache and refresh the list
+        dispatch(invalidateCache({ assetType, orgIds: selectedOrgIds }))
         await fetchData()
         return response.data as T
       }
@@ -322,7 +377,7 @@ export function useAssets<T = any>(options: UseAssetsOptions): UseAssetsReturn<T
     } finally {
       setLoading(false)
     }
-  }, [assetType, fetchData])
+  }, [assetType, fetchData, dispatch, selectedOrgIds])
 
   const remove = useCallback(async (id: number): Promise<boolean> => {
     setLoading(true)
@@ -338,7 +393,8 @@ export function useAssets<T = any>(options: UseAssetsOptions): UseAssetsReturn<T
         return false
       }
 
-      // Refresh the list
+      // Invalidate cache and refresh the list
+      dispatch(invalidateCache({ assetType, orgIds: selectedOrgIds }))
       await fetchData()
       return true
     } catch (err: any) {
@@ -347,7 +403,7 @@ export function useAssets<T = any>(options: UseAssetsOptions): UseAssetsReturn<T
     } finally {
       setLoading(false)
     }
-  }, [assetType, fetchData])
+  }, [assetType, fetchData, dispatch, selectedOrgIds])
 
   const getOne = useCallback(async (id: number): Promise<T | null> => {
     setLoading(true)
