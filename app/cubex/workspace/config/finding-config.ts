@@ -1,0 +1,691 @@
+// Configuration for all finding types - handles different endpoints, fields, and transformations
+import { 
+  normalizeUrl, 
+  extractDomainFromUrl, 
+  parseTags,
+  extractFindingId,
+  extractOrgIdFromFinding 
+} from "../utils/finding-transformers"
+import { 
+  isValidUrl, 
+  isValidDomain, 
+  isValidEmail 
+} from "../utils/finding-validators"
+import { 
+  severityToApiMap, 
+  statusToApiMap,
+  getCurrentISO 
+} from "../utils/finding-helpers"
+
+// Type definitions for configuration
+export type FindingConfig = {
+  endpoint: {
+    create: string
+    update: (id: string) => string
+    delete: (id: string) => string
+    status: (id: string) => string
+  }
+  fields: {
+    [key: string]: {
+      transform?: (value: any) => any
+      validate?: (value: any) => boolean
+      apiField?: string // Different API field name
+      default?: any | (() => any)
+      required?: boolean
+      label?: string // Different label for form
+    }
+  }
+  defaultValues: {
+    [key: string]: any
+  }
+  refetch: () => Promise<void>
+  getEndpointForSubsection?: (subsection: string) => {
+    create: string
+    update: (id: string) => string
+    delete: (id: string) => string
+    status: (id: string) => string
+  }
+}
+
+// Helper to create endpoint functions
+const createEndpoints = (basePath: string) => ({
+  create: basePath,
+  update: (id: string) => `${basePath}/${id}`,
+  delete: (id: string) => `${basePath}/${id}`,
+  status: (id: string) => `${basePath}/${id}`,
+})
+
+// Main configuration object
+export const FINDING_CONFIG: Record<string, Record<string, FindingConfig>> = {
+  "Domain Watch": {
+    "Impersonated Domain": {
+      endpoint: createEndpoints("/domain-watch/impersonated-domains"),
+      fields: {
+        url: {
+          transform: (url: string) => {
+            const normalized = normalizeUrl(url.trim())
+            return extractDomainFromUrl(normalized)
+          },
+          validate: (url: string) => {
+            const normalized = normalizeUrl(url.trim())
+            const domain = extractDomainFromUrl(normalized)
+            return domain !== null
+          },
+          apiField: "domain",
+          required: true,
+        },
+        severity: {
+          transform: (severity: string) => severityToApiMap[severity] || "HIGH",
+        },
+        tags: {
+          transform: (tags: string) => parseTags(tags),
+        },
+        firstSeen: {
+          default: getCurrentISO,
+        },
+        lastSeen: {
+          default: getCurrentISO,
+        },
+      },
+      defaultValues: {
+        status: "MONITOR",
+      },
+      refetch: async () => {
+        // Will be injected from component
+        throw new Error("refetch not injected")
+      },
+    },
+  },
+  "Social Media": {
+    "Brand Impersonation": {
+      endpoint: createEndpoints("/social-media/brand-impersonation"),
+      fields: {
+        url: {
+          transform: normalizeUrl,
+          validate: isValidUrl,
+          required: true,
+        },
+        severity: {
+          transform: (severity: string) => {
+            // Special logic: Critical -> Approved, others -> Monitoring
+            // Note: This maps to 'status' field in API, not 'severity' (handled in service)
+            return statusToApiMap[severity === "Critical" ? "Approved" : "Monitoring"]
+          },
+        },
+        tags: {
+          transform: parseTags,
+        },
+        platform: {
+          default: "TWITTER",
+        },
+        discoveryDate: {
+          default: getCurrentISO,
+        },
+      },
+      defaultValues: {
+        status: "MONITOR",
+      },
+      refetch: async () => {
+        throw new Error("refetch not injected")
+      },
+    },
+    "VVIP Impersonation": {
+      endpoint: createEndpoints("/social-media/vvip-impersonation"),
+      fields: {
+        url: {
+          transform: normalizeUrl,
+          validate: isValidUrl,
+          required: true,
+        },
+        severity: {
+          transform: (severity: string) => {
+            return statusToApiMap[severity === "Critical" ? "Approved" : "Monitoring"]
+          },
+        },
+        tags: {
+          transform: parseTags,
+        },
+        targetExecutive: {
+          default: "Executive",
+        },
+        platform: {
+          default: "LINKEDIN",
+        },
+        discoveryDate: {
+          default: getCurrentISO,
+        },
+      },
+      defaultValues: {
+        status: "MONITOR",
+      },
+      refetch: async () => {
+        throw new Error("refetch not injected")
+      },
+    },
+  },
+  "Data Exposure": {
+    "Exposed Docs": {
+      endpoint: createEndpoints("/data-exposure/exposed-docs"),
+      fields: {
+        url: {
+          transform: normalizeUrl,
+          validate: isValidUrl,
+          required: true,
+        },
+        severity: {
+          transform: (severity: string) => severityToApiMap[severity] || "MEDIUM",
+        },
+        tags: {
+          transform: (tags: string) => parseTags(tags, 50),
+        },
+        discoveryDate: {
+          default: getCurrentISO,
+        },
+      },
+      defaultValues: {
+        status: "MONITOR",
+      },
+      refetch: async () => {
+        throw new Error("refetch not injected")
+      },
+    },
+    "Exposed Emails": {
+      endpoint: createEndpoints("/data-exposure/exposed-emails"),
+      fields: {
+        url: {
+          transform: normalizeUrl,
+          validate: isValidUrl,
+          required: true,
+        },
+        severity: {
+          transform: (severity: string) => severityToApiMap[severity] || "MEDIUM",
+        },
+        tags: {
+          transform: (tags: string) => parseTags(tags, 50),
+        },
+        discoveryDate: {
+          default: getCurrentISO,
+        },
+      },
+      defaultValues: {
+        status: "MONITOR",
+      },
+      refetch: async () => {
+        throw new Error("refetch not injected")
+      },
+    },
+    "Exposed Tokens": {
+      endpoint: createEndpoints("/data-exposure/exposed-tokens"),
+      fields: {
+        url: {
+          transform: normalizeUrl,
+          validate: isValidUrl,
+          required: true,
+        },
+        severity: {
+          transform: (severity: string) => severityToApiMap[severity] || "MEDIUM",
+        },
+        tags: {
+          transform: (tags: string) => parseTags(tags, 50),
+        },
+        discoveryDate: {
+          default: getCurrentISO,
+        },
+      },
+      defaultValues: {
+        status: "MONITOR",
+      },
+      refetch: async () => {
+        throw new Error("refetch not injected")
+      },
+    },
+    "Exposed Repositories": {
+      endpoint: createEndpoints("/data-exposure/exposed-repos"),
+      fields: {
+        url: {
+          transform: normalizeUrl,
+          validate: isValidUrl,
+          required: true,
+        },
+        severity: {
+          transform: (severity: string) => severityToApiMap[severity] || "MEDIUM",
+        },
+        tags: {
+          transform: (tags: string) => parseTags(tags, 50),
+        },
+        discoveryDate: {
+          default: getCurrentISO,
+        },
+      },
+      defaultValues: {
+        status: "MONITOR",
+      },
+      refetch: async () => {
+        throw new Error("refetch not injected")
+      },
+    },
+    "Exposed Buckets": {
+      endpoint: createEndpoints("/data-exposure/exposed-buckets"),
+      fields: {
+        url: {
+          transform: normalizeUrl,
+          validate: isValidUrl,
+          required: true,
+        },
+        severity: {
+          transform: (severity: string) => severityToApiMap[severity] || "MEDIUM",
+        },
+        tags: {
+          transform: (tags: string) => parseTags(tags, 50),
+        },
+        discoveryDate: {
+          default: getCurrentISO,
+        },
+      },
+      defaultValues: {
+        status: "MONITOR",
+      },
+      refetch: async () => {
+        throw new Error("refetch not injected")
+      },
+    },
+    "Exposed Pastes": {
+      endpoint: createEndpoints("/data-exposure/exposed-pastes"),
+      fields: {
+        url: {
+          transform: normalizeUrl,
+          validate: isValidUrl,
+          required: true,
+          apiField: "pasteUrl", // Special: uses pasteUrl instead of url
+        },
+        severity: {
+          transform: (severity: string) => severityToApiMap[severity] || "MEDIUM",
+        },
+        tags: {
+          transform: (tags: string) => parseTags(tags, 50),
+        },
+        discoveryDate: {
+          default: getCurrentISO,
+        },
+      },
+      defaultValues: {
+        status: "MONITOR",
+      },
+      refetch: async () => {
+        throw new Error("refetch not injected")
+      },
+    },
+  },
+  "Malicious Sites": {
+    "Phishing": {
+      endpoint: createEndpoints("/malicious-sites/phishing"),
+      fields: {
+        url: {
+          transform: normalizeUrl,
+          validate: isValidUrl,
+          required: true,
+        },
+        domain: {
+          transform: (url: string) => {
+            const normalized = normalizeUrl(url.trim())
+            return extractDomainFromUrl(normalized)
+          },
+          validate: (url: string) => {
+            const normalized = normalizeUrl(url.trim())
+            return extractDomainFromUrl(normalized) !== null
+          },
+        },
+        severity: {
+          transform: (severity: string) => severityToApiMap[severity] || "MEDIUM",
+        },
+        tags: {
+          transform: (tags: string) => parseTags(tags, 50),
+        },
+        detectionDate: {
+          default: getCurrentISO,
+        },
+      },
+      defaultValues: {
+        status: "MONITOR",
+      },
+      refetch: async () => {
+        throw new Error("refetch not injected")
+      },
+    },
+    "Bogus Site": {
+      endpoint: createEndpoints("/malicious-sites/bogus-site"),
+      fields: {
+        url: {
+          transform: normalizeUrl,
+          validate: isValidUrl,
+          required: true,
+        },
+        domain: {
+          transform: (url: string) => {
+            const normalized = normalizeUrl(url.trim())
+            return extractDomainFromUrl(normalized)
+          },
+          validate: (url: string) => {
+            const normalized = normalizeUrl(url.trim())
+            return extractDomainFromUrl(normalized) !== null
+          },
+        },
+        severity: {
+          transform: (severity: string) => severityToApiMap[severity] || "MEDIUM",
+        },
+        detectionDate: {
+          default: getCurrentISO,
+        },
+      },
+      defaultValues: {
+        status: "MONITOR",
+      },
+      refetch: async () => {
+        throw new Error("refetch not injected")
+      },
+    },
+    "Clone Site": {
+      endpoint: createEndpoints("/malicious-sites/clone-site"),
+      fields: {
+        url: {
+          transform: normalizeUrl,
+          validate: isValidUrl,
+          required: true,
+        },
+        severity: {
+          transform: (severity: string) => severityToApiMap[severity] || "MEDIUM",
+        },
+        detectionDate: {
+          default: getCurrentISO,
+        },
+      },
+      defaultValues: {
+        status: "MONITOR",
+      },
+      refetch: async () => {
+        throw new Error("refetch not injected")
+      },
+    },
+    "Fake Survey": {
+      endpoint: createEndpoints("/malicious-sites/fake-survey"),
+      fields: {
+        url: {
+          transform: normalizeUrl,
+          validate: isValidUrl,
+          required: true,
+        },
+        severity: {
+          transform: (severity: string) => severityToApiMap[severity] || "MEDIUM",
+        },
+        detectionDate: {
+          default: getCurrentISO,
+        },
+      },
+      defaultValues: {
+        status: "MONITOR",
+      },
+      refetch: async () => {
+        throw new Error("refetch not injected")
+      },
+    },
+    "Malicious Redirect": {
+      endpoint: createEndpoints("/malicious-sites/malicious-redirect"),
+      fields: {
+        url: {
+          transform: normalizeUrl,
+          validate: isValidUrl,
+          required: true,
+          apiField: "sourceUrl", // Special: uses sourceUrl instead of url
+        },
+        severity: {
+          transform: (severity: string) => severityToApiMap[severity] || "MEDIUM",
+        },
+        detectionDate: {
+          default: getCurrentISO,
+        },
+      },
+      defaultValues: {
+        status: "MONITOR",
+      },
+      refetch: async () => {
+        throw new Error("refetch not injected")
+      },
+    },
+  },
+  "Fake Ads": {
+    "Social Media Ads": {
+      endpoint: createEndpoints("/malvertising/social-media-ads"),
+      fields: {
+        url: {
+          transform: normalizeUrl,
+          validate: isValidUrl,
+          required: true,
+          apiField: "adUrl", // Special: uses adUrl instead of url
+          label: "Ad URL",
+        },
+        severity: {
+          transform: (severity: string) => severityToApiMap[severity] || "MEDIUM",
+        },
+        tags: {
+          transform: (tags: string) => parseTags(tags, 50),
+        },
+        detectionDate: {
+          default: getCurrentISO,
+        },
+      },
+      defaultValues: {
+        status: "MONITOR",
+      },
+      refetch: async () => {
+        throw new Error("refetch not injected")
+      },
+    },
+    "Google Ads": {
+      endpoint: createEndpoints("/malvertising/google-ads"),
+      fields: {
+        url: {
+          transform: normalizeUrl,
+          validate: isValidUrl,
+          required: true,
+          apiField: "adUrl", // Special: uses adUrl instead of url
+          label: "Ad URL",
+        },
+        severity: {
+          transform: (severity: string) => severityToApiMap[severity] || "MEDIUM",
+        },
+        tags: {
+          transform: (tags: string) => parseTags(tags, 50),
+        },
+        detectionDate: {
+          default: getCurrentISO,
+        },
+      },
+      defaultValues: {
+        status: "MONITOR",
+      },
+      refetch: async () => {
+        throw new Error("refetch not injected")
+      },
+    },
+  },
+  "Fake Hiring": {
+    "": {
+      endpoint: createEndpoints("/incidents/fake-hiring"),
+      fields: {
+        url: {
+          transform: normalizeUrl,
+          validate: isValidUrl,
+          required: true,
+        },
+        severity: {
+          transform: (severity: string) => severityToApiMap[severity] || "MEDIUM",
+        },
+        tags: {
+          transform: parseTags,
+        },
+        discoveryDate: {
+          default: getCurrentISO,
+        },
+      },
+      defaultValues: {
+        status: "MONITOR",
+      },
+      refetch: async () => {
+        throw new Error("refetch not injected")
+      },
+    },
+  },
+  "Rogue Apps": {
+    "": {
+      endpoint: createEndpoints("/incidents/rogue-app"),
+      fields: {
+        url: {
+          transform: normalizeUrl,
+          validate: isValidUrl,
+          required: true,
+        },
+        severity: {
+          transform: (severity: string) => severityToApiMap[severity] || "MEDIUM",
+        },
+        tags: {
+          transform: parseTags,
+        },
+        discoveryDate: {
+          default: getCurrentISO,
+        },
+      },
+      defaultValues: {
+        status: "MONITOR",
+      },
+      refetch: async () => {
+        throw new Error("refetch not injected")
+      },
+    },
+  },
+  "Lead Generation": {
+    "": {
+      endpoint: createEndpoints("/incidents/lead-generation"),
+      fields: {
+        url: {
+          transform: normalizeUrl,
+          validate: isValidUrl,
+          required: true,
+        },
+        severity: {
+          transform: (severity: string) => severityToApiMap[severity] || "MEDIUM",
+        },
+        tags: {
+          transform: parseTags,
+        },
+        detectionDate: {
+          default: getCurrentISO,
+        },
+      },
+      defaultValues: {
+        status: "MONITOR",
+      },
+      refetch: async () => {
+        throw new Error("refetch not injected")
+      },
+    },
+  },
+  "Email Fraud": {
+    "": {
+      endpoint: createEndpoints("/incidents/email-fraud"),
+      fields: {
+        url: {
+          transform: (email: string) => email.trim(), // Just trim, no URL normalization
+          validate: isValidEmail, // Different validator
+          required: true,
+          apiField: "emailAddress", // Special: uses emailAddress instead of url
+          label: "Email Address",
+        },
+        severity: {
+          transform: (severity: string) => severityToApiMap[severity] || "MEDIUM",
+        },
+        tags: {
+          transform: parseTags,
+        },
+        receivedDate: {
+          default: getCurrentISO, // Special: uses receivedDate instead of discoveryDate
+        },
+        source: {
+          default: "Manual", // Required field
+        },
+      },
+      defaultValues: {
+        status: "MONITOR",
+      },
+      refetch: async () => {
+        throw new Error("refetch not injected")
+      },
+    },
+  },
+  "Fake Location": {
+    "": {
+      endpoint: createEndpoints("/incidents/fake-location"),
+      fields: {
+        url: {
+          transform: normalizeUrl,
+          validate: isValidUrl,
+          required: true,
+        },
+        severity: {
+          transform: (severity: string) => severityToApiMap[severity] || "MEDIUM",
+        },
+        tags: {
+          transform: parseTags,
+        },
+        discoveryDate: {
+          default: getCurrentISO,
+        },
+      },
+      defaultValues: {
+        status: "MONITOR",
+      },
+      refetch: async () => {
+        throw new Error("refetch not injected")
+      },
+    },
+  },
+  "Malware": {
+    "": {
+      endpoint: createEndpoints("/incidents/malware"),
+      fields: {
+        url: {
+          transform: normalizeUrl,
+          validate: isValidUrl,
+          required: true,
+        },
+        severity: {
+          transform: (severity: string) => severityToApiMap[severity] || "MEDIUM",
+        },
+        tags: {
+          transform: parseTags,
+        },
+        detectionDate: {
+          default: getCurrentISO,
+        },
+      },
+      defaultValues: {
+        status: "MONITOR",
+      },
+      refetch: async () => {
+        throw new Error("refetch not injected")
+      },
+    },
+  },
+}
+
+// Helper function to get config for a section/subsection
+export const getFindingConfig = (
+  section: string,
+  subsection: string
+): FindingConfig | null => {
+  const sectionConfig = FINDING_CONFIG[section]
+  if (!sectionConfig) return null
+  
+  // For sections without subsections, use empty string key
+  const subsectionKey = subsection || ""
+  return sectionConfig[subsectionKey] || null
+}
