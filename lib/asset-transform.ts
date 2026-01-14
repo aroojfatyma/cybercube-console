@@ -262,29 +262,32 @@ function transformOpenPort(asset: ApiAsset, baseRow: AssetRow): AssetRow {
 }
 
 function transformCertificate(asset: ApiAsset, baseRow: AssetRow): AssetRow {
-  const expiryDate = asset.expiration_date || asset.valid_to
+  // Use correct field names from cs-certificate entity, but keep original structure
+  const subjectCn = asset.subject_cn || asset.domain_name || asset.common_name || asset.subject || ""
+  const issuerCn = asset.issuer_cn || asset.issuer || asset.issuer_name || ""
+  const expiryDate = asset.valid_to || asset.expiration_date
   const isExpiringSoon = expiryDate && new Date(expiryDate) < new Date(Date.now() + 30 * 24 * 60 * 60 * 1000)
   
   return {
     ...baseRow,
-    name: asset.domain_name || asset.common_name || asset.subject || "",
-    issuer: asset.issuer || asset.issuer_name || "",
-    expiry: expiryDate?.split("T")[0] || "",
+    name: subjectCn,
+    issuer: issuerCn,
+    expiry: expiryDate ? (typeof expiryDate === 'string' ? expiryDate.split("T")[0] : new Date(expiryDate).toISOString().split("T")[0]) : "",
     status: expiryDate && new Date(expiryDate) > new Date() ? "Valid" : "Expired",
     detail: {
       ...baseRow.detail,
       metadata: [
-        { label: "Certificate", value: asset.domain_name || asset.common_name || "" },
-        { label: "Issuer", value: asset.issuer || asset.issuer_name || "-" },
-        { label: "Expiry", value: expiryDate?.split("T")[0] || "-" },
+        { label: "Certificate", value: subjectCn || "" },
+        { label: "Issuer", value: issuerCn || "-" },
+        { label: "Expiry", value: expiryDate ? (typeof expiryDate === 'string' ? expiryDate.split("T")[0] : new Date(expiryDate).toISOString().split("T")[0]) : "-" },
       ],
       riskIndicators: isExpiringSoon ? ["Expiry in 30 days"] : [],
       relationships: [
-        { label: "Domains", items: asset.domains?.map((d: any) => d.domain_name || d) || [] },
+        { label: "Domains", items: asset.associated_domains || asset.san_dns || asset.domains?.map((d: any) => d.domain_name || d) || [] },
       ],
       timeline: [
-        { label: "Issued", value: asset.valid_from?.split("T")[0] || "-" },
-        { label: "Last Seen", value: asset.last_seen?.split("T")[0] || "-" },
+        { label: "Issued", value: asset.valid_from ? (typeof asset.valid_from === 'string' ? asset.valid_from.split("T")[0] : new Date(asset.valid_from).toISOString().split("T")[0]) : "-" },
+        { label: "Last Seen", value: asset.last_seen ? (typeof asset.last_seen === 'string' ? asset.last_seen.split("T")[0] : new Date(asset.last_seen).toISOString().split("T")[0]) : "-" },
       ],
     },
   }
