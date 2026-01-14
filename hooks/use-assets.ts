@@ -1,6 +1,6 @@
 "use client"
 
-import { useState, useEffect, useCallback } from "react"
+import { useState, useEffect, useCallback, useMemo } from "react"
 import { apiClient } from "@/lib/api-client"
 
 export type AssetType =
@@ -161,8 +161,23 @@ const getApiMethods = (assetType: AssetType) => {
 
 export function useAssets<T = any>(options: UseAssetsOptions): UseAssetsReturn<T> {
   const { assetType, enabled = true, orgId, orgIds } = options
+  
+  // Memoize selectedOrgIds to prevent unnecessary re-fetches when array reference changes but values are the same
   // Use orgIds if provided, otherwise fall back to orgId (for backward compatibility)
-  const selectedOrgIds = orgIds !== undefined ? orgIds : (orgId ? [orgId] : undefined)
+  const selectedOrgIds = useMemo(() => {
+    if (orgIds !== undefined) {
+      // If orgIds is an empty array, return undefined (show all)
+      return orgIds.length > 0 ? orgIds : undefined
+    }
+    return orgId ? [orgId] : undefined
+  }, [orgIds, orgId])
+  
+  // Create a stable string key for dependency comparison
+  const orgIdsKey = useMemo(() => {
+    if (!selectedOrgIds) return 'all'
+    return selectedOrgIds.sort().join(',')
+  }, [selectedOrgIds])
+  
   const [data, setData] = useState<T[] | null>(null)
   const [loading, setLoading] = useState<boolean>(false)
   const [error, setError] = useState<string | null>(null)
@@ -241,7 +256,7 @@ export function useAssets<T = any>(options: UseAssetsOptions): UseAssetsReturn<T
     } finally {
       setLoading(false)
     }
-  }, [assetType, enabled, selectedOrgIds])
+  }, [assetType, enabled, orgIdsKey])
 
   useEffect(() => {
     fetchData()

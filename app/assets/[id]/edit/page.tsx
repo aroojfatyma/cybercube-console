@@ -1022,7 +1022,7 @@ export default function EditAssetPage() {
                 <p className="text-sm text-muted-foreground">
                   {assetTypes.find((t) => t.id === assetType)?.label || "Asset"}
                 </p>
-              </div>
+            </div>
           </div>
           <div className="flex items-center gap-2">
               <Link href="/assets">
@@ -1085,7 +1085,7 @@ export default function EditAssetPage() {
                           ))}
                         </SelectContent>
                       </Select>
-                    </div>
+                </div>
                   )}
               </div>
             </CardContent>
