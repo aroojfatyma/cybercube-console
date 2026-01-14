@@ -1109,7 +1109,7 @@ export default function AssetsPage() {
                             </TableCell>
                           </TableRow>
                         )}
-                        {!isSwitching &&
+                        {!isSwitching && !apiLoading && !apiError &&
                           filteredRows.map((row) => (
                             <TableRow
                               key={row.id}
