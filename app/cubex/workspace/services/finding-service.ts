@@ -2,7 +2,7 @@
 import { apiClient } from "@/lib/api-client"
 import { getFindingConfig } from "../config/finding-config"
 import { extractFindingId, extractOrgIdFromFinding, extractDomainFromUrl } from "../utils/finding-transformers"
-import { statusToApiMap } from "../utils/finding-helpers"
+import { statusToApiMap, severityToApiMap } from "../utils/finding-helpers"
 
 export type FormData = {
   url: string
@@ -120,9 +120,12 @@ export async function createFinding(
       transformedValue = fieldConfig.transform(formValue)
     }
 
-    // Special handling for Social Media: severity determines status, not severity field
+    // Special handling for Social Media: send both severity and status separately
     if (fieldName === "severity" && section === "Social Media") {
-      requestBody.status = transformedValue
+      // Send severity as severity (actual severity value)
+      requestBody.severity = severityToApiMap[formValue] || "MEDIUM"
+      // Also set status based on severity logic (Critical/High -> APPROVED, others -> MONITORING)
+      requestBody.status = statusToApiMap[formValue === "Critical" || formValue === "High" ? "Approved" : "Monitoring"]
       continue
     }
 
@@ -225,13 +228,13 @@ export async function updateFinding(
         transformedValue = urlField.transform(formData.url)
       }
 
-      // Special handling for Domain Watch - extract domain
+      // Special handling for Domain Watch - use transformed domain directly
       if (section === "Domain Watch") {
-        const domain = extractDomainFromUrl(transformedValue)
-        if (!domain) {
-          return { success: false, error: "Please enter a valid domain URL" }
+        // Transform already extracts and validates the domain
+        if (!transformedValue) {
+          return { success: false, error: "Please enter a valid domain" }
         }
-        requestBody.domain = domain
+        requestBody.domain = transformedValue
       } else {
         // Use correct API field name
         const apiFieldName = urlField.apiField || "url"
@@ -252,8 +255,20 @@ export async function updateFinding(
   // Handle severity
   if (formData.severity) {
     const severityField = configWithRefetch.fields.severity
-    if (severityField?.transform) {
-      requestBody.severity = severityField.transform(formData.severity)
+    
+    // Special handling for Social Media: send both severity and status separately
+    if (section === "Social Media") {
+      // Send severity as severity (actual severity value)
+      requestBody.severity = severityToApiMap[formData.severity] || "MEDIUM"
+      // Also set status based on severity logic (Critical/High -> APPROVED, others -> MONITORING)
+      requestBody.status = statusToApiMap[formData.severity === "Critical" || formData.severity === "High" ? "Approved" : "Monitoring"]
+    } else {
+      // For other sections, use transform if available
+      if (severityField?.transform) {
+        requestBody.severity = severityField.transform(formData.severity)
+      } else {
+        requestBody.severity = severityToApiMap[formData.severity] || "MEDIUM"
+      }
     }
   }
 

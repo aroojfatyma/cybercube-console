@@ -1,11 +1,13 @@
 "use client"
 
+import { useState, useEffect, useMemo } from "react"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { getFindingConfig } from "../config/finding-config"
 import { severityMap } from "../utils/finding-helpers"
+import { extractDomainFromUrl, normalizeUrl } from "../utils/finding-transformers"
 
 export type WorkspaceSection = {
   label: string
@@ -35,6 +37,9 @@ type FindingFormDialogProps = {
   onSubmit: () => void
   onCancel: () => void
   isSubmitting: boolean
+  findings?: any[] // Findings array for duplicate checking (for all sections)
+  domainWatchFindings?: any[] // Deprecated - kept for backward compatibility
+  editingFinding?: any | null
 }
 
 export function FindingFormDialog({
@@ -58,7 +63,19 @@ export function FindingFormDialog({
   onSubmit,
   onCancel,
   isSubmitting,
+  findings = [], // Findings array passed from parent (for all sections)
+  domainWatchFindings = [], // Deprecated - kept for backward compatibility
+  editingFinding = null,
 }: FindingFormDialogProps) {
+  const [urlTouched, setUrlTouched] = useState(false)
+  const [urlError, setUrlError] = useState<string | null>(null)
+
+  // Reset validation state when dialog opens/closes or section changes
+  useEffect(() => {
+    setUrlTouched(false)
+    setUrlError(null)
+  }, [isOpen, formSection, formSubsection])
+
   const getSubsectionsForForm = (sectionLabel: string) => {
     const section = workspaceSections.find((item) => item.label === sectionLabel)
     if (!section || section.subsections.length === 0) {
@@ -69,9 +86,380 @@ export function FindingFormDialog({
 
   const config = getFindingConfig(formSection, formSubsection)
   const urlField = config?.fields.url
-  const urlLabel = urlField?.label || (formSection === "Email Fraud" ? "Email Address" : "URL / Asset")
-  const urlPlaceholder =
-    formSection === "Email Fraud" ? "example@email.com" : "https://example.com"
+  const urlLabel = urlField?.label || 
+    (formSection === "Email Fraud" ? "Email Address" : 
+     formSection === "Domain Watch" ? "Domain" : 
+     "URL / Asset")
+  const urlPlaceholder = useMemo(() => {
+    if (formSection === "Email Fraud") {
+      return "example@email.com"
+    }
+    if (config?.supportsBulkAdd) {
+      return isEditing 
+        ? (formSection === "Domain Watch" ? "example.com" : "https://example.com")
+        : (formSection === "Domain Watch" 
+          ? "example.com or example1.com, example2.com (comma-separated for bulk)"
+          : "https://example.com or https://example1.com, https://example2.com (comma-separated for bulk)")
+    }
+    return "https://example.com"
+  }, [formSection, config?.supportsBulkAdd, isEditing])
+
+  // Helper function to extract and normalize finding ID
+  const getEditingFindingId = (): string | null => {
+    if (!editingFinding) return null
+    return editingFinding?.findingId?.replace("FND-", "") || editingFinding?.id?.replace("FND-", "") || editingFinding?.id || null
+  }
+
+  // Helper function to normalize finding ID for comparison
+  const normalizeFindingId = (finding: any): string | null => {
+    if (!finding) return null
+    const findingId = finding.findingId?.replace("FND-", "") || finding.id?.replace("FND-", "") || finding.id
+    return findingId ? String(findingId) : null
+  }
+
+  // Parse comma-separated domains
+  const parseDomains = (value: string): string[] => {
+    if (!value.trim()) return []
+    return value
+      .split(",")
+      .map((d) => d.trim())
+      .filter((d) => d.length > 0)
+  }
+
+  // Validate URL field (single URL/domain)
+  const validateUrl = (value: string) => {
+    if (!urlField?.validate) return null
+    
+    if (urlField.required && !value.trim()) {
+      return "This field is required"
+    }
+    
+    if (value.trim() && !urlField.validate(value)) {
+      if (formSection === "Domain Watch") {
+        return "Please enter a valid domain (e.g., example.com)"
+      }
+      if (formSection === "Email Fraud") {
+        return "Please enter a valid email address"
+      }
+      // For URL fields, provide a clear error message
+      return "Please enter a valid URL (e.g., example.com or https://example.com)"
+    }
+    
+    return null
+  }
+
+  // Validate multiple domains (for bulk add)
+  const validateMultipleDomains = (domains: string[]): string[] => {
+    const errors: string[] = []
+    
+    domains.forEach((domain) => {
+      const error = validateUrl(domain)
+      if (error) {
+        errors.push(`${domain}: ${error}`)
+      }
+    })
+    
+    return errors
+  }
+
+  // Handle URL blur
+  const handleUrlBlur = () => {
+    setUrlTouched(true)
+    
+    // Check if bulk add (comma-separated) - based on config and not in edit mode
+    const isBulkAdd = !isEditing && config?.supportsBulkAdd && formUrl.includes(",")
+    
+    if (isBulkAdd) {
+      // Parse domains
+      const domains = parseDomains(formUrl)
+      
+      if (domains.length === 0) {
+        setUrlError("Please enter at least one domain")
+        return
+      }
+
+      // Validate all domains
+      const formatErrors = validateMultipleDomains(domains)
+      
+      // Check duplicates for all domains
+      const duplicateErrors = checkDuplicateDomains(domains)
+      
+      // Combine all errors
+      const allErrors = [...formatErrors, ...duplicateErrors]
+      
+      if (allErrors.length > 0) {
+        setUrlError(allErrors.join(". "))
+      } else {
+        setUrlError(null)
+      }
+    } else {
+      // Single domain validation (existing logic)
+      const formatError = validateUrl(formUrl)
+      if (formatError) {
+        setUrlError(formatError)
+        return
+      }
+
+      const duplicateError = checkDuplicateDomain(formUrl)
+      if (duplicateError) {
+        setUrlError(duplicateError)
+        return
+      }
+
+      setUrlError(null)
+    }
+  }
+
+  // Handle URL change
+  const handleUrlChange = (value: string) => {
+    onUrlChange(value)
+    // Clear error when user starts typing again
+    if (urlError) {
+      setUrlError(null)
+    }
+  }
+
+  // Check for duplicate domain (single domain) - works for all sections
+  const checkDuplicateDomain = (value: string): string | null => {
+    if (!config || !value.trim() || !formOrganizationId) {
+      return null
+    }
+
+    const urlField = config?.fields.url
+
+    if (urlField?.transform) {
+      // Extract domain from form input
+      const newDomain = urlField.transform(value)
+
+      if (newDomain) {
+        // Get the ID of the finding being edited (if any)
+        const editingFindingId = getEditingFindingId()
+
+        // Check if this domain/URL/email already exists for the selected organization
+        const duplicate = findings.find((finding: any) => {
+          // Skip the finding being edited
+          if (isEditing && editingFindingId) {
+            const findingId = normalizeFindingId(finding)
+            if (findingId && editingFindingId && findingId === editingFindingId) {
+              return false
+            }
+          }
+
+          // Check if finding belongs to the selected organization
+          const findingOrgId = finding.organization?.id || finding.organizationId
+          if (findingOrgId !== formOrganizationId) {
+            return false
+          }
+
+          // Check if finding is in the same subsection (normalize subsection for comparison)
+          // For sections without subsections, subsection might be empty string or section label
+          const normalizedFormSubsection = formSubsection === formSection ? "" : (formSubsection || "")
+          const normalizedFindingSubsection = finding.subsection === finding.section ? "" : (finding.subsection || "")
+          if (normalizedFormSubsection !== normalizedFindingSubsection) {
+            return false // Different subsection, not a duplicate
+          }
+
+          // Extract value from finding based on section type
+          let existingValue: string | null = null
+          if (formSection === "Domain Watch") {
+            existingValue = finding.domain || (finding.url ? extractDomainFromUrl(normalizeUrl(finding.url)) : null)
+          } else if (formSection === "Email Fraud") {
+            existingValue = finding.emailAddress || finding.url || null
+          } else {
+            // For URL-based sections, normalize and extract domain for comparison (ignore protocol)
+            if (finding.url) {
+              const normalizedExisting = normalizeUrl(finding.url)
+              const existingDomain = extractDomainFromUrl(normalizedExisting)
+              existingValue = existingDomain || normalizedExisting
+            } else {
+              existingValue = null
+            }
+          }
+
+          // Normalize newDomain for comparison (extract domain if it's a URL)
+          let normalizedNewDomain = newDomain
+          if (formSection !== "Domain Watch" && formSection !== "Email Fraud") {
+            // For URL sections, extract domain for comparison
+            const normalizedNew = normalizeUrl(newDomain)
+            const extractedDomain = extractDomainFromUrl(normalizedNew)
+            normalizedNewDomain = extractedDomain || normalizedNew
+          }
+
+          // Compare values (case-insensitive)
+          return existingValue && existingValue.toLowerCase() === normalizedNewDomain.toLowerCase()
+        })
+
+        if (duplicate) {
+          const fieldLabel = formSection === "Email Fraud" ? "email address" : formSection === "Domain Watch" ? "domain" : "URL"
+          return `${newDomain} is already added for this organization`
+        }
+      }
+    }
+
+    return null
+  }
+
+  // Check for duplicate domains (multiple domains) - works for all sections
+  const checkDuplicateDomains = (domains: string[]): string[] => {
+    if (!config?.supportsBulkAdd || !formOrganizationId) {
+      return []
+    }
+
+    const urlField = config?.fields.url
+    const errors: string[] = []
+
+    if (urlField?.transform) {
+      // Get the ID of the finding being edited (if any)
+      const editingFindingId = getEditingFindingId()
+
+      // First, check for duplicates within the input itself
+      const normalizedDomains = domains
+        .map((domain) => urlField.transform(domain))
+        .filter((domain): domain is string => domain !== null && domain !== undefined)
+      
+      const seenInInput = new Map<string, number>() // Track lowercase domain -> first occurrence index
+      const duplicatesInInput = new Set<string>() // Track lowercase domains that are duplicates
+      
+      normalizedDomains.forEach((domain, index) => {
+        const lowerDomain = domain.toLowerCase()
+        if (seenInInput.has(lowerDomain)) {
+          // This is a duplicate - mark it
+          duplicatesInInput.add(lowerDomain)
+        } else {
+          // First time seeing this domain
+          seenInInput.set(lowerDomain, index)
+        }
+      })
+      
+      // Add errors for duplicates within input (only once per duplicate domain)
+      duplicatesInInput.forEach((lowerDomain) => {
+        const firstIndex = seenInInput.get(lowerDomain)
+        if (firstIndex !== undefined) {
+          errors.push(`${normalizedDomains[firstIndex]} appears multiple times in your input`)
+        }
+      })
+
+      // Then check against existing findings
+      domains.forEach((domain) => {
+        const newDomain = urlField.transform(domain)
+
+        if (newDomain) {
+          const lowerNewDomain = newDomain.toLowerCase()
+          // Skip if this domain is a duplicate within input
+          if (duplicatesInInput.has(lowerNewDomain)) {
+            return
+          }
+
+          const duplicate = findings.find((finding: any) => {
+            // Skip the finding being edited
+            if (isEditing && editingFindingId) {
+              const findingId = normalizeFindingId(finding)
+              if (findingId && editingFindingId && findingId === editingFindingId) {
+                return false
+              }
+            }
+
+            const findingOrgId = finding.organization?.id || finding.organizationId
+            if (findingOrgId !== formOrganizationId) {
+              return false
+            }
+
+            // Check if finding is in the same subsection (normalize subsection for comparison)
+            // For sections without subsections, subsection might be empty string or section label
+            const normalizedFormSubsection = formSubsection === formSection ? "" : (formSubsection || "")
+            const normalizedFindingSubsection = finding.subsection === finding.section ? "" : (finding.subsection || "")
+            if (normalizedFormSubsection !== normalizedFindingSubsection) {
+              return false // Different subsection, not a duplicate
+            }
+
+            // Extract value from finding based on section type
+            let existingValue: string | null = null
+            if (formSection === "Domain Watch") {
+              existingValue = finding.domain || (finding.url ? extractDomainFromUrl(normalizeUrl(finding.url)) : null)
+            } else if (formSection === "Email Fraud") {
+              existingValue = finding.emailAddress || finding.url || null
+            } else {
+              // For URL-based sections, normalize and extract domain for comparison (ignore protocol)
+              if (finding.url) {
+                const normalizedExisting = normalizeUrl(finding.url)
+                const existingDomain = extractDomainFromUrl(normalizedExisting)
+                existingValue = existingDomain || normalizedExisting
+              } else {
+                existingValue = null
+              }
+            }
+            
+            // Normalize newDomain for comparison (extract domain if it's a URL)
+            let normalizedNewDomain = newDomain
+            if (formSection !== "Domain Watch" && formSection !== "Email Fraud") {
+              // For URL sections, extract domain for comparison
+              const normalizedNew = normalizeUrl(newDomain)
+              const extractedDomain = extractDomainFromUrl(normalizedNew)
+              normalizedNewDomain = extractedDomain || normalizedNew
+            }
+            
+            return existingValue && existingValue.toLowerCase() === normalizedNewDomain.toLowerCase()
+          })
+
+          if (duplicate) {
+            errors.push(`${newDomain} is already added for this organization`)
+          }
+        }
+      })
+    }
+
+    return errors
+  }
+
+  // Handle form submit with validation
+  const handleSubmit = () => {
+    setUrlTouched(true)
+    
+    // Check if bulk add (comma-separated) - based on config and not in edit mode
+    const isBulkAdd = !isEditing && config?.supportsBulkAdd && formUrl.includes(",")
+    
+    if (isBulkAdd) {
+      // Parse domains
+      const domains = parseDomains(formUrl)
+      
+      if (domains.length === 0) {
+        setUrlError("Please enter at least one domain")
+        return
+      }
+
+      // Validate all domains
+      const formatErrors = validateMultipleDomains(domains)
+      
+      // Check duplicates for all domains
+      const duplicateErrors = checkDuplicateDomains(domains)
+      
+      // Combine all errors
+      const allErrors = [...formatErrors, ...duplicateErrors]
+      
+      if (allErrors.length > 0) {
+        setUrlError(allErrors.join(". "))
+        return
+      }
+      
+      // All valid - proceed with bulk creation
+      onSubmit()
+    } else {
+      // Single domain validation (existing logic)
+      const formatError = validateUrl(formUrl)
+      if (formatError) {
+        setUrlError(formatError)
+        return
+      }
+
+      const duplicateError = checkDuplicateDomain(formUrl)
+      if (duplicateError) {
+        setUrlError(duplicateError)
+        return
+      }
+
+      onSubmit()
+    }
+  }
 
   return (
     <Dialog open={isOpen} onOpenChange={onOpenChange}>
@@ -146,8 +534,13 @@ export function FindingFormDialog({
             <Input
               placeholder={urlPlaceholder}
               value={formUrl}
-              onChange={(e) => onUrlChange(e.target.value)}
+              onChange={(e) => handleUrlChange(e.target.value)}
+              onBlur={handleUrlBlur}
+              className={urlTouched && urlError ? "border-red-500 focus-visible:ring-red-500" : ""}
             />
+            {urlTouched && urlError && (
+              <p className="text-xs text-red-500">{urlError}</p>
+            )}
           </div>
           <div className="space-y-2">
             <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Severity</p>
@@ -174,7 +567,7 @@ export function FindingFormDialog({
           </div>
         </div>
         <DialogFooter>
-          <Button onClick={onSubmit} disabled={isSubmitting}>
+          <Button onClick={handleSubmit} disabled={isSubmitting}>
             {isSubmitting
               ? isEditing
                 ? "Updating..."

@@ -45,7 +45,8 @@ import { FindingTable } from "./components/FindingTable"
 import { FindingDetailPanel } from "./components/FindingDetailPanel"
 import { FindingFormDialog } from "./components/FindingFormDialog"
 import { createFinding, updateFinding, deleteFinding, updateFindingStatus } from "./services/finding-service"
-import { extractFindingId, extractOrgIdFromFinding } from "./utils/finding-transformers"
+import { extractFindingId, extractOrgIdFromFinding, extractDomainFromUrl, normalizeUrl } from "./utils/finding-transformers"
+import { getFindingConfig } from "./config/finding-config"
 import { mockFindings } from "./data/mock-findings"
 
 const workspaceSections: WorkspaceSection[] = [
@@ -271,6 +272,49 @@ export default function WorkspacePage() {
     })
   }, [allFindings, currentSection.label, resolvedActiveSubsection])
 
+  // Get findings for the current form section (for duplicate checking in dialog)
+  const formFindings = useMemo(() => {
+    switch (formSection) {
+      case "Domain Watch":
+        return domainWatchFindings
+      case "Social Media":
+        return socialMediaFindings
+      case "Data Exposure":
+        return dataExposureFindings
+      case "Malicious Sites":
+        return maliciousSitesFindings
+      case "Fake Ads":
+        return fakeAdsFindings
+      case "Fake Hiring":
+        return fakeHiringFindings
+      case "Rogue Apps":
+        return rogueAppsFindings
+      case "Lead Generation":
+        return leadGenerationFindings
+      case "Email Fraud":
+        return emailFraudFindings
+      case "Fake Location":
+        return fakeLocationFindings
+      case "Malware":
+        return malwareFindings
+      default:
+        return []
+    }
+  }, [
+    formSection,
+    domainWatchFindings,
+    socialMediaFindings,
+    dataExposureFindings,
+    maliciousSitesFindings,
+    fakeAdsFindings,
+    fakeHiringFindings,
+    rogueAppsFindings,
+    leadGenerationFindings,
+    emailFraudFindings,
+    fakeLocationFindings,
+    malwareFindings,
+  ])
+
   const dateRange = useMemo(() => {
     if (dateRangePreset === "Custom") {
       return {
@@ -297,7 +341,7 @@ export default function WorkspacePage() {
         finding.metadata?.type?.toLowerCase().includes(normalized) ||
         finding.metadata?.tags?.some((tag: string) => tag.toLowerCase().includes(normalized)) ||
         finding.evidence?.text?.toLowerCase().includes(normalized)
-
+      
       // Parse date
       let createdDate: Date
       try {
@@ -314,10 +358,10 @@ export default function WorkspacePage() {
       } catch {
         createdDate = new Date()
       }
-
+      
       const createdDateOnly = createdDate.toISOString().slice(0, 10)
       const matchesDate = createdDateOnly >= dateRange.from && createdDateOnly <= dateRange.to
-
+      
       return matchesSearch && matchesDate
     })
   }, [activeFindings, dateRange.from, dateRange.to, searchQuery])
@@ -332,8 +376,8 @@ export default function WorkspacePage() {
   const statusCounts = useMemo(() => {
     const base = ["Monitoring", "Approved", "Disregarded", "Pending"].reduce<Record<string, number>>(
       (acc, status) => {
-        acc[status] = 0
-        return acc
+      acc[status] = 0
+      return acc
       },
       {},
     )
@@ -404,7 +448,7 @@ export default function WorkspacePage() {
       setSelectedFindingId(filteredActiveFindings[0].id)
     }
   }, [filteredActiveFindings, selectedFindingId])
-
+  
   // Fetch domain details when Domain Watch finding is selected
   useEffect(() => {
     const fetchDomainDetails = async () => {
@@ -412,19 +456,19 @@ export default function WorkspacePage() {
         setDomainDetails(null)
         return
       }
-
+      
       const finding = filteredActiveFindings.find((f) => f.id === selectedFindingId)
-
+      
       if (finding?.section !== "Domain Watch") {
         setDomainDetails(null)
         return
       }
-
+      
       setIsLoadingDomainDetails(true)
-
+      
       try {
         const domainId = extractFindingId(finding) || selectedFindingId
-
+        
         if (!domainId) {
           toast({
             title: "Error",
@@ -434,19 +478,19 @@ export default function WorkspacePage() {
           setDomainDetails(null)
           return
         }
-
+        
         const response = await apiClient.get(`/domain-watch/impersonated-domains/${domainId}`)
-
+        
         if (response.error) {
           toast({
             title: "Error",
-            description: response.error?.message || response.error || "Failed to fetch domain details",
+            description: response.error || response.message || "Failed to fetch domain details",
             variant: "destructive",
           })
           setDomainDetails(null)
           return
         }
-
+        
         if (response.data) {
           setDomainDetails(response.data)
         }
@@ -461,7 +505,7 @@ export default function WorkspacePage() {
         setIsLoadingDomainDetails(false)
       }
     }
-
+    
     fetchDomainDetails()
   }, [selectedFindingId, isDetailsOpen, filteredActiveFindings, toast])
 
@@ -475,40 +519,110 @@ export default function WorkspacePage() {
       })
       return
     }
-
+    
     setIsCreatingFinding(true)
-
+    
     try {
-      const result = await createFinding(
-        formSection,
-        formSubsection,
-        {
-          url: formUrl,
-          tags: formTags,
-          severity: formSeverity,
-          organizationId: formOrganizationId,
-        },
-        refetchFunctions,
-      )
-
-      if (!result.success) {
-        toast({
-          title: "Error",
-          description: result.error || "Failed to create finding",
-          variant: "destructive",
+      // Check if bulk add (comma-separated) - based on config
+      const config = getFindingConfig(formSection, formSubsection)
+      const isBulkAdd = config?.supportsBulkAdd && formUrl.includes(",")
+      
+      if (isBulkAdd) {
+        // Parse domains and deduplicate
+        const parsedDomains = formUrl
+          .split(",")
+          .map((d) => d.trim())
+          .filter((d) => d.length > 0)
+        
+        // Deduplicate domains (case-insensitive) to avoid unnecessary API calls
+        // Keep first occurrence of each unique domain
+        const seenDomains = new Set<string>()
+        const uniqueDomains = parsedDomains.filter((domain) => {
+          // Normalize domain for deduplication
+          const normalized = normalizeUrl(domain)
+          const extracted = extractDomainFromUrl(normalized)
+          const key = extracted?.toLowerCase() || domain.toLowerCase()
+          
+          if (seenDomains.has(key)) {
+            return false // Skip duplicate
+          }
+          seenDomains.add(key)
+          return true // Keep first occurrence
         })
-        return
+        
+        let successCount = 0
+        let errorCount = 0
+        const errors: string[] = []
+        
+        // Create finding for each unique domain
+        for (const domain of uniqueDomains) {
+          const result = await createFinding(
+            formSection,
+            formSubsection,
+            {
+              url: domain,
+              tags: formTags,
+              severity: formSeverity,
+              organizationId: formOrganizationId,
+            },
+            refetchFunctions,
+          )
+          
+          if (result.success) {
+            successCount++
+          } else {
+            errorCount++
+            errors.push(`${domain}: ${result.error || "Failed"}`)
+          }
+        }
+        
+        // Show summary
+        if (errorCount === 0) {
+          toast({
+            title: "Success",
+            description: `${successCount} domain${successCount > 1 ? "s" : ""} added successfully`,
+          })
+        } else {
+          toast({
+            title: "Partial Success",
+            description: `${successCount} added, ${errorCount} failed. ${errors.join(". ")}`,
+            variant: "destructive",
+          })
+        }
+      } else {
+        // Single domain creation (existing logic)
+        const result = await createFinding(
+          formSection,
+          formSubsection,
+          {
+            url: formUrl,
+            tags: formTags,
+            severity: formSeverity,
+            organizationId: formOrganizationId,
+          },
+          refetchFunctions,
+        )
+
+        if (!result.success) {
+          toast({
+            title: "Error",
+            description: result.error || "Failed to create finding",
+            variant: "destructive",
+          })
+          return
+        }
+        
+        toast({
+          title: "Success",
+          description: "Finding created successfully",
+        })
       }
-
-      toast({
-        title: "Success",
-        description: "Finding created successfully",
-      })
-
+      
       // Reset form
       setFormUrl("")
       setFormTags("")
-      setFormSeverity("Medium")
+      const resetConfig = getFindingConfig(formSection, formSubsection)
+      setFormSeverity(resetConfig?.defaultSeverity || "Medium")
       setFormOrganizationId(availableOrganizations[0]?.id || null)
       setShowDialog(false)
     } catch (error: any) {
@@ -536,18 +650,18 @@ export default function WorkspacePage() {
   const handleUpdateFinding = useCallback(async () => {
     if (!editingFinding) return
 
-    if (!formUrl.trim()) {
-      toast({
-        title: "Validation Error",
-        description: "URL/Asset is required",
-        variant: "destructive",
-      })
-      return
-    }
-
-    setIsCreatingFinding(true)
-
-    try {
+      if (!formUrl.trim()) {
+        toast({
+          title: "Validation Error",
+          description: "URL/Asset is required",
+          variant: "destructive",
+        })
+        return
+      }
+      
+      setIsCreatingFinding(true)
+      
+      try {
       const result = await updateFinding(
         editingFinding,
         {
@@ -560,51 +674,68 @@ export default function WorkspacePage() {
       )
 
       if (!result.success) {
-        toast({
-          title: "Error",
+          toast({
+            title: "Error",
           description: result.error || "Failed to update finding",
-          variant: "destructive",
-        })
-        return
-      }
-
-      toast({
-        title: "Success",
+            variant: "destructive",
+          })
+          return
+        }
+        
+        toast({
+          title: "Success",
         description: "Finding updated successfully",
-      })
-
-      // Reset form
-      setFormUrl("")
-      setFormTags("")
-      setFormSeverity("Medium")
+        })
+        
+        // Reset form
+        setFormUrl("")
+        setFormTags("")
+        const resetConfig = getFindingConfig(formSection, formSubsection)
+        setFormSeverity(resetConfig?.defaultSeverity || "Medium")
       setIsEditingFinding(false)
       setEditingFinding(null)
-      setShowDialog(false)
-    } catch (error: any) {
-      toast({
-        title: "Error",
+        setShowDialog(false)
+      } catch (error: any) {
+        toast({
+          title: "Error",
         description: error?.message || "Failed to update finding",
-        variant: "destructive",
-      })
-    } finally {
-      setIsCreatingFinding(false)
-    }
-  }, [editingFinding, formUrl, formTags, formSeverity, formOrganizationId, refetchFunctions, toast])
+          variant: "destructive",
+        })
+      } finally {
+        setIsCreatingFinding(false)
+      }
+  }, [editingFinding, formUrl, formTags, formSeverity, formSection, formSubsection, formOrganizationId, refetchFunctions, toast])
 
   // Handle editing a finding
   const handleEditFinding = useCallback((finding: any) => {
     const findingOrgId = extractOrgIdFromFinding(finding, availableOrganizations[0]?.id || selectedOrganizationId)
     setFormOrganizationId(findingOrgId)
-    setEditingFinding(finding)
-    setFormUrl(finding.url || finding.emailAddress || "")
-    setFormTags(finding.metadata?.tags?.join(", ") || "")
-    setFormSeverity(finding.severity || "Medium")
+      setEditingFinding(finding)
+    // For Domain Watch, use domain field (or extract from url if domain not available); for Email Fraud, use emailAddress; otherwise use url
+    let urlValue = ""
+    if (finding.section === "Domain Watch") {
+      urlValue = finding.domain || ""
+      // If domain field is empty but url exists, extract domain from url
+      if (!urlValue && finding.url) {
+        const extracted = extractDomainFromUrl(normalizeUrl(finding.url))
+        urlValue = extracted || finding.url
+      }
+    } else if (finding.section === "Email Fraud") {
+      urlValue = finding.emailAddress || ""
+    } else {
+      urlValue = finding.url || ""
+    }
+    setFormUrl(urlValue)
+      setFormTags(finding.metadata?.tags?.join(", ") || "")
+      // Use finding's severity or config default
+      const editConfig = getFindingConfig(finding.section || formSection, finding.subsection || formSubsection)
+      setFormSeverity(finding.severity || editConfig?.defaultSeverity || "Medium")
     setFormSection(finding.section || workspaceSections[0].label)
     setFormSubsection(finding.subsection || "")
-    setIsEditingFinding(true)
-    setShowDialog(true)
+      setIsEditingFinding(true)
+      setShowDialog(true)
   }, [availableOrganizations, selectedOrganizationId])
-
+  
   // Handle deleting a finding
   const handleDeleteFinding = useCallback((finding: any) => {
     const editableSections = [
@@ -626,23 +757,23 @@ export default function WorkspacePage() {
       setDeleteModalOpen(true)
       return
     }
-
+    
     toast({
       title: "Not implemented",
       description: "Deleting findings for this section is not yet implemented",
       variant: "destructive",
     })
   }, [toast])
-
+  
   // Confirm delete
   const confirmDeleteFinding = useCallback(async () => {
     if (!findingToDelete) return
-
+    
     setIsDeletingFinding(findingToDelete.id)
-
+    
     try {
       const result = await deleteFinding(findingToDelete, refetchFunctions)
-
+      
       if (!result.success) {
         toast({
           title: "Error",
@@ -651,15 +782,15 @@ export default function WorkspacePage() {
         })
         return
       }
-
+      
       toast({
         title: "Success",
         description: "Finding deleted successfully",
       })
-
+      
       setDeleteModalOpen(false)
       setFindingToDelete(null)
-
+      
       // Close details panel if deleted finding was selected
       if (selectedFindingId === findingToDelete.id) {
         setSelectedFindingId("")
@@ -679,9 +810,9 @@ export default function WorkspacePage() {
   // Handle status change
   const handleFindingStatusChange = useCallback(
     async (findingId: string, nextStatus: string) => {
-      const finding = allFindings.find((f) => f.id === findingId)
-      const currentStatus = statusOverrides[findingId] ?? finding?.status
-
+    const finding = allFindings.find((f) => f.id === findingId)
+    const currentStatus = statusOverrides[findingId] ?? finding?.status
+    
       if (!finding) return
 
       // Check if it's an API-managed section
@@ -700,88 +831,88 @@ export default function WorkspacePage() {
       ]
 
       if (apiSections.includes(finding.section)) {
-        setIsUpdatingStatus(findingId)
-
-        try {
+      setIsUpdatingStatus(findingId)
+      
+      try {
           const result = await updateFindingStatus(finding, nextStatus, refetchFunctions)
-
+        
           if (!result.success) {
-            toast({
-              title: "Error",
-              description: result.error || "Failed to update status",
-              variant: "destructive",
-            })
-            return
-          }
-
-          // Update local state
-          setStatusOverrides((prev) => ({
-            ...prev,
-            [findingId]: nextStatus,
-          }))
-
-          toast({
-            title: "Success",
-            description: "Status updated successfully",
-          })
-        } catch (error: any) {
           toast({
             title: "Error",
-            description: error?.message || "Failed to update status",
+              description: result.error || "Failed to update status",
             variant: "destructive",
           })
-        } finally {
-          setIsUpdatingStatus(null)
+          return
         }
-        return
+        
+        // Update local state
+        setStatusOverrides((prev) => ({
+          ...prev,
+          [findingId]: nextStatus,
+        }))
+        
+        toast({
+          title: "Success",
+          description: "Status updated successfully",
+        })
+      } catch (error: any) {
+        toast({
+          title: "Error",
+          description: error?.message || "Failed to update status",
+          variant: "destructive",
+        })
+      } finally {
+        setIsUpdatingStatus(null)
       }
-
-      // For other findings, just update local state
-      setStatusOverrides((prev) => ({
-        ...prev,
-        [findingId]: nextStatus,
-      }))
+      return
+    }
+    
+    // For other findings, just update local state
+    setStatusOverrides((prev) => ({
+      ...prev,
+      [findingId]: nextStatus,
+    }))
 
       // Handle promotion to incident for non-API sections
       if (nextStatus === "Approved" && currentStatus !== "Approved") {
         const incidentType = normalizeIncidentType(finding.metadata?.type || finding.subsection || finding.section)
-        const incidentStatus = getInitialIncidentStatus(activeOrgId, incidentType)
-        const timestamp = new Date().toISOString()
-        const incidentId = finding.id.replace("FND-", "")
-        addPromotedIncident({
-          id: incidentId,
-          findingId: finding.id,
-          title: finding.title,
+      const incidentStatus = getInitialIncidentStatus(activeOrgId, incidentType)
+      const timestamp = new Date().toISOString()
+      const incidentId = finding.id.replace("FND-", "")
+      addPromotedIncident({
+        id: incidentId,
+        findingId: finding.id,
+        title: finding.title,
           summary: finding.evidence?.text || "",
-          url: finding.url,
+        url: finding.url,
           platform: finding.metadata?.platform || "",
-          organizationId: activeOrgId,
-          organizationName: activeOrgName,
-          severity: finding.severity,
-          status: incidentStatus,
-          type: incidentType,
-          source: finding.source,
-          added: timestamp,
-          modified: timestamp,
-          promotionTimestamp: timestamp,
+        organizationId: activeOrgId,
+        organizationName: activeOrgName,
+        severity: finding.severity,
+        status: incidentStatus,
+        type: incidentType,
+        source: finding.source,
+        added: timestamp,
+        modified: timestamp,
+        promotionTimestamp: timestamp,
           screenshots: finding.evidence?.screenshots || [],
-          comments: [],
-          timeline: [
-            {
-              id: `t-${incidentId}-promotion`,
-              type: "created",
-              label: `Promoted from Workspace as ${incidentStatus}`,
-              time: timestamp,
-            },
-          ],
-        })
-        toast({
-          title: "Finding promoted",
-          description: enablePreAuthorizationRules
-            ? `Incident starts as ${incidentStatus}.`
-            : "Incident starts as In-Review.",
-        })
-      }
+        comments: [],
+        timeline: [
+          {
+            id: `t-${incidentId}-promotion`,
+            type: "created",
+            label: `Promoted from Workspace as ${incidentStatus}`,
+            time: timestamp,
+          },
+        ],
+      })
+      toast({
+        title: "Finding promoted",
+        description: enablePreAuthorizationRules
+          ? `Incident starts as ${incidentStatus}.`
+          : "Incident starts as In-Review.",
+      })
+    }
     },
     [allFindings, statusOverrides, refetchFunctions, activeOrgId, activeOrgName, toast],
   )
@@ -794,7 +925,9 @@ export default function WorkspacePage() {
     setEditingFinding(null)
     setFormUrl("")
     setFormTags("")
-    setFormSeverity("Medium")
+    // Use config default severity
+    const config = getFindingConfig(section, subsection)
+    setFormSeverity(config?.defaultSeverity || "Medium")
     setFormOrganizationId(availableOrganizations[0]?.id || null)
     setShowDialog(true)
   }, [availableOrganizations])
@@ -853,8 +986,8 @@ export default function WorkspacePage() {
           activeSection={activeSection}
           onSectionChange={(section) => {
             setActiveSection(section)
-            setActiveSubsection("")
-          }}
+                    setActiveSubsection("")
+                  }}
         />
 
         <div className="space-y-4">
@@ -871,11 +1004,11 @@ export default function WorkspacePage() {
               statusCounts={statusCounts}
               baseFilteredFindingsLength={baseFilteredFindings.length}
               onClearFilters={() => {
-                setStatusFilter("All")
-                setDateRangePreset("Last 30 days")
-                setCustomDateRange({ from: "", to: "" })
-                setSearchQuery("")
-              }}
+                    setStatusFilter("All")
+                    setDateRangePreset("Last 30 days")
+                    setCustomDateRange({ from: "", to: "" })
+                    setSearchQuery("")
+                  }}
             />
             <CardContent className="space-y-6">
               <div className="space-y-4">
@@ -886,8 +1019,8 @@ export default function WorkspacePage() {
                   selectedFindingId={selectedFindingId}
                   onFindingSelect={(id) => {
                     setSelectedFindingId(id)
-                    setIsDetailsOpen(true)
-                  }}
+                                    setIsDetailsOpen(true)
+                                  }}
                   statusOverrides={statusOverrides}
                   onStatusChange={handleFindingStatusChange}
                   isUpdatingStatus={isUpdatingStatus}
@@ -936,16 +1069,20 @@ export default function WorkspacePage() {
         onTagsChange={setFormTags}
         onSeverityChange={setFormSeverity}
         onOrganizationChange={setFormOrganizationId}
+        findings={formFindings}
+        domainWatchFindings={domainWatchFindings} // Deprecated but kept for backward compatibility
+        editingFinding={editingFinding}
         onSubmit={isEditingFinding ? handleUpdateFinding : handleCreateFinding}
         onCancel={() => {
-          setShowDialog(false)
-          setIsEditingFinding(false)
-          setEditingFinding(null)
-          setFormUrl("")
-          setFormTags("")
-          setFormSeverity("Medium")
-          setFormOrganizationId(availableOrganizations[0]?.id || null)
-        }}
+                setShowDialog(false)
+                setIsEditingFinding(false)
+                setEditingFinding(null)
+                setFormUrl("")
+                setFormTags("")
+                const cancelConfig = getFindingConfig(formSection, formSubsection)
+                setFormSeverity(cancelConfig?.defaultSeverity || "Medium")
+                setFormOrganizationId(availableOrganizations[0]?.id || null)
+              }}
         isSubmitting={isCreatingFinding}
       />
 

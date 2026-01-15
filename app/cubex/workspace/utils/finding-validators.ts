@@ -11,12 +11,40 @@ export const isValidDomain = (domain: string): boolean => {
 export const isValidUrl = (url: string): boolean => {
   if (!url || !url.trim()) return false
   
+  const trimmed = url.trim()
+  
+  // If it already has protocol, validate as-is
+  if (trimmed.startsWith('http://') || trimmed.startsWith('https://')) {
+    try {
+      const urlObj = new URL(trimmed)
+      // Check for valid protocol
+      if (urlObj.protocol !== 'http:' && urlObj.protocol !== 'https:') {
+        return false
+      }
+      // Validate that hostname is a valid domain (must have TLD like .com)
+      const hostname = urlObj.hostname
+      if (!hostname) return false
+      // Check if hostname is a valid domain format (must have at least one dot and TLD)
+      const domainPattern = /^[a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(\.[a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)*\.[a-zA-Z]{2,}$/
+      return domainPattern.test(hostname)
+    } catch {
+      return false
+    }
+  }
+  
+  // If no protocol, check if it's a valid domain format (must have at least one dot and TLD)
+  // This prevents accepting just "example" or "xyz" without a domain
+  const domainPattern = /^[a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(\.[a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)*\.[a-zA-Z]{2,}$/
+  if (!domainPattern.test(trimmed)) {
+    return false
+  }
+  
+  // If it's a valid domain format, normalize and validate as URL
+  const normalized = `https://${trimmed}`
   try {
-    const urlObj = new URL(url.trim())
-    // Check for valid protocol (http or https)
-    return urlObj.protocol === 'http:' || urlObj.protocol === 'https:'
+    const urlObj = new URL(normalized)
+    return urlObj.protocol === 'https:'
   } catch {
-    // If URL parsing fails, it's invalid
     return false
   }
 }

@@ -38,6 +38,8 @@ export type FindingConfig = {
   defaultValues: {
     [key: string]: any
   }
+  defaultSeverity: string // Default severity for form (e.g., "Low", "High", "Medium")
+  supportsBulkAdd: boolean // Whether this finding type supports bulk add (comma-separated)
   refetch: () => Promise<void>
   getEndpointForSubsection?: (subsection: string) => {
     create: string
@@ -67,9 +69,13 @@ export const FINDING_CONFIG: Record<string, Record<string, FindingConfig>> = {
             return extractDomainFromUrl(normalized)
           },
           validate: (url: string) => {
+            if (!url || !url.trim()) return false
+            // Normalize URL (adds protocol if missing)
             const normalized = normalizeUrl(url.trim())
+            // Extract domain from URL (handles both URLs with protocol and plain domains)
             const domain = extractDomainFromUrl(normalized)
-            return domain !== null
+            // Validate that we got a valid domain
+            return domain !== null && isValidDomain(domain)
           },
           apiField: "domain",
           required: true,
@@ -90,6 +96,8 @@ export const FINDING_CONFIG: Record<string, Record<string, FindingConfig>> = {
       defaultValues: {
         status: "MONITOR",
       },
+      defaultSeverity: "Low",
+      supportsBulkAdd: true,
       refetch: async () => {
         // Will be injected from component
         throw new Error("refetch not injected")
@@ -107,9 +115,9 @@ export const FINDING_CONFIG: Record<string, Record<string, FindingConfig>> = {
         },
         severity: {
           transform: (severity: string) => {
-            // Special logic: Critical -> Approved, others -> Monitoring
+            // Special logic: Critical/High -> Approved, others -> Monitoring
             // Note: This maps to 'status' field in API, not 'severity' (handled in service)
-            return statusToApiMap[severity === "Critical" ? "Approved" : "Monitoring"]
+            return statusToApiMap[severity === "Critical" || severity === "High" ? "Approved" : "Monitoring"]
           },
         },
         tags: {
@@ -123,8 +131,10 @@ export const FINDING_CONFIG: Record<string, Record<string, FindingConfig>> = {
         },
       },
       defaultValues: {
-        status: "MONITOR",
+        status: "APPROVED",
       },
+      defaultSeverity: "High",
+      supportsBulkAdd: true,
       refetch: async () => {
         throw new Error("refetch not injected")
       },
@@ -139,7 +149,9 @@ export const FINDING_CONFIG: Record<string, Record<string, FindingConfig>> = {
         },
         severity: {
           transform: (severity: string) => {
-            return statusToApiMap[severity === "Critical" ? "Approved" : "Monitoring"]
+            // Special logic: Critical/High -> Approved, others -> Monitoring
+            // Note: This maps to 'status' field in API, not 'severity' (handled in service)
+            return statusToApiMap[severity === "Critical" || severity === "High" ? "Approved" : "Monitoring"]
           },
         },
         tags: {
@@ -156,8 +168,10 @@ export const FINDING_CONFIG: Record<string, Record<string, FindingConfig>> = {
         },
       },
       defaultValues: {
-        status: "MONITOR",
+        status: "APPROVED",
       },
+      defaultSeverity: "High",
+      supportsBulkAdd: true,
       refetch: async () => {
         throw new Error("refetch not injected")
       },
@@ -183,8 +197,10 @@ export const FINDING_CONFIG: Record<string, Record<string, FindingConfig>> = {
         },
       },
       defaultValues: {
-        status: "MONITOR",
+        status: "APPROVED",
       },
+      defaultSeverity: "High",
+      supportsBulkAdd: true,
       refetch: async () => {
         throw new Error("refetch not injected")
       },
@@ -208,8 +224,10 @@ export const FINDING_CONFIG: Record<string, Record<string, FindingConfig>> = {
         },
       },
       defaultValues: {
-        status: "MONITOR",
+        status: "APPROVED",
       },
+      defaultSeverity: "Low",
+      supportsBulkAdd: true,
       refetch: async () => {
         throw new Error("refetch not injected")
       },
@@ -233,8 +251,10 @@ export const FINDING_CONFIG: Record<string, Record<string, FindingConfig>> = {
         },
       },
       defaultValues: {
-        status: "MONITOR",
+        status: "APPROVED",
       },
+      defaultSeverity: "High",
+      supportsBulkAdd: true,
       refetch: async () => {
         throw new Error("refetch not injected")
       },
@@ -258,8 +278,10 @@ export const FINDING_CONFIG: Record<string, Record<string, FindingConfig>> = {
         },
       },
       defaultValues: {
-        status: "MONITOR",
+        status: "APPROVED",
       },
+      defaultSeverity: "High",
+      supportsBulkAdd: true,
       refetch: async () => {
         throw new Error("refetch not injected")
       },
@@ -283,8 +305,10 @@ export const FINDING_CONFIG: Record<string, Record<string, FindingConfig>> = {
         },
       },
       defaultValues: {
-        status: "MONITOR",
+        status: "APPROVED",
       },
+      defaultSeverity: "High",
+      supportsBulkAdd: true,
       refetch: async () => {
         throw new Error("refetch not injected")
       },
@@ -309,8 +333,10 @@ export const FINDING_CONFIG: Record<string, Record<string, FindingConfig>> = {
         },
       },
       defaultValues: {
-        status: "MONITOR",
+        status: "APPROVED",
       },
+      defaultSeverity: "High",
+      supportsBulkAdd: true,
       refetch: async () => {
         throw new Error("refetch not injected")
       },
@@ -346,8 +372,10 @@ export const FINDING_CONFIG: Record<string, Record<string, FindingConfig>> = {
         },
       },
       defaultValues: {
-        status: "MONITOR",
+        status: "APPROVED",
       },
+      defaultSeverity: "High",
+      supportsBulkAdd: true,
       refetch: async () => {
         throw new Error("refetch not injected")
       },
@@ -378,8 +406,10 @@ export const FINDING_CONFIG: Record<string, Record<string, FindingConfig>> = {
         },
       },
       defaultValues: {
-        status: "MONITOR",
+        status: "APPROVED",
       },
+      defaultSeverity: "High",
+      supportsBulkAdd: true,
       refetch: async () => {
         throw new Error("refetch not injected")
       },
@@ -400,8 +430,10 @@ export const FINDING_CONFIG: Record<string, Record<string, FindingConfig>> = {
         },
       },
       defaultValues: {
-        status: "MONITOR",
+        status: "APPROVED",
       },
+      defaultSeverity: "High",
+      supportsBulkAdd: true,
       refetch: async () => {
         throw new Error("refetch not injected")
       },
@@ -422,8 +454,10 @@ export const FINDING_CONFIG: Record<string, Record<string, FindingConfig>> = {
         },
       },
       defaultValues: {
-        status: "MONITOR",
+        status: "APPROVED",
       },
+      defaultSeverity: "High",
+      supportsBulkAdd: true,
       refetch: async () => {
         throw new Error("refetch not injected")
       },
@@ -445,8 +479,10 @@ export const FINDING_CONFIG: Record<string, Record<string, FindingConfig>> = {
         },
       },
       defaultValues: {
-        status: "MONITOR",
+        status: "APPROVED",
       },
+      defaultSeverity: "High",
+      supportsBulkAdd: true,
       refetch: async () => {
         throw new Error("refetch not injected")
       },
@@ -474,8 +510,10 @@ export const FINDING_CONFIG: Record<string, Record<string, FindingConfig>> = {
         },
       },
       defaultValues: {
-        status: "MONITOR",
+        status: "APPROVED",
       },
+      defaultSeverity: "High",
+      supportsBulkAdd: true,
       refetch: async () => {
         throw new Error("refetch not injected")
       },
@@ -501,8 +539,10 @@ export const FINDING_CONFIG: Record<string, Record<string, FindingConfig>> = {
         },
       },
       defaultValues: {
-        status: "MONITOR",
+        status: "APPROVED",
       },
+      defaultSeverity: "High",
+      supportsBulkAdd: true,
       refetch: async () => {
         throw new Error("refetch not injected")
       },
@@ -528,8 +568,10 @@ export const FINDING_CONFIG: Record<string, Record<string, FindingConfig>> = {
         },
       },
       defaultValues: {
-        status: "MONITOR",
+        status: "APPROVED",
       },
+      defaultSeverity: "High",
+      supportsBulkAdd: true,
       refetch: async () => {
         throw new Error("refetch not injected")
       },
@@ -555,8 +597,10 @@ export const FINDING_CONFIG: Record<string, Record<string, FindingConfig>> = {
         },
       },
       defaultValues: {
-        status: "MONITOR",
+        status: "APPROVED",
       },
+      defaultSeverity: "High",
+      supportsBulkAdd: true,
       refetch: async () => {
         throw new Error("refetch not injected")
       },
@@ -582,8 +626,10 @@ export const FINDING_CONFIG: Record<string, Record<string, FindingConfig>> = {
         },
       },
       defaultValues: {
-        status: "MONITOR",
+        status: "APPROVED",
       },
+      defaultSeverity: "Low",
+      supportsBulkAdd: true,
       refetch: async () => {
         throw new Error("refetch not injected")
       },
@@ -614,8 +660,10 @@ export const FINDING_CONFIG: Record<string, Record<string, FindingConfig>> = {
         },
       },
       defaultValues: {
-        status: "MONITOR",
+        status: "APPROVED",
       },
+      defaultSeverity: "High",
+      supportsBulkAdd: true,
       refetch: async () => {
         throw new Error("refetch not injected")
       },
@@ -641,8 +689,10 @@ export const FINDING_CONFIG: Record<string, Record<string, FindingConfig>> = {
         },
       },
       defaultValues: {
-        status: "MONITOR",
+        status: "APPROVED",
       },
+      defaultSeverity: "High",
+      supportsBulkAdd: true,
       refetch: async () => {
         throw new Error("refetch not injected")
       },
@@ -668,8 +718,10 @@ export const FINDING_CONFIG: Record<string, Record<string, FindingConfig>> = {
         },
       },
       defaultValues: {
-        status: "MONITOR",
+        status: "APPROVED",
       },
+      defaultSeverity: "High",
+      supportsBulkAdd: true,
       refetch: async () => {
         throw new Error("refetch not injected")
       },

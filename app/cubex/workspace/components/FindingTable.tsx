@@ -9,6 +9,7 @@ import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { cn } from "@/lib/utils"
 import { Edit, Trash2, X } from "lucide-react"
 import { severityMap, statusOptions } from "../utils/finding-helpers"
+import { extractDomainFromUrl, normalizeUrl } from "../utils/finding-transformers"
 
 type Finding = any
 
@@ -145,7 +146,15 @@ export function FindingTable({
                               </Badge>
                             ) : null}
                           </div>
-                          {finding.url && <p className="text-muted-foreground">{finding.url}</p>}
+                          {(() => {
+                            // For Domain Watch, show only domain (without protocol)
+                            if (finding.section === "Domain Watch") {
+                              const domain = finding.domain || (finding.url ? extractDomainFromUrl(normalizeUrl(finding.url)) : null)
+                              return domain ? <p className="text-muted-foreground">{domain}</p> : null
+                            }
+                            // For other sections, show URL as normal
+                            return finding.url ? <p className="text-muted-foreground">{finding.url}</p> : null
+                          })()}
                         </div>
                       </TableCell>
                       <TableCell>
