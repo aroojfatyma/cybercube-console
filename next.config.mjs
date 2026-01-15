@@ -14,12 +14,12 @@ const nextConfig = {
     // Optimize navigation performance
     optimizePackageImports: ['lucide-react', '@radix-ui/react-icons'],
   },
-  // Reduce prefetching to improve navigation speed
+  // Optimize page caching for faster navigation
   onDemandEntries: {
     // Period (in ms) where the server will keep pages in the buffer
-    maxInactiveAge: 25 * 1000,
+    maxInactiveAge: 60 * 1000, // Increased from 25s to 60s
     // Number of pages that should be kept simultaneously without being disposed
-    pagesBufferLength: 2,
+    pagesBufferLength: 5, // Increased from 2 to 5 for better navigation performance
   },
   // Set empty turbopack config to silence warning (we're using --webpack flag in dev script)
   turbopack: {},

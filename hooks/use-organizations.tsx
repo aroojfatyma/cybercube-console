@@ -8,6 +8,19 @@ import { apiClient } from "@/lib/api-client"
 import { extractArrayData } from "@/lib/api-utils"
 import { useAuth } from "@/contexts/auth-context"
 import { usePathname } from "next/navigation"
+import { useAppDispatch, useAppSelector } from "@/store/hooks"
+import {
+  setOrganizations as setReduxOrganizations,
+  addOrganization as addReduxOrganization,
+  updateOrganization as updateReduxOrganization,
+  setSelectedOrganizationId as setReduxSelectedOrganizationId,
+  setLoading as setReduxLoading,
+  setError as setReduxError,
+  selectOrganizations,
+  selectSelectedOrganizationId,
+  selectSelectedOrganization,
+  type Organization as ReduxOrganization,
+} from "@/store/slices/organizationsSlice"
 
 const STORAGE_KEY = "easm.organizations"
 const SELECTED_STORAGE_KEY = "easm.selectedOrganization"
@@ -95,11 +108,28 @@ function mapApiOrganizationToOrganization(apiOrg: any): Organization {
 }
 
 function useProvideOrganizations(): OrganizationsContextValue {
-  const [organizations, setOrganizations] = useState<Organization[]>(defaultOrganizations)
-  const [selectedOrganizationId, setSelectedOrganizationId] = useState<string | null>(null)
-  const [isLoading, setIsLoading] = useState(BACKEND_MODE === "api")
+  const dispatch = useAppDispatch()
+  const reduxOrganizations = useAppSelector(selectOrganizations)
+  const reduxSelectedOrganizationId = useAppSelector(selectSelectedOrganizationId)
+  const reduxSelectedOrganization = useAppSelector(selectSelectedOrganization)
+  const reduxIsLoading = useAppSelector(state => state.organizations.isLoading)
+  
+  // Use Redux state as primary source, maintain local state for backward compatibility
+  const [organizations, setOrganizations] = useState<Organization[]>(reduxOrganizations.length > 0 ? reduxOrganizations : defaultOrganizations)
+  const [selectedOrganizationId, setSelectedOrganizationId] = useState<string | null>(reduxSelectedOrganizationId)
   const { isAuthenticated, isLoading: authLoading } = useAuth()
   const pathname = usePathname()
+  
+  // Sync Redux state to local state
+  useEffect(() => {
+    if (reduxOrganizations.length > 0) {
+      setOrganizations(reduxOrganizations)
+    }
+  }, [reduxOrganizations])
+  
+  useEffect(() => {
+    setSelectedOrganizationId(reduxSelectedOrganizationId)
+  }, [reduxSelectedOrganizationId])
 
   // Fetch organizations from API when not in mock mode
   useEffect(() => {
@@ -139,28 +169,24 @@ function useProvideOrganizations(): OrganizationsContextValue {
 
     // Fetch from API
     const fetchOrganizations = async () => {
-      setIsLoading(true)
+      dispatch(setReduxLoading(true))
       try {
         const response = await apiClient.get<any[]>('/organizations')
         
         if (response.error) {
           console.error("Failed to fetch organizations:", response.error)
-          // Fallback to localStorage if API fails
-          if (typeof window !== "undefined") {
-            const stored = window.localStorage.getItem(STORAGE_KEY)
-            if (stored) {
-              try {
-                const parsed = JSON.parse(stored) as Organization[]
-                setOrganizations(parsed)
-              } catch (error) {
-                console.error("Failed to parse stored organizations", error)
-              }
-            }
+          dispatch(setReduxError(response.error))
+          // Fallback to Redux persisted state if API fails
+          if (reduxOrganizations.length > 0) {
+            // Use existing Redux state
+            return
           }
         } else {
           const apiOrgs = extractArrayData(response)
           const mappedOrgs = apiOrgs.map(mapApiOrganizationToOrganization)
-          setOrganizations(mappedOrgs)
+          
+          // Update Redux store (this will persist automatically)
+          dispatch(setReduxOrganizations(mappedOrgs))
           
           // Handle migration from old numeric ID to new hash format
           if (typeof window !== "undefined") {
@@ -171,49 +197,35 @@ function useProvideOrganizations(): OrganizationsContextValue {
               if (matchingOrg && matchingOrg.org_id) {
                 // Found it! Update to use the hash org_id
                 const newHashId = matchingOrg.org_id
-                setSelectedOrganizationId(newHashId)
-                window.localStorage.setItem(SELECTED_STORAGE_KEY, newHashId)
+                dispatch(setReduxSelectedOrganizationId(newHashId))
                 console.log(`[Organizations] Migrated org ID from ${oldNumericId} to ${newHashId}`)
               }
               // Clear the migration flag
               window.localStorage.removeItem('_migration_old_org_id')
             }
           }
-          
-          // Also store in localStorage for offline access
-          if (typeof window !== "undefined") {
-            window.localStorage.setItem(STORAGE_KEY, JSON.stringify(mappedOrgs))
-          }
         }
       } catch (error: any) {
         console.error("Error fetching organizations:", error)
-        // Fallback to localStorage
-        if (typeof window !== "undefined") {
-          const stored = window.localStorage.getItem(STORAGE_KEY)
-          if (stored) {
-            try {
-              const parsed = JSON.parse(stored) as Organization[]
-              setOrganizations(parsed)
-            } catch (parseError) {
-              console.error("Failed to parse stored organizations", parseError)
-            }
-          }
+        dispatch(setReduxError(error.message || "Failed to fetch organizations"))
+        // Fallback to Redux persisted state
+        if (reduxOrganizations.length > 0) {
+          // Use existing Redux state
+          return
         }
       } finally {
-        setIsLoading(false)
+        dispatch(setReduxLoading(false))
       }
     }
 
     fetchOrganizations()
   }, [isAuthenticated, authLoading, pathname])
 
+  // Initialize selected organization from localStorage on mount (for migration)
   useEffect(() => {
     if (typeof window === "undefined") return
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(organizations))
-  }, [organizations])
-
-  useEffect(() => {
-    if (typeof window === "undefined") return
+    if (reduxSelectedOrganizationId) return // Already set in Redux
+    
     const stored = window.localStorage.getItem(SELECTED_STORAGE_KEY)
     if (stored) {
       // Check if stored ID is in old numeric format (just digits)
@@ -225,27 +237,18 @@ function useProvideOrganizations(): OrganizationsContextValue {
         // Don't set it yet, wait for organizations to load
       } else {
         // It's already in the new hash format, use it directly
-        setSelectedOrganizationId(stored)
+        dispatch(setReduxSelectedOrganizationId(stored))
       }
     }
-  }, [])
+  }, [dispatch, reduxSelectedOrganizationId])
 
   useEffect(() => {
-    if (typeof window === "undefined") return
-    if (selectedOrganizationId) {
-      window.localStorage.setItem(SELECTED_STORAGE_KEY, selectedOrganizationId)
-    } else {
-      window.localStorage.removeItem(SELECTED_STORAGE_KEY)
-    }
-  }, [selectedOrganizationId])
-
-  useEffect(() => {
-    if (organizations.length === 0) return
+    if (reduxOrganizations.length === 0) return
     
     // Handle migration from old numeric ID format to new hash format
     if (typeof window !== "undefined") {
       const oldNumericId = window.localStorage.getItem('_migration_old_org_id')
-      if (oldNumericId && !selectedOrganizationId) {
+      if (oldNumericId && !reduxSelectedOrganizationId) {
         // Try to find organization by numeric ID in the raw API data
         // Since we now use org_id (hash) as the id, we need to check if any org has this as a numeric id
         // Actually, the API returns both 'id' (numeric) and 'org_id' (hash)
@@ -259,40 +262,42 @@ function useProvideOrganizations(): OrganizationsContextValue {
     
     // Check if selected organization exists in the list first
     // If not found, try to preserve it if it looks like a valid hash (32+ chars)
-    if (selectedOrganizationId && !organizations.some((org) => org.id === selectedOrganizationId)) {
+    if (reduxSelectedOrganizationId && !reduxOrganizations.some((org) => org.id === reduxSelectedOrganizationId)) {
       // Check if it's a valid hash format (32+ hex characters)
-      const isValidHash = /^[a-f0-9]{32,}$/i.test(selectedOrganizationId)
+      const isValidHash = /^[a-f0-9]{32,}$/i.test(reduxSelectedOrganizationId)
       if (isValidHash) {
         // It's a valid hash but not in the list - might be from a different session
         // Keep it for now, don't reset - let the user's selection persist
-        console.warn(`Selected organization ${selectedOrganizationId} not found in organizations list, but keeping selection`)
+        console.warn(`Selected organization ${reduxSelectedOrganizationId} not found in organizations list, but keeping selection`)
         return // Don't auto-select, preserve user's choice
       } else {
         // Invalid format or not found, but only reset if it's clearly invalid
         // Don't reset valid-looking IDs that just aren't in the current list
-        console.warn(`Selected organization ${selectedOrganizationId} has invalid format, resetting`)
-        setSelectedOrganizationId(organizations[0]?.id ?? null)
+        console.warn(`Selected organization ${reduxSelectedOrganizationId} has invalid format, resetting`)
+        if (reduxOrganizations.length > 0) {
+          dispatch(setReduxSelectedOrganizationId(reduxOrganizations[0].id))
+        }
         return
       }
     }
     
-    // Only set default if no organization is selected AND nothing is stored in localStorage
+    // Only set default if no organization is selected AND nothing is stored in Redux
     // This prevents overriding user's persisted selection on page reload
-    if (!selectedOrganizationId && organizations.length > 0) {
+    if (!reduxSelectedOrganizationId && reduxOrganizations.length > 0) {
       // Check if there's a stored selection that we should respect
       if (typeof window !== "undefined") {
         const stored = window.localStorage.getItem(SELECTED_STORAGE_KEY)
         if (!stored) {
           // No stored selection, safe to default to first org
-          setSelectedOrganizationId(organizations[0].id)
+          dispatch(setReduxSelectedOrganizationId(reduxOrganizations[0].id))
         }
         // If stored exists, it should have been loaded in the earlier useEffect
       } else {
         // Server-side, default to first
-        setSelectedOrganizationId(organizations[0].id)
+        dispatch(setReduxSelectedOrganizationId(reduxOrganizations[0].id))
       }
     }
-  }, [organizations, selectedOrganizationId])
+  }, [reduxOrganizations, reduxSelectedOrganizationId, dispatch])
 
   const addOrganization = useCallback((input: OrganizationInput) => {
     const newOrg: Organization = {
@@ -309,120 +314,127 @@ function useProvideOrganizations(): OrganizationsContextValue {
       assetScanStatus: "Idle",
       issueScanStatus: "Idle",
     }
-    setOrganizations((prev) => [newOrg, ...prev])
-    setSelectedOrganizationId(newOrg.id)
+    dispatch(addReduxOrganization(newOrg))
+    dispatch(setReduxSelectedOrganizationId(newOrg.id))
     return newOrg
-  }, [])
+  }, [dispatch])
 
   const importAssets = useCallback((orgId: string, assets: number) => {
     if (assets <= 0) return
-    setOrganizations((prev) =>
-      prev.map((org) =>
-        org.id === orgId
-          ? {
-              ...org,
-              assets: org.assets + assets,
-              assetScanStatus: org.assetScanStatus === "Running" ? "Running" : "Completed",
-            }
-          : org,
-      ),
-    )
-  }, [])
+    const org = reduxOrganizations.find(o => o.id === orgId)
+    if (org) {
+      dispatch(updateReduxOrganization({
+        id: orgId,
+        updates: {
+          assets: org.assets + assets,
+          assetScanStatus: org.assetScanStatus === "Running" ? "Running" : "Completed",
+        }
+      }))
+    }
+  }, [dispatch, reduxOrganizations])
 
   const triggerScan = useCallback(
     async (orgId: string, type: "assets" | "issues") => {
-      const target = organizations.find((org) => org.id === orgId)
+      const target = reduxOrganizations.find((org) => org.id === orgId)
       if (!target) throw new Error("Organization not found.")
       const timestamp = new Date().toISOString()
       const domain = target.primaryDomain ?? "example.com"
       const scanEvent = { id: generateId(), type, queuedAt: timestamp }
 
-      setOrganizations((prev) =>
-        prev.map((org) => {
-          if (org.id !== orgId) return org
-          if (type === "assets") {
-            return {
-              ...org,
-              assetScanStatus: "Running",
-              lastAssetScan: timestamp,
-              scanHistory: [...(org.scanHistory ?? []), scanEvent],
-            }
+      // Update scan status in Redux
+      if (type === "assets") {
+        dispatch(updateReduxOrganization({
+          id: orgId,
+          updates: {
+            assetScanStatus: "Running",
+            lastAssetScan: timestamp,
+            scanHistory: [...(target.scanHistory ?? []), scanEvent],
           }
-          return {
-            ...org,
+        }))
+      } else {
+        dispatch(updateReduxOrganization({
+          id: orgId,
+          updates: {
             issueScanStatus: "Running",
             lastIssueScan: timestamp,
-            scanHistory: [...(org.scanHistory ?? []), scanEvent],
+            scanHistory: [...(target.scanHistory ?? []), scanEvent],
           }
-        }),
-      )
+        }))
+      }
 
       try {
         const report = await queueMockScan({ type, organizationId: orgId, domain })
+        const currentOrg = reduxOrganizations.find(o => o.id === orgId)
+        if (!currentOrg) return type === "assets" ? (report as ScanReport | undefined) : undefined
 
-        setOrganizations((prev) =>
-          prev.map((org) => {
-            if (org.id !== orgId) return org
-            if (type === "assets") {
-              const scanReport = report as ScanReport | undefined
-              const completionTimestamp = scanReport?.scanTimestamp ?? timestamp
-              const criticalIssues = scanReport
-                ? scanReport.issues.filter((issue) => issue.severity === "Critical" || issue.severity === "High").length
-                : org.criticalIssues
-              const assetsCount = scanReport && "subdomains" in scanReport ? scanReport.subdomains.length : org.assets
-              return {
-                ...org,
-                assetScanStatus: "Completed",
-                assets: Math.max(org.assets, assetsCount),
-                criticalIssues,
-                lastAssetScanResult: scanReport ?? org.lastAssetScanResult,
-                lastAssetScan: completionTimestamp,
-              }
+        if (type === "assets") {
+          const scanReport = report as ScanReport | undefined
+          const completionTimestamp = scanReport?.scanTimestamp ?? timestamp
+          const criticalIssues = scanReport
+            ? scanReport.issues.filter((issue) => issue.severity === "Critical" || issue.severity === "High").length
+            : currentOrg.criticalIssues
+          const assetsCount = scanReport && "subdomains" in scanReport ? scanReport.subdomains.length : currentOrg.assets
+          dispatch(updateReduxOrganization({
+            id: orgId,
+            updates: {
+              assetScanStatus: "Completed",
+              assets: Math.max(currentOrg.assets, assetsCount),
+              criticalIssues,
+              lastAssetScanResult: scanReport ?? currentOrg.lastAssetScanResult,
+              lastAssetScan: completionTimestamp,
             }
-            const issueResult = report as IssueScanResult | undefined
-            const completionTimestamp = issueResult?.scanTimestamp ?? issueResult?.completedAt ?? timestamp
-            const criticalIssues = issueResult
-              ? issueResult.issues.filter((issue) => issue.severity === "Critical" || issue.severity === "High").length
-              : org.criticalIssues
-            return {
-              ...org,
+          }))
+        } else {
+          const issueResult = report as IssueScanResult | undefined
+          const completionTimestamp = issueResult?.scanTimestamp ?? issueResult?.completedAt ?? timestamp
+          const criticalIssues = issueResult
+            ? issueResult.issues.filter((issue) => issue.severity === "Critical" || issue.severity === "High").length
+            : currentOrg.criticalIssues
+          dispatch(updateReduxOrganization({
+            id: orgId,
+            updates: {
               issueScanStatus: "Completed",
               criticalIssues,
-              lastIssueScanResult: issueResult ?? org.lastIssueScanResult,
+              lastIssueScanResult: issueResult ?? currentOrg.lastIssueScanResult,
               lastIssueScan: completionTimestamp,
             }
-          }),
-        )
+          }))
+        }
 
         // Return ScanReport for assets, undefined for issues (since return type is ScanReport | undefined)
         return type === "assets" ? (report as ScanReport | undefined) : undefined
       } catch (error) {
-        setOrganizations((prev) =>
-          prev.map((org) => {
-            if (org.id !== orgId) return org
-            if (type === "assets") {
-              return { ...org, assetScanStatus: "Idle" }
-            }
-            return { ...org, issueScanStatus: "Idle" }
-          }),
-        )
+        const currentOrg = reduxOrganizations.find(o => o.id === orgId)
+        if (currentOrg) {
+          if (type === "assets") {
+            dispatch(updateReduxOrganization({
+              id: orgId,
+              updates: { assetScanStatus: "Idle" }
+            }))
+          } else {
+            dispatch(updateReduxOrganization({
+              id: orgId,
+              updates: { issueScanStatus: "Idle" }
+            }))
+          }
+        }
         throw error
       }
     },
-    [organizations],
+    [dispatch, reduxOrganizations],
   )
 
   const selectOrganization = useCallback(
     (orgId: string) => {
       if (orgId === ALL_ORGS_VALUE) {
-        setSelectedOrganizationId(null)
+        dispatch(setReduxSelectedOrganizationId(null))
         return
       }
-      if (organizations.some((org) => org.id === orgId)) {
-        setSelectedOrganizationId(orgId)
+      if (reduxOrganizations.some((org) => org.id === orgId)) {
+        dispatch(setReduxSelectedOrganizationId(orgId))
       }
     },
-    [organizations],
+    [dispatch, reduxOrganizations],
   )
 
   const refetchOrganizations = useCallback(async () => {
@@ -432,82 +444,39 @@ function useProvideOrganizations(): OrganizationsContextValue {
     }
 
     if (BACKEND_MODE === "mock") {
-      // Load from localStorage for mock mode
-      if (typeof window === "undefined") return
-      const stored = window.localStorage.getItem(STORAGE_KEY)
-      if (stored) {
-        try {
-          const parsed = JSON.parse(stored) as Organization[]
-          const hydrated = parsed.map((org) => ({
-            ...org,
-            assets: org.assets ?? 0,
-            criticalIssues: org.criticalIssues ?? 0,
-            status: org.status ?? "Active",
-            assetScanStatus: org.assetScanStatus ?? "Idle",
-            issueScanStatus: org.issueScanStatus ?? "Idle",
-            scanHistory: org.scanHistory ?? [],
-          }))
-          setOrganizations(hydrated)
-        } catch (error) {
-          console.error("Failed to parse stored organizations", error)
-        }
+      // Load from Redux persisted state for mock mode
+      if (reduxOrganizations.length > 0) {
+        return
       }
       return
     }
 
     // Fetch from API
-    setIsLoading(true)
+    dispatch(setReduxLoading(true))
     try {
       const response = await apiClient.get<any[]>('/organizations')
       
       if (response.error) {
         console.error("Failed to fetch organizations:", response.error)
-        // Fallback to localStorage if API fails
-        if (typeof window !== "undefined") {
-          const stored = window.localStorage.getItem(STORAGE_KEY)
-          if (stored) {
-            try {
-              const parsed = JSON.parse(stored) as Organization[]
-              setOrganizations(parsed)
-            } catch (error) {
-              console.error("Failed to parse stored organizations", error)
-            }
-          }
-        }
+        dispatch(setReduxError(response.error))
       } else {
         const apiOrgs = extractArrayData(response)
         const mappedOrgs = apiOrgs.map(mapApiOrganizationToOrganization)
-        setOrganizations(mappedOrgs)
         
-        // Also store in localStorage for offline access and cubex compatibility
-        if (typeof window !== "undefined") {
-          window.localStorage.setItem(STORAGE_KEY, JSON.stringify(mappedOrgs))
-          // Also save to cubex-compatible format
-          localStorage.setItem('cybercube_organizations', JSON.stringify(apiOrgs))
-        }
+        // Update Redux store (this will persist automatically)
+        dispatch(setReduxOrganizations(mappedOrgs))
       }
     } catch (error: any) {
       console.error("Error fetching organizations:", error)
-      // Fallback to localStorage
-      if (typeof window !== "undefined") {
-        const stored = window.localStorage.getItem(STORAGE_KEY)
-        if (stored) {
-          try {
-            const parsed = JSON.parse(stored) as Organization[]
-            setOrganizations(parsed)
-          } catch (parseError) {
-            console.error("Failed to parse stored organizations", parseError)
-          }
-        }
-      }
+      dispatch(setReduxError(error.message || "Failed to fetch organizations"))
     } finally {
-      setIsLoading(false)
+      dispatch(setReduxLoading(false))
     }
-  }, [isAuthenticated])
+  }, [isAuthenticated, dispatch, reduxOrganizations])
 
   const selectedOrganization = useMemo(
-    () => organizations.find((org) => org.id === selectedOrganizationId),
-    [organizations, selectedOrganizationId],
+    () => reduxSelectedOrganization || organizations.find((org) => org.id === selectedOrganizationId),
+    [reduxSelectedOrganization, organizations, selectedOrganizationId],
   )
 
   return {

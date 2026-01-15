@@ -164,9 +164,15 @@ const SidebarContent = memo(function SidebarContent({
             <div className="space-y-1">
               {group.items.map((item) => {
                 const Icon = item.icon
-                const isActive = pathname === item.href
+                // Check if pathname matches exactly or starts with the href (for sub-routes)
+                const isActive = pathname === item.href || (item.href !== "/" && pathname?.startsWith(item.href + "/"))
                 return (
-                  <Link key={item.href} href={item.href} onClick={onItemClick}>
+                  <Link 
+                    key={item.href} 
+                    href={item.href} 
+                    onClick={onItemClick}
+                    prefetch={true}
+                  >
                     <Button
                       variant={isActive ? "secondary" : "ghost"}
                       className={cn(

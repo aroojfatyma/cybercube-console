@@ -49,7 +49,7 @@ export const PlatformSwitcher = memo(function PlatformSwitcher() {
             size="sm"
             className="min-w-[96px] rounded-full text-[11px] font-semibold uppercase tracking-wide"
           >
-            <Link href={platform.href} className="flex items-center justify-center gap-2">
+            <Link href={platform.href} prefetch={true} className="flex items-center justify-center gap-2">
               <Icon className="h-3.5 w-3.5" />
               {platform.label}
             </Link>

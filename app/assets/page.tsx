@@ -2,6 +2,7 @@
 
 import React, { useMemo, useState, useEffect } from "react"
 import Link from "next/link"
+import { useRouter } from "next/navigation"
 import { NavSidebar } from "@/components/nav-sidebar"
 import { TopHeader } from "@/components/top-header"
 import { Badge } from "@/components/ui/badge"
@@ -13,12 +14,22 @@ import { Separator } from "@/components/ui/separator"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip"
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu"
 import { useOrganizations } from "@/hooks/use-organizations"
+import { useCubeSightUI } from "@/hooks/use-cubesight-ui"
 import { useAssets } from "@/hooks/use-assets"
+import { toast } from "@/hooks/use-toast"
 import { transformAssets } from "@/lib/asset-transform"
+import { DeleteConfirmationModal } from "@/components/shared/delete-confirmation-modal"
 import { cn } from "@/lib/utils"
 import type { AssetListRow } from "@/types/assets"
 import {
+  AlertCircle,
   AlertTriangle,
   Activity,
   Ban,
@@ -26,6 +37,7 @@ import {
   CheckCircle2,
   ChevronDown,
   Download,
+  Edit,
   Eye,
   Filter,
   FileSearch,
@@ -50,6 +62,7 @@ import {
   ShieldCheck,
   Cpu,
   SlidersHorizontal,
+  Trash2,
   X,
 } from "lucide-react"
 
@@ -190,60 +203,63 @@ const columnsByType: Record<AssetTypeId, ColumnDef[]> = {
   ],
 }
 
-const filtersByType: Record<AssetTypeId, FilterDef[]> = {
-  domains: [
-    { key: "tld", label: "TLD", options: [".com", ".ai", ".net"] },
-    { key: "registrar", label: "Registrar", options: ["MarkMonitor", "Namecheap", "GoDaddy"] },
-    { key: "expiryStatus", label: "Expiry Status", options: ["Active", "Expiring Soon", "Expired"] },
-    { key: "dnsProvider", label: "DNS Provider", options: ["Cloudflare", "Route53", "Akamai"] },
-  ],
-  hosts: [
-    { key: "environment", label: "Environment", options: ["Production", "Staging", "Development"] },
-    { key: "ownerTeam", label: "Owner Team", options: ["IT Ops", "Security", "Marketing"] },
-  ],
-  ips: [
-    { key: "asn", label: "ASN", options: ["AS15169", "AS13335", "AS20940"] },
-    { key: "country", label: "Country", options: ["United States", "Canada", "Germany"] },
-    { key: "provider", label: "Cloud Provider", options: ["AWS", "Azure", "GCP", "On-Prem"] },
-    { key: "exposure", label: "Exposure Type", options: ["Public", "Private"] },
-  ],
-  portsServices: [
-    { key: "protocol", label: "Protocol", options: ["TCP", "UDP", "HTTP"] },
-    { key: "serviceTier", label: "Service Tier", options: ["Internet", "Internal"] },
-  ],
-  certificates: [
-    { key: "issuer", label: "Issuer", options: ["DigiCert", "Let's Encrypt"] },
-    { key: "status", label: "Status", options: ["Valid", "Expiring Soon"] },
-  ],
-  webAssets: [
-    { key: "hosting", label: "Hosting", options: ["Cloudflare", "Statuspage"] },
-    { key: "exposure", label: "Exposure", options: ["Public", "Restricted"] },
-  ],
-  technologies: [
-    { key: "stack", label: "Stack", options: ["Frontend", "Backend", "Database"] },
-    { key: "coverage", label: "Coverage", options: ["Widespread", "Limited"] },
-  ],
-  dns: [
-    { key: "type", label: "Type", options: ["A", "AAAA", "MX", "CNAME"] },
-    { key: "ttl", label: "TTL", options: ["3600", "7200", "86400"] },
-  ],
-  bins: [
-    { key: "region", label: "Region", options: ["NA", "EU"] },
-    { key: "exposure", label: "Exposure", options: ["Open", "Restricted"] },
-  ],
-  executives: [
-    { key: "platform", label: "Platform", options: ["LinkedIn", "X"] },
-    { key: "role", label: "Role", options: ["CISO", "CTO", "CEO"] },
-  ],
-  thirdPartyWebsites: [
-    { key: "provider", label: "Provider", options: ["Third Party"] },
-    { key: "exposure", label: "Exposure", options: ["Public", "Restricted"] },
-  ],
-  social: [
-    { key: "platform", label: "Platform", options: ["Instagram", "LinkedIn", "X"] },
-    { key: "verification", label: "Verified", options: ["Verified", "Unverified"] },
-    { key: "impersonationRisk", label: "Impersonation Risk", options: ["Low", "High"] },
-  ],
+// Dynamic filter definitions - will be populated from actual data
+const getFilterDefinitions = (): Record<AssetTypeId, FilterDef[]> => {
+  return {
+    domains: [
+      { key: "tld", label: "TLD", options: [] }, // Will be populated dynamically
+      { key: "registrar", label: "Registrar", options: [] },
+      { key: "expiryStatus", label: "Expiry Status", options: [] },
+      { key: "dnsProvider", label: "DNS Provider", options: [] },
+    ],
+    hosts: [
+      { key: "environment", label: "Environment", options: [] },
+      { key: "ownerTeam", label: "Owner Team", options: [] },
+    ],
+    ips: [
+      { key: "asn", label: "ASN", options: [] },
+      { key: "country", label: "Country", options: [] },
+      { key: "provider", label: "Cloud Provider", options: [] },
+      { key: "exposure", label: "Exposure Type", options: [] },
+    ],
+    portsServices: [
+      { key: "protocol", label: "Protocol", options: [] },
+      { key: "serviceTier", label: "Service Tier", options: [] },
+    ],
+    certificates: [
+      { key: "issuer", label: "Issuer", options: [] },
+      { key: "status", label: "Status", options: [] },
+    ],
+    webAssets: [
+      { key: "hosting", label: "Hosting", options: [] },
+      { key: "exposure", label: "Exposure", options: [] },
+    ],
+    technologies: [
+      { key: "stack", label: "Stack", options: [] },
+      { key: "coverage", label: "Coverage", options: [] },
+    ],
+    dns: [
+      { key: "type", label: "Type", options: [] },
+      { key: "ttl", label: "TTL", options: [] },
+    ],
+    bins: [
+      { key: "region", label: "Region", options: [] },
+      { key: "exposure", label: "Exposure", options: [] },
+    ],
+    executives: [
+      { key: "platform", label: "Platform", options: [] },
+      { key: "role", label: "Role", options: [] },
+    ],
+    thirdPartyWebsites: [
+      { key: "provider", label: "Provider", options: [] },
+      { key: "exposure", label: "Exposure", options: [] },
+    ],
+    social: [
+      { key: "platform", label: "Platform", options: [] },
+      { key: "verification", label: "Verified", options: [] },
+      { key: "impersonationRisk", label: "Impersonation Risk", options: [] },
+    ],
+  }
 }
 
 const searchFieldsByType: Record<AssetTypeId, string[]> = {
@@ -350,8 +366,28 @@ const getStatIcon = (label: string) => {
   return Activity
 }
 
+const formatDate = (dateString: string | null | undefined): string => {
+  if (!dateString) return "-"
+  try {
+    const date = new Date(dateString)
+    if (isNaN(date.getTime())) return dateString // Return original if invalid date
+    return date.toLocaleDateString("en-US", {
+      year: "numeric",
+      month: "short",
+      day: "numeric",
+    })
+  } catch {
+    return dateString
+  }
+}
+
 const formatAttribute = (label: string, value?: string | AssetDetail) => {
   if (!value || typeof value !== "string") return null
+  // Format dates for "Last Seen" and similar date fields
+  if (label.toLowerCase().includes("seen") || label.toLowerCase().includes("expiry") || label.toLowerCase().includes("expired")) {
+    const formatted = formatDate(value)
+    return { label, value: formatted }
+  }
   return { label, value }
 }
 
@@ -441,12 +477,6 @@ const getAttributeGroups = (activeType: AssetTypeId, row: AssetRow): AttributeGr
     activeType === "webAssets"
       ? buildGroup("State", [formatAttribute("Status", row.status), formatAttribute("Last Seen", row.lastSeen)])
       : null,
-    activeType === "technologies"
-      ? buildGroup("Stack", [formatAttribute("Version", row.version), formatAttribute("Stack", row.stack)])
-      : null,
-    activeType === "technologies"
-      ? buildGroup("Coverage", [formatAttribute("Coverage", row.coverage), formatAttribute("Last Seen", row.lastSeen)])
-      : null,
     activeType === "dns"
       ? buildGroup("DNS Record", [formatAttribute("Type", row.type), formatAttribute("Value", row.value)])
       : null,
@@ -505,18 +535,66 @@ const getInlineBadges = (row: AssetRow) => {
 }
 
 export default function AssetsPage() {
+  const router = useRouter()
   const { organizations, selectedOrganization } = useOrganizations()
+  const { selectedOrganizations: selectedOrgIds } = useCubeSightUI()
   const [activeType, setActiveType] = useState<AssetTypeId>("domains")
   const [isSwitching, setIsSwitching] = useState(false)
+  const [deleteModalOpen, setDeleteModalOpen] = useState(false)
+  const [assetToDelete, setAssetToDelete] = useState<{ id: string; name: string } | null>(null)
+  const [isDeleting, setIsDeleting] = useState(false)
+  const [deleteError, setDeleteError] = useState<string | null>(null)
+
+  // Determine which organization IDs to use for filtering
+  // If selectedOrgIds is empty array, it means "All organizations" is selected - show all
+  // If selectedOrgIds has values, filter by those organizations
+  const orgIdsForFiltering = selectedOrgIds && selectedOrgIds.length > 0 ? selectedOrgIds : undefined
 
   // Fetch assets from API for the active type
-  // Note: orgId filtering is handled in useAssets hook
-  // If orgId doesn't match, items will be filtered out
-  const { data: apiAssets, loading: apiLoading, error: apiError, refetch: refetchAssets } = useAssets({
+  // Filtering by selected organizations is handled in useAssets hook
+  const { data: apiAssets, loading: apiLoading, error: apiError, refetch: refetchAssets, remove } = useAssets({
     assetType: activeType,
     enabled: true,
-    orgId: selectedOrganization?.id,
+    orgIds: orgIdsForFiltering,
   })
+  
+  const handleDeleteClick = (assetId: string, assetName: string) => {
+    setAssetToDelete({ id: assetId, name: assetName })
+    setDeleteModalOpen(true)
+    setDeleteError(null)
+  }
+
+  const handleDeleteConfirm = async () => {
+    if (!assetToDelete) return
+
+    setIsDeleting(true)
+    setDeleteError(null)
+    
+    try {
+      const success = await remove(parseInt(assetToDelete.id))
+      if (success) {
+        toast({
+          title: "Success",
+          description: "Asset deleted successfully",
+        })
+        setDeleteModalOpen(false)
+        setAssetToDelete(null)
+        refetchAssets()
+      } else {
+        setDeleteError("Failed to delete asset")
+      }
+    } catch (error: any) {
+      setDeleteError(error.message || "Failed to delete asset")
+    } finally {
+      setIsDeleting(false)
+    }
+  }
+
+  const handleDeleteCancel = () => {
+    setDeleteModalOpen(false)
+    setAssetToDelete(null)
+    setDeleteError(null)
+  }
   
   // Transform API assets to UI format
   const transformedApiAssets = useMemo(() => {
@@ -589,7 +667,30 @@ export default function AssetsPage() {
 
   const activeRows = assetsByType[activeType]
   const activeColumns = columnsByType[activeType]
-  const contextFiltersForType = filtersByType[activeType]
+  
+  // Generate dynamic filter options from actual data (no hardcoded mock values)
+  const contextFiltersForType = useMemo(() => {
+    const baseFilters = getFilterDefinitions()[activeType]
+    return baseFilters.map(filter => {
+      // Extract unique values from activeRows for this filter key
+      const uniqueValues = Array.from(
+        new Set(
+          activeRows
+            .map(row => {
+              const value = row[filter.key]
+              return value ? String(value) : null
+            })
+            .filter(Boolean) as string[]
+        )
+      ).sort()
+      
+      return {
+        ...filter,
+        options: uniqueValues, // Use actual data values only
+      }
+    })
+  }, [activeRows, activeType])
+  
   const searchFields = searchFieldsByType[activeType]
   const searchPlaceholder = searchPlaceholdersByType[activeType]
   const primaryFiltersForType = useMemo(() => contextFiltersForType.slice(0, 2), [contextFiltersForType])
@@ -652,7 +753,17 @@ export default function AssetsPage() {
           },
           {
             label: "Recently Discovered",
-            value: activeRows.filter((row) => row.lastSeen >= "2025-09-28").length,
+            value: activeRows.filter((row) => {
+              if (!row.lastSeen) return false
+              try {
+                const lastSeenDate = new Date(row.lastSeen)
+                const thirtyDaysAgo = new Date()
+                thirtyDaysAgo.setDate(thirtyDaysAgo.getDate() - 30)
+                return lastSeenDate >= thirtyDaysAgo
+              } catch {
+                return false
+              }
+            }).length,
           },
         ]
       case "ips":
@@ -660,13 +771,17 @@ export default function AssetsPage() {
           { label: "Total IPs", value: activeRows.length },
           {
             label: "Cloud IPs",
-            value: activeRows.filter((row) => row.provider !== "On-Prem").length,
-            set: { context: { provider: "GCP", exposure: "Public" } },
+            value: activeRows.filter((row) => {
+              const provider = String(row.provider || "").toLowerCase()
+              return provider && provider !== "on-prem" && provider !== "onprem"
+            }).length,
           },
           {
             label: "On-Prem IPs",
-            value: activeRows.filter((row) => row.provider === "On-Prem").length,
-            set: { context: { provider: "On-Prem" } },
+            value: activeRows.filter((row) => {
+              const provider = String(row.provider || "").toLowerCase()
+              return provider === "on-prem" || provider === "onprem"
+            }).length,
           },
           {
             label: "High-Risk IPs",
@@ -939,26 +1054,26 @@ export default function AssetsPage() {
                       </TableHeader>
                       <TableBody>
                         {(isSwitching || apiLoading) &&
-                          Array.from({ length: 6 }).map((_, index) => (
-                            <TableRow key={`skeleton-${index}`} className="group">
-                          {activeColumns.map((column, index) => (
-                            <TableCell
-                              key={column.key}
-                              className={cn(
-                                "bg-muted/20 px-4 py-4",
-                                index === 0 && "rounded-l-2xl",
-                                column.className,
-                                "group-hover:bg-muted/30",
-                              )}
-                            >
-                              <Skeleton className="h-4 w-full" />
-                            </TableCell>
+                          Array.from({ length: 6 }).map((_, rowIndex) => (
+                            <TableRow key={`skeleton-${rowIndex}`} className="group">
+                              {activeColumns.map((column, colIndex) => (
+                                <TableCell
+                                  key={column.key}
+                                  className={cn(
+                                    "bg-muted/20 px-4 py-4",
+                                    colIndex === 0 && "rounded-l-2xl",
+                                    column.className,
+                                    "group-hover:bg-muted/30",
+                                  )}
+                                >
+                                  <Skeleton className="h-4 w-full" />
+                                </TableCell>
+                              ))}
+                              <TableCell className="bg-muted/20 px-4 py-4 text-right rounded-r-2xl group-hover:bg-muted/30">
+                                <Skeleton className="ml-auto h-8 w-8 rounded-full" />
+                              </TableCell>
+                            </TableRow>
                           ))}
-                          <TableCell className="bg-muted/20 px-4 py-4 text-right rounded-r-2xl group-hover:bg-muted/30">
-                            <Skeleton className="ml-auto h-8 w-8 rounded-full" />
-                          </TableCell>
-                        </TableRow>
-                      ))}
                         {!isSwitching && !apiLoading && apiError && (
                           <TableRow>
                             <TableCell colSpan={activeColumns.length + 1} className="py-16 text-center">
@@ -1014,7 +1129,7 @@ export default function AssetsPage() {
                             </TableCell>
                           </TableRow>
                         )}
-                        {!isSwitching &&
+                        {!isSwitching && !apiLoading && !apiError &&
                           filteredRows.map((row) => (
                             <TableRow
                               key={row.id}
@@ -1034,9 +1149,9 @@ export default function AssetsPage() {
                                 </TableCell>
                               ))}
                               <TableCell className="bg-muted/20 px-4 py-4 text-right rounded-r-2xl transition group-hover:bg-muted/40">
+                                <div className="flex justify-end gap-1 opacity-0 transition group-hover:opacity-100">
                                 <Tooltip>
                                   <TooltipTrigger asChild>
-                                    <div className="flex justify-end gap-1 opacity-0 transition group-hover:opacity-100">
                                       <Button
                                         variant="ghost"
                                         size="icon"
@@ -1048,6 +1163,13 @@ export default function AssetsPage() {
                                       >
                                         <Eye className="h-4 w-4" />
                                       </Button>
+                                    </TooltipTrigger>
+                                    <TooltipContent>View Details</TooltipContent>
+                                  </Tooltip>
+                                  <DropdownMenu>
+                                    <Tooltip>
+                                      <TooltipTrigger asChild>
+                                        <DropdownMenuTrigger asChild>
                                       <Button
                                         variant="ghost"
                                         size="icon"
@@ -1056,10 +1178,33 @@ export default function AssetsPage() {
                                       >
                                         <MoreHorizontal className="h-4 w-4" />
                                       </Button>
-                                    </div>
+                                        </DropdownMenuTrigger>
                                   </TooltipTrigger>
                                   <TooltipContent>Actions</TooltipContent>
                                 </Tooltip>
+                                    <DropdownMenuContent align="end">
+                                      <DropdownMenuItem
+                                        onClick={(event) => {
+                                          event.stopPropagation()
+                                          router.push(`/assets/${row.id}/edit?type=${activeType}`)
+                                        }}
+                                      >
+                                        <Edit className="mr-2 h-4 w-4" />
+                                        Edit
+                                      </DropdownMenuItem>
+                                      <DropdownMenuItem
+                                        onClick={(event) => {
+                                          event.stopPropagation()
+                                          handleDeleteClick(row.id, row.name)
+                                        }}
+                                        className="text-destructive focus:text-destructive"
+                                      >
+                                        <Trash2 className="mr-2 h-4 w-4" />
+                                        Delete
+                                      </DropdownMenuItem>
+                                    </DropdownMenuContent>
+                                  </DropdownMenu>
+                                </div>
                               </TableCell>
                             </TableRow>
                           ))}
@@ -1074,6 +1219,17 @@ export default function AssetsPage() {
       </div>
 
       {selectedAsset && <AssetDetailDrawer asset={selectedAsset} onClose={() => setSelectedAsset(null)} />}
+      
+      <DeleteConfirmationModal
+        isOpen={deleteModalOpen}
+        onClose={handleDeleteCancel}
+        onConfirm={handleDeleteConfirm}
+        title="Delete Asset"
+        description={`Are you sure you want to delete this asset? This action cannot be undone.`}
+        itemName={assetToDelete?.name}
+        isLoading={isDeleting}
+        error={deleteError}
+      />
     </div>
   )
 }
@@ -1126,7 +1282,7 @@ function renderCell(row: AssetRow, key: string, activeType: AssetTypeId) {
       <div className="flex flex-wrap gap-6">
         {groups.map((group, index) => (
           <div
-            key={group.title}
+            key={`${group.title}-${index}-${row.id}`}
             className={cn("min-w-[140px] space-y-1", index > 0 && "border-l border-border/50 pl-4")}
           >
             <p className="text-[10px] uppercase tracking-wide text-muted-foreground">{group.title}</p>
@@ -1186,7 +1342,7 @@ function renderCell(row: AssetRow, key: string, activeType: AssetTypeId) {
     )
   }
   if (key === "lastSeen") {
-    return <span className="text-sm text-muted-foreground">{row.lastSeen}</span>
+    return <span className="text-sm text-muted-foreground">{formatDate(row.lastSeen)}</span>
   }
   const value = row[key]
   return <span>{typeof value === "string" ? value : "-"}</span>

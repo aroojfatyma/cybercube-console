@@ -1,7 +1,20 @@
 "use client"
 
-import { useState, useEffect, useCallback } from "react"
+import { useState, useEffect, useCallback, useMemo, useRef } from "react"
 import { apiClient } from "@/lib/api-client"
+import { useAppDispatch, useAppSelector } from "@/store/hooks"
+import {
+  setAssets,
+  setLoading as setAssetsLoading,
+  setError as setAssetsError,
+  invalidateCache,
+  selectAssets,
+  selectAssetsLoading,
+  selectAssetsError,
+  selectIsCacheValid,
+  selectIsPending,
+  type AssetType,
+} from "@/store/slices/assetsSlice"
 
 export type AssetType =
   | "domains"
@@ -20,7 +33,8 @@ export type AssetType =
 interface UseAssetsOptions {
   assetType: AssetType
   enabled?: boolean
-  orgId?: string
+  orgId?: string // Deprecated: use orgIds instead
+  orgIds?: string[] // Array of organization IDs. If empty or undefined, show all organizations
 }
 
 interface UseAssetsReturn<T = any> {
@@ -31,6 +45,7 @@ interface UseAssetsReturn<T = any> {
   create: (data: any) => Promise<T | null>
   update: (id: number, data: any) => Promise<T | null>
   remove: (id: number) => Promise<boolean>
+  getOne: (id: number) => Promise<T | null>
 }
 
 // Map asset types to API endpoints
@@ -158,16 +173,60 @@ const getApiMethods = (assetType: AssetType) => {
 }
 
 export function useAssets<T = any>(options: UseAssetsOptions): UseAssetsReturn<T> {
-  const { assetType, enabled = true, orgId } = options
-  const [data, setData] = useState<T[] | null>(null)
-  const [loading, setLoading] = useState<boolean>(false)
-  const [error, setError] = useState<string | null>(null)
+  const { assetType, enabled = true, orgId, orgIds } = options
+  const dispatch = useAppDispatch()
+  
+  // Memoize selectedOrgIds to prevent unnecessary re-fetches when array reference changes but values are the same
+  // Use orgIds if provided, otherwise fall back to orgId (for backward compatibility)
+  const selectedOrgIds = useMemo(() => {
+    if (orgIds !== undefined) {
+      // If orgIds is an empty array, return undefined (show all)
+      return orgIds.length > 0 ? orgIds : undefined
+    }
+    return orgId ? [orgId] : undefined
+  }, [orgIds, orgId])
+  
+  // Get cached data from Redux
+  const cachedData = useAppSelector(selectAssets(assetType, selectedOrgIds))
+  const cachedLoading = useAppSelector(selectAssetsLoading(assetType, selectedOrgIds))
+  const cachedError = useAppSelector(selectAssetsError(assetType, selectedOrgIds))
+  const isCacheValid = useAppSelector(selectIsCacheValid(assetType, selectedOrgIds))
+  const isPending = useAppSelector(selectIsPending(assetType, selectedOrgIds))
+  
+  // Use Redux state as primary source, maintain local state for backward compatibility
+  const [data, setData] = useState<T[] | null>(cachedData)
+  const [loading, setLoading] = useState<boolean>(cachedLoading)
+  const [error, setError] = useState<string | null>(cachedError)
+  
+  // Sync Redux state to local state
+  useEffect(() => {
+    if (cachedData !== null) {
+      setData(cachedData)
+    }
+  }, [cachedData])
+  
+  useEffect(() => {
+    setLoading(cachedLoading)
+  }, [cachedLoading])
+  
+  useEffect(() => {
+    setError(cachedError)
+  }, [cachedError])
 
   const fetchData = useCallback(async () => {
     if (!enabled) return
 
-    setLoading(true)
-    setError(null)
+    // Check if we have valid cached data
+    if (isCacheValid && cachedData) {
+      return // Use cached data, no need to fetch
+    }
+
+    // Prevent duplicate concurrent requests using Redux state
+    if (isPending) {
+      return // Already fetching, skip
+    }
+    dispatch(setAssetsLoading({ assetType, loading: true, orgIds: selectedOrgIds }))
+    dispatch(setAssetsError({ assetType, error: null, orgIds: selectedOrgIds }))
 
     try {
       // Get API methods inside the callback to avoid dependency issues
@@ -175,8 +234,8 @@ export function useAssets<T = any>(options: UseAssetsOptions): UseAssetsReturn<T
       const response = await apiMethods.getAll()
       
       if (response.error) {
-        setError(response.error)
-        setData(null)
+        dispatch(setAssetsError({ assetType, error: response.error, orgIds: selectedOrgIds }))
+        dispatch(setAssets({ assetType, data: [], orgIds: selectedOrgIds }))
       } else if (response.data) {
         // Handle different response structures
         let rawData = response.data
@@ -189,44 +248,72 @@ export function useAssets<T = any>(options: UseAssetsOptions): UseAssetsReturn<T
         // Ensure we have an array
         let filteredData = Array.isArray(rawData) ? rawData : []
         
-        // Only filter by orgId if provided and we have data
-        // But don't filter if orgId is not provided (show all)
-        if (orgId && Array.isArray(filteredData) && filteredData.length > 0) {
-          const beforeFilterCount = filteredData.length
+        // Filter by orgIds if provided and we have data
+        // If selectedOrgIds is undefined or empty array, show all organizations
+        if (selectedOrgIds && selectedOrgIds.length > 0 && Array.isArray(filteredData) && filteredData.length > 0) {
           filteredData = filteredData.filter((item: any) => {
-            // Check both direct org_id and nested organization.org_id
-            const itemOrgId = item.org_id || item.organization?.org_id || item.organization?.id?.toString()
-            const matches = itemOrgId === orgId || itemOrgId?.toString() === orgId?.toString()
+            // Extract all possible organization identifiers from the item
+            const itemOrgId = item.org_id
+            const itemOrgIdFromNested = item.organization?.org_id
+            const itemOrgIdFromNestedId = item.organization?.id
             
-            // If no org_id found in item, include it (might be a different structure)
-            if (!itemOrgId) {
-              return true
-            }
+            // Check if any of the item's organization IDs match any of the selected organization IDs
+            const matches = selectedOrgIds.some((selectedId) => {
+              // Convert all to strings for comparison
+              const selectedIdStr = selectedId?.toString()
+              
+              // Check direct org_id match
+              if (itemOrgId && (itemOrgId === selectedId || itemOrgId.toString() === selectedIdStr)) {
+                return true
+              }
+              
+              // Check nested organization.org_id match
+              if (itemOrgIdFromNested && (itemOrgIdFromNested === selectedId || itemOrgIdFromNested.toString() === selectedIdStr)) {
+                return true
+              }
+              
+              // Check nested organization.id match
+              if (itemOrgIdFromNestedId !== undefined && itemOrgIdFromNestedId !== null) {
+                if (itemOrgIdFromNestedId === selectedId || itemOrgIdFromNestedId.toString() === selectedIdStr) {
+                  return true
+                }
+              }
+              
+              return false
+            })
             
             return matches
           })
-          
-          // If all items were filtered, return all items anyway (orgId might not be in the expected format)
-          if (filteredData.length === 0 && beforeFilterCount > 0) {
-            filteredData = rawData
-          }
         }
         
-        setData(filteredData as T[])
+        // Update Redux cache
+        dispatch(setAssets({ assetType, data: filteredData, orgIds: selectedOrgIds }))
       } else {
-        setData([])
+        dispatch(setAssets({ assetType, data: [], orgIds: selectedOrgIds }))
       }
     } catch (err: any) {
-      setError(err.message || "Failed to fetch assets")
-      setData(null)
+      const errorMessage = err.message || "Failed to fetch assets"
+      dispatch(setAssetsError({ assetType, error: errorMessage, orgIds: selectedOrgIds }))
+      dispatch(setAssets({ assetType, data: [], orgIds: selectedOrgIds }))
     } finally {
-      setLoading(false)
+      dispatch(setAssetsLoading({ assetType, loading: false, orgIds: selectedOrgIds }))
     }
-  }, [assetType, enabled, orgId])
+  }, [assetType, enabled, selectedOrgIds, isCacheValid, cachedData, isPending, dispatch])
 
+  // Only fetch if we don't have valid cached data and not already pending
   useEffect(() => {
+    // Skip if we have valid cached data
+    if (isCacheValid && cachedData) {
+      return
+    }
+    
+    // Skip if already fetching
+    if (isPending) {
+      return
+    }
+    
     fetchData()
-  }, [fetchData])
+  }, [assetType, enabled, selectedOrgIds, isCacheValid, cachedData, isPending, fetchData])
 
   const create = useCallback(async (createData: any): Promise<T | null> => {
     setLoading(true)
@@ -235,8 +322,9 @@ export function useAssets<T = any>(options: UseAssetsOptions): UseAssetsReturn<T
     try {
       // Get API methods inside the callback
       const apiMethods = getApiMethods(assetType)
-      // Add org_id if provided
-      const dataWithOrg = orgId ? { ...createData, org_id: orgId } : createData
+      // Add org_id if provided (use first orgId from orgIds if available, otherwise fall back to orgId)
+      const orgIdToUse = selectedOrgIds && selectedOrgIds.length > 0 ? selectedOrgIds[0] : orgId
+      const dataWithOrg = orgIdToUse ? { ...createData, org_id: orgIdToUse } : createData
       
       const response = await apiMethods.create(dataWithOrg)
       
@@ -246,7 +334,8 @@ export function useAssets<T = any>(options: UseAssetsOptions): UseAssetsReturn<T
       }
 
       if (response.data) {
-        // Refresh the list
+        // Invalidate cache and refresh the list
+        dispatch(invalidateCache({ assetType, orgIds: selectedOrgIds }))
         await fetchData()
         return response.data as T
       }
@@ -258,7 +347,7 @@ export function useAssets<T = any>(options: UseAssetsOptions): UseAssetsReturn<T
     } finally {
       setLoading(false)
     }
-  }, [assetType, orgId, fetchData])
+  }, [assetType, selectedOrgIds, orgId, fetchData, dispatch])
 
   const update = useCallback(async (id: number, updateData: any): Promise<T | null> => {
     setLoading(true)
@@ -275,7 +364,8 @@ export function useAssets<T = any>(options: UseAssetsOptions): UseAssetsReturn<T
       }
 
       if (response.data) {
-        // Refresh the list
+        // Invalidate cache and refresh the list
+        dispatch(invalidateCache({ assetType, orgIds: selectedOrgIds }))
         await fetchData()
         return response.data as T
       }
@@ -287,7 +377,7 @@ export function useAssets<T = any>(options: UseAssetsOptions): UseAssetsReturn<T
     } finally {
       setLoading(false)
     }
-  }, [assetType, fetchData])
+  }, [assetType, fetchData, dispatch, selectedOrgIds])
 
   const remove = useCallback(async (id: number): Promise<boolean> => {
     setLoading(true)
@@ -303,7 +393,8 @@ export function useAssets<T = any>(options: UseAssetsOptions): UseAssetsReturn<T
         return false
       }
 
-      // Refresh the list
+      // Invalidate cache and refresh the list
+      dispatch(invalidateCache({ assetType, orgIds: selectedOrgIds }))
       await fetchData()
       return true
     } catch (err: any) {
@@ -312,7 +403,34 @@ export function useAssets<T = any>(options: UseAssetsOptions): UseAssetsReturn<T
     } finally {
       setLoading(false)
     }
-  }, [assetType, fetchData])
+  }, [assetType, fetchData, dispatch, selectedOrgIds])
+
+  const getOne = useCallback(async (id: number): Promise<T | null> => {
+    setLoading(true)
+    setError(null)
+
+    try {
+      // Get API methods inside the callback
+      const apiMethods = getApiMethods(assetType)
+      const response = await apiMethods.getOne(id)
+      
+      if (response.error) {
+        setError(response.error)
+        return null
+      }
+
+      if (response.data) {
+        return response.data as T
+      }
+
+      return null
+    } catch (err: any) {
+      setError(err.message || "Failed to fetch asset")
+      return null
+    } finally {
+      setLoading(false)
+    }
+  }, [assetType])
 
   return {
     data,
@@ -322,6 +440,7 @@ export function useAssets<T = any>(options: UseAssetsOptions): UseAssetsReturn<T
     create,
     update,
     remove,
+    getOne,
   }
 }
 
