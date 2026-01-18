@@ -51,8 +51,18 @@ export default function LandingPage() {
   }, [])
 
   useEffect(() => {
+    // Add a small delay to ensure auth state has fully synced
+    // This prevents race conditions when session expires
     if (mounted && !isLoading && !isAuthenticated) {
-      router.push('/login')
+      const timeoutId = setTimeout(() => {
+        // Double-check auth state after delay to prevent redirect loops
+        if (!isAuthenticated) {
+          const currentPath = window.location.pathname + window.location.search
+          router.push(`/login?redirect=${encodeURIComponent(currentPath)}`)
+        }
+      }, 100)
+      
+      return () => clearTimeout(timeoutId)
     }
   }, [mounted, isAuthenticated, isLoading, router])
 

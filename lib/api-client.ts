@@ -5,7 +5,7 @@
 
 import { getApiUrl } from './api-config'
 import { store } from '@/store'
-import { setToken } from '@/store/slices/authSlice'
+import { setToken, clearAuth } from '@/store/slices/authSlice'
 import { setPendingRequest, removePendingRequest, selectIsPending, selectCachedData, selectIsCacheStale, setCache } from '@/store/slices/apiCacheSlice'
 import { getCacheDuration, getStaleDuration } from './cache-config'
 import { generateCacheKey, isCacheValid, isCacheStale } from './cache-utils'
@@ -230,11 +230,15 @@ class ApiClient {
     this.isRedirectingToLogin = true
 
     try {
+      // Clear Redux auth state
+      store.dispatch(clearAuth())
+      
       this.removeAuthToken()
       localStorage.removeItem('cybercube_user')
       localStorage.removeItem('cybercube_organizations')
       localStorage.removeItem('cyber_cube_login_data')
       localStorage.removeItem('persisted_organization')
+      localStorage.removeItem('cybercube_refresh_token')
     } catch (error) {
       console.warn('[API] Failed to clear auth state after unauthorized response:', error)
     }
@@ -245,8 +249,9 @@ class ApiClient {
       return
     }
 
-    // Redirect to login
-    window.location.href = '/login'
+    // Redirect to login with session expired flag to prevent redirect loop
+    const currentPath = window.location.pathname + window.location.search
+    window.location.href = `/login?sessionExpired=true&redirect=${encodeURIComponent(currentPath)}`
   }
 
   // Retry mechanism with exponential backoff

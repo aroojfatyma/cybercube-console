@@ -29,8 +29,15 @@ export default function LoginPage() {
     setMounted(true)
   }, [])
 
-  // Redirect if already authenticated
+  // Redirect if already authenticated (but not if session expired)
   useEffect(() => {
+    const sessionExpired = searchParams?.get('sessionExpired') === 'true'
+    
+    // Don't redirect if session expired - let user stay on login page
+    if (sessionExpired) {
+      return
+    }
+    
     if (mounted && !authLoading && isAuthenticated && !isRedirecting) {
       setIsRedirecting(true)
       const redirectPath = searchParams?.get('redirect') || '/'
