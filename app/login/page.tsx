@@ -29,8 +29,23 @@ export default function LoginPage() {
     setMounted(true)
   }, [])
 
-  // Redirect if already authenticated
+  // Show toast notification when session expires
   useEffect(() => {
+    const sessionExpired = searchParams?.get('sessionExpired') === 'true'
+    if (mounted && sessionExpired) {
+      toast.info('Your session has expired. Please log in again.')
+    }
+  }, [mounted, searchParams])
+
+  // Redirect if already authenticated (but not if session expired)
+  useEffect(() => {
+    const sessionExpired = searchParams?.get('sessionExpired') === 'true'
+    
+    // Don't redirect if session expired - let user stay on login page
+    if (sessionExpired) {
+      return
+    }
+    
     if (mounted && !authLoading && isAuthenticated && !isRedirecting) {
       setIsRedirecting(true)
       const redirectPath = searchParams?.get('redirect') || '/'
