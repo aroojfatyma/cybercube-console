@@ -1,6 +1,6 @@
 "use client"
 
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
+import { Card, CardContent } from "@/components/ui/card"
 import { cn } from "@/lib/utils"
 
 export type WorkspaceSection = {
@@ -22,11 +22,8 @@ export function WorkspaceSidebar({
   onSectionChange,
 }: WorkspaceSidebarProps) {
   return (
-    <Card className="h-fit">
-      <CardHeader>
-        <CardTitle className="text-base">Workspace Sections</CardTitle>
-      </CardHeader>
-      <CardContent className="space-y-2">
+    <Card className="h-fit w-fit">
+      <CardContent className="space-y-1 p-1.5">
         {sections.map((section) => {
           const Icon = section.icon
           const isActive = section.label === activeSection
@@ -35,13 +32,16 @@ export function WorkspaceSidebar({
               key={section.label}
               type="button"
               onClick={() => onSectionChange(section.label)}
+              aria-label={section.label}
               className={cn(
-                "flex w-full items-center gap-2 rounded-lg border border-transparent px-2 py-2 text-left text-sm transition hover:bg-muted/40",
+                "flex w-full flex-col items-center justify-center gap-1 rounded-lg border border-transparent px-1.5 py-2 text-center transition hover:bg-muted/40",
                 isActive && "border-primary/40 bg-primary/10 text-primary",
               )}
             >
-              <Icon className="h-4 w-4" />
-              <span className="flex-1">{section.label}</span>
+              <Icon className="h-5 w-5" aria-hidden="true" />
+              <span className="text-xs leading-tight max-w-[80px] break-words text-center" title={section.label}>
+                {section.label}
+              </span>
             </button>
           )
         })}

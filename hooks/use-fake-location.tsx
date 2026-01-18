@@ -47,8 +47,9 @@ export function useFakeLocation() {
   const hasInitializedFromStorage = useRef(false)
 
   // Fetch fake location data from API
-  const fetchFakeLocation = useCallback(async () => {
-    if (fetchingRef.current || organizations.length === 0) {
+  const fetchFakeLocation = useCallback(async (force: boolean = false) => {
+    // Allow bypassing guard when force=true (for explicit refetches)
+    if (!force && (fetchingRef.current || organizations.length === 0)) {
       return
     }
     
@@ -273,6 +274,6 @@ export function useFakeLocation() {
     findings,
     isLoading,
     error,
-    refetch: fetchFakeLocation,
+    refetch: () => fetchFakeLocation(true), // Force refetch to bypass guard
   }
 }

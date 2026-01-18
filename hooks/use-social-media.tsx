@@ -65,8 +65,9 @@ export function useSocialMedia() {
   const hasInitializedFromStorage = useRef(false)
 
   // Fetch social media data from API
-  const fetchSocialMedia = useCallback(async () => {
-    if (fetchingRef.current || organizations.length === 0) {
+  const fetchSocialMedia = useCallback(async (force: boolean = false) => {
+    // Allow bypassing guard when force=true (for explicit refetches)
+    if (!force && (fetchingRef.current || organizations.length === 0)) {
       return
     }
     
@@ -282,6 +283,6 @@ export function useSocialMedia() {
     findings,
     isLoading,
     error,
-    refetch: fetchSocialMedia,
+    refetch: () => fetchSocialMedia(true), // Force refetch to bypass guard
   }
 }

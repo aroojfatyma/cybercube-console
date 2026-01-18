@@ -4,9 +4,10 @@ import { useState, useEffect, useMemo } from "react"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
+import { Textarea } from "@/components/ui/textarea"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { getFindingConfig } from "../config/finding-config"
-import { severityMap } from "../utils/finding-helpers"
+import { severityMap, statusOptions, apiToStatusMap } from "../utils/finding-helpers"
 import { extractDomainFromUrl, normalizeUrl } from "../utils/finding-transformers"
 
 export type WorkspaceSection = {
@@ -25,6 +26,7 @@ type FindingFormDialogProps = {
   formUrl: string
   formTags: string
   formSeverity: string
+  formStatus: string
   formOrganizationId: string | null
   availableOrganizations: Array<{ id: string; name: string }>
   workspaceSections: WorkspaceSection[]
@@ -33,12 +35,12 @@ type FindingFormDialogProps = {
   onUrlChange: (url: string) => void
   onTagsChange: (tags: string) => void
   onSeverityChange: (severity: string) => void
+  onStatusChange: (status: string) => void
   onOrganizationChange: (orgId: string) => void
   onSubmit: () => void
   onCancel: () => void
   isSubmitting: boolean
   findings?: any[] // Findings array for duplicate checking (for all sections)
-  domainWatchFindings?: any[] // Deprecated - kept for backward compatibility
   editingFinding?: any | null
 }
 
@@ -51,6 +53,7 @@ export function FindingFormDialog({
   formUrl,
   formTags,
   formSeverity,
+  formStatus,
   formOrganizationId,
   availableOrganizations,
   workspaceSections,
@@ -59,12 +62,12 @@ export function FindingFormDialog({
   onUrlChange,
   onTagsChange,
   onSeverityChange,
+  onStatusChange,
   onOrganizationChange,
   onSubmit,
   onCancel,
   isSubmitting,
   findings = [], // Findings array passed from parent (for all sections)
-  domainWatchFindings = [], // Deprecated - kept for backward compatibility
   editingFinding = null,
 }: FindingFormDialogProps) {
   const [urlTouched, setUrlTouched] = useState(false)
@@ -75,6 +78,16 @@ export function FindingFormDialog({
     setUrlTouched(false)
     setUrlError(null)
   }, [isOpen, formSection, formSubsection])
+
+  // Update status default when section/subsection changes
+  useEffect(() => {
+    if (isOpen && !isEditing) {
+      const config = getFindingConfig(formSection, formSubsection)
+      const apiStatus = config?.defaultValues?.status || "MONITOR"
+      const uiStatus = apiToStatusMap[apiStatus] || "Monitoring"
+      onStatusChange(uiStatus)
+    }
+  }, [isOpen, formSection, formSubsection, isEditing, onStatusChange])
 
   const getSubsectionsForForm = (sectionLabel: string) => {
     const section = workspaceSections.find((item) => item.label === sectionLabel)
@@ -98,8 +111,8 @@ export function FindingFormDialog({
       return isEditing 
         ? (formSection === "Domain Watch" ? "example.com" : "https://example.com")
         : (formSection === "Domain Watch" 
-          ? "example.com or example1.com, example2.com (comma-separated for bulk)"
-          : "https://example.com or https://example1.com, https://example2.com (comma-separated for bulk)")
+          ? "example.com\nExample2.com\nExample3.com (one per line for bulk)"
+          : "https://example.com\nhttps://example2.com\nhttps://example3.com (one per line for bulk)")
     }
     return "https://example.com"
   }, [formSection, config?.supportsBulkAdd, isEditing])
@@ -117,11 +130,11 @@ export function FindingFormDialog({
     return findingId ? String(findingId) : null
   }
 
-  // Parse comma-separated domains
+  // Parse newline-separated domains
   const parseDomains = (value: string): string[] => {
     if (!value.trim()) return []
     return value
-      .split(",")
+      .split("\n")
       .map((d) => d.trim())
       .filter((d) => d.length > 0)
   }
@@ -166,8 +179,8 @@ export function FindingFormDialog({
   const handleUrlBlur = () => {
     setUrlTouched(true)
     
-    // Check if bulk add (comma-separated) - based on config and not in edit mode
-    const isBulkAdd = !isEditing && config?.supportsBulkAdd && formUrl.includes(",")
+    // Check if bulk add (newline-separated) - based on config and not in edit mode
+    const isBulkAdd = !isEditing && config?.supportsBulkAdd && formUrl.includes("\n")
     
     if (isBulkAdd) {
       // Parse domains
@@ -415,8 +428,8 @@ export function FindingFormDialog({
   const handleSubmit = () => {
     setUrlTouched(true)
     
-    // Check if bulk add (comma-separated) - based on config and not in edit mode
-    const isBulkAdd = !isEditing && config?.supportsBulkAdd && formUrl.includes(",")
+    // Check if bulk add (newline-separated) - based on config and not in edit mode
+    const isBulkAdd = !isEditing && config?.supportsBulkAdd && formUrl.includes("\n")
     
     if (isBulkAdd) {
       // Parse domains
@@ -463,7 +476,7 @@ export function FindingFormDialog({
 
   return (
     <Dialog open={isOpen} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-2xl">
+      <DialogContent className="max-w-6xl">
         <DialogHeader>
           <DialogTitle>{isEditing ? "Edit Finding" : "Create Manual Finding"}</DialogTitle>
           <DialogDescription>
@@ -472,7 +485,8 @@ export function FindingFormDialog({
               : "Add a new finding to the workspace section of your choice."}
           </DialogDescription>
         </DialogHeader>
-        <div className="grid gap-4 md:grid-cols-2">
+        <div className="grid gap-4 grid-cols-1 sm:grid-cols-2 md:grid-cols-3">
+          {/* Row 1: Section, Subsection, Organization */}
           <div className="space-y-2">
             <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Section</p>
             <Select
@@ -483,7 +497,7 @@ export function FindingFormDialog({
                 onSubsectionChange(subsectionOptions[0])
               }}
             >
-              <SelectTrigger>
+              <SelectTrigger className="w-full">
                 <SelectValue placeholder="Select section" />
               </SelectTrigger>
               <SelectContent>
@@ -498,7 +512,7 @@ export function FindingFormDialog({
           <div className="space-y-2">
             <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Subsection</p>
             <Select value={formSubsection} onValueChange={onSubsectionChange}>
-              <SelectTrigger>
+              <SelectTrigger className="w-full">
                 <SelectValue placeholder="Select subsection" />
               </SelectTrigger>
               <SelectContent>
@@ -517,7 +531,7 @@ export function FindingFormDialog({
               onValueChange={onOrganizationChange}
               disabled={isEditing}
             >
-              <SelectTrigger className={isEditing ? "opacity-50 cursor-not-allowed" : ""}>
+              <SelectTrigger className={`w-full ${isEditing ? "opacity-50 cursor-not-allowed" : ""}`}>
                 <SelectValue placeholder="Select organization" />
               </SelectTrigger>
               <SelectContent>
@@ -529,23 +543,36 @@ export function FindingFormDialog({
               </SelectContent>
             </Select>
           </div>
-          <div className="space-y-2">
+          {/* Row 2: URL/Asset (full width) */}
+          <div className="space-y-2 md:col-span-3">
             <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">{urlLabel}</p>
-            <Input
-              placeholder={urlPlaceholder}
-              value={formUrl}
-              onChange={(e) => handleUrlChange(e.target.value)}
-              onBlur={handleUrlBlur}
-              className={urlTouched && urlError ? "border-red-500 focus-visible:ring-red-500" : ""}
-            />
+            {isEditing ? (
+              <Input
+                placeholder={urlPlaceholder}
+                value={formUrl}
+                onChange={(e) => handleUrlChange(e.target.value)}
+                onBlur={handleUrlBlur}
+                className={urlTouched && urlError ? "border-red-500 focus-visible:ring-red-500" : ""}
+              />
+            ) : (
+              <Textarea
+                placeholder={urlPlaceholder}
+                value={formUrl}
+                onChange={(e) => handleUrlChange(e.target.value)}
+                onBlur={handleUrlBlur}
+                className={urlTouched && urlError ? "border-red-500 focus-visible:ring-red-500" : ""}
+                rows={5}
+              />
+            )}
             {urlTouched && urlError && (
               <p className="text-xs text-red-500">{urlError}</p>
             )}
           </div>
+          {/* Row 3: Severity, Status, Tags */}
           <div className="space-y-2">
             <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Severity</p>
             <Select value={formSeverity} onValueChange={onSeverityChange}>
-              <SelectTrigger>
+              <SelectTrigger className="w-full">
                 <SelectValue placeholder="Select severity" />
               </SelectTrigger>
               <SelectContent>
@@ -556,6 +583,39 @@ export function FindingFormDialog({
                 ))}
               </SelectContent>
             </Select>
+          </div>
+          <div className="space-y-2">
+            <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Status</p>
+            {(() => {
+              // Only disable if the finding was already Approved when editing started
+              const originalStatus = editingFinding?.status
+              const wasApproved = isEditing && (originalStatus === "Approved" || originalStatus === "APPROVED")
+              
+              if (wasApproved) {
+                return (
+                  <Select value="Approved" disabled>
+                    <SelectTrigger className="opacity-50 cursor-not-allowed w-full">
+                      <SelectValue>Approved</SelectValue>
+                    </SelectTrigger>
+                  </Select>
+                )
+              }
+              
+              return (
+                <Select value={formStatus} onValueChange={onStatusChange}>
+                  <SelectTrigger className="w-full">
+                    <SelectValue placeholder="Select status" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {statusOptions.map((status) => (
+                      <SelectItem key={status} value={status}>
+                        {status}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              )
+            })()}
           </div>
           <div className="space-y-2">
             <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Tags</p>

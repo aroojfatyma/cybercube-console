@@ -3,12 +3,24 @@ import { apiClient } from "@/lib/api-client"
 import { getFindingConfig } from "../config/finding-config"
 import { extractFindingId, extractOrgIdFromFinding, extractDomainFromUrl } from "../utils/finding-transformers"
 import { statusToApiMap, severityToApiMap } from "../utils/finding-helpers"
+import { store } from "@/store"
+import { clearCache } from "@/store/slices/apiCacheSlice"
 
 export type FormData = {
   url: string
   tags: string
   severity: string
+  status?: string
   organizationId: string | null
+}
+
+// Helper function to refetch data with cache clearing and delay
+async function refetchWithCacheClear(refetchFn: () => Promise<void>): Promise<void> {
+  // Clear cache to ensure fresh data
+  store.dispatch(clearCache())
+  // Wait for backend to process changes
+  await new Promise(resolve => setTimeout(resolve, 1000))
+  await refetchFn()
 }
 
 // Create a finding
@@ -16,7 +28,8 @@ export async function createFinding(
   section: string,
   subsection: string,
   formData: FormData,
-  refetchFunctions: Record<string, () => Promise<void>>
+  refetchFunctions: Record<string, () => Promise<void>>,
+  skipRefetch: boolean = false
 ): Promise<{ success: boolean; error?: string }> {
   const config = getFindingConfig(section, subsection)
   
@@ -36,14 +49,17 @@ export async function createFinding(
   }
 
   // Build request body using config
-  // Note: For Social Media, status will be set from severity, so don't include default status yet
   const requestBody: any = {
     org_id: formData.organizationId,
   }
   
-  // Add default values (status will be overridden for Social Media if severity is provided)
-  if (section !== "Social Media" || !formData.severity) {
-    Object.assign(requestBody, configWithRefetch.defaultValues)
+  // Add default values
+  Object.assign(requestBody, configWithRefetch.defaultValues)
+  
+  // Override status if provided in formData
+  if (formData.status) {
+    const apiStatus = statusToApiMap[formData.status] || "MONITOR"
+    requestBody.status = apiStatus
   }
 
   // Process URL first (needed for domain extraction)
@@ -120,14 +136,6 @@ export async function createFinding(
       transformedValue = fieldConfig.transform(formValue)
     }
 
-    // Special handling for Social Media: send both severity and status separately
-    if (fieldName === "severity" && section === "Social Media") {
-      // Send severity as severity (actual severity value)
-      requestBody.severity = severityToApiMap[formValue] || "MEDIUM"
-      // Also set status based on severity logic (Critical/High -> APPROVED, others -> MONITORING)
-      requestBody.status = statusToApiMap[formValue === "Critical" || formValue === "High" ? "Approved" : "Monitoring"]
-      continue
-    }
 
     // Use correct API field name
     const apiFieldName = fieldConfig.apiField || fieldName
@@ -151,10 +159,6 @@ export async function createFinding(
     delete requestBody.url
   }
 
-  // Ensure Social Media has a status (set default if severity wasn't provided)
-  if (section === "Social Media" && !requestBody.status) {
-    requestBody.status = configWithRefetch.defaultValues.status || "MONITOR"
-  }
 
   // Call API
   const response = await apiClient.post(configWithRefetch.endpoint.create, requestBody)
@@ -166,8 +170,10 @@ export async function createFinding(
     }
   }
 
-  // Refetch data
-  await configWithRefetch.refetch()
+  // Refetch data (with delay to ensure backend has processed, unless skipped for bulk operations)
+  if (!skipRefetch) {
+    await refetchWithCacheClear(configWithRefetch.refetch)
+  }
 
   return { success: true }
 }
@@ -176,7 +182,8 @@ export async function createFinding(
 export async function updateFinding(
   finding: any,
   formData: FormData,
-  refetchFunctions: Record<string, () => Promise<void>>
+  refetchFunctions: Record<string, () => Promise<void>>,
+  skipRefetch: boolean = false
 ): Promise<{ success: boolean; error?: string }> {
   const section = finding.section
   // Normalize subsection: if it equals the section label, use empty string (for sections without subsections)
@@ -256,19 +263,11 @@ export async function updateFinding(
   if (formData.severity) {
     const severityField = configWithRefetch.fields.severity
     
-    // Special handling for Social Media: send both severity and status separately
-    if (section === "Social Media") {
-      // Send severity as severity (actual severity value)
-      requestBody.severity = severityToApiMap[formData.severity] || "MEDIUM"
-      // Also set status based on severity logic (Critical/High -> APPROVED, others -> MONITORING)
-      requestBody.status = statusToApiMap[formData.severity === "Critical" || formData.severity === "High" ? "Approved" : "Monitoring"]
+    // Use transform if available, otherwise map directly
+    if (severityField?.transform) {
+      requestBody.severity = severityField.transform(formData.severity)
     } else {
-      // For other sections, use transform if available
-      if (severityField?.transform) {
-        requestBody.severity = severityField.transform(formData.severity)
-      } else {
-        requestBody.severity = severityToApiMap[formData.severity] || "MEDIUM"
-      }
+      requestBody.severity = severityToApiMap[formData.severity] || "MEDIUM"
     }
   }
 
@@ -281,6 +280,12 @@ export async function updateFinding(
         requestBody.tags = tags
       }
     }
+  }
+
+  // Handle status
+  if (formData.status) {
+    const apiStatus = statusToApiMap[formData.status] || "MONITOR"
+    requestBody.status = apiStatus
   }
 
   // Special handling for Exposed Pastes
@@ -312,8 +317,10 @@ export async function updateFinding(
     }
   }
 
-  // Refetch data
-  await configWithRefetch.refetch()
+  // Refetch data (with delay to ensure backend has processed, unless skipped for bulk operations)
+  if (!skipRefetch) {
+    await refetchWithCacheClear(configWithRefetch.refetch)
+  }
 
   return { success: true }
 }
@@ -321,7 +328,8 @@ export async function updateFinding(
 // Delete a finding
 export async function deleteFinding(
   finding: any,
-  refetchFunctions: Record<string, () => Promise<void>>
+  refetchFunctions: Record<string, () => Promise<void>>,
+  skipRefetch: boolean = false
 ): Promise<{ success: boolean; error?: string }> {
   const section = finding.section
   // Normalize subsection: if it equals the section label, use empty string (for sections without subsections)
@@ -357,8 +365,10 @@ export async function deleteFinding(
     }
   }
 
-  // Refetch data
-  await configWithRefetch.refetch()
+  // Refetch data (with delay to ensure backend has processed, unless skipped for bulk operations)
+  if (!skipRefetch) {
+    await refetchWithCacheClear(configWithRefetch.refetch)
+  }
 
   return { success: true }
 }
@@ -367,7 +377,8 @@ export async function deleteFinding(
 export async function updateFindingStatus(
   finding: any,
   newStatus: string,
-  refetchFunctions: Record<string, () => Promise<void>>
+  refetchFunctions: Record<string, () => Promise<void>>,
+  skipRefetch: boolean = false
 ): Promise<{ success: boolean; error?: string }> {
   const section = finding.section
   // Normalize subsection: if it equals the section label, use empty string (for sections without subsections)
@@ -415,8 +426,10 @@ export async function updateFindingStatus(
     }
   }
 
-  // Refetch data
-  await configWithRefetch.refetch()
+  // Refetch data (with delay to ensure backend has processed, unless skipped for bulk operations)
+  if (!skipRefetch) {
+    await refetchWithCacheClear(configWithRefetch.refetch)
+  }
 
   return { success: true }
 }

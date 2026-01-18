@@ -1,14 +1,17 @@
 "use client"
 
+import { useState, useMemo, useEffect } from "react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
+import { Checkbox } from "@/components/ui/checkbox"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { cn } from "@/lib/utils"
 import { Edit, Trash2, X } from "lucide-react"
-import { severityMap, statusOptions } from "../utils/finding-helpers"
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
+import { severityMap, statusOptions, severityToApiMap } from "../utils/finding-helpers"
 import { extractDomainFromUrl, normalizeUrl } from "../utils/finding-transformers"
 
 type Finding = any
@@ -28,6 +31,11 @@ type FindingTableProps = {
   onSubsectionChange: (subsection: string) => void
   isLoading: boolean
   onAddFinding: () => void
+  onBulkDelete: (findingIds: string[]) => void
+  onBulkSeverityChange: (findingIds: string[], severity: string) => void
+  onBulkStatusChange: (findingIds: string[], status: string) => void
+  isBulkDeleting: boolean
+  isBulkUpdating: boolean
 }
 
 export function FindingTable({
@@ -45,7 +53,142 @@ export function FindingTable({
   onSubsectionChange,
   isLoading,
   onAddFinding,
+  onBulkDelete,
+  onBulkSeverityChange,
+  onBulkStatusChange,
+  isBulkDeleting,
+  isBulkUpdating,
 }: FindingTableProps) {
+  const [selectedFindingIds, setSelectedFindingIds] = useState<Set<string>>(new Set())
+  const [bulkSeverity, setBulkSeverity] = useState<string>("")
+  const [bulkStatus, setBulkStatus] = useState<string>("")
+  const [currentPage, setCurrentPage] = useState<number>(1)
+  const [itemsPerPage, setItemsPerPage] = useState<number>(10)
+
+  // Pagination calculations (must be before any code that uses paginatedFindings)
+  const totalFindings = findings.length
+  const totalPages = Math.ceil(totalFindings / itemsPerPage)
+  const startIndex = (currentPage - 1) * itemsPerPage
+  const endIndex = startIndex + itemsPerPage
+  const paginatedFindings = useMemo(() => {
+    return findings.slice(startIndex, endIndex)
+  }, [findings, startIndex, endIndex])
+
+  // Reset to page 1 and clear selections when findings change or items per page changes
+  useEffect(() => {
+    setCurrentPage(1)
+    setSelectedFindingIds(new Set())
+  }, [findings.length, itemsPerPage])
+
+  const startItem = totalFindings === 0 ? 0 : startIndex + 1
+  const endItem = Math.min(endIndex, totalFindings)
+
+  const handleCheckboxChange = (findingId: string, checked: boolean | "indeterminate") => {
+    setSelectedFindingIds((prev) => {
+      const newSet = new Set(prev)
+      if (checked === true) {
+        newSet.add(findingId)
+      } else {
+        newSet.delete(findingId)
+      }
+      return newSet
+    })
+  }
+
+  const handleSelectAll = (checked: boolean | "indeterminate") => {
+    if (checked === true) {
+      setSelectedFindingIds(new Set(paginatedFindings.map((f) => f.id)))
+    } else {
+      setSelectedFindingIds(new Set())
+    }
+  }
+
+  const allSelected = paginatedFindings.length > 0 && paginatedFindings.every((f) => selectedFindingIds.has(f.id))
+  const someSelected = paginatedFindings.some((f) => selectedFindingIds.has(f.id)) && !allSelected
+
+  const selectedFindings = useMemo(() => {
+    return findings.filter((f) => selectedFindingIds.has(f.id))
+  }, [findings, selectedFindingIds])
+
+  const canChangeStatus = useMemo(() => {
+    return selectedFindings.filter((f) => {
+      const currentStatus = statusOverrides[f.id] ?? f.status
+      return currentStatus !== "Approved"
+    })
+  }, [selectedFindings, statusOverrides])
+
+  const handleBulkDelete = () => {
+    if (selectedFindingIds.size > 0) {
+      onBulkDelete(Array.from(selectedFindingIds))
+      setSelectedFindingIds(new Set())
+    }
+  }
+
+  const handleBulkSeverityChange = (severity: string) => {
+    if (selectedFindingIds.size > 0 && severity) {
+      onBulkSeverityChange(Array.from(selectedFindingIds), severity)
+      setBulkSeverity("")
+      setSelectedFindingIds(new Set())
+    }
+  }
+
+  const handleBulkStatusChange = (status: string) => {
+    if (canChangeStatus.length > 0 && status) {
+      const changeableIds = canChangeStatus.map((f) => f.id)
+      onBulkStatusChange(changeableIds, status)
+      setBulkStatus("")
+      setSelectedFindingIds(new Set())
+    }
+  }
+
+  const truncateText = (text: string, maxLength: number = 50): string => {
+    if (text.length <= maxLength) return text
+    return text.substring(0, maxLength - 3) + "..."
+  }
+
+  const makeUrlClickable = (url: string, domain?: string) => {
+    const displayText = domain || url
+    if (!displayText) return null
+    
+    let href = url
+    if (domain && !url.startsWith("http://") && !url.startsWith("https://")) {
+      href = `https://${domain}`
+    } else if (!url.startsWith("http://") && !url.startsWith("https://")) {
+      href = `https://${url}`
+    }
+
+    const truncatedText = truncateText(displayText, 50)
+    const isTruncated = displayText.length > 50
+
+    const linkElement = (
+      <a
+        href={href}
+        target="_blank"
+        rel="noopener noreferrer"
+        className="text-blue-500 hover:text-blue-700 hover:underline cursor-pointer"
+        onClick={(e) => e.stopPropagation()}
+      >
+        {truncatedText}
+      </a>
+    )
+
+    // Wrap with tooltip if text is truncated
+    if (isTruncated) {
+      return (
+        <Tooltip>
+          <TooltipTrigger asChild>
+            {linkElement}
+          </TooltipTrigger>
+          <TooltipContent>
+            <p className="max-w-md break-all">{displayText}</p>
+          </TooltipContent>
+        </Tooltip>
+      )
+    }
+
+    return linkElement
+  }
+
   if (isLoading) {
     return (
       <div className="rounded-lg border border-dashed border-border bg-muted/30 p-4 text-xs text-muted-foreground">
@@ -76,6 +219,59 @@ export function FindingTable({
         </Button>
       </div>
 
+      {selectedFindingIds.size > 0 && (
+        <div className="flex flex-wrap items-center gap-2 rounded-lg border border-border bg-card/60 p-3">
+          <span className="text-sm font-medium text-foreground">
+            {selectedFindingIds.size} selected
+          </span>
+          <Button
+            size="sm"
+            variant="destructive"
+            onClick={handleBulkDelete}
+            disabled={isBulkDeleting || isBulkUpdating}
+          >
+            {isBulkDeleting ? "Deleting..." : "Delete Selected"}
+          </Button>
+          <Select
+            value={bulkSeverity}
+            onValueChange={handleBulkSeverityChange}
+            disabled={isBulkDeleting || isBulkUpdating}
+          >
+            <SelectTrigger className="h-8 w-[160px] text-xs">
+              <SelectValue placeholder="Change Severity" />
+            </SelectTrigger>
+            <SelectContent>
+              {Object.keys(severityToApiMap).map((severity) => (
+                <SelectItem key={severity} value={severity}>
+                  {severity}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          <Select
+            value={bulkStatus}
+            onValueChange={handleBulkStatusChange}
+            disabled={isBulkDeleting || isBulkUpdating || canChangeStatus.length === 0}
+          >
+            <SelectTrigger className="h-8 w-[160px] text-xs">
+              <SelectValue placeholder={canChangeStatus.length === 0 ? "All Approved" : "Change Status"} />
+            </SelectTrigger>
+            <SelectContent>
+              {statusOptions.map((status) => (
+                <SelectItem key={status} value={status}>
+                  {status}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          {canChangeStatus.length < selectedFindingIds.size && (
+            <span className="text-xs text-muted-foreground">
+              ({canChangeStatus.length} can change status)
+            </span>
+          )}
+        </div>
+      )}
+
       {findings.length === 0 ? (
         <div className="rounded-lg border border-dashed border-border bg-muted/30 p-4 text-xs text-muted-foreground">
           No findings yet. Add a manual finding or wait for automated discovery.
@@ -86,18 +282,23 @@ export function FindingTable({
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead className="w-[60px]">Select</TableHead>
+                  <TableHead className="w-[60px]">
+                    <Checkbox
+                      checked={allSelected ? true : someSelected ? "indeterminate" : false}
+                      onCheckedChange={handleSelectAll}
+                      onClick={(e) => e.stopPropagation()}
+                    />
+                  </TableHead>
                   <TableHead>Finding</TableHead>
                   <TableHead>Severity</TableHead>
                   <TableHead>Status</TableHead>
-                  <TableHead>Source</TableHead>
                   <TableHead>Created</TableHead>
                   <TableHead>Last Modified</TableHead>
                   <TableHead className="text-center">Actions</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {findings.map((finding) => {
+                {paginatedFindings.map((finding) => {
                   const isSelected = selectedFindingId === finding.id
                   const currentStatus = statusOverrides[finding.id] ?? finding.status
                   const isEditable = [
@@ -123,24 +324,22 @@ export function FindingTable({
                       )}
                       onClick={() => onFindingSelect(finding.id)}
                     >
-                      <TableCell>
-                        <input
-                          type="radio"
-                          name="workspace-finding"
-                          checked={isSelected}
-                          onChange={() => onFindingSelect(finding.id)}
+                      <TableCell onClick={(e) => e.stopPropagation()}>
+                        <Checkbox
+                          checked={selectedFindingIds.has(finding.id)}
+                          onCheckedChange={(checked) => handleCheckboxChange(finding.id, checked)}
                         />
                       </TableCell>
                       <TableCell>
                         <div className="space-y-1">
                           <div className="flex items-center gap-2 flex-wrap">
-                            <p className="text-sm font-semibold text-foreground">
+                            <p className="text-xs font-semibold text-foreground">
                               {finding.public_id || finding.findingId || finding.id}
                             </p>
                             {finding.organization?.name ? (
                               <Badge
                                 variant="outline"
-                                className="bg-purple-500/20 text-purple-400 border-purple-500/50"
+                                className="bg-purple-500/20 text-purple-400 border-purple-500/50 text-xs py-0 px-2 h-5"
                               >
                                 {finding.organization.name}
                               </Badge>
@@ -150,10 +349,18 @@ export function FindingTable({
                             // For Domain Watch, show only domain (without protocol)
                             if (finding.section === "Domain Watch") {
                               const domain = finding.domain || (finding.url ? extractDomainFromUrl(normalizeUrl(finding.url)) : null)
-                              return domain ? <p className="text-muted-foreground">{domain}</p> : null
+                              return domain ? (
+                                <p className="text-sm text-muted-foreground">
+                                  {makeUrlClickable(finding.url || `https://${domain}`, domain) || domain}
+                                </p>
+                              ) : null
                             }
                             // For other sections, show URL as normal
-                            return finding.url ? <p className="text-muted-foreground">{finding.url}</p> : null
+                            return finding.url ? (
+                              <p className="text-sm text-muted-foreground">
+                                {makeUrlClickable(finding.url) || finding.url}
+                              </p>
+                            ) : null
                           })()}
                         </div>
                       </TableCell>
@@ -190,9 +397,6 @@ export function FindingTable({
                             </SelectContent>
                           </Select>
                         )}
-                      </TableCell>
-                      <TableCell>
-                        <Badge variant="outline">{finding.source}</Badge>
                       </TableCell>
                       <TableCell>{finding.created}</TableCell>
                       <TableCell>{finding.modified}</TableCell>
@@ -252,6 +456,55 @@ export function FindingTable({
               </TableBody>
             </Table>
           </div>
+
+          {/* Pagination */}
+          {totalFindings > 0 && (
+            <div className="flex flex-col sm:flex-row items-center justify-between gap-4 mt-4 pt-4 border-t border-border">
+              <div className="flex items-center gap-2">
+                <span className="text-sm text-muted-foreground">Show</span>
+                <Select
+                  value={itemsPerPage.toString()}
+                  onValueChange={(value) => setItemsPerPage(parseInt(value))}
+                >
+                  <SelectTrigger className="w-20 h-8 text-sm">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="10">10</SelectItem>
+                    <SelectItem value="25">25</SelectItem>
+                    <SelectItem value="50">50</SelectItem>
+                    <SelectItem value="100">100</SelectItem>
+                  </SelectContent>
+                </Select>
+                <span className="text-sm text-muted-foreground">findings per page</span>
+              </div>
+              <div className="flex items-center gap-2">
+                <span className="text-sm text-muted-foreground">
+                  Showing {startItem}-{endItem} of {totalFindings.toLocaleString()} Findings
+                </span>
+                <Button
+                  onClick={() => setCurrentPage((prev) => Math.max(1, prev - 1))}
+                  disabled={currentPage === 1 || isLoading}
+                  variant="outline"
+                  className="text-sm px-3 sm:px-4 h-8"
+                >
+                  Previous
+                </Button>
+                <div className="flex items-center gap-1 sm:gap-2 px-2 sm:px-4">
+                  <span className="text-sm text-muted-foreground">Page</span>
+                  <span className="text-sm font-medium text-foreground">{currentPage}</span>
+                  <span className="text-sm text-muted-foreground">of {totalPages}</span>
+                </div>
+                <Button
+                  onClick={() => setCurrentPage((prev) => Math.min(totalPages, prev + 1))}
+                  disabled={currentPage === totalPages || isLoading}
+                  className="text-sm px-3 sm:px-4 h-8"
+                >
+                  Next
+                </Button>
+              </div>
+            </div>
+          )}
         </div>
       )}
     </div>

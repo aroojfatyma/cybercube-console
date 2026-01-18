@@ -47,8 +47,9 @@ export function useMaliciousSites() {
   const hasInitializedFromStorage = useRef(false)
 
   // Fetch malicious sites data from API
-  const fetchMaliciousSites = useCallback(async () => {
-    if (fetchingRef.current || organizations.length === 0) {
+  const fetchMaliciousSites = useCallback(async (force: boolean = false) => {
+    // Allow bypassing guard when force=true (for explicit refetches)
+    if (!force && (fetchingRef.current || organizations.length === 0)) {
       return
     }
     
@@ -304,6 +305,6 @@ export function useMaliciousSites() {
     findings,
     isLoading,
     error,
-    refetch: fetchMaliciousSites,
+    refetch: () => fetchMaliciousSites(true), // Force refetch to bypass guard
   }
 }

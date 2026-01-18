@@ -50,8 +50,9 @@ export function useFakeAds() {
   const hasInitializedFromStorage = useRef(false)
 
   // Fetch fake ads data from API
-  const fetchFakeAds = useCallback(async () => {
-    if (fetchingRef.current || organizations.length === 0) {
+  const fetchFakeAds = useCallback(async (force: boolean = false) => {
+    // Allow bypassing guard when force=true (for explicit refetches)
+    if (!force && (fetchingRef.current || organizations.length === 0)) {
       return
     }
     
@@ -309,6 +310,6 @@ export function useFakeAds() {
     findings,
     isLoading,
     error,
-    refetch: fetchFakeAds,
+    refetch: () => fetchFakeAds(true), // Force refetch to bypass guard
   }
 }

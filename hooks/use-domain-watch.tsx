@@ -47,8 +47,9 @@ export function useDomainWatch() {
   const hasInitializedFromStorage = useRef(false)
 
   // Fetch domain watch data from API
-  const fetchDomainWatch = useCallback(async () => {
-    if (fetchingRef.current || organizations.length === 0) {
+  const fetchDomainWatch = useCallback(async (force: boolean = false) => {
+    // Allow bypassing guard when force=true (for explicit refetches)
+    if (!force && (fetchingRef.current || organizations.length === 0)) {
       return
     }
     
@@ -271,6 +272,6 @@ export function useDomainWatch() {
     findings,
     isLoading,
     error,
-    refetch: fetchDomainWatch,
+    refetch: () => fetchDomainWatch(true), // Force refetch to bypass guard
   }
 }

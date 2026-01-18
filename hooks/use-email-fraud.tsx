@@ -47,8 +47,9 @@ export function useEmailFraud() {
   const hasInitializedFromStorage = useRef(false)
 
   // Fetch email fraud data from API
-  const fetchEmailFraud = useCallback(async () => {
-    if (fetchingRef.current || organizations.length === 0) {
+  const fetchEmailFraud = useCallback(async (force: boolean = false) => {
+    // Allow bypassing guard when force=true (for explicit refetches)
+    if (!force && (fetchingRef.current || organizations.length === 0)) {
       return
     }
     
@@ -265,6 +266,6 @@ export function useEmailFraud() {
     findings,
     isLoading,
     error,
-    refetch: fetchEmailFraud,
+    refetch: () => fetchEmailFraud(true), // Force refetch to bypass guard
   }
 }

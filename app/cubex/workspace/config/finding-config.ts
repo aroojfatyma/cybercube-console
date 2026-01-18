@@ -114,11 +114,7 @@ export const FINDING_CONFIG: Record<string, Record<string, FindingConfig>> = {
           required: true,
         },
         severity: {
-          transform: (severity: string) => {
-            // Special logic: Critical/High -> Approved, others -> Monitoring
-            // Note: This maps to 'status' field in API, not 'severity' (handled in service)
-            return statusToApiMap[severity === "Critical" || severity === "High" ? "Approved" : "Monitoring"]
-          },
+          transform: (severity: string) => severityToApiMap[severity] || "MEDIUM",
         },
         tags: {
           transform: parseTags,
@@ -148,11 +144,7 @@ export const FINDING_CONFIG: Record<string, Record<string, FindingConfig>> = {
           required: true,
         },
         severity: {
-          transform: (severity: string) => {
-            // Special logic: Critical/High -> Approved, others -> Monitoring
-            // Note: This maps to 'status' field in API, not 'severity' (handled in service)
-            return statusToApiMap[severity === "Critical" || severity === "High" ? "Approved" : "Monitoring"]
-          },
+          transform: (severity: string) => severityToApiMap[severity] || "MEDIUM",
         },
         tags: {
           transform: parseTags,

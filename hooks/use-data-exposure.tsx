@@ -47,8 +47,9 @@ export function useDataExposure() {
   const hasInitializedFromStorage = useRef(false)
 
   // Fetch data exposure data from API
-  const fetchDataExposure = useCallback(async () => {
-    if (fetchingRef.current || organizations.length === 0) {
+  const fetchDataExposure = useCallback(async (force: boolean = false) => {
+    // Allow bypassing guard when force=true (for explicit refetches)
+    if (!force && (fetchingRef.current || organizations.length === 0)) {
       return
     }
     
@@ -327,6 +328,6 @@ export function useDataExposure() {
     findings,
     isLoading,
     error,
-    refetch: fetchDataExposure,
+    refetch: () => fetchDataExposure(true), // Force refetch to bypass guard
   }
 }

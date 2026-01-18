@@ -47,8 +47,9 @@ export function useLeadGeneration() {
   const hasInitializedFromStorage = useRef(false)
 
   // Fetch lead generation data from API
-  const fetchLeadGeneration = useCallback(async () => {
-    if (fetchingRef.current || organizations.length === 0) {
+  const fetchLeadGeneration = useCallback(async (force: boolean = false) => {
+    // Allow bypassing guard when force=true (for explicit refetches)
+    if (!force && (fetchingRef.current || organizations.length === 0)) {
       return
     }
     
@@ -273,6 +274,6 @@ export function useLeadGeneration() {
     findings,
     isLoading,
     error,
-    refetch: fetchLeadGeneration,
+    refetch: () => fetchLeadGeneration(true), // Force refetch to bypass guard
   }
 }

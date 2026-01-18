@@ -8,6 +8,14 @@ export const statusToApiMap: Record<string, string> = {
   "Pending": "PENDING",
 }
 
+// Reverse mapping: API -> UI
+export const apiToStatusMap: Record<string, string> = {
+  "MONITOR": "Monitoring",
+  "APPROVED": "Approved",
+  "DISREGARDED": "Disregarded",
+  "PENDING": "Pending",
+}
+
 // Severity mapping: UI -> API
 export const severityToApiMap: Record<string, string> = {
   "Critical": "CRITICAL",

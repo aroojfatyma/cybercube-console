@@ -1,5 +1,6 @@
 "use client"
 
+import { useEffect, useRef } from "react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
@@ -22,10 +23,28 @@ export function FindingDetailPanel({
   isLoadingDomainDetails,
   domainDetails,
 }: FindingDetailPanelProps) {
+  const panelRef = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    if (!isOpen) return
+
+    const handleClickOutside = (event: MouseEvent) => {
+      if (panelRef.current && !panelRef.current.contains(event.target as Node)) {
+        onClose()
+      }
+    }
+
+    document.addEventListener("mousedown", handleClickOutside)
+    return () => {
+      document.removeEventListener("mousedown", handleClickOutside)
+    }
+  }, [isOpen, onClose])
+
   if (!isOpen) return null
 
   return (
     <div
+      ref={panelRef}
       className={`fixed right-0 top-0 z-40 h-full w-full max-w-xl border-l border-border bg-background/95 shadow-2xl backdrop-blur transition-transform duration-300 ${
         isOpen ? "translate-x-0" : "translate-x-full"
       } ${isOpen ? "pointer-events-auto" : "pointer-events-none"}`}
@@ -34,9 +53,9 @@ export function FindingDetailPanel({
     >
       <div className="flex h-full flex-col">
         <div className="flex items-center justify-between border-b border-border p-4">
-          <div>
+          <div className="flex-1 min-w-0">
             <p className="text-xs uppercase tracking-[0.3em] text-muted-foreground">Finding Panel</p>
-            <p className="text-sm font-semibold text-foreground">
+            <p className="text-sm font-semibold text-foreground break-words">
               {finding ? finding.title : "Select a finding"}
             </p>
             {finding && <p className="text-xs text-muted-foreground">ID {finding.id}</p>}
@@ -87,6 +106,12 @@ export function FindingDetailPanel({
                   <CardTitle className="text-base">Metadata</CardTitle>
                 </CardHeader>
                 <CardContent className="space-y-2 text-xs text-muted-foreground">
+                  {finding.url && (
+                    <div className="flex flex-col gap-1">
+                      <span>URL</span>
+                      <span className="font-medium text-foreground break-words break-all">{finding.url}</span>
+                    </div>
+                  )}
                   <div className="flex items-center justify-between">
                     <span>Platform</span>
                     <span className="font-medium text-foreground">{finding.metadata?.platform || "N/A"}</span>
@@ -94,6 +119,10 @@ export function FindingDetailPanel({
                   <div className="flex items-center justify-between">
                     <span>Finding type</span>
                     <span className="font-medium text-foreground">{finding.metadata?.type || "N/A"}</span>
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <span>Source</span>
+                    <span className="font-medium text-foreground">{finding.source || "N/A"}</span>
                   </div>
                   <div className="flex items-center justify-between">
                     <span>Created</span>

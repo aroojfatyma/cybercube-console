@@ -9,6 +9,8 @@ import { DeleteConfirmationModal } from "@/components/shared/delete-confirmation
 import { useToast } from "@/components/ui/use-toast"
 import { useOrganizations } from "@/hooks/use-organizations"
 import { useThreatHubUI } from "@/hooks/use-threat-hub-ui"
+import { store } from "@/store"
+import { clearCache } from "@/store/slices/apiCacheSlice"
 import { useDomainWatch } from "@/hooks/use-domain-watch"
 import { useSocialMedia } from "@/hooks/use-social-media"
 import { useDataExposure } from "@/hooks/use-data-exposure"
@@ -47,6 +49,7 @@ import { FindingFormDialog } from "./components/FindingFormDialog"
 import { createFinding, updateFinding, deleteFinding, updateFindingStatus } from "./services/finding-service"
 import { extractFindingId, extractOrgIdFromFinding, extractDomainFromUrl, normalizeUrl } from "./utils/finding-transformers"
 import { getFindingConfig } from "./config/finding-config"
+import { apiToStatusMap, statusOptions } from "./utils/finding-helpers"
 import { mockFindings } from "./data/mock-findings"
 
 const workspaceSections: WorkspaceSection[] = [
@@ -153,6 +156,7 @@ export default function WorkspacePage() {
   const [formSection, setFormSection] = useState(workspaceSections[0].label)
   const [formSubsection, setFormSubsection] = useState("Impersonated Domain")
   const [formSeverity, setFormSeverity] = useState("Medium")
+  const [formStatus, setFormStatus] = useState("Monitoring")
   const [formUrl, setFormUrl] = useState("")
   const [formTags, setFormTags] = useState("")
   const [formOrganizationId, setFormOrganizationId] = useState<string | null>(null)
@@ -170,6 +174,10 @@ export default function WorkspacePage() {
   const [dateRangePreset, setDateRangePreset] = useState("Last 30 days")
   const [customDateRange, setCustomDateRange] = useState({ from: "", to: "" })
   const [searchQuery, setSearchQuery] = useState("")
+  const [isBulkDeleting, setIsBulkDeleting] = useState(false)
+  const [isBulkUpdating, setIsBulkUpdating] = useState(false)
+  const [bulkDeleteModalOpen, setBulkDeleteModalOpen] = useState(false)
+  const [findingIdsToDelete, setFindingIdsToDelete] = useState<string[]>([])
 
   const currentSection = useMemo(
     () => workspaceSections.find((section) => section.label === activeSection) ?? workspaceSections[0],
@@ -199,6 +207,16 @@ export default function WorkspacePage() {
     }
   }, [availableOrganizations, formOrganizationId])
 
+  // Set default status when section/subsection changes (for initial load)
+  useEffect(() => {
+    const config = getFindingConfig(formSection, formSubsection)
+    const apiStatus = config?.defaultValues?.status || "MONITOR"
+    const uiStatus = apiToStatusMap[apiStatus] || "Monitoring"
+    if (formStatus !== uiStatus && !isEditingFinding) {
+      setFormStatus(uiStatus)
+    }
+  }, [formSection, formSubsection, formStatus, isEditingFinding])
+
   // Refetch functions map for service
   const refetchFunctions = useMemo(() => ({
     "Domain Watch": refetchDomainWatch,
@@ -225,6 +243,14 @@ export default function WorkspacePage() {
     refetchFakeLocation,
     refetchMalware,
   ])
+
+  // Helper function for type-safe refetch access
+  const getRefetchFunction = useCallback((section: string | undefined): (() => Promise<void>) | null => {
+    if (!section || !(section in refetchFunctions)) {
+      return null
+    }
+    return refetchFunctions[section as keyof typeof refetchFunctions]
+  }, [refetchFunctions])
 
   // Merge API data with mock data
   const allFindings = useMemo(() => {
@@ -280,23 +306,23 @@ export default function WorkspacePage() {
       case "Social Media":
         return socialMediaFindings
       case "Data Exposure":
-        return dataExposureFindings
+      return dataExposureFindings
       case "Malicious Sites":
-        return maliciousSitesFindings
+      return maliciousSitesFindings
       case "Fake Ads":
-        return fakeAdsFindings
+      return fakeAdsFindings
       case "Fake Hiring":
-        return fakeHiringFindings
+      return fakeHiringFindings
       case "Rogue Apps":
-        return rogueAppsFindings
+      return rogueAppsFindings
       case "Lead Generation":
-        return leadGenerationFindings
+      return leadGenerationFindings
       case "Email Fraud":
-        return emailFraudFindings
+      return emailFraudFindings
       case "Fake Location":
-        return fakeLocationFindings
+      return fakeLocationFindings
       case "Malware":
-        return malwareFindings
+      return malwareFindings
       default:
         return []
     }
@@ -523,14 +549,14 @@ export default function WorkspacePage() {
     setIsCreatingFinding(true)
     
     try {
-      // Check if bulk add (comma-separated) - based on config
+      // Check if bulk add (newline-separated) - based on config
       const config = getFindingConfig(formSection, formSubsection)
-      const isBulkAdd = config?.supportsBulkAdd && formUrl.includes(",")
+      const isBulkAdd = config?.supportsBulkAdd && formUrl.includes("\n")
       
       if (isBulkAdd) {
         // Parse domains and deduplicate
         const parsedDomains = formUrl
-          .split(",")
+          .split("\n")
           .map((d) => d.trim())
           .filter((d) => d.length > 0)
         
@@ -554,7 +580,7 @@ export default function WorkspacePage() {
         let errorCount = 0
         const errors: string[] = []
         
-        // Create finding for each unique domain
+        // Create finding for each unique domain (skip refetch during loop)
         for (const domain of uniqueDomains) {
           const result = await createFinding(
             formSection,
@@ -563,9 +589,11 @@ export default function WorkspacePage() {
               url: domain,
               tags: formTags,
               severity: formSeverity,
+              status: formStatus,
               organizationId: formOrganizationId,
             },
             refetchFunctions,
+            true, // skipRefetch = true for bulk operations
           )
           
           if (result.success) {
@@ -576,18 +604,33 @@ export default function WorkspacePage() {
           }
         }
         
+        // Refetch once after all bulk creations are complete (with delay to ensure backend processing)
+        if (successCount > 0) {
+          const refetchFn = getRefetchFunction(formSection)
+          if (refetchFn) {
+            try {
+              // Clear cache to ensure fresh data
+              store.dispatch(clearCache())
+              await new Promise(resolve => setTimeout(resolve, 1000)) // 1000ms delay to ensure backend processing
+              await refetchFn()
+            } catch (error) {
+              // Still show success toast even if refetch fails
+            }
+          }
+        }
+        
         // Show summary
         if (errorCount === 0) {
-          toast({
-            title: "Success",
+        toast({
+          title: "Success",
             description: `${successCount} domain${successCount > 1 ? "s" : ""} added successfully`,
           })
         } else {
-          toast({
+        toast({
             title: "Partial Success",
             description: `${successCount} added, ${errorCount} failed. ${errors.join(". ")}`,
-            variant: "destructive",
-          })
+          variant: "destructive",
+        })
         }
       } else {
         // Single domain creation (existing logic)
@@ -598,9 +641,11 @@ export default function WorkspacePage() {
             url: formUrl,
             tags: formTags,
             severity: formSeverity,
+            status: formStatus,
             organizationId: formOrganizationId,
           },
           refetchFunctions,
+          false, // skipRefetch = false, will refetch with delay
         )
 
         if (!result.success) {
@@ -617,23 +662,25 @@ export default function WorkspacePage() {
           description: "Finding created successfully",
         })
       }
-      
-      // Reset form
-      setFormUrl("")
-      setFormTags("")
+        
+        // Reset form
+        setFormUrl("")
+        setFormTags("")
       const resetConfig = getFindingConfig(formSection, formSubsection)
       setFormSeverity(resetConfig?.defaultSeverity || "Medium")
-      setFormOrganizationId(availableOrganizations[0]?.id || null)
-      setShowDialog(false)
-    } catch (error: any) {
-      toast({
-        title: "Error",
+      const apiStatus = resetConfig?.defaultValues?.status || "MONITOR"
+      setFormStatus(apiToStatusMap[apiStatus] || "Monitoring")
+        setFormOrganizationId(availableOrganizations[0]?.id || null)
+        setShowDialog(false)
+      } catch (error: any) {
+        toast({
+          title: "Error",
         description: error?.message || "Failed to create finding",
-        variant: "destructive",
-      })
-    } finally {
-      setIsCreatingFinding(false)
-    }
+          variant: "destructive",
+        })
+      } finally {
+        setIsCreatingFinding(false)
+      }
   }, [
     formSection,
     formSubsection,
@@ -668,6 +715,7 @@ export default function WorkspacePage() {
           url: formUrl,
           tags: formTags,
           severity: formSeverity,
+          status: formStatus,
           organizationId: formOrganizationId,
         },
         refetchFunctions,
@@ -692,6 +740,8 @@ export default function WorkspacePage() {
         setFormTags("")
         const resetConfig = getFindingConfig(formSection, formSubsection)
         setFormSeverity(resetConfig?.defaultSeverity || "Medium")
+        const apiStatus = resetConfig?.defaultValues?.status || "MONITOR"
+        setFormStatus(apiToStatusMap[apiStatus] || "Monitoring")
       setIsEditingFinding(false)
       setEditingFinding(null)
         setShowDialog(false)
@@ -730,6 +780,13 @@ export default function WorkspacePage() {
       // Use finding's severity or config default
       const editConfig = getFindingConfig(finding.section || formSection, finding.subsection || formSubsection)
       setFormSeverity(finding.severity || editConfig?.defaultSeverity || "Medium")
+      // Use finding's status or config default
+      const currentStatus = statusOverrides[finding.id] ?? finding.status
+      // If currentStatus is already a UI status, use it; otherwise map from API
+      const uiStatus = statusOptions.includes(currentStatus) 
+        ? currentStatus 
+        : (apiToStatusMap[currentStatus] || "Monitoring")
+      setFormStatus(uiStatus)
     setFormSection(finding.section || workspaceSections[0].label)
     setFormSubsection(finding.subsection || "")
       setIsEditingFinding(true)
@@ -806,6 +863,264 @@ export default function WorkspacePage() {
       setIsDeletingFinding(null)
     }
   }, [findingToDelete, refetchFunctions, selectedFindingId, toast])
+
+  // Handle bulk delete request (opens confirmation modal)
+  const handleBulkDeleteRequest = useCallback((findingIds: string[]) => {
+    if (findingIds.length === 0) return
+    setFindingIdsToDelete(findingIds)
+    setBulkDeleteModalOpen(true)
+  }, [])
+
+  // Confirm bulk delete (executes after confirmation)
+  const confirmBulkDelete = useCallback(async () => {
+    if (findingIdsToDelete.length === 0) {
+      setBulkDeleteModalOpen(false)
+      return
+    }
+
+    setIsBulkDeleting(true)
+    
+    try {
+      const findingsToDelete = filteredActiveFindings.filter((f) => findingIdsToDelete.includes(f.id))
+      
+      // Execute all deletes in parallel (skip refetch for each)
+      const deletePromises = findingsToDelete.map((finding) =>
+        deleteFinding(finding, refetchFunctions, true) // skipRefetch = true
+      )
+      
+      const results = await Promise.allSettled(deletePromises)
+      
+      let successCount = 0
+      let errorCount = 0
+      const errors: string[] = []
+
+      results.forEach((result, index) => {
+        if (result.status === "fulfilled" && result.value.success) {
+          successCount++
+        } else {
+          errorCount++
+          const finding = findingsToDelete[index]
+          const errorMsg = result.status === "fulfilled" 
+            ? result.value.error || "Failed"
+            : result.reason?.message || "Failed"
+          errors.push(`${finding.id}: ${errorMsg}`)
+        }
+      })
+
+      // Refetch once after all operations complete
+      if (successCount > 0) {
+        const section = findingsToDelete[0]?.section
+        const refetchFn = getRefetchFunction(section)
+        if (refetchFn) {
+          try {
+            store.dispatch(clearCache())
+            await new Promise(resolve => setTimeout(resolve, 1000))
+            await refetchFn()
+          } catch (error) {
+            // Still show success toast even if refetch fails
+          }
+        }
+      }
+
+      if (errorCount === 0) {
+        toast({
+          title: "Success",
+          description: `${successCount} finding${successCount > 1 ? "s" : ""} deleted successfully`,
+        })
+      } else {
+        toast({
+          title: "Partial Success",
+          description: `${successCount} deleted, ${errorCount} failed. ${errors.slice(0, 3).join(". ")}${errors.length > 3 ? "..." : ""}`,
+          variant: "destructive",
+        })
+      }
+
+      // Close details panel if deleted finding was selected
+      if (findingIdsToDelete.includes(selectedFindingId)) {
+        setSelectedFindingId("")
+        setIsDetailsOpen(false)
+      }
+
+      setBulkDeleteModalOpen(false)
+      setFindingIdsToDelete([])
+    } catch (error: any) {
+      toast({
+        title: "Error",
+        description: error?.message || "Failed to delete findings",
+        variant: "destructive",
+      })
+    } finally {
+      setIsBulkDeleting(false)
+    }
+  }, [findingIdsToDelete, filteredActiveFindings, refetchFunctions, selectedFindingId, toast])
+
+  // Handle bulk severity change
+  const handleBulkSeverityChange = useCallback(async (findingIds: string[], severity: string) => {
+    if (findingIds.length === 0 || !severity) return
+
+    setIsBulkUpdating(true)
+    
+    try {
+      const findingsToUpdate = filteredActiveFindings.filter((f) => findingIds.includes(f.id))
+      
+      // Execute all updates in parallel (skip refetch for each)
+      const updatePromises = findingsToUpdate.map((finding) => {
+        // Get the correct URL/domain value based on section
+        let urlValue = ""
+        if (finding.section === "Domain Watch") {
+          urlValue = finding.domain || (finding.url ? extractDomainFromUrl(normalizeUrl(finding.url)) : "") || ""
+        } else if (finding.section === "Email Fraud") {
+          urlValue = finding.emailAddress || finding.url || ""
+        } else {
+          urlValue = finding.url || ""
+        }
+
+        return updateFinding(
+          finding,
+          {
+            url: urlValue,
+            tags: finding.metadata?.tags?.join(", ") || "",
+            severity: severity,
+            organizationId: extractOrgIdFromFinding(finding, availableOrganizations[0]?.id || selectedOrganizationId),
+          },
+          refetchFunctions,
+          true, // skipRefetch = true
+        )
+      })
+      
+      const results = await Promise.allSettled(updatePromises)
+      
+      let successCount = 0
+      let errorCount = 0
+      const errors: string[] = []
+
+      results.forEach((result, index) => {
+        if (result.status === "fulfilled" && result.value.success) {
+          successCount++
+        } else {
+          errorCount++
+          const finding = findingsToUpdate[index]
+          const errorMsg = result.status === "fulfilled" 
+            ? result.value.error || "Failed"
+            : result.reason?.message || "Failed"
+          errors.push(`${finding.id}: ${errorMsg}`)
+        }
+      })
+
+      // Refetch once after all operations complete
+      if (successCount > 0) {
+        const section = findingsToUpdate[0]?.section
+        const refetchFn = getRefetchFunction(section)
+        if (refetchFn) {
+          try {
+            store.dispatch(clearCache())
+            await new Promise(resolve => setTimeout(resolve, 1000))
+            await refetchFn()
+          } catch (error) {
+            // Still show success toast even if refetch fails
+          }
+        }
+      }
+
+      if (errorCount === 0) {
+        toast({
+          title: "Success",
+          description: `Severity updated to ${severity} for ${successCount} finding${successCount > 1 ? "s" : ""}`,
+        })
+      } else {
+        toast({
+          title: "Partial Success",
+          description: `${successCount} updated, ${errorCount} failed. ${errors.slice(0, 3).join(". ")}${errors.length > 3 ? "..." : ""}`,
+          variant: "destructive",
+        })
+      }
+    } catch (error: any) {
+      toast({
+        title: "Error",
+        description: error?.message || "Failed to update severity",
+        variant: "destructive",
+      })
+    } finally {
+      setIsBulkUpdating(false)
+    }
+  }, [filteredActiveFindings, refetchFunctions, availableOrganizations, selectedOrganizationId, toast])
+
+  // Handle bulk status change
+  const handleBulkStatusChange = useCallback(async (findingIds: string[], status: string) => {
+    if (findingIds.length === 0 || !status) return
+
+    setIsBulkUpdating(true)
+    
+    try {
+      const findingsToUpdate = filteredActiveFindings.filter((f) => findingIds.includes(f.id))
+      
+      // Execute all status updates in parallel (skip refetch for each)
+      const updatePromises = findingsToUpdate.map((finding) =>
+        updateFindingStatus(finding, status, refetchFunctions, true) // skipRefetch = true
+      )
+      
+      const results = await Promise.allSettled(updatePromises)
+      
+      let successCount = 0
+      let errorCount = 0
+      const errors: string[] = []
+
+      results.forEach((result, index) => {
+        if (result.status === "fulfilled" && result.value.success) {
+          successCount++
+          const finding = findingsToUpdate[index]
+          // Update local state
+          setStatusOverrides((prev) => ({
+            ...prev,
+            [finding.id]: status,
+          }))
+        } else {
+          errorCount++
+          const finding = findingsToUpdate[index]
+          const errorMsg = result.status === "fulfilled" 
+            ? result.value.error || "Failed"
+            : result.reason?.message || "Failed"
+          errors.push(`${finding.id}: ${errorMsg}`)
+        }
+      })
+
+      // Refetch once after all operations complete
+      if (successCount > 0) {
+        const section = findingsToUpdate[0]?.section
+        const refetchFn = getRefetchFunction(section)
+        if (refetchFn) {
+          try {
+            store.dispatch(clearCache())
+            await new Promise(resolve => setTimeout(resolve, 1000))
+            await refetchFn()
+          } catch (error) {
+            // Still show success toast even if refetch fails
+          }
+        }
+      }
+
+      if (errorCount === 0) {
+        toast({
+          title: "Success",
+          description: `Status updated to ${status} for ${successCount} finding${successCount > 1 ? "s" : ""}`,
+        })
+      } else {
+        toast({
+          title: "Partial Success",
+          description: `${successCount} updated, ${errorCount} failed. ${errors.slice(0, 3).join(". ")}${errors.length > 3 ? "..." : ""}`,
+          variant: "destructive",
+        })
+      }
+    } catch (error: any) {
+      toast({
+        title: "Error",
+        description: error?.message || "Failed to update status",
+        variant: "destructive",
+      })
+    } finally {
+      setIsBulkUpdating(false)
+    }
+  }, [filteredActiveFindings, refetchFunctions, toast])
 
   // Handle status change
   const handleFindingStatusChange = useCallback(
@@ -925,12 +1240,14 @@ export default function WorkspacePage() {
     setEditingFinding(null)
     setFormUrl("")
     setFormTags("")
-    // Use config default severity
+    // Use config default severity and status
     const config = getFindingConfig(section, subsection)
     setFormSeverity(config?.defaultSeverity || "Medium")
+    const apiStatus = config?.defaultValues?.status || "MONITOR"
+    setFormStatus(apiToStatusMap[apiStatus] || "Monitoring")
     setFormOrganizationId(availableOrganizations[0]?.id || null)
     setShowDialog(true)
-  }, [availableOrganizations])
+  }, [availableOrganizations, apiToStatusMap])
 
   // Get loading state for current section
   const isLoadingCurrentSection = useMemo(() => {
@@ -965,8 +1282,9 @@ export default function WorkspacePage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-center gap-3">
+      <div className="space-y-1">
         <h1 className="text-3xl font-bold text-balance">Workspace</h1>
+        <p className="text-sm text-muted-foreground">Turning digital noise into tailored brand intelligence</p>
       </div>
       <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
         {appliedOrgIds.length > 0 && (
@@ -980,7 +1298,7 @@ export default function WorkspacePage() {
         {appliedCategory && <Badge variant="outline">Category: {appliedCategory}</Badge>}
       </div>
 
-      <div className="grid gap-4 lg:grid-cols-[240px_1fr]">
+      <div className="grid gap-4 lg:grid-cols-[auto_1fr]">
         <WorkspaceSidebar
           sections={workspaceSections}
           activeSection={activeSection}
@@ -1036,6 +1354,11 @@ export default function WorkspacePage() {
                     const subsection = currentSection.subsections.length === 0 ? "" : resolvedActiveSubsection
                     openManualCreate(currentSection.label, subsection)
                   }}
+                  onBulkDelete={handleBulkDeleteRequest}
+                  onBulkSeverityChange={handleBulkSeverityChange}
+                  onBulkStatusChange={handleBulkStatusChange}
+                  isBulkDeleting={isBulkDeleting}
+                  isBulkUpdating={isBulkUpdating}
                 />
               </div>
             </CardContent>
@@ -1060,17 +1383,33 @@ export default function WorkspacePage() {
         formUrl={formUrl}
         formTags={formTags}
         formSeverity={formSeverity}
+        formStatus={formStatus}
         formOrganizationId={formOrganizationId}
         availableOrganizations={availableOrganizations}
         workspaceSections={workspaceSections}
-        onSectionChange={setFormSection}
-        onSubsectionChange={setFormSubsection}
+        onSectionChange={(section) => {
+          setFormSection(section)
+          const subsectionOptions = workspaceSections.find(s => s.label === section)?.subsections || []
+          const firstSubsection = subsectionOptions.length > 0 ? subsectionOptions[0] : section
+          setFormSubsection(firstSubsection)
+          const config = getFindingConfig(section, firstSubsection)
+          setFormSeverity(config?.defaultSeverity || "Medium")
+          const apiStatus = config?.defaultValues?.status || "MONITOR"
+          setFormStatus(apiToStatusMap[apiStatus] || "Monitoring")
+        }}
+        onSubsectionChange={(subsection) => {
+          setFormSubsection(subsection)
+          const config = getFindingConfig(formSection, subsection)
+          setFormSeverity(config?.defaultSeverity || "Medium")
+          const apiStatus = config?.defaultValues?.status || "MONITOR"
+          setFormStatus(apiToStatusMap[apiStatus] || "Monitoring")
+        }}
         onUrlChange={setFormUrl}
         onTagsChange={setFormTags}
         onSeverityChange={setFormSeverity}
+        onStatusChange={setFormStatus}
         onOrganizationChange={setFormOrganizationId}
         findings={formFindings}
-        domainWatchFindings={domainWatchFindings} // Deprecated but kept for backward compatibility
         editingFinding={editingFinding}
         onSubmit={isEditingFinding ? handleUpdateFinding : handleCreateFinding}
         onCancel={() => {
@@ -1081,6 +1420,7 @@ export default function WorkspacePage() {
                 setFormTags("")
                 const cancelConfig = getFindingConfig(formSection, formSubsection)
                 setFormSeverity(cancelConfig?.defaultSeverity || "Medium")
+                setFormStatus(cancelConfig?.defaultValues?.status || "Monitoring")
                 setFormOrganizationId(availableOrganizations[0]?.id || null)
               }}
         isSubmitting={isCreatingFinding}
@@ -1097,6 +1437,18 @@ export default function WorkspacePage() {
         description={`Are you sure you want to delete "${findingToDelete?.title || findingToDelete?.url || 'this finding'}"? This action cannot be undone and will remove all associated data.`}
         itemName={findingToDelete?.title || findingToDelete?.url || undefined}
         isLoading={isDeletingFinding !== null}
+      />
+
+      <DeleteConfirmationModal
+        isOpen={bulkDeleteModalOpen}
+        onClose={() => {
+          setBulkDeleteModalOpen(false)
+          setFindingIdsToDelete([])
+        }}
+        onConfirm={confirmBulkDelete}
+        title="Delete Selected Findings"
+        description={`Are you sure you want to delete ${findingIdsToDelete.length} finding${findingIdsToDelete.length > 1 ? "s" : ""}? This action cannot be undone and will permanently remove all selected findings and their associated data.`}
+        isLoading={isBulkDeleting}
       />
     </div>
   )
