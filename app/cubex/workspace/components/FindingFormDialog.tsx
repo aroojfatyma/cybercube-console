@@ -79,15 +79,19 @@ export function FindingFormDialog({
     setUrlError(null)
   }, [isOpen, formSection, formSubsection])
 
-  // Update status default when section/subsection changes
+  // Update status default when section/subsection changes (only in create mode)
   useEffect(() => {
     if (isOpen && !isEditing) {
       const config = getFindingConfig(formSection, formSubsection)
       const apiStatus = config?.defaultValues?.status || "MONITOR"
       const uiStatus = apiToStatusMap[apiStatus] || "Monitoring"
-      onStatusChange(uiStatus)
+      // Only update if current status is different (prevents resetting user selection)
+      if (formStatus !== uiStatus) {
+        onStatusChange(uiStatus)
+      }
     }
-  }, [isOpen, formSection, formSubsection, isEditing, onStatusChange])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isOpen, formSection, formSubsection, isEditing])
 
   const getSubsectionsForForm = (sectionLabel: string) => {
     const section = workspaceSections.find((item) => item.label === sectionLabel)

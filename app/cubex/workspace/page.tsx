@@ -209,13 +209,14 @@ export default function WorkspacePage() {
 
   // Set default status when section/subsection changes (for initial load)
   useEffect(() => {
-    const config = getFindingConfig(formSection, formSubsection)
-    const apiStatus = config?.defaultValues?.status || "MONITOR"
-    const uiStatus = apiToStatusMap[apiStatus] || "Monitoring"
-    if (formStatus !== uiStatus && !isEditingFinding) {
+    if (!isEditingFinding) {
+      const config = getFindingConfig(formSection, formSubsection)
+      const apiStatus = config?.defaultValues?.status || "MONITOR"
+      const uiStatus = apiToStatusMap[apiStatus] || "Monitoring"
       setFormStatus(uiStatus)
     }
-  }, [formSection, formSubsection, formStatus, isEditingFinding])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [formSection, formSubsection, isEditingFinding])
 
   // Refetch functions map for service
   const refetchFunctions = useMemo(() => ({
