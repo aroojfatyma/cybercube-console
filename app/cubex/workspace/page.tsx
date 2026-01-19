@@ -5,6 +5,7 @@ import { useSearchParams } from "next/navigation"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardTitle } from "@/components/ui/card"
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { DeleteConfirmationModal } from "@/components/shared/delete-confirmation-modal"
 import { useToast } from "@/components/ui/use-toast"
 import { useOrganizations } from "@/hooks/use-organizations"
@@ -539,7 +540,7 @@ export default function WorkspacePage() {
 
   const selectedFinding =
     sortedFindings.find((finding) => finding.id === selectedFindingId) ??
-    sortedFindings[0]
+    (sortedFindings.length > 0 ? sortedFindings[0] : null)
 
   const [appliedOrgIds, setAppliedOrgIds] = useState<string[]>([])
   const [appliedDateRange, setAppliedDateRange] = useState<{ from?: string; to?: string }>({})
@@ -1433,6 +1434,29 @@ export default function WorkspacePage() {
 
         <div className="space-y-4">
           <Card>
+            <CardContent className="space-y-3 pt-6 pb-4">
+              {/* Section Heading and Subheading */}
+              <div className="space-y-2">
+                <CardTitle className="text-lg">{currentSection.label}</CardTitle>
+                <p className="text-sm text-muted-foreground">{currentSection.description}</p>
+              </div>
+              
+              {/* Subsection Tabs */}
+              {availableSubsections.length > 0 && (
+                <div className="flex items-center gap-2">
+                  <Tabs value={resolvedActiveSubsection} onValueChange={setActiveSubsection}>
+                    <TabsList className="flex flex-wrap">
+                      {availableSubsections.map((subsection) => (
+                        <TabsTrigger key={subsection} value={subsection}>
+                          {subsection}
+                        </TabsTrigger>
+                      ))}
+                    </TabsList>
+                  </Tabs>
+                </div>
+              )}
+            </CardContent>
+            
             <WorkspaceFilters
               statusFilter={statusFilter}
               onStatusFilterChange={setStatusFilter}
@@ -1450,11 +1474,13 @@ export default function WorkspacePage() {
                     setCustomDateRange({ from: "", to: "" })
                     setSearchQuery("")
                   }}
+              onAddFinding={() => {
+                    const subsection = currentSection.subsections.length === 0 ? "" : resolvedActiveSubsection
+                    openManualCreate(currentSection.label, subsection)
+                  }}
             />
-            <CardContent className="space-y-6">
+            <CardContent className="space-y-6 -mt-1 pt-0">
               <div className="space-y-4">
-                <CardTitle className="text-lg">{currentSection.label}</CardTitle>
-                <p className="text-sm text-muted-foreground">{currentSection.description}</p>
                 <FindingTable
                   findings={sortedFindings}
                   selectedFindingId={selectedFindingId}
@@ -1472,11 +1498,6 @@ export default function WorkspacePage() {
                   activeSubsection={resolvedActiveSubsection}
                   onSubsectionChange={setActiveSubsection}
                   isLoading={isLoadingCurrentSection}
-                  onAddFinding={() => {
-                    // For sections without subsections, pass empty string to match config
-                    const subsection = currentSection.subsections.length === 0 ? "" : resolvedActiveSubsection
-                    openManualCreate(currentSection.label, subsection)
-                  }}
                   onBulkDelete={handleBulkDeleteRequest}
                   onBulkSeverityChange={handleBulkSeverityChange}
                   onBulkStatusChange={handleBulkStatusChange}

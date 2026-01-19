@@ -19,6 +19,7 @@ type WorkspaceFiltersProps = {
   statusCounts: Record<string, number>
   baseFilteredFindingsLength: number
   onClearFilters: () => void
+  onAddFinding?: () => void
 }
 
 export function WorkspaceFilters({
@@ -33,15 +34,12 @@ export function WorkspaceFilters({
   statusCounts,
   baseFilteredFindingsLength,
   onClearFilters,
+  onAddFinding,
 }: WorkspaceFiltersProps) {
   return (
-    <CardHeader className="space-y-2">
-      <div className="flex flex-wrap items-center gap-2">
-        <Button size="sm" variant="outline" className="bg-transparent">
-          Export Section
-        </Button>
-      </div>
-      <div className="flex flex-wrap items-center gap-2">
+    <CardHeader className="space-y-2 pt-0 pb-0">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-2">
         <Select value={statusFilter} onValueChange={onStatusFilterChange}>
           <SelectTrigger className="h-8 w-[140px]">
             <SelectValue placeholder="Status" />
@@ -75,6 +73,49 @@ export function WorkspaceFilters({
         <Button size="sm" variant="ghost" onClick={onClearFilters}>
           Clear
         </Button>
+        </div>
+        <Button size="sm" variant="outline" className="bg-transparent">
+          Export Section
+        </Button>
+      </div>
+      <div className="flex items-center justify-between w-full gap-2 -mb-1">
+        <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+          <button
+            type="button"
+            onClick={() => onStatusFilterChange("All")}
+            className={cn(
+              "rounded-full border border-border/70 px-2 py-1 text-xs",
+              statusFilter === "All" && "border-primary/50 text-foreground",
+            )}
+          >
+            Total: {baseFilteredFindingsLength}
+          </button>
+          {statusOptions.map((status) => (
+            <button
+              key={status}
+              type="button"
+              onClick={() => onStatusFilterChange(status)}
+              className={cn(
+                "rounded-full border border-border/70 px-2 py-1 text-xs",
+                statusFilter === status && "border-primary/50 text-foreground",
+              )}
+            >
+              {status}: {statusCounts[status] ?? 0}
+            </button>
+          ))}
+        </div>
+        {onAddFinding && (
+          <div className="flex justify-end">
+            <Button
+              size="sm"
+              variant="default"
+              className="shadow-md hover:shadow-lg hover:!bg-primary/80 transition-shadow"
+              onClick={onAddFinding}
+            >
+              Add finding
+            </Button>
+          </div>
+        )}
       </div>
       {dateRangePreset === "Custom" && (
         <div className="flex flex-wrap items-center gap-2">
@@ -96,31 +137,6 @@ export function WorkspaceFilters({
           />
         </div>
       )}
-      <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-        <button
-          type="button"
-          onClick={() => onStatusFilterChange("All")}
-          className={cn(
-            "rounded-full border border-border/70 px-2 py-1 text-xs",
-            statusFilter === "All" && "border-primary/50 text-foreground",
-          )}
-        >
-          Total: {baseFilteredFindingsLength}
-        </button>
-        {statusOptions.map((status) => (
-          <button
-            key={status}
-            type="button"
-            onClick={() => onStatusFilterChange(status)}
-            className={cn(
-              "rounded-full border border-border/70 px-2 py-1 text-xs",
-              statusFilter === status && "border-primary/50 text-foreground",
-            )}
-          >
-            {status}: {statusCounts[status] ?? 0}
-          </button>
-        ))}
-      </div>
     </CardHeader>
   )
 }

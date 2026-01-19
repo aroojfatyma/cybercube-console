@@ -7,7 +7,6 @@ import { Card, CardContent } from "@/components/ui/card"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
-import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { cn } from "@/lib/utils"
 import { Edit, Trash2, X, ArrowUp, ArrowDown, ArrowUpDown } from "lucide-react"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
@@ -30,7 +29,6 @@ type FindingTableProps = {
   activeSubsection: string
   onSubsectionChange: (subsection: string) => void
   isLoading: boolean
-  onAddFinding: () => void
   onBulkDelete: (findingIds: string[]) => void
   onBulkSeverityChange: (findingIds: string[], severity: string) => void
   onBulkStatusChange: (findingIds: string[], status: string) => void
@@ -55,7 +53,6 @@ export function FindingTable({
   activeSubsection,
   onSubsectionChange,
   isLoading,
-  onAddFinding,
   onBulkDelete,
   onBulkSeverityChange,
   onBulkStatusChange,
@@ -215,25 +212,6 @@ export function FindingTable({
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <Tabs value={activeSubsection} onValueChange={onSubsectionChange}>
-          <TabsList className="flex flex-wrap">
-            {availableSubsections.map((subsection) => (
-              <TabsTrigger key={subsection} value={subsection}>
-                {subsection}
-              </TabsTrigger>
-            ))}
-          </TabsList>
-        </Tabs>
-        <Button
-          size="sm"
-          variant="default"
-          className="shadow-md hover:shadow-lg hover:!bg-primary/80 transition-shadow"
-          onClick={onAddFinding}
-        >
-          Add finding
-        </Button>
-      </div>
 
       {selectedFindingIds.size > 0 && (
         <div className="flex flex-wrap items-center gap-2 rounded-lg border border-border bg-card/60 p-3">
