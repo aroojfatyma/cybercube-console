@@ -1,6 +1,6 @@
 "use client"
 
-import React, { useMemo, useState, useEffect } from "react"
+import React, { useMemo, useState, useEffect, useCallback } from "react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { NavSidebar } from "@/components/nav-sidebar"
@@ -36,6 +36,8 @@ import {
   CalendarClock,
   CheckCircle2,
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   Download,
   Edit,
   Eye,
@@ -558,11 +560,11 @@ export default function AssetsPage() {
     orgIds: orgIdsForFiltering,
   })
   
-  const handleDeleteClick = (assetId: string, assetName: string) => {
+  const handleDeleteClick = useCallback((assetId: string, assetName: string) => {
     setAssetToDelete({ id: assetId, name: assetName })
     setDeleteModalOpen(true)
     setDeleteError(null)
-  }
+  }, [])
 
   const handleDeleteConfirm = async () => {
     if (!assetToDelete) return
@@ -590,11 +592,19 @@ export default function AssetsPage() {
     }
   }
 
-  const handleDeleteCancel = () => {
+  const handleDeleteCancel = useCallback(() => {
     setDeleteModalOpen(false)
     setAssetToDelete(null)
     setDeleteError(null)
-  }
+  }, [])
+
+  const handleRowClick = useCallback((row: AssetRow) => {
+    setSelectedAsset(row)
+  }, [])
+
+  const handleCloseDrawer = useCallback(() => {
+    setSelectedAsset(null)
+  }, [])
   
   // Transform API assets to UI format
   const transformedApiAssets = useMemo(() => {
@@ -650,6 +660,8 @@ export default function AssetsPage() {
   const [contextFilters, setContextFilters] = useState<Record<string, string>>({})
   const [selectedAsset, setSelectedAsset] = useState<AssetRow | null>(null)
   const [showAdvancedFilters, setShowAdvancedFilters] = useState(false)
+  const [currentPage, setCurrentPage] = useState(1)
+  const itemsPerPage = 50
 
   useEffect(() => {
     setContextFilters({})
@@ -657,6 +669,7 @@ export default function AssetsPage() {
     setStatusFilter("All")
     setRiskFilter("All")
     setShowAdvancedFilters(false)
+    setCurrentPage(1) // Reset to first page when switching asset types
     setIsSwitching(true)
     // Refetch assets when active type changes
     refetchAssets()
@@ -730,6 +743,19 @@ export default function AssetsPage() {
       return matchesStatus && matchesRisk && matchesContext && matchesSearch
     })
   }, [activeRows, contextFilters, contextFiltersForType, riskFilter, searchFields, searchQuery, statusFilter])
+
+  // Pagination calculations
+  const totalPages = Math.ceil(filteredRows.length / itemsPerPage)
+  const startIndex = (currentPage - 1) * itemsPerPage
+  const endIndex = startIndex + itemsPerPage
+  const paginatedRows = useMemo(() => {
+    return filteredRows.slice(startIndex, endIndex)
+  }, [filteredRows, startIndex, endIndex])
+
+  // Reset to page 1 when filters change
+  useEffect(() => {
+    setCurrentPage(1)
+  }, [searchQuery, statusFilter, riskFilter, contextFilters])
 
   const stats = useMemo<StatDef[]>(() => {
     switch (activeType) {
@@ -1024,6 +1050,11 @@ export default function AssetsPage() {
                   <CardTitle className="text-lg">{activeTypeLabel}</CardTitle>
                   <p className="text-xs text-muted-foreground">
                     Showing {filteredRows.length.toLocaleString()} of {activeRows.length.toLocaleString()} assets
+                    {filteredRows.length > itemsPerPage && (
+                      <span className="ml-2">
+                        (Page {currentPage} of {totalPages})
+                      </span>
+                    )}
                   </p>
                 </div>
                 <div className="text-xs text-muted-foreground">
@@ -1137,97 +1168,82 @@ export default function AssetsPage() {
                           </TableRow>
                         )}
                         {!isSwitching && !apiLoading && !apiError &&
-                          filteredRows.map((row) => (
-                            <TableRow
+                          paginatedRows.map((row) => (
+                            <AssetTableRow
                               key={row.id}
-                              className="group cursor-pointer transition"
-                              onClick={() => setSelectedAsset(row)}
-                            >
-                              {activeColumns.map((column, index) => (
-                                <TableCell
-                                  key={column.key}
-                                  className={cn(
-                                    "bg-muted/20 px-3 sm:px-4 py-4 align-top text-sm transition group-hover:bg-muted/40",
-                                    index === 0 && "rounded-l-2xl",
-                                    column.key === "attributes" 
-                                      ? "w-auto min-w-0 max-w-none" 
-                                      : column.className,
-                                  )}
-                                >
-                                  {renderCell(row, column.key, activeType)}
-                                </TableCell>
-                              ))}
-                              <TableCell className="bg-muted/20 px-4 py-4 text-right rounded-r-2xl transition group-hover:bg-muted/40">
-                                <div className="flex justify-end gap-1 opacity-0 transition group-hover:opacity-100">
-                                <Tooltip>
-                                  <TooltipTrigger asChild>
-                                      <Button
-                                        variant="ghost"
-                                        size="icon"
-                                        className="h-8 w-8"
-                                        onClick={(event) => {
-                                          event.stopPropagation()
-                                          setSelectedAsset(row)
-                                        }}
-                                      >
-                                        <Eye className="h-4 w-4" />
-                                      </Button>
-                                    </TooltipTrigger>
-                                    <TooltipContent>View Details</TooltipContent>
-                                  </Tooltip>
-                                  <DropdownMenu>
-                                    <Tooltip>
-                                      <TooltipTrigger asChild>
-                                        <DropdownMenuTrigger asChild>
-                                      <Button
-                                        variant="ghost"
-                                        size="icon"
-                                        className="h-8 w-8"
-                                        onClick={(event) => event.stopPropagation()}
-                                      >
-                                        <MoreHorizontal className="h-4 w-4" />
-                                      </Button>
-                                        </DropdownMenuTrigger>
-                                  </TooltipTrigger>
-                                  <TooltipContent>Actions</TooltipContent>
-                                </Tooltip>
-                                    <DropdownMenuContent align="end">
-                                      <DropdownMenuItem
-                                        onClick={(event) => {
-                                          event.stopPropagation()
-                                          router.push(`/assets/${row.id}/edit?type=${activeType}`)
-                                        }}
-                                      >
-                                        <Edit className="mr-2 h-4 w-4" />
-                                        Edit
-                                      </DropdownMenuItem>
-                                      <DropdownMenuItem
-                                        onClick={(event) => {
-                                          event.stopPropagation()
-                                          handleDeleteClick(row.id, row.name)
-                                        }}
-                                        className="text-destructive focus:text-destructive"
-                                      >
-                                        <Trash2 className="mr-2 h-4 w-4" />
-                                        Delete
-                                      </DropdownMenuItem>
-                                    </DropdownMenuContent>
-                                  </DropdownMenu>
-                                </div>
-                              </TableCell>
-                            </TableRow>
+                              row={row}
+                              activeColumns={activeColumns}
+                              activeType={activeType}
+                              onRowClick={handleRowClick}
+                              onDeleteClick={handleDeleteClick}
+                              router={router}
+                            />
                           ))}
                       </TableBody>
                     </Table>
                   </TooltipProvider>
                 </div>
+                {filteredRows.length > itemsPerPage && (
+                  <div className="flex items-center justify-between border-t border-border/70 px-4 py-3">
+                    <div className="text-xs text-muted-foreground">
+                      Showing {startIndex + 1} to {Math.min(endIndex, filteredRows.length)} of {filteredRows.length.toLocaleString()} results
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => setCurrentPage(prev => Math.max(1, prev - 1))}
+                        disabled={currentPage === 1}
+                        className="h-8"
+                      >
+                        <ChevronLeft className="mr-1 h-4 w-4" />
+                        Previous
+                      </Button>
+                      <div className="flex items-center gap-1">
+                        {Array.from({ length: Math.min(5, totalPages) }, (_, i) => {
+                          let pageNum: number
+                          if (totalPages <= 5) {
+                            pageNum = i + 1
+                          } else if (currentPage <= 3) {
+                            pageNum = i + 1
+                          } else if (currentPage >= totalPages - 2) {
+                            pageNum = totalPages - 4 + i
+                          } else {
+                            pageNum = currentPage - 2 + i
+                          }
+                          return (
+                            <Button
+                              key={pageNum}
+                              variant={currentPage === pageNum ? "default" : "outline"}
+                              size="sm"
+                              onClick={() => setCurrentPage(pageNum)}
+                              className="h-8 w-8 p-0"
+                            >
+                              {pageNum}
+                            </Button>
+                          )
+                        })}
+                      </div>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => setCurrentPage(prev => Math.min(totalPages, prev + 1))}
+                        disabled={currentPage === totalPages}
+                        className="h-8"
+                      >
+                        Next
+                        <ChevronRight className="ml-1 h-4 w-4" />
+                      </Button>
+                    </div>
+                  </div>
+                )}
               </CardContent>
             </Card>
           </div>
         </main>
       </div>
 
-      {selectedAsset && <AssetDetailDrawer asset={selectedAsset} onClose={() => setSelectedAsset(null)} />}
+      {selectedAsset && <AssetDetailDrawer asset={selectedAsset} onClose={handleCloseDrawer} />}
       
       <DeleteConfirmationModal
         isOpen={deleteModalOpen}
@@ -1242,6 +1258,117 @@ export default function AssetsPage() {
     </div>
   )
 }
+
+// Memoized table row component for performance
+const AssetTableRow = React.memo(({
+  row,
+  activeColumns,
+  activeType,
+  onRowClick,
+  onDeleteClick,
+  router,
+}: {
+  row: AssetRow
+  activeColumns: ColumnDef[]
+  activeType: AssetTypeId
+  onRowClick: (row: AssetRow) => void
+  onDeleteClick: (assetId: string, assetName: string) => void
+  router: ReturnType<typeof useRouter>
+}) => {
+  const handleViewClick = useCallback((event: React.MouseEvent) => {
+    event.stopPropagation()
+    onRowClick(row)
+  }, [onRowClick, row])
+
+  const handleEditClick = useCallback((event: React.MouseEvent) => {
+    event.stopPropagation()
+    router.push(`/assets/${row.id}/edit?type=${activeType}`)
+  }, [router, row.id, activeType])
+
+  const handleDeleteClick = useCallback((event: React.MouseEvent) => {
+    event.stopPropagation()
+    onDeleteClick(row.id, row.name)
+  }, [onDeleteClick, row.id, row.name])
+
+  return (
+    <TableRow
+      className="group cursor-pointer transition"
+      onClick={() => onRowClick(row)}
+    >
+      {activeColumns.map((column, index) => (
+        <TableCell
+          key={column.key}
+          className={cn(
+            "bg-muted/20 px-3 sm:px-4 py-4 align-top text-sm transition group-hover:bg-muted/40",
+            index === 0 && "rounded-l-2xl",
+            column.key === "attributes" 
+              ? "w-auto min-w-0 max-w-none overflow-hidden" 
+              : column.className,
+          )}
+          style={column.key === "attributes" ? { maxWidth: "100%", overflow: "hidden" } : undefined}
+        >
+          <div className={column.key === "attributes" ? "min-w-0 w-full overflow-hidden" : ""}>
+            {renderCell(row, column.key, activeType)}
+          </div>
+        </TableCell>
+      ))}
+      <TableCell className="bg-muted/20 px-4 py-4 text-right rounded-r-2xl transition group-hover:bg-muted/40">
+        <div className="flex justify-end gap-1 opacity-0 transition group-hover:opacity-100">
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button
+                variant="ghost"
+                size="icon"
+                className="h-8 w-8"
+                onClick={handleViewClick}
+              >
+                <Eye className="h-4 w-4" />
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent>View Details</TooltipContent>
+          </Tooltip>
+          <DropdownMenu>
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <DropdownMenuTrigger asChild>
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    className="h-8 w-8"
+                    onClick={(event) => event.stopPropagation()}
+                  >
+                    <MoreHorizontal className="h-4 w-4" />
+                  </Button>
+                </DropdownMenuTrigger>
+              </TooltipTrigger>
+              <TooltipContent>Actions</TooltipContent>
+            </Tooltip>
+            <DropdownMenuContent align="end">
+              <DropdownMenuItem onClick={handleEditClick}>
+                <Edit className="mr-2 h-4 w-4" />
+                Edit
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                onClick={handleDeleteClick}
+                className="text-destructive focus:text-destructive"
+              >
+                <Trash2 className="mr-2 h-4 w-4" />
+                Delete
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </div>
+      </TableCell>
+    </TableRow>
+  )
+}, (prevProps, nextProps) => {
+  // Custom comparison function for better memoization
+  return (
+    prevProps.row.id === nextProps.row.id &&
+    prevProps.activeType === nextProps.activeType &&
+    prevProps.activeColumns.length === nextProps.activeColumns.length
+  )
+})
 
 function renderCell(row: AssetRow, key: string, activeType: AssetTypeId) {
   if (key === "identity") {
@@ -1290,29 +1417,35 @@ function renderCell(row: AssetRow, key: string, activeType: AssetTypeId) {
     const isCertificates = activeType === "certificates"
     return (
       <div className={cn(
-        "flex flex-wrap w-full",
+        "flex flex-wrap w-full overflow-hidden",
         isCertificates ? "gap-2 sm:gap-3" : "gap-6"
       )}>
         {groups.map((group, index) => (
           <div
             key={`${group.title}-${index}-${row.id}`}
             className={cn(
-              "space-y-1 min-w-0",
+              "space-y-1 min-w-0 overflow-hidden",
               isCertificates 
-                ? "w-full sm:flex-[1_1_calc(50%-0.5rem)] sm:max-w-[calc(50%-0.5rem)]" 
+                ? "w-full sm:w-[calc(50%-0.375rem)] sm:max-w-[calc(50%-0.375rem)] shrink-0" 
                 : "min-w-[140px] flex-1",
               index > 0 && "border-l border-border/50 pl-2 sm:pl-3"
             )}
+            style={isCertificates ? { 
+              flexBasis: "calc(50% - 0.375rem)",
+              maxWidth: "calc(50% - 0.375rem)",
+              minWidth: 0,
+              overflow: "hidden"
+            } : undefined}
           >
-            <p className="text-[10px] uppercase tracking-wide text-muted-foreground whitespace-nowrap">{group.title}</p>
-            <div className="space-y-1 min-w-0">
+            <p className="text-[10px] uppercase tracking-wide text-muted-foreground whitespace-nowrap truncate">{group.title}</p>
+            <div className="space-y-1 min-w-0 w-full overflow-hidden">
               {group.items.map((item) => (
                 <div 
                   key={`${item.label}-${item.value}`} 
-                  className="text-sm text-foreground/90 min-w-0 break-words"
+                  className="text-sm text-foreground/90 min-w-0 w-full overflow-hidden"
                 >
-                  <span className="text-xs text-muted-foreground whitespace-nowrap">{item.label}:</span>{" "}
-                  <span className="break-all overflow-wrap-anywhere">{item.value}</span>
+                  <span className="text-xs text-muted-foreground whitespace-nowrap inline-block">{item.label}:</span>{" "}
+                  <span className="break-all break-words overflow-wrap-anywhere word-break-break-all inline-block max-w-full">{item.value}</span>
                 </div>
               ))}
             </div>
@@ -1371,7 +1504,7 @@ function renderCell(row: AssetRow, key: string, activeType: AssetTypeId) {
   return <span>{typeof value === "string" ? value : "-"}</span>
 }
 
-function AssetDetailDrawer({ asset, onClose }: { asset: AssetRow; onClose: () => void }) {
+const AssetDetailDrawer = React.memo(({ asset, onClose }: { asset: AssetRow; onClose: () => void }) => {
   return (
     <div className="fixed right-0 top-0 z-50 h-screen w-[520px] border-l border-border bg-card shadow-2xl">
       <div className="flex items-center justify-between border-b border-border bg-card/95 px-5 py-4">
@@ -1474,4 +1607,6 @@ function AssetDetailDrawer({ asset, onClose }: { asset: AssetRow; onClose: () =>
       </div>
     </div>
   )
-}
+}, (prevProps, nextProps) => {
+  return prevProps.asset.id === nextProps.asset.id
+})
