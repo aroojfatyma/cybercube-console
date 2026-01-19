@@ -9,7 +9,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { cn } from "@/lib/utils"
-import { Edit, Trash2, X } from "lucide-react"
+import { Edit, Trash2, X, ArrowUp, ArrowDown, ArrowUpDown } from "lucide-react"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { severityMap, statusOptions, severityToApiMap } from "../utils/finding-helpers"
 import { extractDomainFromUrl, normalizeUrl } from "../utils/finding-transformers"
@@ -36,6 +36,9 @@ type FindingTableProps = {
   onBulkStatusChange: (findingIds: string[], status: string) => void
   isBulkDeleting: boolean
   isBulkUpdating: boolean
+  sortColumn: "Finding" | "Severity" | "Status" | "Created" | "Last Modified"
+  sortDirection: "asc" | "desc"
+  onSortChange: (column: "Finding" | "Severity" | "Status" | "Created" | "Last Modified", direction: "asc" | "desc") => void
 }
 
 export function FindingTable({
@@ -58,6 +61,9 @@ export function FindingTable({
   onBulkStatusChange,
   isBulkDeleting,
   isBulkUpdating,
+  sortColumn,
+  sortDirection,
+  onSortChange,
 }: FindingTableProps) {
   const [selectedFindingIds, setSelectedFindingIds] = useState<Set<string>>(new Set())
   const [bulkSeverity, setBulkSeverity] = useState<string>("")
@@ -138,6 +144,16 @@ export function FindingTable({
       onBulkStatusChange(changeableIds, status)
       setBulkStatus("")
       setSelectedFindingIds(new Set())
+    }
+  }
+
+  const handleSort = (column: "Finding" | "Severity" | "Status" | "Created" | "Last Modified") => {
+    if (sortColumn === column) {
+      // Toggle direction if clicking the same column
+      onSortChange(column, sortDirection === "asc" ? "desc" : "asc")
+    } else {
+      // Set new column with default descending direction
+      onSortChange(column, "desc")
     }
   }
 
@@ -282,19 +298,99 @@ export function FindingTable({
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead className="w-[60px]">
+                  <TableHead className="w-[5%] min-w-[50px] max-w-[80px]">
                     <Checkbox
                       checked={allSelected ? true : someSelected ? "indeterminate" : false}
                       onCheckedChange={handleSelectAll}
                       onClick={(e) => e.stopPropagation()}
                     />
                   </TableHead>
-                  <TableHead>Finding</TableHead>
-                  <TableHead>Severity</TableHead>
-                  <TableHead>Status</TableHead>
-                  <TableHead>Created</TableHead>
-                  <TableHead>Last Modified</TableHead>
-                  <TableHead className="text-center">Actions</TableHead>
+                  <TableHead 
+                    className="w-[28%] min-w-[200px] max-w-[400px] cursor-pointer hover:bg-muted/50 select-none"
+                    onClick={() => handleSort("Finding")}
+                  >
+                    <div className="flex items-center gap-1">
+                      Finding
+                      {sortColumn === "Finding" ? (
+                        sortDirection === "asc" ? (
+                          <ArrowUp className="h-3 w-3" />
+                        ) : (
+                          <ArrowDown className="h-3 w-3" />
+                        )
+                      ) : (
+                        <ArrowUpDown className="h-3 w-3 text-muted-foreground" />
+                      )}
+                    </div>
+                  </TableHead>
+                  <TableHead 
+                    className="w-[11%] min-w-[100px] max-w-[150px] cursor-pointer hover:bg-muted/50 select-none"
+                    onClick={() => handleSort("Severity")}
+                  >
+                    <div className="flex items-center gap-1">
+                      Severity
+                      {sortColumn === "Severity" ? (
+                        sortDirection === "asc" ? (
+                          <ArrowUp className="h-3 w-3" />
+                        ) : (
+                          <ArrowDown className="h-3 w-3" />
+                        )
+                      ) : (
+                        <ArrowUpDown className="h-3 w-3 text-muted-foreground" />
+                      )}
+                    </div>
+                  </TableHead>
+                  <TableHead 
+                    className="w-[13%] min-w-[120px] max-w-[180px] cursor-pointer hover:bg-muted/50 select-none"
+                    onClick={() => handleSort("Status")}
+                  >
+                    <div className="flex items-center gap-1">
+                      Status
+                      {sortColumn === "Status" ? (
+                        sortDirection === "asc" ? (
+                          <ArrowUp className="h-3 w-3" />
+                        ) : (
+                          <ArrowDown className="h-3 w-3" />
+                        )
+                      ) : (
+                        <ArrowUpDown className="h-3 w-3 text-muted-foreground" />
+                      )}
+                    </div>
+                  </TableHead>
+                  <TableHead 
+                    className="w-[15%] min-w-[140px] max-w-[200px] cursor-pointer hover:bg-muted/50 select-none"
+                    onClick={() => handleSort("Created")}
+                  >
+                    <div className="flex items-center gap-1">
+                      Created
+                      {sortColumn === "Created" ? (
+                        sortDirection === "asc" ? (
+                          <ArrowUp className="h-3 w-3" />
+                        ) : (
+                          <ArrowDown className="h-3 w-3" />
+                        )
+                      ) : (
+                        <ArrowUpDown className="h-3 w-3 text-muted-foreground" />
+                      )}
+                    </div>
+                  </TableHead>
+                  <TableHead 
+                    className="w-[15%] min-w-[140px] max-w-[200px] cursor-pointer hover:bg-muted/50 select-none"
+                    onClick={() => handleSort("Last Modified")}
+                  >
+                    <div className="flex items-center gap-1">
+                      Last Modified
+                      {sortColumn === "Last Modified" ? (
+                        sortDirection === "asc" ? (
+                          <ArrowUp className="h-3 w-3" />
+                        ) : (
+                          <ArrowDown className="h-3 w-3" />
+                        )
+                      ) : (
+                        <ArrowUpDown className="h-3 w-3 text-muted-foreground" />
+                      )}
+                    </div>
+                  </TableHead>
+                  <TableHead className="w-[13%] min-w-[120px] max-w-[180px] text-center">Actions</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -324,13 +420,13 @@ export function FindingTable({
                       )}
                       onClick={() => onFindingSelect(finding.id)}
                     >
-                      <TableCell onClick={(e) => e.stopPropagation()}>
+                      <TableCell className="w-[5%] min-w-[50px] max-w-[80px]" onClick={(e) => e.stopPropagation()}>
                         <Checkbox
                           checked={selectedFindingIds.has(finding.id)}
                           onCheckedChange={(checked) => handleCheckboxChange(finding.id, checked)}
                         />
                       </TableCell>
-                      <TableCell>
+                      <TableCell className="w-[28%] min-w-[200px] max-w-[400px]">
                         <div className="space-y-1">
                           <div className="flex items-center gap-2 flex-wrap">
                             <p className="text-xs font-semibold text-foreground">
@@ -364,12 +460,12 @@ export function FindingTable({
                           })()}
                         </div>
                       </TableCell>
-                      <TableCell>
+                      <TableCell className="w-[11%] min-w-[100px] max-w-[150px]">
                         <Badge variant={severityMap[finding.severity] || "secondary"}>
                           {finding.severity}
                         </Badge>
                       </TableCell>
-                      <TableCell>
+                      <TableCell className="w-[13%] min-w-[120px] max-w-[180px]">
                         {currentStatus === "Approved" ? (
                           <Badge
                             className="bg-green-500/20 text-green-400 border-green-500/50 shadow-[0_0_8px_rgba(34,197,94,0.3)] hover:shadow-[0_0_12px_rgba(34,197,94,0.4)] transition-shadow"
@@ -398,9 +494,9 @@ export function FindingTable({
                           </Select>
                         )}
                       </TableCell>
-                      <TableCell>{finding.created}</TableCell>
-                      <TableCell>{finding.modified}</TableCell>
-                      <TableCell className="text-center">
+                      <TableCell className="w-[15%] min-w-[140px] max-w-[200px]">{finding.created}</TableCell>
+                      <TableCell className="w-[15%] min-w-[140px] max-w-[200px]">{finding.modified}</TableCell>
+                      <TableCell className="w-[13%] min-w-[120px] max-w-[180px] text-center">
                         <div className="flex flex-wrap justify-center gap-2">
                           <Button
                             size="sm"

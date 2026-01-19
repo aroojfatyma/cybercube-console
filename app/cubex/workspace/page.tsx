@@ -178,6 +178,8 @@ export default function WorkspacePage() {
   const [isBulkUpdating, setIsBulkUpdating] = useState(false)
   const [bulkDeleteModalOpen, setBulkDeleteModalOpen] = useState(false)
   const [findingIdsToDelete, setFindingIdsToDelete] = useState<string[]>([])
+  const [sortColumn, setSortColumn] = useState<"Finding" | "Severity" | "Status" | "Created" | "Last Modified">("Created")
+  const [sortDirection, setSortDirection] = useState<"asc" | "desc">("desc")
 
   const currentSection = useMemo(
     () => workspaceSections.find((section) => section.label === activeSection) ?? workspaceSections[0],
@@ -400,6 +402,126 @@ export default function WorkspacePage() {
     })
   }, [baseFilteredFindings, statusFilter, statusOverrides])
 
+  // Sort findings based on selected column and direction
+  const sortedFindings = useMemo(() => {
+    const sorted = [...filteredActiveFindings]
+    
+    sorted.sort((a, b) => {
+      let comparison = 0
+      
+      switch (sortColumn) {
+        case "Finding": {
+          // Sort by Finding ID (alphabetical)
+          const idA = (a.public_id || a.findingId || a.id || "").toLowerCase()
+          const idB = (b.public_id || b.findingId || b.id || "").toLowerCase()
+          comparison = idA.localeCompare(idB)
+          break
+        }
+        case "Severity": {
+          // Sort by severity priority: Critical > High > Medium > Low
+          const severityOrder: Record<string, number> = {
+            "Critical": 4,
+            "High": 3,
+            "Medium": 2,
+            "Low": 1,
+          }
+          const severityA = severityOrder[a.severity] || 0
+          const severityB = severityOrder[b.severity] || 0
+          comparison = severityA - severityB
+          break
+        }
+        case "Status": {
+          // Sort by status (alphabetical)
+          const statusA = (statusOverrides[a.id] ?? a.status ?? "").toLowerCase()
+          const statusB = (statusOverrides[b.id] ?? b.status ?? "").toLowerCase()
+          comparison = statusA.localeCompare(statusB)
+          break
+        }
+        case "Created": {
+          // Sort by created date
+          let dateA: Date
+          let dateB: Date
+          
+          try {
+            if (!a.created || typeof a.created !== 'string') {
+              dateA = new Date(0)
+            } else if (a.created.includes(' ')) {
+              const [datePart, timePart] = a.created.split(' ')
+              const [year, month, day] = datePart.split('-').map(Number)
+              const [hours, minutes, seconds] = timePart.split(':').map(Number)
+              dateA = new Date(year, month - 1, day, hours, minutes, seconds)
+            } else {
+              dateA = new Date(a.created)
+            }
+          } catch {
+            dateA = new Date(0)
+          }
+          
+          try {
+            if (!b.created || typeof b.created !== 'string') {
+              dateB = new Date(0)
+            } else if (b.created.includes(' ')) {
+              const [datePart, timePart] = b.created.split(' ')
+              const [year, month, day] = datePart.split('-').map(Number)
+              const [hours, minutes, seconds] = timePart.split(':').map(Number)
+              dateB = new Date(year, month - 1, day, hours, minutes, seconds)
+            } else {
+              dateB = new Date(b.created)
+            }
+          } catch {
+            dateB = new Date(0)
+          }
+          
+          comparison = dateA.getTime() - dateB.getTime()
+          break
+        }
+        case "Last Modified": {
+          // Sort by last modified date
+          let dateA: Date
+          let dateB: Date
+          
+          try {
+            if (!a.modified || typeof a.modified !== 'string') {
+              dateA = new Date(0)
+            } else if (a.modified.includes(' ')) {
+              const [datePart, timePart] = a.modified.split(' ')
+              const [year, month, day] = datePart.split('-').map(Number)
+              const [hours, minutes, seconds] = timePart.split(':').map(Number)
+              dateA = new Date(year, month - 1, day, hours, minutes, seconds)
+            } else {
+              dateA = new Date(a.modified)
+            }
+          } catch {
+            dateA = new Date(0)
+          }
+          
+          try {
+            if (!b.modified || typeof b.modified !== 'string') {
+              dateB = new Date(0)
+            } else if (b.modified.includes(' ')) {
+              const [datePart, timePart] = b.modified.split(' ')
+              const [year, month, day] = datePart.split('-').map(Number)
+              const [hours, minutes, seconds] = timePart.split(':').map(Number)
+              dateB = new Date(year, month - 1, day, hours, minutes, seconds)
+            } else {
+              dateB = new Date(b.modified)
+            }
+          } catch {
+            dateB = new Date(0)
+          }
+          
+          comparison = dateA.getTime() - dateB.getTime()
+          break
+        }
+      }
+      
+      // Apply sort direction
+      return sortDirection === "asc" ? comparison : -comparison
+    })
+    
+    return sorted
+  }, [filteredActiveFindings, sortColumn, sortDirection, statusOverrides])
+
   const statusCounts = useMemo(() => {
     const base = ["Monitoring", "Approved", "Disregarded", "Pending"].reduce<Record<string, number>>(
       (acc, status) => {
@@ -416,8 +538,8 @@ export default function WorkspacePage() {
   }, [baseFilteredFindings, statusOverrides])
 
   const selectedFinding =
-    filteredActiveFindings.find((finding) => finding.id === selectedFindingId) ??
-    filteredActiveFindings[0]
+    sortedFindings.find((finding) => finding.id === selectedFindingId) ??
+    sortedFindings[0]
 
   const [appliedOrgIds, setAppliedOrgIds] = useState<string[]>([])
   const [appliedDateRange, setAppliedDateRange] = useState<{ from?: string; to?: string }>({})
@@ -466,15 +588,15 @@ export default function WorkspacePage() {
 
   // Auto-select first finding
   useEffect(() => {
-    if (!filteredActiveFindings.length) {
+    if (!sortedFindings.length) {
       setSelectedFindingId("")
       setIsDetailsOpen(false)
       return
     }
-    if (!selectedFindingId || !filteredActiveFindings.find((finding) => finding.id === selectedFindingId)) {
-      setSelectedFindingId(filteredActiveFindings[0].id)
+    if (!selectedFindingId || !sortedFindings.find((finding) => finding.id === selectedFindingId)) {
+      setSelectedFindingId(sortedFindings[0].id)
     }
-  }, [filteredActiveFindings, selectedFindingId])
+  }, [sortedFindings, selectedFindingId])
   
   // Fetch domain details when Domain Watch finding is selected
   useEffect(() => {
@@ -484,7 +606,7 @@ export default function WorkspacePage() {
         return
       }
       
-      const finding = filteredActiveFindings.find((f) => f.id === selectedFindingId)
+      const finding = sortedFindings.find((f) => f.id === selectedFindingId)
       
       if (finding?.section !== "Domain Watch") {
         setDomainDetails(null)
@@ -534,7 +656,7 @@ export default function WorkspacePage() {
     }
     
     fetchDomainDetails()
-  }, [selectedFindingId, isDetailsOpen, filteredActiveFindings, toast])
+  }, [selectedFindingId, isDetailsOpen, sortedFindings, toast])
 
   // Handle creating a new finding
   const handleCreateFinding = useCallback(async () => {
@@ -878,7 +1000,7 @@ export default function WorkspacePage() {
       setBulkDeleteModalOpen(false)
       return
     }
-
+    
     setIsBulkDeleting(true)
     
     try {
@@ -929,11 +1051,11 @@ export default function WorkspacePage() {
           description: `${successCount} finding${successCount > 1 ? "s" : ""} deleted successfully`,
         })
       } else {
-        toast({
+          toast({
           title: "Partial Success",
           description: `${successCount} deleted, ${errorCount} failed. ${errors.slice(0, 3).join(". ")}${errors.length > 3 ? "..." : ""}`,
-          variant: "destructive",
-        })
+            variant: "destructive",
+          })
       }
 
       // Close details panel if deleted finding was selected
@@ -1028,20 +1150,20 @@ export default function WorkspacePage() {
           title: "Success",
           description: `Severity updated to ${severity} for ${successCount} finding${successCount > 1 ? "s" : ""}`,
         })
-      } else {
-        toast({
+        } else {
+          toast({
           title: "Partial Success",
           description: `${successCount} updated, ${errorCount} failed. ${errors.slice(0, 3).join(". ")}${errors.length > 3 ? "..." : ""}`,
+            variant: "destructive",
+          })
+      }
+      } catch (error: any) {
+        toast({
+          title: "Error",
+        description: error?.message || "Failed to update severity",
           variant: "destructive",
         })
-      }
-    } catch (error: any) {
-      toast({
-        title: "Error",
-        description: error?.message || "Failed to update severity",
-        variant: "destructive",
-      })
-    } finally {
+      } finally {
       setIsBulkUpdating(false)
     }
   }, [filteredActiveFindings, refetchFunctions, availableOrganizations, selectedOrganizationId, toast])
@@ -1070,9 +1192,9 @@ export default function WorkspacePage() {
         if (result.status === "fulfilled" && result.value.success) {
           successCount++
           const finding = findingsToUpdate[index]
-          // Update local state
-          setStatusOverrides((prev) => ({
-            ...prev,
+        // Update local state
+        setStatusOverrides((prev) => ({
+          ...prev,
             [finding.id]: status,
           }))
         } else {
@@ -1112,13 +1234,13 @@ export default function WorkspacePage() {
           variant: "destructive",
         })
       }
-    } catch (error: any) {
-      toast({
-        title: "Error",
-        description: error?.message || "Failed to update status",
-        variant: "destructive",
-      })
-    } finally {
+      } catch (error: any) {
+        toast({
+          title: "Error",
+          description: error?.message || "Failed to update status",
+          variant: "destructive",
+        })
+      } finally {
       setIsBulkUpdating(false)
     }
   }, [filteredActiveFindings, refetchFunctions, toast])
@@ -1334,7 +1456,7 @@ export default function WorkspacePage() {
                 <CardTitle className="text-lg">{currentSection.label}</CardTitle>
                 <p className="text-sm text-muted-foreground">{currentSection.description}</p>
                 <FindingTable
-                  findings={filteredActiveFindings}
+                  findings={sortedFindings}
                   selectedFindingId={selectedFindingId}
                   onFindingSelect={(id) => {
                     setSelectedFindingId(id)
@@ -1360,6 +1482,12 @@ export default function WorkspacePage() {
                   onBulkStatusChange={handleBulkStatusChange}
                   isBulkDeleting={isBulkDeleting}
                   isBulkUpdating={isBulkUpdating}
+                  sortColumn={sortColumn}
+                  sortDirection={sortDirection}
+                  onSortChange={(column, direction) => {
+                    setSortColumn(column)
+                    setSortDirection(direction)
+                  }}
                 />
               </div>
             </CardContent>
