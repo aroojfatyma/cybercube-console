@@ -513,7 +513,7 @@ export function FindingTable({
                             Escalate
                           </Button>
                           {isEditable && (
-                            <>
+                            <div className="flex gap-2">
                               <Button
                                 size="sm"
                                 variant="ghost"
@@ -542,7 +542,7 @@ export function FindingTable({
                                   <Trash2 className="h-4 w-4" />
                                 )}
                               </Button>
-                            </>
+                            </div>
                           )}
                         </div>
                       </TableCell>
