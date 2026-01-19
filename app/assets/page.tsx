@@ -162,9 +162,9 @@ const columnsByType: Record<AssetTypeId, ColumnDef[]> = {
     { key: "riskStatus", label: "Risk & Status", className: "w-[200px] text-right" },
   ],
   certificates: [
-    { key: "identity", label: "Asset", className: "w-[320px]" },
+    { key: "identity", label: "Asset", className: "min-w-[200px] max-w-[280px]" },
     { key: "attributes", label: "Core Attributes" },
-    { key: "riskStatus", label: "Risk & Status", className: "w-[200px] text-right" },
+    { key: "riskStatus", label: "Risk & Status", className: "min-w-[150px] max-w-[180px] text-right" },
   ],
   webAssets: [
     { key: "identity", label: "Asset", className: "w-[320px]" },
@@ -1031,9 +1031,12 @@ export default function AssetsPage() {
                 </div>
               </CardHeader>
               <CardContent className="p-0">
-                <div className="max-h-[620px] overflow-auto">
+                <div className="max-h-[620px] overflow-auto overflow-x-hidden">
                   <TooltipProvider>
-                    <Table className="border-separate border-spacing-y-2">
+                    <Table className={cn(
+                      "border-separate border-spacing-y-2 w-full",
+                      activeType === "certificates" ? "table-auto" : "table-fixed"
+                    )}>
                       <TableHeader className="sticky top-0 z-10 bg-card/95 backdrop-blur">
                         <TableRow>
                           {activeColumns.map((column) => (
@@ -1041,7 +1044,11 @@ export default function AssetsPage() {
                               key={column.key}
                               className={cn(
                                 "text-xs font-semibold uppercase tracking-wide text-muted-foreground",
-                                column.className,
+                                column.key === "attributes" 
+                                  ? activeType === "certificates" 
+                                    ? "w-[40%] min-w-[300px]" 
+                                    : "w-auto"
+                                  : column.className,
                               )}
                             >
                               {column.label}
@@ -1140,9 +1147,11 @@ export default function AssetsPage() {
                                 <TableCell
                                   key={column.key}
                                   className={cn(
-                                    "bg-muted/20 px-4 py-4 align-top text-sm transition group-hover:bg-muted/40",
+                                    "bg-muted/20 px-3 sm:px-4 py-4 align-top text-sm transition group-hover:bg-muted/40",
                                     index === 0 && "rounded-l-2xl",
-                                    column.className,
+                                    column.key === "attributes" 
+                                      ? "w-auto min-w-0 max-w-none" 
+                                      : column.className,
                                   )}
                                 >
                                   {renderCell(row, column.key, activeType)}
@@ -1241,18 +1250,18 @@ function renderCell(row: AssetRow, key: string, activeType: AssetTypeId) {
     const badges = getInlineBadges(row)
     const Icon = meta.icon
     return (
-      <div className="flex items-start gap-3">
-        <div className="mt-0.5 flex h-9 w-9 items-center justify-center rounded-lg border border-border/60 bg-muted/30 text-muted-foreground">
+      <div className="flex items-start gap-2 sm:gap-3">
+        <div className="mt-0.5 flex h-8 w-8 sm:h-9 sm:w-9 shrink-0 items-center justify-center rounded-lg border border-border/60 bg-muted/30 text-muted-foreground">
           <Icon className="h-4 w-4" />
         </div>
-        <div className="space-y-1">
+        <div className="space-y-1 min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
-            <span className="text-sm font-semibold text-foreground">{row.name}</span>
-            <Badge variant="outline" className="border-primary/40 bg-primary/10 text-[10px] uppercase text-primary">
+            <span className="text-sm font-semibold text-foreground break-words">{row.name}</span>
+            <Badge variant="outline" className="border-primary/40 bg-primary/10 text-[10px] uppercase text-primary shrink-0">
               {meta.label}
             </Badge>
           </div>
-          {secondary && <p className="text-xs leading-4 text-muted-foreground">{secondary}</p>}
+          {secondary && <p className="text-xs leading-4 text-muted-foreground break-words">{secondary}</p>}
           {badges.length > 0 && (
             <div className="flex flex-wrap items-center gap-1">
               {badges.map((badge) => (
@@ -1260,7 +1269,7 @@ function renderCell(row: AssetRow, key: string, activeType: AssetTypeId) {
                   key={badge.label}
                   variant="outline"
                   className={cn(
-                    "border px-2 py-0 text-[10px] uppercase",
+                    "border px-2 py-0 text-[10px] uppercase shrink-0",
                     badge.tone === "danger" && "border-rose-500/40 text-rose-300",
                     badge.tone === "warning" && "border-amber-500/40 text-amber-300",
                     badge.tone === "info" && "border-sky-500/40 text-sky-300",
@@ -1278,18 +1287,32 @@ function renderCell(row: AssetRow, key: string, activeType: AssetTypeId) {
   if (key === "attributes") {
     const groups = getAttributeGroups(activeType, row)
     if (groups.length === 0) return <span className="text-sm text-muted-foreground">-</span>
+    const isCertificates = activeType === "certificates"
     return (
-      <div className="flex flex-wrap gap-6">
+      <div className={cn(
+        "flex flex-wrap w-full",
+        isCertificates ? "gap-2 sm:gap-3" : "gap-6"
+      )}>
         {groups.map((group, index) => (
           <div
             key={`${group.title}-${index}-${row.id}`}
-            className={cn("min-w-[140px] space-y-1", index > 0 && "border-l border-border/50 pl-4")}
+            className={cn(
+              "space-y-1 min-w-0",
+              isCertificates 
+                ? "w-full sm:flex-[1_1_calc(50%-0.5rem)] sm:max-w-[calc(50%-0.5rem)]" 
+                : "min-w-[140px] flex-1",
+              index > 0 && "border-l border-border/50 pl-2 sm:pl-3"
+            )}
           >
-            <p className="text-[10px] uppercase tracking-wide text-muted-foreground">{group.title}</p>
-            <div className="space-y-1">
+            <p className="text-[10px] uppercase tracking-wide text-muted-foreground whitespace-nowrap">{group.title}</p>
+            <div className="space-y-1 min-w-0">
               {group.items.map((item) => (
-                <div key={`${item.label}-${item.value}`} className="text-sm text-foreground/90">
-                  <span className="text-xs text-muted-foreground">{item.label}:</span> {item.value}
+                <div 
+                  key={`${item.label}-${item.value}`} 
+                  className="text-sm text-foreground/90 min-w-0 break-words"
+                >
+                  <span className="text-xs text-muted-foreground whitespace-nowrap">{item.label}:</span>{" "}
+                  <span className="break-all overflow-wrap-anywhere">{item.value}</span>
                 </div>
               ))}
             </div>
