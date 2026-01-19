@@ -439,9 +439,35 @@ export function FindingTable({
                         </div>
                       </TableCell>
                       <TableCell className="w-[11%] min-w-[100px] max-w-[150px]">
-                        <Badge variant={severityMap[finding.severity] || "secondary"}>
-                          {finding.severity}
-                        </Badge>
+                        {(() => {
+                          const severity = finding.severity
+                          if (severity === "Critical") {
+                            return (
+                              <Badge className="bg-[#EF3A5F] text-white border-transparent">
+                                {severity}
+                              </Badge>
+                            )
+                          } else if (severity === "High") {
+                            return (
+                              <Badge className="bg-[#C75A00] text-white border-transparent">
+                                {severity}
+                              </Badge>
+                            )
+                          } else if (severity === "Medium") {
+                            return (
+                              <Badge className="bg-[#E6A000] text-white border-transparent">
+                                {severity}
+                              </Badge>
+                            )
+                          } else {
+                            // Low - transparent and unfilled (outline variant)
+                            return (
+                              <Badge variant="outline">
+                                {severity}
+                              </Badge>
+                            )
+                          }
+                        })()}
                       </TableCell>
                       <TableCell className="w-[13%] min-w-[120px] max-w-[180px]">
                         {currentStatus === "Approved" ? (
