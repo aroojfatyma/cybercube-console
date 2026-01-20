@@ -279,27 +279,27 @@ export function FindingFormDialog({
           // Extract value from finding based on section type
           let existingValue: string | null = null
           if (formSection === "Domain Watch") {
+            // Domain Watch: extract domain only (ignore path)
             existingValue = finding.domain || (finding.url ? extractDomainFromUrl(normalizeUrl(finding.url)) : null)
           } else if (formSection === "Email Fraud") {
             existingValue = finding.emailAddress || finding.url || null
           } else {
-            // For URL-based sections, normalize and extract domain for comparison (ignore protocol)
+            // For other URL-based sections: use full normalized URL (include path)
             if (finding.url) {
-              const normalizedExisting = normalizeUrl(finding.url)
-              const existingDomain = extractDomainFromUrl(normalizedExisting)
-              existingValue = existingDomain || normalizedExisting
+              existingValue = normalizeUrl(finding.url)
             } else {
               existingValue = null
             }
           }
 
-          // Normalize newDomain for comparison (extract domain if it's a URL)
+          // Normalize newDomain for comparison
           let normalizedNewDomain = newDomain
-          if (formSection !== "Domain Watch" && formSection !== "Email Fraud") {
-            // For URL sections, extract domain for comparison
-            const normalizedNew = normalizeUrl(newDomain)
-            const extractedDomain = extractDomainFromUrl(normalizedNew)
-            normalizedNewDomain = extractedDomain || normalizedNew
+          if (formSection === "Domain Watch") {
+            // Domain Watch: newDomain is already a domain from transform, use as is
+            normalizedNewDomain = newDomain
+          } else if (formSection !== "Email Fraud") {
+            // For other URL sections: newDomain is already a normalized full URL from transform, use as is
+            normalizedNewDomain = newDomain
           }
 
           // Compare values (case-insensitive)
@@ -392,27 +392,27 @@ export function FindingFormDialog({
             // Extract value from finding based on section type
             let existingValue: string | null = null
             if (formSection === "Domain Watch") {
+              // Domain Watch: extract domain only (ignore path)
               existingValue = finding.domain || (finding.url ? extractDomainFromUrl(normalizeUrl(finding.url)) : null)
             } else if (formSection === "Email Fraud") {
               existingValue = finding.emailAddress || finding.url || null
             } else {
-              // For URL-based sections, normalize and extract domain for comparison (ignore protocol)
+              // For other URL-based sections: use full normalized URL (include path)
               if (finding.url) {
-                const normalizedExisting = normalizeUrl(finding.url)
-                const existingDomain = extractDomainFromUrl(normalizedExisting)
-                existingValue = existingDomain || normalizedExisting
+                existingValue = normalizeUrl(finding.url)
               } else {
                 existingValue = null
               }
             }
             
-            // Normalize newDomain for comparison (extract domain if it's a URL)
+            // Normalize newDomain for comparison
             let normalizedNewDomain = newDomain
-            if (formSection !== "Domain Watch" && formSection !== "Email Fraud") {
-              // For URL sections, extract domain for comparison
-              const normalizedNew = normalizeUrl(newDomain)
-              const extractedDomain = extractDomainFromUrl(normalizedNew)
-              normalizedNewDomain = extractedDomain || normalizedNew
+            if (formSection === "Domain Watch") {
+              // Domain Watch: newDomain is already a domain from transform, use as is
+              normalizedNewDomain = newDomain
+            } else if (formSection !== "Email Fraud") {
+              // For other URL sections: newDomain is already a normalized full URL from transform, use as is
+              normalizedNewDomain = newDomain
             }
             
             return existingValue && existingValue.toLowerCase() === normalizedNewDomain.toLowerCase()

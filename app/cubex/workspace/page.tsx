@@ -684,14 +684,22 @@ export default function WorkspacePage() {
           .map((d) => d.trim())
           .filter((d) => d.length > 0)
         
-        // Deduplicate domains (case-insensitive) to avoid unnecessary API calls
-        // Keep first occurrence of each unique domain
+        // Deduplicate domains/URLs (case-insensitive) to avoid unnecessary API calls
+        // Keep first occurrence of each unique domain/URL
         const seenDomains = new Set<string>()
         const uniqueDomains = parsedDomains.filter((domain) => {
-          // Normalize domain for deduplication
+          // Normalize domain/URL for deduplication
           const normalized = normalizeUrl(domain)
-          const extracted = extractDomainFromUrl(normalized)
-          const key = extracted?.toLowerCase() || domain.toLowerCase()
+          
+          let key: string
+          if (formSection === "Domain Watch") {
+            // Domain Watch: extract domain only (ignore path)
+            const extracted = extractDomainFromUrl(normalized)
+            key = extracted?.toLowerCase() || domain.toLowerCase()
+          } else {
+            // Other sections: use full normalized URL (include path)
+            key = normalized.toLowerCase()
+          }
           
           if (seenDomains.has(key)) {
             return false // Skip duplicate

@@ -32,18 +32,21 @@ export const isValidUrl = (url: string): boolean => {
     }
   }
   
-  // If no protocol, check if it's a valid domain format (must have at least one dot and TLD)
-  // This prevents accepting just "example" or "xyz" without a domain
-  const domainPattern = /^[a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(\.[a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)*\.[a-zA-Z]{2,}$/
-  if (!domainPattern.test(trimmed)) {
-    return false
-  }
-  
-  // If it's a valid domain format, normalize and validate as URL
+  // If no protocol, normalize and validate as URL
+  // This allows both pure domains (facebook.com) and domains with paths (facebook.com/a)
   const normalized = `https://${trimmed}`
   try {
     const urlObj = new URL(normalized)
-    return urlObj.protocol === 'https:'
+    // Check for valid protocol
+    if (urlObj.protocol !== 'https:') {
+      return false
+    }
+    // Validate that hostname is a valid domain (must have TLD like .com)
+    const hostname = urlObj.hostname
+    if (!hostname) return false
+    // Check if hostname is a valid domain format (must have at least one dot and TLD)
+    const domainPattern = /^[a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(\.[a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)*\.[a-zA-Z]{2,}$/
+    return domainPattern.test(hostname)
   } catch {
     return false
   }
