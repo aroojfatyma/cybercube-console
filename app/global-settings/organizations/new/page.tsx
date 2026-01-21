@@ -13,32 +13,11 @@ import { Building2, FileCheck2, Loader2 } from "lucide-react"
 import { apiClient } from "@/lib/api-client"
 import { toast } from "sonner"
 import { useAuth } from "@/contexts/auth-context"
-
-const industries = [
-  "Technology",
-  "Finance",
-  "Healthcare",
-  "Retail",
-  "Energy",
-  "Telecom",
-  "Manufacturing",
-  "Government",
-  "Education",
-  "Hospitality",
-]
-
-const regionOptions = [
-  "Global",
-  "North America",
-  "South America",
-  "Europe",
-  "Middle East",
-  "Africa",
-  "APAC",
-  "ANZ",
-  "South Asia",
-  "Southeast Asia",
-]
+import { Label } from "@/components/ui/label"
+import { CountryMultiSelect } from "@/components/organization/country-multi-select"
+import { RegionMultiSelect } from "@/components/organization/region-multi-select"
+import { SubRegionMultiSelect } from "@/components/organization/subregion-multi-select"
+import { IndustryMultiSelect } from "@/components/organization/industry-multi-select"
 
 export default function NewOrganizationPage() {
   const router = useRouter()
@@ -47,20 +26,11 @@ export default function NewOrganizationPage() {
   const [formData, setFormData] = useState({
     brandName: "",
     domain: "",
-    country: "",
-    industry: "",
-    region: "",
+    countries: [] as string[],
+    industries: [] as string[],
     regions: [] as string[],
+    subRegions: [] as string[],
   })
-
-  const handleRegionToggle = (region: string) => {
-    setFormData(prev => ({
-      ...prev,
-      regions: prev.regions.includes(region)
-        ? prev.regions.filter(r => r !== region)
-        : [...prev.regions, region]
-    }))
-  }
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -75,15 +45,13 @@ export default function NewOrganizationPage() {
       // Get createdBy from user context or default to 1
       const createdBy = user?.id ? Number(user.id) : 1
       
-      // API expects region as a single string, not array
-      const region = formData.region || (formData.regions.length > 0 ? formData.regions[0] : undefined)
-      
       const orgData = {
         brandName: formData.brandName,
         domain: formData.domain,
-        country: formData.country || undefined,
-        industry: formData.industry || undefined,
-        region: region,
+        countries: formData.countries.length > 0 ? formData.countries : undefined,
+        industries: formData.industries.length > 0 ? formData.industries : undefined,
+        regions: formData.regions.length > 0 ? formData.regions : undefined,
+        subRegions: formData.subRegions.length > 0 ? formData.subRegions : undefined,
         createdBy: createdBy
       }
       
@@ -142,61 +110,46 @@ export default function NewOrganizationPage() {
               />
               <p className="text-xs text-muted-foreground">Required for organization creation.</p>
             </div>
-            <div className="space-y-2">
-              <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Country</p>
-              <Select value={formData.country} onValueChange={(value) => setFormData(prev => ({ ...prev, country: value }))}>
-                <SelectTrigger>
-                  <SelectValue placeholder="Select country" />
-                </SelectTrigger>
-                <SelectContent>
-                  {[
-                    "United States",
-                    "United Kingdom",
-                    "Germany",
-                    "UAE",
-                    "Singapore",
-                    "Canada",
-                    "Australia",
-                  ].map((country) => (
-                    <SelectItem key={country} value={country}>
-                      {country}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+            <div className="space-y-2 md:col-span-2">
+              <Label htmlFor="countries">Countries</Label>
+              <CountryMultiSelect
+                selectedCountries={formData.countries}
+                onChange={(countries) => setFormData(prev => ({ ...prev, countries }))}
+                placeholder="Select countries..."
+              />
             </div>
-            <div className="space-y-2">
-              <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Industry</p>
-              <Select value={formData.industry} onValueChange={(value) => setFormData(prev => ({ ...prev, industry: value }))}>
-                <SelectTrigger>
-                  <SelectValue placeholder="Select industry" />
-                </SelectTrigger>
-                <SelectContent>
-                  {industries.map((industry) => (
-                    <SelectItem key={industry} value={industry}>
-                      {industry}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+            <div className="space-y-2 md:col-span-2">
+              <Label htmlFor="industries">Industries</Label>
+              <IndustryMultiSelect
+                selectedIndustries={formData.industries}
+                onChange={(industries) => setFormData(prev => ({ ...prev, industries }))}
+                placeholder="Select industries..."
+              />
             </div>
           </CardContent>
         </Card>
 
         <Card>
           <CardHeader>
-            <CardTitle>Regions</CardTitle>
+            <CardTitle>Regions & Sub-Regions</CardTitle>
           </CardHeader>
-          <CardContent className="grid gap-2">
-            {regionOptions.map((region) => (
-              <label key={region} className="flex items-center gap-2 text-sm">
-                <Checkbox 
-                  checked={formData.regions.includes(region)}
-                  onCheckedChange={() => handleRegionToggle(region)}
-                />
-                <span>{region}</span>
-              </label>
-            ))}
+          <CardContent className="space-y-4">
+            <div className="space-y-2">
+              <Label htmlFor="regions">Regions</Label>
+              <RegionMultiSelect
+                selectedRegions={formData.regions}
+                onChange={(regions) => setFormData(prev => ({ ...prev, regions }))}
+                placeholder="Select regions..."
+              />
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="subRegions">Sub-Regions</Label>
+              <SubRegionMultiSelect
+                selectedSubRegions={formData.subRegions}
+                onChange={(subRegions) => setFormData(prev => ({ ...prev, subRegions }))}
+                placeholder="Select sub-regions..."
+              />
+            </div>
           </CardContent>
         </Card>
       </div>

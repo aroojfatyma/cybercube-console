@@ -15,6 +15,10 @@ import { apiClient } from "@/lib/api-client"
 import { toast } from "sonner"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Label } from "@/components/ui/label"
+import { CountryMultiSelect } from "@/components/organization/country-multi-select"
+import { RegionMultiSelect } from "@/components/organization/region-multi-select"
+import { SubRegionMultiSelect } from "@/components/organization/subregion-multi-select"
+import { IndustryMultiSelect } from "@/components/organization/industry-multi-select"
 
 interface Organization {
   id?: number
@@ -24,10 +28,13 @@ interface Organization {
   brand_name?: string
   name?: string
   domain?: string
-  country?: string
+  country?: string | string[]
+  countries?: string[]
   region?: string
   regions?: string[]
-  industry?: string
+  subRegions?: string[]
+  industry?: string | string[]
+  industries?: string[]
   domains?: string[]
   status?: string
   subscription?: string
@@ -59,9 +66,10 @@ export default function OrganizationDetailPage({ params }: { params: Promise<{ i
   const [isEditDialogOpen, setIsEditDialogOpen] = useState(false)
   const [editBrandName, setEditBrandName] = useState("")
   const [editDomain, setEditDomain] = useState("")
-  const [editCountry, setEditCountry] = useState("")
-  const [editRegion, setEditRegion] = useState("")
-  const [editIndustry, setEditIndustry] = useState("")
+  const [editCountries, setEditCountries] = useState<string[]>([])
+  const [editRegions, setEditRegions] = useState<string[]>([])
+  const [editSubRegions, setEditSubRegions] = useState<string[]>([])
+  const [editIndustries, setEditIndustries] = useState<string[]>([])
   const [isSavingEdit, setIsSavingEdit] = useState(false)
   const [scanFrequency, setScanFrequency] = useState("daily")
   const [isScanning, setIsScanning] = useState(false)
@@ -247,6 +255,13 @@ export default function OrganizationDetailPage({ params }: { params: Promise<{ i
   const orgId = getOrgIdFromOrganization(organization) || resolvedParams?.id || 'N/A'
   const orgName = organization.brandName || organization.brand_name || organization.name || 'Unnamed Organization'
   const regions = organization.regions || (organization.region ? [organization.region] : [])
+  const countries = Array.isArray(organization.country) 
+    ? organization.country 
+    : (organization.countries || (organization.country ? [organization.country] : []))
+  const industries = Array.isArray(organization.industry)
+    ? organization.industry
+    : (organization.industries || (organization.industry ? [organization.industry] : []))
+  const subRegions = organization.subRegions || []
 
   return (
     <div className="space-y-6">
@@ -269,9 +284,10 @@ export default function OrganizationDetailPage({ params }: { params: Promise<{ i
               if (organization) {
                 setEditBrandName(organization.brandName || organization.brand_name || organization.name || "")
                 setEditDomain(organization.domain || "")
-                setEditCountry(organization.country || "")
-                setEditRegion(organization.region || (organization.regions && organization.regions.length > 0 ? organization.regions[0] : ""))
-                setEditIndustry(organization.industry || "")
+                setEditCountries(countries)
+                setEditRegions(regions)
+                setEditSubRegions(subRegions)
+                setEditIndustries(industries)
                 setIsEditDialogOpen(true)
               }
             }}
@@ -298,12 +314,32 @@ export default function OrganizationDetailPage({ params }: { params: Promise<{ i
             </CardHeader>
             <CardContent className="grid gap-3 md:grid-cols-2">
               <div className="rounded-lg border border-border bg-muted/20 p-3">
-                <p className="text-xs text-muted-foreground">Country</p>
-                <p className="text-sm font-semibold text-foreground">{organization.country || 'N/A'}</p>
+                <p className="text-xs text-muted-foreground">Countries</p>
+                <div className="mt-2 flex flex-wrap gap-2">
+                  {countries.length > 0 ? (
+                    countries.map((country, idx) => (
+                      <Badge key={idx} variant="outline">
+                        {country}
+                      </Badge>
+                    ))
+                  ) : (
+                    <span className="text-sm text-muted-foreground">N/A</span>
+                  )}
+                </div>
               </div>
               <div className="rounded-lg border border-border bg-muted/20 p-3">
-                <p className="text-xs text-muted-foreground">Industry</p>
-                <p className="text-sm font-semibold text-foreground">{organization.industry || 'N/A'}</p>
+                <p className="text-xs text-muted-foreground">Industries</p>
+                <div className="mt-2 flex flex-wrap gap-2">
+                  {industries.length > 0 ? (
+                    industries.map((industry, idx) => (
+                      <Badge key={idx} variant="outline">
+                        {industry}
+                      </Badge>
+                    ))
+                  ) : (
+                    <span className="text-sm text-muted-foreground">N/A</span>
+                  )}
+                </div>
               </div>
               <div className="rounded-lg border border-border bg-muted/20 p-3">
                 <p className="text-xs text-muted-foreground">Regions</p>
@@ -320,6 +356,20 @@ export default function OrganizationDetailPage({ params }: { params: Promise<{ i
                 </div>
               </div>
               <div className="rounded-lg border border-border bg-muted/20 p-3">
+                <p className="text-xs text-muted-foreground">Sub-Regions</p>
+                <div className="mt-2 flex flex-wrap gap-2">
+                  {subRegions.length > 0 ? (
+                    subRegions.map((subRegion, idx) => (
+                      <Badge key={idx} variant="outline">
+                        {subRegion}
+                      </Badge>
+                    ))
+                  ) : (
+                    <span className="text-sm text-muted-foreground">N/A</span>
+                  )}
+                </div>
+              </div>
+              <div className="rounded-lg border border-border bg-muted/20 p-3 md:col-span-2">
                 <p className="text-xs text-muted-foreground">Scope Hierarchy</p>
                 <p className="text-sm text-muted-foreground">Subscription → Organization → Domain → Module</p>
               </div>
@@ -813,33 +863,36 @@ export default function OrganizationDetailPage({ params }: { params: Promise<{ i
                 placeholder="example.com"
               />
             </div>
-            <div className="grid gap-4 md:grid-cols-2">
-              <div className="space-y-2">
-                <Label htmlFor="editCountry">Country</Label>
-                <Input
-                  id="editCountry"
-                  value={editCountry}
-                  onChange={(e) => setEditCountry(e.target.value)}
-                  placeholder="Enter country"
-                />
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="editRegion">Region</Label>
-                <Input
-                  id="editRegion"
-                  value={editRegion}
-                  onChange={(e) => setEditRegion(e.target.value)}
-                  placeholder="Enter region"
-                />
-              </div>
+            <div className="space-y-2">
+              <Label htmlFor="editCountries">Countries</Label>
+              <CountryMultiSelect
+                selectedCountries={editCountries}
+                onChange={setEditCountries}
+                placeholder="Select countries..."
+              />
             </div>
             <div className="space-y-2">
-              <Label htmlFor="editIndustry">Industry</Label>
-              <Input
-                id="editIndustry"
-                value={editIndustry}
-                onChange={(e) => setEditIndustry(e.target.value)}
-                placeholder="Enter industry"
+              <Label htmlFor="editRegions">Regions</Label>
+              <RegionMultiSelect
+                selectedRegions={editRegions}
+                onChange={setEditRegions}
+                placeholder="Select regions..."
+              />
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="editSubRegions">Sub-Regions</Label>
+              <SubRegionMultiSelect
+                selectedSubRegions={editSubRegions}
+                onChange={setEditSubRegions}
+                placeholder="Select sub-regions..."
+              />
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="editIndustries">Industries</Label>
+              <IndustryMultiSelect
+                selectedIndustries={editIndustries}
+                onChange={setEditIndustries}
+                placeholder="Select industries..."
               />
             </div>
           </div>
@@ -864,9 +917,10 @@ export default function OrganizationDetailPage({ params }: { params: Promise<{ i
                   const response = await apiClient.patch(`/organizations/${orgId}`, {
                     brandName: editBrandName.trim(),
                     domain: editDomain.trim(),
-                    country: editCountry.trim() || undefined,
-                    region: editRegion.trim() || undefined,
-                    industry: editIndustry.trim() || undefined,
+                    countries: editCountries.length > 0 ? editCountries : undefined,
+                    regions: editRegions.length > 0 ? editRegions : undefined,
+                    subRegions: editSubRegions.length > 0 ? editSubRegions : undefined,
+                    industries: editIndustries.length > 0 ? editIndustries : undefined,
                   })
                   if (response.error) {
                     toast.error(response.error)

@@ -17,6 +17,10 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
 import { DeleteConfirmationModal } from "@/components/shared/delete-confirmation-modal"
+import { CountryMultiSelect } from "@/components/organization/country-multi-select"
+import { RegionMultiSelect } from "@/components/organization/region-multi-select"
+import { SubRegionMultiSelect } from "@/components/organization/subregion-multi-select"
+import { IndustryMultiSelect } from "@/components/organization/industry-multi-select"
 
 interface Organization {
   id?: number
@@ -26,10 +30,13 @@ interface Organization {
   brand_name?: string
   name?: string
   domain?: string
-  country?: string
+  country?: string | string[]
+  countries?: string[]
   region?: string
   regions?: string[]
-  industry?: string
+  subRegions?: string[]
+  industry?: string | string[]
+  industries?: string[]
   domains?: string[]
   status?: string
   subscription?: string
@@ -42,6 +49,10 @@ export default function GlobalOrganizationsPage() {
   const router = useRouter()
   const [searchQuery, setSearchQuery] = useState("")
   const [statusFilter, setStatusFilter] = useState("All")
+  const [countryFilter, setCountryFilter] = useState<string[]>([])
+  const [regionFilter, setRegionFilter] = useState<string[]>([])
+  const [subRegionFilter, setSubRegionFilter] = useState<string[]>([])
+  const [industryFilter, setIndustryFilter] = useState<string[]>([])
   const [organizations, setOrganizations] = useState<Organization[]>([])
   const [isLoading, setIsLoading] = useState(false)
   const fetchingOrganizationsRef = useRef(false)
@@ -128,19 +139,63 @@ export default function GlobalOrganizationsPage() {
   }, [fetchOrganizations, fetchPendingSharedDomains])
 
   const filteredOrganizations = useMemo(() => {
-    const query = searchQuery.trim().toLowerCase()
-    if (!query) return organizations
-    return organizations.filter((org) => {
-      const name = (org.brandName || org.brand_name || org.name || '').toLowerCase()
-      const id = String(org.id || org.org_id || org.organization_id || '').toLowerCase()
-      return name.includes(query) || id.includes(query)
-    })
-  }, [searchQuery, organizations])
+    let filtered = organizations
 
-  const visibleOrganizations = useMemo(() => {
-    if (statusFilter === "All") return filteredOrganizations
-    return filteredOrganizations.filter((org) => (org.status || 'Active') === statusFilter)
-  }, [filteredOrganizations, statusFilter])
+    // Search filter
+    const query = searchQuery.trim().toLowerCase()
+    if (query) {
+      filtered = filtered.filter((org) => {
+        const name = (org.brandName || org.brand_name || org.name || '').toLowerCase()
+        const id = String(org.id || org.org_id || org.organization_id || '').toLowerCase()
+        return name.includes(query) || id.includes(query)
+      })
+    }
+
+    // Status filter
+    if (statusFilter !== "All") {
+      filtered = filtered.filter((org) => (org.status || 'Active') === statusFilter)
+    }
+
+    // Country filter
+    if (countryFilter.length > 0) {
+      filtered = filtered.filter((org) => {
+        const orgCountries = Array.isArray(org.country) 
+          ? org.country 
+          : (org.countries || (org.country ? [org.country] : []))
+        return orgCountries.some(country => countryFilter.includes(country))
+      })
+    }
+
+    // Region filter
+    if (regionFilter.length > 0) {
+      filtered = filtered.filter((org) => {
+        const orgRegions = org.regions || (org.region ? [org.region] : [])
+        return orgRegions.some(region => regionFilter.includes(region))
+      })
+    }
+
+    // Sub-region filter
+    if (subRegionFilter.length > 0) {
+      filtered = filtered.filter((org) => {
+        const orgSubRegions = org.subRegions || []
+        return orgSubRegions.some(subRegion => subRegionFilter.includes(subRegion))
+      })
+    }
+
+    // Industry filter
+    if (industryFilter.length > 0) {
+      filtered = filtered.filter((org) => {
+        const orgIndustries = Array.isArray(org.industry)
+          ? org.industry
+          : (org.industries || (org.industry ? [org.industry] : []))
+        return orgIndustries.some(industry => industryFilter.includes(industry))
+      })
+    }
+
+    return filtered
+  }, [searchQuery, organizations, statusFilter, countryFilter, regionFilter, subRegionFilter, industryFilter])
+
+  const visibleOrganizations = filteredOrganizations
 
   const formatDate = (dateString?: string) => {
     if (!dateString) return 'N/A'
@@ -279,6 +334,57 @@ export default function GlobalOrganizationsPage() {
               </SelectContent>
             </Select>
           </div>
+          <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-4">
+            <div className="space-y-2">
+              <Label className="text-xs">Filter by Countries</Label>
+              <CountryMultiSelect
+                selectedCountries={countryFilter}
+                onChange={setCountryFilter}
+                placeholder="All countries"
+              />
+            </div>
+            <div className="space-y-2">
+              <Label className="text-xs">Filter by Regions</Label>
+              <RegionMultiSelect
+                selectedRegions={regionFilter}
+                onChange={setRegionFilter}
+                placeholder="All regions"
+              />
+            </div>
+            <div className="space-y-2">
+              <Label className="text-xs">Filter by Sub-Regions</Label>
+              <SubRegionMultiSelect
+                selectedSubRegions={subRegionFilter}
+                onChange={setSubRegionFilter}
+                placeholder="All sub-regions"
+              />
+            </div>
+            <div className="space-y-2">
+              <Label className="text-xs">Filter by Industries</Label>
+              <IndustryMultiSelect
+                selectedIndustries={industryFilter}
+                onChange={setIndustryFilter}
+                placeholder="All industries"
+              />
+            </div>
+          </div>
+          {(countryFilter.length > 0 || regionFilter.length > 0 || subRegionFilter.length > 0 || industryFilter.length > 0) && (
+            <div className="flex items-center gap-2">
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => {
+                  setCountryFilter([])
+                  setRegionFilter([])
+                  setSubRegionFilter([])
+                  setIndustryFilter([])
+                }}
+                className="h-7 text-xs"
+              >
+                Clear all filters
+              </Button>
+            </div>
+          )}
           <div className="rounded-lg border border-border bg-card/60 overflow-x-auto -mx-4 sm:mx-0">
             <div className="min-w-[800px] sm:min-w-0">
               {isLoading ? (
@@ -312,6 +418,13 @@ export default function GlobalOrganizationsPage() {
                       const orgName = getOrgName(org)
                       const domains = org.domains || (org.domain ? [org.domain] : [])
                       const regions = org.regions || (org.region ? [org.region] : [])
+                      const countries = Array.isArray(org.country) 
+                        ? org.country 
+                        : (org.countries || (org.country ? [org.country] : []))
+                      const industries = Array.isArray(org.industry)
+                        ? org.industry
+                        : (org.industries || (org.industry ? [org.industry] : []))
+                      const subRegions = org.subRegions || []
                       const status = org.status || 'Active'
                       
                     return (
@@ -319,21 +432,60 @@ export default function GlobalOrganizationsPage() {
                         <TableCell className="font-semibold text-foreground break-words">{orgId}</TableCell>
                         <TableCell className="break-words">{orgName}</TableCell>
                         <TableCell className="text-muted-foreground break-words">{org.subscription || 'N/A'}</TableCell>
-                        <TableCell className="break-words">{org.country || 'N/A'}</TableCell>
-                          <TableCell>
-                            {regions.length > 0 ? (
-                              <div className="flex flex-wrap gap-1">
-                                {regions.map((region, idx) => (
-                                  <Badge key={idx} variant="outline" className="text-xs">
-                                    {region}
-                                  </Badge>
-                                ))}
-                              </div>
-                            ) : (
-                              <span className="text-muted-foreground">N/A</span>
-                            )}
-                          </TableCell>
-                          <TableCell className="break-words">{org.industry || 'N/A'}</TableCell>
+                        <TableCell>
+                          {countries.length > 0 ? (
+                            <div className="flex flex-wrap gap-1">
+                              {countries.slice(0, 2).map((country, idx) => (
+                                <Badge key={idx} variant="outline" className="text-xs">
+                                  {country}
+                                </Badge>
+                              ))}
+                              {countries.length > 2 && (
+                                <Badge variant="outline" className="text-xs">
+                                  +{countries.length - 2}
+                                </Badge>
+                              )}
+                            </div>
+                          ) : (
+                            <span className="text-muted-foreground">N/A</span>
+                          )}
+                        </TableCell>
+                        <TableCell>
+                          {regions.length > 0 ? (
+                            <div className="flex flex-wrap gap-1">
+                              {regions.slice(0, 2).map((region, idx) => (
+                                <Badge key={idx} variant="outline" className="text-xs">
+                                  {region}
+                                </Badge>
+                              ))}
+                              {regions.length > 2 && (
+                                <Badge variant="outline" className="text-xs">
+                                  +{regions.length - 2}
+                                </Badge>
+                              )}
+                            </div>
+                          ) : (
+                            <span className="text-muted-foreground">N/A</span>
+                          )}
+                        </TableCell>
+                        <TableCell>
+                          {industries.length > 0 ? (
+                            <div className="flex flex-wrap gap-1">
+                              {industries.slice(0, 2).map((industry, idx) => (
+                                <Badge key={idx} variant="outline" className="text-xs">
+                                  {industry}
+                                </Badge>
+                              ))}
+                              {industries.length > 2 && (
+                                <Badge variant="outline" className="text-xs">
+                                  +{industries.length - 2}
+                                </Badge>
+                              )}
+                            </div>
+                          ) : (
+                            <span className="text-muted-foreground">N/A</span>
+                          )}
+                        </TableCell>
                           <TableCell>
                             {domains.length > 0 ? (
                               <div className="flex flex-wrap gap-1">
