@@ -112,6 +112,16 @@ export function FindingDetailPanel({
                       <span className="font-medium text-foreground break-words break-all">{finding.url}</span>
                     </div>
                   )}
+                  {finding.subsection === "Exposed Emails" && (
+                    <div className="flex items-center justify-between">
+                      <span>Email</span>
+                      <span className="font-medium text-foreground">
+                        {finding.email !== null && finding.email !== undefined && finding.email.trim() 
+                          ? finding.email 
+                          : "N/A"}
+                      </span>
+                    </div>
+                  )}
                   <div className="flex items-center justify-between">
                     <span>Platform</span>
                     <span className="font-medium text-foreground">{finding.metadata?.platform || "N/A"}</span>
@@ -132,6 +142,16 @@ export function FindingDetailPanel({
                     <span>Last modified</span>
                     <span className="font-medium text-foreground">{finding.modified || "N/A"}</span>
                   </div>
+                  {finding.subsection === "Clone Site" && (
+                    <div className="flex items-center justify-between">
+                      <span>Similarity %</span>
+                      <span className="font-medium text-foreground">
+                        {finding.similarityPercent !== null && finding.similarityPercent !== undefined 
+                          ? `${finding.similarityPercent}%` 
+                          : "N/A"}
+                      </span>
+                    </div>
+                  )}
                 </CardContent>
               </Card>
 

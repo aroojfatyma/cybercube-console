@@ -678,24 +678,57 @@ export default function WorkspacePage() {
       const isBulkAdd = config?.supportsBulkAdd && formUrl.includes("\n")
       
       if (isBulkAdd) {
-        // Parse domains and deduplicate
-        const parsedDomains = formUrl
+        // Parse lines and extract URL + email (required for Exposed Emails) or similarity (optional for Clone Site)
+        const lines = formUrl
           .split("\n")
           .map((d) => d.trim())
           .filter((d) => d.length > 0)
         
+        // Parse each line for Exposed Emails or Clone Site
+        const parsedItems: Array<{ url: string; email?: string | null; similarityPercent?: number | null }> = []
+        
+        if (formSubsection === "Exposed Emails" || formSubsection === "Clone Site") {
+          // Parse comma-separated format
+          for (const line of lines) {
+            const parts = line.split(",").map(p => p.trim()).filter(p => p.length > 0)
+            if (parts.length === 0) continue
+            
+            const url = parts[0]
+            const optionalValue = parts.length > 1 ? parts[1] : null
+            
+            if (formSubsection === "Exposed Emails") {
+              parsedItems.push({ url, email: optionalValue || null })
+            } else if (formSubsection === "Clone Site") {
+              const similarity = optionalValue ? parseFloat(optionalValue) : null
+              parsedItems.push({ 
+                url, 
+                similarityPercent: (similarity !== null && !isNaN(similarity)) ? similarity : null 
+              })
+            }
+          }
+        } else {
+          // Regular parsing for other sections
+          for (const line of lines) {
+            parsedItems.push({ url: line })
+          }
+        }
+        
         // Deduplicate domains/URLs (case-insensitive) to avoid unnecessary API calls
         // Keep first occurrence of each unique domain/URL
         const seenDomains = new Set<string>()
-        const uniqueDomains = parsedDomains.filter((domain) => {
+        const uniqueItems = parsedItems.filter((item) => {
           // Normalize domain/URL for deduplication
-          const normalized = normalizeUrl(domain)
+          const normalized = normalizeUrl(item.url)
           
           let key: string
           if (formSection === "Domain Watch") {
             // Domain Watch: extract domain only (ignore path)
             const extracted = extractDomainFromUrl(normalized)
-            key = extracted?.toLowerCase() || domain.toLowerCase()
+            key = extracted?.toLowerCase() || item.url.toLowerCase()
+          } else if (formSubsection === "Exposed Emails") {
+            // Exposed Emails: URL + email combination for uniqueness
+            const emailPart = item.email ? `|${item.email.toLowerCase()}` : ""
+            key = normalized.toLowerCase() + emailPart
           } else {
             // Other sections: use full normalized URL (include path)
             key = normalized.toLowerCase()
@@ -712,17 +745,19 @@ export default function WorkspacePage() {
         let errorCount = 0
         const errors: string[] = []
         
-        // Create finding for each unique domain (skip refetch during loop)
-        for (const domain of uniqueDomains) {
+        // Create finding for each unique item (skip refetch during loop)
+        for (const item of uniqueItems) {
           const result = await createFinding(
             formSection,
             formSubsection,
             {
-              url: domain,
+              url: item.url,
               tags: formTags,
               severity: formSeverity,
               status: formStatus,
               organizationId: formOrganizationId,
+              email: item.email || null,
+              similarityPercent: item.similarityPercent !== undefined ? item.similarityPercent : null,
             },
             refetchFunctions,
             true, // skipRefetch = true for bulk operations
@@ -732,7 +767,10 @@ export default function WorkspacePage() {
             successCount++
           } else {
             errorCount++
-            errors.push(`${domain}: ${result.error || "Failed"}`)
+            const itemLabel = item.email ? `${item.url}, ${item.email}` : 
+                            (item.similarityPercent !== null && item.similarityPercent !== undefined) ? `${item.url}, ${item.similarityPercent}` :
+                            item.url
+            errors.push(`${itemLabel}: ${result.error || "Failed"}`)
           }
         }
         
@@ -753,28 +791,52 @@ export default function WorkspacePage() {
         
         // Show summary
         if (errorCount === 0) {
-        toast({
-          title: "Success",
-            description: `${successCount} domain${successCount > 1 ? "s" : ""} added successfully`,
+          const itemLabel = formSubsection === "Exposed Emails" ? "finding" : 
+                          formSubsection === "Clone Site" ? "finding" :
+                          "domain"
+          toast({
+            title: "Success",
+            description: `${successCount} ${itemLabel}${successCount > 1 ? "s" : ""} added successfully`,
           })
         } else {
-        toast({
+          toast({
             title: "Partial Success",
             description: `${successCount} added, ${errorCount} failed. ${errors.join(". ")}`,
-          variant: "destructive",
-        })
+            variant: "destructive",
+          })
         }
       } else {
-        // Single domain creation (existing logic)
+        // Single record creation - parse comma-separated format for Exposed Emails and Clone Site
+        let url = formUrl
+        let email: string | null = null
+        let similarityPercent: number | null = null
+        
+        if (formSubsection === "Exposed Emails" || formSubsection === "Clone Site") {
+          const parts = formUrl.split(",").map(p => p.trim()).filter(p => p.length > 0)
+          if (parts.length > 0) {
+            url = parts[0]
+            if (parts.length > 1) {
+              if (formSubsection === "Exposed Emails") {
+                email = parts[1] || null
+              } else if (formSubsection === "Clone Site") {
+                const similarity = parseFloat(parts[1])
+                similarityPercent = (!isNaN(similarity)) ? similarity : null
+              }
+            }
+          }
+        }
+        
         const result = await createFinding(
           formSection,
           formSubsection,
           {
-            url: formUrl,
+            url: url,
             tags: formTags,
             severity: formSeverity,
             status: formStatus,
             organizationId: formOrganizationId,
+            email: email,
+            similarityPercent: similarityPercent,
           },
           refetchFunctions,
           false, // skipRefetch = false, will refetch with delay

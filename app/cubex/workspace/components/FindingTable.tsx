@@ -429,6 +429,40 @@ export function FindingTable({
                                 </p>
                               ) : null
                             }
+                            // For Clone Site, show URL with similarity percent (always show, N/A if missing)
+                            if (finding.subsection === "Clone Site") {
+                              return (
+                                <div className="space-y-1">
+                                  {finding.url ? (
+                                    <p className="text-sm text-muted-foreground">
+                                      {makeUrlClickable(finding.url) || finding.url}
+                                    </p>
+                                  ) : null}
+                                  <p className="text-xs text-muted-foreground">
+                                    Similarity: {finding.similarityPercent !== null && finding.similarityPercent !== undefined 
+                                      ? `${finding.similarityPercent}%` 
+                                      : "N/A"}
+                                  </p>
+                                </div>
+                              )
+                            }
+                            // For Exposed Emails, show URL with email (always show, N/A if missing)
+                            if (finding.subsection === "Exposed Emails") {
+                              return (
+                                <div className="space-y-1">
+                                  {finding.url ? (
+                                    <p className="text-sm text-muted-foreground">
+                                      {makeUrlClickable(finding.url) || finding.url}
+                                    </p>
+                                  ) : null}
+                                  <p className="text-xs text-muted-foreground">
+                                    Email: {finding.email !== null && finding.email !== undefined && finding.email.trim()
+                                      ? finding.email
+                                      : "N/A"}
+                                  </p>
+                                </div>
+                              )
+                            }
                             // For other sections, show URL as normal
                             return finding.url ? (
                               <p className="text-sm text-muted-foreground">

@@ -246,7 +246,7 @@ export function useDataExposure() {
           title = item.title || item.filename || item.url || "Exposed Document"
           url = item.url || ""
         } else if (subsection === "Exposed Emails") {
-          title = item.title || item.email || "Exposed Email"
+          title = item.title || item.url || "Exposed Email"
           url = item.url || ""
         } else if (subsection === "Exposed Tokens") {
           title = item.title || item.tokenType || "Exposed Token"
@@ -292,6 +292,8 @@ export function useDataExposure() {
           },
           notes: item.notes || "",
           organization: org ? { id: org.id, name: org.name } : undefined,
+          // Exposed Emails specific field
+          email: subsection === "Exposed Emails" ? (item.email !== null && item.email !== undefined ? item.email : null) : undefined,
         }
       })
       

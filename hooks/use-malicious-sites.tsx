@@ -269,6 +269,8 @@ export function useMaliciousSites() {
           },
           notes: item.notes || "",
           organization: org ? { id: org.id, name: org.name } : undefined,
+          // Clone Site specific field
+          similarityPercent: subsection === "Clone Site" ? (item.similarityPercent !== null && item.similarityPercent !== undefined ? item.similarityPercent : null) : undefined,
         }
       })
       

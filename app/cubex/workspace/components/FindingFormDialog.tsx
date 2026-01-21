@@ -9,6 +9,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { getFindingConfig } from "../config/finding-config"
 import { severityMap, statusOptions, apiToStatusMap } from "../utils/finding-helpers"
 import { extractDomainFromUrl, normalizeUrl } from "../utils/finding-transformers"
+import { isValidEmail } from "../utils/finding-validators"
 
 export type WorkspaceSection = {
   label: string
@@ -111,15 +112,42 @@ export function FindingFormDialog({
     if (formSection === "Email Fraud") {
       return "example@email.com"
     }
+    if (isEditing) {
+      return formSection === "Domain Watch" ? "example.com" : "https://example.com"
+    }
     if (config?.supportsBulkAdd) {
-      return isEditing 
-        ? (formSection === "Domain Watch" ? "example.com" : "https://example.com")
-        : (formSection === "Domain Watch" 
-          ? "example.com\nExample2.com\nExample3.com (one per line for bulk)"
-          : "https://example.com\nhttps://example2.com\nhttps://example3.com (one per line for bulk)")
+      // Bulk add placeholders
+      if (formSubsection === "Exposed Emails") {
+        return "example.com, user@example.com"
+      }
+      if (formSubsection === "Clone Site") {
+        return "example.com, 85\nexample.com\nclone-site.com, 92"
+      }
+      if (formSection === "Domain Watch") {
+        return "example.com\nExample2.com\nExample3.com (one per line for bulk)"
+      }
+      return "https://example.com\nhttps://example2.com\nhttps://example3.com (one per line for bulk)"
+    }
+    // Single record placeholders
+    if (formSubsection === "Exposed Emails") {
+      return "example.com, user@example.com"
+    }
+    if (formSubsection === "Clone Site") {
+      return "example.com, 85 (similarity % optional, 0-100)"
     }
     return "https://example.com"
-  }, [formSection, config?.supportsBulkAdd, isEditing])
+  }, [formSection, formSubsection, config?.supportsBulkAdd, isEditing])
+  
+  // Get label with optional field info
+  const urlLabelWithOptional = useMemo(() => {
+    if (formSubsection === "Exposed Emails") {
+      return "URL, Email (example.com, user@example.com)"
+    }
+    if (formSubsection === "Clone Site") {
+      return "URL (required), Similarity % (optional, 0-100)"
+    }
+    return urlLabel
+  }, [formSubsection, urlLabel])
 
   // Helper function to extract and normalize finding ID
   const getEditingFindingId = (): string | null => {
@@ -134,7 +162,7 @@ export function FindingFormDialog({
     return findingId ? String(findingId) : null
   }
 
-  // Parse newline-separated domains
+  // Parse newline-separated domains/URLs
   const parseDomains = (value: string): string[] => {
     if (!value.trim()) return []
     return value
@@ -142,37 +170,130 @@ export function FindingFormDialog({
       .map((d) => d.trim())
       .filter((d) => d.length > 0)
   }
+  
+  // Parse line for Exposed Emails or Clone Site (comma-separated)
+  const parseLineWithOptional = (line: string): { url: string; optionalValue: string | null } => {
+    const trimmed = line.trim()
+    if (!trimmed) return { url: "", optionalValue: null }
+    
+    // Split by comma
+    const parts = trimmed.split(",").map(p => p.trim()).filter(p => p.length > 0)
+    
+    if (parts.length === 0) {
+      return { url: "", optionalValue: null }
+    }
+    if (parts.length === 1) {
+      return { url: parts[0], optionalValue: null }
+    }
+    // If more than 2 parts, only use first two (ignore extra commas)
+    return { url: parts[0], optionalValue: parts[1] || null }
+  }
 
-  // Validate URL field (single URL/domain)
-  const validateUrl = (value: string) => {
+  // Validate URL value only (without comma-separated parsing)
+  const validateUrlValue = (urlValue: string): string | null => {
     if (!urlField?.validate) return null
     
-    if (urlField.required && !value.trim()) {
+    if (urlField.required && !urlValue.trim()) {
       return "This field is required"
     }
     
-    if (value.trim() && !urlField.validate(value)) {
+    if (urlValue.trim() && !urlField.validate(urlValue)) {
       if (formSection === "Domain Watch") {
         return "Please enter a valid domain (e.g., example.com)"
       }
       if (formSection === "Email Fraud") {
         return "Please enter a valid email address"
       }
-      // For URL fields, provide a clear error message
       return "Please enter a valid URL (e.g., example.com or https://example.com)"
     }
     
     return null
   }
+  
+  // Validate URL field (single URL/domain, may include comma-separated optional field)
+  const validateUrl = (value: string) => {
+    // For Exposed Emails and Clone Site, parse comma-separated format
+    if (formSubsection === "Exposed Emails" || formSubsection === "Clone Site") {
+      const parsed = parseLineWithOptional(value)
+      
+      if (!parsed.url.trim()) {
+        return "URL is required"
+      }
+      
+      // Validate URL
+      const urlError = validateUrlValue(parsed.url)
+      if (urlError) {
+        return urlError
+      }
+      
+      // Validate email for Exposed Emails (required)
+      if (formSubsection === "Exposed Emails") {
+        if (!parsed.optionalValue || !parsed.optionalValue.trim()) {
+          return "Email is required (format: url, email@example.com)"
+        }
+        if (!isValidEmail(parsed.optionalValue)) {
+          return `Invalid email format: ${parsed.optionalValue}`
+        }
+      } else if (formSubsection === "Clone Site") {
+        // Validate optional similarity if provided
+        if (parsed.optionalValue) {
+          const similarity = parseFloat(parsed.optionalValue)
+          if (isNaN(similarity) || similarity < 0 || similarity > 100) {
+            return `Similarity must be a number between 0-100 (found: ${parsed.optionalValue})`
+          }
+        }
+      }
+      
+      return null
+    }
+    
+    // Regular validation for other sections
+    return validateUrlValue(value)
+  }
 
-  // Validate multiple domains (for bulk add)
+  // Validate multiple domains/URLs (for bulk add)
   const validateMultipleDomains = (domains: string[]): string[] => {
     const errors: string[] = []
     
-    domains.forEach((domain) => {
-      const error = validateUrl(domain)
-      if (error) {
-        errors.push(`${domain}: ${error}`)
+    domains.forEach((domain, index) => {
+      // Check if this is Exposed Emails or Clone Site (comma-separated format)
+      if (formSubsection === "Exposed Emails" || formSubsection === "Clone Site") {
+        const parsed = parseLineWithOptional(domain)
+        
+        // Validate URL (required)
+        if (!parsed.url.trim()) {
+          errors.push(`Line ${index + 1}: URL is required`)
+          return
+        }
+        
+        const urlError = validateUrlValue(parsed.url)
+        if (urlError) {
+          errors.push(`Line ${index + 1}: ${urlError}`)
+          return
+        }
+        
+        // Validate email for Exposed Emails (required)
+        if (formSubsection === "Exposed Emails") {
+          if (!parsed.optionalValue || !parsed.optionalValue.trim()) {
+            errors.push(`Line ${index + 1}: Email is required (format: url, email@example.com)`)
+          } else if (!isValidEmail(parsed.optionalValue)) {
+            errors.push(`Line ${index + 1}: Invalid email format (${parsed.optionalValue})`)
+          }
+        } else if (formSubsection === "Clone Site") {
+          // Validate optional similarity if provided
+          if (parsed.optionalValue) {
+            const similarity = parseFloat(parsed.optionalValue)
+            if (isNaN(similarity) || similarity < 0 || similarity > 100) {
+              errors.push(`Line ${index + 1}: Similarity must be a number between 0-100 (found: ${parsed.optionalValue})`)
+            }
+          }
+        }
+      } else {
+        // Regular validation for other sections
+        const error = validateUrl(domain)
+        if (error) {
+          errors.push(`Line ${index + 1}: ${error}`)
+        }
       }
     })
     
@@ -245,10 +366,17 @@ export function FindingFormDialog({
     const urlField = config?.fields.url
 
     if (urlField?.transform) {
+      // For Exposed Emails and Clone Site, parse comma-separated format first
+      let urlToCheck = value
+      if (formSubsection === "Exposed Emails" || formSubsection === "Clone Site") {
+        const parsed = parseLineWithOptional(value)
+        urlToCheck = parsed.url
+      }
+      
       // Extract domain from form input
-      const newDomain = urlField.transform(value)
+      const newDomain = urlField.transform(urlToCheck)
 
-      if (newDomain) {
+      if (newDomain && Array.isArray(findings)) {
         // Get the ID of the finding being edited (if any)
         const editingFindingId = getEditingFindingId()
 
@@ -331,7 +459,14 @@ export function FindingFormDialog({
 
       // First, check for duplicates within the input itself
       const normalizedDomains = domains
-        .map((domain) => urlField.transform(domain))
+        .map((domain) => {
+          // For Exposed Emails and Clone Site, parse comma-separated format first
+          if (formSubsection === "Exposed Emails" || formSubsection === "Clone Site") {
+            const parsed = parseLineWithOptional(domain)
+            return urlField.transform(parsed.url)
+          }
+          return urlField.transform(domain)
+        })
         .filter((domain): domain is string => domain !== null && domain !== undefined)
       
       const seenInInput = new Map<string, number>() // Track lowercase domain -> first occurrence index
@@ -358,7 +493,14 @@ export function FindingFormDialog({
 
       // Then check against existing findings
       domains.forEach((domain) => {
-        const newDomain = urlField.transform(domain)
+        // For Exposed Emails and Clone Site, parse comma-separated format first
+        let urlToTransform = domain
+        if (formSubsection === "Exposed Emails" || formSubsection === "Clone Site") {
+          const parsed = parseLineWithOptional(domain)
+          urlToTransform = parsed.url
+        }
+        
+        const newDomain = urlField.transform(urlToTransform)
 
         if (newDomain) {
           const lowerNewDomain = newDomain.toLowerCase()
@@ -549,7 +691,7 @@ export function FindingFormDialog({
           </div>
           {/* Row 2: URL/Asset (full width) */}
           <div className="space-y-2 md:col-span-3">
-            <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">{urlLabel}</p>
+            <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">{urlLabelWithOptional}</p>
             {isEditing ? (
               <Input
                 placeholder={urlPlaceholder}

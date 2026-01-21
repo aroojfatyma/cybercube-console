@@ -9,6 +9,7 @@ import { Input } from "@/components/ui/input"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Switch } from "@/components/ui/switch"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Textarea } from "@/components/ui/textarea"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { useToast } from "@/components/ui/use-toast"
@@ -26,7 +27,10 @@ import {
   ShieldAlert,
   Smartphone,
   Users,
+  MapPin,
+  Network,
 } from "lucide-react"
+import { IdentifiersSidebar, type IdentifierSection } from "./components/IdentifiersSidebar"
 
 type ScanFrequency = "Every 15 minutes" | "Hourly" | "Daily" | "Weekly" | "Custom"
 
@@ -265,10 +269,158 @@ const incidentTypeConfigs: IncidentTypeConfig[] = [
     icon: FileText,
     group: "Exposure",
   },
+  {
+    key: "logos",
+    label: "Logos",
+    description: "Manage brand logos for detection and monitoring.",
+    status: "Active",
+    icon: Image,
+    group: "Brand Assets",
+  },
 ]
 
 const scanFrequencyOptions: ScanFrequency[] = ["Every 15 minutes", "Hourly", "Daily", "Weekly", "Custom"]
 const keywordTypeOptions: Array<KeywordEntry["keywordType"]> = ["Keyword", "Phrase", "Permutation"]
+
+// Mapping from section/subsection to incident type key
+const sectionToIncidentTypeMap: Record<string, Record<string, string>> = {
+  "Domain Watch": {
+    "Impersonated Domains": "impersonated-domains",
+  },
+  "Brand Impersonation": {
+    "": "brand-impersonation",
+  },
+  "WIP Impersonation": {
+    "": "vvip-impersonation",
+  },
+  "Data Exposure": {
+    "Exposed Docs": "exposed-docs",
+    "Exposed Emails": "exposed-emails",
+    "Exposed Tokens": "exposed-tokens",
+    "Exposed Repositories": "exposed-repositories",
+    "Exposed Buckets": "exposed-buckets",
+    "Exposed Pastes": "exposed-pastes",
+  },
+  "Malicious Sites": {
+    "Phishing": "phishing",
+    "Clone Site": "cloned-sites",
+    "Fake Survey": "fake-surveys",
+    "Malicious Redirect": "malicious-redirect",
+  },
+  "Fake Ads": {
+    "Social Media Ads": "social-media-ads",
+    "Google Ads": "google-ads",
+  },
+  "Fake Hiring": {
+    "": "fake-hiring",
+  },
+  "Rogue Apps": {
+    "": "rogue-apps",
+  },
+  "Lead Generation": {
+    "": "lead-generation",
+  },
+  "Fake Location": {
+    "": "fake-location",
+  },
+  "Malware": {
+    "": "malware",
+  },
+  "Leaks": {
+    "": "leaks",
+  },
+  "Logos": {
+    "": "logos", // New - to be implemented
+  },
+}
+
+const identifierSections: IdentifierSection[] = [
+  {
+    label: "Domain Watch",
+    icon: Globe,
+    description: "Monitor suspicious domains that imitate brand infrastructure.",
+    subsections: ["Impersonated Domains"],
+  },
+  {
+    label: "Brand Impersonation",
+    icon: Users,
+    description: "Keywords used to detect brand impersonation across monitored platforms.",
+    subsections: [],
+  },
+  {
+    label: "WIP Impersonation",
+    icon: Users,
+    description: "Profiles used to detect executive impersonation across platforms.",
+    subsections: [],
+  },
+  {
+    label: "Data Exposure",
+    icon: Network,
+    description: "Investigate leaked or exposed data across the open web and dark web.",
+    subsections: [
+      "Exposed Docs",
+      "Exposed Emails",
+      "Exposed Tokens",
+      "Exposed Repositories",
+      "Exposed Buckets",
+      "Exposed Pastes",
+    ],
+  },
+  {
+    label: "Malicious Sites",
+    icon: ShieldAlert,
+    description: "Review phishing, clones, and malicious redirect infrastructure.",
+    subsections: ["Phishing", "Clone Site", "Fake Survey", "Malicious Redirect"],
+  },
+  {
+    label: "Fake Ads",
+    icon: Megaphone,
+    description: "Monitor paid placements abusing brand keywords.",
+    subsections: ["Social Media Ads", "Google Ads"],
+  },
+  {
+    label: "Fake Hiring",
+    icon: MailWarning,
+    description: "Identify fraudulent recruitment and HR outreach.",
+    subsections: [],
+  },
+  {
+    label: "Rogue Apps",
+    icon: Smartphone,
+    description: "Surface mobile apps mimicking official properties.",
+    subsections: [],
+  },
+  {
+    label: "Lead Generation",
+    icon: Building2,
+    description: "Assess suspicious lead capture flows and forms.",
+    subsections: [],
+  },
+  {
+    label: "Fake Location",
+    icon: MapPin,
+    description: "Monitor fake listings and location spoofing.",
+    subsections: [],
+  },
+  {
+    label: "Malware",
+    icon: Bug,
+    description: "Track malicious payloads tied to brand abuse.",
+    subsections: [],
+  },
+  {
+    label: "Leaks",
+    icon: Eye,
+    description: "Keywords used to detect leaked credentials and sensitive data.",
+    subsections: [],
+  },
+  {
+    label: "Logos",
+    icon: Image,
+    description: "Manage brand logos for detection.",
+    subsections: [],
+  },
+]
 
 const initialKeywords: Record<string, KeywordEntry[]> = {
   "brand-impersonation": [
@@ -379,7 +531,11 @@ const isRegexPatternValid = (value: string) => {
 
 export default function IdentifiersPage() {
   const { toast } = useToast()
-  const [activeType, setActiveType] = useState(incidentTypeConfigs[0].key)
+  const [activeSection, setActiveSection] = useState(identifierSections[0].label)
+  const initialSubsection = identifierSections[0].subsections.length > 0 
+    ? identifierSections[0].subsections[0] 
+    : ""
+  const [activeSubsection, setActiveSubsection] = useState(initialSubsection)
   const [keywordStore, setKeywordStore] = useState(initialKeywords)
   const [vvipProfiles, setVvipProfiles] = useState(initialVvipProfiles)
   const [keywordSearch, setKeywordSearch] = useState("")
@@ -413,19 +569,45 @@ export default function IdentifiersPage() {
     status: "Active" as "Active" | "Paused",
   })
 
-  const groupedTypes = useMemo(() => {
-    return incidentTypeConfigs.reduce<Record<string, IncidentTypeConfig[]>>((acc, item) => {
-      acc[item.group] = acc[item.group] ?? []
-      acc[item.group].push(item)
-      return acc
-    }, {})
-  }, [])
+  // Get current section
+  const currentSection = useMemo(
+    () => identifierSections.find((section) => section.label === activeSection) ?? identifierSections[0],
+    [activeSection],
+  )
 
+  // Get available subsections
+  const availableSubsections = currentSection.subsections.length
+    ? currentSection.subsections
+    : [currentSection.label]
+
+  const resolvedActiveSubsection = activeSubsection || availableSubsections[0]
+
+  // Map section/subsection to incident type key
+  const getActiveType = useMemo(() => {
+    const sectionMap = sectionToIncidentTypeMap[activeSection]
+    if (!sectionMap) return incidentTypeConfigs[0].key
+    
+    const incidentTypeKey = sectionMap[resolvedActiveSubsection] || sectionMap[""]
+    return incidentTypeKey || incidentTypeConfigs[0].key
+  }, [activeSection, resolvedActiveSubsection])
+
+  const activeType = getActiveType
   const activeConfig = incidentTypeConfigs.find((type) => type.key === activeType) ?? incidentTypeConfigs[0]
   const keywords = keywordStore[activeType] ?? []
   const isVvip = activeType === "vvip-impersonation"
   const supportsKeywordTypes = activeType === "phishing" || activeType === "cloned-sites"
   const isDomainImpersonation = activeType === "impersonated-domains"
+
+  // Reset subsection when section changes
+  const handleSectionChange = (section: string) => {
+    setActiveSection(section)
+    const newSection = identifierSections.find((s) => s.label === section)
+    if (newSection && newSection.subsections.length > 0) {
+      setActiveSubsection(newSection.subsections[0])
+    } else {
+      setActiveSubsection("")
+    }
+  }
 
   const dateRange = useMemo(() => {
     if (dateRangePreset === "Custom Range") {
@@ -638,48 +820,12 @@ export default function IdentifiersPage() {
         <p className="text-sm text-muted-foreground">Configure detection keywords per incident type.</p>
       </div>
 
-      <div className="grid gap-6 lg:grid-cols-[280px_1fr]">
-        <Card className="h-fit border-border/70 bg-card/70">
-          <CardHeader>
-            <CardTitle className="text-sm uppercase tracking-wide text-muted-foreground">
-              Incident Types
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-4">
-            {Object.entries(groupedTypes).map(([group, items]) => (
-              <div key={group} className="space-y-2">
-                <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">{group}</p>
-                <div className="space-y-1">
-                  {items.map((item) => {
-                    const Icon = item.icon
-                    const isActive = activeType === item.key
-                    return (
-                      <button
-                        key={item.key}
-                        type="button"
-                        onClick={() => setActiveType(item.key)}
-                        className={cn(
-                          "flex w-full items-center gap-3 rounded-lg border border-transparent px-3 py-2 text-left text-sm transition hover:bg-muted/40",
-                          isActive && "border-primary/40 bg-primary/10 text-primary",
-                        )}
-                      >
-                        <Icon className="h-4 w-4" />
-                        <span className="flex-1">{item.label}</span>
-                        <span
-                          className={cn(
-                            "h-2 w-2 rounded-full",
-                            item.status === "Active" ? "bg-emerald-400" : "bg-slate-500",
-                          )}
-                          aria-label={item.status}
-                        />
-                      </button>
-                    )
-                  })}
-                </div>
-              </div>
-            ))}
-          </CardContent>
-        </Card>
+      <div className="grid gap-4 lg:grid-cols-[auto_1fr]">
+        <IdentifiersSidebar
+          sections={identifierSections}
+          activeSection={activeSection}
+          onSectionChange={handleSectionChange}
+        />
 
         <Card className="border-border/70 bg-card/70">
           <CardHeader className="space-y-3">
@@ -693,6 +839,22 @@ export default function IdentifiersPage() {
                 <Switch checked={activeConfig.status === "Active"} />
               </div>
             </div>
+            
+            {/* Subsection Tabs */}
+            {availableSubsections.length > 0 && (
+              <div className="flex items-center gap-2">
+                <Tabs value={resolvedActiveSubsection} onValueChange={setActiveSubsection}>
+                  <TabsList className="flex flex-wrap">
+                    {availableSubsections.map((subsection) => (
+                      <TabsTrigger key={subsection} value={subsection}>
+                        {subsection}
+                      </TabsTrigger>
+                    ))}
+                  </TabsList>
+                </Tabs>
+              </div>
+            )}
+            
             <div className="flex items-center gap-2 text-xs text-muted-foreground">
               <Tooltip>
                 <TooltipTrigger asChild>

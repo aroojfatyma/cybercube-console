@@ -205,6 +205,20 @@ export const FINDING_CONFIG: Record<string, Record<string, FindingConfig>> = {
           validate: isValidUrl,
           required: true,
         },
+        email: {
+          transform: (email: string | null) => {
+            if (email === null || email === undefined) return null
+            const trimmed = email.trim()
+            return trimmed || null
+          },
+          validate: (email: string | null) => {
+            if (email === null || email === undefined) return false // Required, null is invalid
+            if (!email.trim()) return false // Required, empty is invalid
+            const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+            return emailRegex.test(email.trim())
+          },
+          required: true,
+        },
         severity: {
           transform: (severity: string) => severityToApiMap[severity] || "MEDIUM",
         },
@@ -413,6 +427,39 @@ export const FINDING_CONFIG: Record<string, Record<string, FindingConfig>> = {
           transform: normalizeUrl,
           validate: isValidUrl,
           required: true,
+        },
+        similarityPercent: {
+          transform: (value: string | number | null) => {
+            // Handle null/undefined
+            if (value === null || value === undefined) return null
+            // If already a number, validate and return
+            if (typeof value === 'number') {
+              return (isNaN(value) || value < 0 || value > 100) ? null : value
+            }
+            // If string, parse it
+            if (typeof value === 'string') {
+              if (!value.trim()) return null
+              const num = parseFloat(value.trim())
+              return isNaN(num) ? null : num
+            }
+            return null
+          },
+          validate: (value: string | number | null) => {
+            // Optional field - null/undefined/empty is valid
+            if (value === null || value === undefined) return true
+            // If already a number, validate range
+            if (typeof value === 'number') {
+              return !isNaN(value) && value >= 0 && value <= 100
+            }
+            // If string, parse and validate
+            if (typeof value === 'string') {
+              if (!value.trim()) return true // Optional, empty is valid
+              const num = parseFloat(value.trim())
+              return !isNaN(num) && num >= 0 && num <= 100
+            }
+            return false
+          },
+          required: false,
         },
         severity: {
           transform: (severity: string) => severityToApiMap[severity] || "MEDIUM",

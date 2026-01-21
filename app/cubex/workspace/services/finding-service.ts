@@ -12,6 +12,8 @@ export type FormData = {
   severity: string
   status?: string
   organizationId: string | null
+  email?: string | null
+  similarityPercent?: number | null
 }
 
 // Helper function to refetch data with cache clearing and delay
@@ -84,6 +86,10 @@ export async function createFinding(
       formValue = formData.tags
     } else if (fieldName === "severity") {
       formValue = formData.severity
+    } else if (fieldName === "email") {
+      formValue = formData.email !== undefined ? formData.email : null
+    } else if (fieldName === "similarityPercent") {
+      formValue = formData.similarityPercent !== undefined ? formData.similarityPercent : null
     } else if (fieldName === "domain") {
       // Handle domain extraction for phishing/bogus (needs processed URL)
       if (section === "Malicious Sites" && (subsection === "Phishing" || subsection === "Bogus Site")) {
@@ -117,22 +123,24 @@ export async function createFinding(
       return { success: false, error: `${fieldLabel} is required` }
     }
 
-    // Skip if no value and not required
-    if (!formValue && !fieldConfig.required) {
-      continue
+    // Skip if no value and not required (check for null/undefined, but allow 0 and empty string)
+    if (formValue === null || formValue === undefined) {
+      if (!fieldConfig.required) {
+        continue
+      }
     }
 
-    // Validate if validator exists
-    if (fieldConfig.validate && formValue) {
+    // Validate if validator exists (check for null/undefined, but allow 0 and empty string)
+    if (fieldConfig.validate && (formValue !== null && formValue !== undefined)) {
       if (!fieldConfig.validate(formValue)) {
         const fieldLabel = fieldConfig.label || fieldName
         return { success: false, error: `Invalid ${fieldLabel}` }
       }
     }
 
-    // Transform value
+    // Transform value (check for null/undefined, but allow 0 and empty string)
     let transformedValue = formValue
-    if (fieldConfig.transform && formValue) {
+    if (fieldConfig.transform && (formValue !== null && formValue !== undefined)) {
       transformedValue = fieldConfig.transform(formValue)
     }
 
