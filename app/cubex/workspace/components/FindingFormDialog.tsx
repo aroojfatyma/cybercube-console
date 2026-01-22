@@ -9,7 +9,9 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { getFindingConfig } from "../config/finding-config"
 import { severityMap, statusOptions, apiToStatusMap } from "../utils/finding-helpers"
 import { extractDomainFromUrl, normalizeUrl } from "../utils/finding-transformers"
-import { isValidEmail } from "../utils/finding-validators"
+import { isValidEmail, isValidUrl } from "../utils/finding-validators"
+import { Plus, X } from "lucide-react"
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip"
 
 export type WorkspaceSection = {
   label: string
@@ -25,6 +27,7 @@ type FindingFormDialogProps = {
   formSection: string
   formSubsection: string
   formUrl: string
+  formEmail?: string | null // For Exposed Emails editing
   formTags: string
   formSeverity: string
   formStatus: string
@@ -34,11 +37,12 @@ type FindingFormDialogProps = {
   onSectionChange: (section: string) => void
   onSubsectionChange: (subsection: string) => void
   onUrlChange: (url: string) => void
+  onEmailChange?: (email: string) => void // For Exposed Emails
   onTagsChange: (tags: string) => void
   onSeverityChange: (severity: string) => void
   onStatusChange: (status: string) => void
   onOrganizationChange: (orgId: string) => void
-  onSubmit: () => void
+  onSubmit: (exposedEmailRows?: Array<{ url: string; email: string }>) => void
   onCancel: () => void
   isSubmitting: boolean
   findings?: any[] // Findings array for duplicate checking (for all sections)
@@ -52,6 +56,7 @@ export function FindingFormDialog({
   formSection,
   formSubsection,
   formUrl,
+  formEmail = null,
   formTags,
   formSeverity,
   formStatus,
@@ -61,6 +66,7 @@ export function FindingFormDialog({
   onSectionChange,
   onSubsectionChange,
   onUrlChange,
+  onEmailChange,
   onTagsChange,
   onSeverityChange,
   onStatusChange,
@@ -73,12 +79,31 @@ export function FindingFormDialog({
 }: FindingFormDialogProps) {
   const [urlTouched, setUrlTouched] = useState(false)
   const [urlError, setUrlError] = useState<string | null>(null)
+  
+  // State for Exposed Emails rows (for bulk add)
+  type ExposedEmailRow = { id: string; url: string; email: string }
+  const [exposedEmailRows, setExposedEmailRows] = useState<ExposedEmailRow[]>([])
+  const [rowErrors, setRowErrors] = useState<Record<string, { url?: string; email?: string }>>({})
 
   // Reset validation state when dialog opens/closes or section changes
   useEffect(() => {
     setUrlTouched(false)
     setUrlError(null)
-  }, [isOpen, formSection, formSubsection])
+    setRowErrors({})
+    
+    // Initialize Exposed Emails rows
+    if (formSubsection === "Exposed Emails") {
+      if (isEditing) {
+        // For editing, start with one row
+        setExposedEmailRows([{ id: "1", url: formUrl || "", email: formEmail || "" }])
+      } else {
+        // For creating, start with one empty row
+        setExposedEmailRows([{ id: "1", url: "", email: "" }])
+      }
+    } else {
+      setExposedEmailRows([])
+    }
+  }, [isOpen, formSection, formSubsection, isEditing, formUrl, formEmail])
 
   // Update status default when section/subsection changes (only in create mode)
   useEffect(() => {
@@ -356,6 +381,157 @@ export function FindingFormDialog({
       setUrlError(null)
     }
   }
+  
+  // Handle Exposed Emails row changes
+  const handleExposedEmailRowChange = (id: string, field: "url" | "email", value: string) => {
+    setExposedEmailRows(prev => prev.map(row => 
+      row.id === id ? { ...row, [field]: value } : row
+    ))
+    // Clear error for this row/field
+    setRowErrors(prev => {
+      const newErrors = { ...prev }
+      if (newErrors[id]) {
+        delete newErrors[id][field]
+        if (Object.keys(newErrors[id]).length === 0) {
+          delete newErrors[id]
+        }
+      }
+      return newErrors
+    })
+  }
+  
+  // Add new Exposed Emails row
+  const handleAddExposedEmailRow = () => {
+    const newId = String(Date.now())
+    setExposedEmailRows(prev => [...prev, { id: newId, url: "", email: "" }])
+  }
+  
+  // Remove Exposed Emails row
+  const handleRemoveExposedEmailRow = (id: string) => {
+    setExposedEmailRows(prev => prev.filter(row => row.id !== id))
+    setRowErrors(prev => {
+      const newErrors = { ...prev }
+      delete newErrors[id]
+      return newErrors
+    })
+  }
+  
+  // Validate Exposed Emails rows
+  const validateExposedEmailRows = (): boolean => {
+    const errors: Record<string, { url?: string; email?: string }> = {}
+    let hasErrors = false
+    
+    exposedEmailRows.forEach((row) => {
+      const rowErrors: { url?: string; email?: string } = {}
+      
+      // Validate URL
+      if (!row.url.trim()) {
+        rowErrors.url = "URL is required"
+        hasErrors = true
+      } else {
+        const urlError = validateUrlValue(row.url)
+        if (urlError) {
+          rowErrors.url = urlError
+          hasErrors = true
+        }
+      }
+      
+      // Validate Email
+      if (!row.email.trim()) {
+        rowErrors.email = "Email is required"
+        hasErrors = true
+      } else if (!isValidEmail(row.email)) {
+        rowErrors.email = `Invalid email format: ${row.email}`
+        hasErrors = true
+      }
+      
+      // Check for duplicates
+      if (row.url.trim() && row.email.trim()) {
+        const duplicateError = checkDuplicateExposedEmail(row.url, row.email, row.id)
+        if (duplicateError) {
+          rowErrors.url = duplicateError
+          hasErrors = true
+        }
+      }
+      
+      if (Object.keys(rowErrors).length > 0) {
+        errors[row.id] = rowErrors
+      }
+    })
+    
+    setRowErrors(errors)
+    return !hasErrors
+  }
+  
+  // Check for duplicate Exposed Email (URL + Email combination)
+  const checkDuplicateExposedEmail = (url: string, email: string, currentRowId: string): string | null => {
+    if (!config || !url.trim() || !email.trim() || !formOrganizationId) {
+      return null
+    }
+    
+    const urlField = config?.fields.url
+    if (!urlField?.transform) return null
+    
+    const normalizedUrl = urlField.transform(url)
+    if (!normalizedUrl) return null
+    
+    if (Array.isArray(findings)) {
+      const editingFindingId = getEditingFindingId()
+      
+      const duplicate = findings.find((finding: any) => {
+        // Skip the finding being edited
+        if (isEditing && editingFindingId) {
+          const findingId = normalizeFindingId(finding)
+          if (findingId && editingFindingId && findingId === editingFindingId) {
+            return false
+          }
+        }
+        
+        // Check organization
+        const findingOrgId = finding.organization?.id || finding.organizationId
+        if (findingOrgId !== formOrganizationId) {
+          return false
+        }
+        
+        // Check subsection
+        const normalizedFormSubsection = formSubsection === formSection ? "" : (formSubsection || "")
+        const normalizedFindingSubsection = finding.subsection === finding.section ? "" : (finding.subsection || "")
+        if (normalizedFormSubsection !== normalizedFindingSubsection) {
+          return false
+        }
+        
+        // Check URL + Email combination
+        const existingUrl = finding.url ? normalizeUrl(finding.url) : null
+        const existingEmail = finding.email || null
+        
+        if (existingUrl && existingEmail) {
+          return existingUrl.toLowerCase() === normalizedUrl.toLowerCase() &&
+                 existingEmail.toLowerCase() === email.toLowerCase()
+        }
+        
+        return false
+      })
+      
+      if (duplicate) {
+        return `${normalizedUrl} with email ${email} is already added for this organization`
+      }
+    }
+    
+    // Check for duplicates within the rows themselves
+    const duplicateInRows = exposedEmailRows.find(row => 
+      row.id !== currentRowId &&
+      row.url.trim() &&
+      row.email.trim() &&
+      urlField.transform(row.url)?.toLowerCase() === normalizedUrl.toLowerCase() &&
+      row.email.toLowerCase() === email.toLowerCase()
+    )
+    
+    if (duplicateInRows) {
+      return "This URL and email combination already exists in your input"
+    }
+    
+    return null
+  }
 
   // Check for duplicate domain (single domain) - works for all sections
   const checkDuplicateDomain = (value: string): string | null => {
@@ -574,6 +750,15 @@ export function FindingFormDialog({
   const handleSubmit = () => {
     setUrlTouched(true)
     
+    // Special handling for Exposed Emails with two-field approach
+    if (formSubsection === "Exposed Emails") {
+      if (!validateExposedEmailRows()) {
+        return
+      }
+      onSubmit(exposedEmailRows)
+      return
+    }
+    
     // Check if bulk add (newline-separated) - based on config and not in edit mode
     const isBulkAdd = !isEditing && config?.supportsBulkAdd && formUrl.includes("\n")
     
@@ -689,31 +874,96 @@ export function FindingFormDialog({
               </SelectContent>
             </Select>
           </div>
-          {/* Row 2: URL/Asset (full width) */}
-          <div className="space-y-2 md:col-span-3">
-            <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">{urlLabelWithOptional}</p>
-            {isEditing ? (
-              <Input
-                placeholder={urlPlaceholder}
-                value={formUrl}
-                onChange={(e) => handleUrlChange(e.target.value)}
-                onBlur={handleUrlBlur}
-                className={urlTouched && urlError ? "border-red-500 focus-visible:ring-red-500" : ""}
-              />
-            ) : (
-              <Textarea
-                placeholder={urlPlaceholder}
-                value={formUrl}
-                onChange={(e) => handleUrlChange(e.target.value)}
-                onBlur={handleUrlBlur}
-                className={urlTouched && urlError ? "border-red-500 focus-visible:ring-red-500" : ""}
-                rows={5}
-              />
-            )}
-            {urlTouched && urlError && (
-              <p className="text-xs text-red-500">{urlError}</p>
-            )}
-          </div>
+          {/* Row 2: URL/Asset (full width) - Special handling for Exposed Emails */}
+          {formSubsection === "Exposed Emails" ? (
+            <div className="space-y-3 md:col-span-3">
+              <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">URL & Email</p>
+              <div className="space-y-3">
+                {exposedEmailRows.map((row) => (
+                  <div key={row.id} className="flex gap-3 items-start">
+                    <div className="flex-1 space-y-1">
+                      <Input
+                        placeholder="example.com"
+                        value={row.url}
+                        onChange={(e) => handleExposedEmailRowChange(row.id, "url", e.target.value)}
+                        className={rowErrors[row.id]?.url ? "border-red-500 focus-visible:ring-red-500" : ""}
+                      />
+                      {rowErrors[row.id]?.url && (
+                        <p className="text-xs text-red-500">{rowErrors[row.id].url}</p>
+                      )}
+                    </div>
+                    <div className="flex-1 space-y-1">
+                      <Input
+                        placeholder="user@example.com"
+                        value={row.email}
+                        onChange={(e) => handleExposedEmailRowChange(row.id, "email", e.target.value)}
+                        className={rowErrors[row.id]?.email ? "border-red-500 focus-visible:ring-red-500" : ""}
+                      />
+                      {rowErrors[row.id]?.email && (
+                        <p className="text-xs text-red-500">{rowErrors[row.id].email}</p>
+                      )}
+                    </div>
+                    {exposedEmailRows.length > 1 && row.id !== exposedEmailRows[0]?.id && (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon"
+                        onClick={() => handleRemoveExposedEmailRow(row.id)}
+                        className="mt-0 h-10 w-10 shrink-0"
+                      >
+                        <X className="h-4 w-4" />
+                      </Button>
+                    )}
+                  </div>
+                ))}
+                {!isEditing && (
+                  <TooltipProvider>
+                    <Tooltip>
+                      <TooltipTrigger asChild>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          onClick={handleAddExposedEmailRow}
+                          className="w-full"
+                        >
+                          <Plus className="h-4 w-4 mr-2" />
+                          Add another record
+                        </Button>
+                      </TooltipTrigger>
+                      <TooltipContent>
+                        <p>Add another record</p>
+                      </TooltipContent>
+                    </Tooltip>
+                  </TooltipProvider>
+                )}
+              </div>
+            </div>
+          ) : (
+            <div className="space-y-2 md:col-span-3">
+              <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">{urlLabelWithOptional}</p>
+              {isEditing ? (
+                <Input
+                  placeholder={urlPlaceholder}
+                  value={formUrl}
+                  onChange={(e) => handleUrlChange(e.target.value)}
+                  onBlur={handleUrlBlur}
+                  className={urlTouched && urlError ? "border-red-500 focus-visible:ring-red-500" : ""}
+                />
+              ) : (
+                <Textarea
+                  placeholder={urlPlaceholder}
+                  value={formUrl}
+                  onChange={(e) => handleUrlChange(e.target.value)}
+                  onBlur={handleUrlBlur}
+                  className={urlTouched && urlError ? "border-red-500 focus-visible:ring-red-500" : ""}
+                  rows={5}
+                />
+              )}
+              {urlTouched && urlError && (
+                <p className="text-xs text-red-500">{urlError}</p>
+              )}
+            </div>
+          )}
           {/* Row 3: Severity, Status, Tags */}
           <div className="space-y-2">
             <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Severity</p>

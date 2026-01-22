@@ -296,6 +296,25 @@ export async function updateFinding(
     requestBody.status = apiStatus
   }
 
+  // Handle email field (for Exposed Emails)
+  if (section === "Data Exposure" && subsection === "Exposed Emails") {
+    const emailField = configWithRefetch.fields.email
+    if (emailField) {
+      const formValue = formData.email !== undefined ? formData.email : null
+      if (formValue !== null && formValue !== undefined) {
+        if (emailField.transform) {
+          const transformed = emailField.transform(formValue)
+          requestBody.email = transformed
+        } else {
+          requestBody.email = formValue
+        }
+      } else {
+        // API requires email field to be present, send empty string if null
+        requestBody.email = ""
+      }
+    }
+  }
+
   // Special handling for Exposed Pastes
   if (section === "Data Exposure" && subsection === "Exposed Pastes") {
     if (requestBody.url) {

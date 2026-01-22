@@ -159,6 +159,7 @@ export default function WorkspacePage() {
   const [formSeverity, setFormSeverity] = useState("Medium")
   const [formStatus, setFormStatus] = useState("Monitoring")
   const [formUrl, setFormUrl] = useState("")
+  const [formEmail, setFormEmail] = useState<string | null>(null)
   const [formTags, setFormTags] = useState("")
   const [formOrganizationId, setFormOrganizationId] = useState<string | null>(null)
   const [isCreatingFinding, setIsCreatingFinding] = useState(false)
@@ -660,7 +661,7 @@ export default function WorkspacePage() {
   }, [selectedFindingId, isDetailsOpen, sortedFindings, toast])
 
   // Handle creating a new finding
-  const handleCreateFinding = useCallback(async () => {
+  const handleCreateFinding = useCallback(async (exposedEmailRows?: Array<{ url: string; email: string }>) => {
     if (!formOrganizationId) {
       toast({
         title: "Validation Error",
@@ -673,6 +674,85 @@ export default function WorkspacePage() {
     setIsCreatingFinding(true)
     
     try {
+      // Special handling for Exposed Emails with two-field approach
+      if (formSubsection === "Exposed Emails" && exposedEmailRows) {
+        // Deduplicate rows (URL + email combination)
+        const seen = new Set<string>()
+        const uniqueRows = exposedEmailRows.filter((row) => {
+          if (!row.url.trim() || !row.email.trim()) return false
+          const normalizedUrl = normalizeUrl(row.url)
+          const key = `${normalizedUrl.toLowerCase()}|${row.email.toLowerCase()}`
+          if (seen.has(key)) return false
+          seen.add(key)
+          return true
+        })
+        
+        let successCount = 0
+        let errorCount = 0
+        const errors: string[] = []
+        
+        // Create finding for each unique row
+        for (const row of uniqueRows) {
+          const result = await createFinding(
+            formSection,
+            formSubsection,
+            {
+              url: row.url,
+              tags: formTags,
+              severity: formSeverity,
+              status: formStatus,
+              organizationId: formOrganizationId,
+              email: row.email,
+              similarityPercent: null,
+            },
+            refetchFunctions,
+            true, // skipRefetch = true for bulk operations
+          )
+          
+          if (result.success) {
+            successCount++
+          } else {
+            errorCount++
+            errors.push(`${row.url}, ${row.email}: ${result.error || "Failed"}`)
+          }
+        }
+        
+        // Refetch once after all creations are complete
+        if (successCount > 0) {
+          const refetchFn = getRefetchFunction(formSection)
+          if (refetchFn) {
+            try {
+              store.dispatch(clearCache())
+              await new Promise(resolve => setTimeout(resolve, 1000))
+              await refetchFn()
+            } catch (error) {
+              // Still show success toast even if refetch fails
+            }
+          }
+        }
+        
+        // Show summary
+        if (errorCount === 0) {
+          toast({
+            title: "Success",
+            description: `${successCount} finding${successCount > 1 ? "s" : ""} added successfully`,
+          })
+        } else {
+          toast({
+            title: "Partial Success",
+            description: `${successCount} added, ${errorCount} failed. ${errors.join(". ")}`,
+            variant: "destructive",
+          })
+        }
+        
+        setIsCreatingFinding(false)
+        setShowDialog(false)
+        setFormUrl("")
+        setFormEmail(null)
+        setFormTags("")
+        return
+      }
+      
       // Check if bulk add (newline-separated) - based on config
       const config = getFindingConfig(formSection, formSubsection)
       const isBulkAdd = config?.supportsBulkAdd && formUrl.includes("\n")
@@ -806,22 +886,18 @@ export default function WorkspacePage() {
           })
         }
       } else {
-        // Single record creation - parse comma-separated format for Exposed Emails and Clone Site
+        // Single record creation - parse comma-separated format for Clone Site only (Exposed Emails handled above)
         let url = formUrl
         let email: string | null = null
         let similarityPercent: number | null = null
         
-        if (formSubsection === "Exposed Emails" || formSubsection === "Clone Site") {
+        if (formSubsection === "Clone Site") {
           const parts = formUrl.split(",").map(p => p.trim()).filter(p => p.length > 0)
           if (parts.length > 0) {
             url = parts[0]
             if (parts.length > 1) {
-              if (formSubsection === "Exposed Emails") {
-                email = parts[1] || null
-              } else if (formSubsection === "Clone Site") {
-                const similarity = parseFloat(parts[1])
-                similarityPercent = (!isNaN(similarity)) ? similarity : null
-              }
+              const similarity = parseFloat(parts[1])
+              similarityPercent = (!isNaN(similarity)) ? similarity : null
             }
           }
         }
@@ -859,6 +935,7 @@ export default function WorkspacePage() {
         
         // Reset form
         setFormUrl("")
+        setFormEmail(null)
         setFormTags("")
       const resetConfig = getFindingConfig(formSection, formSubsection)
       setFormSeverity(resetConfig?.defaultSeverity || "Medium")
@@ -888,10 +965,20 @@ export default function WorkspacePage() {
   ])
 
   // Handle updating a finding
-  const handleUpdateFinding = useCallback(async () => {
+  const handleUpdateFinding = useCallback(async (exposedEmailRows?: Array<{ url: string; email: string }>) => {
     if (!editingFinding) return
 
-      if (!formUrl.trim()) {
+      // For Exposed Emails, get URL and email from rows
+      let urlToUpdate = formUrl
+      let emailToUpdate: string | null = null
+      
+      if (formSubsection === "Exposed Emails" && exposedEmailRows && exposedEmailRows.length > 0) {
+        const row = exposedEmailRows[0]
+        urlToUpdate = row.url
+        emailToUpdate = row.email || null
+      }
+      
+      if (!urlToUpdate.trim()) {
         toast({
           title: "Validation Error",
           description: "URL/Asset is required",
@@ -906,11 +993,12 @@ export default function WorkspacePage() {
       const result = await updateFinding(
         editingFinding,
         {
-          url: formUrl,
+          url: urlToUpdate,
           tags: formTags,
           severity: formSeverity,
           status: formStatus,
           organizationId: formOrganizationId,
+          email: emailToUpdate,
         },
         refetchFunctions,
       )
@@ -931,6 +1019,7 @@ export default function WorkspacePage() {
         
         // Reset form
         setFormUrl("")
+        setFormEmail(null)
         setFormTags("")
         const resetConfig = getFindingConfig(formSection, formSubsection)
         setFormSeverity(resetConfig?.defaultSeverity || "Medium")
@@ -970,6 +1059,12 @@ export default function WorkspacePage() {
       urlValue = finding.url || ""
     }
     setFormUrl(urlValue)
+    // For Exposed Emails, set email field
+    if (finding.subsection === "Exposed Emails") {
+      setFormEmail(finding.email || null)
+    } else {
+      setFormEmail(null)
+    }
       setFormTags(finding.metadata?.tags?.join(", ") || "")
       // Use finding's severity or config default
       const editConfig = getFindingConfig(finding.section || formSection, finding.subsection || formSubsection)
@@ -1636,14 +1731,17 @@ export default function WorkspacePage() {
                 setShowDialog(false)
                 setIsEditingFinding(false)
                 setEditingFinding(null)
-                setFormUrl("")
-                setFormTags("")
-                const cancelConfig = getFindingConfig(formSection, formSubsection)
-                setFormSeverity(cancelConfig?.defaultSeverity || "Medium")
-                setFormStatus(cancelConfig?.defaultValues?.status || "Monitoring")
-                setFormOrganizationId(availableOrganizations[0]?.id || null)
+        setFormUrl("")
+        setFormEmail(null)
+        setFormTags("")
+        const cancelConfig = getFindingConfig(formSection, formSubsection)
+        setFormSeverity(cancelConfig?.defaultSeverity || "Medium")
+        setFormStatus(cancelConfig?.defaultValues?.status || "Monitoring")
+        setFormOrganizationId(availableOrganizations[0]?.id || null)
               }}
         isSubmitting={isCreatingFinding}
+        formEmail={formEmail}
+        onEmailChange={setFormEmail}
       />
 
       <DeleteConfirmationModal
