@@ -1,0 +1,151 @@
+import { apiClient } from "@/lib/api-client"
+import { InfostealerLog, InfostealerResponse, InfostealerType } from "@/types/leaks"
+
+const DEFAULT_PAGE_SIZE = 50
+
+export interface GetLogsParams {
+  type: InfostealerType
+  page?: number
+  limit?: number
+  status?: InfostealerLog["status"] | "all"
+  search?: string
+  orgId?: string | null
+}
+
+interface RawLogsResponse {
+  data?: any[]
+  total?: number
+  page?: number
+  limit?: number
+}
+
+interface SummaryResponse {
+  summary?: Array<{ type: InfostealerType; count: number }>
+  total?: number
+}
+
+const INITIAL_COUNTS: Record<InfostealerType, number> = {
+  EMPLOYEE: 0,
+  THIRD_PARTY: 0,
+  CUSTOMER: 0,
+}
+
+const normalizeUrlDomain = (url?: string): string | undefined => {
+  if (!url) return undefined
+  try {
+    const domain = new URL(url).hostname
+    return domain.startsWith("www.") ? domain.slice(4) : domain
+  } catch {
+    return undefined
+  }
+}
+
+const normalizeEmailDomain = (email?: string): string | undefined => {
+  if (!email) return undefined
+  const [, domain] = email.split("@")
+  return domain
+}
+
+const normalizeLog = (raw: any): InfostealerLog => {
+  const emailValue = raw?.email || (typeof raw?.username === "string" && raw.username.includes("@") ? raw.username : undefined)
+  return {
+    id: raw?.id ?? raw?.leakId ?? `temp-${Math.random().toString(36).slice(2)}`,
+    leakId: raw?.leakId,
+    url: raw?.url || "",
+    username: raw?.username || emailValue || "N/A",
+    email: emailValue,
+    password: raw?.password ?? null,
+    status: raw?.status ?? "New",
+    date: raw?.date ?? "",
+    type: raw?.type ?? "EMPLOYEE",
+    org_id: raw?.org_id,
+    createdAt: raw?.createdAt,
+    updatedAt: raw?.updatedAt,
+    email_domain: normalizeEmailDomain(emailValue),
+    url_domain: normalizeUrlDomain(raw?.url),
+  }
+}
+
+const buildQueryString = (params: GetLogsParams) => {
+  const query = new URLSearchParams()
+  query.set("type", params.type)
+  if (params.status && params.status !== "all") {
+    query.set("status", params.status)
+  }
+  if (params.search) {
+    query.set("search", params.search)
+  }
+  if (params.orgId) {
+    // IMPORTANT: The backend expects 'orgId' parameter for this specific endpoint (camelCase)
+    query.set("orgId", params.orgId)
+  }
+  query.set("page", String(params.page ?? 1))
+  query.set("limit", String(params.limit ?? DEFAULT_PAGE_SIZE))
+  return query.toString()
+}
+
+export const infostealerService = {
+  async getLogs(params: GetLogsParams): Promise<InfostealerResponse> {
+    const endpoint = `/info-stealer?${buildQueryString(params)}`
+    // Use skipOrgId=true to avoid double parameters (orgId and org_id)
+    const response = await apiClient.get<RawLogsResponse>(endpoint, undefined, true)
+
+    if (response.error) {
+      throw new Error(response.error)
+    }
+
+    const payload = response.data ?? {}
+    const items = Array.isArray(payload.data) ? payload.data.map(normalizeLog) : []
+
+    return {
+      items,
+      total: payload.total ?? 0,
+      page: payload.page ?? params.page ?? 1,
+      pageSize: payload.limit ?? params.limit ?? DEFAULT_PAGE_SIZE,
+    }
+  },
+
+  async getSummary(orgId?: string | null): Promise<Record<InfostealerType, number>> {
+    let endpoint = "/info-stealer/summary"
+    if (orgId) {
+      // IMPORTANT: The backend expects 'orgId' parameter for this specific endpoint (camelCase)
+      endpoint += `?orgId=${encodeURIComponent(orgId)}`
+    }
+    // Use skipOrgId=true to avoid double parameters (orgId and org_id)
+    const response = await apiClient.get<SummaryResponse>(endpoint, undefined, true)
+
+    if (response.error) {
+      throw new Error(response.error)
+    }
+
+    const payload = response.data ?? {}
+    const counts = { ...INITIAL_COUNTS }
+    payload.summary?.forEach((item) => {
+      if (item?.type && item.type in counts) {
+        counts[item.type] = item.count ?? 0
+      }
+    })
+
+    return counts
+  },
+
+  async updateStatus(id: string | number, status: InfostealerLog["status"]): Promise<void> {
+    // Use skipOrgId=true to prevent org_id from being added to request body
+    // The backend updates the org_id if it's included, which causes records to move between organizations
+    const response = await apiClient.patch(`/info-stealer/${id}`, { status }, undefined, true)
+    if (response.error) {
+      throw new Error(response.error)
+    }
+  },
+
+  async populateLogs(orgId: string): Promise<{ message: string; org_id: string }> {
+    // Use orgId in path parameter (camelCase)
+    const endpoint = `/info-stealer/populate/${orgId}`
+    // Use skipOrgId=true to avoid double parameters
+    const response = await apiClient.post<{ message: string; org_id: string }>(endpoint, undefined, undefined, true)
+    if (response.error) {
+      throw new Error(response.error)
+    }
+    return response.data ?? { message: 'Population process started', org_id: orgId }
+  },
+}

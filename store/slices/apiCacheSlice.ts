@@ -83,6 +83,15 @@ const apiCacheSlice = createSlice({
       // Clean up old pending requests (they should be cleaned up automatically, but this is a safety net)
       // Since we only store booleans now, we don't need timestamp-based cleanup
     },
+    clearCacheByPattern: (state, action: PayloadAction<{ pattern: string }>) => {
+      const pattern = action.payload.pattern
+      Object.keys(state.cache).forEach(key => {
+        // Check if key matches pattern (supports exact match or prefix match)
+        if (key === pattern || key.includes(pattern)) {
+          delete state.cache[key]
+        }
+      })
+    },
   },
 })
 
@@ -95,6 +104,7 @@ export const {
   clearRefreshPromise,
   clearCache,
   clearExpiredCache,
+  clearCacheByPattern,
 } = apiCacheSlice.actions
 
 // Selectors

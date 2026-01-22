@@ -1,0 +1,58 @@
+export type InfostealerType = "EMPLOYEE" | "THIRD_PARTY" | "CUSTOMER"
+
+export interface InfostealerLog {
+  id: string | number
+  leakId?: string
+  url: string
+  username: string
+  email?: string
+  password: string | null
+  status: "New" | "Investigating" | "False Positive" | "Mitigated"
+  date: string
+  type: InfostealerType
+  org_id?: string
+  createdAt?: string
+  updatedAt?: string
+  // Derived fields used only in the UI layer
+  email_domain?: string
+  url_domain?: string
+}
+
+export interface InfostealerResponse {
+  items: InfostealerLog[]
+  total: number
+  page: number
+  pageSize: number
+}
+
+export interface InfostealerSummaryItem {
+  type: InfostealerType
+  count: number
+}
+
+// Breach Credentials Types
+export interface ApiBreachResponse {
+  id: number
+  breachId: string | number
+  email: string
+  password: string
+  source: string
+  domain: string
+  date: string // ISO 8601 timestamp
+  status: "new" | "under review" | "false positive" | "addressed"
+  details: object // Raw JSON from BreachVIP API
+  createdAt?: string
+  updatedAt?: string
+}
+
+export interface BreachRecord {
+  id: number
+  breach_id: string
+  email: string
+  password: string
+  source: string
+  domain: string
+  date: string
+  status: "new" | "under review" | "false positive" | "addressed"
+  details: object // Raw JSON from BreachVIP API
+}

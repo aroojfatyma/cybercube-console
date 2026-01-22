@@ -63,6 +63,9 @@ export const ENDPOINT_CACHE_MAP: Record<string, CacheType> = {
   // Settings - very long cache (rarely changes)
   '/settings': CacheType.VERY_LONG,
   '/subscriptions': CacheType.LONG,
+  
+  // Infostealer summary - short cache (changes when status changes)
+  '/info-stealer/summary': CacheType.SHORT,
 }
 
 /**

@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useMemo, useState } from "react"
+import { useEffect, useMemo, useState, useCallback, useRef } from "react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
@@ -11,186 +11,381 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { useToast } from "@/components/ui/use-toast"
 import { CubeXLeaksTabs } from "@/components/cubex-leaks-tabs"
 import { useThreatHubUI } from "@/hooks/use-threat-hub-ui"
+import { useOrganizations } from "@/hooks/use-organizations"
 import { cn } from "@/lib/utils"
-import { Copy, Eye, EyeOff, ShieldAlert, User, Users, X } from "lucide-react"
+import { Copy, Eye, EyeOff, ShieldAlert, User, Users, X, RefreshCw, Loader2, ChevronLeft, ChevronRight, Download } from "lucide-react"
+import { infostealerService } from "./services/infostealer-service"
+import { InfostealerLog, InfostealerType } from "@/types/leaks"
+import { store } from "@/store"
+import { clearCacheByPattern } from "@/store/slices/apiCacheSlice"
 
-const infostealerRecords = [
-  {
-    id: "LOG-771",
-    url: "https://brand-support-login.io",
-    username: "jane.doe",
-    email: "jane.doe@apexfintech.com",
-    password: "BlueSky!2025",
-    status: "Investigating",
-    date: "2025-09-18",
-    type: "Employees",
-    leakId: "LEAK-4510",
-    orgId: "org-cybercube",
-    orgName: "CyberCube",
-  },
-  {
-    id: "LOG-774",
-    url: "https://partners.apexfintech.com/login",
-    username: "vendor.ops",
-    email: "vendor.ops@partner.com",
-    password: "Partner#5531",
-    status: "New",
-    date: "2025-09-17",
-    type: "Third Party",
-    leakId: "LEAK-4512",
-    orgId: "org-nimbus",
-    orgName: "Nimbus Retail",
-  },
-  {
-    id: "LOG-776",
-    url: "https://account.apexfintech.com",
-    username: "customer_781",
-    email: "customer_781@email.com",
-    password: "Customer*781",
-    status: "Investigating",
-    date: "2025-09-16",
-    type: "Customers",
-    leakId: "LEAK-4513",
-    orgId: "org-cybercube",
-    orgName: "CyberCube",
-  },
-  {
-    id: "LOG-781",
-    url: "https://mail.apexfintech.com",
-    username: "anisa.k",
-    email: "anisa.k@apexfintech.com",
-    password: "Vault!992",
-    status: "Resolved",
-    date: "2025-09-15",
-    type: "Employees",
-    leakId: "LEAK-4518",
-    orgId: "org-cybercube",
-    orgName: "CyberCube",
-  },
-  {
-    id: "LOG-789",
-    url: "https://crm.partner-suite.io",
-    username: "partner_admin",
-    email: "partner_admin@partner.com",
-    password: "Suite#900",
-    status: "Monitoring",
-    date: "2025-09-14",
-    type: "Third Party",
-    leakId: "LEAK-4520",
-    orgId: "org-nimbus",
-    orgName: "Nimbus Retail",
-  },
-  {
-    id: "LOG-794",
-    url: "https://portal.apexfintech.com",
-    username: "customer_924",
-    email: "customer_924@email.com",
-    password: "Safe*924",
-    status: "New",
-    date: "2025-09-13",
-    type: "Customers",
-    leakId: "LEAK-4521",
-    orgId: "org-cybercube",
-    orgName: "CyberCube",
-  },
-]
 
-const statusOptions = ["All Status", "New", "Investigating", "Monitoring", "Resolved"]
-const categoryOptions = ["Employees", "Third Party", "Customers"]
+const statusOptions = ["All Status", "New", "Investigating", "False Positive", "Mitigated"]
+const categoryMap: Record<string, InfostealerType> = {
+  "Employees": "EMPLOYEE",
+  "Third Party": "THIRD_PARTY",
+  "Customers": "CUSTOMER",
+}
+const reverseCategoryMap: Record<InfostealerType, string> = {
+  "EMPLOYEE": "Employees",
+  "THIRD_PARTY": "Third Party",
+  "CUSTOMER": "Customers",
+}
 
 export default function LeaksPage() {
   const { toast } = useToast()
   const { selectedOrganizations } = useThreatHubUI()
-  const [records, setRecords] = useState(infostealerRecords)
-  const [selectedCategory, setSelectedCategory] = useState("Employees")
-  const [searchQuery, setSearchQuery] = useState("")
-  const [statusFilter, setStatusFilter] = useState("All Status")
-  const [selectedRecordId, setSelectedRecordId] = useState<string | null>(null)
-  const [isDrawerOpen, setIsDrawerOpen] = useState(false)
-  const [revealedPasswords, setRevealedPasswords] = useState<Record<string, boolean>>({})
-  const [drawerPasswordVisible, setDrawerPasswordVisible] = useState(false)
+  const { organizations, selectedOrganizationId } = useOrganizations()
+  
+  // Determine which organizations to fetch for
+  // Priority: selectedOrganizations > selectedOrganizationId > first org (default)
+  const orgsToFetch = useMemo(() => {
+    if (selectedOrganizations.length > 0) {
+      return selectedOrganizations
+    } else if (selectedOrganizationId) {
+      return [selectedOrganizationId]
+    } else if (organizations.length > 0) {
+      return [organizations[0].id]
+    }
+    return []
+  }, [selectedOrganizations, selectedOrganizationId, organizations])
+
+  // State for data
+  const [logs, setLogs] = useState<InfostealerLog[]>([])
+  const [isLoading, setIsLoading] = useState(true)
+  const [counts, setCounts] = useState<Record<InfostealerType, number>>({
+    EMPLOYEE: 0,
+    THIRD_PARTY: 0,
+    CUSTOMER: 0,
+  })
   const [page, setPage] = useState(1)
+  const [totalRecords, setTotalRecords] = useState(0)
+  const [pageInput, setPageInput] = useState("1")
+  // Initialize pageSize from localStorage, default to 25
+  const [pageSize, setPageSize] = useState(() => {
+    if (typeof window !== 'undefined') {
+      try {
+        const saved = localStorage.getItem('cubex-leaks-page-size')
+        if (saved) {
+          const parsed = parseInt(saved, 10)
+          // Explicitly check for NaN and valid values
+          if (!isNaN(parsed) && [10, 25, 50, 100].includes(parsed)) {
+            return parsed
+          }
+        }
+      } catch (error) {
+        // localStorage may be disabled or unavailable (e.g., private browsing)
+        console.warn('Failed to read page size from localStorage:', error)
+      }
+    }
+    return 25
+  })
+  
+  // State for UI
+  const [selectedCategory, setSelectedCategory] = useState<InfostealerType>("EMPLOYEE")
+  const [searchTerm, setSearchTerm] = useState("")
+  const [debouncedSearch, setDebouncedSearch] = useState("")
+  const [statusFilter, setStatusFilter] = useState<InfostealerLog["status"] | "all">("all")
+  const [selectedLog, setSelectedLog] = useState<InfostealerLog | null>(null)
+  const [isDrawerOpen, setIsDrawerOpen] = useState(false)
+  const [visiblePasswords, setVisiblePasswords] = useState<Record<string, boolean>>({})
+  const [drawerPasswordVisible, setDrawerPasswordVisible] = useState(false)
+  const [updatingStatusIds, setUpdatingStatusIds] = useState<Record<string, boolean>>({})
+  const [isRefreshing, setIsRefreshing] = useState(false)
+  
+  const fetchingRef = useRef(false)
 
+  // Debounce search
   useEffect(() => {
-    setPage(1)
-  }, [searchQuery, selectedCategory, selectedOrganizations, statusFilter])
+    const handler = setTimeout(() => {
+      setDebouncedSearch(searchTerm.trim())
+    }, 300)
+    return () => clearTimeout(handler)
+  }, [searchTerm])
 
-  const dateRange = useMemo(() => {
-    const dates = records.map((record) => new Date(record.date))
-    const latest = new Date(Math.max(...dates.map((date) => date.getTime())))
-    const start = new Date(latest)
-    start.setDate(latest.getDate() - 30)
-    const format = (date: Date) => date.toISOString().slice(0, 10)
-    return { from: format(start), to: format(latest) }
-  }, [records])
-
-  const baseFilteredRecords = useMemo(() => {
-    const normalized = searchQuery.trim().toLowerCase()
-    return records.filter((record) => {
-      const matchesOrg =
-        selectedOrganizations.length === 0 || selectedOrganizations.includes(record.orgId)
-      const matchesStatus = statusFilter === "All Status" || record.status === statusFilter
-      const matchesSearch =
-        !normalized ||
-        record.id.toLowerCase().includes(normalized) ||
-        record.url.toLowerCase().includes(normalized) ||
-        record.username.toLowerCase().includes(normalized) ||
-        record.email.toLowerCase().includes(normalized)
-      const recordDate = new Date(record.date)
-      const matchesDate =
-        recordDate >= new Date(dateRange.from) && recordDate <= new Date(dateRange.to)
-      return matchesOrg && matchesStatus && matchesSearch && matchesDate
-    })
-  }, [dateRange.from, dateRange.to, searchQuery, selectedOrganizations, statusFilter])
-
-  const summaryCards = useMemo(() => {
-    const byType = (type: string) => baseFilteredRecords.filter((record) => record.type === type)
-    return [
-      {
-        label: "Employees",
-        description: "Employee credentials leaked in infostealer logs.",
-        icon: User,
-        records: byType("Employees"),
-      },
-      {
-        label: "Third Party",
-        description: "Vendor or partner systems exposed using corporate email.",
-        icon: Users,
-        records: byType("Third Party"),
-      },
-      {
-        label: "Customers",
-        description: "Customer accounts exposed on your platform.",
-        icon: ShieldAlert,
-        records: byType("Customers"),
-      },
-    ]
-  }, [baseFilteredRecords])
-
-  const activeRecords = useMemo(() => {
-    const filtered = baseFilteredRecords.filter((record) => record.type === selectedCategory)
-    return filtered
-  }, [baseFilteredRecords, selectedCategory])
-
-  const pageSize = 5
-  const totalPages = Math.max(Math.ceil(activeRecords.length / pageSize), 1)
-  const pagedRecords = activeRecords.slice((page - 1) * pageSize, page * pageSize)
-
-  useEffect(() => {
-    if (!activeRecords.length) {
-      setSelectedRecordId(null)
-      setIsDrawerOpen(false)
+  // Fetch logs function
+  const fetchLogs = useCallback(async () => {
+    if (fetchingRef.current || orgsToFetch.length === 0) {
       return
     }
-    if (selectedRecordId && !activeRecords.some((record) => record.id === selectedRecordId)) {
-      setSelectedRecordId(activeRecords[0].id)
+
+    fetchingRef.current = true
+    setIsLoading(true)
+    
+    try {
+      // Fetch logs for all selected organizations
+      // The API supports comma-separated orgId values
+      const orgIdParam = orgsToFetch.join(',')
+      
+      const response = await infostealerService.getLogs({
+        type: selectedCategory,
+        page,
+        limit: pageSize,
+        status: statusFilter,
+        search: debouncedSearch,
+        orgId: orgIdParam,
+      })
+
+      setLogs(response.items)
+      setPage(response.page || 1)
+      setTotalRecords(response.total ?? 0)
+    } catch (error) {
+      console.error("Failed to fetch logs:", error)
+      toast({
+        title: "Error",
+        description: error instanceof Error ? error.message : "Failed to fetch logs",
+        variant: "destructive",
+      })
+      setLogs([])
+      setTotalRecords(0)
+    } finally {
+      setIsLoading(false)
+      fetchingRef.current = false
     }
-  }, [activeRecords, selectedRecordId])
+  }, [orgsToFetch, selectedCategory, page, pageSize, statusFilter, debouncedSearch, toast])
 
-  const selectedRecord = activeRecords.find((record) => record.id === selectedRecordId) ?? activeRecords[0]
+  // Fetch summary counts function
+  const fetchSummary = useCallback(async () => {
+    if (orgsToFetch.length === 0) {
+      return
+    }
 
-  const openDetails = (recordId: string) => {
-    setSelectedRecordId(recordId)
+    try {
+      // Fetch summaries for all selected organizations separately and aggregate counts
+      // This ensures accurate counts across all organizations
+      const summaryPromises = orgsToFetch.map(orgId => 
+        infostealerService.getSummary(orgId).catch(() => ({
+          EMPLOYEE: 0,
+          THIRD_PARTY: 0,
+          CUSTOMER: 0,
+        }))
+      )
+      
+      const summaries = await Promise.all(summaryPromises)
+      
+      // Aggregate counts across all organizations
+      const aggregatedCounts = summaries.reduce((acc, summary) => {
+        acc.EMPLOYEE += summary.EMPLOYEE || 0
+        acc.THIRD_PARTY += summary.THIRD_PARTY || 0
+        acc.CUSTOMER += summary.CUSTOMER || 0
+        return acc
+      }, { EMPLOYEE: 0, THIRD_PARTY: 0, CUSTOMER: 0 })
+      
+      setCounts(aggregatedCounts)
+    } catch (error) {
+      console.error("Failed to load summary:", error)
+      setCounts({
+        EMPLOYEE: 0,
+        THIRD_PARTY: 0,
+        CUSTOMER: 0,
+      })
+    }
+  }, [orgsToFetch])
+
+  // Save pageSize to localStorage whenever it changes
+  useEffect(() => {
+    if (typeof window !== 'undefined') {
+      try {
+        localStorage.setItem('cubex-leaks-page-size', String(pageSize))
+      } catch (error) {
+        // localStorage may be disabled, quota exceeded, or unavailable
+        console.warn('Failed to save page size to localStorage:', error)
+      }
+    }
+  }, [pageSize])
+
+  // Reset page when page size changes
+  useEffect(() => {
+    setPage(1)
+    setPageInput("1")
+  }, [pageSize])
+
+  // Fetch logs whenever filters change or org changes
+  useEffect(() => {
+    if (orgsToFetch.length > 0) {
+      fetchLogs()
+    }
+  }, [orgsToFetch, selectedCategory, page, pageSize, statusFilter, debouncedSearch, fetchLogs])
+
+  // Fetch summary on mount and when org changes
+  useEffect(() => {
+    if (orgsToFetch.length > 0) {
+      fetchSummary()
+    }
+  }, [orgsToFetch, fetchSummary])
+
+  // Reset page when filters change
+  useEffect(() => {
+    setPage(1)
+    setPageInput("1")
+  }, [searchTerm, selectedCategory, statusFilter, orgsToFetch])
+
+  // Sync pageInput with page when page changes externally
+  useEffect(() => {
+    setPageInput(String(page))
+  }, [page])
+
+  const handleCategorySelect = (type: InfostealerType) => {
+    setSelectedCategory(type)
+    setPage(1)
+    setPageInput("1")
+    setVisiblePasswords({})
+  }
+
+  const handlePageInputChange = (value: string) => {
+    setPageInput(value)
+  }
+
+  const handlePageInputSubmit = () => {
+    const pageNum = parseInt(pageInput, 10)
+    const totalPages = Math.max(1, Math.ceil(totalRecords / pageSize))
+    if (pageNum >= 1 && pageNum <= totalPages && !isNaN(pageNum)) {
+      setPage(pageNum)
+    } else {
+      setPageInput(String(page))
+    }
+  }
+
+  const handlePageInputKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === "Enter") {
+      handlePageInputSubmit()
+      e.currentTarget.blur()
+    }
+  }
+
+  const handleStatusChange = async (id: InfostealerLog["id"], newStatus: InfostealerLog["status"]) => {
+    const previousLogs = [...logs]
+    const previousSelectedLog = selectedLog
+    const cacheKey = String(id)
+
+    // Optimistic update
+    setLogs(prev => prev.map(log => String(log.id) === String(id) ? { ...log, status: newStatus } : log))
+    if (selectedLog && String(selectedLog.id) === String(id)) {
+      setSelectedLog(prev => prev ? { ...prev, status: newStatus } : null)
+    }
+
+    setUpdatingStatusIds(prev => ({ ...prev, [cacheKey]: true }))
+
+    try {
+      await infostealerService.updateStatus(id, newStatus)
+      toast({ title: "Status updated", description: `Status set to ${newStatus}.` })
+      
+      // Clear summary cache and refetch to update counts
+      // The cache key format is "GET:/info-stealer/summary?orgId=..."
+      if (orgsToFetch.length > 0) {
+        store.dispatch(clearCacheByPattern({ pattern: '/info-stealer/summary' }))
+        // Refetch summary to get updated counts
+        await fetchSummary()
+      }
+    } catch (error) {
+      console.error("Failed to update status:", error)
+      // Revert on error
+      setLogs(previousLogs)
+      setSelectedLog(previousSelectedLog)
+      toast({
+        title: "Error",
+        description: error instanceof Error ? error.message : "Failed to update status",
+        variant: "destructive",
+      })
+    } finally {
+      setUpdatingStatusIds(prev => ({ ...prev, [cacheKey]: false }))
+    }
+  }
+
+  const togglePasswordVisibility = (log: InfostealerLog) => {
+    if (!log.password) return
+    const cacheKey = String(log.id)
+    setVisiblePasswords(prev => ({
+      ...prev,
+      [cacheKey]: !prev[cacheKey],
+    }))
+  }
+
+  const handleRefresh = async () => {
+    if (orgsToFetch.length === 0 || isRefreshing) {
+      return
+    }
+
+    setIsRefreshing(true)
+    try {
+      // Populate logs for the first selected organization
+      // Note: populate endpoint only accepts a single orgId
+      const orgIdToPopulate = orgsToFetch[0]
+      const result = await infostealerService.populateLogs(orgIdToPopulate)
+      const orgName = organizations.find(o => o.id === orgIdToPopulate)?.name || orgIdToPopulate
+      const message = result.message?.replace(
+        new RegExp(`organization ${result.org_id}`, 'gi'),
+        `organization ${orgName}`
+      ) || `Population process started for organization ${orgName}. This may take several minutes.`
+      toast({ title: "Refresh started", description: message })
+      
+      // Refetch data after a delay
+      setTimeout(() => {
+        fetchLogs()
+        fetchSummary()
+      }, 2000)
+    } catch (error) {
+      console.error("Failed to populate logs:", error)
+      toast({
+        title: "Error",
+        description: error instanceof Error ? error.message : "Failed to populate logs",
+        variant: "destructive",
+      })
+    } finally {
+      setIsRefreshing(false)
+    }
+  }
+
+  const getEmailDomain = (value?: string) => value?.split("@")[1] ?? "N/A"
+  const getUrlDomain = (value?: string) => {
+    if (!value) return "N/A"
+    try {
+      const domain = new URL(value).hostname
+      return domain.startsWith("www.") ? domain.slice(4) : domain
+    } catch {
+      return "N/A"
+    }
+  }
+
+  const totalPages = Math.max(1, Math.ceil(totalRecords / pageSize))
+  const showingFrom = totalRecords === 0 ? 0 : (page - 1) * pageSize + 1
+  const showingTo = totalRecords === 0 ? 0 : Math.min(page * pageSize, totalRecords)
+  const selectedLogKey = selectedLog ? String(selectedLog.id) : null
+
+  // Update selected log when logs change
+  useEffect(() => {
+    if (logs.length > 0) {
+      if (!selectedLog || !logs.some(log => String(log.id) === String(selectedLog.id))) {
+        setSelectedLog(logs[0])
+      }
+    } else {
+      setSelectedLog(null)
+    }
+  }, [logs, selectedLog])
+
+  const categories = [
+    {
+      id: "EMPLOYEE" as InfostealerType,
+      name: "Employees",
+      icon: User,
+      description: "Employee credentials leaked in infostealer logs.",
+    },
+    {
+      id: "THIRD_PARTY" as InfostealerType,
+      name: "Third Party",
+      icon: Users,
+      description: "Vendor or partner systems exposed using corporate email.",
+    },
+    {
+      id: "CUSTOMER" as InfostealerType,
+      name: "Customers",
+      icon: ShieldAlert,
+      description: "Customer accounts exposed on your platform.",
+    },
+  ]
+
+  const openDetails = (log: InfostealerLog) => {
+    setSelectedLog(log)
     setIsDrawerOpen(true)
   }
 
@@ -203,13 +398,6 @@ export default function LeaksPage() {
     }
   }
 
-  const handleStatusChange = (recordId: string, status: string) => {
-    toast({ title: "Status updated", description: `Status set to ${status}.` })
-    setRecords((prev) =>
-      prev.map((record) => (record.id === recordId ? { ...record, status } : record)),
-    )
-  }
-
   return (
     <div className="space-y-6">
       <div className="space-y-3">
@@ -220,23 +408,39 @@ export default function LeaksPage() {
               Investigate credential exposure found in infostealer logs.
             </p>
           </div>
-          <Badge variant="secondary">Leaks</Badge>
+          <div className="flex gap-2">
+            <Button
+              variant="outline"
+              onClick={handleRefresh}
+              disabled={orgsToFetch.length === 0 || isRefreshing}
+              className="bg-transparent"
+            >
+              {isRefreshing ? (
+                <Loader2 className="w-4 h-4 mr-2 animate-spin" />
+              ) : (
+                <RefreshCw className="w-4 h-4 mr-2" />
+              )}
+              Refresh
+            </Button>
+            <Button variant="outline" className="bg-transparent">
+              <Download className="w-4 h-4 mr-2" />
+              Export
+            </Button>
+          </div>
         </div>
         <CubeXLeaksTabs />
       </div>
 
       <div className="grid gap-4 lg:grid-cols-3">
-        {summaryCards.map((card) => {
-          const Icon = card.icon
-          const isActive = selectedCategory === card.label
+        {categories.map((category) => {
+          const Icon = category.icon
+          const count = counts[category.id] ?? 0
+          const isActive = selectedCategory === category.id
           return (
             <button
-              key={card.label}
+              key={category.id}
               type="button"
-              onClick={() => {
-                setSelectedCategory(card.label)
-                setPage(1)
-              }}
+              onClick={() => handleCategorySelect(category.id)}
               className={cn(
                 "relative rounded-xl border border-border/70 bg-card/70 p-4 text-left transition hover:border-border/90",
                 isActive && "border-primary/60 shadow-sm",
@@ -248,14 +452,14 @@ export default function LeaksPage() {
                     <Icon className="h-5 w-5 text-muted-foreground" />
                   </div>
                   <div>
-                    <p className="text-sm font-semibold text-foreground">{card.label}</p>
-                    <p className="text-xs text-muted-foreground">{card.description}</p>
+                    <p className="text-sm font-semibold text-foreground">{category.name}</p>
+                    <p className="text-xs text-muted-foreground">{category.description}</p>
                   </div>
                 </div>
-                <Badge variant="secondary">{card.records.length}</Badge>
+                <Badge variant="secondary">{count}</Badge>
               </div>
               <div className="mt-4 text-xs text-muted-foreground">
-                {card.records.length} records found
+                {count} {count === 1 ? "record" : "records"} found
               </div>
             </button>
           )
@@ -265,23 +469,31 @@ export default function LeaksPage() {
       <Card className="border border-border/70 bg-card/70">
         <CardHeader className="flex flex-col gap-2 md:flex-row md:items-center md:justify-between">
           <div>
-            <CardTitle>{selectedCategory} Logs</CardTitle>
-            <p className="text-sm text-muted-foreground">{activeRecords.length} records found</p>
+            <CardTitle>{reverseCategoryMap[selectedCategory]} Logs</CardTitle>
+            <div className="flex items-center gap-2 mt-1">
+              {isLoading && <Loader2 className="w-4 h-4 animate-spin text-muted-foreground" />}
+              <p className="text-sm text-muted-foreground">
+                {totalRecords} records found
+              </p>
+            </div>
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <Input
-              value={searchQuery}
-              onChange={(event) => setSearchQuery(event.target.value)}
+              value={searchTerm}
+              onChange={(e) => setSearchTerm(e.target.value)}
               placeholder="Search by ID, URL, username..."
               className="h-9 w-full md:w-[240px]"
             />
-            <Select value={statusFilter} onValueChange={setStatusFilter}>
+            <Select 
+              value={statusFilter} 
+              onValueChange={(val) => setStatusFilter(val as InfostealerLog["status"] | "all")}
+            >
               <SelectTrigger className="h-9 w-[160px]">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
                 {statusOptions.map((status) => (
-                  <SelectItem key={status} value={status}>
+                  <SelectItem key={status} value={status === "All Status" ? "all" : status}>
                     {status}
                   </SelectItem>
                 ))}
@@ -304,105 +516,176 @@ export default function LeaksPage() {
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {pagedRecords.map((record) => (
-                  <TableRow key={record.id} className="hover:bg-muted/30">
-                    <TableCell>
-                      <button
-                        type="button"
-                        onClick={() => handleCopy(record.id)}
-                        className="inline-flex items-center gap-2 font-mono text-xs text-foreground hover:text-primary"
-                      >
-                        {record.id}
-                        <Copy className="h-3.5 w-3.5 text-muted-foreground" />
-                      </button>
-                    </TableCell>
-                    <TableCell className="max-w-[200px]">
-                      <Tooltip>
-                        <TooltipTrigger asChild>
-                          <span className="block truncate text-sm text-foreground">{record.url}</span>
-                        </TooltipTrigger>
-                        <TooltipContent side="top">{record.url}</TooltipContent>
-                      </Tooltip>
-                    </TableCell>
-                    <TableCell>{record.username}</TableCell>
-                    <TableCell>
-                      <div className="flex items-center gap-2">
-                        <span className="font-mono text-xs">
-                          {revealedPasswords[record.id] ? record.password : "••••••••"}
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setRevealedPasswords((prev) => ({
-                              ...prev,
-                              [record.id]: !prev[record.id],
-                            }))
-                          }
-                          className="text-muted-foreground hover:text-foreground"
-                        >
-                          {revealedPasswords[record.id] ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                        </button>
+                {isLoading ? (
+                  <TableRow>
+                    <TableCell colSpan={7} className="h-24 text-center text-muted-foreground">
+                      <div className="flex items-center justify-center gap-2">
+                        <Loader2 className="w-4 h-4 animate-spin" />
+                        Loading data...
                       </div>
                     </TableCell>
-                    <TableCell>
-                      <Select
-                        value={record.status}
-                        onValueChange={(value) => handleStatusChange(record.id, value)}
-                      >
-                        <SelectTrigger className="h-8 w-[140px]">
-                          <SelectValue />
-                        </SelectTrigger>
-                        <SelectContent>
-                          {statusOptions
-                            .filter((status) => status !== "All Status")
-                            .map((status) => (
-                              <SelectItem key={status} value={status}>
-                                {status}
-                              </SelectItem>
-                            ))}
-                        </SelectContent>
-                      </Select>
-                    </TableCell>
-                    <TableCell>{record.date}</TableCell>
-                    <TableCell className="text-right">
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        className="bg-transparent"
-                        onClick={() => openDetails(record.id)}
-                      >
-                        <Eye className="mr-2 h-4 w-4" />
-                        Details
-                      </Button>
+                  </TableRow>
+                ) : logs.length === 0 ? (
+                  <TableRow>
+                    <TableCell colSpan={7} className="h-24 text-center text-muted-foreground">
+                      No records found matching your filters.
                     </TableCell>
                   </TableRow>
-                ))}
+                ) : (
+                  logs.map((log) => {
+                    const logKey = String(log.id)
+                    const hasPassword = Boolean(log.password)
+                    const isPasswordVisible = visiblePasswords[logKey]
+                    return (
+                      <TableRow key={logKey} className="hover:bg-muted/30">
+                        <TableCell>
+                          <button
+                            type="button"
+                            onClick={() => handleCopy(String(log.id))}
+                            className="inline-flex items-center gap-2 font-mono text-xs text-foreground hover:text-primary"
+                          >
+                            {log.id}
+                            <Copy className="h-3.5 w-3.5 text-muted-foreground" />
+                          </button>
+                        </TableCell>
+                        <TableCell className="max-w-[200px]">
+                          <Tooltip>
+                            <TooltipTrigger asChild>
+                              <span className="block truncate text-sm text-foreground">{log.url}</span>
+                            </TooltipTrigger>
+                            <TooltipContent side="top">{log.url}</TooltipContent>
+                          </Tooltip>
+                        </TableCell>
+                        <TableCell>{log.username}</TableCell>
+                        <TableCell>
+                          <div className="flex items-center gap-2">
+                            {hasPassword ? (
+                              <span className="font-mono text-xs">
+                                {isPasswordVisible ? log.password : "••••••••"}
+                              </span>
+                            ) : (
+                              <span className="text-muted-foreground text-sm">N/A</span>
+                            )}
+                            <button
+                              type="button"
+                              disabled={!hasPassword}
+                              onClick={() => togglePasswordVisibility(log)}
+                              className={cn(
+                                "text-muted-foreground hover:text-foreground",
+                                !hasPassword && "opacity-50 cursor-not-allowed"
+                              )}
+                            >
+                              {isPasswordVisible ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                            </button>
+                          </div>
+                        </TableCell>
+                        <TableCell>
+                          <Select
+                            value={log.status}
+                            onValueChange={(val) => handleStatusChange(log.id, val as InfostealerLog["status"])}
+                            disabled={updatingStatusIds[logKey]}
+                          >
+                            <SelectTrigger className="h-8 w-[140px]">
+                              <SelectValue>
+                                {updatingStatusIds[logKey] ? (
+                                  <Loader2 className="w-3 h-3 animate-spin" />
+                                ) : (
+                                  log.status
+                                )}
+                              </SelectValue>
+                            </SelectTrigger>
+                            <SelectContent>
+                              {statusOptions
+                                .filter((status) => status !== "All Status")
+                                .map((status) => (
+                                  <SelectItem key={status} value={status}>
+                                    {status}
+                                  </SelectItem>
+                                ))}
+                            </SelectContent>
+                          </Select>
+                        </TableCell>
+                        <TableCell>{log.date}</TableCell>
+                        <TableCell className="text-right">
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            className="bg-transparent"
+                            onClick={() => openDetails(log)}
+                          >
+                            <Eye className="mr-2 h-4 w-4" />
+                            Details
+                          </Button>
+                        </TableCell>
+                      </TableRow>
+                    )
+                  })
+                )}
               </TableBody>
             </Table>
           </div>
           {totalPages > 1 && (
             <div className="mt-4 flex items-center justify-between text-xs text-muted-foreground">
-              <span>
-                Page {page} of {totalPages}
-              </span>
+              <div className="flex items-center gap-4">
+                <span>
+                  {totalRecords === 0
+                    ? "No records to display"
+                    : `Showing ${showingFrom}-${showingTo} of ${totalRecords} records`}
+                </span>
+                <div className="flex items-center gap-2">
+                  <span className="text-sm text-muted-foreground">Rows per page:</span>
+                  <Select
+                    value={String(pageSize)}
+                    onValueChange={(value) => {
+                      setPageSize(Number(value))
+                      setPage(1)
+                      setPageInput("1")
+                    }}
+                  >
+                    <SelectTrigger className="h-8 w-[80px]">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="10">10</SelectItem>
+                      <SelectItem value="25">25</SelectItem>
+                      <SelectItem value="50">50</SelectItem>
+                      <SelectItem value="100">100</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+              </div>
               <div className="flex items-center gap-2">
                 <Button
                   size="sm"
                   variant="outline"
                   className="bg-transparent"
-                  disabled={page === 1}
+                  disabled={page <= 1 || isLoading}
                   onClick={() => setPage((prev) => Math.max(prev - 1, 1))}
                 >
-                  Previous
+                  <ChevronLeft className="w-4 h-4" />
                 </Button>
+                <span className="text-sm">Page</span>
+                <Input
+                  type="number"
+                  min={1}
+                  max={totalPages}
+                  value={pageInput}
+                  onChange={(e) => handlePageInputChange(e.target.value)}
+                  onKeyDown={handlePageInputKeyDown}
+                  onBlur={handlePageInputSubmit}
+                  className="w-16 h-8 text-center text-sm [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none [-moz-appearance:textfield]"
+                />
+                <span className="text-sm">
+                  of {totalPages}
+                </span>
                 <Button
                   size="sm"
                   variant="outline"
                   className="bg-transparent"
-                  disabled={page === totalPages}
-                  onClick={() => setPage((prev) => Math.min(prev + 1, totalPages))}
+                  disabled={page >= totalPages || isLoading || totalRecords === 0}
+                  onClick={() => setPage((prev) => prev + 1)}
                 >
-                  Next
+                  <ChevronRight className="w-4 h-4" />
                 </Button>
               </div>
             </div>
@@ -410,54 +693,71 @@ export default function LeaksPage() {
         </CardContent>
       </Card>
 
-      <div
-        className={cn(
-          "fixed right-0 top-0 z-40 h-full w-full max-w-xl border-l border-border bg-background/95 shadow-2xl backdrop-blur transition-transform duration-300",
-          isDrawerOpen ? "translate-x-0" : "translate-x-full",
-          isDrawerOpen ? "pointer-events-auto" : "pointer-events-none",
-        )}
-        role="dialog"
-        aria-modal="false"
-      >
-        {selectedRecord && (
+      {selectedLog && (
+        <>
+          {/* Backdrop overlay */}
+          {isDrawerOpen && (
+            <div
+              className="fixed inset-0 z-30 bg-black/20 backdrop-blur-sm"
+              onClick={() => setIsDrawerOpen(false)}
+              aria-hidden="true"
+            />
+          )}
+          <div
+            className={cn(
+              "fixed right-0 top-0 z-40 h-full w-full max-w-xl border-l border-border bg-background/95 shadow-2xl backdrop-blur transition-transform duration-300",
+              isDrawerOpen ? "translate-x-0" : "translate-x-full",
+              isDrawerOpen ? "pointer-events-auto" : "pointer-events-none",
+            )}
+            role="dialog"
+            aria-modal="true"
+            onClick={(e) => {
+              // Prevent closing when clicking inside the drawer
+              e.stopPropagation()
+            }}
+          >
           <div className="flex h-full flex-col">
             <div className="flex items-center justify-between border-b border-border p-4">
               <div>
                 <p className="text-xs uppercase tracking-[0.3em] text-muted-foreground">Infostealer Record</p>
-                <p className="mt-2 text-lg font-semibold text-foreground">{selectedRecord.id}</p>
-                <p className="text-xs text-muted-foreground">{selectedRecord.date}</p>
+                <p className="mt-2 text-lg font-semibold text-foreground">{selectedLog.id}</p>
+                <p className="text-xs text-muted-foreground">{selectedLog.date}</p>
               </div>
               <Button variant="ghost" size="icon" onClick={() => setIsDrawerOpen(false)}>
                 <X className="h-4 w-4" />
               </Button>
             </div>
             <div className="flex-1 space-y-4 overflow-y-auto p-4">
-              <div className="rounded-xl border border-border/70 bg-muted/10 p-4">
-                <div className="flex items-center justify-between">
-                  <p className="text-xs uppercase tracking-wide text-muted-foreground">Leak ID</p>
-                  <button
-                    type="button"
-                    className="inline-flex items-center gap-2 text-xs text-muted-foreground hover:text-foreground"
-                    onClick={() => handleCopy(selectedRecord.leakId)}
-                  >
-                    Copy
-                    <Copy className="h-3.5 w-3.5" />
-                  </button>
+              {selectedLog.leakId && (
+                <div className="rounded-xl border border-border/70 bg-muted/10 p-4">
+                  <div className="flex items-center justify-between">
+                    <p className="text-xs uppercase tracking-wide text-muted-foreground">Leak ID</p>
+                    <button
+                      type="button"
+                      className="inline-flex items-center gap-2 text-xs text-muted-foreground hover:text-foreground"
+                      onClick={() => handleCopy(selectedLog.leakId!)}
+                    >
+                      Copy
+                      <Copy className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                  <p className="mt-2 font-mono text-sm text-foreground">{selectedLog.leakId}</p>
                 </div>
-                <p className="mt-2 font-mono text-sm text-foreground">{selectedRecord.leakId}</p>
-              </div>
+              )}
 
               <div className="space-y-3">
                 <p className="text-sm font-semibold text-foreground">Exposed Credentials</p>
                 <div className="grid gap-3 sm:grid-cols-2">
                   {[
-                    { label: "URL", value: selectedRecord.url },
-                    { label: "Username", value: selectedRecord.username },
-                    { label: "Email", value: selectedRecord.email },
+                    { label: "URL", value: selectedLog.url },
+                    { label: "Username", value: selectedLog.username },
+                    { label: "Email", value: selectedLog.email || "N/A" },
                     {
                       label: "Password",
-                      value: drawerPasswordVisible ? selectedRecord.password : "••••••••",
-                      isPassword: true,
+                      value: selectedLog.password
+                        ? (drawerPasswordVisible ? selectedLog.password : "••••••••")
+                        : "N/A",
+                      isPassword: Boolean(selectedLog.password),
                     },
                   ].map((item) => (
                     <div key={item.label} className="rounded-lg border border-border/70 bg-muted/10 p-3">
@@ -485,19 +785,13 @@ export default function LeaksPage() {
                   <div className="rounded-lg border border-border/70 bg-muted/10 p-3">
                     <p className="text-[11px] uppercase tracking-wide text-muted-foreground">Email Domain</p>
                     <p className="mt-2 text-sm font-semibold text-foreground">
-                      {selectedRecord.email.split("@")[1]}
+                      {selectedLog.email_domain || getEmailDomain(selectedLog.email)}
                     </p>
                   </div>
                   <div className="rounded-lg border border-border/70 bg-muted/10 p-3">
                     <p className="text-[11px] uppercase tracking-wide text-muted-foreground">URL Domain</p>
                     <p className="mt-2 text-sm font-semibold text-foreground">
-                      {(() => {
-                        try {
-                          return new URL(selectedRecord.url).hostname
-                        } catch {
-                          return selectedRecord.url
-                        }
-                      })()}
+                      {selectedLog.url_domain || getUrlDomain(selectedLog.url)}
                     </p>
                   </div>
                 </div>
@@ -506,11 +800,18 @@ export default function LeaksPage() {
               <div className="space-y-2">
                 <p className="text-sm font-semibold text-foreground">Status</p>
                 <Select
-                  value={selectedRecord.status}
-                  onValueChange={(value) => handleStatusChange(selectedRecord.id, value)}
+                  value={selectedLog.status}
+                  onValueChange={(val) => handleStatusChange(selectedLog.id, val as InfostealerLog["status"])}
+                  disabled={selectedLogKey ? updatingStatusIds[selectedLogKey] : false}
                 >
                   <SelectTrigger className="h-9 w-full">
-                    <SelectValue />
+                    <SelectValue>
+                      {selectedLogKey && updatingStatusIds[selectedLogKey] ? (
+                        <Loader2 className="w-4 h-4 animate-spin" />
+                      ) : (
+                        selectedLog.status
+                      )}
+                    </SelectValue>
                   </SelectTrigger>
                   <SelectContent>
                     {statusOptions
@@ -525,8 +826,9 @@ export default function LeaksPage() {
               </div>
             </div>
           </div>
-        )}
-      </div>
+        </div>
+        </>
+      )}
     </div>
   )
 }

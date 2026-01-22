@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useMemo, useState } from "react"
+import { useEffect, useMemo, useState, useCallback, useRef } from "react"
 import {
   CartesianGrid,
   Legend,
@@ -21,132 +21,389 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { useToast } from "@/components/ui/use-toast"
 import { CubeXLeaksTabs } from "@/components/cubex-leaks-tabs"
 import { useThreatHubUI } from "@/hooks/use-threat-hub-ui"
+import { useOrganizations } from "@/hooks/use-organizations"
 import { cn } from "@/lib/utils"
-import { Copy, Download, Eye, EyeOff, FileJson, X } from "lucide-react"
+import { Copy, Download, Eye, EyeOff, FileJson, X, Loader2, ChevronLeft, ChevronRight, Check } from "lucide-react"
+import { breachService } from "../services/breach-service"
+import { BreachRecord } from "@/types/leaks"
 
-const breachTrend = [
-  { date: "Sep 10", new: 6, underReview: 3, falsePositive: 1, resolved: 2 },
-  { date: "Sep 13", new: 5, underReview: 4, falsePositive: 2, resolved: 3 },
-  { date: "Sep 16", new: 4, underReview: 3, falsePositive: 2, resolved: 4 },
-  { date: "Sep 19", new: 3, underReview: 3, falsePositive: 1, resolved: 5 },
-  { date: "Sep 22", new: 2, underReview: 2, falsePositive: 1, resolved: 6 },
-]
+// Status mapping between UI and API
+const statusMap: Record<string, BreachRecord["status"]> = {
+  "New": "new",
+  "Under Review": "under review",
+  "False Positive": "false positive",
+  "Resolved": "addressed",
+  "addressed": "addressed",
+}
 
-const breachRecords = [
-  {
-    id: "BR-1021",
-    email: "ellen.park@cybercube.com",
-    password: "Sage#441",
-    source: "Pastebin",
-    domain: "cybercube.com",
-    date: "2025-09-22",
-    status: "New",
-    orgId: "org-cybercube",
-    orgName: "CyberCube",
-  },
-  {
-    id: "BR-1024",
-    email: "matt.reynolds@apexfintech.com",
-    password: "Vault*221",
-    source: "Telegram",
-    domain: "apexfintech.com",
-    date: "2025-09-21",
-    status: "Under Review",
-    orgId: "org-cybercube",
-    orgName: "CyberCube",
-  },
-  {
-    id: "BR-1029",
-    email: "amy.kim@nimbusretail.com",
-    password: "Nimbus!19",
-    source: "Dark Web",
-    domain: "nimbusretail.com",
-    date: "2025-09-20",
-    status: "False Positive",
-    orgId: "org-nimbus",
-    orgName: "Nimbus Retail",
-  },
-  {
-    id: "BR-1032",
-    email: "ravi.singh@cybercube.com",
-    password: "Sentry#400",
-    source: "Leak Forum",
-    domain: "cybercube.com",
-    date: "2025-09-19",
-    status: "Resolved",
-    orgId: "org-cybercube",
-    orgName: "CyberCube",
-  },
-  {
-    id: "BR-1037",
-    email: "ops@partner-suite.io",
-    password: "Suite*304",
-    source: "Chat Log",
-    domain: "partner-suite.io",
-    date: "2025-09-18",
-    status: "Under Review",
-    orgId: "org-nimbus",
-    orgName: "Nimbus Retail",
-  },
-]
+const reverseStatusMap: Record<BreachRecord["status"], string> = {
+  "new": "New",
+  "under review": "Under Review",
+  "false positive": "False Positive",
+  "addressed": "Resolved",
+}
 
 const statusOptions = ["All Status", "New", "Under Review", "False Positive", "Resolved"]
+
+// Helper function to generate chart data from breach records
+const generateChartData = (records: BreachRecord[]) => {
+  if (!records || records.length === 0) {
+    return []
+  }
+
+  // Group breaches by date
+  const dateGroups: Record<string, { new: number; underReview: number; falsePositive: number; resolved: number }> = {}
+  
+  records.forEach((record) => {
+    if (!record.date) return
+    
+    // Format date to "MMM DD" format
+    const date = new Date(record.date)
+    if (isNaN(date.getTime())) return
+    
+    const dateKey = date.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
+    
+    if (!dateGroups[dateKey]) {
+      dateGroups[dateKey] = { new: 0, underReview: 0, falsePositive: 0, resolved: 0 }
+    }
+    
+    // Count by status
+    switch (record.status) {
+      case "new":
+        dateGroups[dateKey].new++
+        break
+      case "under review":
+        dateGroups[dateKey].underReview++
+        break
+      case "false positive":
+        dateGroups[dateKey].falsePositive++
+        break
+      case "addressed":
+        dateGroups[dateKey].resolved++
+        break
+    }
+  })
+  
+  // Convert to array and sort by date
+  const chartData = Object.entries(dateGroups)
+    .map(([date, counts]) => ({
+      date,
+      ...counts,
+    }))
+    .sort((a, b) => {
+      // Sort by date (parse back to Date for comparison)
+      const dateA = new Date(a.date + " " + new Date().getFullYear())
+      const dateB = new Date(b.date + " " + new Date().getFullYear())
+      return dateA.getTime() - dateB.getTime()
+    })
+  
+  // Limit to last 30 days or max 10 data points
+  return chartData.slice(-10)
+}
 
 export default function BreachedCredentialsPage() {
   const { toast } = useToast()
   const { selectedOrganizations } = useThreatHubUI()
-  const [records, setRecords] = useState(breachRecords)
-  const [searchQuery, setSearchQuery] = useState("")
-  const [statusFilter, setStatusFilter] = useState("All Status")
-  const [selectedRecordId, setSelectedRecordId] = useState<string | null>(null)
+  const { organizations, selectedOrganizationId } = useOrganizations()
+  
+  // Determine which organizations to fetch for
+  // Priority: selectedOrganizations > selectedOrganizationId > first org (default)
+  const orgsToFetch = useMemo(() => {
+    if (selectedOrganizations.length > 0) {
+      return selectedOrganizations
+    } else if (selectedOrganizationId) {
+      return [selectedOrganizationId]
+    } else if (organizations.length > 0) {
+      return [organizations[0].id]
+    }
+    return []
+  }, [selectedOrganizations, selectedOrganizationId, organizations])
+
+  // State for data
+  const [breachRecords, setBreachRecords] = useState<BreachRecord[]>([])
+  const [isLoading, setIsLoading] = useState(true)
+  const [error, setError] = useState<string | null>(null)
+  const [currentPage, setCurrentPage] = useState(1)
+  const [totalRecords, setTotalRecords] = useState(0)
+  const [pageInput, setPageInput] = useState("1")
+  // Initialize pageSize from localStorage, default to 25
+  const [pageSize, setPageSize] = useState(() => {
+    if (typeof window !== 'undefined') {
+      try {
+        const saved = localStorage.getItem('cubex-leaks-page-size')
+        if (saved) {
+          const parsed = parseInt(saved, 10)
+          // Explicitly check for NaN and valid values
+          if (!isNaN(parsed) && [10, 25, 50, 100].includes(parsed)) {
+            return parsed
+          }
+        }
+      } catch (error) {
+        // localStorage may be disabled or unavailable (e.g., private browsing)
+        console.warn('Failed to read page size from localStorage:', error)
+      }
+    }
+    return 25
+  })
+  
+  // State for UI
+  const [selectedRows, setSelectedRows] = useState<string[]>([])
+  const [searchTerm, setSearchTerm] = useState("")
+  const [statusFilter, setStatusFilter] = useState<string>("all")
+  const [selectedBreach, setSelectedBreach] = useState<BreachRecord | null>(null)
   const [isDrawerOpen, setIsDrawerOpen] = useState(false)
-  const [revealedPasswords, setRevealedPasswords] = useState<Record<string, boolean>>({})
+  const [showPasswords, setShowPasswords] = useState<Record<string, boolean>>({})
   const [drawerPasswordVisible, setDrawerPasswordVisible] = useState(false)
+  const [jsonCopied, setJsonCopied] = useState(false)
+  const [updatingStatusIds, setUpdatingStatusIds] = useState<Record<string, boolean>>({})
+  
+  const fetchingRef = useRef(false)
 
-  const dateRange = useMemo(() => {
-    const dates = records.map((record) => new Date(record.date))
-    const latest = new Date(Math.max(...dates.map((date) => date.getTime())))
-    const start = new Date(latest)
-    start.setDate(latest.getDate() - 30)
-    const format = (date: Date) => date.toISOString().slice(0, 10)
-    return { from: format(start), to: format(latest) }
-  }, [records])
-
-  const filteredRecords = useMemo(() => {
-    const normalized = searchQuery.trim().toLowerCase()
-    return records.filter((record) => {
-      const matchesOrg =
-        selectedOrganizations.length === 0 || selectedOrganizations.includes(record.orgId)
-      const matchesStatus = statusFilter === "All Status" || record.status === statusFilter
-      const matchesSearch =
-        !normalized ||
-        record.email.toLowerCase().includes(normalized) ||
-        record.domain.toLowerCase().includes(normalized) ||
-        record.source.toLowerCase().includes(normalized)
-      const recordDate = new Date(record.date)
-      const matchesDate =
-        recordDate >= new Date(dateRange.from) && recordDate <= new Date(dateRange.to)
-      return matchesOrg && matchesStatus && matchesSearch && matchesDate
-    })
-  }, [dateRange.from, dateRange.to, records, searchQuery, selectedOrganizations, statusFilter])
-
-  useEffect(() => {
-    if (!filteredRecords.length) {
-      setSelectedRecordId(null)
-      setIsDrawerOpen(false)
+  // Fetch breaches from API with server-side pagination
+  const fetchBreaches = useCallback(async () => {
+    if (fetchingRef.current || orgsToFetch.length === 0) {
       return
     }
-    if (selectedRecordId && !filteredRecords.some((record) => record.id === selectedRecordId)) {
-      setSelectedRecordId(filteredRecords[0].id)
+
+    fetchingRef.current = true
+    setIsLoading(true)
+    setError(null)
+    
+    try {
+      // Fetch current page from each organization separately and merge results
+      // Since the endpoint uses path parameter, we need separate calls for each org
+      const allBreachesPromises = orgsToFetch.map(orgId =>
+        breachService.getBreaches({
+          orgId,
+          page: currentPage,
+          limit: pageSize,
+        }).catch((err) => {
+          console.error(`Failed to fetch breaches for org ${orgId}:`, err)
+          return { items: [], total: 0, page: currentPage, pageSize }
+        })
+      )
+      
+      const allResponses = await Promise.all(allBreachesPromises)
+      
+      // Merge breaches from all organizations
+      const allBreaches = allResponses.flatMap(response => response.items)
+      const totalCount = allResponses.reduce((sum, response) => sum + response.total, 0)
+      
+      // Sort by date (newest first) or by ID (descending)
+      const sortedBreaches = allBreaches.sort((a, b) => {
+        // Try to sort by date first
+        if (a.date && b.date) {
+          return new Date(b.date).getTime() - new Date(a.date).getTime()
+        }
+        // Fallback to ID
+        return Number(b.id) - Number(a.id)
+      })
+      
+      setBreachRecords(sortedBreaches)
+      setTotalRecords(totalCount)
+      setCurrentPage(currentPage)
+    } catch (err: any) {
+      console.error("Failed to fetch breaches:", err)
+      setError(err.message || 'Failed to fetch breaches')
+      setBreachRecords([])
+      setTotalRecords(0)
+      toast({
+        title: "Error",
+        description: err.message || "Failed to fetch breaches",
+        variant: "destructive",
+      })
+    } finally {
+      setIsLoading(false)
+      fetchingRef.current = false
     }
-  }, [filteredRecords, selectedRecordId])
+  }, [orgsToFetch, currentPage, pageSize, toast])
 
-  const selectedRecord =
-    filteredRecords.find((record) => record.id === selectedRecordId) ?? filteredRecords[0]
+  // Fetch breaches when dependencies change
+  useEffect(() => {
+    if (orgsToFetch.length > 0) {
+      fetchBreaches()
+    }
+  }, [orgsToFetch, currentPage, pageSize, fetchBreaches])
 
-  const openDetails = (recordId: string) => {
-    setSelectedRecordId(recordId)
+  // Save pageSize to localStorage whenever it changes
+  useEffect(() => {
+    if (typeof window !== 'undefined') {
+      try {
+        localStorage.setItem('cubex-leaks-page-size', String(pageSize))
+      } catch (error) {
+        // localStorage may be disabled, quota exceeded, or unavailable
+        console.warn('Failed to save page size to localStorage:', error)
+      }
+    }
+  }, [pageSize])
+
+  // Reset page when organization or page size changes
+  useEffect(() => {
+    if (orgsToFetch.length > 0) {
+      setCurrentPage(1)
+      setPageInput("1")
+    }
+  }, [orgsToFetch, pageSize])
+
+  // Sync pageInput with page when page changes externally
+  useEffect(() => {
+    setPageInput(String(currentPage))
+  }, [currentPage])
+
+  // Filter and search logic with useMemo for performance
+  // Apply client-side filtering on the fetched page (server handles pagination)
+  const filteredData = useMemo(() => {
+    if (!breachRecords || breachRecords.length === 0) {
+      return []
+    }
+
+    const searchLower = searchTerm.toLowerCase().trim()
+    const hasSearch = searchLower.length > 0
+
+    // Apply search and status filters on the current page
+    return breachRecords.filter((record) => {
+      // Search filter - matches email, domain, source, or breach_id
+      const matchesSearch = !hasSearch || 
+        record.email.toLowerCase().includes(searchLower) ||
+        record.domain.toLowerCase().includes(searchLower) ||
+        record.source.toLowerCase().includes(searchLower) ||
+        record.breach_id.toLowerCase().includes(searchLower)
+      
+      // Status filter - map UI status to API status
+      const matchesStatus = statusFilter === "all" || record.status === statusFilter
+      
+      return matchesSearch && matchesStatus
+    })
+  }, [breachRecords, searchTerm, statusFilter])
+
+  // Calculate pagination based on total records from server
+  const totalPages = Math.max(1, Math.ceil(totalRecords / pageSize))
+  const showingFrom = totalRecords === 0 ? 0 : (currentPage - 1) * pageSize + 1
+  const showingTo = totalRecords === 0 ? 0 : Math.min(currentPage * pageSize, totalRecords)
+
+  const handlePageInputChange = (value: string) => {
+    setPageInput(value)
+  }
+
+  const handlePageInputSubmit = () => {
+    const pageNum = parseInt(pageInput, 10)
+    if (pageNum >= 1 && pageNum <= totalPages && !isNaN(pageNum)) {
+      setCurrentPage(pageNum)
+    } else {
+      setPageInput(String(currentPage))
+    }
+  }
+
+  const handlePageInputKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === "Enter") {
+      handlePageInputSubmit()
+      e.currentTarget.blur()
+    }
+  }
+
+  const handlePreviousPage = () => {
+    if (currentPage > 1) {
+      setCurrentPage(currentPage - 1)
+    }
+  }
+
+  const handleNextPage = () => {
+    if (currentPage < totalPages) {
+      setCurrentPage(currentPage + 1)
+    }
+  }
+
+  const handleSelectAll = (checked: boolean) => {
+    if (checked) {
+      setSelectedRows(filteredData.map((record) => record.breach_id))
+    } else {
+      setSelectedRows([])
+    }
+  }
+
+  const handleRowSelect = (id: string, checked: boolean) => {
+    if (checked) {
+      setSelectedRows([...selectedRows, id])
+    } else {
+      setSelectedRows(selectedRows.filter((rowId) => rowId !== id))
+    }
+  }
+
+  const handleStatusChange = async (breachId: string, newStatus: string) => {
+    // Find the record BEFORE updating state to get the database ID and old status
+    const record = breachRecords.find((r) => r.breach_id === breachId)
+    if (!record) return
+
+    const apiStatus = statusMap[newStatus] || newStatus.toLowerCase() as BreachRecord["status"]
+    const oldStatus = record.status // Store old status for potential revert
+    const cacheKey = breachId
+
+    // Optimistically update UI
+    setBreachRecords((prev) =>
+      prev.map((r) => (r.breach_id === breachId ? { ...r, status: apiStatus } : r))
+    )
+    if (selectedBreach && selectedBreach.breach_id === breachId) {
+      setSelectedBreach(prev => prev ? { ...prev, status: apiStatus } : null)
+    }
+
+    setUpdatingStatusIds(prev => ({ ...prev, [cacheKey]: true }))
+
+    try {
+      const response = await breachService.updateStatus(record.id, apiStatus)
+      
+      // Update with response data if available
+      // Preserve existing date if response doesn't include it or it's invalid
+      const existingRecord = breachRecords.find((r) => r.id === record.id)
+      const updatedRecord = {
+        ...record,
+        status: response.status,
+      }
+      setBreachRecords((prev) =>
+        prev.map((r) => (r.id === updatedRecord.id ? updatedRecord : r))
+      )
+      
+      toast({ title: "Status updated", description: `Status set to ${reverseStatusMap[apiStatus] || newStatus}.` })
+    } catch (err: any) {
+      console.error('Failed to update status:', err)
+      // Revert on error
+      setBreachRecords((prev) =>
+        prev.map((r) => (r.breach_id === breachId ? { ...r, status: oldStatus } : r))
+      )
+      if (selectedBreach && selectedBreach.breach_id === breachId) {
+        setSelectedBreach(prev => prev ? { ...prev, status: oldStatus } : null)
+      }
+      toast({
+        title: "Error",
+        description: err.message || "Failed to update status",
+        variant: "destructive",
+      })
+    } finally {
+      setUpdatingStatusIds(prev => ({ ...prev, [cacheKey]: false }))
+    }
+  }
+
+  // Generate chart data from actual breach records
+  const breachTrend = useMemo(() => generateChartData(breachRecords), [breachRecords])
+
+  const togglePasswordVisibility = (breachId: string) => {
+    setShowPasswords((prev) => ({
+      ...prev,
+      [breachId]: !prev[breachId],
+    }))
+  }
+
+  const handleCopyJson = () => {
+    if (selectedBreach) {
+      navigator.clipboard.writeText(JSON.stringify(selectedBreach.details, null, 2))
+      setJsonCopied(true)
+      setTimeout(() => setJsonCopied(false), 2000)
+    }
+  }
+
+  const openDetails = (breach: BreachRecord) => {
+    setSelectedBreach(breach)
     setIsDrawerOpen(true)
+    setJsonCopied(false)
   }
 
   const handleCopy = async (value: string) => {
@@ -158,12 +415,16 @@ export default function BreachedCredentialsPage() {
     }
   }
 
-  const handleStatusChange = (recordId: string, status: string) => {
-    toast({ title: "Status updated", description: `Status set to ${status}.` })
-    setRecords((prev) =>
-      prev.map((record) => (record.id === recordId ? { ...record, status } : record)),
-    )
-  }
+  // Update selected breach when records change
+  useEffect(() => {
+    if (breachRecords.length > 0) {
+      if (!selectedBreach || !breachRecords.some(record => record.breach_id === selectedBreach.breach_id)) {
+        setSelectedBreach(breachRecords[0])
+      }
+    } else {
+      setSelectedBreach(null)
+    }
+  }, [breachRecords, selectedBreach])
 
   const renderTooltip = ({ active, payload, label }: { active?: boolean; payload?: any[]; label?: string }) => {
     if (!active || !payload?.length) return null
@@ -258,13 +519,18 @@ export default function BreachedCredentialsPage() {
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
               <CardTitle>Breach Records</CardTitle>
-              <p className="text-xs text-muted-foreground">{filteredRecords.length} records found</p>
+              <div className="flex items-center gap-2 mt-1">
+                {isLoading && <Loader2 className="w-4 h-4 animate-spin text-muted-foreground" />}
+                <p className="text-xs text-muted-foreground">
+                  {totalRecords} records found
+                </p>
+              </div>
             </div>
             <div className="flex flex-wrap items-center gap-2">
               <Input
-                placeholder="Search by email, domain, source..."
-                value={searchQuery}
-                onChange={(event) => setSearchQuery(event.target.value)}
+                placeholder="Search by email, domain, source, or breach ID..."
+                value={searchTerm}
+                onChange={(event) => setSearchTerm(event.target.value)}
                 className="h-9 w-56"
               />
               <Select value={statusFilter} onValueChange={setStatusFilter}>
@@ -273,7 +539,7 @@ export default function BreachedCredentialsPage() {
                 </SelectTrigger>
                 <SelectContent>
                   {statusOptions.map((status) => (
-                    <SelectItem key={status} value={status}>
+                    <SelectItem key={status} value={status === "All Status" ? "all" : statusMap[status] || status.toLowerCase()}>
                       {status}
                     </SelectItem>
                   ))}
@@ -283,119 +549,242 @@ export default function BreachedCredentialsPage() {
           </div>
         </CardHeader>
         <CardContent>
-          <div className="overflow-x-auto">
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead className="w-10">
-                    <Checkbox disabled aria-label="Select all breach records" />
-                  </TableHead>
-                  <TableHead>Breach ID</TableHead>
-                  <TableHead>Email</TableHead>
-                  <TableHead />
-                  <TableHead>Password</TableHead>
-                  <TableHead>Source</TableHead>
-                  <TableHead>Domain</TableHead>
-                  <TableHead>Date</TableHead>
-                  <TableHead>Status</TableHead>
-                  <TableHead className="text-right">Details</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {filteredRecords.map((record) => {
-                  const isPasswordVisible = revealedPasswords[record.id]
-                  return (
-                    <TableRow key={record.id} className="hover:bg-muted/30">
-                      <TableCell>
-                        <Checkbox aria-label={`Select ${record.id}`} />
-                      </TableCell>
-                      <TableCell className="font-medium text-foreground">{record.id}</TableCell>
-                      <TableCell>{record.email}</TableCell>
-                      <TableCell>
-                        <Tooltip>
-                          <TooltipTrigger asChild>
-                            <button
-                              type="button"
-                              className="text-muted-foreground hover:text-foreground"
-                              onClick={() => handleCopy(record.email)}
-                            >
-                              <Copy className="h-4 w-4" />
-                            </button>
-                          </TooltipTrigger>
-                          <TooltipContent>Copy email</TooltipContent>
-                        </Tooltip>
-                      </TableCell>
-                      <TableCell>
-                        <div className="flex items-center gap-2">
-                          <span className="font-mono text-xs">
-                            {isPasswordVisible ? record.password : "••••••••"}
-                          </span>
-                          <button
-                            type="button"
-                            className="text-muted-foreground hover:text-foreground"
-                            onClick={() =>
-                              setRevealedPasswords((prev) => ({ ...prev, [record.id]: !prev[record.id] }))
-                            }
-                          >
-                            {isPasswordVisible ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                          </button>
-                        </div>
-                      </TableCell>
-                      <TableCell>{record.source}</TableCell>
-                      <TableCell>{record.domain}</TableCell>
-                      <TableCell>{record.date}</TableCell>
-                      <TableCell>
-                        <Select value={record.status} onValueChange={(value) => handleStatusChange(record.id, value)}>
-                          <SelectTrigger className="h-8 w-36">
-                            <SelectValue />
-                          </SelectTrigger>
-                          <SelectContent>
-                            {statusOptions
-                              .filter((status) => status !== "All Status")
-                              .map((status) => (
-                                <SelectItem key={status} value={status}>
-                                  {status}
-                                </SelectItem>
-                              ))}
-                          </SelectContent>
-                        </Select>
-                      </TableCell>
-                      <TableCell className="text-right">
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          className="bg-transparent"
-                          onClick={() => openDetails(record.id)}
-                        >
-                          <Eye className="mr-2 h-4 w-4" />
-                          Details
-                        </Button>
+          {isLoading ? (
+            <div className="flex items-center justify-center py-12">
+              <div className="flex items-center gap-2">
+                <Loader2 className="w-4 h-4 animate-spin" />
+                <p className="text-muted-foreground">Loading breaches...</p>
+              </div>
+            </div>
+          ) : error ? (
+            <div className="flex items-center justify-center py-12">
+              <p className="text-destructive">Error: {error}</p>
+            </div>
+          ) : (
+            <div className="overflow-x-auto">
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead className="w-10">
+                      <Checkbox
+                        checked={selectedRows.length === filteredData.length && filteredData.length > 0}
+                        onCheckedChange={handleSelectAll}
+                        aria-label="Select all breach records"
+                      />
+                    </TableHead>
+                    <TableHead>Breach ID</TableHead>
+                    <TableHead>Email</TableHead>
+                    <TableHead />
+                    <TableHead>Password</TableHead>
+                    <TableHead>Source</TableHead>
+                    <TableHead>Domain</TableHead>
+                    <TableHead>Date</TableHead>
+                    <TableHead>Status</TableHead>
+                    <TableHead className="text-right">Details</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {filteredData.length === 0 ? (
+                    <TableRow>
+                      <TableCell colSpan={10} className="text-center text-muted-foreground py-8">
+                        No breaches found
                       </TableCell>
                     </TableRow>
-                  )
-                })}
-              </TableBody>
-            </Table>
-          </div>
+                  ) : (
+                    filteredData.map((record) => {
+                      const isPasswordVisible = showPasswords[record.breach_id]
+                      const isUpdating = updatingStatusIds[record.breach_id]
+                      return (
+                        <TableRow key={record.breach_id} className="hover:bg-muted/30">
+                          <TableCell>
+                            <Checkbox
+                              checked={selectedRows.includes(record.breach_id)}
+                              onCheckedChange={(checked) => handleRowSelect(record.breach_id, checked as boolean)}
+                              aria-label={`Select ${record.breach_id}`}
+                            />
+                          </TableCell>
+                          <TableCell className="font-medium text-foreground">{record.breach_id}</TableCell>
+                          <TableCell>{record.email}</TableCell>
+                          <TableCell>
+                            <Tooltip>
+                              <TooltipTrigger asChild>
+                                <button
+                                  type="button"
+                                  className="text-muted-foreground hover:text-foreground"
+                                  onClick={() => handleCopy(record.email)}
+                                >
+                                  <Copy className="h-4 w-4" />
+                                </button>
+                              </TooltipTrigger>
+                              <TooltipContent>Copy email</TooltipContent>
+                            </Tooltip>
+                          </TableCell>
+                          <TableCell>
+                            <div className="flex items-center gap-2">
+                              <span className="font-mono text-xs">
+                                {isPasswordVisible ? record.password : "••••••••"}
+                              </span>
+                              <button
+                                type="button"
+                                className="text-muted-foreground hover:text-foreground"
+                                onClick={() => togglePasswordVisibility(record.breach_id)}
+                              >
+                                {isPasswordVisible ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                              </button>
+                            </div>
+                          </TableCell>
+                          <TableCell>{record.source}</TableCell>
+                          <TableCell>{record.domain}</TableCell>
+                          <TableCell>{record.date}</TableCell>
+                          <TableCell>
+                            <Select
+                              value={record.status}
+                              onValueChange={(value) => handleStatusChange(record.breach_id, value)}
+                              disabled={isUpdating}
+                            >
+                              <SelectTrigger className="h-8 w-[140px]">
+                                <SelectValue>
+                                  {isUpdating ? (
+                                    <Loader2 className="w-3 h-3 animate-spin" />
+                                  ) : (
+                                    reverseStatusMap[record.status] || record.status
+                                  )}
+                                </SelectValue>
+                              </SelectTrigger>
+                              <SelectContent>
+                                {statusOptions
+                                  .filter((status) => status !== "All Status")
+                                  .map((status) => {
+                                    const apiStatus = statusMap[status] || status.toLowerCase()
+                                    return (
+                                      <SelectItem key={status} value={apiStatus}>
+                                        {status}
+                                      </SelectItem>
+                                    )
+                                  })}
+                              </SelectContent>
+                            </Select>
+                          </TableCell>
+                          <TableCell className="text-right">
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              className="bg-transparent"
+                              onClick={() => openDetails(record)}
+                            >
+                              <Eye className="mr-2 h-4 w-4" />
+                              Details
+                            </Button>
+                          </TableCell>
+                        </TableRow>
+                      )
+                    })
+                  )}
+                </TableBody>
+              </Table>
+            </div>
+          )}
+
+          {totalPages > 1 && (
+            <div className="mt-4 flex items-center justify-between text-xs text-muted-foreground">
+              <div className="flex items-center gap-4">
+                <span>
+                  {totalRecords === 0
+                    ? "No records to display"
+                    : `Showing ${showingFrom}-${showingTo} of ${totalRecords} records`}
+                </span>
+                <div className="flex items-center gap-2">
+                  <span className="text-sm text-muted-foreground">Rows per page:</span>
+                  <Select
+                    value={String(pageSize)}
+                    onValueChange={(value) => {
+                      setPageSize(Number(value))
+                      setCurrentPage(1)
+                      setPageInput("1")
+                    }}
+                  >
+                    <SelectTrigger className="h-8 w-[80px]">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="10">10</SelectItem>
+                      <SelectItem value="25">25</SelectItem>
+                      <SelectItem value="50">50</SelectItem>
+                      <SelectItem value="100">100</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+              </div>
+              <div className="flex items-center gap-2">
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="bg-transparent"
+                  disabled={currentPage <= 1 || isLoading}
+                  onClick={handlePreviousPage}
+                >
+                  <ChevronLeft className="w-4 h-4" />
+                </Button>
+                <span className="text-sm">Page</span>
+                <Input
+                  type="number"
+                  min={1}
+                  max={totalPages}
+                  value={pageInput}
+                  onChange={(e) => handlePageInputChange(e.target.value)}
+                  onKeyDown={handlePageInputKeyDown}
+                  onBlur={handlePageInputSubmit}
+                  className="w-16 h-8 text-center text-sm [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none [-moz-appearance:textfield]"
+                />
+                <span className="text-sm">
+                  of {totalPages}
+                </span>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="bg-transparent"
+                  disabled={currentPage >= totalPages || isLoading || totalRecords === 0}
+                  onClick={handleNextPage}
+                >
+                  <ChevronRight className="w-4 h-4" />
+                </Button>
+              </div>
+            </div>
+          )}
         </CardContent>
       </Card>
 
-      <div
-        className={cn(
-          "fixed right-0 top-0 z-40 h-full w-full max-w-xl border-l border-border bg-background/95 shadow-2xl backdrop-blur transition-transform duration-300",
-          isDrawerOpen ? "translate-x-0" : "translate-x-full",
-          isDrawerOpen ? "pointer-events-auto" : "pointer-events-none",
-        )}
-        role="dialog"
-        aria-modal="false"
-      >
-        {selectedRecord && (
+      {selectedBreach && (
+        <>
+          {/* Backdrop overlay */}
+          {isDrawerOpen && (
+            <div
+              className="fixed inset-0 z-30 bg-black/20 backdrop-blur-sm"
+              onClick={() => setIsDrawerOpen(false)}
+              aria-hidden="true"
+            />
+          )}
+          <div
+            className={cn(
+              "fixed right-0 top-0 z-40 h-full w-full max-w-xl border-l border-border bg-background/95 shadow-2xl backdrop-blur transition-transform duration-300",
+              isDrawerOpen ? "translate-x-0" : "translate-x-full",
+              isDrawerOpen ? "pointer-events-auto" : "pointer-events-none",
+            )}
+            role="dialog"
+            aria-modal="true"
+            onClick={(e) => {
+              // Prevent closing when clicking inside the drawer
+              e.stopPropagation()
+            }}
+          >
           <div className="flex h-full flex-col">
             <div className="flex items-center justify-between border-b border-border p-4">
               <div>
                 <p className="text-xs uppercase tracking-[0.3em] text-muted-foreground">Breach Record</p>
-                <p className="mt-2 text-lg font-semibold text-foreground">{selectedRecord.id}</p>
-                <p className="text-xs text-muted-foreground">{selectedRecord.date}</p>
+                <p className="mt-2 text-lg font-semibold text-foreground">{selectedBreach.breach_id}</p>
+                <p className="text-xs text-muted-foreground">
+                  {selectedBreach.domain} • {selectedBreach.date}
+                </p>
               </div>
               <Button variant="ghost" size="icon" onClick={() => setIsDrawerOpen(false)}>
                 <X className="h-4 w-4" />
@@ -406,14 +795,14 @@ export default function BreachedCredentialsPage() {
                 <p className="text-sm font-semibold text-foreground">Basic Information</p>
                 <div className="grid gap-3 sm:grid-cols-2">
                   {[
-                    { label: "Email", value: selectedRecord.email },
+                    { label: "Email", value: selectedBreach.email },
                     {
                       label: "Password",
-                      value: drawerPasswordVisible ? selectedRecord.password : "••••••••",
+                      value: drawerPasswordVisible ? selectedBreach.password : "••••••••",
                       isPassword: true,
                     },
-                    { label: "Source", value: selectedRecord.source },
-                    { label: "Domain", value: selectedRecord.domain },
+                    { label: "Source", value: selectedBreach.source },
+                    { label: "Domain", value: selectedBreach.domain },
                   ].map((item) => (
                     <div key={item.label} className="rounded-lg border border-border/70 bg-muted/10 p-3">
                       <p className="text-[11px] uppercase tracking-wide text-muted-foreground">{item.label}</p>
@@ -433,25 +822,35 @@ export default function BreachedCredentialsPage() {
                   ))}
                   <div className="rounded-lg border border-border/70 bg-muted/10 p-3">
                     <p className="text-[11px] uppercase tracking-wide text-muted-foreground">Date</p>
-                    <p className="mt-2 text-sm font-semibold text-foreground">{selectedRecord.date}</p>
+                    <p className="mt-2 text-sm font-semibold text-foreground">{selectedBreach.date}</p>
                   </div>
                   <div className="rounded-lg border border-border/70 bg-muted/10 p-3">
                     <p className="text-[11px] uppercase tracking-wide text-muted-foreground">Status</p>
                     <Select
-                      value={selectedRecord.status}
-                      onValueChange={(value) => handleStatusChange(selectedRecord.id, value)}
+                      value={selectedBreach.status}
+                      onValueChange={(value) => handleStatusChange(selectedBreach.breach_id, value)}
+                      disabled={updatingStatusIds[selectedBreach.breach_id]}
                     >
-                      <SelectTrigger className="mt-2 h-8 w-full">
-                        <SelectValue />
+                      <SelectTrigger className="mt-2 h-9 w-full">
+                        <SelectValue>
+                          {updatingStatusIds[selectedBreach.breach_id] ? (
+                            <Loader2 className="w-3 h-3 animate-spin" />
+                          ) : (
+                            reverseStatusMap[selectedBreach.status] || selectedBreach.status
+                          )}
+                        </SelectValue>
                       </SelectTrigger>
                       <SelectContent>
                         {statusOptions
                           .filter((status) => status !== "All Status")
-                          .map((status) => (
-                            <SelectItem key={status} value={status}>
-                              {status}
-                            </SelectItem>
-                          ))}
+                          .map((status) => {
+                            const apiStatus = statusMap[status] || status.toLowerCase()
+                            return (
+                              <SelectItem key={status} value={apiStatus}>
+                                {status}
+                              </SelectItem>
+                            )
+                          })}
                       </SelectContent>
                     </Select>
                   </div>
@@ -461,19 +860,34 @@ export default function BreachedCredentialsPage() {
               <div className="space-y-3">
                 <div className="flex items-center justify-between">
                   <p className="text-sm font-semibold text-foreground">Raw JSON Details</p>
-                  <Button size="sm" variant="outline" className="bg-transparent" onClick={() => handleCopy(JSON.stringify(selectedRecord, null, 2))}>
-                    <FileJson className="mr-2 h-4 w-4" />
-                    Copy JSON
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="bg-transparent"
+                    onClick={handleCopyJson}
+                  >
+                    {jsonCopied ? (
+                      <>
+                        <Check className="mr-2 h-4 w-4" />
+                        Copied
+                      </>
+                    ) : (
+                      <>
+                        <FileJson className="mr-2 h-4 w-4" />
+                        Copy JSON
+                      </>
+                    )}
                   </Button>
                 </div>
-                <pre className="max-h-64 overflow-auto rounded-lg border border-border/70 bg-muted/10 p-3 text-xs text-foreground">
-                  {JSON.stringify(selectedRecord, null, 2)}
+                <pre className="max-h-[500px] overflow-auto rounded-lg border border-border/70 bg-muted/10 p-3 text-xs text-foreground">
+                  {JSON.stringify(selectedBreach.details, null, 2)}
                 </pre>
               </div>
             </div>
           </div>
-        )}
-      </div>
+        </div>
+        </>
+      )}
     </div>
   )
 }

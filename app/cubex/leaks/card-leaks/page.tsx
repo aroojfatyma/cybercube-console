@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useMemo, useState } from "react"
+import { useEffect, useMemo, useState, useRef } from "react"
 import {
   CartesianGrid,
   Legend,
@@ -392,15 +392,28 @@ export default function CardLeaksPage() {
         </CardContent>
       </Card>
 
-      <div
-        className={cn(
-          "fixed right-0 top-0 z-40 h-full w-full max-w-xl border-l border-border bg-background/95 shadow-2xl backdrop-blur transition-transform duration-300",
-          isDrawerOpen ? "translate-x-0" : "translate-x-full",
-          isDrawerOpen ? "pointer-events-auto" : "pointer-events-none",
+      <>
+        {/* Backdrop overlay */}
+        {isDrawerOpen && (
+          <div
+            className="fixed inset-0 z-30 bg-black/20 backdrop-blur-sm"
+            onClick={() => setIsDrawerOpen(false)}
+            aria-hidden="true"
+          />
         )}
-        role="dialog"
-        aria-modal="false"
-      >
+        <div
+          className={cn(
+            "fixed right-0 top-0 z-40 h-full w-full max-w-xl border-l border-border bg-background/95 shadow-2xl backdrop-blur transition-transform duration-300",
+            isDrawerOpen ? "translate-x-0" : "translate-x-full",
+            isDrawerOpen ? "pointer-events-auto" : "pointer-events-none",
+          )}
+          role="dialog"
+          aria-modal="true"
+          onClick={(e) => {
+            // Prevent closing when clicking inside the drawer
+            e.stopPropagation()
+          }}
+        >
         {selectedRecord && (
           <div className="flex h-full flex-col">
             <div className="flex items-center justify-between border-b border-border p-4">
@@ -484,6 +497,7 @@ export default function CardLeaksPage() {
           </div>
         )}
       </div>
+      </>
     </div>
   )
 }
