@@ -1,6 +1,7 @@
 "use client"
 
 import { useEffect, useMemo, useState, useCallback, useRef } from "react"
+import { useTheme } from "next-themes"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
@@ -13,7 +14,7 @@ import { CubeXLeaksTabs } from "@/components/cubex-leaks-tabs"
 import { useThreatHubUI } from "@/hooks/use-threat-hub-ui"
 import { useOrganizations } from "@/hooks/use-organizations"
 import { cn } from "@/lib/utils"
-import { Copy, Eye, EyeOff, ShieldAlert, User, Users, X, RefreshCw, Loader2, ChevronLeft, ChevronRight, Download } from "lucide-react"
+import { Copy, Eye, EyeOff, ShieldAlert, User, Users, X, RefreshCw, Loader2, ChevronLeft, ChevronRight, Download, ArrowUp, ArrowDown, ArrowUpDown } from "lucide-react"
 import { infostealerService } from "./services/infostealer-service"
 import { InfostealerLog, InfostealerType } from "@/types/leaks"
 import { store } from "@/store"
@@ -34,6 +35,7 @@ const reverseCategoryMap: Record<InfostealerType, string> = {
 
 export default function LeaksPage() {
   const { toast } = useToast()
+  const { theme } = useTheme()
   const { selectedOrganizations } = useThreatHubUI()
   const { organizations, selectedOrganizationId } = useOrganizations()
   
@@ -92,6 +94,10 @@ export default function LeaksPage() {
   const [drawerPasswordVisible, setDrawerPasswordVisible] = useState(false)
   const [updatingStatusIds, setUpdatingStatusIds] = useState<Record<string, boolean>>({})
   const [isRefreshing, setIsRefreshing] = useState(false)
+  
+  // Sorting state
+  const [sortColumn, setSortColumn] = useState<"ID" | "URL" | "Username" | "Status" | "Date">("Date")
+  const [sortDirection, setSortDirection] = useState<"asc" | "desc">("desc")
   
   const fetchingRef = useRef(false)
 
@@ -363,6 +369,56 @@ export default function LeaksPage() {
     }
   }, [logs, selectedLog])
 
+  // Get theme-aware colors for each card category
+  const getCardColors = (categoryId: InfostealerType, isActive: boolean) => {
+    const isLight = theme === "cyber-light"
+    
+    if (categoryId === "EMPLOYEE") {
+      // Employees: dark purplish-blue background, magenta icon
+      return {
+        bg: isLight ? "bg-[#E8E4F0]" : "bg-[#2A2A47]", // Light: lighter purple, Dark/Cube: dark purplish-blue
+        icon: "text-[#C084FC]", // Magenta icon for all themes
+        border: isActive 
+          ? (isLight ? "border-[#C084FC]/40" : "border-[#C084FC]/60")
+          : (isLight ? "border-[#D4C5E8]/50" : "border-[#3A3A5A]/70"),
+        badgeBg: isLight ? "bg-[#C084FC]/30" : "bg-[#3A3A5A]",
+        badgeText: isLight ? "text-[#6B21A8]" : "text-white",
+        text: isLight ? "text-[#1E1B4B]" : "text-white",
+        textMuted: isLight ? "text-[#6B21A8]/70" : "text-white/70"
+      }
+    } else if (categoryId === "THIRD_PARTY") {
+      // Third Party: dark brown/reddish-brown background, magenta icon
+      return {
+        bg: isLight ? "bg-[#F5E6D9]" : "bg-[#5C3D2E]", // Light: lighter brown, Dark/Cube: dark brown
+        icon: "text-[#C084FC]", // Magenta icon for all themes
+        border: isActive
+          ? (isLight ? "border-[#C084FC]/40" : "border-[#C084FC]/60")
+          : (isLight ? "border-[#E8D4C0]/50" : "border-[#6B4A3A]/70"),
+        badgeBg: isLight ? "bg-[#C084FC]/30" : "bg-[#6B4A3A]",
+        badgeText: isLight ? "text-[#6B21A8]" : "text-white",
+        text: isLight ? "text-[#78350F]" : "text-white",
+        textMuted: isLight ? "text-[#78350F]/70" : "text-white/70"
+      }
+    } else {
+      // Customers: dark forest green background, light greenish-blue icon, border when active
+      return {
+        bg: isLight ? "bg-[#E0F0E8]" : "bg-[#2E473D]", // Light: lighter green, Dark/Cube: dark forest green
+        icon: isLight ? "text-[#4A9B6E]" : "text-[#87D0A2]", // Light greenish-blue icon
+        border: isActive
+          ? (isLight ? "border-[#4A9B6E]/60" : "border-[#8A9AFF]/60") // Light blue/purple border when active
+          : (isLight ? "border-[#C8E6D4]/50" : "border-[#3A5A4A]/70"),
+        badgeBg: isActive 
+          ? (isLight ? "bg-[#6C7DD7]/40" : "bg-[#6C7DD7]") // Muted light purple/blue when active
+          : (isLight ? "bg-[#4A9B6E]/30" : "bg-[#3A5A4A]"),
+        badgeText: isActive 
+          ? (isLight ? "text-[#4C1D95]" : "text-white")
+          : (isLight ? "text-[#065F46]" : "text-white"),
+        text: isLight ? "text-[#065F46]" : "text-white",
+        textMuted: isLight ? "text-[#065F46]/70" : "text-white/70"
+      }
+    }
+  }
+
   const categories = [
     {
       id: "EMPLOYEE" as InfostealerType,
@@ -397,6 +453,78 @@ export default function LeaksPage() {
       toast({ title: "Copy failed", description: "Unable to copy value." })
     }
   }
+
+  const handleSort = (column: "ID" | "URL" | "Username" | "Status" | "Date") => {
+    if (sortColumn === column) {
+      // Toggle direction if clicking the same column
+      setSortDirection(sortDirection === "asc" ? "desc" : "asc")
+    } else {
+      // Set new column with default descending direction
+      setSortColumn(column)
+      setSortDirection("desc")
+    }
+  }
+
+  // Sort logs based on selected column and direction
+  const sortedLogs = useMemo(() => {
+    const sorted = [...logs]
+    
+    sorted.sort((a, b) => {
+      let comparison = 0
+      
+      switch (sortColumn) {
+        case "ID": {
+          const idA = String(a.id || "").toLowerCase()
+          const idB = String(b.id || "").toLowerCase()
+          comparison = idA.localeCompare(idB)
+          break
+        }
+        case "URL": {
+          const urlA = (a.url || "").toLowerCase()
+          const urlB = (b.url || "").toLowerCase()
+          comparison = urlA.localeCompare(urlB)
+          break
+        }
+        case "Username": {
+          const usernameA = (a.username || "").toLowerCase()
+          const usernameB = (b.username || "").toLowerCase()
+          comparison = usernameA.localeCompare(usernameB)
+          break
+        }
+        case "Status": {
+          const statusA = (a.status || "").toLowerCase()
+          const statusB = (b.status || "").toLowerCase()
+          comparison = statusA.localeCompare(statusB)
+          break
+        }
+        case "Date": {
+          // Sort by date
+          let dateA: Date
+          let dateB: Date
+          
+          try {
+            dateA = a.date ? new Date(a.date) : new Date(0)
+          } catch {
+            dateA = new Date(0)
+          }
+          
+          try {
+            dateB = b.date ? new Date(b.date) : new Date(0)
+          } catch {
+            dateB = new Date(0)
+          }
+          
+          comparison = dateA.getTime() - dateB.getTime()
+          break
+        }
+      }
+      
+      // Apply sort direction
+      return sortDirection === "asc" ? comparison : -comparison
+    })
+    
+    return sorted
+  }, [logs, sortColumn, sortDirection])
 
   return (
     <div className="space-y-6">
@@ -436,29 +564,41 @@ export default function LeaksPage() {
           const Icon = category.icon
           const count = counts[category.id] ?? 0
           const isActive = selectedCategory === category.id
+          const colors = getCardColors(category.id, isActive)
           return (
             <button
               key={category.id}
               type="button"
               onClick={() => handleCategorySelect(category.id)}
               className={cn(
-                "relative rounded-xl border border-border/70 bg-card/70 p-4 text-left transition hover:border-border/90",
-                isActive && "border-primary/60 shadow-sm",
+                "relative rounded-xl p-4 text-left transition-all",
+                colors.bg,
+                isActive ? "border-2 shadow-sm" : "border",
+                colors.border
               )}
             >
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-3">
-                  <div className="flex h-10 w-10 items-center justify-center rounded-lg border border-border/70 bg-muted/10">
-                    <Icon className="h-5 w-5 text-muted-foreground" />
+                  <div className={cn(
+                    "flex h-10 w-10 items-center justify-center rounded-lg border",
+                    theme === "cyber-light" ? "border-black/10 bg-white/20" : "border-white/10 bg-white/5"
+                  )}>
+                    <Icon className={cn("h-5 w-5", colors.icon)} />
                   </div>
                   <div>
-                    <p className="text-sm font-semibold text-foreground">{category.name}</p>
-                    <p className="text-xs text-muted-foreground">{category.description}</p>
+                    <p className={cn("text-sm font-semibold", colors.text)}>{category.name}</p>
+                    <p className={cn("text-xs", colors.textMuted)}>{category.description}</p>
                   </div>
                 </div>
-                <Badge variant="secondary">{count}</Badge>
+                <Badge className={cn(
+                  colors.badgeBg, 
+                  colors.badgeText, 
+                  "border-0 font-semibold min-w-[2rem] h-8 px-3 text-sm flex items-center justify-center rounded-md"
+                )}>
+                  {count}
+                </Badge>
               </div>
-              <div className="mt-4 text-xs text-muted-foreground">
+              <div className={cn("mt-4 text-xs", colors.textMuted)}>
                 {count} {count === 1 ? "record" : "records"} found
               </div>
             </button>
@@ -506,12 +646,92 @@ export default function LeaksPage() {
             <Table>
               <TableHeader className="sticky top-0 z-10 bg-card">
                 <TableRow>
-                  <TableHead>ID</TableHead>
-                  <TableHead>URL</TableHead>
-                  <TableHead>Username</TableHead>
+                  <TableHead 
+                    className="cursor-pointer hover:bg-muted/50 select-none"
+                    onClick={() => handleSort("ID")}
+                  >
+                    <div className="flex items-center gap-1">
+                      ID
+                      {sortColumn === "ID" ? (
+                        sortDirection === "asc" ? (
+                          <ArrowUp className="h-3 w-3" />
+                        ) : (
+                          <ArrowDown className="h-3 w-3" />
+                        )
+                      ) : (
+                        <ArrowUpDown className="h-3 w-3 text-muted-foreground" />
+                      )}
+                    </div>
+                  </TableHead>
+                  <TableHead 
+                    className="cursor-pointer hover:bg-muted/50 select-none"
+                    onClick={() => handleSort("URL")}
+                  >
+                    <div className="flex items-center gap-1">
+                      URL
+                      {sortColumn === "URL" ? (
+                        sortDirection === "asc" ? (
+                          <ArrowUp className="h-3 w-3" />
+                        ) : (
+                          <ArrowDown className="h-3 w-3" />
+                        )
+                      ) : (
+                        <ArrowUpDown className="h-3 w-3 text-muted-foreground" />
+                      )}
+                    </div>
+                  </TableHead>
+                  <TableHead 
+                    className="cursor-pointer hover:bg-muted/50 select-none"
+                    onClick={() => handleSort("Username")}
+                  >
+                    <div className="flex items-center gap-1">
+                      Username
+                      {sortColumn === "Username" ? (
+                        sortDirection === "asc" ? (
+                          <ArrowUp className="h-3 w-3" />
+                        ) : (
+                          <ArrowDown className="h-3 w-3" />
+                        )
+                      ) : (
+                        <ArrowUpDown className="h-3 w-3 text-muted-foreground" />
+                      )}
+                    </div>
+                  </TableHead>
                   <TableHead>Password</TableHead>
-                  <TableHead>Status</TableHead>
-                  <TableHead>Date</TableHead>
+                  <TableHead 
+                    className="cursor-pointer hover:bg-muted/50 select-none"
+                    onClick={() => handleSort("Status")}
+                  >
+                    <div className="flex items-center gap-1">
+                      Status
+                      {sortColumn === "Status" ? (
+                        sortDirection === "asc" ? (
+                          <ArrowUp className="h-3 w-3" />
+                        ) : (
+                          <ArrowDown className="h-3 w-3" />
+                        )
+                      ) : (
+                        <ArrowUpDown className="h-3 w-3 text-muted-foreground" />
+                      )}
+                    </div>
+                  </TableHead>
+                  <TableHead 
+                    className="cursor-pointer hover:bg-muted/50 select-none"
+                    onClick={() => handleSort("Date")}
+                  >
+                    <div className="flex items-center gap-1">
+                      Date
+                      {sortColumn === "Date" ? (
+                        sortDirection === "asc" ? (
+                          <ArrowUp className="h-3 w-3" />
+                        ) : (
+                          <ArrowDown className="h-3 w-3" />
+                        )
+                      ) : (
+                        <ArrowUpDown className="h-3 w-3 text-muted-foreground" />
+                      )}
+                    </div>
+                  </TableHead>
                   <TableHead className="text-right">Actions</TableHead>
                 </TableRow>
               </TableHeader>
@@ -532,7 +752,7 @@ export default function LeaksPage() {
                     </TableCell>
                   </TableRow>
                 ) : (
-                  logs.map((log) => {
+                  sortedLogs.map((log) => {
                     const logKey = String(log.id)
                     const hasPassword = Boolean(log.password)
                     const isPasswordVisible = visiblePasswords[logKey]
@@ -624,7 +844,7 @@ export default function LeaksPage() {
               </TableBody>
             </Table>
           </div>
-          {totalPages > 1 && (
+          {totalRecords > 0 && (
             <div className="mt-4 flex items-center justify-between text-xs text-muted-foreground">
               <div className="flex items-center gap-4">
                 <span>
@@ -654,40 +874,42 @@ export default function LeaksPage() {
                   </Select>
                 </div>
               </div>
-              <div className="flex items-center gap-2">
-                <Button
-                  size="sm"
-                  variant="outline"
-                  className="bg-transparent"
-                  disabled={page <= 1 || isLoading}
-                  onClick={() => setPage((prev) => Math.max(prev - 1, 1))}
-                >
-                  <ChevronLeft className="w-4 h-4" />
-                </Button>
-                <span className="text-sm">Page</span>
-                <Input
-                  type="number"
-                  min={1}
-                  max={totalPages}
-                  value={pageInput}
-                  onChange={(e) => handlePageInputChange(e.target.value)}
-                  onKeyDown={handlePageInputKeyDown}
-                  onBlur={handlePageInputSubmit}
-                  className="w-16 h-8 text-center text-sm [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none [-moz-appearance:textfield]"
-                />
-                <span className="text-sm">
-                  of {totalPages}
-                </span>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  className="bg-transparent"
-                  disabled={page >= totalPages || isLoading || totalRecords === 0}
-                  onClick={() => setPage((prev) => prev + 1)}
-                >
-                  <ChevronRight className="w-4 h-4" />
-                </Button>
-              </div>
+              {totalPages > 1 && (
+                <div className="flex items-center gap-2">
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="bg-transparent"
+                    disabled={page <= 1 || isLoading}
+                    onClick={() => setPage((prev) => Math.max(prev - 1, 1))}
+                  >
+                    <ChevronLeft className="w-4 h-4" />
+                  </Button>
+                  <span className="text-sm">Page</span>
+                  <Input
+                    type="number"
+                    min={1}
+                    max={totalPages}
+                    value={pageInput}
+                    onChange={(e) => handlePageInputChange(e.target.value)}
+                    onKeyDown={handlePageInputKeyDown}
+                    onBlur={handlePageInputSubmit}
+                    className="w-16 h-8 text-center text-sm [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none [-moz-appearance:textfield]"
+                  />
+                  <span className="text-sm">
+                    of {totalPages}
+                  </span>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="bg-transparent"
+                    disabled={page >= totalPages || isLoading || totalRecords === 0}
+                    onClick={() => setPage((prev) => prev + 1)}
+                  >
+                    <ChevronRight className="w-4 h-4" />
+                  </Button>
+                </div>
+              )}
             </div>
           )}
         </CardContent>

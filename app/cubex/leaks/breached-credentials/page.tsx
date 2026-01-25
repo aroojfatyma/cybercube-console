@@ -2,10 +2,10 @@
 
 import { useEffect, useMemo, useState, useCallback, useRef } from "react"
 import {
+  Bar,
+  BarChart,
   CartesianGrid,
   Legend,
-  Line,
-  LineChart,
   Tooltip as RechartsTooltip,
   XAxis,
   YAxis,
@@ -23,7 +23,7 @@ import { CubeXLeaksTabs } from "@/components/cubex-leaks-tabs"
 import { useThreatHubUI } from "@/hooks/use-threat-hub-ui"
 import { useOrganizations } from "@/hooks/use-organizations"
 import { cn } from "@/lib/utils"
-import { Copy, Download, Eye, EyeOff, FileJson, X, Loader2, ChevronLeft, ChevronRight, Check } from "lucide-react"
+import { Copy, Download, Eye, EyeOff, FileJson, X, Loader2, ChevronLeft, ChevronRight, Check, ArrowUp, ArrowDown, ArrowUpDown } from "lucide-react"
 import { breachService } from "../services/breach-service"
 import { BreachRecord } from "@/types/leaks"
 
@@ -51,54 +51,52 @@ const generateChartData = (records: BreachRecord[]) => {
     return []
   }
 
-  // Group breaches by date
-  const dateGroups: Record<string, { new: number; underReview: number; falsePositive: number; resolved: number }> = {}
+  // Group breaches by source
+  const sourceGroups: Record<string, { new: number; underReview: number; falsePositive: number; resolved: number }> = {}
   
   records.forEach((record) => {
-    if (!record.date) return
+    if (!record.source) return
     
-    // Format date to "MMM DD" format
-    const date = new Date(record.date)
-    if (isNaN(date.getTime())) return
+    const sourceKey = record.source.trim() || "Unknown"
     
-    const dateKey = date.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
-    
-    if (!dateGroups[dateKey]) {
-      dateGroups[dateKey] = { new: 0, underReview: 0, falsePositive: 0, resolved: 0 }
+    if (!sourceGroups[sourceKey]) {
+      sourceGroups[sourceKey] = { new: 0, underReview: 0, falsePositive: 0, resolved: 0 }
     }
     
     // Count by status
     switch (record.status) {
       case "new":
-        dateGroups[dateKey].new++
+        sourceGroups[sourceKey].new++
         break
       case "under review":
-        dateGroups[dateKey].underReview++
+        sourceGroups[sourceKey].underReview++
         break
       case "false positive":
-        dateGroups[dateKey].falsePositive++
+        sourceGroups[sourceKey].falsePositive++
         break
       case "addressed":
-        dateGroups[dateKey].resolved++
+        sourceGroups[sourceKey].resolved++
         break
     }
   })
   
-  // Convert to array and sort by date
-  const chartData = Object.entries(dateGroups)
-    .map(([date, counts]) => ({
-      date,
+  // Convert to array and sort by total count (descending), then alphabetically
+  const chartData = Object.entries(sourceGroups)
+    .map(([source, counts]) => ({
+      source,
       ...counts,
+      total: counts.new + counts.underReview + counts.falsePositive + counts.resolved,
     }))
     .sort((a, b) => {
-      // Sort by date (parse back to Date for comparison)
-      const dateA = new Date(a.date + " " + new Date().getFullYear())
-      const dateB = new Date(b.date + " " + new Date().getFullYear())
-      return dateA.getTime() - dateB.getTime()
+      // Sort by total count first (descending), then alphabetically by source name
+      if (b.total !== a.total) {
+        return b.total - a.total
+      }
+      return a.source.localeCompare(b.source)
     })
   
-  // Limit to last 30 days or max 10 data points
-  return chartData.slice(-10)
+  // Limit to top 10 sources by count
+  return chartData.slice(0, 10)
 }
 
 export default function BreachedCredentialsPage() {
@@ -150,6 +148,10 @@ export default function BreachedCredentialsPage() {
   const [selectedRows, setSelectedRows] = useState<string[]>([])
   const [searchTerm, setSearchTerm] = useState("")
   const [statusFilter, setStatusFilter] = useState<string>("all")
+  
+  // Sorting state
+  const [sortColumn, setSortColumn] = useState<"Breach ID" | "Email" | "Source" | "Status">("Breach ID")
+  const [sortDirection, setSortDirection] = useState<"asc" | "desc">("desc")
   const [selectedBreach, setSelectedBreach] = useState<BreachRecord | null>(null)
   const [isDrawerOpen, setIsDrawerOpen] = useState(false)
   const [showPasswords, setShowPasswords] = useState<Record<string, boolean>>({})
@@ -250,6 +252,17 @@ export default function BreachedCredentialsPage() {
     setPageInput(String(currentPage))
   }, [currentPage])
 
+  const handleSort = (column: "Breach ID" | "Email" | "Source" | "Status") => {
+    if (sortColumn === column) {
+      // Toggle direction if clicking the same column
+      setSortDirection(sortDirection === "asc" ? "desc" : "asc")
+    } else {
+      // Set new column with default descending direction
+      setSortColumn(column)
+      setSortDirection("desc")
+    }
+  }
+
   // Filter and search logic with useMemo for performance
   // Apply client-side filtering on the fetched page (server handles pagination)
   const filteredData = useMemo(() => {
@@ -261,7 +274,7 @@ export default function BreachedCredentialsPage() {
     const hasSearch = searchLower.length > 0
 
     // Apply search and status filters on the current page
-    return breachRecords.filter((record) => {
+    const filtered = breachRecords.filter((record) => {
       // Search filter - matches email, domain, source, or breach_id
       const matchesSearch = !hasSearch || 
         record.email.toLowerCase().includes(searchLower) ||
@@ -274,7 +287,45 @@ export default function BreachedCredentialsPage() {
       
       return matchesSearch && matchesStatus
     })
-  }, [breachRecords, searchTerm, statusFilter])
+
+    // Sort filtered data
+    const sorted = [...filtered]
+    sorted.sort((a, b) => {
+      let comparison = 0
+      
+      switch (sortColumn) {
+        case "Breach ID": {
+          const idA = (a.breach_id || "").toLowerCase()
+          const idB = (b.breach_id || "").toLowerCase()
+          comparison = idA.localeCompare(idB)
+          break
+        }
+        case "Email": {
+          const emailA = (a.email || "").toLowerCase()
+          const emailB = (b.email || "").toLowerCase()
+          comparison = emailA.localeCompare(emailB)
+          break
+        }
+        case "Source": {
+          const sourceA = (a.source || "").toLowerCase()
+          const sourceB = (b.source || "").toLowerCase()
+          comparison = sourceA.localeCompare(sourceB)
+          break
+        }
+        case "Status": {
+          const statusA = (a.status || "").toLowerCase()
+          const statusB = (b.status || "").toLowerCase()
+          comparison = statusA.localeCompare(statusB)
+          break
+        }
+      }
+      
+      // Apply sort direction
+      return sortDirection === "asc" ? comparison : -comparison
+    })
+    
+    return sorted
+  }, [breachRecords, searchTerm, statusFilter, sortColumn, sortDirection])
 
   // Calculate pagination based on total records from server
   const totalPages = Math.max(1, Math.ceil(totalRecords / pageSize))
@@ -468,8 +519,8 @@ export default function BreachedCredentialsPage() {
 
       <Card className="border-border/70 bg-card/70">
         <CardHeader className="space-y-2">
-          <CardTitle>Credential Breaches Over Time</CardTitle>
-          <p className="text-xs text-muted-foreground">Status movement across the selected period.</p>
+          <CardTitle>Credential Breaches by Source</CardTitle>
+          <p className="text-xs text-muted-foreground">Status breakdown by breach source.</p>
         </CardHeader>
         <CardContent>
           {breachTrend.length === 0 ? (
@@ -486,29 +537,29 @@ export default function BreachedCredentialsPage() {
                 resolved: { label: "Resolved", color: "#22c55e" },
               }}
             >
-              <LineChart data={breachTrend}>
-                <CartesianGrid strokeDasharray="4 4" />
-                <XAxis dataKey="date" tickLine={false} axisLine={false} />
+              <BarChart data={breachTrend}>
+                <XAxis 
+                  dataKey="source" 
+                  tickLine={false} 
+                  axisLine={false} 
+                  angle={0} 
+                  textAnchor="middle"
+                  tick={{ fontSize: 13, fill: 'currentColor', fontWeight: 500 }}
+                  height={60}
+                  interval={0}
+                />
                 <YAxis tickLine={false} axisLine={false} />
-                <RechartsTooltip content={renderTooltip} />
+                <RechartsTooltip 
+                  content={renderTooltip}
+                  cursor={{ fill: 'rgba(0, 0, 0, 0.05)' }}
+                  offset={10}
+                />
                 <Legend />
-                <Line dataKey="new" name="New" stroke="var(--color-new)" strokeWidth={2} dot={false} />
-                <Line
-                  dataKey="underReview"
-                  name="Under Review"
-                  stroke="var(--color-underReview)"
-                  strokeWidth={2}
-                  dot={false}
-                />
-                <Line
-                  dataKey="falsePositive"
-                  name="False Positive"
-                  stroke="var(--color-falsePositive)"
-                  strokeWidth={2}
-                  dot={false}
-                />
-                <Line dataKey="resolved" name="Resolved" stroke="var(--color-resolved)" strokeWidth={2} dot={false} />
-              </LineChart>
+                <Bar dataKey="new" name="New" fill="var(--color-new)" />
+                <Bar dataKey="underReview" name="Under Review" fill="var(--color-underReview)" />
+                <Bar dataKey="falsePositive" name="False Positive" fill="var(--color-falsePositive)" />
+                <Bar dataKey="resolved" name="Resolved" fill="var(--color-resolved)" />
+              </BarChart>
             </ChartContainer>
           )}
         </CardContent>
@@ -572,21 +623,83 @@ export default function BreachedCredentialsPage() {
                         aria-label="Select all breach records"
                       />
                     </TableHead>
-                    <TableHead>Breach ID</TableHead>
-                    <TableHead>Email</TableHead>
+                    <TableHead 
+                      className="cursor-pointer hover:bg-muted/50 select-none"
+                      onClick={() => handleSort("Breach ID")}
+                    >
+                      <div className="flex items-center gap-1">
+                        Breach ID
+                        {sortColumn === "Breach ID" ? (
+                          sortDirection === "asc" ? (
+                            <ArrowUp className="h-3 w-3" />
+                          ) : (
+                            <ArrowDown className="h-3 w-3" />
+                          )
+                        ) : (
+                          <ArrowUpDown className="h-3 w-3 text-muted-foreground" />
+                        )}
+                      </div>
+                    </TableHead>
+                    <TableHead 
+                      className="cursor-pointer hover:bg-muted/50 select-none"
+                      onClick={() => handleSort("Email")}
+                    >
+                      <div className="flex items-center gap-1">
+                        Email
+                        {sortColumn === "Email" ? (
+                          sortDirection === "asc" ? (
+                            <ArrowUp className="h-3 w-3" />
+                          ) : (
+                            <ArrowDown className="h-3 w-3" />
+                          )
+                        ) : (
+                          <ArrowUpDown className="h-3 w-3 text-muted-foreground" />
+                        )}
+                      </div>
+                    </TableHead>
                     <TableHead />
                     <TableHead>Password</TableHead>
-                    <TableHead>Source</TableHead>
-                    <TableHead>Domain</TableHead>
-                    <TableHead>Date</TableHead>
-                    <TableHead>Status</TableHead>
-                    <TableHead className="text-right">Details</TableHead>
+                    <TableHead 
+                      className="cursor-pointer hover:bg-muted/50 select-none"
+                      onClick={() => handleSort("Source")}
+                    >
+                      <div className="flex items-center gap-1">
+                        Source
+                        {sortColumn === "Source" ? (
+                          sortDirection === "asc" ? (
+                            <ArrowUp className="h-3 w-3" />
+                          ) : (
+                            <ArrowDown className="h-3 w-3" />
+                          )
+                        ) : (
+                          <ArrowUpDown className="h-3 w-3 text-muted-foreground" />
+                        )}
+                      </div>
+                    </TableHead>
+                    <TableHead 
+                      className="cursor-pointer hover:bg-muted/50 select-none"
+                      onClick={() => handleSort("Status")}
+                    >
+                      <div className="flex items-center gap-1">
+                        Status
+                        {sortColumn === "Status" ? (
+                          sortDirection === "asc" ? (
+                            <ArrowUp className="h-3 w-3" />
+                          ) : (
+                            <ArrowDown className="h-3 w-3" />
+                          )
+                        ) : (
+                          <ArrowUpDown className="h-3 w-3 text-muted-foreground" />
+                        )}
+                      </div>
+                    </TableHead>
+                    <TableHead>Details</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
                   {filteredData.length === 0 ? (
                     <TableRow>
-                      <TableCell colSpan={10} className="text-center text-muted-foreground py-8">
+                      <TableCell colSpan={8} className="text-center text-muted-foreground py-8">
                         No breaches found
                       </TableCell>
                     </TableRow>
@@ -634,8 +747,6 @@ export default function BreachedCredentialsPage() {
                             </div>
                           </TableCell>
                           <TableCell>{record.source}</TableCell>
-                          <TableCell>{record.domain}</TableCell>
-                          <TableCell>{record.date}</TableCell>
                           <TableCell>
                             <Select
                               value={record.status}
@@ -665,7 +776,7 @@ export default function BreachedCredentialsPage() {
                               </SelectContent>
                             </Select>
                           </TableCell>
-                          <TableCell className="text-right">
+                          <TableCell>
                             <Button
                               size="sm"
                               variant="outline"
@@ -685,7 +796,7 @@ export default function BreachedCredentialsPage() {
             </div>
           )}
 
-          {totalPages > 1 && (
+          {totalRecords > 0 && (
             <div className="mt-4 flex items-center justify-between text-xs text-muted-foreground">
               <div className="flex items-center gap-4">
                 <span>
@@ -715,40 +826,42 @@ export default function BreachedCredentialsPage() {
                   </Select>
                 </div>
               </div>
-              <div className="flex items-center gap-2">
-                <Button
-                  size="sm"
-                  variant="outline"
-                  className="bg-transparent"
-                  disabled={currentPage <= 1 || isLoading}
-                  onClick={handlePreviousPage}
-                >
-                  <ChevronLeft className="w-4 h-4" />
-                </Button>
-                <span className="text-sm">Page</span>
-                <Input
-                  type="number"
-                  min={1}
-                  max={totalPages}
-                  value={pageInput}
-                  onChange={(e) => handlePageInputChange(e.target.value)}
-                  onKeyDown={handlePageInputKeyDown}
-                  onBlur={handlePageInputSubmit}
-                  className="w-16 h-8 text-center text-sm [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none [-moz-appearance:textfield]"
-                />
-                <span className="text-sm">
-                  of {totalPages}
-                </span>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  className="bg-transparent"
-                  disabled={currentPage >= totalPages || isLoading || totalRecords === 0}
-                  onClick={handleNextPage}
-                >
-                  <ChevronRight className="w-4 h-4" />
-                </Button>
-              </div>
+              {totalPages > 1 && (
+                <div className="flex items-center gap-2">
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="bg-transparent"
+                    disabled={currentPage <= 1 || isLoading}
+                    onClick={handlePreviousPage}
+                  >
+                    <ChevronLeft className="w-4 h-4" />
+                  </Button>
+                  <span className="text-sm">Page</span>
+                  <Input
+                    type="number"
+                    min={1}
+                    max={totalPages}
+                    value={pageInput}
+                    onChange={(e) => handlePageInputChange(e.target.value)}
+                    onKeyDown={handlePageInputKeyDown}
+                    onBlur={handlePageInputSubmit}
+                    className="w-16 h-8 text-center text-sm [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none [-moz-appearance:textfield]"
+                  />
+                  <span className="text-sm">
+                    of {totalPages}
+                  </span>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="bg-transparent"
+                    disabled={currentPage >= totalPages || isLoading || totalRecords === 0}
+                    onClick={handleNextPage}
+                  >
+                    <ChevronRight className="w-4 h-4" />
+                  </Button>
+                </div>
+              )}
             </div>
           )}
         </CardContent>
