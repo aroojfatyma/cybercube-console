@@ -3,6 +3,7 @@
 import Link from "next/link"
 import Image from "next/image"
 import { usePathname } from "next/navigation"
+import { useTheme } from "next-themes"
 import { cn } from "@/lib/utils"
 import { useMemo } from "react"
 import {
@@ -81,6 +82,7 @@ export function CubeXSidebar() {
   const pathname = usePathname()
   const { open, toggle } = useSidebarState()
   const { user } = useAuth()
+  const { theme } = useTheme()
   
   const userInitials = useMemo(() => getUserInitials(user), [user])
   const userDisplayName = useMemo(() => {
@@ -134,6 +136,9 @@ export function CubeXSidebar() {
             width={199} 
             height={84}
             className="h-12 w-auto"
+            style={theme === "cyber-light" ? {
+              filter: "invert(1) hue-rotate(180deg) saturate(0.8) brightness(0.9)",
+            } : undefined}
             priority
           />
         </div>

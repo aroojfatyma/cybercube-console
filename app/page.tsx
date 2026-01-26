@@ -4,11 +4,13 @@ import { useEffect, useState } from "react"
 import { useRouter } from "next/navigation"
 import Link from "next/link"
 import Image from "next/image"
+import { useTheme } from "next-themes"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
 import { Eye, Shield, SignalHigh, Sparkles } from "lucide-react"
 import { useAuth } from "@/contexts/auth-context"
 import { Loader2 } from "lucide-react"
+import { cn } from "@/lib/utils"
 
 const products = [
   {
@@ -45,6 +47,7 @@ export default function LandingPage() {
   const { isAuthenticated, isLoading } = useAuth()
   const router = useRouter()
   const [mounted, setMounted] = useState(false)
+  const { theme } = useTheme()
 
   // Track if component has mounted to prevent hydration mismatch
   useEffect(() => {
@@ -99,6 +102,9 @@ export default function LandingPage() {
                 width={199} 
                 height={84}
                 className="h-12 sm:h-14 md:h-16 lg:h-18 w-auto"
+                style={mounted && theme === "cyber-light" ? {
+                  filter: "invert(1) hue-rotate(180deg) saturate(0.8) brightness(0.9)",
+                } : undefined}
                 priority
               />
             </div>
@@ -120,7 +126,10 @@ export default function LandingPage() {
                   <div className="relative flex h-full w-full flex-col items-center justify-between gap-6">
                     <div className="flex w-full items-center justify-between">
                       <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-white/10">
-                        <Icon className="h-6 w-6 text-white" />
+                        <Icon className={cn(
+                          "h-6 w-6",
+                          mounted && theme === "cyber-light" ? "text-foreground" : "text-white"
+                        )} />
                       </div>
                       {product.comingSoon && <Badge variant="secondary">Coming soon</Badge>}
                     </div>
