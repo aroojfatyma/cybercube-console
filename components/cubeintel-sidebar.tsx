@@ -1,7 +1,9 @@
 "use client"
 
 import Link from "next/link"
+import Image from "next/image"
 import { usePathname } from "next/navigation"
+import { useTheme } from "next-themes"
 import { cn } from "@/lib/utils"
 import { useMemo } from "react"
 import {
@@ -81,6 +83,7 @@ export function CubeIntelSidebar() {
   const pathname = usePathname()
   const { open, toggle } = useSidebarState()
   const { user } = useAuth()
+  const { theme } = useTheme()
   
   const userInitials = useMemo(() => getUserInitials(user), [user])
   const userDisplayName = useMemo(() => {
@@ -127,9 +130,18 @@ export function CubeIntelSidebar() {
         >
           <PanelLeft className={cn("h-4 w-4 transition", open ? "" : "-scale-x-100")} />
         </Button>
-        <div className={cn("text-center transition-opacity", open ? "opacity-100" : "sr-only")}>
-          <p className="text-xs uppercase tracking-[0.4em] text-muted-foreground">CyberCube</p>
-          <p className="text-lg font-semibold text-sidebar-foreground">Threat Intel</p>
+        <div className={cn("flex items-center justify-center transition-opacity", open ? "opacity-100" : "sr-only")}>
+          <Image 
+            src="/cybercube-logo-console.svg" 
+            alt="CyberCube" 
+            width={199} 
+            height={84}
+            className="h-12 w-auto"
+            style={theme === "cyber-light" ? {
+              filter: "invert(1) hue-rotate(180deg) saturate(0.8) brightness(0.9)",
+            } : undefined}
+            priority
+          />
         </div>
       </div>
 

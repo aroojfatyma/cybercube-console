@@ -1,5 +1,6 @@
 "use client"
 
+import Image from "next/image"
 import { Bell, Shield } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -22,7 +23,6 @@ export function CubeXTopHeader() {
             <Shield className="h-4 w-4" />
           </div>
           <div className="leading-tight">
-            <p className="text-[10px] uppercase tracking-[0.3em] text-muted-foreground">CyberCube</p>
             <p className="text-sm font-semibold text-foreground">CubeX</p>
           </div>
         </div>
