@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react"
 import Link from "next/link"
+import Image from "next/image"
 import { usePathname } from "next/navigation"
 import { cn } from "@/lib/utils"
 import { Globe2, PanelLeft, ShieldHalf, Menu } from "lucide-react"
@@ -49,9 +50,15 @@ const GlobalSettingsSidebarContent = ({
   return (
     <>
       <div className="relative flex h-[92px] items-center justify-center border-b border-sidebar-border px-6">
-        <div className={cn("text-center transition-opacity", open ? "opacity-100" : "sr-only")}>
-          <p className="text-xs uppercase tracking-[0.4em] text-muted-foreground">CyberCube</p>
-          <p className="text-lg font-semibold text-sidebar-foreground">Global Settings</p>
+        <div className={cn("flex items-center justify-center transition-opacity", open ? "opacity-100" : "sr-only")}>
+          <Image 
+            src="/cybercube-logo-console.svg" 
+            alt="CyberCube" 
+            width={199} 
+            height={84}
+            className="h-12 w-auto"
+            priority
+          />
         </div>
       </div>
       <nav className="flex-1 space-y-4 overflow-y-auto p-4">
@@ -161,9 +168,15 @@ export function GlobalSettingsSidebar() {
         >
           <PanelLeft className={cn("h-4 w-4 transition", open ? "" : "-scale-x-100")} />
         </Button>
-        <div className={cn("text-center transition-opacity", open ? "opacity-100" : "sr-only")}>
-          <p className="text-xs uppercase tracking-[0.4em] text-muted-foreground">CyberCube</p>
-          <p className="text-lg font-semibold text-sidebar-foreground">Global Settings</p>
+        <div className={cn("flex items-center justify-center transition-opacity", open ? "opacity-100" : "sr-only")}>
+          <Image 
+            src="/cybercube-logo-console.svg" 
+            alt="CyberCube" 
+            width={199} 
+            height={84}
+            className="h-12 w-auto"
+            priority
+          />
         </div>
       </div>
       <nav className="flex-1 space-y-4 overflow-y-auto p-4">

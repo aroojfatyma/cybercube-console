@@ -1,6 +1,7 @@
 "use client"
 
 import Link from "next/link"
+import Image from "next/image"
 import { usePathname } from "next/navigation"
 import { cn } from "@/lib/utils"
 import { useMemo } from "react"
@@ -127,9 +128,15 @@ export function CubeIntelSidebar() {
         >
           <PanelLeft className={cn("h-4 w-4 transition", open ? "" : "-scale-x-100")} />
         </Button>
-        <div className={cn("text-center transition-opacity", open ? "opacity-100" : "sr-only")}>
-          <p className="text-xs uppercase tracking-[0.4em] text-muted-foreground">CyberCube</p>
-          <p className="text-lg font-semibold text-sidebar-foreground">Threat Intel</p>
+        <div className={cn("flex items-center justify-center transition-opacity", open ? "opacity-100" : "sr-only")}>
+          <Image 
+            src="/cybercube-logo-console.svg" 
+            alt="CyberCube" 
+            width={199} 
+            height={84}
+            className="h-12 w-auto"
+            priority
+          />
         </div>
       </div>
 

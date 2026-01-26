@@ -24,7 +24,6 @@ export const TopHeader = memo(function TopHeader() {
             <Eye className="h-4 w-4" />
           </div>
           <div className="leading-tight min-w-0">
-            <p className="text-[10px] uppercase tracking-[0.3em] text-muted-foreground hidden sm:block">CyberCube</p>
             <p className="text-xs sm:text-sm font-semibold text-foreground truncate">CubeSight</p>
           </div>
         </div>

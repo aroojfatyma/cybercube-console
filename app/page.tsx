@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react"
 import { useRouter } from "next/navigation"
 import Link from "next/link"
+import Image from "next/image"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
 import { Eye, Shield, SignalHigh, Sparkles } from "lucide-react"
@@ -91,7 +92,16 @@ export default function LandingPage() {
         </div>
         <main className="relative z-10 mx-auto flex min-h-screen w-full max-w-6xl flex-col items-center gap-6 sm:gap-8 lg:gap-10 px-4 sm:px-6 py-8 sm:py-12 lg:py-14 text-center text-foreground">
           <div className="space-y-3 sm:space-y-4 pt-4 sm:pt-6">
-            <p className="text-[10px] sm:text-xs uppercase tracking-[0.3em] sm:tracking-[0.4em] text-muted-foreground">CyberCube</p>
+            <div className="flex justify-center">
+              <Image 
+                src="/cybercube-logo-console.svg" 
+                alt="CyberCube" 
+                width={199} 
+                height={84}
+                className="h-12 sm:h-14 md:h-16 lg:h-18 w-auto"
+                priority
+              />
+            </div>
             <h1 className="text-2xl sm:text-3xl md:text-4xl lg:text-5xl font-semibold">Security Operations Hub</h1>
             <p className="mx-auto max-w-2xl text-xs sm:text-sm text-muted-foreground md:text-base px-4">
               One platform, three products. Launch CubeSight today and monitor every external risk surface with clarity.

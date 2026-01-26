@@ -20,7 +20,6 @@ export function CubeIntelTopHeader() {
             <Database className="h-4 w-4" />
           </div>
           <div className="leading-tight">
-            <p className="text-[10px] uppercase tracking-[0.3em] text-muted-foreground">CyberCube</p>
             <p className="text-sm font-semibold text-foreground">CubeIntel</p>
           </div>
         </div>

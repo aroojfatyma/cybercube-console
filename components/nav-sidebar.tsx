@@ -140,11 +140,11 @@ const SidebarContent = memo(function SidebarContent({
           </Button>
         )}
         <Image
-          src="/cyber-cube-logo.png"
-          alt="Cyber Cube logo"
-          width={200}
-          height={80}
-          className={cn("h-12 w-auto transition-all", open ? "opacity-100" : "h-8 opacity-80")}
+          src="/cybercube-logo-console.svg"
+          alt="CyberCube"
+          width={199}
+          height={84}
+          className={cn("h-12 w-auto transition-all", open ? "opacity-100" : "h-10 opacity-80")}
           priority
         />
       </div>
