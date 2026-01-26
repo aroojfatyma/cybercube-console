@@ -66,3 +66,6 @@ logs
 # Legacy/old projects (merged into this project)
 cybercube-cubex/
 cybercube-drp-dashboard/
+
+# Backend codebase (for reference only, don't push)
+cybercube-drp-be/

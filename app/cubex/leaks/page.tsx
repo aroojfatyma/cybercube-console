@@ -54,7 +54,9 @@ export default function LeaksPage() {
 
   // State for data
   const [logs, setLogs] = useState<InfostealerLog[]>([])
+  const [allLogs, setAllLogs] = useState<InfostealerLog[]>([]) // All loaded logs for domain filtering
   const [isLoading, setIsLoading] = useState(true)
+  const [isLoadingMore, setIsLoadingMore] = useState(false)
   const [counts, setCounts] = useState<Record<InfostealerType, number>>({
     EMPLOYEE: 0,
     THIRD_PARTY: 0,
@@ -88,6 +90,7 @@ export default function LeaksPage() {
   const [searchTerm, setSearchTerm] = useState("")
   const [debouncedSearch, setDebouncedSearch] = useState("")
   const [statusFilter, setStatusFilter] = useState<InfostealerLog["status"] | "all">("all")
+  const [domainFilter, setDomainFilter] = useState<string>("all")
   const [selectedLog, setSelectedLog] = useState<InfostealerLog | null>(null)
   const [isDrawerOpen, setIsDrawerOpen] = useState(false)
   const [visiblePasswords, setVisiblePasswords] = useState<Record<string, boolean>>({})
@@ -100,6 +103,7 @@ export default function LeaksPage() {
   const [sortDirection, setSortDirection] = useState<"asc" | "desc">("desc")
   
   const fetchingRef = useRef(false)
+  const prevDomainFilterRef = useRef<string>("all")
 
   // Debounce search
   useEffect(() => {
@@ -135,6 +139,8 @@ export default function LeaksPage() {
       setLogs(response.items)
       setPage(response.page || 1)
       setTotalRecords(response.total ?? 0)
+      
+      // Don't set allLogs here - let fetchAllPagesForDomain handle it
     } catch (error) {
       console.error("Failed to fetch logs:", error)
       toast({
@@ -143,6 +149,7 @@ export default function LeaksPage() {
         variant: "destructive",
       })
       setLogs([])
+      setAllLogs([])
       setTotalRecords(0)
     } finally {
       setIsLoading(false)
@@ -206,12 +213,186 @@ export default function LeaksPage() {
     setPageInput("1")
   }, [pageSize])
 
+  // Fetch all pages for dropdown (always fetch to populate domain list)
+  const fetchAllPagesForDropdown = useCallback(async () => {
+    if (orgsToFetch.length === 0) {
+      return
+    }
+
+    // Prevent concurrent fetches
+    if (fetchingRef.current) {
+      return
+    }
+
+    fetchingRef.current = true
+    setIsLoadingMore(true)
+    const orgIdParam = orgsToFetch.join(',')
+    const allPages: InfostealerLog[] = []
+    let totalPages = 1
+
+    try {
+      // First fetch to get total count (without domain filter, but with current category/status/search)
+      const firstResponse = await infostealerService.getLogs({
+        type: selectedCategory,
+        page: 1,
+        limit: pageSize,
+        status: statusFilter,
+        search: debouncedSearch,
+        orgId: orgIdParam,
+      })
+
+      allPages.push(...firstResponse.items)
+      totalPages = Math.ceil((firstResponse.total ?? 0) / pageSize)
+
+      // Fetch remaining pages
+      if (totalPages > 1) {
+        const remainingPages = Array.from({ length: totalPages - 1 }, (_, i) => i + 2)
+        const pagePromises = remainingPages.map(pageNum =>
+          infostealerService.getLogs({
+            type: selectedCategory,
+            page: pageNum,
+            limit: pageSize,
+            status: statusFilter,
+            search: debouncedSearch,
+            orgId: orgIdParam,
+          })
+        )
+
+        const responses = await Promise.all(pagePromises)
+        responses.forEach(response => {
+          allPages.push(...response.items)
+        })
+      }
+
+      setAllLogs(allPages)
+    } catch (error) {
+      console.error("Failed to fetch all pages for dropdown:", error)
+      // Don't show toast for dropdown fetch failures, just log
+    } finally {
+      setIsLoadingMore(false)
+      fetchingRef.current = false
+    }
+  }, [orgsToFetch, selectedCategory, pageSize, statusFilter, debouncedSearch])
+
+  // Fetch all pages when domain filter is applied
+  const fetchAllPagesForDomain = useCallback(async () => {
+    if (domainFilter === "all" || orgsToFetch.length === 0) {
+      // Don't clear allLogs here - keep it for dropdown
+      return
+    }
+
+    // Prevent concurrent fetches
+    if (fetchingRef.current) {
+      return
+    }
+
+    fetchingRef.current = true
+    setIsLoadingMore(true)
+    const orgIdParam = orgsToFetch.join(',')
+    const allPages: InfostealerLog[] = []
+    let totalPages = 1
+
+    try {
+      // First fetch to get total count
+      const firstResponse = await infostealerService.getLogs({
+        type: selectedCategory,
+        page: 1,
+        limit: pageSize,
+        status: statusFilter,
+        search: debouncedSearch,
+        orgId: orgIdParam,
+      })
+
+      allPages.push(...firstResponse.items)
+      totalPages = Math.ceil((firstResponse.total ?? 0) / pageSize)
+
+      // Fetch remaining pages
+      if (totalPages > 1) {
+        const remainingPages = Array.from({ length: totalPages - 1 }, (_, i) => i + 2)
+        const pagePromises = remainingPages.map(pageNum =>
+          infostealerService.getLogs({
+            type: selectedCategory,
+            page: pageNum,
+            limit: pageSize,
+            status: statusFilter,
+            search: debouncedSearch,
+            orgId: orgIdParam,
+          })
+        )
+
+        const responses = await Promise.all(pagePromises)
+        responses.forEach(response => {
+          allPages.push(...response.items)
+        })
+      }
+
+      setAllLogs(allPages)
+    } catch (error) {
+      console.error("Failed to fetch all pages:", error)
+      toast({
+        title: "Error",
+        description: "Failed to load all records for domain filtering",
+        variant: "destructive",
+      })
+    } finally {
+      setIsLoadingMore(false)
+      fetchingRef.current = false
+    }
+  }, [orgsToFetch, selectedCategory, pageSize, statusFilter, debouncedSearch, domainFilter, toast])
+
   // Fetch logs whenever filters change or org changes
   useEffect(() => {
     if (orgsToFetch.length > 0) {
       fetchLogs()
     }
   }, [orgsToFetch, selectedCategory, page, pageSize, statusFilter, debouncedSearch, fetchLogs])
+
+  // Fetch all pages for dropdown when orgs/category/status/search change (to populate domain list)
+  // Only fetch if domainFilter is "all" - if a specific filter is active, fetchAllPagesForDomain will populate the data
+  useEffect(() => {
+    if (orgsToFetch.length > 0 && domainFilter === "all") {
+      // Small delay to ensure fetchLogs completes if it's running
+      const timeoutId = setTimeout(() => {
+        fetchAllPagesForDropdown()
+      }, 100)
+      return () => clearTimeout(timeoutId)
+    }
+  }, [orgsToFetch, selectedCategory, statusFilter, debouncedSearch, domainFilter, fetchAllPagesForDropdown])
+
+  // Refetch dropdown data when switching back to "all" from a specific domain filter
+  useEffect(() => {
+    if (domainFilter === "all" && orgsToFetch.length > 0 && prevDomainFilterRef.current !== "all") {
+      // If we switched back to "all" from a specific filter, refetch dropdown data
+      const timeoutId = setTimeout(() => {
+        fetchAllPagesForDropdown()
+      }, 100)
+      prevDomainFilterRef.current = "all"
+      return () => clearTimeout(timeoutId)
+    }
+    prevDomainFilterRef.current = domainFilter
+  }, [domainFilter, orgsToFetch, fetchAllPagesForDropdown])
+
+  // Clear allLogs when filters change (except domain filter which has its own effect)
+  // But only clear if domain filter is NOT active, to keep dropdown populated
+  useEffect(() => {
+    if (domainFilter !== "all") {
+      // If domain filter is active and other filters change, clear and let domain effect refetch
+      setAllLogs([])
+    }
+    // Don't clear when domainFilter is "all" - keep data for dropdown
+  }, [statusFilter, debouncedSearch, selectedCategory])
+
+  // Fetch all pages when domain filter is applied
+  useEffect(() => {
+    if (domainFilter !== "all" && orgsToFetch.length > 0) {
+      // Small delay to ensure fetchLogs completes if it's running
+      const timeoutId = setTimeout(() => {
+        fetchAllPagesForDomain()
+      }, 100)
+      return () => clearTimeout(timeoutId)
+    }
+    // Don't clear allLogs when domainFilter is "all" - keep it for dropdown
+  }, [domainFilter, fetchAllPagesForDomain])
 
   // Fetch summary on mount and when org changes
   useEffect(() => {
@@ -224,7 +405,7 @@ export default function LeaksPage() {
   useEffect(() => {
     setPage(1)
     setPageInput("1")
-  }, [searchTerm, selectedCategory, statusFilter, orgsToFetch])
+  }, [searchTerm, selectedCategory, statusFilter, domainFilter, orgsToFetch])
 
   // Sync pageInput with page when page changes externally
   useEffect(() => {
@@ -465,9 +646,41 @@ export default function LeaksPage() {
     }
   }
 
+  // Extract unique domains from all available logs
+  // Use allLogs if available (when domain filter is active), otherwise use current page logs
+  const uniqueDomains = useMemo(() => {
+    const domains = new Set<string>()
+    // Combine logs and allLogs to get all available data for domain list
+    const allAvailableLogs = [...logs, ...allLogs]
+    // Remove duplicates by ID
+    const uniqueLogs = Array.from(
+      new Map(allAvailableLogs.map(log => [String(log.id), log])).values()
+    )
+    
+    uniqueLogs.forEach((log) => {
+      const domain = getUrlDomain(log.url)
+      if (domain && domain !== "N/A") {
+        domains.add(domain)
+      }
+    })
+    return Array.from(domains).sort()
+  }, [logs, allLogs])
+
   // Sort logs based on selected column and direction
   const sortedLogs = useMemo(() => {
-    const sorted = [...logs]
+    // Use allLogs if domain filter is active, otherwise use current page logs
+    const sourceLogs = domainFilter !== "all" && allLogs.length > 0 ? allLogs : logs
+    let filtered = [...sourceLogs]
+    
+    // Apply domain filter
+    if (domainFilter !== "all") {
+      filtered = filtered.filter((log) => {
+        const domain = getUrlDomain(log.url)
+        return domain === domainFilter
+      })
+    }
+    
+    const sorted = [...filtered]
     
     sorted.sort((a, b) => {
       let comparison = 0
@@ -524,7 +737,49 @@ export default function LeaksPage() {
     })
     
     return sorted
-  }, [logs, sortColumn, sortDirection])
+  }, [logs, allLogs, sortColumn, sortDirection, domainFilter])
+
+  // Calculate filtered total
+  const filteredTotal = useMemo(() => {
+    if (domainFilter !== "all" && allLogs.length > 0) {
+      return sortedLogs.length
+    }
+    return totalRecords
+  }, [sortedLogs, domainFilter, allLogs, totalRecords])
+
+  // Paginate filtered results when domain filter is active, otherwise use normal pagination
+  const displayLogs = useMemo(() => {
+    if (domainFilter !== "all" && allLogs.length > 0) {
+      // Paginate the filtered results according to pageSize
+      const startIndex = (page - 1) * pageSize
+      const endIndex = startIndex + pageSize
+      return sortedLogs.slice(startIndex, endIndex)
+    }
+    // Normal pagination for current page (already filtered by API)
+    return sortedLogs
+  }, [sortedLogs, domainFilter, allLogs, page, pageSize])
+
+  // Calculate pagination for filtered results
+  const filteredTotalPages = useMemo(() => {
+    if (domainFilter !== "all" && allLogs.length > 0) {
+      return Math.max(1, Math.ceil(filteredTotal / pageSize))
+    }
+    return totalPages
+  }, [filteredTotal, pageSize, domainFilter, allLogs, totalPages])
+
+  const filteredShowingFrom = useMemo(() => {
+    if (domainFilter !== "all" && allLogs.length > 0) {
+      return filteredTotal === 0 ? 0 : (page - 1) * pageSize + 1
+    }
+    return showingFrom
+  }, [filteredTotal, page, pageSize, domainFilter, allLogs, showingFrom])
+
+  const filteredShowingTo = useMemo(() => {
+    if (domainFilter !== "all" && allLogs.length > 0) {
+      return filteredTotal === 0 ? 0 : Math.min(page * pageSize, filteredTotal)
+    }
+    return showingTo
+  }, [filteredTotal, page, pageSize, domainFilter, allLogs, showingTo])
 
   return (
     <div className="space-y-6">
@@ -611,9 +866,12 @@ export default function LeaksPage() {
           <div>
             <CardTitle>{reverseCategoryMap[selectedCategory]} Logs</CardTitle>
             <div className="flex items-center gap-2 mt-1">
-              {isLoading && <Loader2 className="w-4 h-4 animate-spin text-muted-foreground" />}
+              {(isLoading || (isLoadingMore && domainFilter !== "all")) && <Loader2 className="w-4 h-4 animate-spin text-muted-foreground" />}
               <p className="text-sm text-muted-foreground">
-                {totalRecords} records found
+                {domainFilter !== "all" && allLogs.length > 0
+                  ? `${filteredTotal} filtered records`
+                  : `${totalRecords} records found`}
+                {isLoadingMore && domainFilter !== "all" && " (loading more...)"}
               </p>
             </div>
           </div>
@@ -635,6 +893,22 @@ export default function LeaksPage() {
                 {statusOptions.map((status) => (
                   <SelectItem key={status} value={status === "All Status" ? "all" : status}>
                     {status}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <Select 
+              value={domainFilter} 
+              onValueChange={setDomainFilter}
+            >
+              <SelectTrigger className="h-9 w-[180px]">
+                <SelectValue placeholder="All Domains" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All Domains</SelectItem>
+                {uniqueDomains.map((domain) => (
+                  <SelectItem key={domain} value={domain}>
+                    {domain}
                   </SelectItem>
                 ))}
               </SelectContent>
@@ -752,7 +1026,7 @@ export default function LeaksPage() {
                     </TableCell>
                   </TableRow>
                 ) : (
-                  sortedLogs.map((log) => {
+                  displayLogs.map((log) => {
                     const logKey = String(log.id)
                     const hasPassword = Boolean(log.password)
                     const isPasswordVisible = visiblePasswords[logKey]
@@ -844,11 +1118,15 @@ export default function LeaksPage() {
               </TableBody>
             </Table>
           </div>
-          {totalRecords > 0 && (
+          {((domainFilter !== "all" && allLogs.length > 0) ? filteredTotal > 0 : totalRecords > 0) && (
             <div className="mt-4 flex items-center justify-between text-xs text-muted-foreground">
               <div className="flex items-center gap-4">
                 <span>
-                  {totalRecords === 0
+                  {domainFilter !== "all" && allLogs.length > 0
+                    ? filteredTotal === 0
+                      ? "No records to display"
+                      : `Showing ${filteredShowingFrom}-${filteredShowingTo} of ${filteredTotal} filtered records`
+                    : totalRecords === 0
                     ? "No records to display"
                     : `Showing ${showingFrom}-${showingTo} of ${totalRecords} records`}
                 </span>
@@ -874,13 +1152,13 @@ export default function LeaksPage() {
                   </Select>
                 </div>
               </div>
-              {totalPages > 1 && (
+              {((domainFilter !== "all" && allLogs.length > 0) ? filteredTotalPages > 1 : totalPages > 1) && (
                 <div className="flex items-center gap-2">
                   <Button
                     size="sm"
                     variant="outline"
                     className="bg-transparent"
-                    disabled={page <= 1 || isLoading}
+                    disabled={page <= 1 || isLoading || (isLoadingMore && domainFilter !== "all")}
                     onClick={() => setPage((prev) => Math.max(prev - 1, 1))}
                   >
                     <ChevronLeft className="w-4 h-4" />
@@ -889,7 +1167,7 @@ export default function LeaksPage() {
                   <Input
                     type="number"
                     min={1}
-                    max={totalPages}
+                    max={domainFilter !== "all" && allLogs.length > 0 ? filteredTotalPages : totalPages}
                     value={pageInput}
                     onChange={(e) => handlePageInputChange(e.target.value)}
                     onKeyDown={handlePageInputKeyDown}
@@ -897,13 +1175,19 @@ export default function LeaksPage() {
                     className="w-16 h-8 text-center text-sm [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none [-moz-appearance:textfield]"
                   />
                   <span className="text-sm">
-                    of {totalPages}
+                    of {domainFilter !== "all" && allLogs.length > 0 ? filteredTotalPages : totalPages}
                   </span>
                   <Button
                     size="sm"
                     variant="outline"
                     className="bg-transparent"
-                    disabled={page >= totalPages || isLoading || totalRecords === 0}
+                    disabled={
+                      (domainFilter !== "all" && allLogs.length > 0 
+                        ? page >= filteredTotalPages || filteredTotal === 0
+                        : page >= totalPages || totalRecords === 0) 
+                      || isLoading 
+                      || (isLoadingMore && domainFilter !== "all")
+                    }
                     onClick={() => setPage((prev) => prev + 1)}
                   >
                     <ChevronRight className="w-4 h-4" />
