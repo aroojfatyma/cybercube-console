@@ -618,10 +618,6 @@ export default function AssetsPage() {
     setDeleteError(null)
   }, [])
 
-  const handleRowClick = useCallback((row: AssetRow) => {
-    setSelectedAsset(row)
-  }, [])
-
   const handleCloseDrawer = useCallback(() => {
     setSelectedAsset(null)
   }, [])
@@ -682,6 +678,16 @@ export default function AssetsPage() {
   const [showAdvancedFilters, setShowAdvancedFilters] = useState(false)
   const [currentPage, setCurrentPage] = useState(1)
   const itemsPerPage = 50
+
+  const handleRowClick = useCallback((row: AssetRow) => {
+    // If drawer is already open, close it instead of switching to another item
+    // If drawer is closed, open it with the clicked row
+    if (selectedAsset) {
+      setSelectedAsset(null)
+    } else {
+      setSelectedAsset(row)
+    }
+  }, [selectedAsset])
 
   useEffect(() => {
     setContextFilters({})
@@ -2394,8 +2400,19 @@ const AssetDetailDrawer = React.memo(({ asset, onClose }: { asset: AssetRow; onC
   }
 
   return (
-    <div className="fixed right-0 top-0 z-50 h-screen w-[520px] border-l border-border bg-card shadow-2xl">
-      <div className="flex items-center justify-between border-b border-border bg-card/95 px-5 py-4">
+    <>
+      {/* Backdrop overlay - closes drawer on click */}
+      <div 
+        className="fixed inset-0 z-40 bg-black/50 backdrop-blur-sm"
+        onClick={onClose}
+      />
+      
+      {/* Drawer content */}
+      <div 
+        className="fixed right-0 top-0 z-50 h-screen w-[520px] border-l border-border bg-card shadow-2xl"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex items-center justify-between border-b border-border bg-card/95 px-5 py-4">
         <div>
           <p className="text-xs uppercase text-muted-foreground">{asset.organization}</p>
           <h2 className="text-xl font-semibold">{asset.name}</h2>
@@ -3781,6 +3798,7 @@ const AssetDetailDrawer = React.memo(({ asset, onClose }: { asset: AssetRow; onC
         </div>
       </div>
     </div>
+    </>
   )
 }, (prevProps, nextProps) => {
   return prevProps.asset.id === nextProps.asset.id
