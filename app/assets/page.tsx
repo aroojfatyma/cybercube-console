@@ -25,6 +25,7 @@ import { useCubeSightUI } from "@/hooks/use-cubesight-ui"
 import { useAssets } from "@/hooks/use-assets"
 import { toast } from "@/hooks/use-toast"
 import { transformAssets } from "@/lib/asset-transform"
+import { apiClient } from "@/lib/api-client"
 import { DeleteConfirmationModal } from "@/components/shared/delete-confirmation-modal"
 import { cn } from "@/lib/utils"
 import type { AssetListRow } from "@/types/assets"
@@ -2207,6 +2208,37 @@ const AssetDetailDrawer = React.memo(({ asset, onClose }: { asset: AssetRow; onC
     return Array.isArray(field) ? field : []
   }
   
+  // Fetch domain data for hostname if cs_domain_id is present
+  const [domainData, setDomainData] = useState<any>(null)
+  const [domainLoading, setDomainLoading] = useState(false)
+  const csDomainId = isHostname ? getStringField((asset as any).csDomainId) : null
+  
+  useEffect(() => {
+    if (isHostname && csDomainId) {
+      const domainIdNum = parseInt(csDomainId, 10)
+      if (!isNaN(domainIdNum)) {
+        setDomainLoading(true)
+        apiClient.getDomain(domainIdNum)
+          .then((response) => {
+            if (response.data && !response.error) {
+              setDomainData(response.data)
+            }
+            setDomainLoading(false)
+          })
+          .catch((error) => {
+            console.error('Error fetching domain data:', error)
+            setDomainLoading(false)
+          })
+      } else {
+        setDomainData(null)
+        setDomainLoading(false)
+      }
+    } else {
+      setDomainData(null)
+      setDomainLoading(false)
+    }
+  }, [isHostname, csDomainId, asset.id])
+  
   // Get domain status display value
   const getDomainStatusDisplay = (): string => {
     if (!isDomain) return getAssetStatus(asset)
@@ -2652,6 +2684,17 @@ const AssetDetailDrawer = React.memo(({ asset, onClose }: { asset: AssetRow; onC
                 const isResolvable = getStringField((asset as any).isResolvable)
                 const httpStatus = getStringField((asset as any).httpStatus)
                 const status = getStringField((asset as any).status)
+                const firstSeen = getStringField(asset.detail?.timeline?.find((t: any) => t.label === "Discovered")?.value) || 
+                                 getStringField((asset as any).firstSeen)
+                const lastSeen = getStringField(asset.detail?.timeline?.find((t: any) => t.label === "Last Seen")?.value) || 
+                                getStringField((asset as any).lastSeen)
+                const tags = getArrayField((asset as any).tags)
+                
+                // Format dates
+                const formatDate = (dateStr: string) => {
+                  if (!dateStr || dateStr === "-") return "-"
+                  return dateStr.includes("T") ? dateStr.split("T")[0] : dateStr
+                }
                 
                 return (
                   <Card>
@@ -2704,6 +2747,28 @@ const AssetDetailDrawer = React.memo(({ asset, onClose }: { asset: AssetRow; onC
                       <div className="flex items-center justify-between">
                         <span className="text-muted-foreground">Status</span>
                         <span className="font-medium">{status || "-"}</span>
+                      </div>
+                      <div className="flex items-center justify-between">
+                        <span className="text-muted-foreground">First Seen</span>
+                        <span className="font-medium">{formatDate(firstSeen || "")}</span>
+                      </div>
+                      <div className="flex items-center justify-between">
+                        <span className="text-muted-foreground">Last Seen</span>
+                        <span className="font-medium">{formatDate(lastSeen || "")}</span>
+                      </div>
+                      <div>
+                        <p className="text-xs uppercase text-muted-foreground mb-2">Tags</p>
+                        {tags.length > 0 ? (
+                          <div className="flex flex-wrap gap-2">
+                            {tags.map((tag: any, idx: number) => (
+                              <Badge key={idx} variant="outline">
+                                {typeof tag === 'string' ? tag : JSON.stringify(tag)}
+                              </Badge>
+                            ))}
+                          </div>
+                        ) : (
+                          <span className="text-muted-foreground">-</span>
+                        )}
                       </div>
                     </CardContent>
                   </Card>
@@ -2810,6 +2875,97 @@ const AssetDetailDrawer = React.memo(({ asset, onClose }: { asset: AssetRow; onC
                           <span className="text-muted-foreground">-</span>
                         )}
                       </div>
+                    </CardContent>
+                  </Card>
+                )
+              })()}
+
+              {/* Domain Information - Fetched from cs_domain_id */}
+              {isHostname && csDomainId && (() => {
+                if (domainLoading) {
+                  return (
+                    <Card>
+                      <CardHeader>
+                        <CardTitle className="text-base">Domain Information</CardTitle>
+                      </CardHeader>
+                      <CardContent>
+                        <Skeleton className="h-4 w-full mb-2" />
+                        <Skeleton className="h-4 w-full mb-2" />
+                        <Skeleton className="h-4 w-full" />
+                      </CardContent>
+                    </Card>
+                  )
+                }
+                
+                if (!domainData) return null
+                
+                // Extract domain fields from the fetched data
+                const domainName = domainData.domain_name || domainData.name || "-"
+                const registrar = domainData.registrar || "-"
+                const creationDate = domainData.creation_date ? (domainData.creation_date.includes("T") ? domainData.creation_date.split("T")[0] : domainData.creation_date) : "-"
+                const expirationDate = domainData.expiration_date ? (domainData.expiration_date.includes("T") ? domainData.expiration_date.split("T")[0] : domainData.expiration_date) : "-"
+                const domainStatus = domainData.domain_status || "-"
+                const registrantName = domainData.registrant_name || "-"
+                const registrantEmail = domainData.registrant_email || "-"
+                const registrantOrg = domainData.registrant_org || "-"
+                
+                // Extract nameservers
+                const nameservers = Array.isArray(domainData.nameservers) 
+                  ? domainData.nameservers 
+                  : domainData.nameservers 
+                    ? [domainData.nameservers] 
+                    : []
+                
+                return (
+                  <Card>
+                    <CardHeader>
+                      <CardTitle className="text-base">Domain Information</CardTitle>
+                    </CardHeader>
+                    <CardContent className="space-y-3 text-sm">
+                      <div className="flex items-center justify-between">
+                        <span className="text-muted-foreground">Domain Name</span>
+                        <span className="font-medium font-mono">{domainName}</span>
+                      </div>
+                      <div className="flex items-center justify-between">
+                        <span className="text-muted-foreground">Registrar</span>
+                        <span className="font-medium">{registrar}</span>
+                      </div>
+                      <div className="flex items-center justify-between">
+                        <span className="text-muted-foreground">Creation Date</span>
+                        <span className="font-medium">{creationDate}</span>
+                      </div>
+                      <div className="flex items-center justify-between">
+                        <span className="text-muted-foreground">Expiration Date</span>
+                        <span className="font-medium">{expirationDate}</span>
+                      </div>
+                      <div className="flex items-center justify-between">
+                        <span className="text-muted-foreground">Domain Status</span>
+                        <span className="font-medium">{domainStatus}</span>
+                      </div>
+                      <div className="flex items-center justify-between">
+                        <span className="text-muted-foreground">Registrant Name</span>
+                        <span className="font-medium">{registrantName}</span>
+                      </div>
+                      <div className="flex items-center justify-between">
+                        <span className="text-muted-foreground">Registrant Email</span>
+                        <span className="font-medium">{registrantEmail}</span>
+                      </div>
+                      <div className="flex items-center justify-between">
+                        <span className="text-muted-foreground">Registrant Organization</span>
+                        <span className="font-medium">{registrantOrg}</span>
+                      </div>
+                      {nameservers.length > 0 && (
+                        <div>
+                          <p className="text-xs uppercase text-muted-foreground mb-2">Nameservers</p>
+                          <div className="space-y-1">
+                            {nameservers.map((ns: any, idx: number) => (
+                              <div key={idx} className="font-mono text-xs bg-muted/30 px-2 py-1 rounded">
+                                {typeof ns === 'string' ? ns : JSON.stringify(ns)}
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      )}
                     </CardContent>
                   </Card>
                 )

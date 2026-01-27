@@ -255,6 +255,25 @@ function transformHostname(asset: ApiAsset, baseRow: AssetRow): AssetRow {
     : asset.dns_records 
       ? [asset.dns_records] 
       : []
+  
+  // Extract tags
+  const tags = Array.isArray(asset.tags) 
+    ? asset.tags 
+    : asset.tags 
+      ? [asset.tags] 
+      : []
+  
+  // Format dates
+  const formatDate = (dateStr: string | null | undefined) => {
+    if (!dateStr || dateStr === null) return ""
+    if (typeof dateStr === "string" && dateStr.includes("T")) {
+      return dateStr.split("T")[0]
+    }
+    return typeof dateStr === "string" ? dateStr : ""
+  }
+  
+  const firstSeenFormatted = formatDate(asset.first_seen)
+  const lastSeenFormatted = formatDate(asset.last_seen)
 
   return {
     ...baseRow,
@@ -273,8 +292,9 @@ function transformHostname(asset: ApiAsset, baseRow: AssetRow): AssetRow {
     domainId: asset.domain_id?.toString() || "",
     csDomainId: asset.cs_domain_id?.toString() || "",
     status: asset.status || "",
-    environment: "Production",
-    ownerTeam: "IT Ops",
+    tags: tags,
+    firstSeen: firstSeenFormatted || asset.first_seen || "",
+    lastSeen: lastSeenFormatted || asset.last_seen || "",
     detail: {
       ...baseRow.detail,
       metadata: [
@@ -283,6 +303,9 @@ function transformHostname(asset: ApiAsset, baseRow: AssetRow): AssetRow {
         { label: "Resolved IP", value: asset.resolved_ip || "-" },
         { label: "Is Resolvable", value: asset.is_resolvable !== null && asset.is_resolvable !== undefined ? (asset.is_resolvable ? "Yes" : "No") : "Unknown" },
         { label: "HTTP Status", value: asset.http_status?.toString() || "-" },
+        { label: "Status", value: asset.status || "-" },
+        { label: "First Seen", value: firstSeenFormatted || "-" },
+        { label: "Last Seen", value: lastSeenFormatted || "-" },
       ],
       riskIndicators: asset.is_resolvable === false ? ["Not resolvable"] : [],
       relationships: [
@@ -291,8 +314,8 @@ function transformHostname(asset: ApiAsset, baseRow: AssetRow): AssetRow {
         { label: "Discovery Sources", items: discoverySources },
       ],
       timeline: [
-        { label: "Discovered", value: asset.first_seen?.split("T")[0] || "-" },
-        { label: "Last Seen", value: asset.last_seen?.split("T")[0] || "-" },
+        { label: "Discovered", value: firstSeenFormatted || "-" },
+        { label: "Last Seen", value: lastSeenFormatted || "-" },
       ],
     },
   }
