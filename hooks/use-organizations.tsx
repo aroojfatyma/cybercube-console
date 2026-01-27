@@ -3,7 +3,7 @@
 import { createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useState } from "react"
 import type { IssueScanResult, ScanReport } from "@/types/scan"
 import { BACKEND_MODE } from "@/src/config/featureFlags"
-import { loadMockOrganizations, queueMockScan } from "@/src/services/mockClient"
+import { queueMockScan } from "@/src/services/mockClient"
 import { apiClient } from "@/lib/api-client"
 import { extractArrayData } from "@/lib/api-utils"
 import { useAuth } from "@/contexts/auth-context"
@@ -67,7 +67,7 @@ type OrganizationsContextValue = {
   refetchOrganizations: () => Promise<void>
 }
 
-const defaultOrganizations: Organization[] = BACKEND_MODE === "mock" ? loadMockOrganizations() : []
+const defaultOrganizations: Organization[] = []
 
 const generateId = () => {
   if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {

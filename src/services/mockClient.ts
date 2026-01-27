@@ -1,4 +1,3 @@
-import mockOrganizations from "@/src/mock/organizations.json"
 import mockDomains from "@/src/mock/assets.domains.json"
 import mockHosts from "@/src/mock/assets.hosts.json"
 import mockIssues from "@/src/mock/issues.json"
@@ -112,24 +111,7 @@ export const mockScanTimestamps = () => {
 }
 
 export const loadMockOrganizations = (): Organization[] => {
-  const timestamps = mockScanTimestamps()
-
-  return (mockOrganizations as Organization[]).map((org) => {
-    const assetReport = buildAssetReport(org.primaryDomain ?? "example.com", timestamps.asset)
-    const issueReport = buildIssueReport(org.id, timestamps.issue)
-    return {
-      ...org,
-      assets: assetReport.subdomains.length,
-      criticalIssues: issueReport.summary.critical + issueReport.summary.high,
-      assetScanStatus: "Completed",
-      issueScanStatus: "Completed",
-      lastAssetScan: timestamps.asset,
-      lastIssueScan: timestamps.issue,
-      lastAssetScanResult: assetReport,
-      lastIssueScanResult: issueReport,
-      scanHistory: [],
-    }
-  })
+  return []
 }
 
 export const queueMockScan = async (params: {
