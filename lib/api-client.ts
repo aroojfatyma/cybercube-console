@@ -721,6 +721,27 @@ class ApiClient {
     return this.delete(`/cs-websites/${id}`)
   }
 
+  // Third-Party Website URLs
+  async getThirdPartyWebsites(orgId?: string): Promise<ApiResponse<any[]>> {
+    return this.get('/cs-website-urls', undefined, !orgId)
+  }
+
+  async getThirdPartyWebsite(id: number): Promise<ApiResponse<any>> {
+    return this.get(`/cs-website-urls/${id}`)
+  }
+
+  async createThirdPartyWebsite(data: any): Promise<ApiResponse<any>> {
+    return this.post('/cs-website-urls', data)
+  }
+
+  async updateThirdPartyWebsite(id: number, data: any): Promise<ApiResponse<any>> {
+    return this.patch(`/cs-website-urls/${id}`, data)
+  }
+
+  async deleteThirdPartyWebsite(id: number): Promise<ApiResponse<void>> {
+    return this.delete(`/cs-website-urls/${id}`)
+  }
+
   // Technologies
   async getTechnologies(orgId?: string): Promise<ApiResponse<any[]>> {
     return this.get('/cs-technologies', undefined, !orgId)

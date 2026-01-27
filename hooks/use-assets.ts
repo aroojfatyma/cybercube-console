@@ -61,7 +61,7 @@ const getApiEndpoint = (assetType: AssetType): string => {
     dns: "cs-dns-records",
     bins: "cs-card-bins",
     executives: "cs-executives",
-    thirdPartyWebsites: "cs-websites", // Using websites endpoint for third-party
+    thirdPartyWebsites: "cs-website-urls",
     social: "cs-social-media-profiles",
   }
   return endpointMap[assetType] || "cs-domains"
@@ -113,13 +113,20 @@ const getApiMethods = (assetType: AssetType) => {
         remove: (id: number) => apiClient.deleteCertificate(id),
       }
     case "webAssets":
-    case "thirdPartyWebsites":
       return {
         getAll: () => apiClient.getWebsites(),
         getOne: (id: number) => apiClient.getWebsite(id),
         create: (data: any) => apiClient.createWebsite(data),
         update: (id: number, data: any) => apiClient.updateWebsite(id, data),
         remove: (id: number) => apiClient.deleteWebsite(id),
+      }
+    case "thirdPartyWebsites":
+      return {
+        getAll: () => apiClient.getThirdPartyWebsites(),
+        getOne: (id: number) => apiClient.getThirdPartyWebsite(id),
+        create: (data: any) => apiClient.createThirdPartyWebsite(data),
+        update: (id: number, data: any) => apiClient.updateThirdPartyWebsite(id, data),
+        remove: (id: number) => apiClient.deleteThirdPartyWebsite(id),
       }
     case "technologies":
       return {

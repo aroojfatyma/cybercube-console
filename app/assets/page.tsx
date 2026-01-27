@@ -144,64 +144,85 @@ const assetTypes: { id: AssetTypeId; label: string }[] = [
 
 const columnsByType: Record<AssetTypeId, ColumnDef[]> = {
   domains: [
-    { key: "identity", label: "Asset", className: "w-[320px]" },
-    { key: "attributes", label: "Core Attributes" },
-    { key: "riskStatus", label: "Risk & Status", className: "w-[200px] text-right" },
+    { key: "identity", label: "Domain", className: "w-[320px]" },
+    { key: "domainStatus", label: "Status", className: "w-[140px] min-w-[140px]" },
+    { key: "expirationDate", label: "Expiration", className: "w-[140px] min-w-[140px]" },
+    { key: "lastSeen", label: "Last Seen", className: "w-[120px] min-w-[120px]" },
   ],
   hosts: [
-    { key: "identity", label: "Asset", className: "w-[320px]" },
-    { key: "attributes", label: "Core Attributes" },
-    { key: "riskStatus", label: "Risk & Status", className: "w-[200px] text-right" },
+    { key: "identity", label: "Hostname", className: "w-[320px]" },
+    { key: "domain", label: "Domain", className: "w-[220px] min-w-[220px]" },
+    { key: "resolvedIp", label: "Resolved IP", className: "w-[160px] min-w-[160px]" },
+    { key: "lastSeen", label: "Last Seen", className: "w-[120px] min-w-[120px]" },
   ],
   ips: [
-    { key: "identity", label: "Asset", className: "w-[320px]" },
-    { key: "attributes", label: "Core Attributes" },
-    { key: "riskStatus", label: "Risk & Status", className: "w-[200px] text-right" },
+    { key: "identity", label: "IP Address", className: "w-[240px]" },
+    { key: "hostname", label: "Hostname", className: "w-[240px] min-w-[240px]" },
+    { key: "country", label: "Country", className: "w-[140px] min-w-[140px]" },
+    { key: "lastSeen", label: "Last Seen", className: "w-[120px] min-w-[120px]" },
   ],
   portsServices: [
-    { key: "identity", label: "Asset", className: "w-[320px]" },
-    { key: "attributes", label: "Core Attributes" },
-    { key: "riskStatus", label: "Risk & Status", className: "w-[200px] text-right" },
+    { key: "identity", label: "Service", className: "w-[200px]" },
+    { key: "port", label: "Port", className: "w-[100px] min-w-[100px]" },
+    { key: "protocol", label: "Protocol", className: "w-[120px] min-w-[120px]" },
+    { key: "state", label: "State", className: "w-[120px] min-w-[120px]" },
+    { key: "ipId", label: "IP ID", className: "w-[120px] min-w-[120px]" },
+    { key: "lastSeen", label: "Last Seen", className: "w-[140px] min-w-[140px]" },
   ],
   certificates: [
-    { key: "identity", label: "Asset", className: "min-w-[200px] max-w-[280px]" },
-    { key: "attributes", label: "Core Attributes" },
-    { key: "riskStatus", label: "Risk & Status", className: "min-w-[150px] max-w-[180px] text-right" },
+    { key: "identity", label: "Certificate", className: "w-[280px]" },
+    { key: "issuer", label: "Issuer", className: "w-[240px] min-w-[240px]" },
+    { key: "validTo", label: "Expires", className: "w-[140px] min-w-[140px]" },
+    { key: "status", label: "Status", className: "w-[120px] min-w-[120px]" },
+    { key: "lastSeen", label: "Last Seen", className: "w-[120px] min-w-[120px]" },
   ],
   webAssets: [
-    { key: "identity", label: "Asset", className: "w-[320px]" },
-    { key: "attributes", label: "Core Attributes" },
-    { key: "riskStatus", label: "Risk & Status", className: "w-[200px] text-right" },
+    { key: "identity", label: "Website", className: "w-[320px]" },
+    { key: "ipAddress", label: "IP Address", className: "w-[160px] min-w-[160px]" },
+    { key: "hasHttps", label: "HTTPS", className: "w-[100px] min-w-[100px]" },
+    { key: "status", label: "Status", className: "w-[120px] min-w-[120px]" },
+    { key: "lastSeen", label: "Last Seen", className: "w-[120px] min-w-[120px]" },
   ],
   technologies: [
-    { key: "identity", label: "Asset", className: "w-[320px]" },
-    { key: "attributes", label: "Core Attributes" },
-    { key: "riskStatus", label: "Risk & Status", className: "w-[200px] text-right" },
+    { key: "identity", label: "Technology", className: "w-[280px]" },
+    { key: "vendor", label: "Vendor", className: "w-[200px] min-w-[200px]" },
+    { key: "version", label: "Version", className: "w-[140px] min-w-[140px]" },
+    { key: "category", label: "Category", className: "w-[160px] min-w-[160px]" },
+    { key: "lastSeen", label: "Last Seen", className: "w-[120px] min-w-[120px]" },
   ],
   dns: [
-    { key: "identity", label: "Asset", className: "w-[320px]" },
-    { key: "attributes", label: "Core Attributes" },
-    { key: "riskStatus", label: "Risk & Status", className: "w-[200px] text-right" },
+    { key: "identity", label: "DNS Record", className: "w-[320px]" },
+    { key: "recordType", label: "Type", className: "w-[120px] min-w-[120px]" },
+    { key: "ttl", label: "TTL", className: "w-[100px] min-w-[100px]" },
+    { key: "priority", label: "Priority", className: "w-[100px] min-w-[100px]" },
+    { key: "value", label: "Value", className: "w-[240px] min-w-[240px]" },
   ],
   bins: [
-    { key: "identity", label: "Asset", className: "w-[320px]" },
-    { key: "attributes", label: "Core Attributes" },
-    { key: "riskStatus", label: "Risk & Status", className: "w-[200px] text-right" },
+    { key: "identity", label: "BIN Number", className: "w-[200px]" },
+    { key: "brand", label: "Brand", className: "w-[140px] min-w-[140px]" },
+    { key: "cardType", label: "Card Type", className: "w-[140px] min-w-[140px]" },
+    { key: "level", label: "Level", className: "w-[120px] min-w-[120px]" },
+    { key: "country", label: "Country", className: "w-[120px] min-w-[120px]" },
+    { key: "issuerBank", label: "Issuer Bank", className: "w-[200px] min-w-[200px]" },
   ],
   executives: [
-    { key: "identity", label: "Asset", className: "w-[320px]" },
-    { key: "attributes", label: "Core Attributes" },
-    { key: "riskStatus", label: "Risk & Status", className: "w-[200px] text-right" },
+    { key: "identity", label: "Executive", className: "w-[280px]" },
+    { key: "position", label: "Position", className: "w-[240px] min-w-[240px]" },
+    { key: "currentlyWorking", label: "Currently Working", className: "w-[160px] min-w-[160px]" },
+    { key: "socialMediaProfiles", label: "Social Profiles", className: "w-[180px] min-w-[180px]" },
   ],
   thirdPartyWebsites: [
-    { key: "identity", label: "Asset", className: "w-[320px]" },
-    { key: "attributes", label: "Core Attributes" },
-    { key: "riskStatus", label: "Risk & Status", className: "w-[200px] text-right" },
+    { key: "identity", label: "Website URL", className: "w-[320px]" },
+    { key: "domain", label: "Domain", className: "w-[240px] min-w-[240px]" },
+    { key: "orgId", label: "Organization ID", className: "w-[180px] min-w-[180px]" },
+    { key: "firstSeen", label: "First Seen", className: "w-[140px] min-w-[140px]" },
+    { key: "lastSeen", label: "Last Seen", className: "w-[140px] min-w-[140px]" },
   ],
   social: [
-    { key: "identity", label: "Asset", className: "w-[320px]" },
-    { key: "attributes", label: "Core Attributes" },
-    { key: "riskStatus", label: "Risk & Status", className: "w-[200px] text-right" },
+    { key: "identity", label: "Profile URL", className: "w-[320px]" },
+    { key: "platform", label: "Platform", className: "w-[140px] min-w-[140px]" },
+    { key: "firstName", label: "First Name", className: "w-[160px] min-w-[160px]" },
+    { key: "lastSeen", label: "Last Seen", className: "w-[140px] min-w-[140px]" },
   ],
 }
 
@@ -402,31 +423,29 @@ const buildGroup = (title: string, items: Array<AttributeItem | null>): Attribut
 const getSecondaryIdentifier = (activeType: AssetTypeId, row: AssetRow) => {
   switch (activeType) {
     case "domains":
-      return row.registrar ? `Registrar: ${row.registrar}` : row.dnsProvider ? `DNS: ${row.dnsProvider}` : undefined
+      return undefined // Registrar and DNS Provider are now in separate columns
     case "hosts":
-      return [row.domain, row.ip].filter(Boolean).join(" • ")
+      return undefined // Domain and Resolved IP are now in separate columns
     case "ips":
-      return [row.asn, row.country].filter(Boolean).join(" • ")
-    case "portsServices": {
-      const portProtocol = row.port ? `${row.port}${row.protocol ? `/${row.protocol}` : ""}` : ""
-      return [row.host, portProtocol].filter(Boolean).join(" • ")
-    }
+      return undefined // ASN, Country, and other fields are now in separate columns
+    case "portsServices":
+      return undefined // Port, Protocol, State, IP ID, and Last Seen are now in separate columns
     case "certificates":
       return [row.issuer, row.expiry].filter(Boolean).join(" • ")
     case "webAssets":
-      return [row.hosting, row.exposure].filter(Boolean).join(" • ")
+      return undefined // IP Address, HTTPS, and Status are now in separate columns
     case "technologies":
-      return [row.version, row.coverage].filter(Boolean).join(" • ")
+      return undefined // Vendor, Version, and Category are now in separate columns
     case "dns":
-      return [row.type, row.value].filter(Boolean).join(" • ")
+      return undefined // Record Type, TTL, Priority, and Value are now in separate columns
     case "bins":
-      return [row.issuer, row.region].filter(Boolean).join(" • ")
+      return undefined // Brand, Card Type, Level, Country, and Issuer Bank are now in separate columns
     case "executives":
-      return [row.role, row.platform].filter(Boolean).join(" • ")
+      return undefined // Position, Currently Working, and Social Media Profiles are now in separate columns
     case "thirdPartyWebsites":
-      return [row.provider, row.exposure].filter(Boolean).join(" • ")
+      return undefined // Domain, Organization ID, First Seen, and Last Seen are now in separate columns
     case "social":
-      return [row.platform, row.verification].filter(Boolean).join(" • ")
+      return undefined // Platform, First Name, and Last Seen are now in separate columns
     default:
       return undefined
   }
@@ -1062,7 +1081,7 @@ export default function AssetsPage() {
                 </div>
               </CardHeader>
               <CardContent className="p-0">
-                <div className="max-h-[620px] overflow-auto overflow-x-hidden">
+                <div className="max-h-[620px] overflow-auto">
                   <TooltipProvider>
                     <Table className={cn(
                       "border-separate border-spacing-y-2 w-full",
@@ -1304,10 +1323,14 @@ const AssetTableRow = React.memo(({
             column.key === "attributes" 
               ? "w-auto min-w-0 max-w-none overflow-hidden" 
               : column.className,
+            "overflow-hidden"
           )}
-          style={column.key === "attributes" ? { maxWidth: "100%", overflow: "hidden" } : undefined}
+          style={column.key === "attributes" ? { maxWidth: "100%", overflow: "hidden" } : { maxWidth: column.className?.match(/w-\[(\d+)px\]/)?.[1] ? `${column.className.match(/w-\[(\d+)px\]/)?.[1]}px` : undefined }}
         >
-          <div className={column.key === "attributes" ? "min-w-0 w-full overflow-hidden" : ""}>
+          <div className={cn(
+            column.key === "attributes" ? "min-w-0 w-full overflow-hidden" : "",
+            "min-w-0 overflow-hidden"
+          )}>
             {renderCell(row, column.key, activeType)}
           </div>
         </TableCell>
@@ -1500,18 +1523,851 @@ function renderCell(row: AssetRow, key: string, activeType: AssetTypeId) {
   if (key === "lastSeen") {
     return <span className="text-sm text-muted-foreground">{formatDate(row.lastSeen)}</span>
   }
-  const value = row[key]
-  return <span>{typeof value === "string" ? value : "-"}</span>
+  if (key === "registrar") {
+    const registrar = typeof row.registrar === "string" ? row.registrar : ""
+    if (!registrar) return <span className="text-sm text-muted-foreground">-</span>
+    return (
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <span className="text-sm text-foreground truncate block max-w-full">{registrar}</span>
+        </TooltipTrigger>
+        {registrar.length > 20 && (
+          <TooltipContent>
+            <p className="max-w-xs break-words">{registrar}</p>
+          </TooltipContent>
+        )}
+      </Tooltip>
+    )
+  }
+  if (key === "dnsProvider") {
+    const dnsProvider = typeof row.dnsProvider === "string" ? row.dnsProvider : ""
+    if (!dnsProvider) return <span className="text-sm text-muted-foreground">-</span>
+    return (
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <span className="text-xs text-foreground truncate block max-w-full font-mono">{dnsProvider}</span>
+        </TooltipTrigger>
+        {dnsProvider.length > 20 && (
+          <TooltipContent>
+            <p className="max-w-xs break-words font-mono">{dnsProvider}</p>
+          </TooltipContent>
+        )}
+      </Tooltip>
+    )
+  }
+  if (key === "tld") {
+    const tld = typeof row.tld === "string" ? row.tld : ""
+    return <span className="text-sm text-foreground uppercase">{tld || "-"}</span>
+  }
+  if (key === "expiryStatus") {
+    const expiryStatus = typeof row.expiryStatus === "string" ? row.expiryStatus : ""
+    const isExpired = expiryStatus === "Expired"
+    const badgeVariant = isExpired 
+      ? "border-rose-500/40 bg-rose-500/10 text-rose-300"
+      : expiryStatus === "Active"
+        ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-300"
+        : "border-slate-400/40 bg-slate-400/10 text-slate-300"
+    return (
+      <Badge variant="outline" className={badgeVariant}>
+        {expiryStatus || "-"}
+      </Badge>
+    )
+  }
+  if (key === "domainStatus") {
+    const domainStatus = typeof row.domainStatus === "string" ? row.domainStatus : row.status || ""
+    if (!domainStatus) return <span className="text-sm text-muted-foreground">-</span>
+    
+    // Handle comma-separated statuses - take the first one and normalize
+    const firstStatus = domainStatus.split(",")[0].trim()
+    const normalized = firstStatus.toLowerCase()
+    
+    // Map common domain statuses to display values
+    let displayStatus = firstStatus
+    if (normalized.includes("active") || normalized.includes("ok")) {
+      displayStatus = "Active"
+    } else if (normalized.includes("expired") || normalized.includes("expire")) {
+      displayStatus = "Expired"
+    } else if (normalized.includes("pending") || normalized.includes("transfer")) {
+      displayStatus = "Pending"
+    } else if (normalized.includes("client") || normalized.includes("server")) {
+      // For statuses like "clientdeleteprohibited", show a shortened version
+      displayStatus = normalized.includes("delete") ? "Locked" : "Protected"
+    }
+    
+    const badgeVariant = normalized.includes("active") || normalized.includes("ok") || normalized.includes("managed")
+      ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-300"
+      : normalized.includes("expired") || normalized.includes("expire")
+        ? "border-rose-500/40 bg-rose-500/10 text-rose-300"
+        : normalized.includes("pending") || normalized.includes("monitoring")
+          ? "border-amber-500/40 bg-amber-500/10 text-amber-300"
+          : "border-slate-400/40 bg-slate-400/10 text-slate-300"
+    
+    return (
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <Badge variant="outline" className={cn(badgeVariant, "max-w-full truncate")}>
+            {displayStatus}
+          </Badge>
+        </TooltipTrigger>
+        {domainStatus !== displayStatus && (
+          <TooltipContent>
+            <p className="max-w-xs break-words">{domainStatus}</p>
+          </TooltipContent>
+        )}
+      </Tooltip>
+    )
+  }
+  if (key === "expirationDate") {
+    const expirationDate = typeof row.expirationDate === "string" ? row.expirationDate : ""
+    return <span className="text-sm text-foreground">{expirationDate ? formatDate(expirationDate) : "-"}</span>
+  }
+  if (key === "domain") {
+    const domain = typeof row.domain === "string" ? row.domain : ""
+    if (!domain || domain.trim() === "") return <span className="text-sm text-muted-foreground">-</span>
+    return (
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <span className="text-sm text-foreground truncate block max-w-full">{domain}</span>
+        </TooltipTrigger>
+        {domain.length > 20 && (
+          <TooltipContent>
+            <p className="max-w-xs break-words">{domain}</p>
+          </TooltipContent>
+        )}
+      </Tooltip>
+    )
+  }
+  if (key === "resolvedIp") {
+    const resolvedIp = typeof row.resolvedIp === "string" ? row.resolvedIp : typeof row.ip === "string" ? row.ip : ""
+    if (!resolvedIp || resolvedIp.trim() === "") return <span className="text-sm text-muted-foreground">-</span>
+    return (
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <span className="text-xs text-foreground truncate block max-w-full font-mono">{resolvedIp}</span>
+        </TooltipTrigger>
+        <TooltipContent>
+          <p className="max-w-xs break-words font-mono">{resolvedIp}</p>
+        </TooltipContent>
+      </Tooltip>
+    )
+  }
+  if (key === "isResolvable") {
+    const isResolvable = typeof row.isResolvable === "string" ? row.isResolvable : ""
+    if (!isResolvable || isResolvable.trim() === "") return <span className="text-sm text-muted-foreground">-</span>
+    const badgeVariant = isResolvable === "Yes"
+      ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-300"
+      : isResolvable === "No"
+        ? "border-rose-500/40 bg-rose-500/10 text-rose-300"
+        : "border-slate-400/40 bg-slate-400/10 text-slate-300"
+    return (
+      <Badge variant="outline" className={badgeVariant}>
+        {isResolvable}
+      </Badge>
+    )
+  }
+  if (key === "httpStatus") {
+    const httpStatus = typeof row.httpStatus === "string" ? row.httpStatus : ""
+    if (!httpStatus || httpStatus.trim() === "") return <span className="text-sm text-muted-foreground">-</span>
+    const statusCode = parseInt(httpStatus)
+    const badgeVariant = statusCode >= 200 && statusCode < 300
+      ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-300"
+      : statusCode >= 300 && statusCode < 400
+        ? "border-amber-500/40 bg-amber-500/10 text-amber-300"
+        : statusCode >= 400
+          ? "border-rose-500/40 bg-rose-500/10 text-rose-300"
+          : "border-slate-400/40 bg-slate-400/10 text-slate-300"
+    return (
+      <Badge variant="outline" className={badgeVariant}>
+        {httpStatus}
+      </Badge>
+    )
+  }
+  if (key === "discoverySource") {
+    // Check both discoverySource (string) and discoverySources (array)
+    let discoverySource = typeof row.discoverySource === "string" ? row.discoverySource : ""
+    if (!discoverySource || discoverySource.trim() === "") {
+      // Try to get from array if string is empty
+      const discoverySources = Array.isArray(row.discoverySources) ? row.discoverySources : []
+      if (discoverySources.length > 0) {
+        discoverySource = discoverySources.map((s: any) => typeof s === 'string' ? s : JSON.stringify(s)).join(", ")
+      }
+    }
+    if (!discoverySource || discoverySource.trim() === "") return <span className="text-sm text-muted-foreground">-</span>
+    return (
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <span className="text-sm text-foreground truncate block max-w-full">{discoverySource}</span>
+        </TooltipTrigger>
+        {discoverySource.length > 20 && (
+          <TooltipContent>
+            <p className="max-w-xs break-words">{discoverySource}</p>
+          </TooltipContent>
+        )}
+      </Tooltip>
+    )
+  }
+  if (key === "hostname") {
+    const hostname = typeof row.hostname === "string" ? row.hostname : ""
+    if (!hostname || hostname.trim() === "") return <span className="text-sm text-muted-foreground">-</span>
+    return (
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <span className="text-xs text-foreground truncate block max-w-full font-mono">{hostname}</span>
+        </TooltipTrigger>
+        {hostname.length > 20 && (
+          <TooltipContent>
+            <p className="max-w-xs break-words font-mono">{hostname}</p>
+          </TooltipContent>
+        )}
+      </Tooltip>
+    )
+  }
+  if (key === "asn") {
+    const asn = typeof row.asn === "string" ? row.asn : ""
+    if (!asn || asn.trim() === "") return <span className="text-sm text-muted-foreground">-</span>
+    return <span className="text-sm text-foreground font-mono">{asn}</span>
+  }
+  if (key === "asnOrg") {
+    const asnOrg = typeof row.asnOrg === "string" ? row.asnOrg : ""
+    if (!asnOrg || asnOrg.trim() === "") return <span className="text-sm text-muted-foreground">-</span>
+    return (
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <span className="text-sm text-foreground truncate block max-w-full">{asnOrg}</span>
+        </TooltipTrigger>
+        {asnOrg.length > 20 && (
+          <TooltipContent>
+            <p className="max-w-xs break-words">{asnOrg}</p>
+          </TooltipContent>
+        )}
+      </Tooltip>
+    )
+  }
+  if (key === "region") {
+    const region = typeof row.region === "string" ? row.region : ""
+    if (!region || region.trim() === "") return <span className="text-sm text-muted-foreground">-</span>
+    return <span className="text-sm text-foreground">{region}</span>
+  }
+  if (key === "cloudProvider") {
+    const cloudProvider = typeof row.cloudProvider === "string" ? row.cloudProvider : typeof row.provider === "string" ? row.provider : ""
+    if (!cloudProvider || cloudProvider.trim() === "") return <span className="text-sm text-muted-foreground">-</span>
+    return (
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <span className="text-sm text-foreground truncate block max-w-full">{cloudProvider}</span>
+        </TooltipTrigger>
+        {cloudProvider.length > 20 && (
+          <TooltipContent>
+            <p className="max-w-xs break-words">{cloudProvider}</p>
+          </TooltipContent>
+        )}
+      </Tooltip>
+    )
+  }
+  if (key === "ispName") {
+    const ispName = typeof row.ispName === "string" ? row.ispName : ""
+    if (!ispName || ispName.trim() === "") return <span className="text-sm text-muted-foreground">-</span>
+    return (
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <span className="text-sm text-foreground truncate block max-w-full">{ispName}</span>
+        </TooltipTrigger>
+        {ispName.length > 20 && (
+          <TooltipContent>
+            <p className="max-w-xs break-words">{ispName}</p>
+          </TooltipContent>
+        )}
+      </Tooltip>
+    )
+  }
+  if (key === "issuer") {
+    const issuer = typeof row.issuer === "string" ? row.issuer : ""
+    if (!issuer || issuer.trim() === "") return <span className="text-sm text-muted-foreground">-</span>
+    return (
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <span className="text-sm text-foreground truncate block max-w-full">{issuer}</span>
+        </TooltipTrigger>
+        {issuer.length > 30 && (
+          <TooltipContent>
+            <p className="max-w-xs break-words">{issuer}</p>
+          </TooltipContent>
+        )}
+      </Tooltip>
+    )
+  }
+  if (key === "validTo") {
+    const validTo = typeof row.validTo === "string" ? row.validTo : typeof row.expiry === "string" ? row.expiry : ""
+    if (!validTo || validTo.trim() === "") return <span className="text-sm text-muted-foreground">-</span>
+    return <span className="text-sm text-foreground">{formatDate(validTo)}</span>
+  }
+  if (key === "status") {
+    const status = typeof row.status === "string" ? row.status : ""
+    if (!status || status.trim() === "") return <span className="text-sm text-muted-foreground">-</span>
+    const normalized = status.toLowerCase()
+    const badgeVariant = normalized === "valid" || normalized === "active" || normalized === "online"
+      ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-300"
+      : normalized === "expired" || normalized === "invalid" || normalized === "offline"
+        ? "border-rose-500/40 bg-rose-500/10 text-rose-300"
+        : "border-amber-500/40 bg-amber-500/10 text-amber-300"
+    return (
+      <Badge variant="outline" className={badgeVariant}>
+        {status}
+      </Badge>
+    )
+  }
+  if (key === "ipAddress") {
+    const ipAddress = typeof row.ipAddress === "string" ? row.ipAddress : ""
+    if (!ipAddress || ipAddress.trim() === "") return <span className="text-sm text-muted-foreground">-</span>
+    return (
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <span className="text-xs text-foreground truncate block max-w-full font-mono">{ipAddress}</span>
+        </TooltipTrigger>
+        <TooltipContent>
+          <p className="max-w-xs break-words font-mono">{ipAddress}</p>
+        </TooltipContent>
+      </Tooltip>
+    )
+  }
+  if (key === "hasHttps") {
+    const hasHttps = typeof row.hasHttps === "string" ? row.hasHttps : ""
+    if (!hasHttps || hasHttps.trim() === "") return <span className="text-sm text-muted-foreground">-</span>
+    const badgeVariant = hasHttps === "Yes"
+      ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-300"
+      : hasHttps === "No"
+        ? "border-rose-500/40 bg-rose-500/10 text-rose-300"
+        : "border-slate-400/40 bg-slate-400/10 text-slate-300"
+    return (
+      <Badge variant="outline" className={badgeVariant}>
+        {hasHttps}
+      </Badge>
+    )
+  }
+  if (key === "vendor") {
+    // Try multiple ways to access the vendor field
+    const vendor = (row as any).vendor || 
+                   (row.detail?.metadata?.find((m: any) => m.label === "Vendor")?.value)
+    if (vendor === undefined || vendor === null || vendor === "-" || (typeof vendor === "string" && vendor.trim() === "")) {
+      return <span className="text-sm text-muted-foreground">-</span>
+    }
+    const vendorStr = typeof vendor === "string" ? vendor : String(vendor)
+    return (
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <span className="text-sm text-foreground truncate block max-w-full">{vendorStr}</span>
+        </TooltipTrigger>
+        {vendorStr.length > 20 && (
+          <TooltipContent>
+            <p className="max-w-xs break-words">{vendorStr}</p>
+          </TooltipContent>
+        )}
+      </Tooltip>
+    )
+  }
+  if (key === "version") {
+    // Try multiple ways to access the version field
+    const version = (row as any).version || 
+                    (row as any).productVersion ||
+                    (row.detail?.metadata?.find((m: any) => m.label === "Product Version")?.value) ||
+                    (row.detail?.metadata?.find((m: any) => m.label === "Version")?.value)
+    if (version === undefined || version === null || version === "-" || (typeof version === "string" && version.trim() === "")) {
+      return <span className="text-sm text-muted-foreground">-</span>
+    }
+    const versionStr = typeof version === "string" ? version : String(version)
+    return <span className="text-sm text-foreground font-mono">{versionStr}</span>
+  }
+  if (key === "category") {
+    // Try multiple ways to access the category field
+    const category = (row as any).category ||
+                    (row.detail?.metadata?.find((m: any) => m.label === "Category")?.value)
+    if (category === undefined || category === null || category === "-" || (typeof category === "string" && category.trim() === "")) {
+      return <span className="text-sm text-muted-foreground">-</span>
+    }
+    const categoryStr = typeof category === "string" ? category : String(category)
+    return <span className="text-sm text-foreground">{categoryStr}</span>
+  }
+  if (key === "recordType") {
+    const recordType = (row as any).recordType || (row as any).type ||
+                      (row.detail?.metadata?.find((m: any) => m.label === "Record Type" || m.label === "Type")?.value)
+    if (recordType === undefined || recordType === null || recordType === "-" || (typeof recordType === "string" && recordType.trim() === "")) {
+      return <span className="text-sm text-muted-foreground">-</span>
+    }
+    const recordTypeStr = typeof recordType === "string" ? recordType : String(recordType)
+    return <span className="text-sm text-foreground font-mono uppercase">{recordTypeStr}</span>
+  }
+  if (key === "ttl") {
+    const ttl = (row as any).ttl ||
+                (row.detail?.metadata?.find((m: any) => m.label === "TTL")?.value)
+    if (ttl === undefined || ttl === null || ttl === "-" || (typeof ttl === "string" && ttl.trim() === "")) {
+      return <span className="text-sm text-muted-foreground">-</span>
+    }
+    const ttlStr = typeof ttl === "string" ? ttl : String(ttl)
+    return <span className="text-sm text-foreground font-mono">{ttlStr}</span>
+  }
+  if (key === "priority") {
+    const priority = (row as any).priority ||
+                     (row.detail?.metadata?.find((m: any) => m.label === "Priority")?.value)
+    if (priority === undefined || priority === null || priority === "-" || (typeof priority === "string" && priority.trim() === "")) {
+      return <span className="text-sm text-muted-foreground">-</span>
+    }
+    const priorityStr = typeof priority === "string" ? priority : String(priority)
+    return <span className="text-sm text-foreground font-mono">{priorityStr}</span>
+  }
+  if (key === "value") {
+    const value = (row as any).value ||
+                  (row.detail?.metadata?.find((m: any) => m.label === "Value")?.value)
+    if (value === undefined || value === null || value === "-" || (typeof value === "string" && value.trim() === "")) {
+      return <span className="text-sm text-muted-foreground">-</span>
+    }
+    const valueStr = typeof value === "string" ? value : String(value)
+    return (
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <span className="text-sm text-foreground truncate block max-w-full font-mono text-xs">{valueStr}</span>
+        </TooltipTrigger>
+        {valueStr.length > 20 && (
+          <TooltipContent>
+            <p className="max-w-xs break-words font-mono">{valueStr}</p>
+          </TooltipContent>
+        )}
+      </Tooltip>
+    )
+  }
+  if (key === "brand") {
+    const brand = (row as any).brand ||
+                  (row.detail?.metadata?.find((m: any) => m.label === "Brand")?.value)
+    if (brand === undefined || brand === null || brand === "-" || (typeof brand === "string" && brand.trim() === "")) {
+      return <span className="text-sm text-muted-foreground">-</span>
+    }
+    const brandStr = typeof brand === "string" ? brand : String(brand)
+    return (
+      <Badge variant="outline" className="border-blue-500/40 bg-blue-500/10 text-blue-300">
+        {brandStr}
+      </Badge>
+    )
+  }
+  if (key === "cardType") {
+    const cardType = (row as any).cardType ||
+                     (row.detail?.metadata?.find((m: any) => m.label === "Card Type")?.value)
+    if (cardType === undefined || cardType === null || cardType === "-" || (typeof cardType === "string" && cardType.trim() === "")) {
+      return <span className="text-sm text-muted-foreground">-</span>
+    }
+    const cardTypeStr = typeof cardType === "string" ? cardType : String(cardType)
+    return <span className="text-sm text-foreground capitalize">{cardTypeStr}</span>
+  }
+  if (key === "level") {
+    const level = (row as any).level ||
+                 (row.detail?.metadata?.find((m: any) => m.label === "Level")?.value)
+    if (level === undefined || level === null || level === "-" || (typeof level === "string" && level.trim() === "")) {
+      return <span className="text-sm text-muted-foreground">-</span>
+    }
+    const levelStr = typeof level === "string" ? level : String(level)
+    return <span className="text-sm text-foreground capitalize">{levelStr}</span>
+  }
+  if (key === "country") {
+    const country = (row as any).country ||
+                    (row.detail?.metadata?.find((m: any) => m.label === "Country")?.value)
+    if (country === undefined || country === null || country === "-" || (typeof country === "string" && country.trim() === "")) {
+      return <span className="text-sm text-muted-foreground">-</span>
+    }
+    const countryStr = typeof country === "string" ? country : String(country)
+    return <span className="text-sm text-foreground">{countryStr}</span>
+  }
+  if (key === "issuerBank") {
+    const issuerBank = (row as any).issuerBank ||
+                       (row.detail?.metadata?.find((m: any) => m.label === "Issuer Bank")?.value)
+    if (issuerBank === undefined || issuerBank === null || issuerBank === "-" || (typeof issuerBank === "string" && issuerBank.trim() === "")) {
+      return <span className="text-sm text-muted-foreground">-</span>
+    }
+    const issuerBankStr = typeof issuerBank === "string" ? issuerBank : String(issuerBank)
+    return (
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <span className="text-sm text-foreground truncate block max-w-full">{issuerBankStr}</span>
+        </TooltipTrigger>
+        {issuerBankStr.length > 20 && (
+          <TooltipContent>
+            <p className="max-w-xs break-words">{issuerBankStr}</p>
+          </TooltipContent>
+        )}
+      </Tooltip>
+    )
+  }
+  if (key === "position") {
+    const position = (row as any).position ||
+                     (row.detail?.metadata?.find((m: any) => m.label === "Position")?.value)
+    if (position === undefined || position === null || position === "-" || (typeof position === "string" && position.trim() === "")) {
+      return <span className="text-sm text-muted-foreground">-</span>
+    }
+    const positionStr = typeof position === "string" ? position : String(position)
+    return (
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <span className="text-sm text-foreground truncate block max-w-full">{positionStr}</span>
+        </TooltipTrigger>
+        {positionStr.length > 20 && (
+          <TooltipContent>
+            <p className="max-w-xs break-words">{positionStr}</p>
+          </TooltipContent>
+        )}
+      </Tooltip>
+    )
+  }
+  if (key === "currentlyWorking") {
+    const currentlyWorking = (row as any).currentlyWorking ||
+                             (row.detail?.metadata?.find((m: any) => m.label === "Currently Working")?.value)
+    if (currentlyWorking === undefined || currentlyWorking === null || currentlyWorking === "-" || (typeof currentlyWorking === "string" && currentlyWorking.trim() === "")) {
+      return <span className="text-sm text-muted-foreground">-</span>
+    }
+    const currentlyWorkingStr = typeof currentlyWorking === "string" ? currentlyWorking : String(currentlyWorking)
+    const isWorking = currentlyWorkingStr.toLowerCase() === "yes" || currentlyWorkingStr.toLowerCase() === "true"
+    return (
+      <Badge variant={isWorking ? "default" : "secondary"} className={isWorking ? "bg-green-500/20 text-green-300 border-green-500/40" : ""}>
+        {currentlyWorkingStr}
+      </Badge>
+    )
+  }
+  if (key === "socialMediaProfiles") {
+    const socialMediaProfiles = (row as any).socialMediaProfiles ||
+                                (row.detail?.metadata?.find((m: any) => m.label === "Social Media Profiles")?.value)
+    if (socialMediaProfiles === undefined || socialMediaProfiles === null || socialMediaProfiles === "-" || (typeof socialMediaProfiles === "string" && socialMediaProfiles.trim() === "")) {
+      return <span className="text-sm text-muted-foreground">-</span>
+    }
+    const socialMediaProfilesStr = typeof socialMediaProfiles === "string" ? socialMediaProfiles : String(socialMediaProfiles)
+    return <span className="text-sm text-foreground">{socialMediaProfilesStr}</span>
+  }
+  if (key === "domain") {
+    const domain = (row as any).domain ||
+                   (row.detail?.metadata?.find((m: any) => m.label === "Domain")?.value)
+    if (domain === undefined || domain === null || domain === "-" || (typeof domain === "string" && domain.trim() === "")) {
+      return <span className="text-sm text-muted-foreground">-</span>
+    }
+    const domainStr = typeof domain === "string" ? domain : String(domain)
+    return (
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <span className="text-sm text-foreground truncate block max-w-full">{domainStr}</span>
+        </TooltipTrigger>
+        {domainStr.length > 20 && (
+          <TooltipContent>
+            <p className="max-w-xs break-words">{domainStr}</p>
+          </TooltipContent>
+        )}
+      </Tooltip>
+    )
+  }
+  if (key === "orgId") {
+    const orgId = (row as any).orgId ||
+                  (row.detail?.metadata?.find((m: any) => m.label === "Organization ID")?.value)
+    if (orgId === undefined || orgId === null || orgId === "-" || (typeof orgId === "string" && orgId.trim() === "")) {
+      return <span className="text-sm text-muted-foreground">-</span>
+    }
+    const orgIdStr = typeof orgId === "string" ? orgId : String(orgId)
+    return <span className="text-sm text-foreground font-mono text-xs">{orgIdStr}</span>
+  }
+  if (key === "firstSeen") {
+    const firstSeen = (row as any).firstSeen ||
+                      (row.detail?.metadata?.find((m: any) => m.label === "First Seen")?.value)
+    if (firstSeen === undefined || firstSeen === null || firstSeen === "-" || (typeof firstSeen === "string" && firstSeen.trim() === "")) {
+      return <span className="text-sm text-muted-foreground">-</span>
+    }
+    const firstSeenStr = typeof firstSeen === "string" ? firstSeen : String(firstSeen)
+    const dateStr = firstSeenStr.includes("T") ? firstSeenStr.split("T")[0] : firstSeenStr
+    return <span className="text-sm text-foreground">{dateStr}</span>
+  }
+  if (key === "lastSeen") {
+    const lastSeen = (row as any).lastSeen ||
+                     (row.detail?.metadata?.find((m: any) => m.label === "Last Seen")?.value)
+    if (lastSeen === undefined || lastSeen === null || lastSeen === "-" || (typeof lastSeen === "string" && lastSeen.trim() === "")) {
+      return <span className="text-sm text-muted-foreground">-</span>
+    }
+    const lastSeenStr = typeof lastSeen === "string" ? lastSeen : String(lastSeen)
+    const dateStr = lastSeenStr.includes("T") ? lastSeenStr.split("T")[0] : lastSeenStr
+    return <span className="text-sm text-foreground">{dateStr}</span>
+  }
+  if (key === "platform") {
+    const platform = (row as any).platform ||
+                     (row.detail?.metadata?.find((m: any) => m.label === "Platform")?.value)
+    if (platform === undefined || platform === null || platform === "-" || (typeof platform === "string" && platform.trim() === "")) {
+      return <span className="text-sm text-muted-foreground">-</span>
+    }
+    const platformStr = typeof platform === "string" ? platform : String(platform)
+    return (
+      <Badge variant="outline" className="border-purple-500/40 bg-purple-500/10 text-purple-300 capitalize">
+        {platformStr}
+      </Badge>
+    )
+  }
+  if (key === "firstName") {
+    const firstName = (row as any).firstName ||
+                      (row.detail?.metadata?.find((m: any) => m.label === "First Name")?.value)
+    if (firstName === undefined || firstName === null || firstName === "-" || (typeof firstName === "string" && firstName.trim() === "")) {
+      return <span className="text-sm text-muted-foreground">-</span>
+    }
+    const firstNameStr = typeof firstName === "string" ? firstName : String(firstName)
+    return <span className="text-sm text-foreground">{firstNameStr}</span>
+  }
+  if (key === "port") {
+    const port = (row as any).port ||
+                 (row.detail?.metadata?.find((m: any) => m.label === "Port")?.value)
+    if (port === undefined || port === null || port === "-" || (typeof port === "string" && port.trim() === "")) {
+      return <span className="text-sm text-muted-foreground">-</span>
+    }
+    const portStr = typeof port === "string" ? port : String(port)
+    return <span className="text-sm text-foreground font-mono">{portStr}</span>
+  }
+  if (key === "protocol") {
+    const protocol = (row as any).protocol ||
+                     (row.detail?.metadata?.find((m: any) => m.label === "Protocol")?.value)
+    if (protocol === undefined || protocol === null || protocol === "-" || (typeof protocol === "string" && protocol.trim() === "")) {
+      return <span className="text-sm text-muted-foreground">-</span>
+    }
+    const protocolStr = typeof protocol === "string" ? protocol : String(protocol)
+    return <span className="text-sm text-foreground font-mono uppercase">{protocolStr}</span>
+  }
+  if (key === "state") {
+    const state = (row as any).state ||
+                  (row.detail?.metadata?.find((m: any) => m.label === "State")?.value)
+    if (state === undefined || state === null || state === "-" || (typeof state === "string" && state.trim() === "")) {
+      return <span className="text-sm text-muted-foreground">-</span>
+    }
+    const stateStr = typeof state === "string" ? state : String(state)
+    const isOpen = stateStr.toLowerCase() === "open"
+    return (
+      <Badge variant={isOpen ? "default" : "secondary"} className={isOpen ? "bg-green-500/20 text-green-300 border-green-500/40" : ""}>
+        {stateStr}
+      </Badge>
+    )
+  }
+  if (key === "ipId") {
+    const ipId = (row as any).ipId ||
+                 (row.detail?.metadata?.find((m: any) => m.label === "IP ID")?.value)
+    if (ipId === undefined || ipId === null || ipId === "-" || (typeof ipId === "string" && ipId.trim() === "")) {
+      return <span className="text-sm text-muted-foreground">-</span>
+    }
+    const ipIdStr = typeof ipId === "string" ? ipId : String(ipId)
+    return <span className="text-sm text-foreground font-mono text-xs">{ipIdStr}</span>
+  }
+  const value = (row as any)[key]
+  if (value === undefined || value === null) return <span className="text-sm text-muted-foreground">-</span>
+  if (typeof value === "string" && value.trim() === "") return <span className="text-sm text-muted-foreground">-</span>
+  return <span>{typeof value === "string" ? value : String(value)}</span>
 }
 
 const AssetDetailDrawer = React.memo(({ asset, onClose }: { asset: AssetRow; onClose: () => void }) => {
+  const isDomain = asset.detail?.metadata?.some((m: any) => m.label === "Domain") || 
+                   (asset as any).domainStatus !== undefined
+  const isHostname = asset.detail?.metadata?.some((m: any) => m.label === "Hostname") ||
+                     (asset as any).resolvedIp !== undefined ||
+                     (asset as any).discoverySource !== undefined
+  const isIp = asset.detail?.metadata?.some((m: any) => m.label === "IP Address") ||
+               (asset as any).asn !== undefined ||
+               (asset as any).cloudProvider !== undefined ||
+               (asset as any).hostname !== undefined
+  const isWebsite = asset.detail?.metadata?.some((m: any) => m.label === "Website URL") ||
+                     (asset as any).url !== undefined ||
+                     (asset as any).ipAddress !== undefined ||
+                     (asset as any).hasHttps !== undefined
+  const isTechnology = asset.detail?.metadata?.some((m: any) => m.label === "Technology") ||
+                        (asset as any).vendor !== undefined ||
+                        (asset as any).productName !== undefined ||
+                        (asset as any).category !== undefined
+  const isDns = asset.detail?.metadata?.some((m: any) => m.label === "DNS Record") ||
+                (asset as any).recordType !== undefined ||
+                (asset as any).type !== undefined ||
+                (asset as any).ttl !== undefined
+  const isBin = asset.detail?.metadata?.some((m: any) => m.label === "BIN Number") ||
+                (asset as any).binNumber !== undefined ||
+                (asset as any).brand !== undefined ||
+                (asset as any).cardType !== undefined
+  const isExecutive = asset.detail?.metadata?.some((m: any) => m.label === "Executive Name" || m.label === "Executive") ||
+                      (asset as any).position !== undefined ||
+                      (asset as any).currentlyWorking !== undefined ||
+                      (asset as any).socialMediaProfiles !== undefined
+  const isThirdPartyWebsite = asset.detail?.metadata?.some((m: any) => m.label === "Website URL") ||
+                              (asset as any).orgId !== undefined ||
+                              (asset as any).website_url !== undefined ||
+                              (asset as any).url !== undefined
+  const isSocialMedia = asset.detail?.metadata?.some((m: any) => m.label === "Profile URL" || m.label === "Account") ||
+                        (asset as any).platform !== undefined ||
+                        (asset as any).profileUrl !== undefined ||
+                        (asset as any).profile_url !== undefined
+  const isOpenPort = asset.detail?.metadata?.some((m: any) => m.label === "Service Name" || m.label === "Service") ||
+                     (asset as any).port !== undefined ||
+                     (asset as any).protocol !== undefined ||
+                     (asset as any).state !== undefined
+  
+  // Type-safe getters for domain-specific fields
+  const getStringField = (field: any): string => {
+    return typeof field === 'string' ? field : ''
+  }
+  
+  const getArrayField = (field: any): any[] => {
+    return Array.isArray(field) ? field : []
+  }
+  
+  // Get domain status display value
+  const getDomainStatusDisplay = (): string => {
+    if (!isDomain) return getAssetStatus(asset)
+    
+    const domainStatus = getStringField((asset as any).domainStatus)
+    if (!domainStatus) {
+      const expiryStatus = getStringField((asset as any).expiryStatus)
+      if (expiryStatus) return expiryStatus
+      return getAssetStatus(asset)
+    }
+    
+    // Handle comma-separated statuses - take the first one and normalize
+    const firstStatus = domainStatus.split(",")[0].trim()
+    const normalized = firstStatus.toLowerCase()
+    
+    // Map common domain statuses to display values
+    if (normalized.includes("active") || normalized.includes("ok")) {
+      return "Active"
+    } else if (normalized.includes("expired") || normalized.includes("expire")) {
+      return "Expired"
+    } else if (normalized.includes("pending") || normalized.includes("transfer")) {
+      return "Pending"
+    } else if (normalized.includes("client") || normalized.includes("server")) {
+      return normalized.includes("delete") ? "Locked" : "Protected"
+    }
+    
+    return firstStatus
+  }
+  
+  // Get hostname status display value
+  const getHostnameStatusDisplay = (): string => {
+    if (isHostname) {
+      const status = getStringField((asset as any).status)
+      if (status) return status
+      const isResolvable = getStringField((asset as any).isResolvable)
+      if (isResolvable === "Yes") return "Resolvable"
+      if (isResolvable === "No") return "Not Resolvable"
+    }
+    return getAssetStatus(asset)
+  }
+  
+  // Get IP status display value
+  const getIpStatusDisplay = (): string => {
+    if (isIp) {
+      const exposure = getStringField((asset as any).exposure)
+      if (exposure) return exposure
+      const cloudProvider = getStringField((asset as any).cloudProvider)
+      if (cloudProvider) return cloudProvider
+    }
+    return getAssetStatus(asset)
+  }
+  
+  // Get website status display value
+  const getWebsiteStatusDisplay = (): string => {
+    if (isWebsite) {
+      const status = getStringField((asset as any).status)
+      if (status) return status
+      const hasHttps = getStringField((asset as any).hasHttps)
+      if (hasHttps === "Yes") return "HTTPS Enabled"
+      if (hasHttps === "No") return "HTTP Only"
+    }
+    return getAssetStatus(asset)
+  }
+  
+  // Get technology status display value
+  const getTechnologyStatusDisplay = (): string => {
+    if (isTechnology) {
+      const category = getStringField((asset as any).category)
+      if (category) return category
+      const vendor = getStringField((asset as any).vendor)
+      if (vendor) return vendor
+    }
+    return getAssetStatus(asset)
+  }
+  
+  // Get DNS status display value
+  const getDnsStatusDisplay = (): string => {
+    if (isDns) {
+      const recordType = getStringField((asset as any).recordType) || getStringField((asset as any).type)
+      if (recordType) return recordType
+    }
+    return getAssetStatus(asset)
+  }
+  
+  // Get Card Bin status display value
+  const getBinStatusDisplay = (): string => {
+    if (isBin) {
+      const brand = getStringField((asset as any).brand)
+      if (brand) return brand
+      const cardType = getStringField((asset as any).cardType)
+      if (cardType) return cardType
+    }
+    return getAssetStatus(asset)
+  }
+  
+  // Get Executive status display value
+  const getExecutiveStatusDisplay = (): string => {
+    if (isExecutive) {
+      const position = getStringField((asset as any).position)
+      if (position) return position
+      const currentlyWorking = getStringField((asset as any).currentlyWorking)
+      if (currentlyWorking) return currentlyWorking
+    }
+    return getAssetStatus(asset)
+  }
+  
+  // Get Third-Party Website status display value
+  const getThirdPartyWebsiteStatusDisplay = (): string => {
+    if (isThirdPartyWebsite) {
+      const domain = getStringField((asset as any).domain)
+      if (domain) return domain
+      const orgId = getStringField((asset as any).orgId)
+      if (orgId) return orgId
+    }
+    return getAssetStatus(asset)
+  }
+  
+  // Get Social Media status display value
+  const getSocialMediaStatusDisplay = (): string => {
+    if (isSocialMedia) {
+      const platform = getStringField((asset as any).platform)
+      if (platform) return platform
+      const verification = getStringField((asset as any).verification)
+      if (verification) return verification
+    }
+    return getAssetStatus(asset)
+  }
+  
+  // Get Open Port status display value
+  const getOpenPortStatusDisplay = (): string => {
+    if (isOpenPort) {
+      const state = getStringField((asset as any).state)
+      if (state) return state
+      const protocol = getStringField((asset as any).protocol)
+      if (protocol) return protocol
+    }
+    return getAssetStatus(asset)
+  }
+  
+  const getStatusDisplay = (): string => {
+    if (isDomain) return getDomainStatusDisplay()
+    if (isHostname) return getHostnameStatusDisplay()
+    if (isIp) return getIpStatusDisplay()
+    if (isWebsite) return getWebsiteStatusDisplay()
+    if (isTechnology) return getTechnologyStatusDisplay()
+    if (isDns) return getDnsStatusDisplay()
+    if (isBin) return getBinStatusDisplay()
+    if (isExecutive) return getExecutiveStatusDisplay()
+    if (isThirdPartyWebsite) return getThirdPartyWebsiteStatusDisplay()
+    if (isSocialMedia) return getSocialMediaStatusDisplay()
+    if (isOpenPort) return getOpenPortStatusDisplay()
+    return getAssetStatus(asset)
+  }
+
   return (
     <div className="fixed right-0 top-0 z-50 h-screen w-[520px] border-l border-border bg-card shadow-2xl">
       <div className="flex items-center justify-between border-b border-border bg-card/95 px-5 py-4">
         <div>
           <p className="text-xs uppercase text-muted-foreground">{asset.organization}</p>
           <h2 className="text-xl font-semibold">{asset.name}</h2>
-          <p className="text-sm text-muted-foreground">Status: {getAssetStatus(asset)}</p>
+          <p className="text-sm text-muted-foreground">Status: {getStatusDisplay()}</p>
         </div>
         <Button variant="ghost" size="icon" onClick={onClose}>
           <X className="h-4 w-4" />
@@ -1520,89 +2376,1252 @@ const AssetDetailDrawer = React.memo(({ asset, onClose }: { asset: AssetRow; onC
 
       <div className="h-[calc(100vh-72px)] overflow-y-auto px-5 py-6">
         <div className="space-y-6">
-          <Card>
-            <CardHeader>
-              <CardTitle className="text-base">Metadata</CardTitle>
-            </CardHeader>
-            <CardContent className="space-y-3 text-sm">
-              {asset.detail.metadata.map((item) => (
-                <div key={item.label} className="flex items-center justify-between">
-                  <span className="text-muted-foreground">{item.label}</span>
-                  <span className="font-medium">{item.value}</span>
-                </div>
-              ))}
-            </CardContent>
-          </Card>
+          {isDomain ? (
+            <>
+              {/* Registration Information */}
+              {(() => {
+                const registrantName = getStringField((asset as any).registrantName)
+                const registrantEmail = getStringField((asset as any).registrantEmail)
+                const registrantOrg = getStringField((asset as any).registrantOrg)
+                const creationDate = getStringField((asset as any).creationDate)
+                const expirationDate = getStringField((asset as any).expirationDate)
+                const registrar = getStringField(asset.registrar)
+                const domainStatus = getStringField((asset as any).domainStatus)
+                const expiryStatus = getStringField((asset as any).expiryStatus)
+                
+                return (
+                  <Card>
+                    <CardHeader>
+                      <CardTitle className="text-base">Registration Information</CardTitle>
+                    </CardHeader>
+                    <CardContent className="space-y-3 text-sm">
+                      <div className="flex items-center justify-between">
+                        <span className="text-muted-foreground">Domain Status</span>
+                        {domainStatus ? (
+                          <div className="flex items-center gap-2">
+                            <Badge variant="outline" className={
+                              domainStatus.toLowerCase().includes("active") || domainStatus.toLowerCase().includes("ok")
+                                ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-300"
+                                : domainStatus.toLowerCase().includes("expired") || domainStatus.toLowerCase().includes("expire")
+                                ? "border-rose-500/40 bg-rose-500/10 text-rose-300"
+                                : "border-slate-400/40 bg-slate-400/10 text-slate-300"
+                            }>
+                              {domainStatus.split(",")[0].trim()}
+                            </Badge>
+                            {domainStatus.includes(",") && (
+                              <Tooltip>
+                                <TooltipTrigger asChild>
+                                  <span className="text-xs text-muted-foreground cursor-help">...</span>
+                                </TooltipTrigger>
+                                <TooltipContent>
+                                  <p className="max-w-xs break-words">{domainStatus}</p>
+                                </TooltipContent>
+                              </Tooltip>
+                            )}
+                          </div>
+                        ) : (
+                          <span className="font-medium text-muted-foreground">-</span>
+                        )}
+                      </div>
+                      <div className="flex items-center justify-between">
+                        <span className="text-muted-foreground">Expiry Status</span>
+                        {expiryStatus ? (
+                          <Badge variant="outline" className={
+                            expiryStatus === "Expired"
+                              ? "border-rose-500/40 bg-rose-500/10 text-rose-300"
+                              : expiryStatus === "Active"
+                              ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-300"
+                              : "border-slate-400/40 bg-slate-400/10 text-slate-300"
+                          }>
+                            {expiryStatus}
+                          </Badge>
+                        ) : (
+                          <span className="font-medium text-muted-foreground">-</span>
+                        )}
+                      </div>
+                      <div className="flex items-center justify-between">
+                        <span className="text-muted-foreground">Registrant Name</span>
+                        <span className="font-medium">{registrantName || "-"}</span>
+                      </div>
+                      <div className="flex items-center justify-between">
+                        <span className="text-muted-foreground">Registrant Email</span>
+                        <span className="font-medium">{registrantEmail || "-"}</span>
+                      </div>
+                      <div className="flex items-center justify-between">
+                        <span className="text-muted-foreground">Registrant Organization</span>
+                        <span className="font-medium">{registrantOrg || "-"}</span>
+                      </div>
+                      <div className="flex items-center justify-between">
+                        <span className="text-muted-foreground">Registrar</span>
+                        <span className="font-medium">{registrar || "-"}</span>
+                      </div>
+                      <div className="flex items-center justify-between">
+                        <span className="text-muted-foreground">Creation Date</span>
+                        <span className="font-medium">{creationDate ? formatDate(creationDate) : "-"}</span>
+                      </div>
+                      <div className="flex items-center justify-between">
+                        <span className="text-muted-foreground">Expiration Date</span>
+                        <span className="font-medium">{expirationDate ? formatDate(expirationDate) : "-"}</span>
+                      </div>
+                    </CardContent>
+                  </Card>
+                )
+              })()}
 
-          <Card>
-            <CardHeader>
-              <CardTitle className="text-base">Risk Indicators</CardTitle>
-            </CardHeader>
-            <CardContent className="flex flex-wrap gap-2">
-              {asset.detail.riskIndicators.map((indicator) => (
-                <Badge key={indicator} variant="outline">
-                  {indicator}
-                </Badge>
-              ))}
-            </CardContent>
-          </Card>
+              {/* DNS Records */}
+              {(() => {
+                const nameservers = getArrayField((asset as any).nameservers)
+                const dnsMxRecords = getArrayField((asset as any).dnsMxRecords)
+                const dnsTxtRecords = getArrayField((asset as any).dnsTxtRecords)
+                const dnsCnameRecords = getArrayField((asset as any).dnsCnameRecords)
+                
+                return (
+                  <Card>
+                    <CardHeader>
+                      <CardTitle className="text-base">DNS Records</CardTitle>
+                    </CardHeader>
+                    <CardContent className="space-y-4 text-sm">
+                      <div>
+                        <p className="text-xs uppercase text-muted-foreground mb-2">Nameservers</p>
+                        {nameservers.length > 0 ? (
+                          <div className="space-y-1">
+                            {nameservers.map((ns: any, idx: number) => (
+                              <div key={idx} className="font-mono text-xs bg-muted/30 px-2 py-1 rounded">
+                                {typeof ns === 'string' ? ns : ns.name || ns.hostname || JSON.stringify(ns)}
+                              </div>
+                            ))}
+                          </div>
+                        ) : (
+                          <span className="text-muted-foreground">-</span>
+                        )}
+                      </div>
+                      <div>
+                        <p className="text-xs uppercase text-muted-foreground mb-2">MX Records</p>
+                        {dnsMxRecords.length > 0 ? (
+                          <div className="space-y-1">
+                            {dnsMxRecords.map((mx: any, idx: number) => (
+                              <div key={idx} className="font-mono text-xs bg-muted/30 px-2 py-1 rounded">
+                                {typeof mx === 'string' ? mx : mx.exchange || mx.value || JSON.stringify(mx)}
+                              </div>
+                            ))}
+                          </div>
+                        ) : (
+                          <span className="text-muted-foreground">-</span>
+                        )}
+                      </div>
+                      <div>
+                        <p className="text-xs uppercase text-muted-foreground mb-2">TXT Records</p>
+                        {dnsTxtRecords.length > 0 ? (
+                          <div className="space-y-1">
+                            {dnsTxtRecords.map((txt: any, idx: number) => (
+                              <div key={idx} className="font-mono text-xs bg-muted/30 px-2 py-1 rounded break-all">
+                                {typeof txt === 'string' ? txt : txt.value || JSON.stringify(txt)}
+                              </div>
+                            ))}
+                          </div>
+                        ) : (
+                          <span className="text-muted-foreground">-</span>
+                        )}
+                      </div>
+                      <div>
+                        <p className="text-xs uppercase text-muted-foreground mb-2">CNAME Records</p>
+                        {dnsCnameRecords.length > 0 ? (
+                          <div className="space-y-1">
+                            {dnsCnameRecords.map((cname: any, idx: number) => (
+                              <div key={idx} className="font-mono text-xs bg-muted/30 px-2 py-1 rounded">
+                                {typeof cname === 'string' ? cname : cname.target || cname.value || JSON.stringify(cname)}
+                              </div>
+                            ))}
+                          </div>
+                        ) : (
+                          <span className="text-muted-foreground">-</span>
+                        )}
+                      </div>
+                    </CardContent>
+                  </Card>
+                )
+              })()}
 
-          <Card>
-            <CardHeader>
-              <CardTitle className="text-base">Relationships</CardTitle>
-            </CardHeader>
-            <CardContent className="space-y-4 text-sm">
-              {asset.detail.relationships.map((group) => (
-                <div key={group.label}>
-                  <p className="text-xs uppercase text-muted-foreground">{group.label}</p>
-                  <div className="mt-2 flex flex-wrap gap-2">
-                    {group.items.map((item) => (
-                      <Badge key={item} variant="outline">
-                        {item}
-                      </Badge>
-                    ))}
-                  </div>
-                </div>
-              ))}
-            </CardContent>
-          </Card>
+              {/* Associated Assets */}
+              {(() => {
+                const associatedIps = getArrayField((asset as any).associatedIps)
+                const subdomains = getArrayField((asset as any).subdomains)
+                const certificates = getArrayField((asset as any).certificates)
+                
+                return (
+                  <Card>
+                    <CardHeader>
+                      <CardTitle className="text-base">Associated Assets</CardTitle>
+                    </CardHeader>
+                    <CardContent className="space-y-4 text-sm">
+                      <div>
+                        <p className="text-xs uppercase text-muted-foreground mb-2">Associated IPs</p>
+                        {associatedIps.length > 0 ? (
+                          <div className="flex flex-wrap gap-2">
+                            {associatedIps.map((ip: any, idx: number) => (
+                              <Badge key={idx} variant="outline" className="font-mono">
+                                {typeof ip === 'string' ? ip : ip.ip_address || ip.ip || JSON.stringify(ip)}
+                              </Badge>
+                            ))}
+                          </div>
+                        ) : (
+                          <span className="text-muted-foreground">-</span>
+                        )}
+                      </div>
+                      <div>
+                        <p className="text-xs uppercase text-muted-foreground mb-2">Subdomains</p>
+                        {subdomains.length > 0 ? (
+                          <div className="flex flex-wrap gap-2">
+                            {subdomains.map((sub: any, idx: number) => (
+                              <Badge key={idx} variant="outline">
+                                {typeof sub === 'string' ? sub : sub.hostname || sub.domain_name || JSON.stringify(sub)}
+                              </Badge>
+                            ))}
+                          </div>
+                        ) : (
+                          <span className="text-muted-foreground">-</span>
+                        )}
+                      </div>
+                      <div>
+                        <p className="text-xs uppercase text-muted-foreground mb-2">Certificates</p>
+                        {certificates.length > 0 ? (
+                          <div className="flex flex-wrap gap-2">
+                            {certificates.map((cert: any, idx: number) => (
+                              <Badge key={idx} variant="outline">
+                                {typeof cert === 'string' ? cert : cert.subject_cn || cert.domain_name || cert.common_name || JSON.stringify(cert)}
+                              </Badge>
+                            ))}
+                          </div>
+                        ) : (
+                          <span className="text-muted-foreground">-</span>
+                        )}
+                      </div>
+                    </CardContent>
+                  </Card>
+                )
+              })()}
 
-          <Card>
-            <CardHeader>
-              <CardTitle className="text-base">Timeline</CardTitle>
-            </CardHeader>
-            <CardContent className="space-y-3 text-sm">
-              {asset.detail.timeline.map((event) => (
-                <div key={event.label} className="flex items-center justify-between">
-                  <span className="text-muted-foreground">{event.label}</span>
-                  <span className="font-medium">{event.value}</span>
-                </div>
-              ))}
-            </CardContent>
-          </Card>
+              {/* Security Information */}
+              {(() => {
+                const securityReputation = getStringField((asset as any).securityReputation)
+                const scanStatus = getStringField((asset as any).scanStatus)
+                const lastScanAt = getStringField((asset as any).lastScanAt)
+                
+                return (
+                  <Card>
+                    <CardHeader>
+                      <CardTitle className="text-base">Security Information</CardTitle>
+                    </CardHeader>
+                    <CardContent className="space-y-3 text-sm">
+                      <div className="flex items-center justify-between">
+                        <span className="text-muted-foreground">Security Reputation</span>
+                        {securityReputation ? (
+                          <Badge variant="outline" className={
+                            securityReputation.toLowerCase().includes('good') || securityReputation.toLowerCase().includes('safe')
+                              ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-300"
+                              : securityReputation.toLowerCase().includes('bad') || securityReputation.toLowerCase().includes('malicious')
+                              ? "border-rose-500/40 bg-rose-500/10 text-rose-300"
+                              : "border-amber-500/40 bg-amber-500/10 text-amber-300"
+                          }>
+                            {securityReputation}
+                          </Badge>
+                        ) : (
+                          <span className="font-medium text-muted-foreground">-</span>
+                        )}
+                      </div>
+                      <div className="flex items-center justify-between">
+                        <span className="text-muted-foreground">Scan Status</span>
+                        <span className="font-medium">{scanStatus || "-"}</span>
+                      </div>
+                      <div className="flex items-center justify-between">
+                        <span className="text-muted-foreground">Last Scan</span>
+                        <span className="font-medium">{lastScanAt ? formatDate(lastScanAt) : "-"}</span>
+                      </div>
+                    </CardContent>
+                  </Card>
+                )
+              })()}
+            </>
+          ) : isHostname ? (
+            <>
+              {/* Hostname Information */}
+              {(() => {
+                const hostname = asset.name
+                const domain = getStringField(asset.domain)
+                const resolvedIp = getStringField((asset as any).resolvedIp)
+                const isResolvable = getStringField((asset as any).isResolvable)
+                const httpStatus = getStringField((asset as any).httpStatus)
+                const status = getStringField((asset as any).status)
+                
+                return (
+                  <Card>
+                    <CardHeader>
+                      <CardTitle className="text-base">Hostname Information</CardTitle>
+                    </CardHeader>
+                    <CardContent className="space-y-3 text-sm">
+                      <div className="flex items-center justify-between">
+                        <span className="text-muted-foreground">Hostname</span>
+                        <span className="font-medium font-mono">{hostname || "-"}</span>
+                      </div>
+                      <div className="flex items-center justify-between">
+                        <span className="text-muted-foreground">Domain</span>
+                        <span className="font-medium">{domain || "-"}</span>
+                      </div>
+                      <div className="flex items-center justify-between">
+                        <span className="text-muted-foreground">Resolved IP</span>
+                        <span className="font-medium font-mono">{resolvedIp || "-"}</span>
+                      </div>
+                      <div className="flex items-center justify-between">
+                        <span className="text-muted-foreground">Is Resolvable</span>
+                        {isResolvable ? (
+                          <Badge variant="outline" className={
+                            isResolvable === "Yes"
+                              ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-300"
+                              : "border-rose-500/40 bg-rose-500/10 text-rose-300"
+                          }>
+                            {isResolvable}
+                          </Badge>
+                        ) : (
+                          <span className="font-medium text-muted-foreground">-</span>
+                        )}
+                      </div>
+                      <div className="flex items-center justify-between">
+                        <span className="text-muted-foreground">HTTP Status</span>
+                        {httpStatus ? (
+                          <Badge variant="outline" className={
+                            parseInt(httpStatus) >= 200 && parseInt(httpStatus) < 300
+                              ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-300"
+                              : parseInt(httpStatus) >= 400
+                              ? "border-rose-500/40 bg-rose-500/10 text-rose-300"
+                              : "border-amber-500/40 bg-amber-500/10 text-amber-300"
+                          }>
+                            {httpStatus}
+                          </Badge>
+                        ) : (
+                          <span className="font-medium text-muted-foreground">-</span>
+                        )}
+                      </div>
+                      <div className="flex items-center justify-between">
+                        <span className="text-muted-foreground">Status</span>
+                        <span className="font-medium">{status || "-"}</span>
+                      </div>
+                    </CardContent>
+                  </Card>
+                )
+              })()}
 
-          <Card>
-            <CardHeader>
-              <CardTitle className="text-base">Notes & Tags</CardTitle>
-            </CardHeader>
-            <CardContent className="space-y-3 text-sm">
-              <div className="space-y-1">
-                {asset.detail.notes.map((note) => (
-                  <p key={note} className="text-muted-foreground">
-                    {note}
-                  </p>
-                ))}
-              </div>
-              <Separator />
-              <div className="flex flex-wrap gap-2">
-                {asset.detail.tags.map((tag) => (
-                  <Badge key={tag} variant="outline">
-                    {tag}
+              {/* Discovery Information */}
+              {(() => {
+                const discoverySources = getArrayField((asset as any).discoverySources)
+                const certificateId = getStringField((asset as any).certificateId)
+                const domainId = getStringField((asset as any).domainId)
+                const csDomainId = getStringField((asset as any).csDomainId)
+                
+                return (
+                  <Card>
+                    <CardHeader>
+                      <CardTitle className="text-base">Discovery Information</CardTitle>
+                    </CardHeader>
+                    <CardContent className="space-y-3 text-sm">
+                      <div>
+                        <p className="text-xs uppercase text-muted-foreground mb-2">Discovery Sources</p>
+                        {discoverySources.length > 0 ? (
+                          <div className="flex flex-wrap gap-2">
+                            {discoverySources.map((source: any, idx: number) => (
+                              <Badge key={idx} variant="outline">
+                                {typeof source === 'string' ? source : JSON.stringify(source)}
+                              </Badge>
+                            ))}
+                          </div>
+                        ) : (
+                          <span className="text-muted-foreground">-</span>
+                        )}
+                      </div>
+                      <div className="flex items-center justify-between">
+                        <span className="text-muted-foreground">Certificate ID</span>
+                        <span className="font-medium font-mono text-xs">{certificateId || "-"}</span>
+                      </div>
+                      <div className="flex items-center justify-between">
+                        <span className="text-muted-foreground">Domain ID</span>
+                        <span className="font-medium font-mono text-xs">{domainId || "-"}</span>
+                      </div>
+                      <div className="flex items-center justify-between">
+                        <span className="text-muted-foreground">CS Domain ID</span>
+                        <span className="font-medium font-mono text-xs">{csDomainId || "-"}</span>
+                      </div>
+                    </CardContent>
+                  </Card>
+                )
+              })()}
+
+              {/* Technologies & Services */}
+              {(() => {
+                const technologies = getArrayField((asset as any).technologies)
+                const openPorts = getArrayField((asset as any).openPorts)
+                const dnsRecords = getArrayField((asset as any).dnsRecords)
+                
+                return (
+                  <Card>
+                    <CardHeader>
+                      <CardTitle className="text-base">Technologies & Services</CardTitle>
+                    </CardHeader>
+                    <CardContent className="space-y-4 text-sm">
+                      <div>
+                        <p className="text-xs uppercase text-muted-foreground mb-2">Technologies</p>
+                        {technologies.length > 0 ? (
+                          <div className="flex flex-wrap gap-2">
+                            {technologies.map((tech: any, idx: number) => (
+                              <Badge key={idx} variant="outline">
+                                {typeof tech === 'string' ? tech : tech.name || tech.technology_name || JSON.stringify(tech)}
+                              </Badge>
+                            ))}
+                          </div>
+                        ) : (
+                          <span className="text-muted-foreground">-</span>
+                        )}
+                      </div>
+                      <div>
+                        <p className="text-xs uppercase text-muted-foreground mb-2">Open Ports</p>
+                        {openPorts.length > 0 ? (
+                          <div className="flex flex-wrap gap-2">
+                            {openPorts.map((port: any, idx: number) => (
+                              <Badge key={idx} variant="outline" className="font-mono">
+                                {typeof port === 'string' ? port : 
+                                 port.port ? `${port.port}${port.protocol ? `/${port.protocol}` : ''}` :
+                                 port.service_name || port.service || JSON.stringify(port)}
+                              </Badge>
+                            ))}
+                          </div>
+                        ) : (
+                          <span className="text-muted-foreground">-</span>
+                        )}
+                      </div>
+                      <div>
+                        <p className="text-xs uppercase text-muted-foreground mb-2">DNS Records</p>
+                        {dnsRecords.length > 0 ? (
+                          <div className="space-y-1">
+                            {dnsRecords.map((record: any, idx: number) => (
+                              <div key={idx} className="font-mono text-xs bg-muted/30 px-2 py-1 rounded">
+                                {typeof record === 'string' ? record : JSON.stringify(record)}
+                              </div>
+                            ))}
+                          </div>
+                        ) : (
+                          <span className="text-muted-foreground">-</span>
+                        )}
+                      </div>
+                    </CardContent>
+                  </Card>
+                )
+              })()}
+            </>
+          ) : isIp ? (
+            <>
+              {/* IP Address Information */}
+              {(() => {
+                const ipAddress = asset.name
+                const hostname = getStringField((asset as any).hostname)
+                const asn = getStringField((asset as any).asn)
+                const asnOrg = getStringField((asset as any).asnOrg)
+                const country = getStringField((asset as any).country)
+                const region = getStringField((asset as any).region)
+                const cloudProvider = getStringField((asset as any).cloudProvider) || getStringField((asset as any).provider)
+                const ispName = getStringField((asset as any).ispName)
+                const ptrRecord = getStringField((asset as any).ptrRecord)
+                const exposure = getStringField((asset as any).exposure)
+                
+                return (
+                  <Card>
+                    <CardHeader>
+                      <CardTitle className="text-base">IP Address Information</CardTitle>
+                    </CardHeader>
+                    <CardContent className="space-y-3 text-sm">
+                      <div className="flex items-center justify-between">
+                        <span className="text-muted-foreground">IP Address</span>
+                        <span className="font-medium font-mono">{ipAddress || "-"}</span>
+                      </div>
+                      <div className="flex items-center justify-between">
+                        <span className="text-muted-foreground">Hostname</span>
+                        <span className="font-medium font-mono text-xs">{hostname || "-"}</span>
+                      </div>
+                      <div className="flex items-center justify-between">
+                        <span className="text-muted-foreground">ASN</span>
+                        <span className="font-medium font-mono">{asn || "-"}</span>
+                      </div>
+                      <div className="flex items-center justify-between">
+                        <span className="text-muted-foreground">ASN Organization</span>
+                        <span className="font-medium">{asnOrg || "-"}</span>
+                      </div>
+                      <div className="flex items-center justify-between">
+                        <span className="text-muted-foreground">Country</span>
+                        <span className="font-medium">{country || "-"}</span>
+                      </div>
+                      <div className="flex items-center justify-between">
+                        <span className="text-muted-foreground">Region</span>
+                        <span className="font-medium">{region || "-"}</span>
+                      </div>
+                      <div className="flex items-center justify-between">
+                        <span className="text-muted-foreground">Cloud Provider</span>
+                        <span className="font-medium">{cloudProvider || "-"}</span>
+                      </div>
+                      <div className="flex items-center justify-between">
+                        <span className="text-muted-foreground">ISP</span>
+                        <span className="font-medium">{ispName || "-"}</span>
+                      </div>
+                      <div className="flex items-center justify-between">
+                        <span className="text-muted-foreground">PTR Record</span>
+                        <span className="font-medium font-mono text-xs">{ptrRecord || "-"}</span>
+                      </div>
+                      <div className="flex items-center justify-between">
+                        <span className="text-muted-foreground">Exposure</span>
+                        {exposure ? (
+                          <Badge variant="outline" className={
+                            exposure === "Public"
+                              ? "border-rose-500/40 bg-rose-500/10 text-rose-300"
+                              : "border-emerald-500/40 bg-emerald-500/10 text-emerald-300"
+                          }>
+                            {exposure}
+                          </Badge>
+                        ) : (
+                          <span className="font-medium text-muted-foreground">-</span>
+                        )}
+                      </div>
+                    </CardContent>
+                  </Card>
+                )
+              })()}
+
+              {/* Associated Assets */}
+              {(() => {
+                const hostnames = getArrayField((asset as any).hostnames)
+                const openPorts = getArrayField((asset as any).openPorts)
+                const technologies = getArrayField((asset as any).technologies)
+                
+                return (
+                  <Card>
+                    <CardHeader>
+                      <CardTitle className="text-base">Associated Assets</CardTitle>
+                    </CardHeader>
+                    <CardContent className="space-y-4 text-sm">
+                      <div>
+                        <p className="text-xs uppercase text-muted-foreground mb-2">Hostnames</p>
+                        {hostnames.length > 0 ? (
+                          <div className="flex flex-wrap gap-2">
+                            {hostnames.map((host: any, idx: number) => (
+                              <Badge key={idx} variant="outline" className="font-mono text-xs">
+                                {typeof host === 'string' ? host : host.hostname || host.hostname_id || JSON.stringify(host)}
+                              </Badge>
+                            ))}
+                          </div>
+                        ) : (
+                          <span className="text-muted-foreground">-</span>
+                        )}
+                      </div>
+                      <div>
+                        <p className="text-xs uppercase text-muted-foreground mb-2">Open Ports</p>
+                        {openPorts.length > 0 ? (
+                          <div className="flex flex-wrap gap-2">
+                            {openPorts.map((port: any, idx: number) => (
+                              <Badge key={idx} variant="outline" className="font-mono">
+                                {typeof port === 'string' ? port : 
+                                 port.port ? `${port.port}${port.protocol ? `/${port.protocol}` : ''}` :
+                                 port.service_name || port.service || JSON.stringify(port)}
+                              </Badge>
+                            ))}
+                          </div>
+                        ) : (
+                          <span className="text-muted-foreground">-</span>
+                        )}
+                      </div>
+                      <div>
+                        <p className="text-xs uppercase text-muted-foreground mb-2">Technologies</p>
+                        {technologies.length > 0 ? (
+                          <div className="flex flex-wrap gap-2">
+                            {technologies.map((tech: any, idx: number) => (
+                              <Badge key={idx} variant="outline">
+                                {typeof tech === 'string' ? tech : tech.name || tech.technology_name || JSON.stringify(tech)}
+                              </Badge>
+                            ))}
+                          </div>
+                        ) : (
+                          <span className="text-muted-foreground">-</span>
+                        )}
+                      </div>
+                    </CardContent>
+                  </Card>
+                )
+              })()}
+            </>
+          ) : isWebsite ? (
+            <>
+              {/* Website Information */}
+              {(() => {
+                const url = getStringField((asset as any).url) || asset.name
+                const domain = getStringField((asset as any).domain)
+                const ipAddress = getStringField((asset as any).ipAddress)
+                const hasHttps = getStringField((asset as any).hasHttps)
+                const status = getStringField((asset as any).status)
+                const hosting = getStringField((asset as any).hosting)
+                const exposure = getStringField((asset as any).exposure)
+                const assetId = getStringField((asset as any).assetId)
+                
+                return (
+                  <Card>
+                    <CardHeader>
+                      <CardTitle className="text-base">Website Information</CardTitle>
+                    </CardHeader>
+                    <CardContent className="space-y-3 text-sm">
+                      <div className="flex items-center justify-between">
+                        <span className="text-muted-foreground">URL</span>
+                        <span className="font-medium break-all text-right max-w-[60%]">{url || "-"}</span>
+                      </div>
+                      <div className="flex items-center justify-between">
+                        <span className="text-muted-foreground">Domain</span>
+                        <span className="font-medium">{domain || "-"}</span>
+                      </div>
+                      <div className="flex items-center justify-between">
+                        <span className="text-muted-foreground">IP Address</span>
+                        <span className="font-medium font-mono text-xs">{ipAddress || "-"}</span>
+                      </div>
+                      <div className="flex items-center justify-between">
+                        <span className="text-muted-foreground">HTTPS</span>
+                        {hasHttps ? (
+                          <Badge variant="outline" className={
+                            hasHttps === "Yes"
+                              ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-300"
+                              : "border-rose-500/40 bg-rose-500/10 text-rose-300"
+                          }>
+                            {hasHttps}
+                          </Badge>
+                        ) : (
+                          <span className="font-medium text-muted-foreground">-</span>
+                        )}
+                      </div>
+                      <div className="flex items-center justify-between">
+                        <span className="text-muted-foreground">Status</span>
+                        {status ? (
+                          <Badge variant="outline" className={
+                            status.toLowerCase() === "online" || status.toLowerCase() === "active"
+                              ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-300"
+                              : status.toLowerCase() === "offline" || status.toLowerCase() === "inactive"
+                              ? "border-rose-500/40 bg-rose-500/10 text-rose-300"
+                              : "border-amber-500/40 bg-amber-500/10 text-amber-300"
+                          }>
+                            {status}
+                          </Badge>
+                        ) : (
+                          <span className="font-medium text-muted-foreground">-</span>
+                        )}
+                      </div>
+                      <div className="flex items-center justify-between">
+                        <span className="text-muted-foreground">Hosting</span>
+                        <span className="font-medium">{hosting || "-"}</span>
+                      </div>
+                      <div className="flex items-center justify-between">
+                        <span className="text-muted-foreground">Exposure</span>
+                        {exposure ? (
+                          <Badge variant="outline" className={
+                            exposure === "Public"
+                              ? "border-rose-500/40 bg-rose-500/10 text-rose-300"
+                              : "border-emerald-500/40 bg-emerald-500/10 text-emerald-300"
+                          }>
+                            {exposure}
+                          </Badge>
+                        ) : (
+                          <span className="font-medium text-muted-foreground">-</span>
+                        )}
+                      </div>
+                      {assetId && (
+                        <div className="flex items-center justify-between">
+                          <span className="text-muted-foreground">Asset ID</span>
+                          <span className="font-medium font-mono text-xs">{assetId}</span>
+                        </div>
+                      )}
+                    </CardContent>
+                  </Card>
+                )
+              })()}
+
+              {/* Tech Stack */}
+              {(() => {
+                const techStack = getArrayField((asset as any).techStack)
+                
+                return (
+                  <Card>
+                    <CardHeader>
+                      <CardTitle className="text-base">Tech Stack</CardTitle>
+                    </CardHeader>
+                    <CardContent className="space-y-4 text-sm">
+                      <div>
+                        <p className="text-xs uppercase text-muted-foreground mb-2">Technologies</p>
+                        {techStack.length > 0 ? (
+                          <div className="flex flex-wrap gap-2">
+                            {techStack.map((tech: any, idx: number) => (
+                              <Badge key={idx} variant="outline">
+                                {typeof tech === 'string' ? tech : tech.name || tech.technology || JSON.stringify(tech)}
+                              </Badge>
+                            ))}
+                          </div>
+                        ) : (
+                          <span className="text-muted-foreground">-</span>
+                        )}
+                      </div>
+                    </CardContent>
+                  </Card>
+                )
+              })()}
+            </>
+          ) : isTechnology ? (
+            <>
+              {/* Technology Information */}
+              {(() => {
+                const productName = getStringField((asset as any).productName) || asset.name
+                const productVersion = getStringField((asset as any).productVersion)
+                const version = getStringField((asset as any).version) || productVersion
+                const vendor = getStringField((asset as any).vendor)
+                const category = getStringField((asset as any).category)
+                const cpe = getStringField((asset as any).cpe)
+                const assetId = getStringField((asset as any).assetId)
+                const coverage = getStringField((asset as any).coverage)
+                const stack = getStringField((asset as any).stack)
+                
+                return (
+                  <Card>
+                    <CardHeader>
+                      <CardTitle className="text-base">Technology Information</CardTitle>
+                    </CardHeader>
+                    <CardContent className="space-y-3 text-sm">
+                      <div className="flex items-center justify-between">
+                        <span className="text-muted-foreground">Product Name</span>
+                        <span className="font-medium">{productName || "-"}</span>
+                      </div>
+                      <div className="flex items-center justify-between">
+                        <span className="text-muted-foreground">Product Version</span>
+                        <span className="font-medium font-mono">{productVersion || "-"}</span>
+                      </div>
+                      <div className="flex items-center justify-between">
+                        <span className="text-muted-foreground">Version</span>
+                        <span className="font-medium font-mono">{version || "-"}</span>
+                      </div>
+                      <div className="flex items-center justify-between">
+                        <span className="text-muted-foreground">Vendor</span>
+                        <span className="font-medium">{vendor || "-"}</span>
+                      </div>
+                      <div className="flex items-center justify-between">
+                        <span className="text-muted-foreground">Category</span>
+                        <span className="font-medium">{category || "-"}</span>
+                      </div>
+                      <div className="flex items-center justify-between">
+                        <span className="text-muted-foreground">CPE</span>
+                        <span className="font-medium font-mono text-xs">{cpe || "-"}</span>
+                      </div>
+                      {coverage && (
+                        <div className="flex items-center justify-between">
+                          <span className="text-muted-foreground">Coverage</span>
+                          <span className="font-medium">{coverage}</span>
+                        </div>
+                      )}
+                      {stack && (
+                        <div className="flex items-center justify-between">
+                          <span className="text-muted-foreground">Stack</span>
+                          <span className="font-medium">{stack}</span>
+                        </div>
+                      )}
+                      {assetId && (
+                        <div className="flex items-center justify-between">
+                          <span className="text-muted-foreground">Asset ID</span>
+                          <span className="font-medium font-mono text-xs">{assetId}</span>
+                        </div>
+                      )}
+                    </CardContent>
+                  </Card>
+                )
+              })()}
+
+              {/* Associated Assets */}
+              {(() => {
+                const hostnames = getArrayField((asset as any).hostnames)
+                const tags = getArrayField((asset as any).tags)
+                
+                return (
+                  <Card>
+                    <CardHeader>
+                      <CardTitle className="text-base">Associated Assets</CardTitle>
+                    </CardHeader>
+                    <CardContent className="space-y-4 text-sm">
+                      <div>
+                        <p className="text-xs uppercase text-muted-foreground mb-2">Hostnames</p>
+                        {hostnames.length > 0 ? (
+                          <div className="flex flex-wrap gap-2">
+                            {hostnames.map((host: any, idx: number) => (
+                              <Badge key={idx} variant="outline" className="font-mono text-xs">
+                                {typeof host === 'string' ? host : host.hostname || JSON.stringify(host)}
+                              </Badge>
+                            ))}
+                          </div>
+                        ) : (
+                          <span className="text-muted-foreground">-</span>
+                        )}
+                      </div>
+                      <div>
+                        <p className="text-xs uppercase text-muted-foreground mb-2">Tags</p>
+                        {tags.length > 0 ? (
+                          <div className="flex flex-wrap gap-2">
+                            {tags.map((tag: any, idx: number) => (
+                              <Badge key={idx} variant="outline">
+                                {typeof tag === 'string' ? tag : JSON.stringify(tag)}
+                              </Badge>
+                            ))}
+                          </div>
+                        ) : (
+                          <span className="text-muted-foreground">-</span>
+                        )}
+                      </div>
+                    </CardContent>
+                  </Card>
+                )
+              })()}
+            </>
+          ) : isDns ? (
+            <>
+              {/* DNS Record Information */}
+              {(() => {
+                const recordName = asset.name
+                const recordType = getStringField((asset as any).recordType) || getStringField((asset as any).type)
+                const value = getStringField((asset as any).value)
+                const ttl = getStringField((asset as any).ttl)
+                const priority = getStringField((asset as any).priority)
+                const assetId = getStringField((asset as any).assetId)
+                
+                return (
+                  <Card>
+                    <CardHeader>
+                      <CardTitle className="text-base">DNS Record Information</CardTitle>
+                    </CardHeader>
+                    <CardContent className="space-y-3 text-sm">
+                      <div className="flex items-center justify-between">
+                        <span className="text-muted-foreground">Record Name</span>
+                        <span className="font-medium font-mono">{recordName || "-"}</span>
+                      </div>
+                      <div className="flex items-center justify-between">
+                        <span className="text-muted-foreground">Record Type</span>
+                        <Badge variant="outline" className="border-sky-500/40 bg-sky-500/10 text-sky-300 font-mono uppercase">
+                          {recordType || "-"}
+                        </Badge>
+                      </div>
+                      <div className="flex items-center justify-between">
+                        <span className="text-muted-foreground">Value</span>
+                        <span className="font-medium font-mono text-xs break-all text-right max-w-[60%]">{value || "-"}</span>
+                      </div>
+                      <div className="flex items-center justify-between">
+                        <span className="text-muted-foreground">TTL</span>
+                        <span className="font-medium font-mono">{ttl || "-"}</span>
+                      </div>
+                      <div className="flex items-center justify-between">
+                        <span className="text-muted-foreground">Priority</span>
+                        <span className="font-medium font-mono">{priority || "-"}</span>
+                      </div>
+                      {assetId && (
+                        <div className="flex items-center justify-between">
+                          <span className="text-muted-foreground">Asset ID</span>
+                          <span className="font-medium font-mono text-xs">{assetId}</span>
+                        </div>
+                      )}
+                    </CardContent>
+                  </Card>
+                )
+              })()}
+            </>
+          ) : isBin ? (
+            <>
+              {/* Card Bin Information */}
+              {(() => {
+                const binNumber = asset.name || getStringField((asset as any).binNumber)
+                const brand = getStringField((asset as any).brand)
+                const cardType = getStringField((asset as any).cardType)
+                const level = getStringField((asset as any).level)
+                const country = getStringField((asset as any).country)
+                const issuerBank = getStringField((asset as any).issuerBank)
+                
+                return (
+                  <Card>
+                    <CardHeader>
+                      <CardTitle className="text-base">Card Bin Information</CardTitle>
+                    </CardHeader>
+                    <CardContent className="space-y-3 text-sm">
+                      <div className="flex items-center justify-between">
+                        <span className="text-muted-foreground">BIN Number</span>
+                        <span className="font-medium font-mono">{binNumber || "-"}</span>
+                      </div>
+                      <div className="flex items-center justify-between">
+                        <span className="text-muted-foreground">Brand</span>
+                        {brand ? (
+                          <Badge variant="outline" className="border-blue-500/40 bg-blue-500/10 text-blue-300">
+                            {brand}
+                          </Badge>
+                        ) : (
+                          <span className="text-muted-foreground">-</span>
+                        )}
+                      </div>
+                      <div className="flex items-center justify-between">
+                        <span className="text-muted-foreground">Card Type</span>
+                        <span className="font-medium capitalize">{cardType || "-"}</span>
+                      </div>
+                      <div className="flex items-center justify-between">
+                        <span className="text-muted-foreground">Level</span>
+                        <span className="font-medium capitalize">{level || "-"}</span>
+                      </div>
+                      <div className="flex items-center justify-between">
+                        <span className="text-muted-foreground">Country</span>
+                        <span className="font-medium">{country || "-"}</span>
+                      </div>
+                      <div className="flex items-center justify-between">
+                        <span className="text-muted-foreground">Issuer Bank</span>
+                        <span className="font-medium">{issuerBank || "-"}</span>
+                      </div>
+                    </CardContent>
+                  </Card>
+                )
+              })()}
+            </>
+          ) : isExecutive ? (
+            <>
+              {/* Executive Information */}
+              {(() => {
+                const executiveName = asset.name
+                const position = getStringField((asset as any).position)
+                const currentlyWorking = getStringField((asset as any).currentlyWorking)
+                const socialMediaProfiles = getStringField((asset as any).socialMediaProfiles)
+                const socialProfilesList = getArrayField(asset.detail?.relationships?.find((r: any) => r.label === "Social Media")?.items)
+                
+                return (
+                  <Card>
+                    <CardHeader>
+                      <CardTitle className="text-base">Executive Information</CardTitle>
+                    </CardHeader>
+                    <CardContent className="space-y-3 text-sm">
+                      <div className="flex items-center justify-between">
+                        <span className="text-muted-foreground">Executive Name</span>
+                        <span className="font-medium">{executiveName || "-"}</span>
+                      </div>
+                      <div className="flex items-center justify-between">
+                        <span className="text-muted-foreground">Position</span>
+                        <span className="font-medium">{position || "-"}</span>
+                      </div>
+                      <div className="flex items-center justify-between">
+                        <span className="text-muted-foreground">Currently Working</span>
+                        {currentlyWorking ? (
+                          <Badge variant={currentlyWorking.toLowerCase() === "yes" ? "default" : "secondary"} className={currentlyWorking.toLowerCase() === "yes" ? "bg-green-500/20 text-green-300 border-green-500/40" : ""}>
+                            {currentlyWorking}
+                          </Badge>
+                        ) : (
+                          <span className="text-muted-foreground">-</span>
+                        )}
+                      </div>
+                      <div className="flex items-center justify-between">
+                        <span className="text-muted-foreground">Social Media Profiles</span>
+                        {socialMediaProfiles ? (
+                          <span className="font-medium">{socialMediaProfiles}</span>
+                        ) : (
+                          <span className="text-muted-foreground">-</span>
+                        )}
+                      </div>
+                      {socialProfilesList.length > 0 && (
+                        <div className="flex flex-col gap-2 pt-2 border-t">
+                          <span className="text-muted-foreground text-xs">Social Media Platforms:</span>
+                          <div className="flex flex-wrap gap-2">
+                            {socialProfilesList.map((profile: string, idx: number) => (
+                              <Badge key={idx} variant="outline" className="text-xs">
+                                {profile}
+                              </Badge>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+                    </CardContent>
+                  </Card>
+                )
+              })()}
+            </>
+          ) : isThirdPartyWebsite ? (
+            <>
+              {/* Third-Party Website Information */}
+              {(() => {
+                const websiteUrl = asset.name || getStringField((asset as any).url) || getStringField((asset as any).website_url)
+                const domain = getStringField((asset as any).domain)
+                const orgId = getStringField((asset as any).orgId)
+                const firstSeen = getStringField((asset as any).firstSeen)
+                const lastSeen = getStringField((asset as any).lastSeen)
+                
+                // Format dates
+                const formatDate = (dateStr: string) => {
+                  if (!dateStr || dateStr === "-") return "-"
+                  return dateStr.includes("T") ? dateStr.split("T")[0] : dateStr
+                }
+                
+                return (
+                  <Card>
+                    <CardHeader>
+                      <CardTitle className="text-base">Third-Party Website Information</CardTitle>
+                    </CardHeader>
+                    <CardContent className="space-y-3 text-sm">
+                      <div className="flex items-center justify-between">
+                        <span className="text-muted-foreground">Website URL</span>
+                        <span className="font-medium font-mono text-xs break-all text-right max-w-[60%]">{websiteUrl || "-"}</span>
+                      </div>
+                      <div className="flex items-center justify-between">
+                        <span className="text-muted-foreground">Domain</span>
+                        <span className="font-medium">{domain || "-"}</span>
+                      </div>
+                      <div className="flex items-center justify-between">
+                        <span className="text-muted-foreground">Organization ID</span>
+                        <span className="font-medium font-mono text-xs">{orgId || "-"}</span>
+                      </div>
+                      <div className="flex items-center justify-between">
+                        <span className="text-muted-foreground">First Seen</span>
+                        <span className="font-medium">{formatDate(firstSeen || "")}</span>
+                      </div>
+                      <div className="flex items-center justify-between">
+                        <span className="text-muted-foreground">Last Seen</span>
+                        <span className="font-medium">{formatDate(lastSeen || "")}</span>
+                      </div>
+                    </CardContent>
+                  </Card>
+                )
+              })()}
+            </>
+          ) : isSocialMedia ? (
+            <>
+              {/* Social Media Information */}
+              {(() => {
+                const profileUrl = getStringField((asset as any).profileUrl) || asset.name
+                const profileName = getStringField((asset.detail?.metadata?.find((m: any) => m.label === "Profile Name")?.value))
+                const platform = getStringField((asset as any).platform)
+                const firstName = getStringField((asset as any).firstName)
+                const verification = getStringField((asset as any).verification)
+                const lastSeen = getStringField((asset as any).lastSeen)
+                const impersonationRisk = getStringField((asset as any).impersonationRisk)
+                
+                // Format date
+                const formatDate = (dateStr: string) => {
+                  if (!dateStr || dateStr === "-") return "-"
+                  return dateStr.includes("T") ? dateStr.split("T")[0] : dateStr
+                }
+                
+                return (
+                  <Card>
+                    <CardHeader>
+                      <CardTitle className="text-base">Social Media Information</CardTitle>
+                    </CardHeader>
+                    <CardContent className="space-y-3 text-sm">
+                      <div className="flex items-center justify-between">
+                        <span className="text-muted-foreground">Profile URL</span>
+                        <span className="font-medium font-mono text-xs break-all text-right max-w-[60%]">{profileUrl || "-"}</span>
+                      </div>
+                      {profileName && (
+                        <div className="flex items-center justify-between">
+                          <span className="text-muted-foreground">Profile Name</span>
+                          <span className="font-medium">{profileName}</span>
+                        </div>
+                      )}
+                      <div className="flex items-center justify-between">
+                        <span className="text-muted-foreground">Platform</span>
+                        {platform ? (
+                          <Badge variant="outline" className="border-purple-500/40 bg-purple-500/10 text-purple-300 capitalize">
+                            {platform}
+                          </Badge>
+                        ) : (
+                          <span className="text-muted-foreground">-</span>
+                        )}
+                      </div>
+                      <div className="flex items-center justify-between">
+                        <span className="text-muted-foreground">First Name</span>
+                        <span className="font-medium">{firstName || "-"}</span>
+                      </div>
+                      <div className="flex items-center justify-between">
+                        <span className="text-muted-foreground">Verification</span>
+                        {verification ? (
+                          <Badge variant={verification.toLowerCase() === "verified" ? "default" : "secondary"} className={verification.toLowerCase() === "verified" ? "bg-green-500/20 text-green-300 border-green-500/40" : ""}>
+                            {verification}
+                          </Badge>
+                        ) : (
+                          <span className="text-muted-foreground">-</span>
+                        )}
+                      </div>
+                      <div className="flex items-center justify-between">
+                        <span className="text-muted-foreground">Last Seen</span>
+                        <span className="font-medium">{formatDate(lastSeen || "")}</span>
+                      </div>
+                      {impersonationRisk && (
+                        <div className="flex items-center justify-between">
+                          <span className="text-muted-foreground">Impersonation Risk</span>
+                          <Badge variant={impersonationRisk.toLowerCase() === "high" ? "destructive" : impersonationRisk.toLowerCase() === "medium" ? "default" : "secondary"}>
+                            {impersonationRisk}
+                          </Badge>
+                        </div>
+                      )}
+                    </CardContent>
+                  </Card>
+                )
+              })()}
+            </>
+          ) : isOpenPort ? (
+            <>
+              {/* Open Port Information */}
+              {(() => {
+                const serviceName = asset.name || getStringField((asset as any).serviceName)
+                const port = getStringField((asset as any).port)
+                const protocol = getStringField((asset as any).protocol)
+                const state = getStringField((asset as any).state)
+                const ipId = getStringField((asset as any).ipId)
+                const orgId = getStringField((asset as any).orgId)
+                const banner = getStringField((asset as any).banner)
+                const productName = getStringField((asset as any).productName)
+                const host = getStringField((asset as any).host)
+                const firstSeen = getStringField((asset as any).firstSeen)
+                const lastSeen = getStringField((asset as any).lastSeen)
+                
+                // Format date
+                const formatDate = (dateStr: string) => {
+                  if (!dateStr || dateStr === "-") return "-"
+                  return dateStr.includes("T") ? dateStr.split("T")[0] : dateStr
+                }
+                
+                return (
+                  <Card>
+                    <CardHeader>
+                      <CardTitle className="text-base">Open Port Information</CardTitle>
+                    </CardHeader>
+                    <CardContent className="space-y-3 text-sm">
+                      <div className="flex items-center justify-between">
+                        <span className="text-muted-foreground">Service Name</span>
+                        <span className="font-medium">{serviceName || "-"}</span>
+                      </div>
+                      <div className="flex items-center justify-between">
+                        <span className="text-muted-foreground">Port</span>
+                        <span className="font-medium font-mono">{port || "-"}</span>
+                      </div>
+                      <div className="flex items-center justify-between">
+                        <span className="text-muted-foreground">Protocol</span>
+                        <span className="font-medium font-mono uppercase">{protocol || "-"}</span>
+                      </div>
+                      <div className="flex items-center justify-between">
+                        <span className="text-muted-foreground">State</span>
+                        {state ? (
+                          <Badge variant={state.toLowerCase() === "open" ? "default" : "secondary"} className={state.toLowerCase() === "open" ? "bg-green-500/20 text-green-300 border-green-500/40" : ""}>
+                            {state}
+                          </Badge>
+                        ) : (
+                          <span className="text-muted-foreground">-</span>
+                        )}
+                      </div>
+                      <div className="flex items-center justify-between">
+                        <span className="text-muted-foreground">IP ID</span>
+                        <span className="font-medium font-mono text-xs">{ipId || "-"}</span>
+                      </div>
+                      <div className="flex items-center justify-between">
+                        <span className="text-muted-foreground">Organization ID</span>
+                        <span className="font-medium font-mono text-xs">{orgId || "-"}</span>
+                      </div>
+                      {banner && (
+                        <div className="flex items-center justify-between">
+                          <span className="text-muted-foreground">Banner</span>
+                          <span className="font-medium font-mono text-xs break-all text-right max-w-[60%]">{banner}</span>
+                        </div>
+                      )}
+                      {productName && (
+                        <div className="flex items-center justify-between">
+                          <span className="text-muted-foreground">Product Name</span>
+                          <span className="font-medium">{productName}</span>
+                        </div>
+                      )}
+                      {host && (
+                        <div className="flex items-center justify-between">
+                          <span className="text-muted-foreground">Host</span>
+                          <span className="font-medium">{host}</span>
+                        </div>
+                      )}
+                      <div className="flex items-center justify-between">
+                        <span className="text-muted-foreground">First Seen</span>
+                        <span className="font-medium">{formatDate(firstSeen || "")}</span>
+                      </div>
+                      <div className="flex items-center justify-between">
+                        <span className="text-muted-foreground">Last Seen</span>
+                        <span className="font-medium">{formatDate(lastSeen || "")}</span>
+                      </div>
+                    </CardContent>
+                  </Card>
+                )
+              })()}
+            </>
+          ) : (
+            <>
+              <Card>
+                <CardHeader>
+                  <CardTitle className="text-base">Metadata</CardTitle>
+                </CardHeader>
+                <CardContent className="space-y-3 text-sm">
+                  {asset.detail.metadata.map((item) => (
+                    <div key={item.label} className="flex items-center justify-between">
+                      <span className="text-muted-foreground">{item.label}</span>
+                      <span className="font-medium">{item.value}</span>
+                    </div>
+                  ))}
+                </CardContent>
+              </Card>
+            </>
+          )}
+
+          {/* Risk Indicators */}
+          {asset.detail.riskIndicators.length > 0 && (
+            <Card>
+              <CardHeader>
+                <CardTitle className="text-base">Risk Indicators</CardTitle>
+              </CardHeader>
+              <CardContent className="flex flex-wrap gap-2">
+                {asset.detail.riskIndicators.map((indicator) => (
+                  <Badge key={indicator} variant="outline">
+                    {indicator}
                   </Badge>
                 ))}
-              </div>
-            </CardContent>
-          </Card>
+              </CardContent>
+            </Card>
+          )}
+
+          {/* Timeline */}
+          {asset.detail.timeline.length > 0 && (
+            <Card>
+              <CardHeader>
+                <CardTitle className="text-base">Timeline</CardTitle>
+              </CardHeader>
+              <CardContent className="space-y-3 text-sm">
+                {asset.detail.timeline.map((event) => (
+                  <div key={event.label} className="flex items-center justify-between">
+                    <span className="text-muted-foreground">{event.label}</span>
+                    <span className="font-medium">{event.value}</span>
+                  </div>
+                ))}
+              </CardContent>
+            </Card>
+          )}
+
+          {/* Tags */}
+          {asset.detail.tags.length > 0 && (
+            <Card>
+              <CardHeader>
+                <CardTitle className="text-base">Tags</CardTitle>
+              </CardHeader>
+              <CardContent>
+                <div className="flex flex-wrap gap-2">
+                  {asset.detail.tags.map((tag) => (
+                    <Badge key={tag} variant="outline">
+                      {tag}
+                    </Badge>
+                  ))}
+                </div>
+              </CardContent>
+            </Card>
+          )}
         </div>
       </div>
     </div>
