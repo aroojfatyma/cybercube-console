@@ -616,6 +616,20 @@ class ApiClient {
     return this.delete(`/cs-domains/${id}`)
   }
 
+  // Domain Scan
+  async scanDomain(domain: string, orgId?: string): Promise<ApiResponse<{ message: string; domain: string; jobId: string }>> {
+    const queryParams = new URLSearchParams()
+    queryParams.append('domain', domain)
+    if (orgId) {
+      queryParams.append('org_id', orgId)
+    }
+    return this.get(`/cs-domains/scan/complete?${queryParams.toString()}`)
+  }
+
+  async getDomainScanJobStatus(jobId: string): Promise<ApiResponse<any>> {
+    return this.get(`/cs-domains/scan/job/${jobId}`)
+  }
+
   // Hostnames
   async getHostnames(orgId?: string): Promise<ApiResponse<any[]>> {
     return this.get('/cs-hostnames', undefined, !orgId)
@@ -635,6 +649,20 @@ class ApiClient {
 
   async deleteHostname(id: number): Promise<ApiResponse<void>> {
     return this.delete(`/cs-hostnames/${id}`)
+  }
+
+  // Hostname Scan
+  async scanHostname(hostname: string, orgId?: string): Promise<ApiResponse<{ message: string; domain: string; jobId: string }>> {
+    const queryParams = new URLSearchParams()
+    queryParams.append('domain', hostname)
+    if (orgId) {
+      queryParams.append('org_id', orgId)
+    }
+    return this.get(`/cs-hostnames/scan/complete?${queryParams.toString()}`)
+  }
+
+  async getHostnameScanJobStatus(jobId: string): Promise<ApiResponse<any>> {
+    return this.get(`/cs-hostnames/scan/job/${jobId}`)
   }
 
   // IPs
@@ -658,6 +686,20 @@ class ApiClient {
     return this.delete(`/cs-ips/${id}`)
   }
 
+  // IP Scan
+  async scanIp(ip: string, orgId?: string): Promise<ApiResponse<{ message: string; ip: string; jobId: string }>> {
+    const queryParams = new URLSearchParams()
+    queryParams.append('ip', ip)
+    if (orgId) {
+      queryParams.append('org_id', orgId)
+    }
+    return this.get(`/cs-ips/scan/complete?${queryParams.toString()}`)
+  }
+
+  async getIpScanJobStatus(jobId: string): Promise<ApiResponse<any>> {
+    return this.get(`/cs-ips/scan/job/${jobId}`)
+  }
+
   // Open Ports
   async getOpenPorts(orgId?: string): Promise<ApiResponse<any[]>> {
     return this.get('/cs-open-ports', undefined, !orgId)
@@ -679,6 +721,20 @@ class ApiClient {
     return this.delete(`/cs-open-ports/${id}`)
   }
 
+  // Open Port Scan
+  async scanOpenPort(ip: string, orgId?: string): Promise<ApiResponse<{ message: string; ip: string; jobId: string }>> {
+    const queryParams = new URLSearchParams()
+    queryParams.append('ip', ip)
+    if (orgId) {
+      queryParams.append('org_id', orgId)
+    }
+    return this.get(`/cs-open-ports/scan/complete?${queryParams.toString()}`)
+  }
+
+  async getOpenPortScanJobStatus(jobId: string): Promise<ApiResponse<any>> {
+    return this.get(`/cs-open-ports/scan/job/${jobId}`)
+  }
+
   // Certificates
   async getCertificates(orgId?: string): Promise<ApiResponse<any[]>> {
     return this.get('/cs-certificates', undefined, !orgId)
@@ -698,6 +754,20 @@ class ApiClient {
 
   async deleteCertificate(id: number): Promise<ApiResponse<void>> {
     return this.delete(`/cs-certificates/${id}`)
+  }
+
+  // Certificate Scan
+  async scanCertificate(domain: string, orgId?: string): Promise<ApiResponse<{ message: string; domain: string; jobId: string }>> {
+    const queryParams = new URLSearchParams()
+    queryParams.append('domain', domain)
+    if (orgId) {
+      queryParams.append('org_id', orgId)
+    }
+    return this.get(`/cs-certificates/scan/complete?${queryParams.toString()}`)
+  }
+
+  async getCertificateScanJobStatus(jobId: string): Promise<ApiResponse<any>> {
+    return this.get(`/cs-certificates/scan/job/${jobId}`)
   }
 
   // Websites
