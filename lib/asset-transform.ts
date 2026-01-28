@@ -94,8 +94,9 @@ export function transformAssets(
       case "certificates":
         return transformCertificate(asset, baseRow)
       case "webAssets":
-      case "thirdPartyWebsites":
         return transformWebsite(asset, baseRow)
+      case "thirdPartyWebsites":
+        return transformThirdPartyWebsite(asset, baseRow)
       case "technologies":
         return transformTechnology(asset, baseRow)
       case "dns":
@@ -147,83 +148,240 @@ function transformDomain(asset: ApiAsset, baseRow: AssetRow): AssetRow {
                        asset.domain_status === "expired" ? "Expired" :
                        asset.domain_status || baseRow.status
 
+  // Extract nameservers - handle both array and single value
+  const nameservers = Array.isArray(asset.nameservers) 
+    ? asset.nameservers 
+    : asset.nameservers 
+      ? [asset.nameservers] 
+      : []
+
   return {
     ...baseRow,
     name: asset.domain_name || asset.domain || "",
     status: displayStatus,
     registrar: asset.registrar || "",
-    dnsProvider: asset.nameservers?.[0] || "",
+    dnsProvider: nameservers[0] || "",
     tld: asset.domain_name?.split(".").pop() || "",
     expiryStatus: expiryStatus,
+    expirationDate: asset.expiration_date || "",
+    creationDate: asset.creation_date || "",
+    domainStatus: asset.domain_status || "",
+    securityReputation: asset.security_reputation || "",
+    registrantName: asset.registrant_name || "",
+    registrantEmail: asset.registrant_email || "",
+    registrantOrg: asset.registrant_org || "",
+    nameservers: nameservers,
+    associatedIps: Array.isArray(asset.associated_ips) ? asset.associated_ips : [],
+    dnsMxRecords: Array.isArray(asset.dns_mx_records) ? asset.dns_mx_records : [],
+    dnsTxtRecords: Array.isArray(asset.dns_txt_records) ? asset.dns_txt_records : [],
+    dnsCnameRecords: Array.isArray(asset.dns_cname_records) ? asset.dns_cname_records : [],
+    certificates: Array.isArray(asset.certificates) ? asset.certificates : [],
+    subdomains: Array.isArray(asset.subdomains) ? asset.subdomains : [],
+    scanStatus: asset.scan_status || "",
+    lastScanAt: asset.last_scan_at || "",
+    scanMetadata: asset.scan_metadata || null,
     detail: {
       ...baseRow.detail,
       metadata: [
         { label: "Domain", value: asset.domain_name || "" },
         { label: "Registrar", value: asset.registrar || "-" },
-        { label: "DNS Provider", value: asset.nameservers?.[0] || "-" },
+        { label: "DNS Provider", value: nameservers[0] || "-" },
         { label: "Expiry Status", value: expiryStatus },
         { label: "Domain Status", value: displayStatus },
       ],
       riskIndicators: isExpired || asset.domain_status === "expired" ? ["Domain expired"] : [],
       relationships: [
-        { label: "Subdomains", items: asset.subdomains?.map((s: any) => s.hostname || s) || [] },
-        { label: "Linked IPs", items: asset.associated_ips || [] },
+        { label: "Subdomains", items: asset.subdomains?.map((s: any) => s.hostname || s.domain_name || s) || [] },
+        { label: "Linked IPs", items: Array.isArray(asset.associated_ips) ? asset.associated_ips : [] },
       ],
       timeline: [
         { label: "Discovered", value: asset.first_seen?.split("T")[0] || "-" },
         { label: "Last Seen", value: asset.last_seen?.split("T")[0] || "-" },
         ...(expiryDate ? [{ label: "Expiration", value: expiryDate.toISOString().split("T")[0] }] : []),
+        ...(asset.creation_date ? [{ label: "Created", value: asset.creation_date.split("T")[0] }] : []),
       ],
     },
   }
 }
 
 function transformHostname(asset: ApiAsset, baseRow: AssetRow): AssetRow {
+  // Extract domain name from various possible structures
+  // First try organization.domain, then asset.domain, then extract from hostname
+  let domainName = asset.organization?.domain || 
+                   asset.domain?.domain_name || 
+                   asset.domain?.name?.name || 
+                   asset.domain_name || 
+                   ""
+  
+  // If domain is still empty, try to extract from hostname (e.g., "*.wadaie.com" -> "wadaie.com")
+  if (!domainName && asset.hostname) {
+    const hostname = asset.hostname
+    // Remove wildcard prefix if present
+    const cleaned = hostname.replace(/^\*\./, "")
+    // Extract domain (everything after the first dot, or the whole thing if no dots)
+    const parts = cleaned.split(".")
+    if (parts.length >= 2) {
+      // Take the last two parts (e.g., "wadaie.com")
+      domainName = parts.slice(-2).join(".")
+    } else {
+      domainName = cleaned
+    }
+  }
+  
+  // Extract discovery sources
+  const discoverySources = Array.isArray(asset.discovery_source) 
+    ? asset.discovery_source 
+    : asset.discovery_source 
+      ? [asset.discovery_source] 
+      : []
+  
+  // Extract technologies
+  const technologies = Array.isArray(asset.technologies) 
+    ? asset.technologies 
+    : asset.technologies 
+      ? [asset.technologies] 
+      : []
+  
+  // Extract open ports
+  const openPorts = Array.isArray(asset.open_ports) 
+    ? asset.open_ports 
+    : asset.open_ports 
+      ? [asset.open_ports] 
+      : []
+  
+  // Extract DNS records
+  const dnsRecords = Array.isArray(asset.dns_records) 
+    ? asset.dns_records 
+    : asset.dns_records 
+      ? [asset.dns_records] 
+      : []
+  
+  // Extract tags
+  const tags = Array.isArray(asset.tags) 
+    ? asset.tags 
+    : asset.tags 
+      ? [asset.tags] 
+      : []
+  
+  // Format dates
+  const formatDate = (dateStr: string | null | undefined) => {
+    if (!dateStr || dateStr === null) return ""
+    if (typeof dateStr === "string" && dateStr.includes("T")) {
+      return dateStr.split("T")[0]
+    }
+    return typeof dateStr === "string" ? dateStr : ""
+  }
+  
+  const firstSeenFormatted = formatDate(asset.first_seen)
+  const lastSeenFormatted = formatDate(asset.last_seen)
+
   return {
     ...baseRow,
     name: asset.hostname || "",
-    domain: asset.domain?.domain_name || asset.domain_name || "",
+    domain: domainName,
+    resolvedIp: asset.resolved_ip || "",
     ip: asset.resolved_ip || "",
-    environment: "Production",
-    ownerTeam: "IT Ops",
+    isResolvable: asset.is_resolvable !== null && asset.is_resolvable !== undefined ? (asset.is_resolvable ? "Yes" : "No") : "",
+    httpStatus: asset.http_status?.toString() || "",
+    discoverySource: discoverySources.length > 0 ? discoverySources.join(", ") : "",
+    discoverySources: discoverySources,
+    technologies: technologies,
+    openPorts: openPorts,
+    dnsRecords: dnsRecords,
+    certificateId: asset.certificate_id?.toString() || "",
+    domainId: asset.domain_id?.toString() || "",
+    csDomainId: asset.cs_domain_id?.toString() || "",
+    status: asset.status || "",
+    tags: tags,
+    firstSeen: firstSeenFormatted || asset.first_seen || "",
+    lastSeen: lastSeenFormatted || asset.last_seen || "",
     detail: {
       ...baseRow.detail,
       metadata: [
-        { label: "Host", value: asset.hostname || "" },
-        { label: "Domain", value: asset.domain?.domain_name || "" },
-        { label: "IP", value: asset.resolved_ip || "-" },
+        { label: "Hostname", value: asset.hostname || "" },
+        { label: "Domain", value: domainName || "-" },
+        { label: "Resolved IP", value: asset.resolved_ip || "-" },
+        { label: "Is Resolvable", value: asset.is_resolvable !== null && asset.is_resolvable !== undefined ? (asset.is_resolvable ? "Yes" : "No") : "Unknown" },
+        { label: "HTTP Status", value: asset.http_status?.toString() || "-" },
+        { label: "Status", value: asset.status || "-" },
+        { label: "First Seen", value: firstSeenFormatted || "-" },
+        { label: "Last Seen", value: lastSeenFormatted || "-" },
       ],
       riskIndicators: asset.is_resolvable === false ? ["Not resolvable"] : [],
       relationships: [
-        { label: "Services", items: asset.open_ports?.map((p: any) => p.port?.toString() || p) || [] },
-        { label: "Technologies", items: asset.technologies?.map((t: any) => t.name || t) || [] },
+        { label: "Open Ports", items: openPorts.map((p: any) => p.port?.toString() || p.service_name || p.service || JSON.stringify(p)) || [] },
+        { label: "Technologies", items: technologies.map((t: any) => t.name || t.technology_name || t || JSON.stringify(t)) || [] },
+        { label: "Discovery Sources", items: discoverySources },
       ],
       timeline: [
-        { label: "Discovered", value: asset.first_seen?.split("T")[0] || "-" },
-        { label: "Last Seen", value: asset.last_seen?.split("T")[0] || "-" },
+        { label: "Discovered", value: firstSeenFormatted || "-" },
+        { label: "Last Seen", value: lastSeenFormatted || "-" },
       ],
     },
   }
 }
 
 function transformIp(asset: ApiAsset, baseRow: AssetRow): AssetRow {
+  // Extract hostname - can be string or object
+  const hostname = typeof asset.hostname_id === 'string' 
+    ? asset.hostname_id 
+    : asset.hostname?.hostname || asset.hostname || ""
+  
+  // Extract open ports
+  const openPorts = Array.isArray(asset.open_ports) 
+    ? asset.open_ports 
+    : asset.open_ports 
+      ? [asset.open_ports] 
+      : []
+  
+  // Extract technologies
+  const technologies = Array.isArray(asset.technologies) 
+    ? asset.technologies 
+    : asset.technologies 
+      ? [asset.technologies] 
+      : []
+  
+  // Extract hostnames (if array)
+  const hostnames = Array.isArray(asset.hostnames) 
+    ? asset.hostnames 
+    : asset.hostnames 
+      ? [asset.hostnames] 
+      : hostname ? [hostname] : []
+
   return {
     ...baseRow,
     name: asset.ip_address || asset.ip || "",
-    asn: asset.asn || "",
-    provider: asset.cloud_provider || asset.provider || "Unknown",
+    hostname: hostname,
+    asn: asset.asn_number?.toString() || asset.asn?.toString() || "",
+    asnOrg: asset.asn_org || "",
     country: asset.country || "",
+    region: asset.region || "",
+    cloudProvider: asset.cloud_provider || asset.provider || "",
+    ispName: asset.isp_name || "",
+    ptrRecord: asset.ptr_record || "",
+    openPorts: openPorts,
+    technologies: technologies,
+    hostnames: hostnames,
+    csDomainId: asset.cs_domain_id?.toString() || "",
+    organizationId: asset.organizationId?.toString() || "",
     exposure: asset.is_public ? "Public" : "Private",
     detail: {
       ...baseRow.detail,
       metadata: [
-        { label: "IP", value: asset.ip_address || asset.ip || "" },
-        { label: "ASN", value: asset.asn || "-" },
-        { label: "Provider", value: asset.cloud_provider || asset.provider || "-" },
+        { label: "IP Address", value: asset.ip_address || asset.ip || "" },
+        { label: "Hostname", value: hostname || "-" },
+        { label: "ASN", value: asset.asn_number?.toString() || asset.asn?.toString() || "-" },
+        { label: "ASN Org", value: asset.asn_org || "-" },
+        { label: "Country", value: asset.country || "-" },
+        { label: "Region", value: asset.region || "-" },
+        { label: "Cloud Provider", value: asset.cloud_provider || asset.provider || "-" },
+        { label: "ISP", value: asset.isp_name || "-" },
       ],
       riskIndicators: asset.is_public ? ["Public exposure"] : [],
       relationships: [
-        { label: "Linked Hosts", items: asset.hostnames?.map((h: any) => h.hostname || h) || [] },
+        { label: "Hostnames", items: hostnames.map((h: any) => typeof h === 'string' ? h : h.hostname || h.hostname_id || JSON.stringify(h)) || [] },
+        { label: "Open Ports", items: openPorts.map((p: any) => p.port?.toString() || p.service_name || p.service || JSON.stringify(p)) || [] },
+        { label: "Technologies", items: technologies.map((t: any) => t.name || t.technology_name || t || JSON.stringify(t)) || [] },
       ],
       timeline: [
         { label: "Discovered", value: asset.first_seen?.split("T")[0] || "-" },
@@ -234,28 +392,86 @@ function transformIp(asset: ApiAsset, baseRow: AssetRow): AssetRow {
 }
 
 function transformOpenPort(asset: ApiAsset, baseRow: AssetRow): AssetRow {
+  // Handle first_seen and last_seen (can be objects or strings)
+  const firstSeen = typeof asset.first_seen === "string" 
+    ? asset.first_seen 
+    : asset.first_seen && typeof asset.first_seen === "object" && asset.first_seen !== null
+      ? (asset.first_seen as any).date || (asset.first_seen as any).timestamp || (asset.first_seen as any).value || ""
+      : ""
+  
+  const lastSeen = typeof asset.last_seen === "string"
+    ? asset.last_seen
+    : asset.last_seen && typeof asset.last_seen === "object" && asset.last_seen !== null
+      ? (asset.last_seen as any).date || (asset.last_seen as any).timestamp || (asset.last_seen as any).value || ""
+      : ""
+  
+  // Handle banner (can be object or string)
+  const banner = typeof asset.banner === "string"
+    ? asset.banner
+    : asset.banner && typeof asset.banner === "object" && asset.banner !== null
+      ? (asset.banner as any).text || (asset.banner as any).value || JSON.stringify(asset.banner)
+      : ""
+  
+  // Handle product_name (can be object or string)
+  const productName = typeof asset.product_name === "string"
+    ? asset.product_name
+    : asset.product_name && typeof asset.product_name === "object" && asset.product_name !== null
+      ? (asset.product_name as any).name || (asset.product_name as any).value || JSON.stringify(asset.product_name)
+      : ""
+  
+  // Format dates for display
+  const formatDate = (dateStr: string) => {
+    if (!dateStr || dateStr.trim() === "") return ""
+    if (dateStr.includes("T")) {
+      return dateStr.split("T")[0]
+    }
+    return dateStr
+  }
+  
+  const firstSeenFormatted = formatDate(firstSeen)
+  const lastSeenFormatted = formatDate(lastSeen)
+  
+  // Determine state - use state field or derive from is_open
+  const state = asset.state || (asset.is_open ? "open" : "closed") || ""
+  
   return {
     ...baseRow,
     name: asset.service_name || asset.service || asset.port?.toString() || "",
     port: asset.port?.toString() || "",
-    protocol: asset.protocol || "TCP",
+    protocol: (asset.protocol || "tcp").toUpperCase(),
+    state: state,
+    ipId: asset.ip_id?.toString() || "",
+    orgId: asset.org_id || "",
+    serviceName: asset.service_name || asset.service || "",
+    banner: banner,
+    productName: productName,
     host: asset.hostname?.hostname || asset.hostname || "",
     exposure: asset.is_open ? "Exposed" : "Restricted",
     serviceTier: "Internet",
+    firstSeen: firstSeenFormatted || firstSeen,
+    lastSeen: lastSeenFormatted || lastSeen,
     detail: {
       ...baseRow.detail,
       metadata: [
-        { label: "Service", value: asset.service_name || asset.service || "" },
-        { label: "Port", value: asset.port?.toString() || "" },
+        { label: "Service Name", value: asset.service_name || asset.service || "-" },
+        { label: "Port", value: asset.port?.toString() || "-" },
+        { label: "Protocol", value: (asset.protocol || "tcp").toUpperCase() || "-" },
+        { label: "State", value: state || "-" },
+        { label: "IP ID", value: asset.ip_id?.toString() || "-" },
+        { label: "Organization ID", value: asset.org_id || "-" },
+        { label: "Banner", value: banner || "-" },
+        { label: "Product Name", value: productName || "-" },
         { label: "Host", value: asset.hostname?.hostname || asset.hostname || "-" },
+        { label: "First Seen", value: firstSeenFormatted || "-" },
+        { label: "Last Seen", value: lastSeenFormatted || "-" },
       ],
-      riskIndicators: asset.is_open ? ["Port is open"] : [],
+      riskIndicators: state === "open" || asset.is_open ? ["Port is open"] : [],
       relationships: [
         { label: "Linked Hosts", items: asset.hostname ? [asset.hostname.hostname || asset.hostname] : [] },
       ],
       timeline: [
-        { label: "Discovered", value: asset.first_seen?.split("T")[0] || "-" },
-        { label: "Last Seen", value: asset.last_seen?.split("T")[0] || "-" },
+        { label: "Discovered", value: firstSeenFormatted || "-" },
+        { label: "Last Seen", value: lastSeenFormatted || "-" },
       ],
     },
   }
@@ -266,49 +482,122 @@ function transformCertificate(asset: ApiAsset, baseRow: AssetRow): AssetRow {
   const subjectCn = asset.subject_cn || asset.domain_name || asset.common_name || asset.subject || ""
   const issuerCn = asset.issuer_cn || asset.issuer || asset.issuer_name || ""
   const expiryDate = asset.valid_to || asset.expiration_date
+  const validFrom = asset.valid_from
   const isExpiringSoon = expiryDate && new Date(expiryDate) < new Date(Date.now() + 30 * 24 * 60 * 60 * 1000)
+  
+  // Extract associated domains and hostnames
+  const associatedDomains = Array.isArray(asset.associated_domains) 
+    ? asset.associated_domains 
+    : asset.associated_domains 
+      ? [asset.associated_domains] 
+      : []
+  
+  const associatedHostnames = Array.isArray(asset.associated_hostnames) 
+    ? asset.associated_hostnames 
+    : asset.associated_hostnames 
+      ? [asset.associated_hostnames] 
+      : []
+  
+  const sanDns = Array.isArray(asset.san_dns) 
+    ? asset.san_dns 
+    : asset.san_dns 
+      ? [asset.san_dns] 
+      : []
+  
+  // Combine all domain-related arrays
+  const allDomains = [...new Set([...associatedDomains, ...associatedHostnames, ...sanDns])]
   
   return {
     ...baseRow,
     name: subjectCn,
     issuer: issuerCn,
+    validFrom: validFrom ? (typeof validFrom === 'string' ? validFrom.split("T")[0] : new Date(validFrom).toISOString().split("T")[0]) : "",
+    validTo: expiryDate ? (typeof expiryDate === 'string' ? expiryDate.split("T")[0] : new Date(expiryDate).toISOString().split("T")[0]) : "",
     expiry: expiryDate ? (typeof expiryDate === 'string' ? expiryDate.split("T")[0] : new Date(expiryDate).toISOString().split("T")[0]) : "",
     status: expiryDate && new Date(expiryDate) > new Date() ? "Valid" : "Expired",
+    isExpired: asset.is_expired !== null && asset.is_expired !== undefined ? asset.is_expired : false,
+    isSelfSigned: asset.is_self_signed !== null && asset.is_self_signed !== undefined ? asset.is_self_signed : null,
+    fingerprintSha256: asset.fingerprint_sha256 || "",
+    serialNumber: asset.serial_number || "",
+    signatureAlgorithm: asset.signature_algorithm || "",
+    cipher: asset.cipher || "",
+    associatedDomains: allDomains,
+    associatedHostnames: associatedHostnames,
+    sanDns: sanDns,
+    csDomainId: asset.cs_domain_id?.toString() || "",
+    assetId: asset.asset_id?.toString() || "",
     detail: {
       ...baseRow.detail,
       metadata: [
         { label: "Certificate", value: subjectCn || "" },
         { label: "Issuer", value: issuerCn || "-" },
-        { label: "Expiry", value: expiryDate ? (typeof expiryDate === 'string' ? expiryDate.split("T")[0] : new Date(expiryDate).toISOString().split("T")[0]) : "-" },
+        { label: "Valid From", value: validFrom ? (typeof validFrom === 'string' ? validFrom.split("T")[0] : new Date(validFrom).toISOString().split("T")[0]) : "-" },
+        { label: "Valid To", value: expiryDate ? (typeof expiryDate === 'string' ? expiryDate.split("T")[0] : new Date(expiryDate).toISOString().split("T")[0]) : "-" },
+        { label: "Status", value: expiryDate && new Date(expiryDate) > new Date() ? "Valid" : "Expired" },
       ],
       riskIndicators: isExpiringSoon ? ["Expiry in 30 days"] : [],
       relationships: [
-        { label: "Domains", items: asset.associated_domains || asset.san_dns || asset.domains?.map((d: any) => d.domain_name || d) || [] },
+        { label: "Associated Domains", items: allDomains },
+        { label: "Associated Hostnames", items: associatedHostnames },
+        { label: "SAN DNS", items: sanDns },
       ],
       timeline: [
-        { label: "Issued", value: asset.valid_from ? (typeof asset.valid_from === 'string' ? asset.valid_from.split("T")[0] : new Date(asset.valid_from).toISOString().split("T")[0]) : "-" },
+        { label: "Issued", value: validFrom ? (typeof validFrom === 'string' ? validFrom.split("T")[0] : new Date(validFrom).toISOString().split("T")[0]) : "-" },
+        { label: "Expires", value: expiryDate ? (typeof expiryDate === 'string' ? expiryDate.split("T")[0] : new Date(expiryDate).toISOString().split("T")[0]) : "-" },
         { label: "Last Seen", value: asset.last_seen ? (typeof asset.last_seen === 'string' ? asset.last_seen.split("T")[0] : new Date(asset.last_seen).toISOString().split("T")[0]) : "-" },
+        { label: "First Seen", value: asset.first_seen ? (typeof asset.first_seen === 'string' ? asset.first_seen.split("T")[0] : new Date(asset.first_seen).toISOString().split("T")[0]) : "-" },
       ],
     },
   }
 }
 
 function transformWebsite(asset: ApiAsset, baseRow: AssetRow): AssetRow {
+  // Extract tech stack
+  const techStack = Array.isArray(asset.tech_stack) 
+    ? asset.tech_stack 
+    : asset.tech_stack 
+      ? [asset.tech_stack] 
+      : []
+  
+  // Extract domain from URL if available
+  let domain = ""
+  if (asset.url) {
+    try {
+      const urlObj = new URL(asset.url)
+      domain = urlObj.hostname
+    } catch {
+      // If URL parsing fails, try to extract domain from string
+      const match = asset.url.match(/https?:\/\/([^\/]+)/)
+      if (match) domain = match[1]
+    }
+  }
+  
   return {
     ...baseRow,
     name: asset.url || asset.website_url || asset.domain_name || "",
+    url: asset.url || asset.website_url || "",
+    ipAddress: asset.ip_address || "",
+    hasHttps: asset.has_https !== null && asset.has_https !== undefined ? (asset.has_https ? "Yes" : "No") : "",
+    status: asset.status || "",
+    techStack: techStack,
+    domain: domain,
     hosting: asset.hosting_provider || asset.hostname?.hostname || "",
     exposure: asset.is_public ? "Public" : "Restricted",
+    assetId: asset.asset_id?.toString() || "",
     detail: {
       ...baseRow.detail,
       metadata: [
-        { label: "Web Asset", value: asset.url || asset.website_url || "" },
+        { label: "Website URL", value: asset.url || asset.website_url || "" },
+        { label: "Domain", value: domain || "-" },
+        { label: "IP Address", value: asset.ip_address || "-" },
+        { label: "HTTPS", value: asset.has_https !== null && asset.has_https !== undefined ? (asset.has_https ? "Yes" : "No") : "Unknown" },
+        { label: "Status", value: asset.status || "-" },
         { label: "Hosting", value: asset.hosting_provider || "-" },
         { label: "Exposure", value: asset.is_public ? "Public" : "Restricted" },
       ],
       riskIndicators: [],
       relationships: [
-        { label: "Linked Services", items: [] },
+        { label: "Tech Stack", items: techStack.map((t: any) => typeof t === 'string' ? t : t.name || t.technology || JSON.stringify(t)) || [] },
       ],
       timeline: [
         { label: "Discovered", value: asset.first_seen?.split("T")[0] || "-" },
@@ -318,23 +607,120 @@ function transformWebsite(asset: ApiAsset, baseRow: AssetRow): AssetRow {
   }
 }
 
-function transformTechnology(asset: ApiAsset, baseRow: AssetRow): AssetRow {
+function transformThirdPartyWebsite(asset: ApiAsset, baseRow: AssetRow): AssetRow {
+  // Extract domain from website_url if available
+  let domain = ""
+  if (asset.website_url) {
+    try {
+      const urlObj = new URL(asset.website_url)
+      domain = urlObj.hostname
+    } catch {
+      // If URL parsing fails, try to extract domain from string
+      const match = asset.website_url.match(/https?:\/\/([^\/]+)/)
+      if (match) domain = match[1]
+    }
+  }
+  
+  // Handle first_seen and last_seen (can be objects or strings)
+  const firstSeen = typeof asset.first_seen === "string" 
+    ? asset.first_seen 
+    : asset.first_seen && typeof asset.first_seen === "object" && asset.first_seen !== null
+      ? (asset.first_seen as any).date || (asset.first_seen as any).timestamp || (asset.first_seen as any).value || ""
+      : ""
+  
+  const lastSeen = typeof asset.last_seen === "string"
+    ? asset.last_seen
+    : asset.last_seen && typeof asset.last_seen === "object" && asset.last_seen !== null
+      ? (asset.last_seen as any).date || (asset.last_seen as any).timestamp || (asset.last_seen as any).value || ""
+      : ""
+  
+  // Format dates for display
+  const formatDate = (dateStr: string) => {
+    if (!dateStr || dateStr.trim() === "") return ""
+    if (dateStr.includes("T")) {
+      return dateStr.split("T")[0]
+    }
+    return dateStr
+  }
+  
+  const firstSeenFormatted = formatDate(firstSeen)
+  const lastSeenFormatted = formatDate(lastSeen)
+  
   return {
     ...baseRow,
-    name: asset.technology_name || asset.name || "",
-    version: asset.version || "",
-    coverage: asset.coverage || "Widespread",
-    stack: asset.category || "Backend",
+    name: asset.website_url || asset.url || "",
+    url: asset.website_url || asset.url || "",
+    orgId: asset.org_id || "",
+    domain: domain,
+    firstSeen: firstSeenFormatted || firstSeen,
+    lastSeen: lastSeenFormatted || lastSeen,
     detail: {
       ...baseRow.detail,
       metadata: [
-        { label: "Technology", value: asset.technology_name || asset.name || "" },
-        { label: "Version", value: asset.version || "-" },
-        { label: "Coverage", value: asset.coverage || "Widespread" },
+        { label: "Website URL", value: asset.website_url || asset.url || "" },
+        { label: "Domain", value: domain || "-" },
+        { label: "Organization ID", value: asset.org_id || "-" },
+        { label: "First Seen", value: firstSeenFormatted || "-" },
+        { label: "Last Seen", value: lastSeenFormatted || "-" },
+      ],
+      riskIndicators: [],
+      relationships: [],
+      timeline: [
+        { label: "Discovered", value: firstSeenFormatted || "-" },
+        { label: "Last Seen", value: lastSeenFormatted || "-" },
+      ],
+    },
+  }
+}
+
+function transformTechnology(asset: ApiAsset, baseRow: AssetRow): AssetRow {
+  // Extract tags
+  const tags = Array.isArray(asset.tags) 
+    ? asset.tags 
+    : asset.tags 
+      ? [asset.tags] 
+      : []
+  
+  // Extract hostnames if available
+  const hostnames = Array.isArray(asset.hostnames) 
+    ? asset.hostnames 
+    : asset.hostnames 
+      ? [asset.hostnames] 
+      : []
+
+  // Ensure we extract values properly, handling null/undefined
+  const productName = asset.product_name || asset.technology_name || asset.name || ""
+  const productVersion = asset.product_version || asset.version || ""
+  const vendor = asset.vendor || ""
+  const category = asset.category || ""
+  
+  return {
+    ...baseRow,
+    name: productName,
+    productName: productName,
+    productVersion: productVersion,
+    version: productVersion,
+    vendor: vendor,
+    category: category,
+    cpe: asset.cpe || "",
+    tags: tags,
+    hostnames: hostnames,
+    assetId: asset.asset_id?.toString() || "",
+    coverage: asset.coverage || "Widespread",
+    stack: category || "Backend",
+    detail: {
+      ...baseRow.detail,
+      metadata: [
+        { label: "Technology", value: asset.product_name || asset.technology_name || asset.name || "" },
+        { label: "Product Name", value: asset.product_name || "-" },
+        { label: "Product Version", value: asset.product_version || asset.version || "-" },
+        { label: "Vendor", value: asset.vendor || "-" },
+        { label: "Category", value: asset.category || "-" },
+        { label: "CPE", value: asset.cpe || "-" },
       ],
       riskIndicators: [],
       relationships: [
-        { label: "Linked Hosts", items: asset.hostnames?.map((h: any) => h.hostname || h) || [] },
+        { label: "Linked Hosts", items: hostnames.map((h: any) => typeof h === 'string' ? h : h.hostname || JSON.stringify(h)) || [] },
       ],
       timeline: [
         { label: "Discovered", value: asset.first_seen?.split("T")[0] || "-" },
@@ -348,16 +734,20 @@ function transformDnsRecord(asset: ApiAsset, baseRow: AssetRow): AssetRow {
   return {
     ...baseRow,
     name: asset.record_name || asset.name || "",
+    recordType: asset.record_type || asset.type || "",
     type: asset.record_type || asset.type || "",
     value: asset.record_value || asset.value || "",
-    ttl: asset.ttl?.toString() || "3600",
+    ttl: asset.ttl?.toString() || "",
+    priority: asset.priority?.toString() || "",
+    assetId: asset.asset_id?.toString() || "",
     detail: {
       ...baseRow.detail,
       metadata: [
-        { label: "Record", value: asset.record_name || asset.name || "" },
-        { label: "Type", value: asset.record_type || asset.type || "" },
+        { label: "DNS Record", value: asset.record_name || asset.name || "" },
+        { label: "Record Type", value: asset.record_type || asset.type || "" },
         { label: "Value", value: asset.record_value || asset.value || "" },
-        { label: "TTL", value: asset.ttl?.toString() || "3600" },
+        { label: "TTL", value: asset.ttl?.toString() || "-" },
+        { label: "Priority", value: asset.priority?.toString() || "-" },
       ],
       riskIndicators: [],
       relationships: [
@@ -372,18 +762,32 @@ function transformDnsRecord(asset: ApiAsset, baseRow: AssetRow): AssetRow {
 }
 
 function transformCardBin(asset: ApiAsset, baseRow: AssetRow): AssetRow {
+  // Extract issuer bank information
+  const issuerBank = asset.issuer_bank
+  const issuerBankName = typeof issuerBank === "object" && issuerBank !== null
+    ? (issuerBank as any).name || (issuerBank as any).bank_name || ""
+    : typeof issuerBank === "string" ? issuerBank : ""
+  
   return {
     ...baseRow,
     name: asset.bin || asset.bin_number || "",
-    issuer: asset.issuer || asset.bank_name || "",
+    binNumber: asset.bin_number || asset.bin || "",
+    brand: asset.brand || "",
+    cardType: asset.card_type || "",
+    level: asset.level || "",
+    country: asset.country || "",
+    issuerBank: issuerBankName || asset.issuer || asset.bank_name || "",
     region: asset.region || asset.country || "",
     exposure: asset.is_exposed ? "Open" : "Restricted",
     detail: {
       ...baseRow.detail,
       metadata: [
-        { label: "BIN", value: asset.bin || asset.bin_number || "" },
-        { label: "Issuer", value: asset.issuer || asset.bank_name || "-" },
-        { label: "Region", value: asset.region || asset.country || "-" },
+        { label: "BIN Number", value: asset.bin_number || asset.bin || "" },
+        { label: "Brand", value: asset.brand || "-" },
+        { label: "Card Type", value: asset.card_type || "-" },
+        { label: "Level", value: asset.level || "-" },
+        { label: "Country", value: asset.country || "-" },
+        { label: "Issuer Bank", value: issuerBankName || asset.issuer || asset.bank_name || "-" },
       ],
       riskIndicators: asset.is_exposed ? ["BIN exposure detected"] : [],
       relationships: [
@@ -398,22 +802,58 @@ function transformCardBin(asset: ApiAsset, baseRow: AssetRow): AssetRow {
 }
 
 function transformExecutive(asset: ApiAsset, baseRow: AssetRow): AssetRow {
+  // Extract position information
+  const position = asset.position
+  const positionTitle = typeof position === "object" && position !== null
+    ? (position as any).title || (position as any).name || (position as any).position || ""
+    : typeof position === "string" ? position : ""
+  
+  // Extract social media profiles
+  const socialMediaProfiles = asset.social_media_profiles
+  let socialProfilesCount = 0
+  let socialProfilesList: string[] = []
+  
+  if (socialMediaProfiles && typeof socialMediaProfiles === "object") {
+    if (Array.isArray(socialMediaProfiles)) {
+      socialProfilesList = socialMediaProfiles.map((p: any) => 
+        typeof p === "string" ? p : (p.platform || p.name || p.url || String(p))
+      )
+      socialProfilesCount = socialProfilesList.length
+    } else {
+      // If it's an object, count keys or extract values
+      const keys = Object.keys(socialMediaProfiles)
+      socialProfilesCount = keys.length
+      socialProfilesList = keys.map(key => {
+        const value = (socialMediaProfiles as any)[key]
+        return typeof value === "string" ? value : key
+      })
+    }
+  }
+  
+  const currentlyWorking = asset.currently_working !== undefined 
+    ? (asset.currently_working === true ? "Yes" : "No")
+    : ""
+  
   return {
     ...baseRow,
     name: asset.executive_name || asset.name || "",
+    position: positionTitle || asset.role || asset.job_title || "",
+    currentlyWorking: currentlyWorking,
+    socialMediaProfiles: socialProfilesCount > 0 ? `${socialProfilesCount} profile${socialProfilesCount !== 1 ? 's' : ''}` : "",
     role: asset.role || asset.job_title || "",
     platform: asset.platform || asset.social_platform || "",
     assetType: "Executive Profile",
     detail: {
       ...baseRow.detail,
       metadata: [
-        { label: "Executive", value: asset.executive_name || asset.name || "" },
-        { label: "Role", value: asset.role || asset.job_title || "-" },
-        { label: "Platform", value: asset.platform || asset.social_platform || "-" },
+        { label: "Executive Name", value: asset.executive_name || asset.name || "" },
+        { label: "Position", value: positionTitle || asset.role || asset.job_title || "-" },
+        { label: "Currently Working", value: currentlyWorking || "-" },
+        { label: "Social Media Profiles", value: socialProfilesCount > 0 ? `${socialProfilesCount} profile${socialProfilesCount !== 1 ? 's' : ''}` : "-" },
       ],
       riskIndicators: [],
       relationships: [
-        { label: "Social Media", items: asset.social_profiles?.map((p: any) => p.platform || p) || [] },
+        { label: "Social Media", items: socialProfilesList.length > 0 ? socialProfilesList : (asset.social_profiles?.map((p: any) => p.platform || p) || []) },
       ],
       timeline: [
         { label: "Discovered", value: asset.first_seen?.split("T")[0] || "-" },
@@ -424,18 +864,40 @@ function transformExecutive(asset: ApiAsset, baseRow: AssetRow): AssetRow {
 }
 
 function transformSocialMedia(asset: ApiAsset, baseRow: AssetRow): AssetRow {
+  // Extract profile URL or name
+  const profileUrl = asset.profile_url || asset.url || ""
+  const profileName = asset.profile_name || asset.username || asset.account_name || ""
+  const name = profileUrl || profileName || ""
+  
+  // Format last_seen date
+  const formatDate = (dateStr: string | null | undefined) => {
+    if (!dateStr || dateStr === null) return ""
+    if (typeof dateStr === "string" && dateStr.includes("T")) {
+      return dateStr.split("T")[0]
+    }
+    return typeof dateStr === "string" ? dateStr : ""
+  }
+  
+  const lastSeen = formatDate(asset.last_seen)
+  
   return {
     ...baseRow,
-    name: asset.profile_name || asset.username || asset.account_name || "",
+    name: name,
+    profileUrl: profileUrl,
     platform: asset.platform || asset.social_platform || "",
+    firstName: asset.first_name || "",
+    lastSeen: lastSeen,
     verification: asset.is_verified ? "Verified" : "Unverified",
     impersonationRisk: asset.impersonation_risk || "Low",
     detail: {
       ...baseRow.detail,
       metadata: [
-        { label: "Account", value: asset.profile_name || asset.username || "" },
+        { label: "Profile URL", value: profileUrl || "-" },
+        { label: "Profile Name", value: profileName || "-" },
         { label: "Platform", value: asset.platform || asset.social_platform || "-" },
+        { label: "First Name", value: asset.first_name || "-" },
         { label: "Verification", value: asset.is_verified ? "Verified" : "Unverified" },
+        { label: "Last Seen", value: lastSeen || "-" },
       ],
       riskIndicators: asset.impersonation_risk === "High" ? ["Impersonation risk"] : [],
       relationships: [
@@ -443,7 +905,7 @@ function transformSocialMedia(asset: ApiAsset, baseRow: AssetRow): AssetRow {
       ],
       timeline: [
         { label: "Discovered", value: asset.first_seen?.split("T")[0] || "-" },
-        { label: "Last Seen", value: asset.last_seen?.split("T")[0] || "-" },
+        { label: "Last Seen", value: lastSeen || "-" },
       ],
     },
   }

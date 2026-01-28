@@ -7,10 +7,16 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Progress } from "@/components/ui/progress"
 import { ShieldCheck } from "lucide-react"
 
-const organizations = [
-  { name: "Apex Fintech", plan: "Enterprise", entities: 18, users: 42, credits: 72, status: "Active" },
-  { name: "Northstar Logistics", plan: "Professional", entities: 9, users: 18, credits: 44, status: "Trial" },
-]
+type Organization = {
+  name: string
+  plan: string
+  entities: number
+  users: number
+  credits: number
+  status: string
+}
+
+const organizations: Organization[] = []
 
 export default function AdminPage() {
   return (

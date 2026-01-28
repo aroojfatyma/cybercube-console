@@ -15,6 +15,7 @@ import { useAssets } from "@/hooks/use-assets"
 import { useOrganizations } from "@/hooks/use-organizations"
 import { useCubeSightUI } from "@/hooks/use-cubesight-ui"
 import { toast } from "@/hooks/use-toast"
+import { apiClient } from "@/lib/api-client"
 
 type AssetType =
   | "domains"
@@ -121,6 +122,122 @@ export default function NewAssetPage() {
     setFormData((prev) => ({ ...prev, [field]: array.length > 0 ? array : null }))
   }
 
+  // Helper function to poll scan job status
+  const pollScanJobStatus = async (
+    jobId: string,
+    endpoint: string,
+    assetName: string,
+    assetType: string
+  ) => {
+    let pollAttempts = 0
+    const maxPollAttempts = 60 // 10 minutes max (60 * 10 seconds)
+    let jobStatus = 'pending'
+    let lastShownStatus: string | null = null
+
+    while (pollAttempts < maxPollAttempts) {
+      await new Promise(resolve => setTimeout(resolve, 10000)) // Wait 10 seconds
+
+      try {
+        // Use fetch directly with Cache-Control headers to bypass API client cache
+        const apiUrl = `/api/proxy/${endpoint}/scan/job/${jobId}`
+        const token = localStorage.getItem('cybercube_token') || localStorage.getItem('cyber_cube_auth_token')
+
+        const headers: Record<string, string> = {
+          'Content-Type': 'application/json',
+          'Accept': 'application/json',
+          'Cache-Control': 'no-cache, no-store, must-revalidate',
+          'Pragma': 'no-cache',
+          'Expires': '0',
+        }
+
+        if (token) {
+          headers['Authorization'] = `Bearer ${token}`
+        }
+
+        const pollResponse = await fetch(apiUrl, {
+          method: 'GET',
+          headers,
+          cache: 'no-store',
+        })
+
+        if (!pollResponse.ok) {
+          const errorData = await pollResponse.json().catch(() => ({}))
+          throw new Error(errorData.message || errorData.error || `HTTP ${pollResponse.status}`)
+        }
+
+        const pollData = await pollResponse.json()
+        const jobStatusResponse = {
+          data: pollData,
+          error: undefined,
+          status: pollResponse.status,
+        }
+
+        // Extract status from response
+        jobStatus = jobStatusResponse.data?.job?.status ||
+                   jobStatusResponse.data?.status ||
+                   jobStatusResponse.data?.state ||
+                   'pending'
+
+        pollAttempts++
+
+        // Normalize status to lowercase for comparison
+        const normalizedStatus = jobStatus?.toLowerCase() || 'pending'
+
+        // Show toast message if status is running (or similar intermediate states)
+        if (normalizedStatus === 'running' || normalizedStatus === 'inprogress' || normalizedStatus === 'processing') {
+          if (lastShownStatus !== normalizedStatus) {
+            const statusMessage = jobStatusResponse.data?.message ||
+                                 jobStatusResponse.data?.job?.message ||
+                                 `Scan for ${assetName} is ${jobStatus}...`
+            toast({
+              title: "Scan in Progress",
+              description: statusMessage,
+            })
+            lastShownStatus = normalizedStatus
+          }
+        }
+
+        // If status is success or completed, break the loop
+        if (normalizedStatus === 'success' || normalizedStatus === 'completed') {
+          const responseMessage = jobStatusResponse.data?.message ||
+                                 jobStatusResponse.data?.job?.message ||
+                                 `Scan completed for ${assetName}`
+          toast({
+            title: "Scan Complete",
+            description: responseMessage,
+          })
+          break
+        }
+
+        // If status is failed or error, also break to show error message
+        if (normalizedStatus === 'failed' || normalizedStatus === 'error') {
+          const responseMessage = jobStatusResponse.data?.message ||
+                                 jobStatusResponse.data?.job?.message ||
+                                 `Scan failed for ${assetName}`
+          toast({
+            title: "Scan Failed",
+            description: responseMessage,
+            variant: "destructive",
+          })
+          break
+        }
+      } catch (err: any) {
+        console.warn(`Error polling job status for ${assetType} ${assetName}:`, err)
+        pollAttempts++
+        // Continue polling on error
+      }
+    }
+
+    // If still pending after max attempts
+    if (jobStatus === 'pending' && pollAttempts >= maxPollAttempts) {
+      toast({
+        title: "Scan Pending",
+        description: `Scan for ${assetName} is still pending after ${maxPollAttempts * 10} seconds`,
+        variant: "destructive",
+      })
+    }
+  }
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
     
@@ -149,6 +266,51 @@ export default function NewAssetPage() {
           title: "Success",
           description: "Asset created successfully",
         })
+
+        const orgIdString = typeof orgIdForAsset === 'string' ? orgIdForAsset : String(orgIdForAsset)
+
+        // Trigger scan based on asset type
+        try {
+          let scanResponse: any = null
+          let scanIdentifier: string = ''
+          let endpoint: string = ''
+
+          if (assetType === "hosts" && formData.hostname) {
+            scanIdentifier = formData.hostname
+            endpoint = 'cs-hostnames'
+            scanResponse = await apiClient.scanHostname(scanIdentifier, orgIdString)
+          } else if (assetType === "certificates" && formData.subject_cn) {
+            // For certificates, use subject_cn as domain
+            scanIdentifier = formData.subject_cn
+            endpoint = 'cs-certificates'
+            scanResponse = await apiClient.scanCertificate(scanIdentifier, orgIdString)
+          } else if (assetType === "ips" && formData.ip_address) {
+            scanIdentifier = formData.ip_address
+            endpoint = 'cs-ips'
+            scanResponse = await apiClient.scanIp(scanIdentifier, orgIdString)
+          } else if (assetType === "portsServices" && (formData.resolved_ip || formData.ip_address)) {
+            // For open ports, use resolved_ip if available, otherwise use ip_address
+            scanIdentifier = formData.resolved_ip || formData.ip_address || ''
+            if (scanIdentifier) {
+              endpoint = 'cs-open-ports'
+              scanResponse = await apiClient.scanOpenPort(scanIdentifier, orgIdString)
+            }
+          }
+
+          if (scanResponse && !scanResponse.error && scanResponse.data?.jobId) {
+            const jobId = scanResponse.data.jobId
+            // Poll job status in background (don't await to avoid blocking navigation)
+            pollScanJobStatus(jobId, endpoint, scanIdentifier, assetType).catch((err) => {
+              console.warn(`Error polling scan job for ${assetType}:`, err)
+            })
+          } else if (scanResponse?.error) {
+            console.warn(`Failed to trigger scan for ${assetType} ${scanIdentifier}:`, scanResponse.error)
+          }
+        } catch (err: any) {
+          console.warn(`Failed to scan ${assetType}:`, err)
+          // Don't show error toast for scan failures, just log
+        }
+
         router.push("/assets")
       } else {
         toast({
