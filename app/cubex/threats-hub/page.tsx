@@ -743,6 +743,7 @@ export default function ThreatsHubPage() {
           description: response.error || "Failed to request takedown",
           variant: "destructive",
         })
+        setIsRequestingTakedown(false)
         return
       }
 
@@ -753,6 +754,8 @@ export default function ThreatsHubPage() {
       })
 
       await refetch()
+      // Wait a bit for React to re-render with the updated data before closing dialog
+      await new Promise((resolve) => setTimeout(resolve, 300))
       setTakedownRequestId(null)
     } catch (err: any) {
       console.error("Error requesting takedown:", err)
@@ -2035,7 +2038,8 @@ export default function ThreatsHubPage() {
           <AlertDialogFooter>
             <AlertDialogCancel disabled={isRequestingTakedown}>Cancel</AlertDialogCancel>
             <AlertDialogAction
-              onClick={async () => {
+              onClick={async (e) => {
+                e.preventDefault()
                 if (takedownRequestId) {
                   await requestTakedown(takedownRequestId)
                 }
@@ -2422,9 +2426,12 @@ export default function ThreatsHubPage() {
           <AlertDialogFooter>
             <AlertDialogCancel disabled={isBulkRequestingTakedown}>Cancel</AlertDialogCancel>
             <AlertDialogAction
-              onClick={async () => {
+              onClick={async (e) => {
+                e.preventDefault()
                 await bulkRequestTakedown(selectedIncidentIds)
                 await refetch()
+                // Wait a bit for React to re-render with the updated data
+                await new Promise((resolve) => setTimeout(resolve, 300))
                 setActiveBulkAction(null)
                 resetBulkInputs()
                 setSelectedIncidentIds([])
