@@ -98,6 +98,7 @@ export type Incident = {
   severity: "Critical" | "High" | "Medium" | "Low"
   status: string
   type: string
+  tags: string[]
   source: string
   added: string
   modified: string
@@ -155,7 +156,8 @@ export function useThreats() {
         apiClient.setCurrentOrgId(orgId)
         
         // Construct endpoint with org_id as path parameter
-        const endpoint = `/organizations/threats/${orgId}?status=APPROVED`
+        // Bust client cache so actions reflect immediately
+        const endpoint = `/organizations/threats/${orgId}?status=APPROVED&_=${Date.now()}`
         if (process.env.NODE_ENV === 'development') {
           console.log("[useThreats] Fetching from endpoint:", endpoint)
         }
@@ -242,6 +244,13 @@ export function useThreats() {
           severity: normalizeSeverity(threat.severity || "Medium"),
           status: statusFromApiFormat(threat.threatStatus || threat.status || "awaiting feedback"),
           type: threat.type || "Unknown",
+          tags: (
+            Array.isArray(threat.tags) ? threat.tags :
+            Array.isArray(threat.tag) ? threat.tag :
+            []
+          )
+            .filter((t: any) => typeof t === "string" && t.trim().length > 0)
+            .map((t: string) => t.trim()),
           source: threat.source || "System",
           added: displayDate,
           modified: modifiedAtDate,

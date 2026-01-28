@@ -2,7 +2,7 @@
 
 import type React from "react"
 import { useEffect, useMemo, useRef, useState, useCallback } from "react"
-import { useSearchParams } from "next/navigation"
+import { useRouter, useSearchParams } from "next/navigation"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
@@ -31,8 +31,8 @@ import {
 import { useOrganizations } from "@/hooks/use-organizations"
 import { useThreatHubUI } from "@/hooks/use-threat-hub-ui"
 import { useThreats, type Incident, type Comment, type TimelineEvent } from "@/hooks/use-threats"
+import { SubmitThreatDialog } from "@/app/cubex/threats-hub/components/SubmitThreatDialog"
 import { apiClient } from "@/lib/api-client"
-import { extractArrayData } from "@/lib/api-utils"
 import {
   enablePreAuthorizationRules,
   getPreAuthRules,
@@ -73,17 +73,20 @@ import {
   AlertTriangle,
   CheckCircle2,
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   ChevronUp,
   Clock,
   Copy,
   Eye,
   ExternalLink,
   FileDown,
-  Globe,
   Info,
+  Loader2,
   Pencil,
   RefreshCw,
   ShieldAlert,
+  Sparkles,
   Settings,
   Tag,
   Trash2,
@@ -98,9 +101,8 @@ import {
 // Helper functions and types are now imported from useThreats hook
 
 type ViewMode = "cards" | "table"
-type ColumnKey = "platform" | "type" | "created" | "severity" | "status"
-type DateFilterMode = "all" | "last7" | "last30" | "custom"
-type SubmissionStatus = "Pending" | "Approved" | "Rejected"
+type ColumnKey = "type" | "tags" | "created" | "severity" | "status"
+type DateFilterMode = "all" | "last24" | "last7" | "last30" | "custom"
 type BulkAction =
   | "reopen"
   | "bulkTag"
@@ -110,23 +112,12 @@ type BulkAction =
   | "changeStatus"
   | "changeSeverity"
   | "editIncident"
+  | "requestTakedown"
   | "delete"
 
 type OrganizationOption = {
   id: string
   name: string
-}
-
-type SubmittedThreat = {
-  id: string
-  url: string
-  organizationId: string
-  organizationName: string
-  submittedAt: string
-  status: SubmissionStatus
-  notes?: string
-  reviewerComment?: string
-  incidentId?: string
 }
 
 // Types are now imported from useThreats hook
@@ -160,24 +151,65 @@ const statusChipStyles: Record<string, string> = {
   Monitoring: "border-sky-500/40 bg-sky-500/15 text-sky-200",
 }
 
-const submissionStatusStyles: Record<SubmissionStatus, string> = {
-  Pending: "border-amber-500/40 bg-amber-500/15 text-amber-200",
-  Approved: "border-emerald-500/40 bg-emerald-500/15 text-emerald-200",
-  Rejected: "border-rose-500/40 bg-rose-500/15 text-rose-200",
+function formatLocalDateTime(value: string | null | undefined): string {
+  if (!value) return "—"
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return value
+
+  const pad2 = (n: number) => String(n).padStart(2, "0")
+  const yyyy = date.getFullYear()
+  const mm = pad2(date.getMonth() + 1)
+  const dd = pad2(date.getDate())
+  const hh = pad2(date.getHours())
+  const mi = pad2(date.getMinutes())
+  const ss = pad2(date.getSeconds())
+  return `${yyyy}-${mm}-${dd} ${hh}:${mi}:${ss}`
 }
 
-const platformIconPaths: Record<string, string> = {
-  Facebook:
-    "M18.896 0H1.104C.494 0 0 .494 0 1.104v17.793C0 19.507.494 20 1.104 20h9.59v-7.745H8.093V9.237h2.601V7.01c0-2.583 1.578-3.989 3.882-3.989 1.104 0 2.053.082 2.329.118v2.7h-1.598c-1.253 0-1.495.595-1.495 1.467v1.924h2.989l-.389 3.018h-2.6V20h5.094c.61 0 1.104-.493 1.104-1.103V1.104C20 .494 19.507 0 18.896 0z",
-  Instagram:
-    "M10 4.87a5.13 5.13 0 1 0 0 10.26 5.13 5.13 0 0 0 0-10.26zm0 8.47a3.34 3.34 0 1 1 0-6.68 3.34 3.34 0 0 1 0 6.68zm6.53-8.66a1.2 1.2 0 1 1-2.4 0 1.2 1.2 0 0 1 2.4 0zM20 5.99c-.04-.86-.2-1.62-.81-2.23-.61-.61-1.37-.77-2.23-.81-.88-.05-3.1-.05-3.1-.05s-2.22 0-3.1.05c-.86.04-1.62.2-2.23.81-.61.61-.77 1.37-.81 2.23-.05.88-.05 3.1-.05 3.1s0 2.22.05 3.1c.04.86.2 1.62.81 2.23.61.61 1.37.77 2.23.81.88.05 3.1.05 3.1.05s2.22 0 3.1-.05c.86-.04 1.62-.2 2.23-.81.61-.61.77-1.37.81-2.23.05-.88.05-3.1.05-3.1s0-2.22-.05-3.1zM18.2 14.8c-.17.44-.52.79-.96.96-.67.27-2.26.2-7.24.2s-6.57.07-7.24-.2a2.42 2.42 0 0 1-.96-.96c-.27-.67-.2-2.26-.2-7.24s-.07-6.57.2-7.24c.17-.44.52-.79.96-.96.67-.27 2.26-.2 7.24-.2s6.57-.07 7.24.2c.44.17.79.52.96.96.27.67.2 2.26.2 7.24s.07 6.57-.2 7.24z",
-  TikTok:
-    "M14.75 0c.37 3.2 2.23 5.11 5.25 5.33v3.2c-1.83.18-3.43-.35-5.22-1.46v6.5c0 6.18-6.73 8.1-9.5 3.68-1.78-2.87-.7-7.9 4.45-8.1v3.36c-.35.06-.72.15-1.05.28-1 .37-1.76 1.3-1.6 2.45.3 2.05 2.82 2.66 4.08 1.22.72-.79.66-1.94.66-2.96V0h2.93z",
+function threatStatusToApiFormat(status: string): string {
+  const normalized = status.trim().toLowerCase()
+  const map: Record<string, string> = {
+    open: "Open",
+    "awaiting feedback": "awaiting feedback",
+    "work in progress": "work in progress",
+    "takedown completed": "takedown completed",
+    closed: "closed",
+    approved: "Approved",
+    rejected: "Rejected",
+    // Common aliases
+    "in progress": "work in progress",
+    "takedown requested": "work in progress",
+  }
+  return map[normalized] ?? status
+}
+
+function severityToApiFormat(severity: string): string {
+  const normalized = severity.trim().toLowerCase()
+  const map: Record<string, string> = {
+    critical: "CRITICAL",
+    high: "HIGH",
+    medium: "MEDIUM",
+    low: "LOW",
+  }
+  return map[normalized] ?? severity
+}
+
+const DETECTION_SOURCE_OPTIONS = ["CyberCube", "Member submitted"] as const
+
+function parseLocalDateInput(value: string): Date | null {
+  // Input from <input type="date" /> is "YYYY-MM-DD"
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value.trim())
+  if (!match) return null
+  const year = Number(match[1])
+  const monthIndex = Number(match[2]) - 1
+  const day = Number(match[3])
+  if (!Number.isFinite(year) || !Number.isFinite(monthIndex) || !Number.isFinite(day)) return null
+  return new Date(year, monthIndex, day)
 }
 
 const columnOptions: Array<{ key: ColumnKey; label: string }> = [
-  { key: "platform", label: "Platform" },
   { key: "type", label: "Type" },
+  { key: "tags", label: "Tags" },
   { key: "created", label: "Created At" },
   { key: "severity", label: "Severity" },
   { key: "status", label: "Status" },
@@ -220,6 +252,7 @@ const timelineStyles: Record<
 }
 
 export default function ThreatsHubPage() {
+  const router = useRouter()
   const { toast } = useToast()
   const searchParams = useSearchParams()
   const { organizations, selectedOrganizationId } = useOrganizations()
@@ -248,7 +281,6 @@ export default function ThreatsHubPage() {
   const [severityFilter, setSeverityFilter] = useState("all")
   const [typeFilter, setTypeFilter] = useState("all")
   const [sourceFilter, setSourceFilter] = useState("all")
-  const [platformFilter, setPlatformFilter] = useState("all")
   const [dateFilterMode, setDateFilterMode] = useState<DateFilterMode>("all")
   const [customStartDate, setCustomStartDate] = useState("")
   const [customEndDate, setCustomEndDate] = useState("")
@@ -258,39 +290,40 @@ export default function ThreatsHubPage() {
   const [isDescriptionExpanded, setIsDescriptionExpanded] = useState(false)
   const [viewMode, setViewMode] = useState<ViewMode>("cards")
   const [visibleColumns, setVisibleColumns] = useState<Record<ColumnKey, boolean>>({
-    platform: true,
     type: true,
+    tags: true,
     created: true,
     severity: true,
     status: true,
   })
-  const [submitThreatModalOpen, setSubmitThreatModalOpen] = useState(false)
-  const [submittedThreatsViewOpen, setSubmittedThreatsViewOpen] = useState(false)
-  const [submitThreatUrl, setSubmitThreatUrl] = useState("")
-  const [submitThreatNotes, setSubmitThreatNotes] = useState("")
-  const [submitThreatOrgId, setSubmitThreatOrgId] = useState("")
-  const [submittedThreats, setSubmittedThreats] = useState<SubmittedThreat[]>([])
+  const [currentPage, setCurrentPage] = useState<number>(1)
+  const [pageInput, setPageInput] = useState("1")
+  const [itemsPerPage, setItemsPerPage] = useState<number>(25)
   const [preAuthDrawerOpen, setPreAuthDrawerOpen] = useState(false)
   const [preAuthOrgId, setPreAuthOrgId] = useState<string>("")
   const [preAuthRules, setPreAuthRules] = useState<Record<string, boolean>>({})
   const [activeBulkAction, setActiveBulkAction] = useState<BulkAction | null>(null)
+  const [isBulkActionSubmitting, setIsBulkActionSubmitting] = useState(false)
+  const [bulkActionFormError, setBulkActionFormError] = useState<string | null>(null)
   const [bulkTags, setBulkTags] = useState<string[]>([])
   const [availableTags, setAvailableTags] = useState<string[]>(["Brand Abuse", "Phishing", "VVIP", "Urgent"])
   const [newTagInput, setNewTagInput] = useState("")
-  const [bulkFiles, setBulkFiles] = useState<File[]>([])
-  const [bulkImages, setBulkImages] = useState<File[]>([])
+  const [bulkAttachmentUrl, setBulkAttachmentUrl] = useState("")
+  const [bulkScreenshotUrl, setBulkScreenshotUrl] = useState("")
   const [bulkSource, setBulkSource] = useState("")
   const [bulkStatus, setBulkStatus] = useState("")
   const [bulkSeverity, setBulkSeverity] = useState("")
   const [deleteConfirmText, setDeleteConfirmText] = useState("")
-  const [reviewAction, setReviewAction] = useState<{
-    submissionId: string
-    mode: "approve" | "reject"
-  } | null>(null)
-  const [reviewIncidentId, setReviewIncidentId] = useState("")
-  const [reviewComment, setReviewComment] = useState("")
+  const [editingIncidentId, setEditingIncidentId] = useState<string | null>(null)
+  const [editPreserveSelection, setEditPreserveSelection] = useState(false)
+  const [editUrl, setEditUrl] = useState("")
+  const [editThreatStatus, setEditThreatStatus] = useState("")
+  const [editSeverity, setEditSeverity] = useState("")
+  const [editReportedBy, setEditReportedBy] = useState("")
   const [imagePreviewSrc, setImagePreviewSrc] = useState<string | null>(null)
   const [takedownRequestId, setTakedownRequestId] = useState<string | null>(null)
+  const [isRequestingTakedown, setIsRequestingTakedown] = useState(false)
+  const [isBulkRequestingTakedown, setIsBulkRequestingTakedown] = useState(false)
   const commentsEndRef = useRef<HTMLDivElement | null>(null)
   const canEditPreAuthRules = true
   const preAuthIncidentTypes = useMemo(
@@ -299,7 +332,7 @@ export default function ThreatsHubPage() {
   )
 
   // Default empty incident to prevent undefined errors
-  const defaultIncident = {
+  const defaultIncident: Incident = {
     id: "",
     findingId: "",
     title: "No incident selected",
@@ -311,6 +344,7 @@ export default function ThreatsHubPage() {
     severity: "Low",
     status: "Open",
     type: "",
+    tags: [],
     source: "",
     added: new Date().toISOString(),
     modified: new Date().toISOString(),
@@ -463,42 +497,37 @@ export default function ThreatsHubPage() {
     return ["all", ...Array.from(unique)]
   }, [incidentRows, sourceFilter])
 
-  const platformOptions = useMemo(() => {
-    const unique = new Set(incidentRows.map((incident) => incident.platform))
-    if (platformFilter !== "all") {
-      unique.add(platformFilter)
-    }
-    return ["all", ...Array.from(unique)]
-  }, [incidentRows, platformFilter])
-
   const filteredIncidents = useMemo(() => {
     const normalizedQuery = debouncedGlobalSearchQuery.trim().toLowerCase()
     const normalizedIncidentId = normalizedQuery.startsWith("inc-")
       ? normalizedQuery.replace("inc-", "")
       : normalizedQuery
-    const now = new Date()
-    const startOfDay = (date: Date) => new Date(date.getFullYear(), date.getMonth(), date.getDate())
-    const endOfDay = (date: Date) => new Date(date.getFullYear(), date.getMonth(), date.getDate(), 23, 59, 59, 999)
-
-    const dateThreshold = (() => {
-      if (dateFilterMode === "last7") {
-        const date = new Date(now)
-        date.setDate(now.getDate() - 7)
-        return startOfDay(date)
-      }
-      if (dateFilterMode === "last30") {
-        const date = new Date(now)
-        date.setDate(now.getDate() - 30)
-        return startOfDay(date)
-      }
+    const nowMs = Date.now()
+    const rollingThresholdMs = (() => {
+      if (dateFilterMode === "last24") return nowMs - 24 * 60 * 60 * 1000
+      if (dateFilterMode === "last7") return nowMs - 7 * 24 * 60 * 60 * 1000
+      if (dateFilterMode === "last30") return nowMs - 30 * 24 * 60 * 60 * 1000
       return null
     })()
 
-    const customStart = customStartDate ? startOfDay(new Date(customStartDate)) : null
-    const customEnd = customEndDate ? endOfDay(new Date(customEndDate)) : null
+    const customStartLocal = customStartDate ? parseLocalDateInput(customStartDate) : null
+    const customEndLocal = customEndDate ? parseLocalDateInput(customEndDate) : null
+    const customStartMs = customStartLocal ? customStartLocal.getTime() : null
+    const customEndMs = customEndLocal
+      ? new Date(
+          customEndLocal.getFullYear(),
+          customEndLocal.getMonth(),
+          customEndLocal.getDate(),
+          23,
+          59,
+          59,
+          999,
+        ).getTime()
+      : null
 
     const filtered = incidentRows.filter((incident) => {
-      const incidentDate = new Date(incident.added)
+      const incidentDateMs = Date.parse(incident.added)
+      const hasValidIncidentDate = !Number.isNaN(incidentDateMs)
       const matchesQuery =
         !normalizedQuery ||
         (incident.url && incident.url.toLowerCase().includes(normalizedQuery)) ||
@@ -509,7 +538,6 @@ export default function ThreatsHubPage() {
       const matchesSeverity = severityFilter === "all" || incident.severity === severityFilter
       const matchesType = typeFilter === "all" || incident.type === typeFilter
       const matchesSource = sourceFilter === "all" || incident.source === sourceFilter
-      const matchesPlatform = platformFilter === "all" || incident.platform === platformFilter
       const matchesOrganization =
         selectedOrganizations.length === 0 ||
         selectedOrganizations.includes(incident.organizationId) ||
@@ -518,9 +546,11 @@ export default function ThreatsHubPage() {
         dateFilterMode === "all"
           ? true
           : dateFilterMode === "custom"
-            ? (!customStart || incidentDate >= customStart) && (!customEnd || incidentDate <= customEnd)
-            : dateThreshold
-              ? incidentDate >= dateThreshold
+            ? hasValidIncidentDate &&
+              (!customStartMs || incidentDateMs >= customStartMs) &&
+              (!customEndMs || incidentDateMs <= customEndMs)
+            : rollingThresholdMs !== null
+              ? hasValidIncidentDate && incidentDateMs >= rollingThresholdMs
               : true
 
       return (
@@ -529,7 +559,6 @@ export default function ThreatsHubPage() {
         matchesSeverity &&
         matchesType &&
         matchesSource &&
-        matchesPlatform &&
         matchesOrganization &&
         matchesDate
       )
@@ -543,7 +572,6 @@ export default function ThreatsHubPage() {
     severityFilter,
     typeFilter,
     sourceFilter,
-    platformFilter,
     dateFilterMode,
     customStartDate,
     customEndDate,
@@ -551,16 +579,61 @@ export default function ThreatsHubPage() {
     selectedOrganizationNames,
   ])
 
-  const filteredIncidentIds = useMemo(
-    () => filteredIncidents.map((incident) => incident.id),
-    [filteredIncidents],
+  // Pagination calculations (similar to workspace table)
+  const totalIncidents = filteredIncidents.length
+  const totalPages = Math.ceil(totalIncidents / itemsPerPage)
+  const startIndex = (currentPage - 1) * itemsPerPage
+  const endIndex = startIndex + itemsPerPage
+  const paginatedIncidents = useMemo(
+    () => filteredIncidents.slice(startIndex, endIndex),
+    [filteredIncidents, startIndex, endIndex],
   )
 
-  const allFilteredSelected =
-    filteredIncidentIds.length > 0 &&
-    filteredIncidentIds.every((id) => selectedIncidentIds.includes(id))
-  const someFilteredSelected = filteredIncidentIds.some((id) => selectedIncidentIds.includes(id))
-  const headerCheckboxState = allFilteredSelected ? true : someFilteredSelected ? "indeterminate" : false
+  // Reset to page 1 and clear selections when filters change or items per page changes
+  useEffect(() => {
+    setCurrentPage(1)
+    setPageInput("1")
+    setSelectedIncidentIds([])
+  }, [filteredIncidents.length, itemsPerPage])
+
+  const startItem = totalIncidents === 0 ? 0 : startIndex + 1
+  const endItem = Math.min(endIndex, totalIncidents)
+
+  // Sync pageInput with currentPage (leaks-style pagination input)
+  useEffect(() => {
+    setPageInput(String(currentPage))
+  }, [currentPage])
+
+  const handlePageInputChange = (value: string) => {
+    setPageInput(value)
+  }
+
+  const handlePageInputSubmit = () => {
+    const maxPages = Math.max(1, totalPages || 1)
+    const pageNum = parseInt(pageInput, 10)
+    if (!isNaN(pageNum) && pageNum >= 1 && pageNum <= maxPages) {
+      setCurrentPage(pageNum)
+    } else {
+      setPageInput(String(currentPage))
+    }
+  }
+
+  const handlePageInputKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === "Enter") {
+      handlePageInputSubmit()
+    }
+  }
+
+  const pageIncidentIds = useMemo(
+    () => paginatedIncidents.map((incident) => incident.id),
+    [paginatedIncidents],
+  )
+
+  const allPageSelected =
+    pageIncidentIds.length > 0 &&
+    pageIncidentIds.every((id) => selectedIncidentIds.includes(id))
+  const somePageSelected = pageIncidentIds.some((id) => selectedIncidentIds.includes(id))
+  const headerCheckboxState = allPageSelected ? true : somePageSelected ? "indeterminate" : false
 
   useEffect(() => {
     if (filteredIncidents.length === 0) {
@@ -580,15 +653,6 @@ export default function ThreatsHubPage() {
     commentsEndRef.current?.scrollIntoView({ behavior: "smooth" })
   }, [selectedIncident, activeSidePanelTab, isSidePanelOpen])
 
-  useEffect(() => {
-    if (!submitThreatModalOpen) return
-    if (selectedOrganizations.length === 1) {
-      setSubmitThreatOrgId(selectedOrganizations[0])
-    } else if (!submitThreatOrgId && organizationOptions.length > 0) {
-      setSubmitThreatOrgId(organizationOptions[0].id)
-    }
-  }, [organizationOptions, selectedOrganizations, submitThreatModalOpen, submitThreatOrgId])
-
   const hasAppliedQuery = useRef(false)
 
   useEffect(() => {
@@ -600,7 +664,6 @@ export default function ThreatsHubPage() {
     const toParam = searchParams.get("to")
     const statusParam = searchParams.get("status")
     const categoryParam = searchParams.get("category")
-    const platformParam = searchParams.get("platform")
     const incidentIdParam = searchParams.get("incidentId")
     const findingIdParam = searchParams.get("findingId")
     const qParam = searchParams.get("q")
@@ -623,9 +686,6 @@ export default function ThreatsHubPage() {
     }
     if (categoryParam) {
       setTypeFilter(categoryParam)
-    }
-    if (platformParam) {
-      setPlatformFilter(platformParam)
     }
     if (qParam) {
       setGlobalSearchQuery(qParam)
@@ -666,9 +726,44 @@ export default function ThreatsHubPage() {
     }
   }
 
-  const requestTakedown = (incidentId: string) => {
-    const incidentLabel = `INC-${incidentId}`
-    toast({ title: "Request submitted", description: `Takedown request logged for ${incidentLabel}.` })
+  const requestTakedown = async (incidentId: string) => {
+    if (isRequestingTakedown) return
+    setIsRequestingTakedown(true)
+    try {
+      const response = await apiClient.patch(
+        `/organizations/threat/${encodeURIComponent(incidentId)}`,
+        { threatStatus: "work in progress" },
+        undefined,
+        true,
+      )
+
+      if (response.error) {
+        toast({
+          title: "Error",
+          description: response.error || "Failed to request takedown",
+          variant: "destructive",
+        })
+        return
+      }
+
+      const incidentLabel = `INC-${incidentId}`
+      toast({
+        title: "Takedown requested",
+        description: `Takedown request submitted for ${incidentLabel}. Status updated to "work in progress".`,
+      })
+
+      await refetch()
+      setTakedownRequestId(null)
+    } catch (err: any) {
+      console.error("Error requesting takedown:", err)
+      toast({
+        title: "Error",
+        description: err?.message || "Failed to request takedown",
+        variant: "destructive",
+      })
+    } finally {
+      setIsRequestingTakedown(false)
+    }
   }
 
   const handleRequestTakedown = (incidentId: string) => {
@@ -682,60 +777,195 @@ export default function ThreatsHubPage() {
   }
 
   const toggleSelectAllFiltered = () => {
-    if (allFilteredSelected) {
-      setSelectedIncidentIds((prev) => prev.filter((id) => !filteredIncidentIds.includes(id)))
+    if (allPageSelected) {
+      setSelectedIncidentIds((prev) => prev.filter((id) => !pageIncidentIds.includes(id)))
       return
     }
-    setSelectedIncidentIds((prev) => Array.from(new Set([...prev, ...filteredIncidentIds])))
+    setSelectedIncidentIds((prev) => Array.from(new Set([...prev, ...pageIncidentIds])))
   }
 
-  const bulkReopenIncidents = (incidentIds: string[]) => {
-    void incidentIds
+  const bulkReopenIncidents = async (incidentIds: string[]) => {
+    const results = await Promise.allSettled(
+      incidentIds.map((incidentId) =>
+        apiClient.post(`/organizations/threat/reopen/${encodeURIComponent(incidentId)}`, null, undefined, true),
+      ),
+    )
+
+    const successCount = results.filter(
+      (r) => r.status === "fulfilled" && !r.value.error,
+    ).length
+    const failCount = incidentIds.length - successCount
+
+    toast({
+      title: failCount === 0 ? "Success" : "Partial success",
+      description:
+        failCount === 0
+          ? `Reopened ${successCount} incident(s).`
+          : `Reopened ${successCount} incident(s), ${failCount} failed.`,
+      variant: failCount === incidentIds.length ? "destructive" : "default",
+    })
   }
 
-  const bulkApplyTags = (incidentIds: string[], tags: string[]) => {
-    void incidentIds
-    void tags
+  const bulkApplyTags = async (incidentIds: string[], tags: string[]) => {
+    const response = await apiClient.post(
+      "/organizations/incidents/tags",
+      { incidentIds, tags },
+      undefined,
+      true,
+    )
+    if (response.error) {
+      return { ok: false as const, error: response.error }
+    }
+    toast({
+      title: "Success",
+      description: `Tags added to ${incidentIds.length} incident(s).`,
+    })
+    return { ok: true as const }
   }
 
-  const bulkUploadAttachment = (incidentIds: string[], files: File[]) => {
-    void incidentIds
-    void files
+  const bulkUploadAttachment = async (incidentIds: string[], attachmentUrl: string) => {
+    const response = await apiClient.post(
+      "/organizations/threat/bulk-update",
+      { incidentIds, attachment: attachmentUrl },
+      undefined,
+      true,
+    )
+    if (response.error) {
+      toast({ title: "Error", description: response.error, variant: "destructive" })
+      return
+    }
+    toast({ title: "Success", description: `Attachment updated for ${incidentIds.length} incident(s).` })
   }
 
-  const bulkUploadScreenshot = (incidentIds: string[], images: File[]) => {
-    void incidentIds
-    void images
+  const bulkUploadScreenshot = async (incidentIds: string[], screenshotUrl: string) => {
+    const response = await apiClient.post(
+      "/organizations/threat/bulk-update",
+      { incidentIds, screenshot: screenshotUrl },
+      undefined,
+      true,
+    )
+    if (response.error) {
+      toast({ title: "Error", description: response.error, variant: "destructive" })
+      return
+    }
+    toast({ title: "Success", description: `Screenshot updated for ${incidentIds.length} incident(s).` })
   }
 
-  const bulkChangeDetectionSource = (incidentIds: string[], source: string) => {
-    void incidentIds
-    void source
+  const bulkChangeDetectionSource = async (incidentIds: string[], reportedBy: string) => {
+    const response = await apiClient.post(
+      "/organizations/threat/bulk-update",
+      { incidentIds, reportedBy },
+      undefined,
+      true,
+    )
+    if (response.error) {
+      toast({ title: "Error", description: response.error, variant: "destructive" })
+      return
+    }
+    toast({ title: "Success", description: `Detection source updated for ${incidentIds.length} incident(s).` })
   }
 
-  const bulkChangeStatus = (incidentIds: string[], status: string) => {
-    void incidentIds
-    void status
+  const bulkChangeStatus = async (incidentIds: string[], status: string) => {
+    const apiStatus = threatStatusToApiFormat(status)
+    const response = await apiClient.post(
+      "/organizations/threat/bulk-update",
+      { incidentIds, threatStatus: apiStatus },
+      undefined,
+      true,
+    )
+    if (response.error) {
+      toast({ title: "Error", description: response.error, variant: "destructive" })
+      return
+    }
+    toast({ title: "Success", description: `Status updated for ${incidentIds.length} incident(s).` })
   }
 
-  const bulkChangeSeverity = (incidentIds: string[], severity: string) => {
-    void incidentIds
-    void severity
+  const bulkChangeSeverity = async (incidentIds: string[], severity: string) => {
+    const apiSeverity = severityToApiFormat(severity)
+    const response = await apiClient.post(
+      "/organizations/threat/bulk-update",
+      { incidentIds, severity: apiSeverity },
+      undefined,
+      true,
+    )
+    if (response.error) {
+      toast({ title: "Error", description: response.error, variant: "destructive" })
+      return
+    }
+    toast({ title: "Success", description: `Severity updated for ${incidentIds.length} incident(s).` })
   }
 
-  const openIncidentEdit = (incidentId: string) => {
-    void incidentId
+  const bulkRequestTakedown = async (incidentIds: string[]) => {
+    if (isBulkRequestingTakedown) return
+    setIsBulkRequestingTakedown(true)
+    try {
+      const results = await Promise.allSettled(
+        incidentIds.map((incidentId) =>
+          apiClient.patch(
+            `/organizations/threat/${encodeURIComponent(incidentId)}`,
+            { threatStatus: "work in progress" },
+            undefined,
+            true,
+          ),
+        ),
+      )
+
+      const successCount = results.filter(
+        (r) => r.status === "fulfilled" && !r.value.error,
+      ).length
+      const failCount = incidentIds.length - successCount
+
+      toast({
+        title: failCount === 0 ? "Success" : "Partial success",
+        description:
+          failCount === 0
+            ? `Takedown requested for ${successCount} incident(s). Status updated to "work in progress".`
+            : `Takedown requested for ${successCount} incident(s), ${failCount} failed.`,
+        variant: failCount === incidentIds.length ? "destructive" : "default",
+      })
+    } finally {
+      setIsBulkRequestingTakedown(false)
+    }
   }
 
-  const bulkDeleteThreats = (incidentIds: string[]) => {
-    void incidentIds
+  const openIncidentEdit = (
+    incidentId: string,
+    options?: {
+      preserveSelection?: boolean
+    },
+  ) => {
+    const incident = incidentRows.find((item) => item.id === incidentId)
+    setEditingIncidentId(incidentId)
+    setEditPreserveSelection(Boolean(options?.preserveSelection))
+    setEditUrl(incident?.url ?? "")
+    setEditThreatStatus(incident?.status ?? "")
+    setEditSeverity(incident?.severity ?? "")
+    setEditReportedBy(incident?.source ?? "")
+    setActiveBulkAction("editIncident")
+  }
+
+  const bulkDeleteThreats = async (incidentIds: string[]) => {
+    const results = await Promise.allSettled(
+      incidentIds.map((incidentId) =>
+        apiClient.delete(`/organizations/threat/${encodeURIComponent(incidentId)}`, undefined, true),
+      ),
+    )
+    const successCount = results.filter((r) => r.status === "fulfilled" && !r.value.error).length
+    const failCount = incidentIds.length - successCount
+    toast({
+      title: failCount === 0 ? "Success" : "Partial success",
+      description:
+        failCount === 0
+          ? `Deleted ${successCount} incident(s).`
+          : `Deleted ${successCount} incident(s), ${failCount} failed.`,
+      variant: failCount === incidentIds.length ? "destructive" : "default",
+    })
   }
 
   const handleBulkAction = (action: BulkAction) => {
     if (action === "editIncident") {
       if (selectedIncidentIds.length === 1) {
         openIncidentEdit(selectedIncidentIds[0])
-        toast({ title: "Action applied successfully" })
       }
       return
     }
@@ -744,26 +974,29 @@ export default function ThreatsHubPage() {
 
   const resetBulkInputs = () => {
     setBulkTags([])
-    setBulkFiles([])
-    setBulkImages([])
+    setBulkAttachmentUrl("")
+    setBulkScreenshotUrl("")
     setBulkSource("")
     setBulkStatus("")
     setBulkSeverity("")
     setDeleteConfirmText("")
+    setBulkActionFormError(null)
   }
 
-  const handleConfirmBulkAction = () => {
+  const handleConfirmBulkAction = async () => {
     if (!activeBulkAction) return
+    if (isBulkActionSubmitting) return
+    setBulkActionFormError(null)
     if (activeBulkAction === "bulkTag" && bulkTags.length === 0) {
-      toast({ title: "Tags required", description: "Select at least one tag." })
+      setBulkActionFormError("Select at least one tag before confirming.")
       return
     }
-    if (activeBulkAction === "uploadAttachment" && bulkFiles.length === 0) {
-      toast({ title: "Files required", description: "Attach at least one file." })
+    if (activeBulkAction === "uploadAttachment" && !bulkAttachmentUrl.trim()) {
+      toast({ title: "Attachment URL required", description: "Provide an attachment URL." })
       return
     }
-    if (activeBulkAction === "uploadScreenshot" && bulkImages.length === 0) {
-      toast({ title: "Images required", description: "Attach at least one image." })
+    if (activeBulkAction === "uploadScreenshot" && !bulkScreenshotUrl.trim()) {
+      toast({ title: "Screenshot URL required", description: "Provide a screenshot URL." })
       return
     }
     if (activeBulkAction === "changeSource" && !bulkSource) {
@@ -778,171 +1011,49 @@ export default function ThreatsHubPage() {
       toast({ title: "Severity required", description: "Select a severity." })
       return
     }
-    if (activeBulkAction === "reopen") {
-      bulkReopenIncidents(selectedIncidentIds)
-    } else if (activeBulkAction === "bulkTag") {
-      bulkApplyTags(selectedIncidentIds, bulkTags)
-    } else if (activeBulkAction === "uploadAttachment") {
-      bulkUploadAttachment(selectedIncidentIds, bulkFiles)
-    } else if (activeBulkAction === "uploadScreenshot") {
-      bulkUploadScreenshot(selectedIncidentIds, bulkImages)
-    } else if (activeBulkAction === "changeSource") {
-      bulkChangeDetectionSource(selectedIncidentIds, bulkSource)
-    } else if (activeBulkAction === "changeStatus") {
-      bulkChangeStatus(selectedIncidentIds, bulkStatus)
-    } else if (activeBulkAction === "changeSeverity") {
-      bulkChangeSeverity(selectedIncidentIds, bulkSeverity)
-    }
+    setIsBulkActionSubmitting(true)
+    try {
+      if (activeBulkAction === "reopen") {
+        await bulkReopenIncidents(selectedIncidentIds)
+      } else if (activeBulkAction === "bulkTag") {
+        const result = await bulkApplyTags(selectedIncidentIds, bulkTags)
+        if (!result.ok) {
+          setBulkActionFormError(result.error || "Failed to add tags. Please try again.")
+          toast({ title: "Error", description: result.error, variant: "destructive" })
+          return
+        }
+      } else if (activeBulkAction === "uploadAttachment") {
+        await bulkUploadAttachment(selectedIncidentIds, bulkAttachmentUrl.trim())
+      } else if (activeBulkAction === "uploadScreenshot") {
+        await bulkUploadScreenshot(selectedIncidentIds, bulkScreenshotUrl.trim())
+      } else if (activeBulkAction === "changeSource") {
+        await bulkChangeDetectionSource(selectedIncidentIds, bulkSource)
+      } else if (activeBulkAction === "changeStatus") {
+        await bulkChangeStatus(selectedIncidentIds, bulkStatus)
+      } else if (activeBulkAction === "changeSeverity") {
+        await bulkChangeSeverity(selectedIncidentIds, bulkSeverity)
+      }
+      // Note: requestTakedown is handled by its AlertDialog, not here
 
-    toast({ title: "Action applied successfully" })
-    setActiveBulkAction(null)
-    resetBulkInputs()
+      await refetch()
+      setActiveBulkAction(null)
+      resetBulkInputs()
+      setSelectedIncidentIds([])
+    } finally {
+      setIsBulkActionSubmitting(false)
+    }
   }
 
-  const handleConfirmDelete = () => {
+  const handleConfirmDelete = async () => {
     if (deleteConfirmText !== "DELETE") {
       toast({ title: "Confirmation required", description: "Type DELETE to confirm." })
       return
     }
-    bulkDeleteThreats(selectedIncidentIds)
-    toast({ title: "Action applied successfully" })
+    await bulkDeleteThreats(selectedIncidentIds)
+    await refetch()
     setSelectedIncidentIds([])
     setActiveBulkAction(null)
     resetBulkInputs()
-  }
-
-  const submitThreat = (payload: {
-    url: string
-    organizationId: string
-    organizationName: string
-    notes?: string
-  }) => {
-    void payload
-  }
-
-  const approveSubmittedThreat = (submissionId: string, incidentId: string, comment?: string) => {
-    void submissionId
-    void incidentId
-    void comment
-  }
-
-  const rejectSubmittedThreat = (submissionId: string, comment: string) => {
-    void submissionId
-    void comment
-  }
-
-  const handleSubmitThreat = () => {
-    const url = submitThreatUrl.trim()
-    if (!url) {
-      toast({ title: "URL required", description: "Enter a URL before submitting." })
-      return
-    }
-    let parsedUrl: URL
-    try {
-      parsedUrl = new URL(url)
-    } catch {
-      toast({ title: "Invalid URL", description: "Provide a valid URL." })
-      return
-    }
-
-    const orgId =
-      selectedOrganizations.length === 1 ? selectedOrganizations[0] : submitThreatOrgId
-    if (!orgId) {
-      toast({ title: "Organization required", description: "Select an organization for this submission." })
-      return
-    }
-    const orgName = organizationNameById.get(orgId) ?? "Unknown organization"
-
-    const submission: SubmittedThreat = {
-      id: `SUB-${Date.now()}`,
-      url: parsedUrl.toString(),
-      organizationId: orgId,
-      organizationName: orgName,
-      submittedAt: new Date().toISOString(),
-      status: "Pending",
-      notes: submitThreatNotes.trim() || undefined,
-    }
-
-    submitThreat({
-      url: submission.url,
-      organizationId: submission.organizationId,
-      organizationName: submission.organizationName,
-      notes: submission.notes,
-    })
-
-    setSubmittedThreats((prev) => [submission, ...prev])
-    setSubmitThreatModalOpen(false)
-    setSubmitThreatUrl("")
-    setSubmitThreatNotes("")
-    setSubmitThreatOrgId("")
-    toast({ title: "Threat submitted successfully" })
-  }
-
-  const handleReviewSubmission = () => {
-    if (!reviewAction) return
-    if (reviewAction.mode === "reject") {
-      if (!reviewComment.trim()) {
-        toast({ title: "Comment required", description: "Add a rejection comment before proceeding." })
-        return
-      }
-      rejectSubmittedThreat(reviewAction.submissionId, reviewComment.trim())
-      setSubmittedThreats((prev) =>
-        prev.map((submission) =>
-          submission.id === reviewAction.submissionId
-            ? { ...submission, status: "Rejected", reviewerComment: reviewComment.trim() }
-            : submission,
-        ),
-      )
-      toast({ title: "Submission rejected" })
-    } else {
-      const incidentIdInput = reviewIncidentId.trim()
-      if (!incidentIdInput) {
-        toast({ title: "Incident ID required", description: "Provide an incident ID to approve." })
-        return
-      }
-      const normalizedIncidentId = incidentIdInput.toUpperCase().startsWith("INC-")
-        ? incidentIdInput.slice(4)
-        : incidentIdInput
-      approveSubmittedThreat(reviewAction.submissionId, normalizedIncidentId, reviewComment.trim() || undefined)
-      setSubmittedThreats((prev) =>
-        prev.map((submission) =>
-          submission.id === reviewAction.submissionId
-            ? {
-                ...submission,
-                status: "Approved",
-                reviewerComment: reviewComment.trim() || undefined,
-                incidentId: normalizedIncidentId,
-              }
-            : submission,
-        ),
-      )
-
-      // Note: New incidents from submissions will be fetched on next refetch
-      // For now, we just show a success message - the hook will handle refetching
-      // If immediate update is needed, we could call refetch() here
-      toast({ title: "Submission approved" })
-    }
-
-    setReviewAction(null)
-    setReviewIncidentId("")
-    setReviewComment("")
-  }
-
-  const renderPlatformIcon = (platform: string) => {
-    const path = platformIconPaths[platform]
-    if (!path) {
-      return <Globe className="h-4 w-4 text-muted-foreground" />
-    }
-    return (
-      <svg
-        viewBox="0 0 20 20"
-        className="h-4 w-4 text-muted-foreground"
-        fill="currentColor"
-        aria-hidden="true"
-      >
-        <path d={path} />
-      </svg>
-    )
   }
 
   return (
@@ -965,13 +1076,13 @@ export default function ThreatsHubPage() {
           />
         </div>
         <div className="flex items-center gap-2">
-          <Button onClick={() => setSubmitThreatModalOpen(true)}>Submit Threat</Button>
+          <SubmitThreatDialog organizationOptions={organizationOptions} />
           <Tooltip>
             <TooltipTrigger asChild>
               <Button
                 variant="ghost"
                 size="icon"
-                onClick={() => setSubmittedThreatsViewOpen(true)}
+                onClick={() => router.push("/cubex/threats-hub/submitted-threats")}
               >
                 <Eye className="h-4 w-4" />
               </Button>
@@ -993,7 +1104,7 @@ export default function ThreatsHubPage() {
           <div>
             <CardTitle>Active Incidents</CardTitle>
             <p className="text-sm text-muted-foreground">
-              Showing {filteredIncidents.length} of {incidentRows.length} incidents
+              Showing {paginatedIncidents.length} of {totalIncidents} incidents
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-3">
@@ -1055,6 +1166,11 @@ export default function ThreatsHubPage() {
                 <DropdownMenuItem onSelect={() => handleBulkAction("changeSeverity")}>
                   <ShieldAlert className="mr-2 h-4 w-4" />
                   Change Severity
+                </DropdownMenuItem>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem onSelect={() => handleBulkAction("requestTakedown")}>
+                  <FileDown className="mr-2 h-4 w-4" />
+                  Request Takedown
                 </DropdownMenuItem>
                 <DropdownMenuSeparator />
                 <DropdownMenuItem
@@ -1127,18 +1243,6 @@ export default function ThreatsHubPage() {
                   ))}
                 </SelectContent>
               </Select>
-              <Select value={platformFilter} onValueChange={setPlatformFilter}>
-                <SelectTrigger className="h-9 min-w-[140px]">
-                  <SelectValue placeholder="Platform" />
-                </SelectTrigger>
-                <SelectContent>
-                  {platformOptions.map((platform) => (
-                    <SelectItem key={`platform-${platform}`} value={platform}>
-                      {platform === "all" ? "All Platforms" : platform}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
               <Select
                 value={dateFilterMode}
                 onValueChange={(value) => setDateFilterMode(value as DateFilterMode)}
@@ -1148,6 +1252,7 @@ export default function ThreatsHubPage() {
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value="all">All Dates</SelectItem>
+                  <SelectItem value="last24">Last 24 Hours</SelectItem>
                   <SelectItem value="last7">Last 7 Days</SelectItem>
                   <SelectItem value="last30">Last 30 Days</SelectItem>
                   <SelectItem value="custom">Custom Range</SelectItem>
@@ -1218,7 +1323,6 @@ export default function ThreatsHubPage() {
             {severityFilter !== "all" && <Badge variant="outline">Severity: {severityFilter}</Badge>}
             {typeFilter !== "all" && <Badge variant="outline">Category: {typeFilter}</Badge>}
             {sourceFilter !== "all" && <Badge variant="outline">Source: {sourceFilter}</Badge>}
-            {platformFilter !== "all" && <Badge variant="outline">Platform: {platformFilter}</Badge>}
             {dateFilterMode === "custom" && (customStartDate || customEndDate) && (
               <Badge variant="outline">
                 Date: {customStartDate || "Any"} → {customEndDate || "Any"}
@@ -1233,7 +1337,7 @@ export default function ThreatsHubPage() {
           ) : (
             <>
               {viewMode === "cards" ? (
-                filteredIncidents.map((incident) => (
+                paginatedIncidents.map((incident) => (
                   <Card
                     key={incident.id}
                     className={`cursor-pointer border border-border/80 transition hover:border-primary/60 hover:bg-muted/20 ${
@@ -1243,9 +1347,9 @@ export default function ThreatsHubPage() {
                   >
                     <CardContent className="p-4">
                       <div className="flex flex-col gap-4 md:flex-row md:items-stretch md:justify-between">
-                        <div className="flex-1 space-y-3">
+                        <div className="flex-1 min-w-0 space-y-3">
                           <div className="flex flex-wrap items-start justify-between gap-3">
-                            <div className="space-y-2">
+                            <div className="flex-1 min-w-0 space-y-2">
                               <div className="flex flex-wrap items-center gap-2">
                                 <Checkbox
                                   checked={selectedIncidentIds.includes(incident.id)}
@@ -1277,38 +1381,31 @@ export default function ThreatsHubPage() {
                                   </>
                                 )}
                               </div>
-                              <div className="flex flex-wrap items-center gap-2">
-                                <button
-                                  type="button"
-                                  className="text-left text-sm font-semibold text-primary hover:underline"
-                                  onClick={(event) => {
-                                    event.stopPropagation()
-                                    openIncident(incident.id)
-                                  }}
-                                >
-                                  {incident.url}
-                                </button>
+                              <div className="flex min-w-0 w-full items-center gap-2">
                                 <a
                                   href={incident.url}
                                   target="_blank"
                                   rel="noreferrer"
                                   onClick={(event) => event.stopPropagation()}
-                                  className="flex items-center gap-1 text-xs text-muted-foreground hover:text-primary"
+                                  className="flex min-w-0 w-full max-w-[520px] items-center gap-1 text-sm font-semibold text-primary hover:underline"
                                 >
-                                  <ExternalLink className="h-3.5 w-3.5" />
-                                  Open URL
+                                  <span className="min-w-0 truncate">{incident.url}</span>
+                                  <ExternalLink className="h-3.5 w-3.5 shrink-0" />
                                 </a>
                               </div>
                             </div>
                             <div className="flex flex-wrap items-center gap-2">
                               <Button
                                 size="sm"
+                                disabled={incident.status?.toLowerCase() === "work in progress"}
                                 onClick={(event) => {
                                   event.stopPropagation()
                                   handleRequestTakedown(incident.id)
                                 }}
                               >
-                                Request Takedown
+                                {incident.status?.toLowerCase() === "work in progress"
+                                  ? "Takedown Requested"
+                                  : "Request Takedown"}
                               </Button>
                               <Tooltip>
                                 <TooltipTrigger asChild>
@@ -1333,7 +1430,9 @@ export default function ThreatsHubPage() {
                           <div className="grid gap-2 sm:grid-cols-4">
                             <div className="rounded-lg border border-border/70 bg-muted/10 px-3 py-2">
                               <p className="text-[11px] uppercase tracking-wide text-muted-foreground">Created At</p>
-                              <p className="mt-1 text-xs font-semibold text-foreground">{incident.added}</p>
+                              <p className="mt-1 text-xs font-semibold text-foreground">
+                                {formatLocalDateTime(incident.added)}
+                              </p>
                             </div>
                             <div className="rounded-lg border border-border/70 bg-muted/10 px-3 py-2">
                               <p className="text-[11px] uppercase tracking-wide text-muted-foreground">Type</p>
@@ -1398,9 +1497,8 @@ export default function ThreatsHubPage() {
                         </TableHead>
                         <TableHead>Incident ID</TableHead>
                         <TableHead>URL</TableHead>
-                        {selectedOrganizations.length !== 1 && <TableHead>Organization</TableHead>}
-                        {visibleColumns.platform && <TableHead>Platform</TableHead>}
                         {visibleColumns.type && <TableHead>Type</TableHead>}
+                        {visibleColumns.tags && <TableHead>Tags</TableHead>}
                         {visibleColumns.severity && <TableHead>Severity</TableHead>}
                         {visibleColumns.status && <TableHead>Status</TableHead>}
                         {visibleColumns.created && <TableHead className="hidden lg:table-cell">Created At</TableHead>}
@@ -1408,7 +1506,7 @@ export default function ThreatsHubPage() {
                       </TableRow>
                     </TableHeader>
                     <TableBody>
-                      {filteredIncidents.map((incident) => (
+                      {paginatedIncidents.map((incident) => (
                         <TableRow
                           key={`table-${incident.id}`}
                           className="cursor-pointer"
@@ -1445,31 +1543,40 @@ export default function ThreatsHubPage() {
                               target="_blank"
                               rel="noreferrer"
                               onClick={(event) => event.stopPropagation()}
-                              className="inline-flex items-center gap-1 text-sm font-semibold text-primary hover:underline"
+                              className="inline-flex min-w-0 max-w-full items-center gap-1 text-sm font-semibold text-primary hover:underline"
                             >
-                              {incident.url}
-                              <ExternalLink className="h-3.5 w-3.5" />
+                              <span className="truncate">{incident.url}</span>
+                              <ExternalLink className="h-3.5 w-3.5 shrink-0" />
                             </a>
-                            <p className="mt-1 text-xs text-muted-foreground">{incident.title}</p>
+                            {(selectedOrganizations.length !== 1 ||
+                              (incident.title && incident.title !== incident.type)) && (
+                              <div className="mt-1 flex flex-col gap-1">
+                                {selectedOrganizations.length !== 1 ? (
+                                  <Badge
+                                    variant="outline"
+                                    className="w-fit bg-purple-500/20 text-purple-400 border-purple-500/50"
+                                  >
+                                    {incident.organizationName}
+                                  </Badge>
+                                ) : null}
+                                {incident.title && incident.title !== incident.type ? (
+                                  <p className="text-xs text-muted-foreground">{incident.title}</p>
+                                ) : null}
+                              </div>
+                            )}
                           </TableCell>
-                          {selectedOrganizations.length !== 1 && (
-                            <TableCell className="text-sm text-foreground">
-                              {incident.organizationName}
-                            </TableCell>
-                          )}
-                          {visibleColumns.platform && (
-                            <TableCell>
-                              <Tooltip>
-                                <TooltipTrigger asChild>
-                                  <span className="inline-flex h-7 w-7 items-center justify-center rounded-full border border-border/70 bg-muted/30">
-                                    {renderPlatformIcon(incident.platform)}
-                                  </span>
-                                </TooltipTrigger>
-                                <TooltipContent side="top">{incident.platform}</TooltipContent>
-                              </Tooltip>
-                            </TableCell>
-                          )}
                           {visibleColumns.type && <TableCell>{incident.type}</TableCell>}
+                          {visibleColumns.tags && (
+                            <TableCell className="max-w-[260px]">
+                              {incident.tags?.length ? (
+                                <span className="block text-xs text-muted-foreground line-clamp-2">
+                                  {incident.tags.join(", ")}
+                                </span>
+                              ) : (
+                                <span className="text-xs text-muted-foreground">—</span>
+                              )}
+                            </TableCell>
+                          )}
                           {visibleColumns.severity && (
                             <TableCell>
                               <span
@@ -1495,49 +1602,74 @@ export default function ThreatsHubPage() {
                             </TableCell>
                           )}
                           {visibleColumns.created && (
-                            <TableCell className="hidden lg:table-cell">{incident.added}</TableCell>
+                            <TableCell className="hidden lg:table-cell">
+                              {formatLocalDateTime(incident.added)}
+                            </TableCell>
                           )}
                           <TableCell className="text-right">
                             <div className="flex flex-wrap items-center justify-end gap-2">
                               <Button
                                 size="sm"
+                                disabled={incident.status?.toLowerCase() === "work in progress"}
                                 onClick={(event) => {
                                   event.stopPropagation()
                                   handleRequestTakedown(incident.id)
                                 }}
                               >
-                                Request Takedown
+                                {incident.status?.toLowerCase() === "work in progress"
+                                  ? "Takedown Requested"
+                                  : "Request Takedown"}
                               </Button>
-                              <Tooltip>
-                                <TooltipTrigger asChild>
-                                  <Button
-                                    variant="ghost"
-                                    size="icon"
-                                    onClick={(event) => {
-                                      event.stopPropagation()
-                                      openIncident(incident.id, "comments")
-                                    }}
-                                  >
-                                    <MessageSquare className="h-4 w-4" />
-                                  </Button>
-                                </TooltipTrigger>
-                                <TooltipContent side="top">Add comment</TooltipContent>
-                              </Tooltip>
-                              <Tooltip>
-                                <TooltipTrigger asChild>
-                                  <Button
-                                    variant="ghost"
-                                    size="icon"
-                                    onClick={(event) => {
-                                      event.stopPropagation()
-                                      openIncident(incident.id, "details")
-                                    }}
-                                  >
-                                    <Eye className="h-4 w-4" />
-                                  </Button>
-                                </TooltipTrigger>
-                                <TooltipContent side="top">View details</TooltipContent>
-                              </Tooltip>
+                              <div className="inline-flex items-center overflow-hidden rounded-md border border-border/60 bg-muted/10">
+                                <Tooltip>
+                                  <TooltipTrigger asChild>
+                                    <Button
+                                      variant="ghost"
+                                      size="icon"
+                                      className="h-9 w-9 rounded-none"
+                                      onClick={(event) => {
+                                        event.stopPropagation()
+                                        openIncidentEdit(incident.id, { preserveSelection: true })
+                                      }}
+                                    >
+                                      <Pencil className="h-4 w-4" />
+                                    </Button>
+                                  </TooltipTrigger>
+                                  <TooltipContent side="top">Edit incident</TooltipContent>
+                                </Tooltip>
+                                <Tooltip>
+                                  <TooltipTrigger asChild>
+                                    <Button
+                                      variant="ghost"
+                                      size="icon"
+                                      className="h-9 w-9 rounded-none border-l border-border/60"
+                                      onClick={(event) => {
+                                        event.stopPropagation()
+                                        openIncident(incident.id, "comments")
+                                      }}
+                                    >
+                                      <MessageSquare className="h-4 w-4" />
+                                    </Button>
+                                  </TooltipTrigger>
+                                  <TooltipContent side="top">Add comment</TooltipContent>
+                                </Tooltip>
+                                <Tooltip>
+                                  <TooltipTrigger asChild>
+                                    <Button
+                                      variant="ghost"
+                                      size="icon"
+                                      className="h-9 w-9 rounded-none border-l border-border/60"
+                                      onClick={(event) => {
+                                        event.stopPropagation()
+                                        openIncident(incident.id, "details")
+                                      }}
+                                    >
+                                      <Eye className="h-4 w-4" />
+                                    </Button>
+                                  </TooltipTrigger>
+                                  <TooltipContent side="top">View details</TooltipContent>
+                                </Tooltip>
+                              </div>
                             </div>
                           </TableCell>
                         </TableRow>
@@ -1546,96 +1678,152 @@ export default function ThreatsHubPage() {
                   </Table>
                 </div>
               )}
+
+              {/* Pagination controls */}
+              {totalIncidents > 0 && (
+                <div className="flex flex-col gap-3 rounded-lg border border-border bg-card/60 p-3 sm:flex-row sm:items-center sm:justify-between">
+                  <div className="flex items-center gap-2">
+                    <Select
+                      value={itemsPerPage.toString()}
+                      onValueChange={(value) => {
+                        setItemsPerPage(parseInt(value, 10))
+                        setCurrentPage(1)
+                        setPageInput("1")
+                      }}
+                    >
+                      <SelectTrigger className="w-20 h-8 text-sm">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="10">10</SelectItem>
+                        <SelectItem value="25">25</SelectItem>
+                        <SelectItem value="50">50</SelectItem>
+                        <SelectItem value="100">100</SelectItem>
+                      </SelectContent>
+                    </Select>
+                    <span className="text-sm text-muted-foreground">threats per page</span>
+                  </div>
+
+                  <div className="flex items-center gap-2">
+                    <span className="text-sm text-muted-foreground">
+                      Showing {startItem}-{endItem} of {totalIncidents.toLocaleString()} threats
+                    </span>
+
+                    {totalPages > 1 && (
+                      <>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          className="bg-transparent"
+                          disabled={currentPage <= 1}
+                          onClick={() => setCurrentPage((prev) => Math.max(prev - 1, 1))}
+                        >
+                          <ChevronLeft className="w-4 h-4" />
+                        </Button>
+
+                        <div className="flex items-center gap-1 sm:gap-2 px-2 sm:px-4">
+                          <span className="text-sm text-muted-foreground">Page</span>
+                          <Input
+                            type="number"
+                            min={1}
+                            max={totalPages}
+                            value={pageInput}
+                            onChange={(e) => handlePageInputChange(e.target.value)}
+                            onKeyDown={handlePageInputKeyDown}
+                            onBlur={handlePageInputSubmit}
+                            className="w-16 h-8 text-center text-sm [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none [-moz-appearance:textfield]"
+                          />
+                          <span className="text-sm text-muted-foreground">of {totalPages}</span>
+                        </div>
+
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          className="bg-transparent"
+                          disabled={currentPage >= totalPages || totalIncidents === 0}
+                          onClick={() => setCurrentPage((prev) => Math.min(prev + 1, totalPages))}
+                        >
+                          <ChevronRight className="w-4 h-4" />
+                        </Button>
+                      </>
+                    )}
+                  </div>
+                </div>
+              )}
             </>
           )}
         </CardContent>
       </Card>
 
       {isSidePanelOpen && selectedIncident && (
-      <div
-        className={`fixed right-0 top-0 z-40 h-full w-full max-w-xl border-l border-border bg-background/95 shadow-2xl backdrop-blur transition-transform duration-300 translate-x-0 pointer-events-auto`}
-        role="dialog"
-        aria-modal="false"
-      >
-        <div className="flex h-full flex-col">
-          <div className="flex items-center justify-between border-b border-border p-4">
-            <div>
-              <p className="text-xs uppercase tracking-[0.3em] text-muted-foreground">Incident Panel</p>
-              <SheetHeaderTitle
-                id={selectedIncident.id}
-                url={selectedIncident.url}
-                severity={selectedIncident.severity}
-                status={selectedIncident.status}
-              />
-            </div>
-            <Button variant="ghost" size="icon" onClick={() => setIsSidePanelOpen(false)}>
-              <X className="h-4 w-4" />
-            </Button>
-          </div>
+        <>
+          <div
+            className="fixed inset-0 z-30 bg-black/20 backdrop-blur-sm"
+            aria-hidden="true"
+            onClick={() => setIsSidePanelOpen(false)}
+          />
+          <div
+            className={`fixed right-0 top-0 z-40 h-full w-full max-w-xl border-l border-border bg-background/95 shadow-2xl backdrop-blur transition-transform duration-300 translate-x-0 pointer-events-auto`}
+            role="dialog"
+            aria-modal="false"
+          >
+            <div className="flex h-full flex-col">
+              <div className="flex items-center justify-between border-b border-border p-4">
+                <div>
+                  <p className="text-xs uppercase tracking-[0.3em] text-muted-foreground">Incident Panel</p>
+                  <SheetHeaderTitle
+                    id={selectedIncident.id}
+                    url={selectedIncident.url}
+                    severity={selectedIncident.severity}
+                    status={selectedIncident.status}
+                  />
+                </div>
+                <Button variant="ghost" size="icon" onClick={() => setIsSidePanelOpen(false)}>
+                  <X className="h-4 w-4" />
+                </Button>
+              </div>
 
-          <div className="flex-1 space-y-4 overflow-y-auto p-4">
-            <Tabs value={activeSidePanelTab} onValueChange={setActiveSidePanelTab}>
-              <TabsList className="grid w-full grid-cols-3">
-                <TabsTrigger value="details">
-                  <ShieldAlert className="h-4 w-4" />
-                  Details
-                </TabsTrigger>
-                <TabsTrigger value="comments">
-                  <MessageSquare className="h-4 w-4" />
-                  Comments
-                </TabsTrigger>
-                <TabsTrigger value="timeline">
-                  <Clock className="h-4 w-4" />
-                  Timeline
-                </TabsTrigger>
-              </TabsList>
+              <div className="flex-1 space-y-4 overflow-y-auto p-4">
+                <Tabs value={activeSidePanelTab} onValueChange={setActiveSidePanelTab}>
+                  <TabsList className="grid w-full grid-cols-3">
+                    <TabsTrigger value="details">
+                      <ShieldAlert className="h-4 w-4" />
+                      Details
+                    </TabsTrigger>
+                    <TabsTrigger value="comments">
+                      <MessageSquare className="h-4 w-4" />
+                      Comments
+                    </TabsTrigger>
+                    <TabsTrigger value="timeline">
+                      <Clock className="h-4 w-4" />
+                      Timeline
+                    </TabsTrigger>
+                  </TabsList>
 
               <TabsContent value="details" className="mt-4 space-y-4">
-                <div className="rounded-xl border border-border bg-muted/20 p-4">
-                  <div className="flex flex-wrap items-start justify-between gap-3">
-                    <div>
-                      <p className="text-sm font-semibold text-foreground">Incident #{selectedIncident.id}</p>
-                      <a
-                        href={selectedIncident.url}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="text-xs text-primary hover:underline"
-                      >
-                        {selectedIncident.url}
-                      </a>
-                    </div>
-                    <div className="flex flex-wrap items-center gap-2">
-                      <Badge
-                        variant={severityMap[selectedIncident.severity]}
-                        className="animate-pulse shadow-[0_0_16px_rgba(124,91,200,0.45)]"
-                      >
-                        {selectedIncident.severity}
-                      </Badge>
-                      <Badge
-                        className={`border px-2.5 py-1 text-xs font-semibold ${
-                          statusChipStyles[selectedIncident.status] ??
-                          "border-border bg-muted/30 text-foreground"
-                        }`}
-                      >
-                        {selectedIncident.status}
-                      </Badge>
-                    </div>
-                  </div>
-                </div>
-
                 <div className="grid gap-3 sm:grid-cols-2">
                   {[
-                    { label: "Platform", value: selectedIncident.platform },
                     { label: "Incident type", value: selectedIncident.type },
                     { label: "Detection source", value: selectedIncident.source },
-                    { label: "Created", value: selectedIncident.added },
-                    { label: "Last modified", value: selectedIncident.modified },
+                    { label: "Created", value: formatLocalDateTime(selectedIncident.added) },
+                    { label: "Last modified", value: formatLocalDateTime(selectedIncident.modified) },
                   ].map((item) => (
                     <div key={item.label} className="rounded-lg border border-border/70 bg-card/60 p-3">
                       <p className="text-[11px] uppercase tracking-wide text-muted-foreground">{item.label}</p>
                       <p className="mt-1 text-sm font-semibold text-foreground">{item.value}</p>
                     </div>
                   ))}
+                </div>
+
+                <div className="rounded-xl border border-border bg-muted/20 p-4">
+                  <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Tags</p>
+                  {selectedIncident.tags?.length ? (
+                    <p className="mt-2 text-sm text-foreground break-words">
+                      {selectedIncident.tags.join(", ")}
+                    </p>
+                  ) : (
+                    <p className="mt-2 text-sm text-muted-foreground">No tags</p>
+                  )}
                 </div>
 
                 <div className="rounded-xl border border-border bg-muted/20 p-4">
@@ -1654,24 +1842,43 @@ export default function ThreatsHubPage() {
 
                 <div className="space-y-3">
                   <p className="text-sm font-semibold text-foreground">Evidence</p>
-                  <div className="overflow-hidden rounded-xl border border-border bg-muted/30">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (activeScreenshot) setImagePreviewSrc(activeScreenshot)
+                    }}
+                    className="group relative flex h-52 w-full items-center justify-center overflow-hidden rounded-xl border border-border bg-muted/30"
+                  >
                     <img
                       src={activeScreenshot}
                       alt="Evidence preview"
-                      className="h-52 w-full object-cover"
+                      className="h-full w-full object-cover transition duration-200 group-hover:scale-[1.02]"
                     />
-                  </div>
+                    <span className="absolute inset-0 flex items-center justify-center bg-black/0 text-xs font-semibold text-white opacity-0 transition group-hover:bg-black/30 group-hover:opacity-100">
+                      Click to preview
+                    </span>
+                  </button>
                   <div className="grid grid-cols-3 gap-2">
                     {selectedIncident.screenshots.map((src: string, index: number) => (
                       <button
                         key={`${selectedIncident.id}-shot-${index}`}
                         type="button"
-                        onClick={() => setActiveScreenshot(src)}
-                        className={`overflow-hidden rounded-lg border transition ${
+                        onClick={() => {
+                          setActiveScreenshot(src)
+                          setImagePreviewSrc(src)
+                        }}
+                        className={`group relative overflow-hidden rounded-lg border transition ${
                           activeScreenshot === src ? "border-primary/70 ring-1 ring-primary/30" : "border-border"
                         }`}
                       >
-                        <img src={src} alt={`Evidence ${index + 1}`} className="h-20 w-full object-cover" />
+                        <img
+                          src={src}
+                          alt={`Evidence ${index + 1}`}
+                          className="h-20 w-full object-cover transition duration-200 group-hover:scale-[1.02]"
+                        />
+                        <span className="absolute inset-0 flex items-center justify-center bg-black/0 text-[11px] font-semibold text-white opacity-0 transition group-hover:bg-black/30 group-hover:opacity-100">
+                          Preview
+                        </span>
                       </button>
                     ))}
                   </div>
@@ -1679,17 +1886,18 @@ export default function ThreatsHubPage() {
 
                 <div className="flex flex-wrap gap-2">
                   <Button
+                    disabled={selectedIncident.status?.toLowerCase() === "work in progress"}
                     onClick={() => {
                       handleRequestTakedown(selectedIncident.id)
                     }}
                   >
-                    Request Takedown
+                    {selectedIncident.status?.toLowerCase() === "work in progress"
+                      ? "Takedown Requested"
+                      : "Request Takedown"}
                   </Button>
                   <Button variant="outline" className="bg-transparent">
-                    Approve
-                  </Button>
-                  <Button variant="outline" className="bg-transparent">
-                    Disregard
+                    <Sparkles className="mr-2 h-4 w-4" />
+                    AI Report
                   </Button>
                 </div>
               </TabsContent>
@@ -1780,10 +1988,11 @@ export default function ThreatsHubPage() {
                   ))}
                 </div>
               </TabsContent>
-            </Tabs>
+                </Tabs>
+              </div>
+            </div>
           </div>
-        </div>
-      </div>
+        </>
       )}
 
       <Dialog
@@ -1810,6 +2019,7 @@ export default function ThreatsHubPage() {
       <AlertDialog
         open={Boolean(takedownRequestId)}
         onOpenChange={(open) => {
+          if (isRequestingTakedown) return
           if (!open) {
             setTakedownRequestId(null)
           }
@@ -1823,16 +2033,23 @@ export default function ThreatsHubPage() {
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogCancel disabled={isRequestingTakedown}>Cancel</AlertDialogCancel>
             <AlertDialogAction
-              onClick={() => {
+              onClick={async () => {
                 if (takedownRequestId) {
-                  requestTakedown(takedownRequestId)
+                  await requestTakedown(takedownRequestId)
                 }
-                setTakedownRequestId(null)
               }}
+              disabled={isRequestingTakedown}
             >
-              Confirm
+              {isRequestingTakedown ? (
+                <>
+                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                  Requesting takedown...
+                </>
+              ) : (
+                "Confirm"
+              )}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
@@ -1842,9 +2059,11 @@ export default function ThreatsHubPage() {
         open={
           Boolean(activeBulkAction) &&
           activeBulkAction !== "delete" &&
-          activeBulkAction !== "editIncident"
+          activeBulkAction !== "editIncident" &&
+          activeBulkAction !== "requestTakedown"
         }
         onOpenChange={(open) => {
+          if (isBulkActionSubmitting) return
           if (!open) {
             setActiveBulkAction(null)
             resetBulkInputs()
@@ -1881,11 +2100,12 @@ export default function ThreatsHubPage() {
                   <label key={tag} className="flex items-center gap-2 text-sm">
                     <Checkbox
                       checked={bulkTags.includes(tag)}
-                      onCheckedChange={() =>
+                      onCheckedChange={() => {
+                        setBulkActionFormError(null)
                         setBulkTags((prev) =>
                           prev.includes(tag) ? prev.filter((item) => item !== tag) : [...prev, tag],
                         )
-                      }
+                      }}
                     />
                     {tag}
                   </label>
@@ -1910,6 +2130,7 @@ export default function ThreatsHubPage() {
                     }
                     setBulkTags((prev) => (prev.includes(nextTag) ? prev : [...prev, nextTag]))
                     setNewTagInput("")
+                    setBulkActionFormError(null)
                   }}
                 >
                   Add Tag
@@ -1920,23 +2141,22 @@ export default function ThreatsHubPage() {
 
           {activeBulkAction === "uploadAttachment" && (
             <div className="space-y-2">
-              <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Files</p>
+              <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Attachment URL</p>
               <Input
-                type="file"
-                multiple
-                onChange={(event) => setBulkFiles(Array.from(event.target.files ?? []))}
+                value={bulkAttachmentUrl}
+                onChange={(event) => setBulkAttachmentUrl(event.target.value)}
+                placeholder="https://example.com/attachment.pdf"
               />
             </div>
           )}
 
           {activeBulkAction === "uploadScreenshot" && (
             <div className="space-y-2">
-              <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Images</p>
+              <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Screenshot URL</p>
               <Input
-                type="file"
-                accept="image/*"
-                multiple
-                onChange={(event) => setBulkImages(Array.from(event.target.files ?? []))}
+                value={bulkScreenshotUrl}
+                onChange={(event) => setBulkScreenshotUrl(event.target.value)}
+                placeholder="https://example.com/screenshot.png"
               />
             </div>
           )}
@@ -1949,13 +2169,11 @@ export default function ThreatsHubPage() {
                   <SelectValue placeholder="Select source" />
                 </SelectTrigger>
                 <SelectContent>
-                  {sourceOptions
-                    .filter((source) => source !== "all")
-                    .map((source) => (
-                      <SelectItem key={`source-${source}`} value={source}>
-                        {source}
-                      </SelectItem>
-                    ))}
+                  {DETECTION_SOURCE_OPTIONS.map((source) => (
+                    <SelectItem key={`reportedBy-${source}`} value={source}>
+                      {source}
+                    </SelectItem>
+                  ))}
                 </SelectContent>
               </Select>
             </div>
@@ -2020,6 +2238,11 @@ export default function ThreatsHubPage() {
           )}
 
           <DialogFooter className="gap-2">
+            {activeBulkAction === "bulkTag" && bulkActionFormError ? (
+              <div className="mr-auto rounded-md border border-red-500/40 bg-red-500/10 px-3 py-2 text-sm text-red-200">
+                {bulkActionFormError}
+              </div>
+            ) : null}
             <Button
               variant="outline"
               className="bg-transparent"
@@ -2027,13 +2250,199 @@ export default function ThreatsHubPage() {
                 setActiveBulkAction(null)
                 resetBulkInputs()
               }}
+              disabled={isBulkActionSubmitting}
             >
               Cancel
             </Button>
-            <Button onClick={handleConfirmBulkAction}>Confirm</Button>
+            <Button onClick={handleConfirmBulkAction} disabled={isBulkActionSubmitting}>
+              {isBulkActionSubmitting && activeBulkAction === "bulkTag" ? (
+                <>
+                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                  Adding tags...
+                </>
+              ) : (
+                "Confirm"
+              )}
+            </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      <Dialog
+        open={activeBulkAction === "editIncident"}
+        onOpenChange={(open) => {
+          if (!open) {
+            setActiveBulkAction(null)
+            setEditingIncidentId(null)
+            setEditPreserveSelection(false)
+            resetBulkInputs()
+          }
+        }}
+      >
+        <DialogContent className="max-w-xl">
+          <DialogHeader>
+            <DialogTitle>Edit Incident</DialogTitle>
+            <DialogDescription>Update fields for the selected incident.</DialogDescription>
+          </DialogHeader>
+
+          <div className="space-y-4">
+            <div className="space-y-2">
+              <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">URL / Domain</p>
+              <Input value={editUrl} onChange={(e) => setEditUrl(e.target.value)} placeholder="https://example.com" />
+            </div>
+
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div className="space-y-2">
+                <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Status</p>
+                <Select value={editThreatStatus} onValueChange={setEditThreatStatus}>
+                  <SelectTrigger className="h-9 w-full">
+                    <SelectValue placeholder="Select status" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {statusOptions
+                      .filter((status) => status !== "all")
+                      .map((status) => (
+                        <SelectItem key={`edit-status-${status}`} value={status}>
+                          {status}
+                        </SelectItem>
+                      ))}
+                  </SelectContent>
+                </Select>
+              </div>
+
+              <div className="space-y-2">
+                <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Severity</p>
+                <Select value={editSeverity} onValueChange={setEditSeverity}>
+                  <SelectTrigger className="h-9 w-full">
+                    <SelectValue placeholder="Select severity" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {severityOptions
+                      .filter((severity) => severity !== "all")
+                      .map((severity) => (
+                        <SelectItem key={`edit-severity-${severity}`} value={severity}>
+                          {severity}
+                        </SelectItem>
+                      ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            </div>
+
+            <div className="space-y-2">
+              <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Reported By</p>
+              <Select value={editReportedBy} onValueChange={setEditReportedBy}>
+                <SelectTrigger className="h-9 w-full">
+                  <SelectValue placeholder="Select source" />
+                </SelectTrigger>
+                <SelectContent>
+                  {DETECTION_SOURCE_OPTIONS.map((source) => (
+                    <SelectItem key={`edit-reportedBy-${source}`} value={source}>
+                      {source}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+          </div>
+
+          <DialogFooter className="gap-2">
+            <Button
+              variant="outline"
+              className="bg-transparent"
+              onClick={() => {
+                setActiveBulkAction(null)
+                setEditingIncidentId(null)
+                setEditPreserveSelection(false)
+              }}
+            >
+              Cancel
+            </Button>
+            <Button
+              onClick={async () => {
+                const incidentId = editingIncidentId ?? selectedIncidentIds[0]
+                if (!incidentId) return
+
+                const payload: Record<string, any> = {}
+                if (editUrl.trim()) payload.url = editUrl.trim()
+                if (editThreatStatus.trim()) payload.threatStatus = threatStatusToApiFormat(editThreatStatus.trim())
+                if (editSeverity.trim()) payload.severity = severityToApiFormat(editSeverity.trim())
+                if (editReportedBy.trim()) payload.reportedBy = editReportedBy.trim()
+
+                if (Object.keys(payload).length === 0) {
+                  toast({ title: "Nothing to update", description: "Change at least one field." })
+                  return
+                }
+
+                const response = await apiClient.patch(
+                  `/organizations/threat/${encodeURIComponent(incidentId)}`,
+                  payload,
+                  undefined,
+                  true,
+                )
+                if (response.error) {
+                  toast({ title: "Error", description: response.error, variant: "destructive" })
+                  return
+                }
+
+                toast({ title: "Success", description: "Incident updated." })
+                await refetch()
+                if (!editPreserveSelection) {
+                  setSelectedIncidentIds([])
+                }
+                setEditingIncidentId(null)
+                setEditPreserveSelection(false)
+                setActiveBulkAction(null)
+              }}
+            >
+              Save
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <AlertDialog
+        open={activeBulkAction === "requestTakedown"}
+        onOpenChange={(open) => {
+          if (isBulkRequestingTakedown) return
+          if (!open) {
+            setActiveBulkAction(null)
+            resetBulkInputs()
+          }
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Request Takedown</AlertDialogTitle>
+            <AlertDialogDescription>
+              Submit takedown requests for {selectedIncidentIds.length} selected incident
+              {selectedIncidentIds.length === 1 ? "" : "s"}? This will update their status to "work in progress".
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={isBulkRequestingTakedown}>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={async () => {
+                await bulkRequestTakedown(selectedIncidentIds)
+                await refetch()
+                setActiveBulkAction(null)
+                resetBulkInputs()
+                setSelectedIncidentIds([])
+              }}
+              disabled={isBulkRequestingTakedown}
+            >
+              {isBulkRequestingTakedown ? (
+                <>
+                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                  Requesting takedown...
+                </>
+              ) : (
+                "Confirm"
+              )}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
       <AlertDialog
         open={activeBulkAction === "delete"}
@@ -2072,200 +2481,6 @@ export default function ThreatsHubPage() {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-
-      <Dialog open={submitThreatModalOpen} onOpenChange={setSubmitThreatModalOpen}>
-        <DialogContent className="max-w-xl">
-          <DialogHeader>
-            <DialogTitle>Submit Threat</DialogTitle>
-            <DialogDescription>Provide a URL for client-driven review.</DialogDescription>
-          </DialogHeader>
-          <div className="space-y-4">
-            <div className="space-y-2">
-              <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">URL</p>
-              <Input
-                value={submitThreatUrl}
-                onChange={(event) => setSubmitThreatUrl(event.target.value)}
-                placeholder="https://suspicious-domain.com/login"
-              />
-            </div>
-            <div className="space-y-2">
-              <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Organization</p>
-              {selectedOrganizations.length === 1 ? (
-                <div className="rounded-md border border-border bg-muted/20 px-3 py-2 text-sm font-semibold text-foreground">
-                  {organizationNameById.get(selectedOrganizations[0]) ?? "Selected organization"}
-                </div>
-              ) : (
-                <Select value={submitThreatOrgId} onValueChange={setSubmitThreatOrgId}>
-                  <SelectTrigger className="h-9 w-full">
-                    <SelectValue placeholder="Select organization" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {organizationOptions.map((org) => (
-                      <SelectItem key={`submit-org-${org.id}`} value={org.id}>
-                        {org.name}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              )}
-            </div>
-            <div className="space-y-2">
-              <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Notes / Evidence</p>
-              <Textarea
-                value={submitThreatNotes}
-                onChange={(event) => setSubmitThreatNotes(event.target.value)}
-                placeholder="Add context, evidence, or supporting notes (optional)."
-                rows={4}
-              />
-            </div>
-          </div>
-          <DialogFooter className="gap-2">
-            <Button variant="outline" className="bg-transparent" onClick={() => setSubmitThreatModalOpen(false)}>
-              Cancel
-            </Button>
-            <Button onClick={handleSubmitThreat}>Submit</Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
-      <Dialog open={submittedThreatsViewOpen} onOpenChange={setSubmittedThreatsViewOpen}>
-        <DialogContent className="max-w-5xl">
-          <DialogHeader>
-            <DialogTitle>Submitted Threats</DialogTitle>
-            <DialogDescription>Review client-submitted threats and approve or reject.</DialogDescription>
-          </DialogHeader>
-          {submittedThreats.length === 0 ? (
-            <div className="rounded-lg border border-dashed border-border bg-muted/20 p-6 text-center text-sm text-muted-foreground">
-              No submitted threats yet.
-            </div>
-          ) : (
-            <div className="rounded-xl border border-border/60">
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Submission ID</TableHead>
-                    <TableHead>URL</TableHead>
-                    <TableHead>Organization</TableHead>
-                    <TableHead>Submitted Date</TableHead>
-                    <TableHead>Status</TableHead>
-                    <TableHead className="text-right">Actions</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {submittedThreats.map((submission) => (
-                    <TableRow key={submission.id}>
-                      <TableCell className="font-semibold text-foreground">{submission.id}</TableCell>
-                      <TableCell className="max-w-[280px] whitespace-normal text-sm text-foreground">
-                        {submission.url}
-                      </TableCell>
-                      <TableCell>{submission.organizationName}</TableCell>
-                      <TableCell className="text-xs text-muted-foreground">
-                        {new Date(submission.submittedAt).toLocaleString()}
-                      </TableCell>
-                      <TableCell>
-                        <span
-                          className={`inline-flex items-center rounded-full border px-2.5 py-1 text-xs font-semibold ${
-                            submissionStatusStyles[submission.status]
-                          }`}
-                        >
-                          {submission.status}
-                        </span>
-                      </TableCell>
-                      <TableCell className="text-right">
-                        <div className="flex flex-wrap items-center justify-end gap-2">
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            className="bg-transparent"
-                            disabled={submission.status !== "Pending"}
-                            onClick={() => {
-                              setReviewAction({ submissionId: submission.id, mode: "reject" })
-                              setReviewComment("")
-                              setReviewIncidentId("")
-                            }}
-                          >
-                            Reject
-                          </Button>
-                          <Button
-                            size="sm"
-                            disabled={submission.status !== "Pending"}
-                            onClick={() => {
-                              setReviewAction({ submissionId: submission.id, mode: "approve" })
-                              setReviewComment("")
-                              setReviewIncidentId("")
-                            }}
-                          >
-                            Approve
-                          </Button>
-                        </div>
-                      </TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            </div>
-          )}
-        </DialogContent>
-      </Dialog>
-
-      <Dialog
-        open={Boolean(reviewAction)}
-        onOpenChange={(open) => {
-          if (!open) {
-            setReviewAction(null)
-            setReviewComment("")
-            setReviewIncidentId("")
-          }
-        }}
-      >
-        <DialogContent className="max-w-lg">
-          <DialogHeader>
-            <DialogTitle>
-              {reviewAction?.mode === "approve" ? "Approve Submission" : "Reject Submission"}
-            </DialogTitle>
-            <DialogDescription>
-              {reviewAction?.mode === "approve"
-                ? "Provide an incident ID to approve this submission."
-                : "Provide a rejection reason before finalizing."}
-            </DialogDescription>
-          </DialogHeader>
-          <div className="space-y-4">
-            {reviewAction?.mode === "approve" && (
-              <div className="space-y-2">
-                <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Incident ID</p>
-                <Input
-                  value={reviewIncidentId}
-                  onChange={(event) => setReviewIncidentId(event.target.value)}
-                  placeholder="INC-12345"
-                />
-              </div>
-            )}
-            <div className="space-y-2">
-              <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                {reviewAction?.mode === "approve" ? "Comment (Optional)" : "Rejection Comment"}
-              </p>
-              <Textarea
-                value={reviewComment}
-                onChange={(event) => setReviewComment(event.target.value)}
-                placeholder={
-                  reviewAction?.mode === "approve"
-                    ? "Add any reviewer notes (optional)."
-                    : "Explain why this submission was rejected."
-                }
-                rows={4}
-              />
-            </div>
-          </div>
-          <DialogFooter className="gap-2">
-            <Button variant="outline" className="bg-transparent" onClick={() => setReviewAction(null)}>
-              Cancel
-            </Button>
-            <Button onClick={handleReviewSubmission}>
-              {reviewAction?.mode === "approve" ? "Approve" : "Reject"}
-            </Button>
-          </DialogFooter>
-      </DialogContent>
-      </Dialog>
 
       {enablePreAuthorizationRules && (
         <div
@@ -2383,7 +2598,7 @@ function SheetHeaderTitle({
           {status}
         </Badge>
       </div>
-      <a href={url} target="_blank" rel="noreferrer" className="text-sm text-primary hover:underline">
+      <a href={url} target="_blank" rel="noreferrer" className="block text-sm text-primary hover:underline break-all">
         {url}
       </a>
     </div>
