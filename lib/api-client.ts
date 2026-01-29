@@ -23,7 +23,7 @@ export interface ApiResponse<T = any> {
 }
 
 // Performance optimization constants
-const REQUEST_TIMEOUT = 30000 // 30 seconds
+const REQUEST_TIMEOUT = 180000 // 3 minutes
 const MAX_RETRIES = 3
 const RETRY_DELAY = 1000 // 1 second base delay
 
@@ -628,6 +628,16 @@ class ApiClient {
 
   async getDomainScanJobStatus(jobId: string): Promise<ApiResponse<any>> {
     return this.get(`/cs-domains/scan/job/${jobId}`)
+  }
+
+  // Website discovery (domain -> discover websites)
+  async discoverWebsites(domain: string, orgId?: string): Promise<ApiResponse<any>> {
+    // Backend expects domain (and optional org_id) as query parameters on the POST.
+    const qs = new URLSearchParams()
+    qs.append('domain', domain)
+    if (orgId) qs.append('org_id', orgId)
+    // POST with empty body; skipOrgId=true to avoid auto-injecting org_id into body
+    return this.post(`/cs-domains/websites/discover?${qs.toString()}`, {}, undefined, true)
   }
 
   // Hostnames

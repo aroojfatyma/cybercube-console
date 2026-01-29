@@ -271,6 +271,52 @@ export default function NewAssetPage() {
               endpoint = 'cs-open-ports'
               scanResponse = await apiClient.scanOpenPort(scanIdentifier, orgIdString)
             }
+          } else if ((assetType === "webAssets" || assetType === "thirdPartyWebsites") && (formData.url || formData.website)) {
+            // For websites, attempt to extract domain from URL and call website discovery endpoint.
+            const rawUrl = formData.url || formData.website
+            try {
+              const parsed = new URL(rawUrl.startsWith('http') ? rawUrl : `https://${rawUrl}`)
+              const domain = parsed.hostname
+              scanIdentifier = domain
+              endpoint = 'cs-domains' // discover endpoint lives under cs-domains
+              // This endpoint returns results immediately (not job-based)
+              const discoverResponse = await apiClient.discoverWebsites(domain, orgIdString)
+              if (!discoverResponse.error) {
+                const websites = Array.isArray(discoverResponse.data?.websites) ? discoverResponse.data.websites : []
+                ;(toast as any)({
+                  title: "Website Discovery",
+                  description: `Found ${websites.length} website(s) for ${domain}`,
+                })
+              } else {
+                console.warn(`Website discovery failed for ${domain}:`, discoverResponse.error)
+              }
+            } catch (err: any) {
+              console.warn('Failed to parse website URL for discovery:', err)
+            }
+          } else if (assetType === "technologies") {
+            // No dedicated scan endpoint for technologies in backend.
+            // Best-effort: if a URL or hostname is available, run website discovery to surface related data.
+            const rawTarget = formData.url || formData.hostname || formData.domain || ''
+            if (rawTarget) {
+              try {
+                const parsed = new URL(rawTarget.startsWith('http') ? rawTarget : `https://${rawTarget}`)
+                const domain = parsed.hostname
+                const discoverResponse = await apiClient.discoverWebsites(domain, orgIdString)
+                if (!discoverResponse.error) {
+                  const websites = Array.isArray(discoverResponse.data?.websites) ? discoverResponse.data.websites : []
+                  ;(toast as any)({
+                    title: "Technology Discovery (best-effort)",
+                    description: `Website discovery returned ${websites.length} site(s) for ${domain}. Technologies may be populated from website data.`,
+                  })
+                } else {
+                  console.warn(`Technology discovery (via website discovery) failed for ${rawTarget}:`, discoverResponse.error)
+                }
+              } catch (err: any) {
+                console.warn('Failed to parse target for technology discovery:', err)
+              }
+            } else {
+              console.warn('No target available to attempt technology discovery')
+            }
           }
 
           if (scanResponse && !scanResponse.error && scanResponse.data?.jobId) {

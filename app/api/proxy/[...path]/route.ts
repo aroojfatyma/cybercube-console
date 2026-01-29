@@ -129,12 +129,27 @@ export async function POST(
       fetchOptions.body = JSON.stringify(body)
     }
 
+    // Forward query parameters (if any) for POST as well
+    let queryString = ''
+    try {
+      const { searchParams } = new URL(request.url)
+      queryString = searchParams.toString()
+    } catch (urlError) {
+      console.error('Failed to parse request.url for POST proxy:', {
+        url: request.url,
+        error: urlError instanceof Error ? urlError.message : String(urlError),
+      })
+      // Continue without query string if URL parsing fails
+    }
+
+    const fullEndpoint = queryString ? `${endpoint}?${queryString}` : endpoint
+
     // For /users endpoint, don't require auth (used for login verification)
     const requireAuth = endpoint !== '/users'
 
     const { data, status } = await safeFetchWithAuth(
       request,
-      endpoint,
+      fullEndpoint,
       fetchOptions,
       requireAuth
     )
