@@ -23,7 +23,7 @@ const pool = new Pool({
   user: process.env.DB_USER || 'postgres',
   password: String(process.env.DB_PASSWORD || ''),
   max: 20, // Maximum number of clients in the pool
-  idleTimeoutMillis: 30000, // Close idle clients after 30 seconds
+  idleTimeoutMillis: 180000, // Close idle clients after 30 seconds
   connectionTimeoutMillis: isNeonConnection ? 10000 : 2000, // Longer timeout for Neon connections
   // SSL is required for Neon connections
   // Note: rejectUnauthorized: false is insecure but may be required for Neon
