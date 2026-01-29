@@ -23,7 +23,7 @@ export interface ApiResponse<T = any> {
 }
 
 // Performance optimization constants
-const REQUEST_TIMEOUT = 30000 // 30 seconds
+const REQUEST_TIMEOUT = 180000 // 3 minutes
 const MAX_RETRIES = 3
 const RETRY_DELAY = 1000 // 1 second base delay
 
@@ -623,11 +623,21 @@ class ApiClient {
     if (orgId) {
       queryParams.append('org_id', orgId)
     }
-    return this.get(`/cs-domains/scan/complete?${queryParams.toString()}`)
+    return this.get(`/cs-domains/scan/complete?${queryParams.toString()}`, undefined, true)
   }
 
   async getDomainScanJobStatus(jobId: string): Promise<ApiResponse<any>> {
     return this.get(`/cs-domains/scan/job/${jobId}`)
+  }
+
+  // Website discovery (domain -> discover websites)
+  async discoverWebsites(domain: string, orgId?: string): Promise<ApiResponse<any>> {
+    // Backend expects domain (and optional org_id) as query parameters on the POST.
+    const qs = new URLSearchParams()
+    qs.append('domain', domain)
+    if (orgId) qs.append('org_id', orgId)
+    // POST with empty body; skipOrgId=true to avoid auto-injecting org_id into body
+    return this.post(`/cs-domains/websites/discover?${qs.toString()}`, {}, undefined, true)
   }
 
   // Hostnames
@@ -658,7 +668,7 @@ class ApiClient {
     if (orgId) {
       queryParams.append('org_id', orgId)
     }
-    return this.get(`/cs-hostnames/scan/complete?${queryParams.toString()}`)
+    return this.get(`/cs-hostnames/scan/complete?${queryParams.toString()}`, undefined, true)
   }
 
   async getHostnameScanJobStatus(jobId: string): Promise<ApiResponse<any>> {
@@ -693,7 +703,7 @@ class ApiClient {
     if (orgId) {
       queryParams.append('org_id', orgId)
     }
-    return this.get(`/cs-ips/scan/complete?${queryParams.toString()}`)
+    return this.get(`/cs-ips/scan/complete?${queryParams.toString()}`, undefined, true)
   }
 
   async getIpScanJobStatus(jobId: string): Promise<ApiResponse<any>> {
@@ -728,7 +738,7 @@ class ApiClient {
     if (orgId) {
       queryParams.append('org_id', orgId)
     }
-    return this.get(`/cs-open-ports/scan/complete?${queryParams.toString()}`)
+    return this.get(`/cs-open-ports/scan/complete?${queryParams.toString()}`, undefined, true)
   }
 
   async getOpenPortScanJobStatus(jobId: string): Promise<ApiResponse<any>> {
@@ -763,7 +773,7 @@ class ApiClient {
     if (orgId) {
       queryParams.append('org_id', orgId)
     }
-    return this.get(`/cs-certificates/scan/complete?${queryParams.toString()}`)
+    return this.get(`/cs-certificates/scan/complete?${queryParams.toString()}`, undefined, true)
   }
 
   async getCertificateScanJobStatus(jobId: string): Promise<ApiResponse<any>> {

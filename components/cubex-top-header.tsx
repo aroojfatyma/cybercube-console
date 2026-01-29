@@ -17,22 +17,23 @@ export function CubeXTopHeader() {
 
   return (
     <>
-      <header className="fixed left-0 right-0 top-0 z-30 grid h-14 grid-cols-[1fr_auto_1fr] items-center border-b border-border bg-card px-4 md:left-64">
-        <div className="flex items-center gap-3">
-          <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-primary/15 text-primary">
+      <header className="fixed left-0 right-0 top-0 z-30 flex h-14 items-center justify-between border-b border-border bg-card px-2 sm:px-4 md:left-64">
+        {/* Left section - same fixed width as Cubesight so header doesn't shift */}
+        <div className="flex w-[130px] min-w-[130px] items-center gap-2 flex-shrink-0">
+          <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-primary/15 text-primary flex-shrink-0">
             <Shield className="h-4 w-4" />
           </div>
-          <div className="leading-tight">
-            <p className="text-sm font-semibold text-foreground">CubeX</p>
+          <div className="leading-tight min-w-0">
+            <p className="text-sm font-semibold text-foreground truncate">CubeX</p>
           </div>
         </div>
 
-        <div className="flex items-center justify-center gap-2">
+        <div className="flex items-center justify-center gap-1 sm:gap-2 flex-shrink-0">
           <HeaderHomeButton />
           <PlatformSwitcher />
         </div>
 
-        <div className="flex items-center justify-end gap-2">
+        <div className="flex items-center justify-end gap-1 sm:gap-2 min-w-[220px] flex-shrink-0">
           <div className="hidden min-w-[220px] md:flex">
             <OrganizationMultiSelect
               organizations={organizations.map((org) => ({ id: org.id, name: org.name }))}
@@ -41,7 +42,7 @@ export function CubeXTopHeader() {
               onRefetch={refetchOrganizations}
             />
           </div>
-          <Button variant="ghost" size="icon" className="relative h-8 w-8">
+          <Button variant="ghost" size="icon" className="relative h-8 w-8 flex-shrink-0">
             <Bell className="h-4 w-4" />
             <Badge className="absolute -right-1 -top-1 h-4 w-4 rounded-full bg-destructive p-0 text-[10px]">
               5

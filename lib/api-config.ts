@@ -7,7 +7,7 @@ export const API_CONFIG = {
   baseURL: process.env.NEXT_PUBLIC_API_URL || 'http://13.60.179.238',
   portalBaseURL: 'https://portal.attackmetricx.com',
   defaultBaseURL: 'http://13.60.179.238', // Always use this for non-login/organization-limitations endpoints
-  timeout: 30000, // 30 seconds
+  timeout: 180000, // 3 minutes
 }
 
 /**

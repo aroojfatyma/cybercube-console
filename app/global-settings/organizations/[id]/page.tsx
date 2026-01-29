@@ -241,6 +241,9 @@ export default function OrganizationDetailPage({ params }: { params: Promise<{ i
               continue
             }
 
+            // Show toast when scan is triggered
+            toast.info(`Domain scan for "${domain}" has started. Checking status every 10 seconds...`)
+
             // Poll job status every 10 seconds
             let pollAttempts = 0
             const maxPollAttempts = 60 // 10 minutes max (60 * 10 seconds)
@@ -296,13 +299,10 @@ export default function OrganizationDetailPage({ params }: { params: Promise<{ i
                 // Normalize status to lowercase for comparison
                 const normalizedStatus = jobStatus?.toLowerCase() || 'pending'
 
-                // Show toast message if status is running (or similar intermediate states)
+                // Show toast when scan is running (or similar intermediate states)
                 if (normalizedStatus === 'running' || normalizedStatus === 'inprogress' || normalizedStatus === 'processing') {
                   if (lastShownStatus !== normalizedStatus) {
-                    const statusMessage = jobStatusResponse.data?.message ||
-                                         jobStatusResponse.data?.job?.message ||
-                                         `Scan for ${domain} is ${jobStatus}...`
-                    toast.info(statusMessage)
+                    toast.info(`Domain scan for "${domain}" is running. This may take a few minutes.`)
                     lastShownStatus = normalizedStatus
                   }
                 }
@@ -311,7 +311,7 @@ export default function OrganizationDetailPage({ params }: { params: Promise<{ i
                 if (normalizedStatus === 'success' || normalizedStatus === 'completed') {
                   const responseMessage = jobStatusResponse.data?.message ||
                                          jobStatusResponse.data?.job?.message ||
-                                         `Scan completed for ${domain}`
+                                         `Domain scan for "${domain}" completed successfully.`
                   toast.success(responseMessage)
                   break
                 }
