@@ -32,7 +32,11 @@ import { useOrganizations } from "@/hooks/use-organizations"
 import { useThreatHubUI } from "@/hooks/use-threat-hub-ui"
 import { useThreats, type Incident, type Comment, type TimelineEvent } from "@/hooks/use-threats"
 import { SubmitThreatDialog } from "@/app/cubex/threats-hub/components/SubmitThreatDialog"
+import { exportIncidentsToXlsx } from "@/app/cubex/threats-hub/utils/exportIncidents"
 import { apiClient } from "@/lib/api-client"
+import { extractArrayData } from "@/lib/api-utils"
+import { getAuthToken } from "@/lib/utils"
+import { useAppSelector } from "@/store/hooks"
 import {
   enablePreAuthorizationRules,
   getPreAuthRules,
@@ -78,19 +82,24 @@ import {
   ChevronUp,
   Clock,
   Copy,
+  Download,
   Eye,
   ExternalLink,
   FileDown,
+  FileText,
   Info,
+  LayoutGrid,
   Loader2,
   Pencil,
   RefreshCw,
   ShieldAlert,
   Sparkles,
   Settings,
+  Table2,
   Tag,
   Trash2,
   Upload,
+  UserCheck,
   MessageSquare,
   Paperclip,
   Search,
@@ -111,7 +120,6 @@ type BulkAction =
   | "changeSource"
   | "changeStatus"
   | "changeSeverity"
-  | "editIncident"
   | "requestTakedown"
   | "delete"
 
@@ -129,11 +137,12 @@ const severityMap: Record<string, "destructive" | "default" | "secondary" | "out
   Low: "outline",
 }
 
+/** Severity chip colors – must match workspace (FindingTable) exactly. */
 const severityChipStyles: Record<string, string> = {
-  Critical: "border-rose-500/40 bg-rose-500/15 text-rose-200",
-  High: "border-amber-500/40 bg-amber-500/15 text-amber-200",
-  Medium: "border-yellow-500/40 bg-yellow-500/15 text-yellow-100",
-  Low: "border-emerald-500/40 bg-emerald-500/15 text-emerald-200",
+  Critical: "bg-[#EF3A5F] text-white border-transparent",
+  High: "bg-[#C75A00] text-white border-transparent",
+  Medium: "bg-[#E6A000] text-white border-transparent",
+  Low: "border-border bg-transparent text-foreground",
   Info: "border-sky-500/40 bg-sky-500/15 text-sky-200",
 }
 
@@ -145,7 +154,7 @@ const statusChipStyles: Record<string, string> = {
   "Awaiting Feedback": "border-sky-500/40 bg-sky-500/15 text-sky-200",
   "Takedown Requested": "border-cyan-500/40 bg-cyan-500/15 text-cyan-200",
   Resolved: "border-emerald-500/40 bg-emerald-500/15 text-emerald-200",
-  Closed: "border-slate-500/40 bg-slate-500/15 text-slate-200",
+  Closed: "border-red-500/50 bg-red-500/20 text-red-200",
   "To Check By Customer": "border-amber-500/40 bg-amber-500/15 text-amber-200",
   Approved: "border-emerald-500/40 bg-emerald-500/15 text-emerald-200",
   Monitoring: "border-sky-500/40 bg-sky-500/15 text-sky-200",
@@ -195,6 +204,9 @@ function severityToApiFormat(severity: string): string {
 }
 
 const DETECTION_SOURCE_OPTIONS = ["CyberCube", "Member submitted"] as const
+
+/** Fixed severity list so filter and action menus always show all 4 options. */
+const SEVERITY_OPTIONS = ["Critical", "High", "Medium", "Low"] as const
 
 function parseLocalDateInput(value: string): Date | null {
   // Input from <input type="date" /> is "YYYY-MM-DD"
@@ -309,22 +321,31 @@ export default function ThreatsHubPage() {
   const [availableTags, setAvailableTags] = useState<string[]>(["Brand Abuse", "Phishing", "VVIP", "Urgent"])
   const [newTagInput, setNewTagInput] = useState("")
   const [bulkAttachmentUrl, setBulkAttachmentUrl] = useState("")
+  const [bulkAttachmentFile, setBulkAttachmentFile] = useState<File | null>(null)
   const [bulkScreenshotUrl, setBulkScreenshotUrl] = useState("")
+  const [bulkScreenshotFile, setBulkScreenshotFile] = useState<File | null>(null)
+  const [bulkUploadError, setBulkUploadError] = useState<string | null>(null)
   const [bulkSource, setBulkSource] = useState("")
   const [bulkStatus, setBulkStatus] = useState("")
   const [bulkSeverity, setBulkSeverity] = useState("")
-  const [deleteConfirmText, setDeleteConfirmText] = useState("")
-  const [editingIncidentId, setEditingIncidentId] = useState<string | null>(null)
-  const [editPreserveSelection, setEditPreserveSelection] = useState(false)
-  const [editUrl, setEditUrl] = useState("")
-  const [editThreatStatus, setEditThreatStatus] = useState("")
-  const [editSeverity, setEditSeverity] = useState("")
-  const [editReportedBy, setEditReportedBy] = useState("")
   const [imagePreviewSrc, setImagePreviewSrc] = useState<string | null>(null)
   const [takedownRequestId, setTakedownRequestId] = useState<string | null>(null)
   const [isRequestingTakedown, setIsRequestingTakedown] = useState(false)
   const [isBulkRequestingTakedown, setIsBulkRequestingTakedown] = useState(false)
+  const [sidePanelStatusLoading, setSidePanelStatusLoading] = useState<'close' | 'reopen' | null>(null)
+  const [notes, setNotes] = useState<any[]>([])
+  const [isLoadingNotes, setIsLoadingNotes] = useState(false)
+  const [newCommentText, setNewCommentText] = useState("")
+  const [isSendingNote, setIsSendingNote] = useState(false)
+  const [commentFile, setCommentFile] = useState<File | null>(null)
+  const [editingNoteId, setEditingNoteId] = useState<number | null>(null)
+  const [editNoteText, setEditNoteText] = useState("")
+  const [deletingNoteId, setDeletingNoteId] = useState<number | null>(null)
+  const [isUpdatingNote, setIsUpdatingNote] = useState(false)
+  const [changeLogs, setChangeLogs] = useState<any[]>([])
+  const [isLoadingChangeLogs, setIsLoadingChangeLogs] = useState(false)
   const commentsEndRef = useRef<HTMLDivElement | null>(null)
+  const currentUser = useAppSelector((state) => state.auth?.user ?? null)
   const canEditPreAuthRules = true
   const preAuthIncidentTypes = useMemo(
     () => Array.from(new Set(incidentTypeOptions)),
@@ -338,7 +359,6 @@ export default function ThreatsHubPage() {
     title: "No incident selected",
     summary: "",
     url: "",
-    platform: "",
     organizationId: "",
     organizationName: "",
     severity: "Low",
@@ -349,6 +369,7 @@ export default function ThreatsHubPage() {
     added: new Date().toISOString(),
     modified: new Date().toISOString(),
     screenshots: ["/placeholder.jpg"],
+    attachments: [],
     comments: [],
     timeline: [],
   }
@@ -461,6 +482,11 @@ export default function ThreatsHubPage() {
     return () => window.clearTimeout(handle)
   }, [globalSearchQuery, incidentRows])
 
+  const awaitingFeedbackCount = useMemo(
+    () => incidentRows.filter((inc) => inc.status === "Awaiting Feedback").length,
+    [incidentRows],
+  )
+
   const statusOptions = useMemo(() => {
     const unique = new Set(incidentRows.map((incident) => incident.status))
     const dashboardStatuses = [
@@ -477,9 +503,13 @@ export default function ThreatsHubPage() {
   }, [incidentRows, statusFilter])
 
   const severityOptions = useMemo(() => {
-    const unique = new Set(incidentRows.map((incident) => incident.severity))
+    const unique = new Set<string>(incidentRows.map((incident) => incident.severity))
+    SEVERITY_OPTIONS.forEach((s) => unique.add(s))
+    if (severityFilter !== "all") {
+      unique.add(severityFilter)
+    }
     return ["all", ...Array.from(unique)]
-  }, [incidentRows])
+  }, [incidentRows, severityFilter])
 
   const typeOptions = useMemo(() => {
     const unique = new Set(incidentRows.map((incident) => incident.type))
@@ -635,6 +665,33 @@ export default function ThreatsHubPage() {
   const somePageSelected = pageIncidentIds.some((id) => selectedIncidentIds.includes(id))
   const headerCheckboxState = allPageSelected ? true : somePageSelected ? "indeterminate" : false
 
+  const hasAnySelectedClosed = useMemo(
+    () =>
+      selectedIncidentIds.some((id) => {
+        const inc = incidentRows.find((r) => r.id === id)
+        return inc?.status?.toLowerCase() === "closed"
+      }),
+    [selectedIncidentIds, incidentRows],
+  )
+
+  const hasAnySelectedTakedownCompleted = useMemo(
+    () =>
+      selectedIncidentIds.some((id) => {
+        const inc = incidentRows.find((r) => r.id === id)
+        return inc?.status?.toLowerCase() === "takedown completed"
+      }),
+    [selectedIncidentIds, incidentRows],
+  )
+
+  const selectedClosedIncidentIds = useMemo(
+    () =>
+      selectedIncidentIds.filter((id) => {
+        const inc = incidentRows.find((r) => r.id === id)
+        return inc?.status?.toLowerCase() === "closed"
+      }),
+    [selectedIncidentIds, incidentRows],
+  )
+
   useEffect(() => {
     if (filteredIncidents.length === 0) {
       return
@@ -773,6 +830,204 @@ export default function ThreatsHubPage() {
     setTakedownRequestId(incidentId)
   }
 
+  const markAsClosed = async (incidentId: string) => {
+    if (sidePanelStatusLoading) return
+    setSidePanelStatusLoading('close')
+    try {
+      const response = await apiClient.patch(
+        `/organizations/threat/${encodeURIComponent(incidentId)}`,
+        { threatStatus: "closed" },
+        undefined,
+        true,
+      )
+      if (response.error) {
+        toast({ title: "Error", description: response.error || "Failed to mark as closed", variant: "destructive" })
+        return
+      }
+      toast({ title: "Closed", description: "Incident marked as closed." })
+      await refetch()
+      await new Promise((resolve) => setTimeout(resolve, 300))
+    } catch (err: any) {
+      toast({ title: "Error", description: err?.message || "Failed to mark as closed", variant: "destructive" })
+    } finally {
+      setSidePanelStatusLoading(null)
+    }
+  }
+
+  const setToAwaitingFeedback = async (incidentId: string) => {
+    if (sidePanelStatusLoading) return
+    setSidePanelStatusLoading('reopen')
+    try {
+      const response = await apiClient.patch(
+        `/organizations/threat/${encodeURIComponent(incidentId)}`,
+        { threatStatus: "awaiting feedback" },
+        undefined,
+        true,
+      )
+      if (response.error) {
+        toast({ title: "Error", description: response.error || "Failed to set status", variant: "destructive" })
+        return
+      }
+      toast({ title: "Updated", description: "Status set to Awaiting Feedback." })
+      await refetch()
+      await new Promise((resolve) => setTimeout(resolve, 300))
+    } catch (err: any) {
+      toast({ title: "Error", description: err?.message || "Failed to set status", variant: "destructive" })
+    } finally {
+      setSidePanelStatusLoading(null)
+    }
+  }
+
+  const fetchNotes = useCallback(async (incidentId: string) => {
+    if (!incidentId) return
+    setIsLoadingNotes(true)
+    try {
+      const response = await apiClient.get<any[]>(
+        `/notes/incident/${encodeURIComponent(incidentId)}`,
+        undefined,
+        true,
+      )
+      if (response.error) {
+        setNotes([])
+      } else {
+        const list = extractArrayData(response)
+        setNotes(Array.isArray(list) ? list : [])
+      }
+    } catch {
+      setNotes([])
+    } finally {
+      setIsLoadingNotes(false)
+    }
+  }, [])
+
+  const fetchChangeLogs = useCallback(async (incidentId: string) => {
+    if (!incidentId) return
+    setIsLoadingChangeLogs(true)
+    try {
+      const response = await apiClient.get<any[]>(
+        `/incident-change-log/incident/${encodeURIComponent(incidentId)}`,
+        undefined,
+        true,
+      )
+      if (response.error) {
+        setChangeLogs([])
+      } else {
+        const list = extractArrayData(response)
+        setChangeLogs(Array.isArray(list) ? list : [])
+      }
+    } catch {
+      setChangeLogs([])
+    } finally {
+      setIsLoadingChangeLogs(false)
+    }
+  }, [])
+
+  useEffect(() => {
+    if (isSidePanelOpen && activeIncidentId) {
+      fetchNotes(activeIncidentId)
+      fetchChangeLogs(activeIncidentId)
+    } else {
+      setNotes([])
+      setChangeLogs([])
+      setEditingNoteId(null)
+      setEditNoteText("")
+    }
+  }, [isSidePanelOpen, activeIncidentId, fetchNotes, fetchChangeLogs])
+
+  const handlePostComment = async () => {
+    if (!newCommentText.trim() || !activeIncidentId) return
+    setIsSendingNote(true)
+    try {
+      const response = await apiClient.post(
+        "/notes",
+        { note: newCommentText.trim(), incidentId: activeIncidentId },
+        undefined,
+        true,
+      )
+      if (response.error) {
+        toast({ title: "Error", description: response.error || "Failed to post update", variant: "destructive" })
+        return
+      }
+      toast({ title: "Update posted", description: "Your update has been posted." })
+      setNewCommentText("")
+      setCommentFile(null)
+      if (response.data) {
+        setNotes((prev) => [response.data, ...prev])
+      } else {
+        await fetchNotes(activeIncidentId)
+      }
+    } catch (err: any) {
+      toast({ title: "Error", description: err?.message || "Failed to post update", variant: "destructive" })
+    } finally {
+      setIsSendingNote(false)
+    }
+  }
+
+  const handleStartEditNote = (note: any) => {
+    setEditingNoteId(note.id)
+    setEditNoteText(note.note ?? "")
+  }
+
+  const handleCancelEditNote = () => {
+    setEditingNoteId(null)
+    setEditNoteText("")
+  }
+
+  const handleUpdateNote = async (noteId: number) => {
+    if (!editNoteText.trim()) {
+      toast({ title: "Error", description: "Note cannot be empty", variant: "destructive" })
+      return
+    }
+    const note = notes.find((n) => n.id === noteId)
+    if (!note) return
+    setIsUpdatingNote(true)
+    try {
+      const response = await apiClient.patch(
+        `/notes/${noteId}`,
+        { note: editNoteText.trim(), incidentId: note.incidentId },
+        undefined,
+        true,
+      )
+      if (response.error) {
+        toast({ title: "Error", description: response.error || "Failed to update note", variant: "destructive" })
+        return
+      }
+      toast({ title: "Success", description: "Note updated." })
+      setEditingNoteId(null)
+      setEditNoteText("")
+      const updated = response.data
+      setNotes((prev) =>
+        prev.map((n) =>
+          n.id === noteId
+            ? { ...n, note: editNoteText.trim(), ...(updated && typeof updated === "object" ? updated : {}) }
+            : n,
+        ),
+      )
+    } catch (err: any) {
+      toast({ title: "Error", description: err?.message || "Failed to update note", variant: "destructive" })
+    } finally {
+      setIsUpdatingNote(false)
+    }
+  }
+
+  const handleDeleteNote = async (noteId: number) => {
+    if (!confirm("Are you sure you want to delete this note? This action cannot be undone.")) return
+    setDeletingNoteId(noteId)
+    try {
+      const response = await apiClient.delete(`/notes/${noteId}`, undefined, true)
+      if (response.error) {
+        toast({ title: "Error", description: response.error || "Failed to delete note", variant: "destructive" })
+        return
+      }
+      toast({ title: "Success", description: "Note deleted." })
+      setNotes((prev) => prev.filter((n) => n.id !== noteId))
+    } catch (err: any) {
+      toast({ title: "Error", description: err?.message || "Failed to delete note", variant: "destructive" })
+    } finally {
+      setDeletingNoteId(null)
+    }
+  }
+
   const toggleIncidentSelection = (incidentId: string) => {
     setSelectedIncidentIds((prev) =>
       prev.includes(incidentId) ? prev.filter((id) => id !== incidentId) : [...prev, incidentId],
@@ -790,7 +1045,12 @@ export default function ThreatsHubPage() {
   const bulkReopenIncidents = async (incidentIds: string[]) => {
     const results = await Promise.allSettled(
       incidentIds.map((incidentId) =>
-        apiClient.post(`/organizations/threat/reopen/${encodeURIComponent(incidentId)}`, null, undefined, true),
+        apiClient.patch(
+          `/organizations/threat/${encodeURIComponent(incidentId)}`,
+          { threatStatus: "awaiting feedback" },
+          undefined,
+          true,
+        ),
       ),
     )
 
@@ -931,22 +1191,6 @@ export default function ThreatsHubPage() {
     }
   }
 
-  const openIncidentEdit = (
-    incidentId: string,
-    options?: {
-      preserveSelection?: boolean
-    },
-  ) => {
-    const incident = incidentRows.find((item) => item.id === incidentId)
-    setEditingIncidentId(incidentId)
-    setEditPreserveSelection(Boolean(options?.preserveSelection))
-    setEditUrl(incident?.url ?? "")
-    setEditThreatStatus(incident?.status ?? "")
-    setEditSeverity(incident?.severity ?? "")
-    setEditReportedBy(incident?.source ?? "")
-    setActiveBulkAction("editIncident")
-  }
-
   const bulkDeleteThreats = async (incidentIds: string[]) => {
     const results = await Promise.allSettled(
       incidentIds.map((incidentId) =>
@@ -966,23 +1210,20 @@ export default function ThreatsHubPage() {
   }
 
   const handleBulkAction = (action: BulkAction) => {
-    if (action === "editIncident") {
-      if (selectedIncidentIds.length === 1) {
-        openIncidentEdit(selectedIncidentIds[0])
-      }
-      return
-    }
     setActiveBulkAction(action)
+    if (action === "uploadScreenshot" || action === "uploadAttachment") setBulkUploadError(null)
   }
 
   const resetBulkInputs = () => {
     setBulkTags([])
     setBulkAttachmentUrl("")
+    setBulkAttachmentFile(null)
     setBulkScreenshotUrl("")
+    setBulkScreenshotFile(null)
+    setBulkUploadError(null)
     setBulkSource("")
     setBulkStatus("")
     setBulkSeverity("")
-    setDeleteConfirmText("")
     setBulkActionFormError(null)
   }
 
@@ -994,12 +1235,12 @@ export default function ThreatsHubPage() {
       setBulkActionFormError("Select at least one tag before confirming.")
       return
     }
-    if (activeBulkAction === "uploadAttachment" && !bulkAttachmentUrl.trim()) {
-      toast({ title: "Attachment URL required", description: "Provide an attachment URL." })
+    if (activeBulkAction === "uploadAttachment" && !bulkAttachmentFile && !bulkAttachmentUrl.trim()) {
+      toast({ title: "Attachment required", description: "Select a file or paste an attachment URL." })
       return
     }
-    if (activeBulkAction === "uploadScreenshot" && !bulkScreenshotUrl.trim()) {
-      toast({ title: "Screenshot URL required", description: "Provide a screenshot URL." })
+    if (activeBulkAction === "uploadScreenshot" && !bulkScreenshotFile && !bulkScreenshotUrl.trim()) {
+      toast({ title: "Screenshot required", description: "Select an image file or paste a screenshot URL." })
       return
     }
     if (activeBulkAction === "changeSource" && !bulkSource) {
@@ -1017,7 +1258,11 @@ export default function ThreatsHubPage() {
     setIsBulkActionSubmitting(true)
     try {
       if (activeBulkAction === "reopen") {
-        await bulkReopenIncidents(selectedIncidentIds)
+        if (selectedClosedIncidentIds.length === 0) {
+          toast({ title: "No closed incidents", description: "Only closed incidents can be reopened.", variant: "destructive" })
+          return
+        }
+        await bulkReopenIncidents(selectedClosedIncidentIds)
       } else if (activeBulkAction === "bulkTag") {
         const result = await bulkApplyTags(selectedIncidentIds, bulkTags)
         if (!result.ok) {
@@ -1026,9 +1271,63 @@ export default function ThreatsHubPage() {
           return
         }
       } else if (activeBulkAction === "uploadAttachment") {
-        await bulkUploadAttachment(selectedIncidentIds, bulkAttachmentUrl.trim())
+        let attachmentUrl = bulkAttachmentUrl.trim()
+        if (bulkAttachmentFile) {
+          const formData = new FormData()
+          formData.append("files", bulkAttachmentFile)
+          const token = getAuthToken()
+          if (!token) {
+            toast({ title: "Error", description: "Not authenticated.", variant: "destructive" })
+            return
+          }
+          const uploadRes = await fetch("/api/upload/attachment", {
+            method: "POST",
+            headers: { Authorization: `Bearer ${token}` },
+            body: formData,
+          })
+          const uploadData = await uploadRes.json().catch(() => ({}))
+          if (!uploadRes.ok || !uploadData?.urls?.length) {
+            const msg = uploadData?.error || "Failed to upload attachment."
+            setBulkUploadError(msg)
+            toast({ title: "Upload failed", description: msg, variant: "destructive" })
+            return
+          }
+          attachmentUrl = uploadData.urls[0]
+        }
+        if (!attachmentUrl) {
+          toast({ title: "Attachment required", description: "Select a file or paste a URL.", variant: "destructive" })
+          return
+        }
+        await bulkUploadAttachment(selectedIncidentIds, attachmentUrl)
       } else if (activeBulkAction === "uploadScreenshot") {
-        await bulkUploadScreenshot(selectedIncidentIds, bulkScreenshotUrl.trim())
+        let screenshotUrl = bulkScreenshotUrl.trim()
+        if (bulkScreenshotFile) {
+          const formData = new FormData()
+          formData.append("files", bulkScreenshotFile)
+          const token = getAuthToken()
+          if (!token) {
+            toast({ title: "Error", description: "Not authenticated.", variant: "destructive" })
+            return
+          }
+          const uploadRes = await fetch("/api/upload/screenshot", {
+            method: "POST",
+            headers: { Authorization: `Bearer ${token}` },
+            body: formData,
+          })
+          const uploadData = await uploadRes.json().catch(() => ({}))
+          if (!uploadRes.ok || !uploadData?.urls?.length) {
+            const msg = uploadData?.error || "Failed to upload screenshot."
+            setBulkUploadError(msg)
+            toast({ title: "Upload failed", description: msg, variant: "destructive" })
+            return
+          }
+          screenshotUrl = uploadData.urls[0]
+        }
+        if (!screenshotUrl) {
+          toast({ title: "Screenshot required", description: "Select an image file or paste a URL.", variant: "destructive" })
+          return
+        }
+        await bulkUploadScreenshot(selectedIncidentIds, screenshotUrl)
       } else if (activeBulkAction === "changeSource") {
         await bulkChangeDetectionSource(selectedIncidentIds, bulkSource)
       } else if (activeBulkAction === "changeStatus") {
@@ -1048,15 +1347,17 @@ export default function ThreatsHubPage() {
   }
 
   const handleConfirmDelete = async () => {
-    if (deleteConfirmText !== "DELETE") {
-      toast({ title: "Confirmation required", description: "Type DELETE to confirm." })
-      return
+    if (isBulkActionSubmitting) return
+    setIsBulkActionSubmitting(true)
+    try {
+      await bulkDeleteThreats(selectedIncidentIds)
+      await refetch()
+      setSelectedIncidentIds([])
+      setActiveBulkAction(null)
+      resetBulkInputs()
+    } finally {
+      setIsBulkActionSubmitting(false)
     }
-    await bulkDeleteThreats(selectedIncidentIds)
-    await refetch()
-    setSelectedIncidentIds([])
-    setActiveBulkAction(null)
-    resetBulkInputs()
   }
 
   return (
@@ -1111,6 +1412,33 @@ export default function ThreatsHubPage() {
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-3">
+            <Button
+              variant={statusFilter === "Awaiting Feedback" ? "secondary" : "default"}
+              size="sm"
+              className={
+                statusFilter !== "Awaiting Feedback"
+                  ? "bg-sky-500 text-white hover:bg-sky-600 focus-visible:ring-sky-500/50"
+                  : ""
+              }
+              onClick={() =>
+                setStatusFilter(statusFilter === "Awaiting Feedback" ? "all" : "Awaiting Feedback")
+              }
+            >
+              <MessageSquare className="mr-2 h-4 w-4" />
+              Awaiting Feedback
+              {awaitingFeedbackCount > 0 && (
+                <Badge
+                  variant="secondary"
+                  className={
+                    statusFilter !== "Awaiting Feedback"
+                      ? "ml-2 border-0 bg-white/25 text-white hover:bg-white/35"
+                      : "ml-2"
+                  }
+                >
+                  {awaitingFeedbackCount}
+                </Badge>
+              )}
+            </Button>
             <div className="flex items-center gap-2 text-xs text-muted-foreground">
               <Checkbox checked={headerCheckboxState} onCheckedChange={toggleSelectAllFiltered} />
               <span>Select all</span>
@@ -1129,7 +1457,34 @@ export default function ThreatsHubPage() {
                 Pre-Authorization Rules
               </Button>
             )}
-            <Button variant="outline" size="sm" className="bg-transparent">
+            <Button
+              variant="outline"
+              size="sm"
+              className="bg-transparent"
+              disabled={selectedIncidentIds.length === 0}
+              onClick={async () => {
+                const toExport = incidentRows.filter((inc) => selectedIncidentIds.includes(inc.id))
+                if (toExport.length === 0) return
+                await exportIncidentsToXlsx(
+                  toExport.map((inc) => ({
+                    id: inc.id,
+                    title: inc.title,
+                    summary: inc.summary,
+                    url: inc.url,
+                    type: inc.type,
+                    severity: inc.severity,
+                    status: inc.status,
+                    source: inc.source,
+                    organizationName: inc.organizationName,
+                    tags: inc.tags ?? [],
+                    added: inc.added,
+                    modified: inc.modified,
+                    screenshots: inc.screenshots ?? [],
+                    attachments: inc.attachments ?? [],
+                  })),
+                )
+              }}
+            >
               <FileDown className="mr-2 h-4 w-4" />
               Export
             </Button>
@@ -1141,9 +1496,12 @@ export default function ThreatsHubPage() {
                 </Button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end">
-                <DropdownMenuItem onSelect={() => handleBulkAction("reopen")}>
+                <DropdownMenuItem
+                  onSelect={() => handleBulkAction("reopen")}
+                  disabled={selectedClosedIncidentIds.length === 0}
+                >
                   <RefreshCw className="mr-2 h-4 w-4" />
-                  Reopen Incident
+                  Reopen Incidents
                 </DropdownMenuItem>
                 <DropdownMenuItem onSelect={() => handleBulkAction("bulkTag")}>
                   <Tag className="mr-2 h-4 w-4" />
@@ -1171,17 +1529,12 @@ export default function ThreatsHubPage() {
                   Change Severity
                 </DropdownMenuItem>
                 <DropdownMenuSeparator />
-                <DropdownMenuItem onSelect={() => handleBulkAction("requestTakedown")}>
+                <DropdownMenuItem
+                  onSelect={() => handleBulkAction("requestTakedown")}
+                  disabled={hasAnySelectedClosed || hasAnySelectedTakedownCompleted}
+                >
                   <FileDown className="mr-2 h-4 w-4" />
                   Request Takedown
-                </DropdownMenuItem>
-                <DropdownMenuSeparator />
-                <DropdownMenuItem
-                  onSelect={() => handleBulkAction("editIncident")}
-                  disabled={selectedIncidentIds.length !== 1}
-                >
-                  <Pencil className="mr-2 h-4 w-4" />
-                  Edit Incident
                 </DropdownMenuItem>
                 <DropdownMenuSeparator />
                 <DropdownMenuItem
@@ -1196,7 +1549,7 @@ export default function ThreatsHubPage() {
           </div>
         </CardHeader>
         <CardContent className="space-y-4">
-          <div className="flex flex-wrap items-center gap-3 rounded-xl border border-border/60 bg-muted/10 p-4">
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border/60 bg-muted/10 p-4">
             <div className="flex flex-wrap items-center gap-2">
               <Select value={statusFilter} onValueChange={setStatusFilter}>
                 <SelectTrigger className="h-9 min-w-[140px]">
@@ -1261,38 +1614,64 @@ export default function ThreatsHubPage() {
                   <SelectItem value="custom">Custom Range</SelectItem>
                 </SelectContent>
               </Select>
-            </div>
-            <Tabs value={viewMode} onValueChange={(value) => setViewMode(value as ViewMode)} className="w-full md:w-auto">
-              <TabsList className="flex">
-                <TabsTrigger value="cards">Cards</TabsTrigger>
-                <TabsTrigger value="table">Table</TabsTrigger>
-              </TabsList>
-            </Tabs>
-            {viewMode === "table" && (
-              <DropdownMenu>
-                <DropdownMenuTrigger asChild>
-                  <Button variant="outline" size="sm" className="bg-transparent">
-                    <SlidersHorizontal className="mr-2 h-4 w-4" />
+              {viewMode === "table" && (
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <Button
+                    variant="outline"
+                    size="sm"
+                    className="h-9 rounded-md px-3 py-2 bg-transparent shadow-xs"
+                  >
+                    <SlidersHorizontal className="h-4 w-4" />
                     Columns
                   </Button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="end">
-                  <DropdownMenuLabel>Visible Columns</DropdownMenuLabel>
-                  <DropdownMenuSeparator />
-                  {columnOptions.map((option) => (
-                    <DropdownMenuCheckboxItem
-                      key={option.key}
-                      checked={visibleColumns[option.key]}
-                      onCheckedChange={(checked) =>
-                        setVisibleColumns((prev) => ({ ...prev, [option.key]: Boolean(checked) }))
-                      }
-                    >
-                      {option.label}
-                    </DropdownMenuCheckboxItem>
-                  ))}
-                </DropdownMenuContent>
-              </DropdownMenu>
-            )}
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end">
+                    <DropdownMenuLabel>Visible Columns</DropdownMenuLabel>
+                    <DropdownMenuSeparator />
+                    {columnOptions.map((option) => (
+                      <DropdownMenuCheckboxItem
+                        key={option.key}
+                        checked={visibleColumns[option.key]}
+                        onCheckedChange={(checked) =>
+                          setVisibleColumns((prev) => ({ ...prev, [option.key]: Boolean(checked) }))
+                        }
+                      >
+                        {option.label}
+                      </DropdownMenuCheckboxItem>
+                    ))}
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              )}
+            </div>
+            <div className="ml-auto flex items-center gap-1">
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <Button
+                    variant={viewMode === "cards" ? "secondary" : "outline"}
+                    size="icon"
+                    className="h-9 w-9 shrink-0"
+                    onClick={() => setViewMode("cards")}
+                  >
+                    <LayoutGrid className="h-4 w-4" />
+                  </Button>
+                </TooltipTrigger>
+                <TooltipContent>Cards</TooltipContent>
+              </Tooltip>
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <Button
+                    variant={viewMode === "table" ? "secondary" : "outline"}
+                    size="icon"
+                    className="h-9 w-9 shrink-0"
+                    onClick={() => setViewMode("table")}
+                  >
+                    <Table2 className="h-4 w-4" />
+                  </Button>
+                </TooltipTrigger>
+                <TooltipContent>Table</TooltipContent>
+              </Tooltip>
+            </div>
           </div>
           {dateFilterMode === "custom" && (
             <div className="flex flex-wrap items-center gap-3 rounded-xl border border-dashed border-border/60 bg-muted/10 p-3 text-xs text-muted-foreground">
@@ -1400,15 +1779,21 @@ export default function ThreatsHubPage() {
                             <div className="flex flex-wrap items-center gap-2">
                               <Button
                                 size="sm"
-                                disabled={incident.status?.toLowerCase() === "work in progress"}
+                                disabled={
+                                  incident.status?.toLowerCase() === "work in progress" ||
+                                  incident.status?.toLowerCase() === "closed" ||
+                                  incident.status?.toLowerCase() === "takedown completed"
+                                }
                                 onClick={(event) => {
                                   event.stopPropagation()
                                   handleRequestTakedown(incident.id)
                                 }}
                               >
-                                {incident.status?.toLowerCase() === "work in progress"
-                                  ? "Takedown Requested"
-                                  : "Request Takedown"}
+                                {incident.status?.toLowerCase() === "takedown completed"
+                                  ? "Takedown Completed"
+                                  : incident.status?.toLowerCase() === "work in progress"
+                                    ? "Takedown Requested"
+                                    : "Request Takedown"}
                               </Button>
                               <Tooltip>
                                 <TooltipTrigger asChild>
@@ -1613,15 +1998,21 @@ export default function ThreatsHubPage() {
                             <div className="flex flex-wrap items-center justify-end gap-2">
                               <Button
                                 size="sm"
-                                disabled={incident.status?.toLowerCase() === "work in progress"}
+                                disabled={
+                                  incident.status?.toLowerCase() === "work in progress" ||
+                                  incident.status?.toLowerCase() === "closed" ||
+                                  incident.status?.toLowerCase() === "takedown completed"
+                                }
                                 onClick={(event) => {
                                   event.stopPropagation()
                                   handleRequestTakedown(incident.id)
                                 }}
                               >
-                                {incident.status?.toLowerCase() === "work in progress"
-                                  ? "Takedown Requested"
-                                  : "Request Takedown"}
+                                {incident.status?.toLowerCase() === "takedown completed"
+                                  ? "Takedown Completed"
+                                  : incident.status?.toLowerCase() === "work in progress"
+                                    ? "Takedown Requested"
+                                    : "Request Takedown"}
                               </Button>
                               <div className="inline-flex items-center overflow-hidden rounded-md border border-border/60 bg-muted/10">
                                 <Tooltip>
@@ -1630,22 +2021,6 @@ export default function ThreatsHubPage() {
                                       variant="ghost"
                                       size="icon"
                                       className="h-9 w-9 rounded-none"
-                                      onClick={(event) => {
-                                        event.stopPropagation()
-                                        openIncidentEdit(incident.id, { preserveSelection: true })
-                                      }}
-                                    >
-                                      <Pencil className="h-4 w-4" />
-                                    </Button>
-                                  </TooltipTrigger>
-                                  <TooltipContent side="top">Edit incident</TooltipContent>
-                                </Tooltip>
-                                <Tooltip>
-                                  <TooltipTrigger asChild>
-                                    <Button
-                                      variant="ghost"
-                                      size="icon"
-                                      className="h-9 w-9 rounded-none border-l border-border/60"
                                       onClick={(event) => {
                                         event.stopPropagation()
                                         openIncident(incident.id, "comments")
@@ -1861,43 +2236,154 @@ export default function ThreatsHubPage() {
                       Click to preview
                     </span>
                   </button>
-                  <div className="grid grid-cols-3 gap-2">
-                    {selectedIncident.screenshots.map((src: string, index: number) => (
-                      <button
-                        key={`${selectedIncident.id}-shot-${index}`}
-                        type="button"
-                        onClick={() => {
-                          setActiveScreenshot(src)
-                          setImagePreviewSrc(src)
-                        }}
-                        className={`group relative overflow-hidden rounded-lg border transition ${
-                          activeScreenshot === src ? "border-primary/70 ring-1 ring-primary/30" : "border-border"
-                        }`}
-                      >
-                        <img
-                          src={src}
-                          alt={`Evidence ${index + 1}`}
-                          className="h-20 w-full object-cover transition duration-200 group-hover:scale-[1.02]"
-                        />
-                        <span className="absolute inset-0 flex items-center justify-center bg-black/0 text-[11px] font-semibold text-white opacity-0 transition group-hover:bg-black/30 group-hover:opacity-100">
-                          Preview
-                        </span>
-                      </button>
-                    ))}
-                  </div>
+                  {selectedIncident.screenshots.length > 1 && (
+                    <div className="grid grid-cols-3 gap-2">
+                      {selectedIncident.screenshots.map((src: string, index: number) => (
+                        <button
+                          key={`${selectedIncident.id}-shot-${index}`}
+                          type="button"
+                          onClick={() => {
+                            setActiveScreenshot(src)
+                            setImagePreviewSrc(src)
+                          }}
+                          className={`group relative overflow-hidden rounded-lg border transition ${
+                            activeScreenshot === src ? "border-primary/70 ring-1 ring-primary/30" : "border-border"
+                          }`}
+                        >
+                          <img
+                            src={src}
+                            alt={`Evidence ${index + 1}`}
+                            className="h-20 w-full object-cover transition duration-200 group-hover:scale-[1.02]"
+                          />
+                          <span className="absolute inset-0 flex items-center justify-center bg-black/0 text-[11px] font-semibold text-white opacity-0 transition group-hover:bg-black/30 group-hover:opacity-100">
+                            Preview
+                          </span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
                 </div>
+
+                {selectedIncident.attachments?.length > 0 && (
+                  <div className="space-y-2">
+                    <p className="text-sm font-semibold text-foreground">Attachments</p>
+                    <div className="space-y-2">
+                      {selectedIncident.attachments.map((attachmentUrl: string, index: number) => {
+                        const fileName = attachmentUrl.split("/").pop() || `Attachment ${index + 1}`
+                        const handleDownload = async () => {
+                          try {
+                            const token = getAuthToken()
+                            if (!token) {
+                              window.open(attachmentUrl, "_blank")
+                              return
+                            }
+                            const res = await fetch(
+                              `/api/attachment-proxy?url=${encodeURIComponent(attachmentUrl)}`,
+                              { headers: { Authorization: `Bearer ${token}` } }
+                            )
+                            if (!res.ok) throw new Error("Fetch failed")
+                            const blob = await res.blob()
+                            const url = window.URL.createObjectURL(blob)
+                            const a = document.createElement("a")
+                            a.href = url
+                            a.download = fileName
+                            document.body.appendChild(a)
+                            a.click()
+                            window.URL.revokeObjectURL(url)
+                            document.body.removeChild(a)
+                          } catch {
+                            toast({
+                              title: "Download failed",
+                              description: "Opening in new tab instead.",
+                              variant: "destructive",
+                            })
+                            window.open(attachmentUrl, "_blank")
+                          }
+                        }
+                        return (
+                          <div
+                            key={`${selectedIncident.id}-att-${index}`}
+                            className="flex items-center gap-2 rounded-lg border border-border bg-muted/30 p-3 transition hover:bg-muted/50"
+                          >
+                            <FileText className="h-5 w-5 shrink-0 text-muted-foreground" />
+                            <div className="min-w-0 flex-1">
+                              <p className="truncate text-sm font-medium text-foreground" title={fileName}>
+                                {fileName}
+                              </p>
+                              <p className="text-xs text-muted-foreground">Attachment {index + 1}</p>
+                            </div>
+                            <Button size="sm" variant="default" onClick={handleDownload} className="shrink-0">
+                              <Download className="mr-1.5 h-4 w-4" />
+                              Download
+                            </Button>
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              className="shrink-0"
+                              onClick={() => window.open(attachmentUrl, "_blank")}
+                            >
+                              Open
+                            </Button>
+                          </div>
+                        )
+                      })}
+                    </div>
+                  </div>
+                )}
 
                 <div className="flex flex-wrap gap-2">
                   <Button
-                    disabled={selectedIncident.status?.toLowerCase() === "work in progress"}
+                    disabled={
+                      selectedIncident.status?.toLowerCase() === "work in progress" ||
+                      selectedIncident.status?.toLowerCase() === "closed" ||
+                      selectedIncident.status?.toLowerCase() === "takedown completed"
+                    }
                     onClick={() => {
                       handleRequestTakedown(selectedIncident.id)
                     }}
                   >
-                    {selectedIncident.status?.toLowerCase() === "work in progress"
-                      ? "Takedown Requested"
-                      : "Request Takedown"}
+                    {selectedIncident.status?.toLowerCase() === "takedown completed"
+                      ? "Takedown Completed"
+                      : selectedIncident.status?.toLowerCase() === "work in progress"
+                        ? "Takedown Requested"
+                        : "Request Takedown"}
                   </Button>
+                  {selectedIncident.status?.toLowerCase() === "closed" ? (
+                    <Button
+                      variant="outline"
+                      className="border-emerald-500/60 bg-emerald-500/10 text-emerald-700 hover:bg-emerald-500/20 hover:text-emerald-800 dark:text-emerald-300 dark:hover:bg-emerald-500/20 dark:hover:text-emerald-200"
+                      disabled={!!sidePanelStatusLoading}
+                      onClick={() => setToAwaitingFeedback(selectedIncident.id)}
+                    >
+                      {sidePanelStatusLoading === "reopen" ? (
+                        <>
+                          <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                          Reopen...
+                        </>
+                      ) : (
+                        <>
+                          <RefreshCw className="mr-2 h-4 w-4" />
+                          Reopen
+                        </>
+                      )}
+                    </Button>
+                  ) : (
+                    <Button
+                      variant="outline"
+                      className="border-red-500/60 bg-red-500/10 text-red-700 hover:bg-red-500/20 hover:text-red-800 dark:text-red-300 dark:hover:bg-red-500/20 dark:hover:text-red-200"
+                      disabled={!!sidePanelStatusLoading}
+                      onClick={() => markAsClosed(selectedIncident.id)}
+                    >
+                      {sidePanelStatusLoading === "close" ? (
+                        <>
+                          <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                          Closing...
+                        </>
+                      ) : (
+                        "Mark As Closed"
+                      )}
+                    </Button>
+                  )}
                   <Button variant="outline" className="bg-transparent">
                     <Sparkles className="mr-2 h-4 w-4" />
                     AI Report
@@ -1905,36 +2391,114 @@ export default function ThreatsHubPage() {
                 </div>
               </TabsContent>
 
-              <TabsContent value="comments" className="mt-4 space-y-4">
-                <div className="max-h-[280px] space-y-3 overflow-y-auto pr-2">
-                  {selectedIncident.comments.map((comment) => (
-                    <div
-                      key={comment.id}
-                      className={`animate-in fade-in-0 slide-in-from-bottom-1 rounded-xl border px-4 py-3 text-sm shadow-sm transition ${
-                        comment.role === "System"
-                          ? "border-sky-500/30 bg-sky-500/10"
-                          : "border-primary/30 bg-primary/10"
-                      }`}
-                    >
-                      <div className="flex items-center justify-between">
-                        <div className="flex items-center gap-2">
-                          <div
-                            className={`flex h-7 w-7 items-center justify-center rounded-full text-xs font-semibold ${
-                              comment.role === "System" ? "bg-sky-500/20 text-sky-200" : "bg-primary/30 text-white"
-                            }`}
-                          >
-                            {comment.author[0]}
-                          </div>
-                          <div>
-                            <p className="text-sm font-semibold text-foreground">{comment.author}</p>
-                            <p className="text-[11px] text-muted-foreground">{comment.role}</p>
+              <TabsContent value="comments" className="mt-4 space-y-3">
+                <div className="max-h-[520px] space-y-3 overflow-y-auto pr-2">
+                  {isLoadingNotes ? (
+                    <div className="flex items-center justify-center py-6">
+                      <Loader2 className="mr-2 h-5 w-5 animate-spin text-muted-foreground" />
+                      <span className="text-sm text-muted-foreground">Loading comments...</span>
+                    </div>
+                  ) : notes.length > 0 ? (
+                    notes.map((note) => {
+                      const fromUser = note.from
+                      const fromUserEmail = note.fromUserEmail ?? fromUser?.email ?? ""
+                      const fromName =
+                        fromUser && (fromUser.firstname || fromUser.lastname)
+                          ? `${fromUser.firstname ?? ""} ${fromUser.lastname ?? ""}`.trim()
+                          : fromUserEmail
+                            ? fromUserEmail.split("@")[0] || fromUserEmail
+                            : "—"
+                      const noteDate = note.createdAt
+                        ? new Date(note.createdAt).toLocaleString()
+                        : ""
+                      const isCurrentUser = !!currentUser?.email && fromUserEmail === currentUser.email
+                      return (
+                        <div
+                          key={note.id}
+                          className="animate-in fade-in-0 slide-in-from-bottom-1 rounded-xl border border-border px-4 py-3 text-sm shadow-sm transition"
+                        >
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="flex-1 min-w-0">
+                              <div className="flex flex-wrap items-center gap-2">
+                                <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-primary/30 text-xs font-semibold text-white">
+                                  {fromName[0]?.toUpperCase() ?? "?"}
+                                </div>
+                                <div className="min-w-0">
+                                  <p className="text-sm font-semibold text-foreground">{fromName}</p>
+                                  <p className="text-[11px] text-muted-foreground">{noteDate}</p>
+                                </div>
+                              </div>
+                              {editingNoteId === note.id ? (
+                                <div className="mt-3 space-y-2">
+                                  <Textarea
+                                    value={editNoteText}
+                                    onChange={(e) => setEditNoteText(e.target.value)}
+                                    rows={3}
+                                    className="resize-none text-sm"
+                                  />
+                                  <div className="flex items-center gap-2">
+                                    <Button
+                                      size="sm"
+                                      onClick={() => handleUpdateNote(note.id)}
+                                      disabled={isUpdatingNote || !editNoteText.trim()}
+                                    >
+                                      {isUpdatingNote ? (
+                                        <>
+                                          <Loader2 className="mr-1 h-3 w-3 animate-spin" />
+                                          Saving...
+                                        </>
+                                      ) : (
+                                        "Save"
+                                      )}
+                                    </Button>
+                                    <Button
+                                      size="sm"
+                                      variant="outline"
+                                      onClick={handleCancelEditNote}
+                                      disabled={isUpdatingNote}
+                                    >
+                                      Cancel
+                                    </Button>
+                                  </div>
+                                </div>
+                              ) : (
+                                <p className="mt-2 text-sm text-foreground/90">{note.note}</p>
+                              )}
+                            </div>
+                            {isCurrentUser && editingNoteId !== note.id && (
+                              <div className="flex shrink-0 items-center gap-1">
+                                <Button
+                                  variant="ghost"
+                                  size="sm"
+                                  className="h-7 w-7 p-0"
+                                  onClick={() => handleStartEditNote(note)}
+                                >
+                                  <Pencil className="h-3.5 w-3.5" />
+                                </Button>
+                                <Button
+                                  variant="ghost"
+                                  size="sm"
+                                  className="h-7 w-7 p-0 text-destructive hover:text-destructive"
+                                  onClick={() => handleDeleteNote(note.id)}
+                                  disabled={deletingNoteId === note.id}
+                                >
+                                  {deletingNoteId === note.id ? (
+                                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                  ) : (
+                                    <Trash2 className="h-3.5 w-3.5" />
+                                  )}
+                                </Button>
+                              </div>
+                            )}
                           </div>
                         </div>
-                        <span className="text-[11px] text-muted-foreground">{comment.time}</span>
-                      </div>
-                      <p className="mt-2 text-sm text-foreground/90">{comment.message}</p>
+                      )
+                    })
+                  ) : (
+                    <div className="rounded-xl border border-dashed border-border bg-muted/20 py-6 text-center text-sm text-muted-foreground">
+                      No comments yet. Post an update below.
                     </div>
-                  ))}
+                  )}
                   <div ref={commentsEndRef} />
                 </div>
 
@@ -1942,19 +2506,51 @@ export default function ThreatsHubPage() {
                   <Textarea
                     placeholder="Share an update, tag a teammate, or drop evidence..."
                     rows={3}
-                    className="border-none bg-transparent p-0 focus-visible:ring-0"
+                    className="border-none bg-transparent p-0 focus-visible:ring-0 placeholder:text-muted-foreground/50"
+                    value={newCommentText}
+                    onChange={(e) => setNewCommentText(e.target.value)}
                   />
                   <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex items-center gap-2 text-xs text-muted-foreground">
-                      <Button variant="outline" size="sm" className="bg-transparent">
+                    <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                      <input
+                        type="file"
+                        id="threat-hub-comment-file"
+                        className="hidden"
+                        accept="image/*,.pdf,.doc,.docx"
+                        onChange={(e) => setCommentFile(e.target.files?.[0] ?? null)}
+                      />
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        className="bg-transparent"
+                        onClick={() => document.getElementById("threat-hub-comment-file")?.click()}
+                      >
                         <Paperclip className="mr-2 h-4 w-4" />
                         Attach
                       </Button>
-                      <span>Supports images, PDFs, or notes.</span>
+                      {commentFile && (
+                        <span className="truncate max-w-[180px]" title={commentFile.name}>
+                          {commentFile.name}
+                        </span>
+                      )}
+                      <span className="hidden sm:inline">Supports images, PDFs, or notes.</span>
                     </div>
-                    <Button size="sm">
-                      <MessageSquare className="mr-2 h-4 w-4" />
-                      Post Update
+                    <Button
+                      size="sm"
+                      disabled={isSendingNote || !newCommentText.trim()}
+                      onClick={handlePostComment}
+                    >
+                      {isSendingNote ? (
+                        <>
+                          <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                          Posting...
+                        </>
+                      ) : (
+                        <>
+                          <MessageSquare className="mr-2 h-4 w-4" />
+                          Post Update
+                        </>
+                      )}
                     </Button>
                   </div>
                 </div>
@@ -1962,33 +2558,94 @@ export default function ThreatsHubPage() {
 
               <TabsContent value="timeline" className="mt-4 space-y-4">
                 <div className="space-y-4">
-                  {selectedIncident.timeline.map((event, index: number) => (
-                    <div key={event.id} className="relative flex gap-4">
-                      <div className="flex flex-col items-center">
+                  {isLoadingChangeLogs ? (
+                    <div className="flex items-center justify-center py-8">
+                      <Loader2 className="mr-2 h-5 w-5 animate-spin text-muted-foreground" />
+                      <span className="text-sm text-muted-foreground">Loading change logs...</span>
+                    </div>
+                  ) : changeLogs.length === 0 ? (
+                    <div className="rounded-xl border border-dashed border-border bg-muted/20 py-8 text-center">
+                      <Clock className="mx-auto h-10 w-10 text-muted-foreground mb-3" />
+                      <h3 className="text-sm font-semibold text-foreground mb-1">No change logs available</h3>
+                      <p className="text-xs text-muted-foreground">
+                        There are no change logs recorded for this incident yet.
+                      </p>
+                    </div>
+                  ) : (
+                    changeLogs.map((log, index) => {
+                      const changedBy = log.changedBy
+                      const changedByName = changedBy
+                        ? `${changedBy.firstname ?? ""} ${changedBy.lastname ?? ""}`.trim() ||
+                          changedBy.username ||
+                          changedBy.email ||
+                          "—"
+                        : "—"
+                      const changedByEmail = changedBy?.email ?? ""
+                      const changeDate = log.createdAt
+                        ? new Date(log.createdAt).toLocaleString()
+                        : ""
+                      return (
                         <div
-                          className={`flex h-8 w-8 items-center justify-center rounded-full ${timelineStyles[event.type].ring}`}
+                          key={log.id ?? index}
+                          className="rounded-xl border border-border bg-muted/10 p-4 space-y-2 transition hover:bg-muted/20"
                         >
-                          <div className={`rounded-full p-1.5 ${timelineStyles[event.type].badge}`}>
-                            {timelineStyles[event.type].icon}
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="flex-1 min-w-0">
+                              <div className="flex items-center gap-2 mb-1">
+                                <FileText className="h-4 w-4 shrink-0 text-muted-foreground" />
+                                <h4 className="font-semibold text-sm text-foreground">
+                                  {log.changeDescription ?? `${log.fieldName ?? "Field"} changed`}
+                                </h4>
+                              </div>
+                              {log.fieldName && (
+                                <div className="text-xs text-muted-foreground space-y-1 mt-2">
+                                  <div className="flex items-center gap-2 flex-wrap">
+                                    <span className="font-medium">Field:</span>
+                                    <span className="capitalize">{log.fieldName}</span>
+                                  </div>
+                                  {log.oldValue != null && log.newValue != null && (
+                                    <div className="flex items-center gap-2 flex-wrap">
+                                      <span className="font-medium">Change:</span>
+                                      <Badge variant="outline" className="text-xs">
+                                        {String(log.oldValue)}
+                                      </Badge>
+                                      <span className="text-muted-foreground">→</span>
+                                      <Badge variant="outline" className="text-xs">
+                                        {String(log.newValue)}
+                                      </Badge>
+                                    </div>
+                                  )}
+                                  {log.entityType && (
+                                    <div className="flex items-center gap-2">
+                                      <span className="font-medium">Entity:</span>
+                                      <Badge variant="secondary" className="text-xs">
+                                        {log.entityType}
+                                      </Badge>
+                                    </div>
+                                  )}
+                                </div>
+                              )}
+                            </div>
+                          </div>
+                          <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-border text-xs text-muted-foreground">
+                            <div className="flex items-center gap-2">
+                              <UserCheck className="h-3 w-3 shrink-0" />
+                              <span>
+                                Changed by <span className="font-medium text-foreground">{changedByName}</span>
+                                {changedByEmail && (
+                                  <span className="text-muted-foreground"> ({changedByEmail})</span>
+                                )}
+                              </span>
+                            </div>
+                            <div className="flex items-center gap-2">
+                              <Clock className="h-3 w-3 shrink-0" />
+                              <span>{changeDate}</span>
+                            </div>
                           </div>
                         </div>
-                        {index < selectedIncident.timeline.length - 1 && (
-                          <div className="mt-2 h-full w-px bg-border" />
-                        )}
-                      </div>
-                      <div className="flex-1 rounded-xl border border-border bg-muted/10 p-3 transition hover:bg-muted/20">
-                        <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-                          <span
-                            className={`rounded-full px-2 py-0.5 text-[11px] ${timelineStyles[event.type].badge}`}
-                          >
-                            {timelineStyles[event.type].label}
-                          </span>
-                          <span>{event.time}</span>
-                        </div>
-                        <p className="mt-2 text-sm font-semibold text-foreground">{event.label}</p>
-                      </div>
-                    </div>
-                  ))}
+                      )
+                    })
+                  )}
                 </div>
               </TabsContent>
                 </Tabs>
@@ -2063,7 +2720,6 @@ export default function ThreatsHubPage() {
         open={
           Boolean(activeBulkAction) &&
           activeBulkAction !== "delete" &&
-          activeBulkAction !== "editIncident" &&
           activeBulkAction !== "requestTakedown"
         }
         onOpenChange={(open) => {
@@ -2091,10 +2747,14 @@ export default function ThreatsHubPage() {
             </DialogDescription>
           </DialogHeader>
 
-          {activeBulkAction === "reopen" && (
-            <div className="rounded-xl border border-border bg-muted/20 p-4 text-sm text-muted-foreground">
-              Reopen selected incidents?
+          {(activeBulkAction === "uploadScreenshot" || activeBulkAction === "uploadAttachment") && bulkUploadError && (
+            <div className="rounded-lg border border-red-500/40 bg-red-500/10 px-3 py-2 text-sm text-red-200">
+              {bulkUploadError}
             </div>
+          )}
+
+          {activeBulkAction === "reopen" && (
+            <p className="text-sm text-muted-foreground">Reopen selected incidents?</p>
           )}
 
           {activeBulkAction === "bulkTag" && (
@@ -2144,24 +2804,115 @@ export default function ThreatsHubPage() {
           )}
 
           {activeBulkAction === "uploadAttachment" && (
-            <div className="space-y-2">
-              <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Attachment URL</p>
-              <Input
-                value={bulkAttachmentUrl}
-                onChange={(event) => setBulkAttachmentUrl(event.target.value)}
-                placeholder="https://example.com/attachment.pdf"
-              />
+            <div className="space-y-4">
+              <div className="space-y-2">
+                <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Upload file</p>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="file"
+                    id="bulk-attachment-file"
+                    className="hidden"
+                    onChange={(e) => {
+                      const file = e.target.files?.[0]
+                      setBulkAttachmentFile(file ?? null)
+                      if (file) setBulkAttachmentUrl("")
+                      setBulkUploadError(null)
+                    }}
+                  />
+                  <label htmlFor="bulk-attachment-file">
+                    <Button type="button" variant="outline" className="cursor-pointer" asChild>
+                      <span>
+                        <Upload className="mr-2 h-4 w-4" />
+                        Choose file
+                      </span>
+                    </Button>
+                  </label>
+                  <span className="text-sm text-muted-foreground">
+                    {bulkAttachmentFile ? bulkAttachmentFile.name : "No file selected"}
+                  </span>
+                  {bulkAttachmentFile && (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      className="h-8 w-8"
+                      onClick={() => { setBulkAttachmentFile(null); setBulkUploadError(null) }}
+                    >
+                      <X className="h-4 w-4" />
+                    </Button>
+                  )}
+                </div>
+              </div>
+              <div className="space-y-2">
+                <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Or paste URL</p>
+                <Input
+                  value={bulkAttachmentUrl}
+                  onChange={(event) => {
+                    setBulkAttachmentUrl(event.target.value)
+                    if (event.target.value.trim()) setBulkAttachmentFile(null)
+                    setBulkUploadError(null)
+                  }}
+                  placeholder="https://example.com/attachment.pdf"
+                  disabled={!!bulkAttachmentFile}
+                />
+              </div>
             </div>
           )}
 
           {activeBulkAction === "uploadScreenshot" && (
-            <div className="space-y-2">
-              <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Screenshot URL</p>
-              <Input
-                value={bulkScreenshotUrl}
-                onChange={(event) => setBulkScreenshotUrl(event.target.value)}
-                placeholder="https://example.com/screenshot.png"
-              />
+            <div className="space-y-4">
+              <div className="space-y-2">
+                <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Upload image</p>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="file"
+                    id="bulk-screenshot-file"
+                    className="hidden"
+                    accept="image/*"
+                    onChange={(e) => {
+                      const file = e.target.files?.[0]
+                      setBulkScreenshotFile(file ?? null)
+                      if (file) setBulkScreenshotUrl("")
+                      setBulkUploadError(null)
+                    }}
+                  />
+                  <label htmlFor="bulk-screenshot-file">
+                    <Button type="button" variant="outline" className="cursor-pointer" asChild>
+                      <span>
+                        <Upload className="mr-2 h-4 w-4" />
+                        Choose image
+                      </span>
+                    </Button>
+                  </label>
+                  <span className="text-sm text-muted-foreground">
+                    {bulkScreenshotFile ? bulkScreenshotFile.name : "No file selected"}
+                  </span>
+                  {bulkScreenshotFile && (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      className="h-8 w-8"
+                      onClick={() => { setBulkScreenshotFile(null); setBulkUploadError(null) }}
+                    >
+                      <X className="h-4 w-4" />
+                    </Button>
+                  )}
+                </div>
+              </div>
+              <div className="space-y-2">
+                <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Or paste URL</p>
+                <Input
+                  value={bulkScreenshotUrl}
+                  onChange={(event) => {
+                    setBulkScreenshotUrl(event.target.value)
+                    if (event.target.value.trim()) setBulkScreenshotFile(null)
+                    setBulkUploadError(null)
+                  }}
+                  placeholder="https://example.com/screenshot.png"
+                  disabled={!!bulkScreenshotFile}
+                />
+              </div>
             </div>
           )}
 
@@ -2264,142 +3015,24 @@ export default function ThreatsHubPage() {
                   <Loader2 className="mr-2 h-4 w-4 animate-spin" />
                   Adding tags...
                 </>
+              ) : isBulkActionSubmitting && activeBulkAction === "reopen" ? (
+                <>
+                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                  Reopening...
+                </>
+              ) : isBulkActionSubmitting && activeBulkAction === "uploadAttachment" ? (
+                <>
+                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                  Uploading...
+                </>
+              ) : isBulkActionSubmitting && activeBulkAction === "uploadScreenshot" ? (
+                <>
+                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                  Uploading...
+                </>
               ) : (
                 "Confirm"
               )}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
-      <Dialog
-        open={activeBulkAction === "editIncident"}
-        onOpenChange={(open) => {
-          if (!open) {
-            setActiveBulkAction(null)
-            setEditingIncidentId(null)
-            setEditPreserveSelection(false)
-            resetBulkInputs()
-          }
-        }}
-      >
-        <DialogContent className="max-w-xl">
-          <DialogHeader>
-            <DialogTitle>Edit Incident</DialogTitle>
-            <DialogDescription>Update fields for the selected incident.</DialogDescription>
-          </DialogHeader>
-
-          <div className="space-y-4">
-            <div className="space-y-2">
-              <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">URL / Domain</p>
-              <Input value={editUrl} onChange={(e) => setEditUrl(e.target.value)} placeholder="https://example.com" />
-            </div>
-
-            <div className="grid gap-3 sm:grid-cols-2">
-              <div className="space-y-2">
-                <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Status</p>
-                <Select value={editThreatStatus} onValueChange={setEditThreatStatus}>
-                  <SelectTrigger className="h-9 w-full">
-                    <SelectValue placeholder="Select status" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {statusOptions
-                      .filter((status) => status !== "all")
-                      .map((status) => (
-                        <SelectItem key={`edit-status-${status}`} value={status}>
-                          {status}
-                        </SelectItem>
-                      ))}
-                  </SelectContent>
-                </Select>
-              </div>
-
-              <div className="space-y-2">
-                <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Severity</p>
-                <Select value={editSeverity} onValueChange={setEditSeverity}>
-                  <SelectTrigger className="h-9 w-full">
-                    <SelectValue placeholder="Select severity" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {severityOptions
-                      .filter((severity) => severity !== "all")
-                      .map((severity) => (
-                        <SelectItem key={`edit-severity-${severity}`} value={severity}>
-                          {severity}
-                        </SelectItem>
-                      ))}
-                  </SelectContent>
-                </Select>
-              </div>
-            </div>
-
-            <div className="space-y-2">
-              <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Reported By</p>
-              <Select value={editReportedBy} onValueChange={setEditReportedBy}>
-                <SelectTrigger className="h-9 w-full">
-                  <SelectValue placeholder="Select source" />
-                </SelectTrigger>
-                <SelectContent>
-                  {DETECTION_SOURCE_OPTIONS.map((source) => (
-                    <SelectItem key={`edit-reportedBy-${source}`} value={source}>
-                      {source}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-          </div>
-
-          <DialogFooter className="gap-2">
-            <Button
-              variant="outline"
-              className="bg-transparent"
-              onClick={() => {
-                setActiveBulkAction(null)
-                setEditingIncidentId(null)
-                setEditPreserveSelection(false)
-              }}
-            >
-              Cancel
-            </Button>
-            <Button
-              onClick={async () => {
-                const incidentId = editingIncidentId ?? selectedIncidentIds[0]
-                if (!incidentId) return
-
-                const payload: Record<string, any> = {}
-                if (editUrl.trim()) payload.url = editUrl.trim()
-                if (editThreatStatus.trim()) payload.threatStatus = threatStatusToApiFormat(editThreatStatus.trim())
-                if (editSeverity.trim()) payload.severity = severityToApiFormat(editSeverity.trim())
-                if (editReportedBy.trim()) payload.reportedBy = editReportedBy.trim()
-
-                if (Object.keys(payload).length === 0) {
-                  toast({ title: "Nothing to update", description: "Change at least one field." })
-                  return
-                }
-
-                const response = await apiClient.patch(
-                  `/organizations/threat/${encodeURIComponent(incidentId)}`,
-                  payload,
-                  undefined,
-                  true,
-                )
-                if (response.error) {
-                  toast({ title: "Error", description: response.error, variant: "destructive" })
-                  return
-                }
-
-                toast({ title: "Success", description: "Incident updated." })
-                await refetch()
-                if (!editPreserveSelection) {
-                  setSelectedIncidentIds([])
-                }
-                setEditingIncidentId(null)
-                setEditPreserveSelection(false)
-                setActiveBulkAction(null)
-              }}
-            >
-              Save
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -2464,27 +3097,27 @@ export default function ThreatsHubPage() {
           <AlertDialogHeader>
             <AlertDialogTitle>Delete selected threats?</AlertDialogTitle>
             <AlertDialogDescription>
-              This action cannot be undone.
+              Do you want to delete {selectedIncidentIds.length} selected threat
+              {selectedIncidentIds.length === 1 ? "" : "s"}? This action cannot be undone.
             </AlertDialogDescription>
           </AlertDialogHeader>
-          <div className="space-y-2">
-            <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-              Type DELETE to confirm
-            </p>
-            <Input
-              value={deleteConfirmText}
-              onChange={(event) => setDeleteConfirmText(event.target.value)}
-              placeholder="DELETE"
-            />
-          </div>
           <AlertDialogFooter>
-            <AlertDialogCancel>Cancel</AlertDialogCancel>
-            <AlertDialogAction
+            <AlertDialogCancel disabled={isBulkActionSubmitting}>Cancel</AlertDialogCancel>
+            <Button
+              type="button"
               onClick={handleConfirmDelete}
+              disabled={isBulkActionSubmitting}
               className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
             >
-              Delete
-            </AlertDialogAction>
+              {isBulkActionSubmitting && activeBulkAction === "delete" ? (
+                <>
+                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                  Deleting...
+                </>
+              ) : (
+                "Delete"
+              )}
+            </Button>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>

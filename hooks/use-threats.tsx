@@ -26,21 +26,22 @@ const getSafeDate = (threat: any, ...fieldNames: string[]): string | null => {
   return null
 }
 
-// Helper to resolve threat URL
+// Helper to resolve threat URL (backend may use different fields per incident type)
 const resolveThreatUrl = (threat: any): string => {
   if (!threat || typeof threat !== "object") return ""
-  
-  // Check direct url property first
-  if (threat.url && typeof threat.url === "string" && threat.url.trim()) {
-    return threat.url.trim()
-  }
-  
-  // Check for domain
-  if (threat.domain && typeof threat.domain === "string" && threat.domain.trim()) {
-    return threat.domain.trim()
-  }
-  
-  return ""
+
+  const str = (v: unknown): string | null =>
+    v != null && typeof v === "string" && v.trim() ? v.trim() : null
+
+  return (
+    str(threat.url) ??
+    str(threat.domain) ??
+    str(threat.adUrl) ?? // google-ad, social-media-ad
+    str(threat.pasteUrl) ?? // exposed-pastes
+    str(threat.sourceUrl) ?? // malicious-redirect
+    str(threat.emailAddress) ?? // email-fraud
+    ""
+  )
 }
 
 // Status conversion
@@ -92,7 +93,6 @@ export type Incident = {
   title: string
   summary: string
   url: string
-  platform: string
   organizationId: string
   organizationName: string
   severity: "Critical" | "High" | "Medium" | "Low"
@@ -103,6 +103,7 @@ export type Incident = {
   added: string
   modified: string
   screenshots: string[]
+  attachments: string[]
   comments: Comment[]
   timeline: TimelineEvent[]
 }
@@ -200,6 +201,15 @@ export function useThreats() {
           screenshots = ["/placeholder.jpg"] // Fallback
         }
         
+        // Handle attachments (single URL or array from API)
+        let attachments: string[] = []
+        if (threat.attachment && typeof threat.attachment === "string" && (threat.attachment.startsWith("http://") || threat.attachment.startsWith("https://"))) {
+          attachments = [threat.attachment]
+        }
+        if (Array.isArray(threat.attachments) && threat.attachments.length > 0) {
+          attachments = [...attachments, ...threat.attachments.filter((a: string) => a && (a.startsWith("http://") || a.startsWith("https://")))]
+        }
+        
         // Safely extract dates - use a fixed fallback date to avoid hydration errors
         const fallbackDate = '2025-01-01T00:00:00.000Z' // Fixed date for hydration safety
         const detectedAtDate = getSafeDate(threat, 'detectedAt', 'firstSeen', 'createdAt', 'date') || fallbackDate
@@ -238,7 +248,6 @@ export function useThreats() {
           title: threat.title || threat.type || "Threat",
           summary: threat.description || threat.summary || "No description available",
           url: resolveThreatUrl(threat) || threat.url || "",
-          platform: threat.platform || threat.source || "Website",
           organizationId: finalOrgId,
           organizationName: orgName,
           severity: normalizeSeverity(threat.severity || "Medium"),
@@ -255,6 +264,7 @@ export function useThreats() {
           added: displayDate,
           modified: modifiedAtDate,
           screenshots: screenshots,
+          attachments: attachments,
           comments: threat.comments || [],
           timeline: threat.timeline || [],
         }

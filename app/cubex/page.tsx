@@ -63,18 +63,12 @@ import {
   XAxis,
   YAxis,
 } from "@/components/charts/dynamic-charts"
-// Platform colors for distribution chart
-const platformColors: Record<string, string> = {
+// Type distribution chart colors (categories mapped from incident.type)
+const typeDistributionColors: Record<string, string> = {
   "Social Media": "#8b5cf6",
-  "Facebook": "#8b5cf6",
-  "Instagram": "#8b5cf6",
-  "LinkedIn": "#8b5cf6",
-  "Twitter": "#8b5cf6",
-  "TikTok": "#8b5cf6",
   "Data Exposure": "#7c6ae6",
   "Malicious Sites": "#a855f7",
-  "Website": "#94a3b8",
-  "Other": "#94a3b8",
+  "Other Incidents": "#94a3b8",
 }
 
 const severityBadge = (severity: string) => {
@@ -97,9 +91,9 @@ export default function CubeXDashboardPage() {
   const [aiSummary, setAiSummary] = useState<string>("")
   const [isGeneratingSummary, setIsGeneratingSummary] = useState(false)
   const [currentStep, setCurrentStep] = useState(0)
-  const [platformActiveIndex, setPlatformActiveIndex] = useState<number | null>(null)
+  const [typeDistributionActiveIndex, setTypeDistributionActiveIndex] = useState<number | null>(null)
   const [mobileStatus, setMobileStatus] = useState("Awaiting Feedback")
-  const [mobilePlatform, setMobilePlatform] = useState("Social Media")
+  const [mobileTypeCategory, setMobileTypeCategory] = useState("Social Media")
   const [visibleSeries, setVisibleSeries] = useState({
     takedownCompleted: true,
     awaiting: true,
@@ -265,12 +259,12 @@ export default function CubeXDashboardPage() {
     [incidents],
   )
 
-  // Calculate platform distribution
-  const platformDistribution = useMemo(() => {
-    const platformCounts: Record<string, number> = {}
+  // Calculate type distribution (group incident.type into categories)
+  const typeDistribution = useMemo(() => {
+    const typeCounts: Record<string, number> = {}
     filteredIncidents.forEach((incident) => {
-      const platform = incident.platform || "Other"
-      platformCounts[platform] = (platformCounts[platform] || 0) + 1
+      const type = incident.type || "Other"
+      typeCounts[type] = (typeCounts[type] || 0) + 1
     })
 
     const total = filteredIncidents.length
@@ -280,28 +274,27 @@ export default function CubeXDashboardPage() {
       ]
     }
 
-    // Group platforms into categories
+    // Group incident types into categories
     const categorized: Record<string, number> = {
       "Social Media": 0,
       "Data Exposure": 0,
       "Malicious Sites": 0,
-      "Other": 0,
+      "Other Incidents": 0,
     }
 
-    Object.entries(platformCounts).forEach(([platform, count]) => {
-      const lowerPlatform = platform.toLowerCase()
-      if (lowerPlatform.includes("facebook") || lowerPlatform.includes("instagram") || 
-          lowerPlatform.includes("linkedin") || lowerPlatform.includes("twitter") || 
-          lowerPlatform.includes("tiktok") || lowerPlatform.includes("social")) {
+    Object.entries(typeCounts).forEach(([type, count]) => {
+      const lowerType = type.toLowerCase()
+      if (lowerType.includes("social") || lowerType.includes("brand") || lowerType.includes("vvip") ||
+          lowerType.includes("google-ad") || lowerType.includes("social-media-ad")) {
         categorized["Social Media"] += count
-      } else if (lowerPlatform.includes("exposure") || lowerPlatform.includes("leak") || 
-                 lowerPlatform.includes("data")) {
+      } else if (lowerType.includes("exposed") || lowerType.includes("exposure") || lowerType.includes("leak") ||
+                 lowerType.includes("data")) {
         categorized["Data Exposure"] += count
-      } else if (lowerPlatform.includes("malicious") || lowerPlatform.includes("phishing") || 
-                 lowerPlatform.includes("fraud")) {
+      } else if (lowerType.includes("phishing") || lowerType.includes("malicious") || lowerType.includes("bogus") ||
+                 lowerType.includes("clone") || lowerType.includes("redirect") || lowerType.includes("fraud")) {
         categorized["Malicious Sites"] += count
       } else {
-        categorized["Other"] += count
+        categorized["Other Incidents"] += count
       }
     })
 
@@ -311,10 +304,20 @@ export default function CubeXDashboardPage() {
         name,
         value: Math.round((count / total) * 100 * 10) / 10,
         count,
-        color: platformColors[name] || "#94a3b8",
+        color: typeDistributionColors[name] || "#94a3b8",
       }))
       .sort((a, b) => b.count - a.count)
   }, [filteredIncidents])
+
+  // Same data as typeDistribution but keyed for AI summary API (keeps existing API contract)
+  const platformDistribution = useMemo(
+    () =>
+      typeDistribution.reduce((acc, item) => {
+        acc[item.name] = item.count
+        return acc
+      }, {} as Record<string, number>),
+    [typeDistribution],
+  )
 
   // Calculate monitored breakdown by type (only for "Awaiting Feedback" status)
   const monitoredBreakdown = useMemo(() => {
@@ -554,10 +557,7 @@ export default function CubeXDashboardPage() {
           "Awaiting Feedback": statusCards.find((s) => s.label === "Awaiting Feedback")?.value || 0,
           "Closed": statusCards.find((s) => s.label === "Closed")?.value || 0,
         },
-        platformDistribution: platformDistribution.reduce((acc, item) => {
-          acc[item.name] = item.count
-          return acc
-        }, {} as Record<string, number>),
+        platformDistribution,
         monitoredIncidents: {
           total: monitoredIncidents,
           breakdown: monitoredBreakdown.reduce((acc, item) => {
@@ -622,7 +622,7 @@ export default function CubeXDashboardPage() {
       setIsGeneratingSummary(false)
       setCurrentStep(0)
     }
-  }, [filteredIncidents, statusCards, platformDistribution, monitoredIncidents, monitoredBreakdown, criticalSeverityCount, selectedOrgName, fromDate, toDate, toast])
+  }, [filteredIncidents, statusCards, platformDistribution, typeDistribution, monitoredIncidents, monitoredBreakdown, criticalSeverityCount, selectedOrgName, fromDate, toDate, toast])
 
   const kpiCards = useMemo(
     () => [
@@ -796,30 +796,30 @@ export default function CubeXDashboardPage() {
           <CardHeader className="border-b border-border/60">
             <CardTitle className="flex items-center gap-2">
               <PieChartIcon className="h-4 w-4 text-primary" />
-              Platform Distribution
+              Type Distribution
             </CardTitle>
-            <CardDescription>Share of incidents by channel.</CardDescription>
+            <CardDescription>Share of incidents by type.</CardDescription>
           </CardHeader>
           <CardContent className="grid gap-4 pt-4 md:grid-cols-[1.1fr_0.9fr]">
             <div className="md:hidden">
               <Select
-                value={mobilePlatform}
+                value={mobileTypeCategory}
                 onValueChange={(value) => {
-                  setMobilePlatform(value)
+                  setMobileTypeCategory(value)
                   router.push(
                     buildDashboardLink({
                       page: "threat-hub",
                       ...baseLinkParams,
-                      platform: value,
+                      category: value,
                     }),
                   )
                 }}
               >
                 <SelectTrigger>
-                  <SelectValue placeholder="Select channel" />
+                  <SelectValue placeholder="Select type" />
                 </SelectTrigger>
                 <SelectContent>
-                  {platformDistribution.map((item) => (
+                  {typeDistribution.map((item) => (
                     <SelectItem key={item.name} value={item.name}>
                       {item.name}
                     </SelectItem>
@@ -828,7 +828,7 @@ export default function CubeXDashboardPage() {
               </Select>
             </div>
             <div className="space-y-3 text-sm">
-              {platformDistribution.map((item) => (
+              {typeDistribution.map((item) => (
                 <UiTooltip key={item.name}>
                   <UiTooltipTrigger asChild>
                     <button
@@ -838,7 +838,7 @@ export default function CubeXDashboardPage() {
                           buildDashboardLink({
                             page: "threat-hub",
                             ...baseLinkParams,
-                            platform: item.name,
+                            category: item.name,
                           }),
                         )
                       }}
@@ -867,31 +867,31 @@ export default function CubeXDashboardPage() {
             <ResponsiveContainer width="100%" height={180}>
               <PieChart>
                 <Pie
-                  data={platformDistribution}
+                  data={typeDistribution}
                   dataKey="value"
                   innerRadius={45}
                   outerRadius={70}
-                  onMouseLeave={() => setPlatformActiveIndex(null)}
-                  onMouseEnter={(_, index) => setPlatformActiveIndex(index)}
+                  onMouseLeave={() => setTypeDistributionActiveIndex(null)}
+                  onMouseEnter={(_, index) => setTypeDistributionActiveIndex(index)}
                   onClick={(_, index) => {
-                    const entry = platformDistribution[index]
+                    const entry = typeDistribution[index]
                     if (!entry) return
                     router.push(
                       buildDashboardLink({
                         page: "threat-hub",
                         ...baseLinkParams,
-                        platform: entry.name,
+                        category: entry.name,
                       }),
                     )
                   }}
                 >
-                  {platformDistribution.map((entry, index) => (
+                  {typeDistribution.map((entry, index) => (
                     <Cell
                       key={entry.name}
                       fill={entry.color}
-                      opacity={platformActiveIndex === null || platformActiveIndex === index ? 1 : 0.3}
-                      stroke={platformActiveIndex === index ? "#8b5cf6" : "transparent"}
-                      strokeWidth={platformActiveIndex === index ? 2 : 0}
+                      opacity={typeDistributionActiveIndex === null || typeDistributionActiveIndex === index ? 1 : 0.3}
+                      stroke={typeDistributionActiveIndex === index ? "#8b5cf6" : "transparent"}
+                      strokeWidth={typeDistributionActiveIndex === index ? 2 : 0}
                     />
                   ))}
                 </Pie>
