@@ -14,7 +14,7 @@ import { Badge } from "@/components/ui/badge"
 import { useAssets } from "@/hooks/use-assets"
 import { useOrganizations } from "@/hooks/use-organizations"
 import { useCubeSightUI } from "@/hooks/use-cubesight-ui"
-import { toast } from "@/hooks/use-toast"
+import { toast } from "sonner"
 import { apiClient } from "@/lib/api-client"
 
 type AssetType =
@@ -183,16 +183,10 @@ export default function NewAssetPage() {
         // Normalize status to lowercase for comparison
         const normalizedStatus = jobStatus?.toLowerCase() || 'pending'
 
-        // Show toast message if status is running (or similar intermediate states)
+        // Show toast message when scan is running (or similar intermediate states)
         if (normalizedStatus === 'running' || normalizedStatus === 'inprogress' || normalizedStatus === 'processing') {
           if (lastShownStatus !== normalizedStatus) {
-            const statusMessage = jobStatusResponse.data?.message ||
-                                 jobStatusResponse.data?.job?.message ||
-                                 `Scan for ${assetName} is ${jobStatus}...`
-            toast({
-              title: "Scan in Progress",
-              description: statusMessage,
-            })
+            toast.info(`Scan running: Scan for "${assetName}" is in progress. This may take a few minutes.`)
             lastShownStatus = normalizedStatus
           }
         }
@@ -201,11 +195,8 @@ export default function NewAssetPage() {
         if (normalizedStatus === 'success' || normalizedStatus === 'completed') {
           const responseMessage = jobStatusResponse.data?.message ||
                                  jobStatusResponse.data?.job?.message ||
-                                 `Scan completed for ${assetName}`
-          toast({
-            title: "Scan Complete",
-            description: responseMessage,
-          })
+                                 `Scan completed successfully for "${assetName}".`
+          toast.success(responseMessage)
           break
         }
 
@@ -214,11 +205,7 @@ export default function NewAssetPage() {
           const responseMessage = jobStatusResponse.data?.message ||
                                  jobStatusResponse.data?.job?.message ||
                                  `Scan failed for ${assetName}`
-          toast({
-            title: "Scan Failed",
-            description: responseMessage,
-            variant: "destructive",
-          })
+          toast.error(responseMessage)
           break
         }
       } catch (err: any) {
@@ -230,11 +217,7 @@ export default function NewAssetPage() {
 
     // If still pending after max attempts
     if (jobStatus === 'pending' && pollAttempts >= maxPollAttempts) {
-      toast({
-        title: "Scan Pending",
-        description: `Scan for ${assetName} is still pending after ${maxPollAttempts * 10} seconds`,
-        variant: "destructive",
-      })
+      toast.warning(`Scan for "${assetName}" is still pending after ${maxPollAttempts * 10} seconds`)
     }
   }
 
@@ -243,11 +226,7 @@ export default function NewAssetPage() {
     
     // Validate that an organization is selected
     if (!orgIdForAsset) {
-      toast({
-        title: "Error",
-        description: "Please select an organization",
-        variant: "destructive",
-      })
+      toast.error("Please select an organization")
       return
     }
     
@@ -262,10 +241,7 @@ export default function NewAssetPage() {
       
       const result = await create(dataWithOrg)
       if (result) {
-        toast({
-          title: "Success",
-          description: "Asset created successfully",
-        })
+        toast.success("Asset created successfully")
 
         const orgIdString = typeof orgIdForAsset === 'string' ? orgIdForAsset : String(orgIdForAsset)
 
@@ -299,6 +275,9 @@ export default function NewAssetPage() {
 
           if (scanResponse && !scanResponse.error && scanResponse.data?.jobId) {
             const jobId = scanResponse.data.jobId
+            // Show toast when scan is triggered
+            const assetLabel = assetType === "hosts" ? "Hostname" : assetType === "certificates" ? "Certificate" : assetType === "ips" ? "IP" : "Open port"
+            toast.info(`Scan started: ${assetLabel} scan for "${scanIdentifier}" has been triggered. You'll be notified when it completes.`)
             // Poll job status in background (don't await to avoid blocking navigation)
             pollScanJobStatus(jobId, endpoint, scanIdentifier, assetType).catch((err) => {
               console.warn(`Error polling scan job for ${assetType}:`, err)
@@ -313,18 +292,10 @@ export default function NewAssetPage() {
 
         router.push("/assets")
       } else {
-        toast({
-          title: "Error",
-          description: "Failed to create asset",
-          variant: "destructive",
-        })
+        toast.error("Failed to create asset")
       }
     } catch (error: any) {
-      toast({
-        title: "Error",
-        description: error.message || "Failed to create asset",
-        variant: "destructive",
-      })
+      toast.error(error.message || "Failed to create asset")
     } finally {
       setIsSubmitting(false)
     }
