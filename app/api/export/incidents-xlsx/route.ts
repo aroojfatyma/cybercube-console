@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server"
 import { getAuthTokenFromRequest } from "@/lib/auth-utils"
 import type { IncidentForExport } from "@/app/cubex/threats-hub/utils/exportIncidents"
 import { HEADERS, rowFromIncident } from "@/app/cubex/threats-hub/utils/exportIncidents"
+import { getIncidentTypeDescription } from "@/lib/incident-type-descriptions"
 import * as XLSX from "xlsx"
 
 export async function POST(request: NextRequest) {
@@ -24,7 +25,14 @@ export async function POST(request: NextRequest) {
       )
     }
 
-    const rows = incidents.map(rowFromIncident)
+    const enriched: IncidentForExport[] = incidents.map((inc) => {
+      const summaryTrimmed = inc.summary?.trim()
+      if (summaryTrimmed) return inc
+      const typeDesc = getIncidentTypeDescription(inc.type)
+      return { ...inc, summary: typeDesc?.description ?? "" }
+    })
+
+    const rows = enriched.map(rowFromIncident)
     const worksheet = XLSX.utils.json_to_sheet(rows, { header: [...HEADERS] })
 
     const colWidths = HEADERS.map((h) => ({

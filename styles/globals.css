@@ -123,3 +123,13 @@
     @apply bg-background text-foreground;
   }
 }
+
+@keyframes pulse-scale {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(0.92); }
+}
+
+.animate-pulse-scale {
+  animation: pulse-scale 1.2s ease-in-out infinite;
+  display: inline-block; /* so transform applies correctly */
+}

@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react"
 import Link from "next/link"
-import { ArrowLeft, ExternalLink, Loader2, RefreshCw, Search } from "lucide-react"
+import { ArrowLeft, ChevronLeft, ChevronRight, ExternalLink, Loader2, RefreshCw, Search } from "lucide-react"
 
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -103,6 +103,9 @@ export default function SubmittedThreatsPage() {
   const [error, setError] = useState<string | null>(null)
   const [query, setQuery] = useState("")
   const [statusFilter, setStatusFilter] = useState<string>("all")
+  const [currentPage, setCurrentPage] = useState(1)
+  const [pageInput, setPageInput] = useState("1")
+  const [itemsPerPage, setItemsPerPage] = useState(25)
 
   const [approveOpen, setApproveOpen] = useState(false)
   const [approveIncidentId, setApproveIncidentId] = useState("")
@@ -263,6 +266,47 @@ export default function SubmittedThreatsPage() {
       return matchesStatus && matchesQuery
     })
   }, [query, rows, statusFilter])
+
+  const totalRows = filteredRows.length
+  const totalPages = Math.max(1, Math.ceil(totalRows / itemsPerPage))
+  const startIndex = (currentPage - 1) * itemsPerPage
+  const endIndex = startIndex + itemsPerPage
+  const paginatedRows = useMemo(
+    () => filteredRows.slice(startIndex, endIndex),
+    [filteredRows, startIndex, endIndex],
+  )
+
+  useEffect(() => {
+    setCurrentPage(1)
+    setPageInput("1")
+  }, [filteredRows.length, itemsPerPage])
+
+  useEffect(() => {
+    setPageInput(String(currentPage))
+  }, [currentPage])
+
+  const startItem = totalRows === 0 ? 0 : startIndex + 1
+  const endItem = Math.min(endIndex, totalRows)
+
+  const handlePageInputChange = (value: string) => {
+    setPageInput(value)
+  }
+
+  const handlePageInputSubmit = () => {
+    const maxPages = Math.max(1, totalPages)
+    const pageNum = parseInt(pageInput, 10)
+    if (!isNaN(pageNum) && pageNum >= 1 && pageNum <= maxPages) {
+      setCurrentPage(pageNum)
+    } else {
+      setPageInput(String(currentPage))
+    }
+  }
+
+  const handlePageInputKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === "Enter") handlePageInputSubmit()
+  }
+
+  const showOrgPill = orgIdsToFetch.length > 1
 
   const canTakeAction = (row: SubmittedThreatRow) => {
     const key = statusKey(row.status)
@@ -494,11 +538,12 @@ export default function SubmittedThreatsPage() {
               {isLoading ? "Loading submitted threats..." : "No submitted threats found for this scope."}
             </div>
           ) : (
+            <>
             <div className="rounded-xl border border-border/60">
               <Table>
                 <TableHeader>
                   <TableRow>
-                    <TableHead>Organization</TableHead>
+                    <TableHead>ID</TableHead>
                     <TableHead>URL</TableHead>
                     <TableHead>Submitted</TableHead>
                     <TableHead>Status</TableHead>
@@ -506,23 +551,35 @@ export default function SubmittedThreatsPage() {
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {filteredRows.map((row) => (
+                  {paginatedRows.map((row) => (
                     <TableRow key={`${row.organizationId}-${row.apiId}`}>
-                      <TableCell className="font-semibold text-foreground">{row.organizationName}</TableCell>
+                      <TableCell className="font-mono text-xs text-foreground">
+                        {row.incidentId ?? row.publicId ?? row.apiId}
+                      </TableCell>
                       <TableCell className="max-w-[520px] whitespace-normal text-sm text-foreground">
-                        {row.url ? (
-                          <a
-                            href={resolveIndicatorHref(row.url) ?? "#"}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="inline-flex items-center gap-2 text-primary hover:underline"
-                          >
-                            {row.url}
-                            <ExternalLink className="h-3.5 w-3.5" />
-                          </a>
-                        ) : (
-                          <span className="text-muted-foreground">—</span>
-                        )}
+                        <div className="flex flex-wrap items-center gap-2">
+                          {row.url ? (
+                            <a
+                              href={resolveIndicatorHref(row.url) ?? "#"}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="inline-flex items-center gap-2 text-primary hover:underline"
+                            >
+                              {row.url}
+                              <ExternalLink className="h-3.5 w-3.5 shrink-0" />
+                            </a>
+                          ) : (
+                            <span className="text-muted-foreground">—</span>
+                          )}
+                          {showOrgPill && (
+                            <Badge
+                              variant="outline"
+                              className="shrink-0 border-[#5B21B6] bg-[#6A2FB4] text-[#C38FFF] text-xs font-normal"
+                            >
+                              {row.organizationName}
+                            </Badge>
+                          )}
+                        </div>
                         {row.notes ? (
                           <p className="mt-1 text-xs text-muted-foreground line-clamp-2">{row.notes}</p>
                         ) : null}
@@ -578,6 +635,78 @@ export default function SubmittedThreatsPage() {
                 </TableBody>
               </Table>
             </div>
+
+            {totalRows > 0 && (
+              <div className="flex flex-col gap-3 rounded-lg border border-border bg-card/60 p-3 sm:flex-row sm:items-center sm:justify-between">
+                <div className="flex items-center gap-2">
+                  <Select
+                    value={itemsPerPage.toString()}
+                    onValueChange={(value) => {
+                      setItemsPerPage(parseInt(value, 10))
+                      setCurrentPage(1)
+                      setPageInput("1")
+                    }}
+                  >
+                    <SelectTrigger className="w-20 h-8 text-sm">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="10">10</SelectItem>
+                      <SelectItem value="25">25</SelectItem>
+                      <SelectItem value="50">50</SelectItem>
+                      <SelectItem value="100">100</SelectItem>
+                    </SelectContent>
+                  </Select>
+                  <span className="text-sm text-muted-foreground">per page</span>
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <span className="text-sm text-muted-foreground">
+                    Showing {startItem}-{endItem} of {totalRows.toLocaleString()} threats
+                  </span>
+
+                  {totalPages > 1 && (
+                    <>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className="bg-transparent"
+                        disabled={currentPage <= 1}
+                        onClick={() => setCurrentPage((prev) => Math.max(prev - 1, 1))}
+                      >
+                        <ChevronLeft className="w-4 h-4" />
+                      </Button>
+
+                      <div className="flex items-center gap-1 sm:gap-2 px-2 sm:px-4">
+                        <span className="text-sm text-muted-foreground">Page</span>
+                        <Input
+                          type="number"
+                          min={1}
+                          max={totalPages}
+                          value={pageInput}
+                          onChange={(e) => handlePageInputChange(e.target.value)}
+                          onKeyDown={handlePageInputKeyDown}
+                          onBlur={handlePageInputSubmit}
+                          className="w-16 h-8 text-center text-sm [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none [-moz-appearance:textfield]"
+                        />
+                        <span className="text-sm text-muted-foreground">of {totalPages}</span>
+                      </div>
+
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className="bg-transparent"
+                        disabled={currentPage >= totalPages || totalRows === 0}
+                        onClick={() => setCurrentPage((prev) => Math.min(prev + 1, totalPages))}
+                      >
+                        <ChevronRight className="w-4 h-4" />
+                      </Button>
+                    </>
+                  )}
+                </div>
+              </div>
+            )}
+            </>
           )}
         </CardContent>
       </Card>

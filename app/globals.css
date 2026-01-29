@@ -433,6 +433,16 @@
   opacity: 0.7;
 }
 
+@keyframes pulse-scale {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(0.92); }
+}
+
+.animate-pulse-scale {
+  animation: pulse-scale 1.2s ease-in-out infinite;
+  display: inline-block;
+}
+
 @layer base {
   * {
     @apply border-border outline-ring/50;

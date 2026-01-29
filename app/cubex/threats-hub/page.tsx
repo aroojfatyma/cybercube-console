@@ -76,6 +76,7 @@ import {
 } from "@/components/ui/dialog"
 import {
   AlertTriangle,
+  Archive,
   CheckCircle2,
   ChevronDown,
   ChevronLeft,
@@ -94,6 +95,7 @@ import {
   Pencil,
   RefreshCw,
   ShieldAlert,
+  ShieldCheck,
   Sparkles,
   Settings,
   Table2,
@@ -138,12 +140,12 @@ const severityMap: Record<string, "destructive" | "default" | "secondary" | "out
   Low: "outline",
 }
 
-/** Severity chip colors – must match workspace (FindingTable) exactly. */
+/** Severity chip colors (hex + white text). */
 const severityChipStyles: Record<string, string> = {
-  Critical: "bg-[#EF3A5F] text-white border-transparent",
-  High: "bg-[#C75A00] text-white border-transparent",
-  Medium: "bg-[#E6A000] text-white border-transparent",
-  Low: "border-border bg-transparent text-foreground",
+  Critical: "bg-[#DC2626] text-white border-transparent",
+  High: "bg-[#EA580C] text-white border-transparent",
+  Medium: "bg-[#CA8A04] text-white border-transparent",
+  Low: "bg-[#374151] text-white border-transparent",
   Info: "border-sky-500/40 bg-sky-500/15 text-sky-200",
 }
 
@@ -154,11 +156,32 @@ const statusChipStyles: Record<string, string> = {
   "Work In Progress": "border-amber-500/40 bg-amber-500/15 text-amber-200",
   "Awaiting Feedback": "border-sky-500/40 bg-sky-500/15 text-sky-200",
   "Takedown Requested": "border-cyan-500/40 bg-cyan-500/15 text-cyan-200",
+  "Takedown Completed": "border-[#0F766E]/50 bg-[#0F766E]/20 text-[#0F766E] dark:border-[#0F766E]/60 dark:bg-[#0F766E]/25 dark:text-teal-200",
   Resolved: "border-emerald-500/40 bg-emerald-500/15 text-emerald-200",
   Closed: "border-red-500/50 bg-red-500/20 text-red-200",
   "To Check By Customer": "border-amber-500/40 bg-amber-500/15 text-amber-200",
   Approved: "border-emerald-500/40 bg-emerald-500/15 text-emerald-200",
   Monitoring: "border-sky-500/40 bg-sky-500/15 text-sky-200",
+}
+
+const statusIcons: Record<string, React.ComponentType<{ className?: string }>> = {
+  "Awaiting Feedback": Clock,
+  "Work In Progress": Loader2,
+  "Takedown Completed": ShieldCheck,
+  Closed: Archive,
+}
+
+function StatusChip({ status, className = "" }: { status: string; className?: string }) {
+  const Icon = statusIcons[status]
+  const chipClass = statusChipStyles[status] ?? "border-border bg-muted/30 text-foreground"
+  return (
+    <span
+      className={`inline-flex items-center rounded-full border px-2.5 py-1 text-xs font-semibold ${chipClass} ${className}`}
+    >
+      {Icon && <Icon className="mr-1.5 h-3.5 w-3.5 shrink-0" />}
+      {status}
+    </span>
+  )
 }
 
 function formatLocalDateTime(value: string | null | undefined): string {
@@ -1367,6 +1390,43 @@ export default function ThreatsHubPage() {
         <div className="flex flex-wrap items-center gap-3">
           <h1 className="text-3xl font-bold text-balance">Threats Hub</h1>
           <Badge variant="secondary">{incidentRows.length} Incidents</Badge>
+          <span
+            className={
+              statusFilter !== "Awaiting Feedback" && awaitingFeedbackCount > 0
+                ? "inline-block animate-pulse-scale"
+                : "inline-block"
+            }
+          >
+            <Button
+              variant={statusFilter === "Awaiting Feedback" ? "secondary" : "default"}
+              size="sm"
+              className={
+                statusFilter !== "Awaiting Feedback" && awaitingFeedbackCount > 0
+                  ? "h-8 px-2.5 text-xs bg-amber-400 text-amber-950 hover:bg-amber-500 focus-visible:ring-amber-500/50 dark:bg-amber-500 dark:text-amber-950 dark:hover:bg-amber-600"
+                  : statusFilter === "Awaiting Feedback"
+                    ? "h-8 px-2.5 text-xs"
+                    : "h-8 px-2.5 text-xs bg-amber-500/80 text-amber-950 hover:bg-amber-500 dark:bg-amber-600/80 dark:text-amber-950"
+              }
+              onClick={() =>
+                setStatusFilter(statusFilter === "Awaiting Feedback" ? "all" : "Awaiting Feedback")
+              }
+            >
+              <MessageSquare className="mr-1.5 h-3.5 w-3.5" />
+              Awaiting Feedback
+              {awaitingFeedbackCount > 0 && (
+                <Badge
+                  variant="secondary"
+                  className={
+                    statusFilter !== "Awaiting Feedback"
+                      ? "ml-1.5 border-0 bg-amber-900/25 text-amber-950 text-[10px] dark:bg-amber-950/30 dark:text-amber-100"
+                      : "ml-1.5 text-[10px]"
+                  }
+                >
+                  {awaitingFeedbackCount}
+                </Badge>
+              )}
+            </Button>
+          </span>
         </div>
       </div>
 
@@ -1413,33 +1473,6 @@ export default function ThreatsHubPage() {
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-3">
-            <Button
-              variant={statusFilter === "Awaiting Feedback" ? "secondary" : "default"}
-              size="sm"
-              className={
-                statusFilter !== "Awaiting Feedback"
-                  ? "bg-sky-500 text-white hover:bg-sky-600 focus-visible:ring-sky-500/50"
-                  : ""
-              }
-              onClick={() =>
-                setStatusFilter(statusFilter === "Awaiting Feedback" ? "all" : "Awaiting Feedback")
-              }
-            >
-              <MessageSquare className="mr-2 h-4 w-4" />
-              Awaiting Feedback
-              {awaitingFeedbackCount > 0 && (
-                <Badge
-                  variant="secondary"
-                  className={
-                    statusFilter !== "Awaiting Feedback"
-                      ? "ml-2 border-0 bg-white/25 text-white hover:bg-white/35"
-                      : "ml-2"
-                  }
-                >
-                  {awaitingFeedbackCount}
-                </Badge>
-              )}
-            </Button>
             <div className="flex items-center gap-2 text-xs text-muted-foreground">
               <Checkbox checked={headerCheckboxState} onCheckedChange={toggleSelectAllFiltered} />
               <span>Select all</span>
@@ -1758,7 +1791,10 @@ export default function ThreatsHubPage() {
                                 {selectedOrganizations.length !== 1 && (
                                   <>
                                     <span className="text-xs text-muted-foreground">•</span>
-                                    <Badge variant="outline" className="text-[11px]">
+                                    <Badge
+                                      variant="outline"
+                                      className="border-[#5B21B6] bg-[#6A2FB4] text-[11px] text-[#C38FFF]"
+                                    >
                                       {incident.organizationName}
                                     </Badge>
                                   </>
@@ -1840,14 +1876,7 @@ export default function ThreatsHubPage() {
                             </div>
                             <div className="rounded-lg border border-border/70 bg-muted/10 px-3 py-2">
                               <p className="text-[11px] uppercase tracking-wide text-muted-foreground">Status</p>
-                              <span
-                                className={`mt-1 inline-flex items-center rounded-full border px-2.5 py-1 text-xs font-semibold ${
-                                  statusChipStyles[incident.status] ??
-                                  "border-border bg-muted/30 text-foreground"
-                                }`}
-                              >
-                                {incident.status}
-                              </span>
+                              <StatusChip status={incident.status} className="mt-1" />
                             </div>
                           </div>
 
@@ -1943,7 +1972,7 @@ export default function ThreatsHubPage() {
                                 {selectedOrganizations.length !== 1 ? (
                                   <Badge
                                     variant="outline"
-                                    className="w-fit bg-purple-500/20 text-purple-400 border-purple-500/50"
+                                    className="w-fit border-[#5B21B6] bg-[#6A2FB4] text-[#C38FFF]"
                                   >
                                     {incident.organizationName}
                                   </Badge>
@@ -1980,14 +2009,7 @@ export default function ThreatsHubPage() {
                           )}
                           {visibleColumns.status && (
                             <TableCell>
-                              <span
-                                className={`inline-flex items-center rounded-full border px-2.5 py-1 text-xs font-semibold ${
-                                  statusChipStyles[incident.status] ??
-                                  "border-border bg-muted/30 text-foreground"
-                                }`}
-                              >
-                                {incident.status}
-                              </span>
+                              <StatusChip status={incident.status} />
                             </TableCell>
                           )}
                           {visibleColumns.created && (
@@ -2973,15 +2995,7 @@ export default function ThreatsHubPage() {
                     ))}
                 </SelectContent>
               </Select>
-              {bulkStatus && (
-                <span
-                  className={`inline-flex items-center rounded-full border px-2.5 py-1 text-xs font-semibold ${
-                    statusChipStyles[bulkStatus] ?? "border-border bg-muted/30 text-foreground"
-                  }`}
-                >
-                  {bulkStatus}
-                </span>
-              )}
+              {bulkStatus && <StatusChip status={bulkStatus} />}
             </div>
           )}
 
@@ -3252,13 +3266,7 @@ function SheetHeaderTitle({
       <div className="flex flex-wrap items-center gap-2">
         <Badge variant="outline">#{id}</Badge>
         <Badge variant={severityMap[severity] ?? "secondary"}>{severity}</Badge>
-        <Badge
-          className={`border px-2.5 py-1 text-xs font-semibold ${
-            statusChipStyles[status] ?? "border-border bg-muted/30 text-foreground"
-          }`}
-        >
-          {status}
-        </Badge>
+        <StatusChip status={status} />
       </div>
       <a href={url} target="_blank" rel="noreferrer" className="block text-sm text-primary hover:underline break-all">
         {url}

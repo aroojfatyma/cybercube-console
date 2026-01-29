@@ -477,26 +477,26 @@ export function FindingTable({
                           const severity = finding.severity
                           if (severity === "Critical") {
                             return (
-                              <Badge className="bg-[#EF3A5F] text-white border-transparent">
+                              <Badge className="bg-[#DC2626] text-white border-transparent">
                                 {severity}
                               </Badge>
                             )
                           } else if (severity === "High") {
                             return (
-                              <Badge className="bg-[#C75A00] text-white border-transparent">
+                              <Badge className="bg-[#EA580C] text-white border-transparent">
                                 {severity}
                               </Badge>
                             )
                           } else if (severity === "Medium") {
                             return (
-                              <Badge className="bg-[#E6A000] text-white border-transparent">
+                              <Badge className="bg-[#CA8A04] text-white border-transparent">
                                 {severity}
                               </Badge>
                             )
                           } else {
-                            // Low - transparent and unfilled (outline variant)
+                            // Low
                             return (
-                              <Badge variant="outline">
+                              <Badge className="bg-[#374151] text-white border-transparent">
                                 {severity}
                               </Badge>
                             )
