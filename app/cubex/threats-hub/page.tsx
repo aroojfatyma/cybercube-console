@@ -30,6 +30,7 @@ import {
 } from "@/components/ui/select"
 import { useOrganizations } from "@/hooks/use-organizations"
 import { useThreatHubUI } from "@/hooks/use-threat-hub-ui"
+import { useThreatsHubItemsPerPage } from "@/hooks/use-threats-hub-items-per-page"
 import { useThreats, type Incident, type Comment, type TimelineEvent } from "@/hooks/use-threats"
 import { SubmitThreatDialog } from "@/app/cubex/threats-hub/components/SubmitThreatDialog"
 import { exportIncidentsToXlsx } from "@/app/cubex/threats-hub/utils/exportIncidents"
@@ -334,7 +335,7 @@ export default function ThreatsHubPage() {
   })
   const [currentPage, setCurrentPage] = useState<number>(1)
   const [pageInput, setPageInput] = useState("1")
-  const [itemsPerPage, setItemsPerPage] = useState<number>(25)
+  const [itemsPerPage, setItemsPerPage] = useThreatsHubItemsPerPage()
   const [preAuthDrawerOpen, setPreAuthDrawerOpen] = useState(false)
   const [preAuthOrgId, setPreAuthOrgId] = useState<string>("")
   const [preAuthRules, setPreAuthRules] = useState<Record<string, boolean>>({})

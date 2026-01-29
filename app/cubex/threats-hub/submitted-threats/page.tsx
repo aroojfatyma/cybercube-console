@@ -23,6 +23,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select"
+import { useThreatsHubItemsPerPage } from "@/hooks/use-threats-hub-items-per-page"
 import {
   Table,
   TableBody,
@@ -105,7 +106,7 @@ export default function SubmittedThreatsPage() {
   const [statusFilter, setStatusFilter] = useState<string>("all")
   const [currentPage, setCurrentPage] = useState(1)
   const [pageInput, setPageInput] = useState("1")
-  const [itemsPerPage, setItemsPerPage] = useState(25)
+  const [itemsPerPage, setItemsPerPage] = useThreatsHubItemsPerPage()
 
   const [approveOpen, setApproveOpen] = useState(false)
   const [approveIncidentId, setApproveIncidentId] = useState("")
