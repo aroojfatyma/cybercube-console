@@ -1411,7 +1411,7 @@ export default function ThreatsHubPage() {
                 setStatusFilter(statusFilter === "Awaiting Feedback" ? "all" : "Awaiting Feedback")
               }
             >
-              <MessageSquare className="mr-1.5 h-3.5 w-3.5" />
+              <Clock className="mr-1.5 h-3.5 w-3.5" />
               Awaiting Feedback
               {awaitingFeedbackCount > 0 && (
                 <Badge
