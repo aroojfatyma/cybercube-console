@@ -33,6 +33,7 @@ import { useThreatHubUI } from "@/hooks/use-threat-hub-ui"
 import { useThreats, type Incident, type Comment, type TimelineEvent } from "@/hooks/use-threats"
 import { SubmitThreatDialog } from "@/app/cubex/threats-hub/components/SubmitThreatDialog"
 import { exportIncidentsToXlsx } from "@/app/cubex/threats-hub/utils/exportIncidents"
+import { getIncidentTypeDescription } from "@/lib/incident-type-descriptions"
 import { apiClient } from "@/lib/api-client"
 import { extractArrayData } from "@/lib/api-utils"
 import { getAuthToken } from "@/lib/utils"
@@ -2213,9 +2214,30 @@ export default function ThreatsHubPage() {
                     Incident Description
                     {isDescriptionExpanded ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
                   </button>
-                  {isDescriptionExpanded && (
-                    <p className="mt-3 text-sm text-muted-foreground">{selectedIncident.summary}</p>
-                  )}
+                  {isDescriptionExpanded && (() => {
+                    const typeDesc = getIncidentTypeDescription(selectedIncident.type)
+                    if (typeDesc) {
+                      return (
+                        <div className="mt-3 space-y-3 text-sm">
+                          <p className="font-medium text-foreground">{typeDesc.title}</p>
+                          <p className="text-muted-foreground">{typeDesc.description}</p>
+                          <div>
+                            <p className="font-medium text-foreground">CubeMatrix Insight</p>
+                            <p className="mt-1 text-muted-foreground">{typeDesc.cubeMatrixInsight}</p>
+                          </div>
+                          <p className="text-muted-foreground">
+                            <span className="font-medium text-foreground">Scam Stage: </span>
+                            {typeDesc.scamStage}
+                          </p>
+                        </div>
+                      )
+                    }
+                    return (
+                      <p className="mt-3 text-sm text-muted-foreground">
+                        {selectedIncident.summary || "No description available."}
+                      </p>
+                    )
+                  })()}
                 </div>
 
                 <div className="space-y-3">

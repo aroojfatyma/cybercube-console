@@ -1,0 +1,158 @@
+{
+  "Phishing": {
+    "title": "Phishing",
+    "description": "Phishing attempts that impersonate the organization or leverage its brand to steal credentials, payment details, or sensitive data. These campaigns often use emails, fake login pages, or malicious links to trick victims.",
+    "cubeMatrixInsight": "This activity belongs to the Distribution stage, where attackers use trusted-looking channels to reach victims and harvest credentials or data.",
+    "scamStage": "Distribution"
+  },
+  "Brand Impersonation": {
+    "title": "Brand Impersonation",
+    "description": "Unauthorized use of the organization's brand, logos, or identity to deceive users. This can appear on social media, websites, or ads and is used to build false trust or direct traffic to malicious or fraudulent content.",
+    "cubeMatrixInsight": "This activity belongs to the Distribution stage, where attackers exploit brand trust to reach and engage potential victims.",
+    "scamStage": "Distribution"
+  },
+  "VVIP Impersonation": {
+    "title": "VVIP Impersonation",
+    "description": "Impersonation of very high-profile individuals (executives, public figures) associated with the organization. Often used in Business Email Compromise (BEC) or authority-based fraud to pressure victims into compliance.",
+    "cubeMatrixInsight": "This activity belongs to the Engagement stage, where authority and urgency are used to drive victim action.",
+    "scamStage": "Engagement"
+  },
+  "Cloned Sites": {
+    "title": "Cloned Sites",
+    "description": "Websites that replicate the look and feel of the organization's legitimate sites. Used to harvest credentials, distribute malware, or conduct payment fraud by misleading users who believe they are on the real site.",
+    "cubeMatrixInsight": "This activity belongs to the Distribution stage, where fake assets are used to capture victim trust and data.",
+    "scamStage": "Distribution"
+  },
+  "Rogue Ads": {
+    "title": "Rogue Ads",
+    "description": "Advertisements that misuse the organization's brand or target its audience with malicious or fraudulent offers. These can appear on social media, search, or display networks and often lead to phishing or scam pages.",
+    "cubeMatrixInsight": "This activity belongs to the Distribution stage, where paid channels are used to drive traffic to fraudulent or malicious destinations.",
+    "scamStage": "Distribution"
+  },
+  "Fake Social Accounts": {
+    "title": "Fake Social Accounts",
+    "description": "Social media accounts that impersonate the organization, its employees, or its brand. Used to spread misinformation, run support scams, or direct followers to phishing or malicious links.",
+    "cubeMatrixInsight": "This activity belongs to the Distribution stage, where social platforms are used to build false trust and reach victims.",
+    "scamStage": "Distribution"
+  },
+  "Leaks": {
+    "title": "Leaks",
+    "description": "Exposure of the organization's sensitive data—documents, credentials, source code, or PII—on public or semi-public channels. Includes accidental exposure, breached data, or intentional leaks.",
+    "cubeMatrixInsight": "This activity belongs to the Post-Exploitation stage, where exposed data is used or traded to cause harm or enable further attacks.",
+    "scamStage": "Post-Exploitation"
+  },
+  "Impersonated Domain": {
+    "title": "Impersonated Domain",
+    "description": "Domains registered to mimic the organization's legitimate domains (typosquatting, homograph, or similar). Used to host phishing sites, send spoofed emails, or conduct credential harvesting.",
+    "cubeMatrixInsight": "This activity belongs to the Distribution stage, where domain similarity is used to deceive users and direct them to malicious infrastructure.",
+    "scamStage": "Distribution"
+  },
+  "Bogus Site": {
+    "title": "Bogus Site",
+    "description": "Fake or fraudulent websites that present themselves as legitimate services related to the organization. Used for credential theft, payment fraud, or malware distribution under the guise of official or partner sites.",
+    "cubeMatrixInsight": "This activity belongs to the Distribution stage, where counterfeit web presence is used to capture victim trust and data.",
+    "scamStage": "Distribution"
+  },
+  "Clone Site": {
+    "title": "Clone Site",
+    "description": "Sites that clone the organization's web presence or key pages. Often used to harvest login credentials or payment details by redirecting or misleading users who believe they are on the real site.",
+    "cubeMatrixInsight": "This activity belongs to the Distribution stage, where visual and structural mimicry is used to deceive victims.",
+    "scamStage": "Distribution"
+  },
+  "Fake Survey": {
+    "title": "Fake Survey",
+    "description": "Surveys or forms that impersonate the organization or its partners to collect personal data, credentials, or payment information. Often distributed via email or social links with incentives or urgency.",
+    "cubeMatrixInsight": "This activity belongs to the Engagement stage, where data collection is disguised as legitimate feedback or rewards.",
+    "scamStage": "Engagement"
+  },
+  "Malicious Redirect": {
+    "title": "Malicious Redirect",
+    "description": "Links or pages that redirect users to phishing, malware, or scam destinations. May use the organization's brand or domain in the path or referrer to appear trustworthy before the redirect.",
+    "cubeMatrixInsight": "This activity belongs to the Distribution stage, where redirects are used to move victims from trusted contexts to malicious endpoints.",
+    "scamStage": "Distribution"
+  },
+  "Social Media Ads": {
+    "title": "Social Media Ads",
+    "description": "Paid social media content that misuses the organization's brand or targets its audience with fraudulent or malicious offers. Often leads to phishing, fake shops, or credential harvesters.",
+    "cubeMatrixInsight": "This activity belongs to the Distribution stage, where social ad inventory is used to drive traffic to fraudulent or malicious destinations.",
+    "scamStage": "Distribution"
+  },
+  "Google Ads": {
+    "title": "Google Ads",
+    "description": "Search or display ads that impersonate the organization or bid on its brand terms to send users to phishing, scam, or malicious sites. Commonly used to capture users searching for the real brand.",
+    "cubeMatrixInsight": "This activity belongs to the Distribution stage, where search and display ads are used to intercept and redirect potential victims.",
+    "scamStage": "Distribution"
+  },
+  "Exposed Docs": {
+    "title": "Exposed Docs",
+    "description": "Internal or confidential documents belonging to the organization that have been exposed publicly or to unauthorized parties. Part of the broader Leaks category; can include strategy, contracts, or PII.",
+    "cubeMatrixInsight": "This activity belongs to the Post-Exploitation stage, where exposed documents are used to cause reputational or operational harm.",
+    "scamStage": "Post-Exploitation"
+  },
+  "Exposed Emails": {
+    "title": "Exposed Emails",
+    "description": "Email addresses, threads, or credentials associated with the organization that have been leaked or exposed. Often found in breach dumps or paste sites and used for further phishing or account takeover.",
+    "cubeMatrixInsight": "This activity belongs to the Post-Exploitation stage, where exposed communications and credentials enable follow-on attacks.",
+    "scamStage": "Post-Exploitation"
+  },
+  "Exposed Tokens": {
+    "title": "Exposed Tokens",
+    "description": "API keys, tokens, or other secrets belonging to the organization that have been exposed in code, configs, or public repositories. Can lead to unauthorized access to systems or data.",
+    "cubeMatrixInsight": "This activity belongs to the Post-Exploitation stage, where exposed credentials are used to gain or extend access.",
+    "scamStage": "Post-Exploitation"
+  },
+  "Exposed Repositories": {
+    "title": "Exposed Repositories",
+    "description": "Source code or internal repositories that have been made public or leaked. Can expose intellectual property, credentials, or vulnerabilities that attackers then exploit.",
+    "cubeMatrixInsight": "This activity belongs to the Post-Exploitation stage, where exposed code and configs enable further targeting or exploitation.",
+    "scamStage": "Post-Exploitation"
+  },
+  "Exposed Buckets": {
+    "title": "Exposed Buckets",
+    "description": "Cloud storage buckets or object storage that are misconfigured or leaked, exposing the organization's data to the internet. Often contain sensitive files, backups, or PII.",
+    "cubeMatrixInsight": "This activity belongs to the Post-Exploitation stage, where exposed storage is used to access or exfiltrate data.",
+    "scamStage": "Post-Exploitation"
+  },
+  "Exposed Pastes": {
+    "title": "Exposed Pastes",
+    "description": "Sensitive content—credentials, configs, or PII—posted to paste sites or similar. Often the result of developer error or insider action and used by attackers for reconnaissance or access.",
+    "cubeMatrixInsight": "This activity belongs to the Post-Exploitation stage, where pasted data is harvested for follow-on attacks.",
+    "scamStage": "Post-Exploitation"
+  },
+  "Fake Hiring": {
+    "title": "Fake Hiring",
+    "description": "Job postings or recruitment campaigns that impersonate the organization to collect resumes, personal data, or payments from candidates. Often used for identity theft or advance-fee fraud.",
+    "cubeMatrixInsight": "This activity belongs to the Engagement stage, where fake opportunities are used to collect victim data or payments.",
+    "scamStage": "Engagement"
+  },
+  "Rogue Apps": {
+    "title": "Rogue Apps",
+    "description": "Mobile or web applications that impersonate the organization or its services. Used to steal credentials, distribute malware, or collect payment or personal data under the guise of an official app.",
+    "cubeMatrixInsight": "This activity belongs to the Distribution stage, where fake applications are used to reach and compromise victims.",
+    "scamStage": "Distribution"
+  },
+  "Lead Generation": {
+    "title": "Lead Generation",
+    "description": "Fake or fraudulent lead-gen campaigns that use the organization's brand to collect contact details, forms, or payments. Often tied to affiliate fraud or data harvesting for follow-on scams.",
+    "cubeMatrixInsight": "This activity belongs to the Engagement stage, where lead forms and offers are used to capture victim data or payments.",
+    "scamStage": "Engagement"
+  },
+  "Email Fraud": {
+    "title": "Email Fraud",
+    "description": "Emails that impersonate the organization and appear to come from a trusted or legitimate source. These messages are commonly used to initiate phishing attacks, payment fraud, or account takeover attempts by abusing trust in familiar communications.",
+    "cubeMatrixInsight": "This activity belongs to the Distribution stage, where attackers use trusted communication channels to reach victims.",
+    "scamStage": "Distribution"
+  },
+  "Fake Location": {
+    "title": "Fake Location",
+    "description": "Fake business listings, map entries, or location-based content that impersonate the organization's physical presence. Used to redirect customers to fraudulent sites, phone numbers, or in-person scams.",
+    "cubeMatrixInsight": "This activity belongs to the Distribution stage, where location and local search are used to direct victims to fraudulent or malicious endpoints.",
+    "scamStage": "Distribution"
+  },
+  "Malware": {
+    "title": "Malware",
+    "description": "Malicious software that is distributed using the organization's brand, domain, or assets. Includes trojans, ransomware, or stealers delivered via fake updates, attachments, or links that reference the organization.",
+    "cubeMatrixInsight": "This activity belongs to the Distribution stage, where brand or trust is abused to deliver malware to victims.",
+    "scamStage": "Distribution"
+  }
+}
