@@ -31,11 +31,11 @@ export function AssetsOverviewCard() {
                     <div className="absolute w-[150px] h-[150px] sm:w-[170px] sm:h-[170px] md:w-[180px] md:h-[180px] lg:w-[190px] lg:h-[190px] border border-primary/10 rounded-full animate-spin-slow" />
                     <div className="absolute w-[110px] h-[110px] sm:w-[130px] sm:h-[130px] md:w-[135px] md:h-[135px] lg:w-[140px] lg:h-[140px] border border-primary/20 rounded-full animate-spin-reverse-slow" />
 
-                    {/* Central Node - scaled for console */}
-                    <div className="relative w-28 h-28 sm:w-32 sm:h-32 md:w-36 md:h-36 lg:w-36 lg:h-36 rounded-full bg-background/80 backdrop-blur-2xl border border-white/20 shadow-2xl flex flex-col items-center justify-center z-20 group-hover:scale-105 transition-transform duration-500">
+                    {/* Central Node – Total Assets bubble */}
+                    <div className="relative w-20 h-20 sm:w-24 sm:h-24 md:w-28 md:h-28 lg:w-28 lg:h-28 rounded-full bg-background/80 backdrop-blur-2xl border border-white/20 shadow-2xl flex flex-col items-center justify-center z-20 group-hover:scale-105 transition-transform duration-500">
                         <div className="absolute inset-0 rounded-full bg-gradient-to-br from-primary/10 to-transparent opacity-50" />
-                        <span className="text-xl sm:text-2xl md:text-2xl lg:text-3xl font-semibold tracking-tight text-foreground tabular-nums relative z-10">1,230</span>
-                        <span className="text-xs text-primary mt-1 relative z-10">Total Assets</span>
+                        <span className="text-base sm:text-lg md:text-xl lg:text-xl font-semibold tracking-tight text-foreground tabular-nums relative z-10">1,230</span>
+                        <span className="text-[10px] sm:text-xs text-primary mt-0.5 relative z-10">Total Assets</span>
                     </div>
 
                     {/* Orbiting Satellite Nodes */}
