@@ -510,3 +510,127 @@
 .landing-page-gradient {
   background: linear-gradient(160deg, rgba(34, 26, 61, 0.95) 0%, rgba(43, 31, 77, 0.97) 45%, rgba(39, 28, 71, 0.96) 100%);
 }
+
+/* Cubesight dashboard cards (modern-dashboard style, console theme) */
+@keyframes float {
+  0%, 100% { transform: translateY(0px); }
+  50% { transform: translateY(-8px); }
+}
+
+@keyframes pulse-glow {
+  0%, 100% { opacity: 0.5; transform: scale(1); }
+  50% { opacity: 0.8; transform: scale(1.05); }
+}
+
+@keyframes spin-slow {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+@keyframes spin-reverse-slow {
+  from { transform: rotate(360deg); }
+  to { transform: rotate(0deg); }
+}
+
+@keyframes fadeInUp {
+  from { opacity: 0; transform: translateY(20px); filter: blur(4px); }
+  to { opacity: 1; transform: translateY(0); filter: blur(0); }
+}
+
+@keyframes fadeInLeft {
+  from { opacity: 0; transform: translateX(-16px); }
+  to { opacity: 1; transform: translateX(0); }
+}
+
+@keyframes draw-circle-fast {
+  from { stroke-dashoffset: 490; }
+  to { stroke-dashoffset: 138; }
+}
+
+@keyframes draw-line {
+  from { stroke-dasharray: 0 1000; }
+  to { stroke-dasharray: 1000 0; }
+}
+
+.animate-float {
+  animation: float 6s ease-in-out infinite;
+}
+
+.animate-pulse-glow {
+  animation: pulse-glow 3s ease-in-out infinite;
+}
+
+.animate-spin-slow {
+  animation: spin-slow 20s linear infinite;
+}
+
+.animate-spin-reverse-slow {
+  animation: spin-reverse-slow 25s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-float,
+  .animate-pulse-glow,
+  .animate-spin-slow,
+  .animate-spin-reverse-slow {
+    animation: none;
+  }
+}
+
+.animate-fade-in-up {
+  animation: fadeInUp 0.6s cubic-bezier(0.2, 0.8, 0.2, 1) forwards;
+}
+
+.animate-fade-in-left {
+  animation: fadeInLeft 0.6s cubic-bezier(0.2, 0.8, 0.2, 1) forwards;
+}
+
+.animate-fade-in {
+  animation: fadeInUp 0.5s ease-out forwards;
+}
+
+.animate-draw-circle-fast {
+  animation: draw-circle-fast 1.2s ease-out forwards;
+}
+
+.animate-draw-line {
+  animation: draw-line 1.5s ease-out forwards;
+}
+
+.delay-100 { animation-delay: 100ms; }
+.delay-200 { animation-delay: 200ms; }
+.delay-300 { animation-delay: 300ms; }
+.delay-400 { animation-delay: 400ms; }
+
+/* Connector stream line animation - used by NetworkViz (modern-dashboard-animation) */
+@keyframes stream-draw {
+  from { stroke-dashoffset: 100; }
+  to { stroke-dashoffset: 0; }
+}
+.connector-base {
+  stroke: currentColor;
+  stroke-width: 2;
+  opacity: 0.2;
+}
+.connector-stream {
+  stroke-dasharray: 100;
+  stroke-dashoffset: 100;
+}
+.stream-animate {
+  animation: stream-draw 2.2s ease-out forwards;
+}
+
+/* Dashboard cards - exact copy from modern-dashboard-animation */
+/* Dashboard cards: console project style (rounded-xl, border, Card-like, typography) */
+.dashboard-card {
+  @apply relative overflow-hidden rounded-xl border border-border bg-card p-6 shadow-sm transition-all duration-300 text-card-foreground;
+}
+
+.dashboard-card:hover {
+  @apply border-primary/20 shadow-md;
+}
+
+/* Text gradient - exact copy from modern-dashboard-animation */
+.text-gradient {
+  @apply bg-gradient-to-r from-primary via-indigo-500 to-cyan-500 bg-clip-text text-transparent;
+}
