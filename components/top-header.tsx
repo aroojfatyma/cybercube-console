@@ -17,7 +17,7 @@ export const TopHeader = memo(function TopHeader() {
 
   return (
     <>
-      <header className="fixed left-0 right-0 top-0 z-30 flex h-14 items-center justify-between border-b border-border bg-card pl-12 pr-2 sm:pl-6 sm:pr-4 md:left-64 md:pl-4">
+      <header className="fixed left-0 right-0 top-0 z-30 flex h-14 items-center justify-between border-b border-border bg-card pl-12 pr-2 sm:pl-6 sm:pr-4 md:left-[var(--sidebar-offset,16rem)] md:pl-4 transition-[left] duration-200 ease-out">
         {/* Left section - Logo/Brand (fixed width so header doesn't shift between platforms) */}
         <div className="flex w-[130px] min-w-[130px] items-center gap-2 flex-shrink-0">
           <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-primary/15 text-primary flex-shrink-0">

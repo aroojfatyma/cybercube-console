@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useState } from "react"
+import { useEffect, useLayoutEffect, useState } from "react"
 
 const STORAGE_KEY = "cc_sidebar_open"
 
@@ -13,6 +13,7 @@ export function useSidebarState(options: SidebarStateOptions = {}) {
   const { expandedWidth = "16rem", collapsedWidth = "4rem" } = options
   const [open, setOpen] = useState(true)
 
+  // Read persisted state after mount (avoids hydration mismatch)
   useEffect(() => {
     const stored = window.localStorage.getItem(STORAGE_KEY)
     if (stored !== null) {
@@ -20,10 +21,11 @@ export function useSidebarState(options: SidebarStateOptions = {}) {
     }
   }, [])
 
-  useEffect(() => {
-    window.localStorage.setItem(STORAGE_KEY, String(open))
+  // Sync CSS variable and storage before paint so layout updates immediately
+  useLayoutEffect(() => {
     document.documentElement.dataset.sidebar = open ? "expanded" : "collapsed"
     document.documentElement.style.setProperty("--sidebar-offset", open ? expandedWidth : collapsedWidth)
+    window.localStorage.setItem(STORAGE_KEY, String(open))
   }, [collapsedWidth, expandedWidth, open])
 
   return {

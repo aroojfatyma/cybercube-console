@@ -16,7 +16,7 @@ export default function CubesightDashboardPage() {
   return (
     <div className="flex min-h-screen w-full min-w-0">
       <NavSidebar />
-      <div className="flex-1 w-full min-w-0 md:ml-64">
+      <div className="flex-1 w-full min-w-0 md:ml-[var(--sidebar-offset,16rem)] transition-[margin] duration-200 ease-out">
         <TopHeader />
         <main className="flex flex-col min-w-0 w-full overflow-x-hidden px-3 py-4 pl-11 pr-3 sm:px-5 sm:pl-6 sm:pr-5 sm:py-5 md:px-5 md:py-6 lg:px-6 lg:py-7 xl:px-8 xl:py-8">
           <div className="w-full max-w-full min-w-0 mx-auto xl:max-w-[1600px] 2xl:max-w-[1800px]">

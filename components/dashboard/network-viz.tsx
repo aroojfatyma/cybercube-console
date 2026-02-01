@@ -111,8 +111,8 @@ export function NetworkViz() {
 
             {/* Circle only – centered, a bit lower, nudge right for visual balance */}
             <div className="relative flex-1 flex items-center justify-center w-full min-h-0 mt-4 sm:mt-6">
-                <div className="relative flex items-center justify-center w-full max-w-[400px] min-w-0 mx-auto translate-x-0 sm:translate-x-4">
-                    <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[200px] h-[200px] sm:w-[280px] sm:h-[280px] lg:w-[320px] lg:h-[320px] bg-primary/20 blur-[40px] sm:blur-[60px] lg:blur-[70px] rounded-full opacity-50 pointer-events-none" />
+                <div className="relative flex items-center justify-center w-full max-w-[420px] sm:max-w-[440px] lg:max-w-[480px] min-w-0 mx-auto translate-x-0 sm:translate-x-4">
+                    <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[220px] h-[220px] sm:w-[300px] sm:h-[300px] lg:w-[360px] lg:h-[360px] bg-primary/20 blur-[40px] sm:blur-[60px] lg:blur-[80px] rounded-full opacity-50 pointer-events-none" />
                     <div className="relative z-10 aspect-square w-full">
                         <NetworkSphere className="absolute inset-0 bg-transparent animate-fade-in delay-200 scale-110" />
                     </div>
