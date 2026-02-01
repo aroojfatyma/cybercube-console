@@ -12,14 +12,14 @@ export function GeoDistributionCard() {
     ]
 
     return (
-        <div className="dashboard-card h-[340px] animate-fade-in-left delay-100 flex flex-col">
-            <div className="flex items-center justify-between mb-6">
-                <div className="flex items-center gap-3">
+        <div className="dashboard-card h-[320px] animate-fade-in-left delay-100 flex flex-col">
+            <div className="flex items-center justify-between mb-4">
+                <div className="flex items-center gap-2">
                     <div className="p-2 bg-primary/10 rounded-lg">
-                        <MapPin className="w-5 h-5 text-primary" />
+                        <MapPin className="w-4 h-4 text-primary" />
                     </div>
-                    <div>
-                        <h3 className="text-base font-semibold text-foreground">Geographic Distribution</h3>
+                    <div className="min-w-0">
+                        <h3 className="text-sm font-semibold text-foreground sm:text-base truncate">Geographic Distribution</h3>
                         <p className="text-xs text-muted-foreground">Assets by region</p>
                     </div>
                 </div>
@@ -32,11 +32,11 @@ export function GeoDistributionCard() {
                 </div>
             </div>
 
-            <div className="flex-1 space-y-3 overflow-y-auto pr-2 custom-scrollbar">
+            <div className="flex-1 space-y-2.5 overflow-y-auto pr-2 custom-scrollbar min-w-0">
                 {regions.map((region, i) => (
                     <div
                         key={region.name}
-                        className="group flex items-center gap-4 rounded-2xl border border-border/40 bg-secondary/30 p-3 transition-all hover:-translate-y-0.5 hover:bg-secondary/50 hover:shadow-md hover:border-primary/20"
+                        className="group flex items-center gap-3 rounded-xl border border-border/40 bg-secondary/30 p-3 transition-all hover:-translate-y-0.5 hover:bg-secondary/50 hover:shadow-md hover:border-primary/20"
                         style={{ animationDelay: `${i * 100}ms` }}
                     >
                         <div className={`h-12 w-1.5 rounded-full bg-gradient-to-b ${region.color}`} />

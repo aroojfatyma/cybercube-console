@@ -4,20 +4,20 @@ import { ArrowUp, Activity } from "lucide-react"
 
 export function RemediationCard() {
     return (
-        <div className="dashboard-card h-[340px] animate-fade-in-up delay-100 flex flex-col justify-between">
+        <div className="dashboard-card h-[320px] animate-fade-in-up delay-100 flex flex-col justify-between">
             <div>
-                <div className="flex items-center justify-between mb-4">
-                    <h3 className="text-base font-semibold text-foreground">Remediation Performance</h3>
+                <div className="flex items-center justify-between mb-3">
+                    <h3 className="text-sm font-semibold text-foreground sm:text-base truncate">Remediation Performance</h3>
                     <span className="text-xs text-muted-foreground shrink-0 ml-2">last 30 days</span>
                 </div>
 
-                <div className="flex items-end justify-between gap-3 mb-5">
+                <div className="flex items-end justify-between gap-3 mb-4">
                     <div className="min-w-0">
                         <div className="text-xs font-medium uppercase tracking-wide text-muted-foreground mb-1">
                             Avg MTTR
                         </div>
                         <div className="flex items-baseline gap-2 flex-wrap">
-                            <span className="text-4xl font-semibold tracking-tight text-foreground">6</span>
+                            <span className="text-3xl sm:text-4xl font-semibold tracking-tight text-foreground">6</span>
                             <span className="text-sm text-muted-foreground">days</span>
                         </div>
                     </div>
@@ -28,7 +28,7 @@ export function RemediationCard() {
                 </div>
             </div>
 
-            <div className="relative h-20 w-full mb-5 group flex-shrink-0">
+            <div className="relative h-[72px] w-full mb-4 group flex-shrink-0">
                 {/* Chart Background Glow */}
                 <div className="absolute inset-0 bg-gradient-to-t from-primary/5 to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-500" />
 
@@ -59,7 +59,7 @@ export function RemediationCard() {
                 </svg>
             </div>
 
-            <div className="grid grid-cols-2 gap-4 border-t border-border/40 pt-5">
+            <div className="grid grid-cols-2 gap-4 border-t border-border/40 pt-4">
                 <div className="min-w-0">
                     <div className="flex items-center gap-2 text-muted-foreground text-xs mb-0.5">
                         <Activity className="w-3.5 h-3.5 shrink-0" />
