@@ -78,26 +78,18 @@ export function NetworkViz() {
                     {flowNodes.map((node, index) => (
                         <div key={node.label} className="relative z-10 flex flex-col items-center group">
                             <div
-                                className="relative flex items-center justify-center rounded-full transition-transform duration-500 hover:scale-110 cursor-default"
+                                className="relative flex items-center justify-center rounded-full transition-transform duration-500 hover:scale-105 cursor-default w-[72px] h-[72px] border-2 border-border bg-card"
                                 style={{
-                                    width: 72,
-                                    height: 72,
                                     ["--severity-color" as string]: node.colorVar,
+                                    boxShadow: "0 0 16px color-mix(in srgb, var(--severity-color) 18%, transparent)",
                                 }}
                             >
-                                <div
-                                    className="absolute inset-0 rounded-full border-[3px] opacity-80 border-[var(--severity-color)]"
-                                    style={{ boxShadow: "0 0 32px color-mix(in srgb, var(--severity-color) 40%, transparent)" }}
-                                />
-                                <div
-                                    className="absolute inset-[8px] rounded-full border border-white/70 bg-white/90 shadow-[inset_0_0_12px_rgba(255,255,255,0.65)] dark:border-white/10 dark:bg-slate-950/90 backdrop-blur-sm dark:bg-card/90"
-                                    style={{ borderColor: "color-mix(in srgb, var(--severity-color) 70%, transparent)" }}
-                                />
-                                <div className="relative z-10 flex flex-col items-center justify-center text-center text-[var(--severity-color)]">
-                                    <span className="text-base font-bold tabular-nums">
+                                <div className="absolute inset-[6px] rounded-full border border-border bg-card/80" />
+                                <div className="relative z-10 flex flex-col items-center justify-center text-center">
+                                    <span className="text-base font-semibold tabular-nums text-card-foreground" style={{ color: node.colorVar }}>
                                         {node.value}
                                     </span>
-                                    <span className="mt-0.5 text-[9px] font-bold leading-tight uppercase tracking-wider opacity-80">
+                                    <span className="mt-0.5 text-[9px] font-medium uppercase tracking-wider text-muted-foreground">
                                         {node.label}
                                     </span>
                                 </div>
@@ -105,12 +97,11 @@ export function NetworkViz() {
 
                             {index < flowNodes.length - 1 && (
                                 <svg
-                                    className="severity-signal absolute left-full top-1/2 h-2 w-6 -translate-y-1/2 -ml-0.5"
+                                    className="severity-signal absolute left-full top-1/2 h-2 w-6 -translate-y-1/2 -ml-0.5 text-border"
                                     viewBox="0 0 24 4"
                                     preserveAspectRatio="none"
-                                    style={{ color: node.colorVar }}
                                 >
-                                    <line x1="0" y1="2" x2="20" y2="2" stroke="currentColor" strokeLinecap="round" strokeDasharray="2 2" strokeOpacity={0.8} />
+                                    <line x1="0" y1="2" x2="20" y2="2" stroke="currentColor" strokeLinecap="round" strokeDasharray="2 2" strokeOpacity={0.6} />
                                 </svg>
                             )}
                         </div>
