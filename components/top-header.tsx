@@ -35,8 +35,8 @@ export const TopHeader = memo(function TopHeader() {
         </div>
 
         {/* Right section - Actions */}
-        <div className="flex items-center justify-end gap-1 sm:gap-2 min-w-[220px] flex-shrink-0">
-          <div className="hidden min-w-[220px] md:flex">
+        <div className="flex items-center justify-end gap-1 sm:gap-2 min-w-0 flex-shrink-0 md:min-w-[180px]">
+          <div className="hidden md:flex min-w-0 flex-1 max-w-[200px] lg:max-w-[240px]">
             <OrganizationMultiSelect
               organizations={organizations.map((org) => ({ id: org.id, name: org.name }))}
               selectedIds={selectedOrganizations}

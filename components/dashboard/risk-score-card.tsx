@@ -4,14 +4,14 @@ import { ArrowUp } from "lucide-react"
 
 export function RiskScoreCard() {
     return (
-        <div className="dashboard-card min-h-[240px] h-[260px] sm:h-[280px] animate-fade-in-up">
-            <div className="flex items-center justify-between mb-4 sm:mb-5">
+        <div className="dashboard-card min-h-[220px] h-[240px] sm:h-[260px] md:h-[260px] lg:h-[280px] animate-fade-in-up">
+            <div className="flex items-center justify-between mb-3 sm:mb-4 md:mb-4 lg:mb-5">
                 <h3 className="text-sm font-semibold text-foreground sm:text-base">Risk Score</h3>
                 <span className="text-xs text-muted-foreground bg-secondary px-2 py-1 rounded-md">Priority</span>
             </div>
 
             <div className="flex items-center justify-center relative min-w-0">
-                <div className="relative w-full max-w-[180px] aspect-square">
+                <div className="relative w-full max-w-[140px] sm:max-w-[160px] md:max-w-[170px] lg:max-w-[180px] aspect-square">
 
                     {/* Outer glow ring */}
                     <div className="absolute inset-0 rounded-full bg-primary/5 blur-3xl animate-pulse-glow" />

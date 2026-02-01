@@ -12,7 +12,7 @@ export function GeoDistributionCard() {
     ]
 
     return (
-        <div className="dashboard-card h-[320px] animate-fade-in-left delay-100 flex flex-col">
+        <div className="dashboard-card min-h-[280px] h-[300px] sm:h-[310px] md:h-[310px] lg:h-[320px] animate-fade-in-left delay-100 flex flex-col">
             <div className="flex items-center justify-between mb-4">
                 <div className="flex items-center gap-2">
                     <div className="p-2 bg-primary/10 rounded-lg">

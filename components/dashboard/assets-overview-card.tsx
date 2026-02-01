@@ -16,25 +16,25 @@ export function AssetsOverviewCard() {
                 </button>
             </div>
 
-            <div className="dashboard-card h-[280px] animate-fade-in-left relative overflow-hidden group">
-                <div className="flex items-center justify-between mb-3 relative z-10">
+            <div className="dashboard-card min-h-[240px] h-[260px] sm:h-[270px] md:h-[270px] lg:h-[280px] animate-fade-in-left relative overflow-hidden group">
+                <div className="flex items-center justify-between mb-2 sm:mb-3 relative z-10">
                     <h3 className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
                         Total Assets Overview
                     </h3>
                 </div>
 
-                <div className="relative h-48 flex items-center justify-center">
+                <div className="relative h-40 sm:h-44 md:h-44 lg:h-48 flex items-center justify-center min-w-0">
                     {/* Center Glow */}
-                    <div className="absolute w-[200px] h-[200px] bg-primary/20 blur-[70px] rounded-full animate-pulse-glow" />
+                    <div className="absolute w-[160px] h-[160px] sm:w-[180px] sm:h-[180px] md:w-[190px] md:h-[190px] lg:w-[200px] lg:h-[200px] bg-primary/20 blur-[50px] sm:blur-[60px] lg:blur-[70px] rounded-full animate-pulse-glow" />
 
                     {/* Orbital Rings */}
-                    <div className="absolute w-[190px] h-[190px] border border-primary/10 rounded-full animate-spin-slow" />
-                    <div className="absolute w-[140px] h-[140px] border border-primary/20 rounded-full animate-spin-reverse-slow" />
+                    <div className="absolute w-[150px] h-[150px] sm:w-[170px] sm:h-[170px] md:w-[180px] md:h-[180px] lg:w-[190px] lg:h-[190px] border border-primary/10 rounded-full animate-spin-slow" />
+                    <div className="absolute w-[110px] h-[110px] sm:w-[130px] sm:h-[130px] md:w-[135px] md:h-[135px] lg:w-[140px] lg:h-[140px] border border-primary/20 rounded-full animate-spin-reverse-slow" />
 
                     {/* Central Node - scaled for console */}
-                    <div className="relative w-36 h-36 rounded-full bg-background/80 backdrop-blur-2xl border border-white/20 shadow-2xl flex flex-col items-center justify-center z-20 group-hover:scale-105 transition-transform duration-500">
+                    <div className="relative w-28 h-28 sm:w-32 sm:h-32 md:w-36 md:h-36 lg:w-36 lg:h-36 rounded-full bg-background/80 backdrop-blur-2xl border border-white/20 shadow-2xl flex flex-col items-center justify-center z-20 group-hover:scale-105 transition-transform duration-500">
                         <div className="absolute inset-0 rounded-full bg-gradient-to-br from-primary/10 to-transparent opacity-50" />
-                        <span className="text-2xl sm:text-3xl font-semibold tracking-tight text-foreground tabular-nums relative z-10">1,230</span>
+                        <span className="text-xl sm:text-2xl md:text-2xl lg:text-3xl font-semibold tracking-tight text-foreground tabular-nums relative z-10">1,230</span>
                         <span className="text-xs text-primary mt-1 relative z-10">Total Assets</span>
                     </div>
 

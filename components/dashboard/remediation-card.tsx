@@ -4,7 +4,7 @@ import { ArrowUp, Activity } from "lucide-react"
 
 export function RemediationCard() {
     return (
-        <div className="dashboard-card h-[320px] animate-fade-in-up delay-100 flex flex-col justify-between">
+        <div className="dashboard-card min-h-[280px] h-[300px] sm:h-[310px] md:h-[310px] lg:h-[320px] animate-fade-in-up delay-100 flex flex-col justify-between">
             <div>
                 <div className="flex items-center justify-between mb-3">
                     <h3 className="text-sm font-semibold text-foreground sm:text-base truncate">Remediation Performance</h3>

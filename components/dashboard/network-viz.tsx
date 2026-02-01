@@ -48,7 +48,7 @@ export function NetworkViz() {
     return (
         <div className="relative flex w-full min-w-0 flex-col items-center justify-start pb-4 sm:pb-8 pt-0 h-full">
             {/* Flow row at top – Total Issues, Critical, High, etc. */}
-            <div className="relative z-20 w-full max-w-[520px] min-w-0 px-1 sm:px-2 mx-auto shrink-0 overflow-x-auto overflow-y-visible" ref={flowRef}>
+            <div className="relative z-20 w-full max-w-full min-w-0 px-1 sm:px-2 md:max-w-[420px] lg:max-w-[480px] xl:max-w-[520px] mx-auto shrink-0 overflow-x-auto overflow-y-visible" ref={flowRef}>
                 <div className="relative flex items-center justify-between min-w-[280px] sm:min-w-0" style={{ ["--connector-stroke" as string]: `${connectorStroke}` }}>
                     <svg
                         className="connector-svg pointer-events-none absolute left-0 right-0 top-1/2 h-2 -translate-y-1/2 overflow-visible"
