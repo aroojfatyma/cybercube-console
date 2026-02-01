@@ -6,9 +6,9 @@ export function RemediationCard() {
     return (
         <div className="dashboard-card min-h-[280px] h-[300px] sm:h-[310px] md:h-[310px] lg:h-[320px] animate-fade-in-up delay-100 flex flex-col justify-between">
             <div>
-                <div className="flex items-center justify-between mb-3">
-                    <h3 className="text-sm font-semibold text-foreground sm:text-base truncate">Remediation Performance</h3>
-                    <span className="text-xs text-muted-foreground shrink-0 ml-2">last 30 days</span>
+                <div className="flex items-center justify-between gap-2 mb-3 min-w-0">
+                    <h3 className="text-sm font-semibold text-foreground sm:text-base break-words line-clamp-2 min-w-0">Remediation Performance</h3>
+                    <span className="text-xs text-muted-foreground shrink-0">last 30 days</span>
                 </div>
 
                 <div className="flex items-end justify-between gap-3 mb-4">
@@ -28,7 +28,7 @@ export function RemediationCard() {
                 </div>
             </div>
 
-            <div className="relative h-[72px] w-full mb-4 group flex-shrink-0">
+            <div className="relative h-[72px] w-full mb-4 group shrink-0">
                 {/* Chart Background Glow */}
                 <div className="absolute inset-0 bg-gradient-to-t from-primary/5 to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-500" />
 

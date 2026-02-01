@@ -5,13 +5,13 @@ import { ArrowUp } from "lucide-react"
 export function RiskScoreCard() {
     return (
         <div className="dashboard-card min-h-[220px] h-[240px] sm:h-[260px] md:h-[260px] lg:h-[280px] animate-fade-in-up">
-            <div className="flex items-center justify-between mb-3 sm:mb-4 md:mb-4 lg:mb-5">
-                <h3 className="text-sm font-semibold text-foreground sm:text-base">Risk Score</h3>
-                <span className="text-xs text-muted-foreground bg-secondary px-2 py-1 rounded-md">Priority</span>
+            <div className="flex items-center justify-between mb-2 sm:mb-3 md:mb-4 lg:mb-5">
+                <h3 className="text-xs font-semibold text-foreground sm:text-sm md:text-base">Risk Score</h3>
+                <span className="text-[10px] sm:text-xs text-muted-foreground bg-secondary px-1.5 sm:px-2 py-0.5 sm:py-1 rounded-md">Priority</span>
             </div>
 
             <div className="flex items-center justify-center relative min-w-0">
-                <div className="relative w-full max-w-[140px] sm:max-w-[160px] md:max-w-[170px] lg:max-w-[180px] aspect-square">
+                <div className="relative w-full max-w-[100px] sm:max-w-[120px] md:max-w-[160px] lg:max-w-[180px] aspect-square">
 
                     {/* Outer glow ring */}
                     <div className="absolute inset-0 rounded-full bg-primary/5 blur-3xl animate-pulse-glow" />
@@ -68,11 +68,11 @@ export function RiskScoreCard() {
 
                     <div className="absolute inset-0 flex flex-col items-center justify-center text-center z-10">
                         <div className="relative group cursor-default">
-                            <span className="text-4xl sm:text-5xl font-semibold tracking-tight tabular-nums text-foreground group-hover:scale-105 transition-transform duration-300 inline-block">72</span>
-                            <ArrowUp className="absolute -right-5 top-1.5 h-5 w-5 text-destructive animate-bounce" />
+                            <span className="text-lg sm:text-xl md:text-2xl lg:text-3xl font-semibold tracking-tight tabular-nums text-foreground group-hover:scale-105 transition-transform duration-300 inline-block">72</span>
+                            <ArrowUp className="absolute -right-2 sm:-right-2.5 md:-right-3 top-0.5 sm:top-1 h-2.5 w-2.5 sm:h-3 sm:w-3 md:h-3.5 md:w-3.5 text-destructive animate-bounce" />
                         </div>
-                        <span className="text-xs text-muted-foreground mt-1.5 bg-secondary/80 px-2 py-0.5 rounded-full">0 – 100</span>
-                        <span className="text-sm font-medium text-orange-500 mt-2 px-2.5 py-0.5 rounded-full bg-orange-500/10 border border-orange-500/20">Moderate Risk</span>
+                        <span className="text-[8px] sm:text-[9px] md:text-[10px] text-muted-foreground mt-0.5 sm:mt-1 bg-secondary/80 px-1 sm:px-1.5 py-0.5 rounded-full">0 – 100</span>
+                        <span className="text-[8px] sm:text-[9px] md:text-[10px] font-medium text-orange-500 mt-0.5 sm:mt-1 px-1 sm:px-1.5 py-0.5 rounded-full bg-orange-500/10 border border-orange-500/20 whitespace-nowrap max-w-full truncate">Moderate Risk</span>
                     </div>
                 </div>
             </div>

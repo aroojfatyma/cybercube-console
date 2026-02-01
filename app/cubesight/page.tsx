@@ -21,7 +21,7 @@ export default function CubesightDashboardPage() {
         <main className="flex flex-col min-w-0 w-full overflow-x-hidden px-3 py-4 pl-11 pr-3 sm:px-5 sm:pl-6 sm:pr-5 sm:py-5 md:px-5 md:py-6 lg:px-6 lg:py-7 xl:px-8 xl:py-8">
           <div className="w-full max-w-full min-w-0 mx-auto xl:max-w-[1600px] 2xl:max-w-[1800px]">
             {/* Page title */}
-            <header className="mb-3 sm:mb-5 md:mb-6 lg:mb-8">
+            <header className="mb-3 sm:mb-5 md:mb-6 lg:mb-8 min-w-0">
               <h1 className="text-lg font-semibold tracking-tight text-foreground sm:text-xl md:text-2xl">Security Dashboard</h1>
               <p className="mt-1 text-xs text-muted-foreground sm:text-sm">Monitor your attack surface in real-time</p>
             </header>
