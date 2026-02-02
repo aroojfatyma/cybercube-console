@@ -17,14 +17,14 @@ export const TopHeader = memo(function TopHeader() {
 
   return (
     <>
-      <header className="fixed left-0 right-0 top-0 z-30 flex h-14 items-center justify-between border-b border-border bg-card pl-12 pr-2 sm:pl-6 sm:pr-4 md:left-[var(--sidebar-offset,16rem)] md:pl-4 transition-[left] duration-200 ease-out">
+      <header className="fixed left-0 right-0 top-0 z-30 flex h-12 sm:h-14 items-center justify-between border-b border-border bg-card pl-10 pr-2 sm:pl-5 sm:pr-3 md:left-[var(--sidebar-offset,16rem)] md:pl-3 md:pr-4 lg:pl-4 transition-[left] duration-200 ease-out">
         {/* Left section - Logo/Brand (fixed width so header doesn't shift between platforms) */}
-        <div className="flex w-[130px] min-w-[130px] items-center gap-2 flex-shrink-0">
-          <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-primary/15 text-primary flex-shrink-0">
-            <Eye className="h-4 w-4" />
+        <div className="flex w-[110px] min-w-[110px] sm:w-[130px] sm:min-w-[130px] items-center gap-1.5 sm:gap-2 flex-shrink-0">
+          <div className="flex h-7 w-7 sm:h-8 sm:w-8 items-center justify-center rounded-lg bg-primary/15 text-primary flex-shrink-0">
+            <Eye className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
           </div>
           <div className="leading-tight min-w-0">
-            <p className="text-sm font-semibold text-foreground truncate">CubeSight</p>
+            <p className="text-xs sm:text-sm font-semibold text-foreground truncate">CubeSight</p>
           </div>
         </div>
 
@@ -35,8 +35,8 @@ export const TopHeader = memo(function TopHeader() {
         </div>
 
         {/* Right section - Actions */}
-        <div className="flex items-center justify-end gap-1 sm:gap-2 min-w-0 flex-shrink-0 md:min-w-[180px]">
-          <div className="hidden md:flex min-w-0 flex-1 max-w-[200px] lg:max-w-[240px]">
+        <div className="flex items-center justify-end gap-1 sm:gap-2 min-w-0 flex-shrink-0 md:min-w-[140px] lg:min-w-[180px]">
+          <div className="hidden md:flex min-w-0 flex-1 max-w-[160px] lg:max-w-[200px] xl:max-w-[240px]">
             <OrganizationMultiSelect
               organizations={organizations.map((org) => ({ id: org.id, name: org.name }))}
               selectedIds={selectedOrganizations}
@@ -53,7 +53,7 @@ export const TopHeader = memo(function TopHeader() {
           <ProfileMenu />
         </div>
       </header>
-      <div className="h-14" />
+      <div className="h-12 sm:h-14" />
     </>
   )
 })

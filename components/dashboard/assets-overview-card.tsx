@@ -16,7 +16,7 @@ export function AssetsOverviewCard() {
                 </button>
             </div>
 
-            <div className="dashboard-card min-h-[220px] sm:min-h-[240px] md:min-h-[260px] lg:min-h-[280px] animate-fade-in-left relative overflow-hidden group flex flex-col">
+            <div className="dashboard-card min-h-[200px] sm:min-h-[220px] md:min-h-[240px] lg:min-h-[260px] xl:min-h-[280px] animate-fade-in-left relative overflow-hidden group flex flex-col">
                 <div className="flex items-center justify-between mb-2 sm:mb-3 relative z-10 shrink-0">
                     <h3 className="text-xs font-medium uppercase tracking-wide text-muted-foreground truncate min-w-0">
                         Total Assets Overview

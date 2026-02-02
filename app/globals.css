@@ -623,7 +623,7 @@
 /* Dashboard cards - exact copy from modern-dashboard-animation */
 /* Dashboard cards: console project style (rounded-xl, border, Card-like, typography) */
 .dashboard-card {
-  @apply relative overflow-hidden rounded-xl border border-border bg-card p-4 sm:p-6 shadow-sm transition-all duration-300 text-card-foreground min-w-0;
+  @apply relative overflow-hidden rounded-xl border border-border bg-card p-3 sm:p-4 md:p-4 lg:p-5 xl:p-6 shadow-sm transition-all duration-300 text-card-foreground min-w-0;
 }
 
 .dashboard-card:hover {

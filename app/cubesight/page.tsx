@@ -18,16 +18,16 @@ export default function CubesightDashboardPage() {
       <NavSidebar />
       <div className="flex-1 w-full min-w-0 md:ml-[var(--sidebar-offset,16rem)] transition-[margin] duration-200 ease-out">
         <TopHeader />
-        <main className="flex flex-col min-w-0 w-full overflow-x-hidden px-3 py-4 pl-11 pr-3 sm:px-5 sm:pl-6 sm:pr-5 sm:py-5 md:px-5 md:py-6 lg:px-6 lg:py-7 xl:px-8 xl:py-8">
-          <div className="w-full max-w-full min-w-0 mx-auto xl:max-w-[1600px] 2xl:max-w-[1800px]">
+        <main className="flex flex-col min-w-0 w-full overflow-x-hidden px-3 py-3 pl-10 pr-3 sm:px-4 sm:pl-5 sm:pr-4 sm:py-4 md:px-4 md:py-5 lg:px-5 lg:py-6 xl:px-6 xl:py-7 2xl:px-8 2xl:py-8">
+          <div className="w-full max-w-full min-w-0 mx-auto lg:max-w-[1400px] xl:max-w-[1600px] 2xl:max-w-[1800px]">
             {/* Page title */}
-            <header className="mb-3 sm:mb-5 md:mb-6 lg:mb-8 min-w-0">
-              <h1 className="text-lg font-semibold tracking-tight text-foreground sm:text-xl md:text-2xl">Security Dashboard</h1>
-              <p className="mt-1 text-xs text-muted-foreground sm:text-sm">Monitor your attack surface in real-time</p>
+            <header className="mb-2 sm:mb-4 md:mb-5 lg:mb-6 xl:mb-8 min-w-0">
+              <h1 className="text-base font-semibold tracking-tight text-foreground sm:text-lg md:text-xl lg:text-2xl">Security Dashboard</h1>
+              <p className="mt-0.5 text-xs text-muted-foreground sm:text-sm">Monitor your attack surface in real-time</p>
             </header>
 
-            {/* Dashboard grid – responsive: 1 col mobile, 2 col md (laptop), 3 col lg+ (3-6-3) */}
-            <div className="relative isolate grid grid-cols-12 gap-3 sm:gap-4 md:gap-4 lg:gap-5 xl:gap-6 2xl:gap-8 min-w-0">
+            {/* Dashboard grid – responsive: 1 col mobile, 2 col md (laptop), 3 col lg+ (3-6-3); tighter gaps on smaller laptops */}
+            <div className="relative isolate grid grid-cols-12 gap-2.5 sm:gap-3 md:gap-3 lg:gap-4 xl:gap-5 2xl:gap-6 min-w-0">
               <ConnectionBeams />
 
               <div className="col-span-12 order-2 md:col-span-6 md:order-2 lg:order-1 lg:col-span-3 min-w-0">
@@ -50,7 +50,7 @@ export default function CubesightDashboardPage() {
                 <GeoDistributionCard />
               </div>
 
-              <div className="col-span-12 order-6 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-4 md:gap-4 lg:gap-5 min-w-0 min-h-[180px] sm:min-h-[200px] md:min-h-[220px] lg:min-h-[260px] xl:min-h-[280px]">
+              <div className="col-span-12 order-6 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 sm:gap-3 md:gap-3 lg:gap-4 min-w-0 min-h-[160px] sm:min-h-[180px] md:min-h-[200px] lg:min-h-[220px] xl:min-h-[260px]">
                 <VulnerabilityCard />
                 <LatestAssetsCard />
                 <LatestIssuesCard />
