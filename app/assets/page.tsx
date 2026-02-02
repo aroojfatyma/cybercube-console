@@ -1149,11 +1149,9 @@ export default function AssetsPage() {
                   <CardTitle className="text-lg">{activeTypeLabel}</CardTitle>
                   <p className="text-xs text-muted-foreground">
                     Showing {filteredRows.length.toLocaleString()} of {activeRows.length.toLocaleString()} assets
-                    {filteredRows.length > itemsPerPage && (
-                      <span className="ml-2">
-                        (Page {currentPage} of {totalPages})
-                      </span>
-                    )}
+                    <span className="ml-2">
+                      (Page {currentPage} of {Math.max(1, totalPages)})
+                    </span>
                   </p>
                 </div>
                 <div className="text-xs text-muted-foreground">
@@ -1282,60 +1280,61 @@ export default function AssetsPage() {
                     </Table>
                   </TooltipProvider>
                 </div>
-                {filteredRows.length > itemsPerPage && (
-                  <div className="flex items-center justify-between border-t border-border/70 px-4 py-3">
-                    <div className="text-xs text-muted-foreground">
-                      Showing {startIndex + 1} to {Math.min(endIndex, filteredRows.length)} of {filteredRows.length.toLocaleString()} results
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        onClick={() => setCurrentPage(prev => Math.max(1, prev - 1))}
-                        disabled={currentPage === 1}
-                        className="h-8"
-                      >
-                        <ChevronLeft className="mr-1 h-4 w-4" />
-                        Previous
-                      </Button>
-                      <div className="flex items-center gap-1">
-                        {Array.from({ length: Math.min(5, totalPages) }, (_, i) => {
-                          let pageNum: number
-                          if (totalPages <= 5) {
-                            pageNum = i + 1
-                          } else if (currentPage <= 3) {
-                            pageNum = i + 1
-                          } else if (currentPage >= totalPages - 2) {
-                            pageNum = totalPages - 4 + i
-                          } else {
-                            pageNum = currentPage - 2 + i
-                          }
-                          return (
-                            <Button
-                              key={pageNum}
-                              variant={currentPage === pageNum ? "default" : "outline"}
-                              size="sm"
-                              onClick={() => setCurrentPage(pageNum)}
-                              className="h-8 w-8 p-0"
-                            >
-                              {pageNum}
-                            </Button>
-                          )
-                        })}
-                      </div>
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        onClick={() => setCurrentPage(prev => Math.min(totalPages, prev + 1))}
-                        disabled={currentPage === totalPages}
-                        className="h-8"
-                      >
-                        Next
-                        <ChevronRight className="ml-1 h-4 w-4" />
-                      </Button>
-                    </div>
+                {/* Pagination shown for all tabs for consistent layout */}
+                <div className="flex items-center justify-between border-t border-border/70 px-4 py-3">
+                  <div className="text-xs text-muted-foreground">
+                    Showing {filteredRows.length === 0 ? 0 : startIndex + 1} to {Math.min(endIndex, filteredRows.length)} of {filteredRows.length.toLocaleString()} results
                   </div>
-                )}
+                  <div className="flex items-center gap-2">
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => setCurrentPage(prev => Math.max(1, prev - 1))}
+                      disabled={currentPage === 1 || totalPages === 0}
+                      className="h-8"
+                    >
+                      <ChevronLeft className="mr-1 h-4 w-4" />
+                      Previous
+                    </Button>
+                    <div className="flex items-center gap-1">
+                      {Array.from({ length: Math.min(5, Math.max(1, totalPages)) }, (_, i) => {
+                        const pagesToShow = Math.max(1, totalPages)
+                        let pageNum: number
+                        if (pagesToShow <= 5) {
+                          pageNum = i + 1
+                        } else if (currentPage <= 3) {
+                          pageNum = i + 1
+                        } else if (currentPage >= pagesToShow - 2) {
+                          pageNum = pagesToShow - 4 + i
+                        } else {
+                          pageNum = currentPage - 2 + i
+                        }
+                        return (
+                          <Button
+                            key={pageNum}
+                            variant={currentPage === pageNum ? "default" : "outline"}
+                            size="sm"
+                            onClick={() => setCurrentPage(pageNum)}
+                            disabled={totalPages === 0}
+                            className="h-8 w-8 p-0"
+                          >
+                            {pageNum}
+                          </Button>
+                        )
+                      })}
+                    </div>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => setCurrentPage(prev => Math.min(Math.max(1, totalPages), prev + 1))}
+                      disabled={currentPage === totalPages || totalPages === 0}
+                      className="h-8"
+                    >
+                      Next
+                      <ChevronRight className="ml-1 h-4 w-4" />
+                    </Button>
+                  </div>
+                </div>
               </CardContent>
             </Card>
           </div>
