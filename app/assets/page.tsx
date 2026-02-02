@@ -145,75 +145,89 @@ const assetTypes: { id: AssetTypeId; label: string }[] = [
 
 const columnsByType: Record<AssetTypeId, ColumnDef[]> = {
   domains: [
-    { key: "identity", label: "Domain", className: "w-[320px]" },
-    { key: "domainStatus", label: "Status", className: "w-[140px] min-w-[140px]" },
-    { key: "expirationDate", label: "Expiration", className: "w-[140px] min-w-[140px]" },
-    { key: "lastSeen", label: "Last Seen", className: "w-[120px] min-w-[120px]" },
+    { key: "identity", label: "Domain Name", className: "w-[280px]" },
+    { key: "organization", label: "Organization", className: "w-[200px] min-w-[180px]" },
+    { key: "registrar", label: "Registrar", className: "w-[160px] min-w-[140px]" },
+    { key: "ipAddress", label: "IP Address", className: "w-[140px] min-w-[120px]" },
+    { key: "creationDate", label: "Creation Date", className: "w-[120px] min-w-[110px]" },
+    { key: "firstSeen", label: "First Seen", className: "w-[120px] min-w-[110px]" },
+    { key: "expirationDate", label: "Expiry Date", className: "w-[120px] min-w-[110px]" },
   ],
   hosts: [
-    { key: "identity", label: "Hostname", className: "w-[320px]" },
-    { key: "domain", label: "Domain", className: "w-[220px] min-w-[220px]" },
-    { key: "resolvedIp", label: "Resolved IP", className: "w-[160px] min-w-[160px]" },
-    { key: "lastSeen", label: "Last Seen", className: "w-[120px] min-w-[120px]" },
+    { key: "identity", label: "Hostname", className: "w-[280px]" },
+    { key: "organization", label: "Organization", className: "w-[200px] min-w-[180px]" },
+    { key: "domain", label: "Parent Domain", className: "w-[220px] min-w-[180px]" },
+    { key: "resolvedIp", label: "IP Address", className: "w-[140px] min-w-[120px]" },
+    { key: "registrarOrg", label: "Registrar Org", className: "w-[160px] min-w-[140px]" },
+    { key: "country", label: "Country", className: "w-[120px] min-w-[100px]" },
   ],
   ips: [
-    { key: "identity", label: "IP Address", className: "w-[240px]" },
-    { key: "hostname", label: "Hostname", className: "w-[240px] min-w-[240px]" },
-    { key: "country", label: "Country", className: "w-[140px] min-w-[140px]" },
-    { key: "lastSeen", label: "Last Seen", className: "w-[120px] min-w-[120px]" },
+    { key: "identity", label: "IP Address", className: "w-[200px]" },
+    { key: "organization", label: "Organization", className: "w-[200px] min-w-[180px]" },
+    { key: "resolvedHostnames", label: "Resolved Hostname(s)", className: "w-[240px] min-w-[200px]" },
+    { key: "country", label: "Country", className: "w-[120px] min-w-[100px]" },
+    { key: "asnOrg", label: "ASN Owner", className: "w-[180px] min-w-[160px]" },
+    { key: "lastSeen", label: "Last Seen", className: "w-[120px] min-w-[110px]" },
   ],
   portsServices: [
-    { key: "identity", label: "Service", className: "w-[200px]" },
-    { key: "port", label: "Port", className: "w-[100px] min-w-[100px]" },
-    { key: "protocol", label: "Protocol", className: "w-[120px] min-w-[120px]" },
-    { key: "state", label: "State", className: "w-[120px] min-w-[120px]" },
-    { key: "ipId", label: "IP ID", className: "w-[120px] min-w-[120px]" },
-    { key: "lastSeen", label: "Last Seen", className: "w-[140px] min-w-[140px]" },
+    { key: "identity", label: "Service", className: "w-[180px]" },
+    { key: "organization", label: "Organization", className: "w-[200px] min-w-[180px]" },
+    { key: "asset", label: "Asset (IP / Hostname)", className: "w-[220px] min-w-[180px]" },
+    { key: "port", label: "Port", className: "w-[80px] min-w-[80px]" },
+    { key: "protocol", label: "Protocol", className: "w-[100px] min-w-[90px]" },
+    { key: "state", label: "State", className: "w-[100px] min-w-[90px]" },
+    { key: "lastSeen", label: "Last Seen", className: "w-[120px] min-w-[110px]" },
   ],
   certificates: [
-    { key: "identity", label: "Certificate", className: "w-[280px]" },
-    { key: "issuer", label: "Issuer", className: "w-[240px] min-w-[240px]" },
-    { key: "validTo", label: "Expires", className: "w-[140px] min-w-[140px]" },
-    { key: "status", label: "Status", className: "w-[120px] min-w-[120px]" },
-    { key: "lastSeen", label: "Last Seen", className: "w-[120px] min-w-[120px]" },
+    { key: "identity", label: "Certificate", className: "w-[260px]" },
+    { key: "organization", label: "Organization", className: "w-[200px] min-w-[180px]" },
+    { key: "issuer", label: "Issuer", className: "w-[220px] min-w-[180px]" },
+    { key: "validTo", label: "Expires", className: "w-[120px] min-w-[110px]" },
+    { key: "status", label: "Status", className: "w-[100px] min-w-[90px]" },
+    { key: "lastSeen", label: "Last Seen", className: "w-[120px] min-w-[110px]" },
   ],
   webAssets: [
-    { key: "identity", label: "Website", className: "w-[320px]" },
-    { key: "ipAddress", label: "IP Address", className: "w-[160px] min-w-[160px]" },
-    { key: "hasHttps", label: "HTTPS", className: "w-[100px] min-w-[100px]" },
-    { key: "status", label: "Status", className: "w-[120px] min-w-[120px]" },
-    { key: "lastSeen", label: "Last Seen", className: "w-[120px] min-w-[120px]" },
+    { key: "identity", label: "Website", className: "w-[300px]" },
+    { key: "organization", label: "Organization", className: "w-[200px] min-w-[180px]" },
+    { key: "ipAddress", label: "IP Address", className: "w-[140px] min-w-[120px]" },
+    { key: "hasHttps", label: "HTTPS", className: "w-[90px] min-w-[80px]" },
+    { key: "status", label: "Status", className: "w-[100px] min-w-[90px]" },
+    { key: "lastSeen", label: "Last Seen", className: "w-[120px] min-w-[110px]" },
   ],
   technologies: [
-    { key: "identity", label: "Technology", className: "w-[280px]" },
-    { key: "vendor", label: "Vendor", className: "w-[200px] min-w-[200px]" },
-    { key: "version", label: "Version", className: "w-[140px] min-w-[140px]" },
-    { key: "category", label: "Category", className: "w-[160px] min-w-[160px]" },
-    { key: "lastSeen", label: "Last Seen", className: "w-[120px] min-w-[120px]" },
+    { key: "identity", label: "Technology", className: "w-[260px]" },
+    { key: "organization", label: "Organization", className: "w-[200px] min-w-[180px]" },
+    { key: "vendor", label: "Vendor", className: "w-[180px] min-w-[160px]" },
+    { key: "version", label: "Version", className: "w-[120px] min-w-[100px]" },
+    { key: "category", label: "Category", className: "w-[140px] min-w-[120px]" },
+    { key: "lastSeen", label: "Last Seen", className: "w-[120px] min-w-[110px]" },
   ],
   dns: [
-    { key: "identity", label: "DNS Record", className: "w-[320px]" },
-    { key: "recordType", label: "Type", className: "w-[120px] min-w-[120px]" },
-    { key: "ttl", label: "TTL", className: "w-[100px] min-w-[100px]" },
-    { key: "priority", label: "Priority", className: "w-[100px] min-w-[100px]" },
-    { key: "value", label: "Value", className: "w-[240px] min-w-[240px]" },
+    { key: "identity", label: "DNS Record", className: "w-[280px]" },
+    { key: "organization", label: "Organization", className: "w-[200px] min-w-[180px]" },
+    { key: "recordType", label: "Type", className: "w-[100px] min-w-[90px]" },
+    { key: "ttl", label: "TTL", className: "w-[90px] min-w-[80px]" },
+    { key: "value", label: "Value", className: "w-[240px] min-w-[200px]" },
   ],
   bins: [
-    { key: "identity", label: "BIN Number", className: "w-[200px]" },
-    { key: "brand", label: "Brand", className: "w-[140px] min-w-[140px]" },
-    { key: "cardType", label: "Card Type", className: "w-[140px] min-w-[140px]" },
-    { key: "level", label: "Level", className: "w-[120px] min-w-[120px]" },
-    { key: "country", label: "Country", className: "w-[120px] min-w-[120px]" },
-    { key: "issuerBank", label: "Issuer Bank", className: "w-[200px] min-w-[200px]" },
+    { key: "identity", label: "BIN Number", className: "w-[180px]" },
+    { key: "organization", label: "Organization", className: "w-[200px] min-w-[180px]" },
+    { key: "brand", label: "Brand", className: "w-[120px] min-w-[100px]" },
+    { key: "cardType", label: "Card Type", className: "w-[120px] min-w-[100px]" },
+    { key: "level", label: "Level", className: "w-[100px] min-w-[90px]" },
+    { key: "country", label: "Country", className: "w-[110px] min-w-[90px]" },
+    { key: "issuerBank", label: "Issuer Bank", className: "w-[180px] min-w-[160px]" },
   ],
   executives: [
     { key: "identity", label: "Executive", className: "w-[280px]" },
+    { key: "organization", label: "Organization", className: "w-[200px] min-w-[180px]" },
     { key: "position", label: "Position", className: "w-[240px] min-w-[240px]" },
     { key: "currentlyWorking", label: "Currently Working", className: "w-[160px] min-w-[160px]" },
     { key: "socialMediaProfiles", label: "Social Profiles", className: "w-[180px] min-w-[180px]" },
   ],
   thirdPartyWebsites: [
     { key: "identity", label: "Website URL", className: "w-[320px]" },
+    { key: "organization", label: "Organization", className: "w-[200px] min-w-[180px]" },
     { key: "domain", label: "Domain", className: "w-[240px] min-w-[240px]" },
     { key: "orgId", label: "Organization ID", className: "w-[180px] min-w-[180px]" },
     { key: "firstSeen", label: "First Seen", className: "w-[140px] min-w-[140px]" },
@@ -221,6 +235,7 @@ const columnsByType: Record<AssetTypeId, ColumnDef[]> = {
   ],
   social: [
     { key: "identity", label: "Profile URL", className: "w-[320px]" },
+    { key: "organization", label: "Organization", className: "w-[200px] min-w-[180px]" },
     { key: "platform", label: "Platform", className: "w-[140px] min-w-[140px]" },
     { key: "firstName", label: "First Name", className: "w-[160px] min-w-[160px]" },
     { key: "lastSeen", label: "Last Seen", className: "w-[140px] min-w-[140px]" },
@@ -572,14 +587,89 @@ export default function AssetsPage() {
   // If selectedOrgIds has values, filter by those organizations
   const orgIdsForFiltering = selectedOrgIds && selectedOrgIds.length > 0 ? selectedOrgIds : undefined
 
-  // Fetch assets from API for the active type
-  // Filtering by selected organizations is handled in useAssets hook
-  const { data: apiAssets, loading: apiLoading, error: apiError, refetch: refetchAssets, remove } = useAssets({
-    assetType: activeType,
-    enabled: true,
-    orgIds: orgIdsForFiltering,
-  })
-  
+  // Fetch assets for all types so we can show counts on every tab (based on selected organization)
+  const domainsRes = useAssets({ assetType: "domains", enabled: true, orgIds: orgIdsForFiltering })
+  const hostsRes = useAssets({ assetType: "hosts", enabled: true, orgIds: orgIdsForFiltering })
+  const ipsRes = useAssets({ assetType: "ips", enabled: true, orgIds: orgIdsForFiltering })
+  const portsServicesRes = useAssets({ assetType: "portsServices", enabled: true, orgIds: orgIdsForFiltering })
+  const certificatesRes = useAssets({ assetType: "certificates", enabled: true, orgIds: orgIdsForFiltering })
+  const webAssetsRes = useAssets({ assetType: "webAssets", enabled: true, orgIds: orgIdsForFiltering })
+  const technologiesRes = useAssets({ assetType: "technologies", enabled: true, orgIds: orgIdsForFiltering })
+  const dnsRes = useAssets({ assetType: "dns", enabled: true, orgIds: orgIdsForFiltering })
+  const binsRes = useAssets({ assetType: "bins", enabled: true, orgIds: orgIdsForFiltering })
+  const executivesRes = useAssets({ assetType: "executives", enabled: true, orgIds: orgIdsForFiltering })
+  const thirdPartyWebsitesRes = useAssets({ assetType: "thirdPartyWebsites", enabled: true, orgIds: orgIdsForFiltering })
+  const socialRes = useAssets({ assetType: "social", enabled: true, orgIds: orgIdsForFiltering })
+
+  const assetsResultsByType = useMemo(
+    () => ({
+      domains: domainsRes,
+      hosts: hostsRes,
+      ips: ipsRes,
+      portsServices: portsServicesRes,
+      certificates: certificatesRes,
+      webAssets: webAssetsRes,
+      technologies: technologiesRes,
+      dns: dnsRes,
+      bins: binsRes,
+      executives: executivesRes,
+      thirdPartyWebsites: thirdPartyWebsitesRes,
+      social: socialRes,
+    }),
+    [
+      domainsRes,
+      hostsRes,
+      ipsRes,
+      portsServicesRes,
+      certificatesRes,
+      webAssetsRes,
+      technologiesRes,
+      dnsRes,
+      binsRes,
+      executivesRes,
+      thirdPartyWebsitesRes,
+      socialRes,
+    ],
+  )
+
+  const activeResult = assetsResultsByType[activeType]
+  const apiAssets = activeResult.data
+  const apiLoading = activeResult.loading
+  const apiError = activeResult.error
+  const refetchAssets = activeResult.refetch
+  const remove = activeResult.remove
+
+  const countsByType = useMemo<Record<AssetTypeId, number>>(
+    () => ({
+      domains: Array.isArray(domainsRes.data) ? domainsRes.data.length : 0,
+      hosts: Array.isArray(hostsRes.data) ? hostsRes.data.length : 0,
+      ips: Array.isArray(ipsRes.data) ? ipsRes.data.length : 0,
+      portsServices: Array.isArray(portsServicesRes.data) ? portsServicesRes.data.length : 0,
+      certificates: Array.isArray(certificatesRes.data) ? certificatesRes.data.length : 0,
+      webAssets: Array.isArray(webAssetsRes.data) ? webAssetsRes.data.length : 0,
+      technologies: Array.isArray(technologiesRes.data) ? technologiesRes.data.length : 0,
+      dns: Array.isArray(dnsRes.data) ? dnsRes.data.length : 0,
+      bins: Array.isArray(binsRes.data) ? binsRes.data.length : 0,
+      executives: Array.isArray(executivesRes.data) ? executivesRes.data.length : 0,
+      thirdPartyWebsites: Array.isArray(thirdPartyWebsitesRes.data) ? thirdPartyWebsitesRes.data.length : 0,
+      social: Array.isArray(socialRes.data) ? socialRes.data.length : 0,
+    }),
+    [
+      domainsRes.data,
+      hostsRes.data,
+      ipsRes.data,
+      portsServicesRes.data,
+      certificatesRes.data,
+      webAssetsRes.data,
+      technologiesRes.data,
+      dnsRes.data,
+      binsRes.data,
+      executivesRes.data,
+      thirdPartyWebsitesRes.data,
+      socialRes.data,
+    ],
+  )
+
   const handleDeleteClick = useCallback((assetId: string, assetName: string) => {
     setAssetToDelete({ id: assetId, name: assetName })
     setDeleteModalOpen(true)
@@ -899,51 +989,23 @@ export default function AssetsPage() {
           <div className="mt-6 space-y-5">
             <div className="rounded-2xl border border-border/70 bg-card/70 p-3 shadow-sm">
               <div className="flex flex-wrap gap-2">
-                {assetTypes.map((type) => (
-                  <button
-                    key={type.id}
-                    type="button"
-                    onClick={() => setActiveType(type.id)}
-                    className={cn(
-                      "whitespace-nowrap rounded-full px-4 py-2 text-sm font-medium transition",
-                      activeType === type.id
-                        ? "border border-primary/60 bg-primary/20 text-primary shadow-sm"
-                        : "border border-transparent text-muted-foreground hover:border-border/60 hover:text-foreground",
-                    )}
-                  >
-                    {type.label}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div className="rounded-2xl border border-border/70 bg-card/70 shadow-sm">
-              <div className="grid gap-3 p-3 sm:grid-cols-2 xl:grid-cols-5">
-                {stats.map((stat) => {
-                  const tone = stat.tone ?? getStatTone(stat.label)
-                  const toneClass =
-                    tone === "danger"
-                      ? "text-rose-400"
-                      : tone === "warning"
-                        ? "text-amber-400"
-                        : tone === "success"
-                          ? "text-emerald-400"
-                          : "text-sky-400"
-                  const Icon = getStatIcon(stat.label)
+                {assetTypes.map((type) => {
+                  const count = countsByType[type.id]
                   return (
-                    <div
-                      key={stat.label}
-                      className="rounded-xl border border-border/70 bg-muted/20 px-4 py-3 text-left"
+                    <button
+                      key={type.id}
+                      type="button"
+                      onClick={() => setActiveType(type.id)}
+                      className={cn(
+                        "whitespace-nowrap rounded-full px-4 py-2 text-sm font-medium transition",
+                        activeType === type.id
+                          ? "border border-primary/60 bg-primary/20 text-primary shadow-sm"
+                          : "border border-transparent text-muted-foreground hover:border-border/60 hover:text-foreground",
+                      )}
                     >
-                      <div className="flex items-center justify-between">
-                        <p className="text-xs uppercase text-muted-foreground">{stat.label}</p>
-                        <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-muted/40">
-                          <Icon className="h-4 w-4 text-muted-foreground" />
-                        </span>
-                      </div>
-                      <p className={cn("mt-2 text-2xl font-semibold", toneClass)}>{stat.value.toLocaleString()}</p>
-                      {stat.hint ? <p className="text-xs text-muted-foreground">{stat.hint}</p> : null}
-                    </div>
+                      {type.label}
+                      <span className="ml-1.5 font-semibold tabular-nums">({count.toLocaleString()})</span>
+                    </button>
                   )
                 })}
               </div>
@@ -1269,7 +1331,7 @@ export default function AssetsPage() {
         </main>
       </div>
 
-      {selectedAsset && <AssetDetailDrawer asset={selectedAsset} onClose={handleCloseDrawer} />}
+      {selectedAsset && <AssetDetailDrawer asset={selectedAsset} assetType={activeType} onClose={handleCloseDrawer} />}
       
       <DeleteConfirmationModal
         isOpen={deleteModalOpen}
@@ -1529,6 +1591,52 @@ function renderCell(row: AssetRow, key: string, activeType: AssetTypeId) {
   }
   if (key === "lastSeen") {
     return <span className="text-sm text-muted-foreground">{formatDate(row.lastSeen)}</span>
+  }
+  if (key === "organization") {
+    const org = typeof row.organization === "string" ? row.organization : ""
+    if (!org || org.trim() === "") return <span className="text-sm text-muted-foreground">-</span>
+    return (
+      <span className="text-sm font-semibold text-foreground truncate block max-w-full" title={org}>
+        {org}
+      </span>
+    )
+  }
+  if (key === "creationDate") {
+    const creationDate = typeof row.creationDate === "string" ? row.creationDate : ""
+    return <span className="text-sm text-foreground">{creationDate ? formatDate(creationDate) : "-"}</span>
+  }
+  if (key === "asset") {
+    const asset = typeof (row as any).asset === "string" ? (row as any).asset : ""
+    const host = typeof (row as any).host === "string" ? (row as any).host : ""
+    const display = asset || host || "-"
+    if (display === "-") return <span className="text-sm text-muted-foreground">-</span>
+    return (
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <span className="text-xs text-foreground truncate block max-w-full font-mono">{display}</span>
+        </TooltipTrigger>
+        <TooltipContent>
+          <p className="max-w-xs break-words font-mono">{display}</p>
+        </TooltipContent>
+      </Tooltip>
+    )
+  }
+  if (key === "resolvedHostnames") {
+    const hostnames = Array.isArray((row as any).hostnames) ? (row as any).hostnames : []
+    const single = typeof (row as any).hostname === "string" ? (row as any).hostname : ""
+    const list = hostnames.length > 0 ? hostnames : (single ? [single] : [])
+    const display = list.map((h: any) => (typeof h === "string" ? h : h?.hostname || String(h))).filter(Boolean).join(", ") || "-"
+    if (display === "-") return <span className="text-sm text-muted-foreground">-</span>
+    return (
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <span className="text-xs text-foreground truncate block max-w-full">{display}</span>
+        </TooltipTrigger>
+        <TooltipContent>
+          <p className="max-w-xs break-words">{display}</p>
+        </TooltipContent>
+      </Tooltip>
+    )
   }
   if (key === "registrar") {
     const registrar = typeof row.registrar === "string" ? row.registrar : ""
@@ -2162,48 +2270,61 @@ function renderCell(row: AssetRow, key: string, activeType: AssetTypeId) {
   return <span>{typeof value === "string" ? value : String(value)}</span>
 }
 
-const AssetDetailDrawer = React.memo(({ asset, onClose }: { asset: AssetRow; onClose: () => void }) => {
-  const isDomain = asset.detail?.metadata?.some((m: any) => m.label === "Domain") || 
-                   (asset as any).domainStatus !== undefined
-  const isHostname = asset.detail?.metadata?.some((m: any) => m.label === "Hostname") ||
-                     (asset as any).resolvedIp !== undefined ||
-                     (asset as any).discoverySource !== undefined
-  const isIp = asset.detail?.metadata?.some((m: any) => m.label === "IP Address") ||
-               (asset as any).asn !== undefined ||
-               (asset as any).cloudProvider !== undefined ||
-               (asset as any).hostname !== undefined
-  const isWebsite = asset.detail?.metadata?.some((m: any) => m.label === "Website URL") ||
-                     (asset as any).url !== undefined ||
-                     (asset as any).ipAddress !== undefined ||
-                     (asset as any).hasHttps !== undefined
-  const isTechnology = asset.detail?.metadata?.some((m: any) => m.label === "Technology") ||
-                        (asset as any).vendor !== undefined ||
-                        (asset as any).productName !== undefined ||
-                        (asset as any).category !== undefined
-  const isDns = asset.detail?.metadata?.some((m: any) => m.label === "DNS Record") ||
-                (asset as any).recordType !== undefined ||
-                (asset as any).type !== undefined ||
-                (asset as any).ttl !== undefined
-  const isBin = asset.detail?.metadata?.some((m: any) => m.label === "BIN Number") ||
-                (asset as any).binNumber !== undefined ||
-                (asset as any).brand !== undefined ||
-                (asset as any).cardType !== undefined
-  const isExecutive = asset.detail?.metadata?.some((m: any) => m.label === "Executive Name" || m.label === "Executive") ||
-                      (asset as any).position !== undefined ||
-                      (asset as any).currentlyWorking !== undefined ||
-                      (asset as any).socialMediaProfiles !== undefined
-  const isThirdPartyWebsite = asset.detail?.metadata?.some((m: any) => m.label === "Website URL") ||
-                              (asset as any).orgId !== undefined ||
-                              (asset as any).website_url !== undefined ||
-                              (asset as any).url !== undefined
-  const isSocialMedia = asset.detail?.metadata?.some((m: any) => m.label === "Profile URL" || m.label === "Account") ||
-                        (asset as any).platform !== undefined ||
-                        (asset as any).profileUrl !== undefined ||
-                        (asset as any).profile_url !== undefined
-  const isOpenPort = asset.detail?.metadata?.some((m: any) => m.label === "Service Name" || m.label === "Service") ||
-                     (asset as any).port !== undefined ||
-                     (asset as any).protocol !== undefined ||
-                     (asset as any).state !== undefined
+const AssetDetailDrawer = React.memo(({ asset, assetType, onClose }: { asset: AssetRow; assetType?: AssetTypeId; onClose: () => void }) => {
+  const inferredDomain = asset.detail?.metadata?.some((m: any) => m.label === "Domain") ||
+    (asset as any).domainStatus !== undefined
+  const inferredHostname = asset.detail?.metadata?.some((m: any) => m.label === "Hostname") ||
+    (asset as any).resolvedIp !== undefined ||
+    (asset as any).discoverySource !== undefined
+  const inferredIp = asset.detail?.metadata?.some((m: any) => m.label === "IP Address") ||
+    (asset as any).asn !== undefined ||
+    (asset as any).cloudProvider !== undefined ||
+    (asset as any).hostname !== undefined
+  const inferredWebsite = asset.detail?.metadata?.some((m: any) => m.label === "Website URL") ||
+    (asset as any).url !== undefined ||
+    (asset as any).ipAddress !== undefined ||
+    (asset as any).hasHttps !== undefined
+  const inferredTechnology = asset.detail?.metadata?.some((m: any) => m.label === "Technology") ||
+    (asset as any).vendor !== undefined ||
+    (asset as any).productName !== undefined ||
+    (asset as any).category !== undefined
+  const inferredDns = asset.detail?.metadata?.some((m: any) => m.label === "DNS Record") ||
+    (asset as any).recordType !== undefined ||
+    (asset as any).type !== undefined ||
+    (asset as any).ttl !== undefined
+  const inferredBin = asset.detail?.metadata?.some((m: any) => m.label === "BIN Number") ||
+    (asset as any).binNumber !== undefined ||
+    (asset as any).brand !== undefined ||
+    (asset as any).cardType !== undefined
+  const inferredExecutive = asset.detail?.metadata?.some((m: any) => m.label === "Executive Name" || m.label === "Executive") ||
+    (asset as any).position !== undefined ||
+    (asset as any).currentlyWorking !== undefined ||
+    (asset as any).socialMediaProfiles !== undefined
+  const inferredThirdPartyWebsite = asset.detail?.metadata?.some((m: any) => m.label === "Website URL") ||
+    (asset as any).orgId !== undefined ||
+    (asset as any).website_url !== undefined ||
+    (asset as any).url !== undefined
+  const inferredSocialMedia = asset.detail?.metadata?.some((m: any) => m.label === "Profile URL" || m.label === "Account") ||
+    (asset as any).platform !== undefined ||
+    (asset as any).profileUrl !== undefined ||
+    (asset as any).profile_url !== undefined
+  const inferredOpenPort = asset.detail?.metadata?.some((m: any) => m.label === "Service Name" || m.label === "Service") ||
+    (asset as any).port !== undefined ||
+    (asset as any).protocol !== undefined ||
+    (asset as any).state !== undefined
+
+  // Use active tab (assetType) to decide which drawer content to show so each tab shows its own details
+  const isDomain = assetType !== undefined ? assetType === "domains" : inferredDomain
+  const isHostname = assetType !== undefined ? assetType === "hosts" : inferredHostname
+  const isIp = assetType !== undefined ? assetType === "ips" : inferredIp
+  const isWebsite = assetType !== undefined ? assetType === "webAssets" : inferredWebsite
+  const isTechnology = assetType !== undefined ? assetType === "technologies" : inferredTechnology
+  const isDns = assetType !== undefined ? assetType === "dns" : inferredDns
+  const isBin = assetType !== undefined ? assetType === "bins" : inferredBin
+  const isExecutive = assetType !== undefined ? assetType === "executives" : inferredExecutive
+  const isThirdPartyWebsite = assetType !== undefined ? assetType === "thirdPartyWebsites" : inferredThirdPartyWebsite
+  const isSocialMedia = assetType !== undefined ? assetType === "social" : inferredSocialMedia
+  const isOpenPort = assetType !== undefined ? assetType === "portsServices" : inferredOpenPort
   
   // Type-safe getters for domain-specific fields
   const getStringField = (field: any): string => {
@@ -2412,22 +2533,219 @@ const AssetDetailDrawer = React.memo(({ asset, onClose }: { asset: AssetRow; onC
         className="fixed right-0 top-0 z-50 h-screen w-[520px] border-l border-border bg-card shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-center justify-between border-b border-border bg-card/95 px-5 py-4">
-        <div>
-          <p className="text-xs uppercase text-muted-foreground">{asset.organization}</p>
-          <h2 className="text-xl font-semibold">{asset.name}</h2>
-          <p className="text-sm text-muted-foreground">Status: {getStatusDisplay()}</p>
+        <div className="flex items-center justify-between border-b border-border bg-muted/30 px-5 py-4">
+        <div className="min-w-0 flex-1 pr-3">
+          <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground truncate">
+            {asset.organization}
+            {(isDomain || isHostname) && <span className="ml-1.5 font-normal normal-case tracking-normal text-foreground/70">· Details View</span>}
+          </p>
+          <h2 className="mt-0.5 text-lg font-semibold tracking-tight text-foreground truncate">{asset.name}</h2>
+          <p className="mt-1 text-sm text-muted-foreground">Status: {getStatusDisplay()}</p>
         </div>
-        <Button variant="ghost" size="icon" onClick={onClose}>
+        <Button variant="ghost" size="icon" className="shrink-0 h-9 w-9" onClick={onClose}>
           <X className="h-4 w-4" />
         </Button>
       </div>
 
-      <div className="h-[calc(100vh-72px)] overflow-y-auto px-5 py-6">
-        <div className="space-y-6">
-          {isDomain ? (
+      <div className="h-[calc(100vh-72px)] overflow-y-auto px-5 py-5">
+        <div className="space-y-5 pb-8">
+          {isHostname ? (
             <>
-              {/* Registration Information */}
+              {/* Hostname details: ISP, ASN, ASN owner, hosting info, security indicators, historical IPs */}
+              <Card className="border-border/70 shadow-sm">
+                <CardHeader className="pb-3">
+                  <CardTitle className="text-sm font-semibold tracking-tight">Hostname details</CardTitle>
+                  <p className="text-xs text-muted-foreground mt-0.5 font-normal">
+                    {asset.name || "—"}
+                    {getStringField(asset.domain) && (
+                      <span className="block mt-0.5 text-muted-foreground">Parent: {getStringField(asset.domain)}</span>
+                    )}
+                  </p>
+                </CardHeader>
+                <CardContent className="space-y-0 pt-0">
+                  <div className="flex items-center justify-between gap-4 py-2 border-b border-border/50">
+                    <span className="text-sm text-muted-foreground shrink-0">Resolved IP</span>
+                    <span className="text-sm font-medium font-mono">{getStringField((asset as any).resolvedIp) || "—"}</span>
+                  </div>
+                  <div className="flex items-center justify-between gap-4 py-2 border-b border-border/50">
+                    <span className="text-sm text-muted-foreground shrink-0">Is resolvable</span>
+                    {getStringField((asset as any).isResolvable) ? (
+                      <Badge variant="outline" className={
+                        getStringField((asset as any).isResolvable) === "Yes"
+                          ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-300 text-sm font-normal"
+                          : "border-rose-500/40 bg-rose-500/10 text-rose-300 text-sm font-normal"
+                      }>
+                        {getStringField((asset as any).isResolvable)}
+                      </Badge>
+                    ) : (
+                      <span className="text-sm font-medium text-muted-foreground">—</span>
+                    )}
+                  </div>
+                </CardContent>
+              </Card>
+
+              {/* ISP, ASN, ASN owner, Hosting info — always show for hostname details */}
+              <Card className="border-border/70 shadow-sm">
+                <CardHeader className="pb-3">
+                  <CardTitle className="text-sm font-semibold tracking-tight">Network & hosting</CardTitle>
+                </CardHeader>
+                <CardContent className="space-y-0 pt-0">
+                  <div className="flex items-center justify-between gap-4 py-2 border-b border-border/50">
+                    <span className="text-sm text-muted-foreground shrink-0">ISP</span>
+                    <span className="text-sm font-medium text-right break-words min-w-0">{getStringField((asset as any).isp) || getStringField((asset as any).ispName) || "—"}</span>
+                  </div>
+                  <div className="flex items-center justify-between gap-4 py-2 border-b border-border/50">
+                    <span className="text-sm text-muted-foreground shrink-0">ASN</span>
+                    <span className="text-sm font-medium font-mono">{getStringField((asset as any).asn) || getStringField((asset as any).asnNumber) || "—"}</span>
+                  </div>
+                  <div className="flex items-center justify-between gap-4 py-2 border-b border-border/50">
+                    <span className="text-sm text-muted-foreground shrink-0">ASN owner</span>
+                    <span className="text-sm font-medium text-right break-words min-w-0">{getStringField((asset as any).asnOwner) || getStringField((asset as any).asn_owner) || getStringField((asset as any).asnOrg) || "—"}</span>
+                  </div>
+                  <div className="flex items-center justify-between gap-4 py-2 border-b border-border/50 last:border-0">
+                    <span className="text-sm text-muted-foreground shrink-0">Hosting info</span>
+                    <span className="text-sm font-medium text-right break-words min-w-0">{getStringField((asset as any).hostingInfo) || getStringField((asset as any).hosting_info) || getStringField((asset as any).hosting_provider) || "—"}</span>
+                  </div>
+                </CardContent>
+              </Card>
+
+              {/* Security indicators */}
+              {(() => {
+                const indicators = getArrayField((asset as any).securityIndicators)
+                const fromDetail = Array.isArray(asset.detail?.riskIndicators) ? asset.detail.riskIndicators : []
+                const list = indicators.length > 0 ? indicators : fromDetail
+                return (
+                  <Card className="border-border/70 shadow-sm">
+                    <CardHeader className="pb-3">
+                      <CardTitle className="text-sm font-semibold tracking-tight">Security indicators</CardTitle>
+                    </CardHeader>
+                    <CardContent className="pt-0">
+                      {list.length > 0 ? (
+                        <div className="flex flex-wrap gap-2">
+                          {list.map((item: any, idx: number) => {
+                            const label = typeof item === "string" ? item : item?.label || item?.name || JSON.stringify(item)
+                            return (
+                              <Badge key={idx} variant="outline" className="text-sm font-normal border-amber-500/40 bg-amber-500/10 text-amber-300">
+                                {label}
+                              </Badge>
+                            )
+                          })}
+                        </div>
+                      ) : (
+                        <p className="text-sm text-muted-foreground py-2">—</p>
+                      )}
+                    </CardContent>
+                  </Card>
+                )
+              })()}
+
+              {/* Historical IPs */}
+              {(() => {
+                const historicalIps = getArrayField((asset as any).historicalIps)
+                const resolvedIp = getStringField((asset as any).resolvedIp)
+                const list = historicalIps.length > 0 ? historicalIps : (resolvedIp ? [resolvedIp] : [])
+                return (
+                  <Card className="border-border/70 shadow-sm">
+                    <CardHeader className="pb-3">
+                      <CardTitle className="text-sm font-semibold tracking-tight">Historical IPs</CardTitle>
+                    </CardHeader>
+                    <CardContent className="pt-0">
+                      {list.length > 0 ? (
+                        <div className="space-y-1.5">
+                          {list.map((ip: any, idx: number) => (
+                            <div key={idx} className="font-mono text-sm bg-muted/40 px-3 py-1.5 rounded-md border border-border/50">
+                              {typeof ip === "string" ? ip : ip?.ip_address || ip?.ip || JSON.stringify(ip)}
+                            </div>
+                          ))}
+                        </div>
+                      ) : (
+                        <p className="text-sm text-muted-foreground py-2">—</p>
+                      )}
+                    </CardContent>
+                  </Card>
+                )
+              })()}
+            </>
+          ) : isDomain ? (
+            <>
+              {/* DNS Records (grouped by DNS type) */}
+              {(() => {
+                const nameservers = getArrayField((asset as any).nameservers)
+                const dnsMxRecords = getArrayField((asset as any).dnsMxRecords)
+                const dnsTxtRecords = getArrayField((asset as any).dnsTxtRecords)
+                const dnsCnameRecords = getArrayField((asset as any).dnsCnameRecords)
+                const hasAnyDns = nameservers.length > 0 || dnsMxRecords.length > 0 || dnsTxtRecords.length > 0 || dnsCnameRecords.length > 0
+                
+                return (
+                  <Card className="border-border/70 shadow-sm">
+                    <CardHeader className="pb-3">
+                      <CardTitle className="text-sm font-semibold tracking-tight">DNS Records</CardTitle>
+                      <p className="text-xs text-muted-foreground mt-0.5 font-normal">Grouped by DNS type</p>
+                    </CardHeader>
+                    <CardContent className="space-y-4 pt-0 text-sm">
+                      <div>
+                        <p className="text-xs font-medium text-muted-foreground mb-1.5 tracking-wide">NS (Nameservers)</p>
+                        {nameservers.length > 0 ? (
+                          <div className="space-y-1.5">
+                            {nameservers.map((ns: any, idx: number) => (
+                              <div key={idx} className="font-mono text-sm bg-muted/40 px-3 py-1.5 rounded-md border border-border/50">
+                                {typeof ns === "string" ? ns : ns.name || ns.hostname || JSON.stringify(ns)}
+                              </div>
+                            ))}
+                          </div>
+                        ) : (
+                          <span className="text-sm text-muted-foreground">—</span>
+                        )}
+                      </div>
+                      <div>
+                        <p className="text-xs font-medium text-muted-foreground mb-1.5 tracking-wide">MX</p>
+                        {dnsMxRecords.length > 0 ? (
+                          <div className="space-y-1.5">
+                            {dnsMxRecords.map((mx: any, idx: number) => (
+                              <div key={idx} className="font-mono text-sm bg-muted/40 px-3 py-1.5 rounded-md border border-border/50">
+                                {typeof mx === "string" ? mx : mx.exchange || mx.value || JSON.stringify(mx)}
+                              </div>
+                            ))}
+                          </div>
+                        ) : (
+                          <span className="text-sm text-muted-foreground">—</span>
+                        )}
+                      </div>
+                      <div>
+                        <p className="text-xs font-medium text-muted-foreground mb-1.5 tracking-wide">TXT</p>
+                        {dnsTxtRecords.length > 0 ? (
+                          <div className="space-y-1.5">
+                            {dnsTxtRecords.map((txt: any, idx: number) => (
+                              <div key={idx} className="font-mono text-sm bg-muted/40 px-3 py-1.5 rounded-md border border-border/50 break-words">
+                                {typeof txt === "string" ? txt : txt.value || JSON.stringify(txt)}
+                              </div>
+                            ))}
+                          </div>
+                        ) : (
+                          <span className="text-sm text-muted-foreground">—</span>
+                        )}
+                      </div>
+                      <div>
+                        <p className="text-xs font-medium text-muted-foreground mb-1.5 tracking-wide">CNAME</p>
+                        {dnsCnameRecords.length > 0 ? (
+                          <div className="space-y-1.5">
+                            {dnsCnameRecords.map((cname: any, idx: number) => (
+                              <div key={idx} className="font-mono text-sm bg-muted/40 px-3 py-1.5 rounded-md border border-border/50">
+                                {typeof cname === "string" ? cname : cname.target || cname.value || JSON.stringify(cname)}
+                              </div>
+                            ))}
+                          </div>
+                        ) : (
+                          <span className="text-sm text-muted-foreground">—</span>
+                        )}
+                      </div>
+                      {!hasAnyDns && <p className="text-sm text-muted-foreground">No DNS records available</p>}
+                    </CardContent>
+                  </Card>
+                )
+              })()}
+
+              {/* Registrar metadata */}
               {(() => {
                 const registrantName = getStringField((asset as any).registrantName)
                 const registrantEmail = getStringField((asset as any).registrantEmail)
@@ -2437,15 +2755,16 @@ const AssetDetailDrawer = React.memo(({ asset, onClose }: { asset: AssetRow; onC
                 const registrar = getStringField(asset.registrar)
                 const domainStatus = getStringField((asset as any).domainStatus)
                 const expiryStatus = getStringField((asset as any).expiryStatus)
+                const dnsProvider = getStringField((asset as any).dnsProvider)
                 
                 return (
-                  <Card>
-                    <CardHeader>
-                      <CardTitle className="text-base">Registration Information</CardTitle>
+                  <Card className="border-border/70 shadow-sm">
+                    <CardHeader className="pb-3">
+                      <CardTitle className="text-sm font-semibold tracking-tight">Registrar metadata</CardTitle>
                     </CardHeader>
-                    <CardContent className="space-y-3 text-sm">
-                      <div className="flex items-center justify-between">
-                        <span className="text-muted-foreground">Domain Status</span>
+                    <CardContent className="space-y-3 pt-0">
+                      <div className="flex items-center justify-between gap-4 py-2 border-b border-border/50 last:border-0">
+                        <span className="text-sm text-muted-foreground shrink-0">Domain Status</span>
                         {domainStatus ? (
                           <div className="flex items-center gap-2">
                             <Badge variant="outline" className={
@@ -2469,11 +2788,11 @@ const AssetDetailDrawer = React.memo(({ asset, onClose }: { asset: AssetRow; onC
                             )}
                           </div>
                         ) : (
-                          <span className="font-medium text-muted-foreground">-</span>
+                          <span className="text-sm font-medium text-muted-foreground">—</span>
                         )}
                       </div>
-                      <div className="flex items-center justify-between">
-                        <span className="text-muted-foreground">Expiry Status</span>
+                      <div className="flex items-center justify-between gap-4 py-2 border-b border-border/50 last:border-0">
+                        <span className="text-sm text-muted-foreground shrink-0">Expiry Status</span>
                         {expiryStatus ? (
                           <Badge variant="outline" className={
                             expiryStatus === "Expired"
@@ -2485,503 +2804,113 @@ const AssetDetailDrawer = React.memo(({ asset, onClose }: { asset: AssetRow; onC
                             {expiryStatus}
                           </Badge>
                         ) : (
-                          <span className="font-medium text-muted-foreground">-</span>
+                          <span className="text-sm font-medium text-muted-foreground">—</span>
                         )}
                       </div>
-                      <div className="flex items-center justify-between">
-                        <span className="text-muted-foreground">Registrant Name</span>
-                        <span className="font-medium">{registrantName || "-"}</span>
+                      <div className="flex items-center justify-between gap-4 py-2 border-b border-border/50 last:border-0">
+                        <span className="text-sm text-muted-foreground shrink-0">Registrant Name</span>
+                        <span className="text-sm font-medium text-right break-words min-w-0">{registrantName || "—"}</span>
                       </div>
-                      <div className="flex items-center justify-between">
-                        <span className="text-muted-foreground">Registrant Email</span>
-                        <span className="font-medium">{registrantEmail || "-"}</span>
+                      <div className="flex items-center justify-between gap-4 py-2 border-b border-border/50 last:border-0">
+                        <span className="text-sm text-muted-foreground shrink-0">Registrant Email</span>
+                        <span className="text-sm font-medium text-right break-all min-w-0">{registrantEmail || "—"}</span>
                       </div>
-                      <div className="flex items-center justify-between">
-                        <span className="text-muted-foreground">Registrant Organization</span>
-                        <span className="font-medium">{registrantOrg || "-"}</span>
+                      <div className="flex items-center justify-between gap-4 py-2 border-b border-border/50 last:border-0">
+                        <span className="text-sm text-muted-foreground shrink-0">Registrant Organization</span>
+                        <span className="text-sm font-medium text-right break-words min-w-0">{registrantOrg || "—"}</span>
                       </div>
-                      <div className="flex items-center justify-between">
-                        <span className="text-muted-foreground">Registrar</span>
-                        <span className="font-medium">{registrar || "-"}</span>
+                      <div className="flex items-center justify-between gap-4 py-2 border-b border-border/50 last:border-0">
+                        <span className="text-sm text-muted-foreground shrink-0">Registrar</span>
+                        <span className="text-sm font-medium text-right break-words min-w-0">{registrar || "—"}</span>
                       </div>
-                      <div className="flex items-center justify-between">
-                        <span className="text-muted-foreground">Creation Date</span>
-                        <span className="font-medium">{creationDate ? formatDate(creationDate) : "-"}</span>
+                      <div className="flex items-center justify-between gap-4 py-2 border-b border-border/50 last:border-0">
+                        <span className="text-sm text-muted-foreground shrink-0">DNS Provider</span>
+                        <span className="text-sm font-medium font-mono text-right break-all min-w-0">{dnsProvider || "—"}</span>
                       </div>
-                      <div className="flex items-center justify-between">
-                        <span className="text-muted-foreground">Expiration Date</span>
-                        <span className="font-medium">{expirationDate ? formatDate(expirationDate) : "-"}</span>
+                      <div className="flex items-center justify-between gap-4 py-2 border-b border-border/50 last:border-0">
+                        <span className="text-sm text-muted-foreground shrink-0">Creation Date</span>
+                        <span className="text-sm font-medium">{creationDate ? formatDate(creationDate) : "—"}</span>
+                      </div>
+                      <div className="flex items-center justify-between gap-4 py-2 border-b border-border/50 last:border-0">
+                        <span className="text-sm text-muted-foreground shrink-0">Expiration Date</span>
+                        <span className="text-sm font-medium">{expirationDate ? formatDate(expirationDate) : "—"}</span>
                       </div>
                     </CardContent>
                   </Card>
                 )
               })()}
 
-              {/* DNS Records */}
+              {/* WHOIS */}
               {(() => {
+                const registrantName = getStringField((asset as any).registrantName)
+                const registrantEmail = getStringField((asset as any).registrantEmail)
+                const registrantOrg = getStringField((asset as any).registrantOrg)
+                const registrar = getStringField(asset.registrar)
+                const creationDate = getStringField((asset as any).creationDate)
+                const expirationDate = getStringField((asset as any).expirationDate)
+                const domainStatus = getStringField((asset as any).domainStatus)
                 const nameservers = getArrayField((asset as any).nameservers)
-                const dnsMxRecords = getArrayField((asset as any).dnsMxRecords)
-                const dnsTxtRecords = getArrayField((asset as any).dnsTxtRecords)
-                const dnsCnameRecords = getArrayField((asset as any).dnsCnameRecords)
-                
+                const nsLine = nameservers.length > 0
+                  ? nameservers.map((ns: any) => (typeof ns === "string" ? ns : ns.name || ns.hostname || "")).filter(Boolean).join(", ")
+                  : ""
                 return (
-                  <Card>
-                    <CardHeader>
-                      <CardTitle className="text-base">DNS Records</CardTitle>
+                  <Card className="border-border/70 shadow-sm">
+                    <CardHeader className="pb-3">
+                      <CardTitle className="text-sm font-semibold tracking-tight">WHOIS</CardTitle>
                     </CardHeader>
-                    <CardContent className="space-y-4 text-sm">
-                      <div>
-                        <p className="text-xs uppercase text-muted-foreground mb-2">Nameservers</p>
-                        {nameservers.length > 0 ? (
-                          <div className="space-y-1">
-                            {nameservers.map((ns: any, idx: number) => (
-                              <div key={idx} className="font-mono text-xs bg-muted/30 px-2 py-1 rounded">
-                                {typeof ns === 'string' ? ns : ns.name || ns.hostname || JSON.stringify(ns)}
-                              </div>
-                            ))}
-                          </div>
-                        ) : (
-                          <span className="text-muted-foreground">-</span>
-                        )}
-                      </div>
-                      <div>
-                        <p className="text-xs uppercase text-muted-foreground mb-2">MX Records</p>
-                        {dnsMxRecords.length > 0 ? (
-                          <div className="space-y-1">
-                            {dnsMxRecords.map((mx: any, idx: number) => (
-                              <div key={idx} className="font-mono text-xs bg-muted/30 px-2 py-1 rounded">
-                                {typeof mx === 'string' ? mx : mx.exchange || mx.value || JSON.stringify(mx)}
-                              </div>
-                            ))}
-                          </div>
-                        ) : (
-                          <span className="text-muted-foreground">-</span>
-                        )}
-                      </div>
-                      <div>
-                        <p className="text-xs uppercase text-muted-foreground mb-2">TXT Records</p>
-                        {dnsTxtRecords.length > 0 ? (
-                          <div className="space-y-1">
-                            {dnsTxtRecords.map((txt: any, idx: number) => (
-                              <div key={idx} className="font-mono text-xs bg-muted/30 px-2 py-1 rounded break-all">
-                                {typeof txt === 'string' ? txt : txt.value || JSON.stringify(txt)}
-                              </div>
-                            ))}
-                          </div>
-                        ) : (
-                          <span className="text-muted-foreground">-</span>
-                        )}
-                      </div>
-                      <div>
-                        <p className="text-xs uppercase text-muted-foreground mb-2">CNAME Records</p>
-                        {dnsCnameRecords.length > 0 ? (
-                          <div className="space-y-1">
-                            {dnsCnameRecords.map((cname: any, idx: number) => (
-                              <div key={idx} className="font-mono text-xs bg-muted/30 px-2 py-1 rounded">
-                                {typeof cname === 'string' ? cname : cname.target || cname.value || JSON.stringify(cname)}
-                              </div>
-                            ))}
-                          </div>
-                        ) : (
-                          <span className="text-muted-foreground">-</span>
-                        )}
-                      </div>
+                    <CardContent className="pt-0">
+                      <pre className="font-mono text-sm leading-relaxed bg-muted/40 rounded-lg p-4 overflow-x-auto whitespace-pre-wrap break-words border border-border/50">
+                        {[
+                          `Domain Name: ${asset.name || "-"}`,
+                          `Registrar: ${registrar || "-"}`,
+                          `Registrant Name: ${registrantName || "-"}`,
+                          `Registrant Organization: ${registrantOrg || "-"}`,
+                          `Registrant Email: ${registrantEmail || "-"}`,
+                          `Creation Date: ${creationDate ? formatDate(creationDate) : "-"}`,
+                          `Expiration Date: ${expirationDate ? formatDate(expirationDate) : "-"}`,
+                          `Updated Date: ${getStringField((asset as any).lastSeen) ? formatDate(getStringField((asset as any).lastSeen)) : "-"}`,
+                          nsLine ? `Name Server: ${nsLine}` : "",
+                          `Domain Status: ${domainStatus || "-"}`,
+                        ].filter(Boolean).join("\n")}
+                      </pre>
                     </CardContent>
                   </Card>
                 )
               })()}
 
-              {/* Associated Assets */}
+              {/* History */}
               {(() => {
-                const associatedIps = getArrayField((asset as any).associatedIps)
-                const subdomains = getArrayField((asset as any).subdomains)
-                const certificates = getArrayField((asset as any).certificates)
-                
-                return (
-                  <Card>
-                    <CardHeader>
-                      <CardTitle className="text-base">Associated Assets</CardTitle>
-                    </CardHeader>
-                    <CardContent className="space-y-4 text-sm">
-                      <div>
-                        <p className="text-xs uppercase text-muted-foreground mb-2">Associated IPs</p>
-                        {associatedIps.length > 0 ? (
-                          <div className="flex flex-wrap gap-2">
-                            {associatedIps.map((ip: any, idx: number) => (
-                              <Badge key={idx} variant="outline" className="font-mono">
-                                {typeof ip === 'string' ? ip : ip.ip_address || ip.ip || JSON.stringify(ip)}
-                              </Badge>
-                            ))}
-                          </div>
-                        ) : (
-                          <span className="text-muted-foreground">-</span>
-                        )}
-                      </div>
-                      <div>
-                        <p className="text-xs uppercase text-muted-foreground mb-2">Subdomains</p>
-                        {subdomains.length > 0 ? (
-                          <div className="flex flex-wrap gap-2">
-                            {subdomains.map((sub: any, idx: number) => (
-                              <Badge key={idx} variant="outline">
-                                {typeof sub === 'string' ? sub : sub.hostname || sub.domain_name || JSON.stringify(sub)}
-                              </Badge>
-                            ))}
-                          </div>
-                        ) : (
-                          <span className="text-muted-foreground">-</span>
-                        )}
-                      </div>
-                      <div>
-                        <p className="text-xs uppercase text-muted-foreground mb-2">Certificates</p>
-                        {certificates.length > 0 ? (
-                          <div className="flex flex-wrap gap-2">
-                            {certificates.map((cert: any, idx: number) => (
-                              <Badge key={idx} variant="outline">
-                                {typeof cert === 'string' ? cert : cert.subject_cn || cert.domain_name || cert.common_name || JSON.stringify(cert)}
-                              </Badge>
-                            ))}
-                          </div>
-                        ) : (
-                          <span className="text-muted-foreground">-</span>
-                        )}
-                      </div>
-                    </CardContent>
-                  </Card>
-                )
-              })()}
-
-              {/* Security Information */}
-              {(() => {
-                const securityReputation = getStringField((asset as any).securityReputation)
-                const scanStatus = getStringField((asset as any).scanStatus)
+                const firstSeen = getStringField((asset as any).firstSeen) ||
+                  asset.detail?.timeline?.find((t: any) => t.label === "Discovered")?.value
+                const lastSeen = getStringField((asset as any).lastSeen) ||
+                  asset.detail?.timeline?.find((t: any) => t.label === "Last Seen")?.value
+                const creationDate = getStringField((asset as any).creationDate)
+                const expirationDate = getStringField((asset as any).expirationDate)
                 const lastScanAt = getStringField((asset as any).lastScanAt)
-                
+                const events = [
+                  firstSeen && { label: "First seen", value: formatDate(firstSeen) },
+                  lastSeen && { label: "Last seen", value: formatDate(lastSeen) },
+                  creationDate && { label: "Created", value: formatDate(creationDate) },
+                  expirationDate && { label: "Expiration", value: formatDate(expirationDate) },
+                  lastScanAt && { label: "Last scan", value: formatDate(lastScanAt) },
+                ].filter(Boolean) as { label: string; value: string }[]
                 return (
-                  <Card>
-                    <CardHeader>
-                      <CardTitle className="text-base">Security Information</CardTitle>
+                  <Card className="border-border/70 shadow-sm">
+                    <CardHeader className="pb-3">
+                      <CardTitle className="text-sm font-semibold tracking-tight">History</CardTitle>
                     </CardHeader>
-                    <CardContent className="space-y-3 text-sm">
-                      <div className="flex items-center justify-between">
-                        <span className="text-muted-foreground">Security Reputation</span>
-                        {securityReputation ? (
-                          <Badge variant="outline" className={
-                            securityReputation.toLowerCase().includes('good') || securityReputation.toLowerCase().includes('safe')
-                              ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-300"
-                              : securityReputation.toLowerCase().includes('bad') || securityReputation.toLowerCase().includes('malicious')
-                              ? "border-rose-500/40 bg-rose-500/10 text-rose-300"
-                              : "border-amber-500/40 bg-amber-500/10 text-amber-300"
-                          }>
-                            {securityReputation}
-                          </Badge>
-                        ) : (
-                          <span className="font-medium text-muted-foreground">-</span>
-                        )}
-                      </div>
-                      <div className="flex items-center justify-between">
-                        <span className="text-muted-foreground">Scan Status</span>
-                        <span className="font-medium">{scanStatus || "-"}</span>
-                      </div>
-                      <div className="flex items-center justify-between">
-                        <span className="text-muted-foreground">Last Scan</span>
-                        <span className="font-medium">{lastScanAt ? formatDate(lastScanAt) : "-"}</span>
-                      </div>
-                    </CardContent>
-                  </Card>
-                )
-              })()}
-            </>
-          ) : isHostname ? (
-            <>
-              {/* Hostname Information */}
-              {(() => {
-                const hostname = asset.name
-                const domain = getStringField(asset.domain)
-                const resolvedIp = getStringField((asset as any).resolvedIp)
-                const isResolvable = getStringField((asset as any).isResolvable)
-                const httpStatus = getStringField((asset as any).httpStatus)
-                const status = getStringField((asset as any).status)
-                const firstSeen = getStringField(asset.detail?.timeline?.find((t: any) => t.label === "Discovered")?.value) || 
-                                 getStringField((asset as any).firstSeen)
-                const lastSeen = getStringField(asset.detail?.timeline?.find((t: any) => t.label === "Last Seen")?.value) || 
-                                getStringField((asset as any).lastSeen)
-                const tags = getArrayField((asset as any).tags)
-                
-                // Format dates
-                const formatDate = (dateStr: string) => {
-                  if (!dateStr || dateStr === "-") return "-"
-                  return dateStr.includes("T") ? dateStr.split("T")[0] : dateStr
-                }
-                
-                return (
-                  <Card>
-                    <CardHeader>
-                      <CardTitle className="text-base">Hostname Information</CardTitle>
-                    </CardHeader>
-                    <CardContent className="space-y-3 text-sm">
-                      <div className="flex items-center justify-between">
-                        <span className="text-muted-foreground">Hostname</span>
-                        <span className="font-medium font-mono">{hostname || "-"}</span>
-                      </div>
-                      <div className="flex items-center justify-between">
-                        <span className="text-muted-foreground">Domain</span>
-                        <span className="font-medium">{domain || "-"}</span>
-                      </div>
-                      <div className="flex items-center justify-between">
-                        <span className="text-muted-foreground">Resolved IP</span>
-                        <span className="font-medium font-mono">{resolvedIp || "-"}</span>
-                      </div>
-                      <div className="flex items-center justify-between">
-                        <span className="text-muted-foreground">Is Resolvable</span>
-                        {isResolvable ? (
-                          <Badge variant="outline" className={
-                            isResolvable === "Yes"
-                              ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-300"
-                              : "border-rose-500/40 bg-rose-500/10 text-rose-300"
-                          }>
-                            {isResolvable}
-                          </Badge>
-                        ) : (
-                          <span className="font-medium text-muted-foreground">-</span>
-                        )}
-                      </div>
-                      <div className="flex items-center justify-between">
-                        <span className="text-muted-foreground">HTTP Status</span>
-                        {httpStatus ? (
-                          <Badge variant="outline" className={
-                            parseInt(httpStatus) >= 200 && parseInt(httpStatus) < 300
-                              ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-300"
-                              : parseInt(httpStatus) >= 400
-                              ? "border-rose-500/40 bg-rose-500/10 text-rose-300"
-                              : "border-amber-500/40 bg-amber-500/10 text-amber-300"
-                          }>
-                            {httpStatus}
-                          </Badge>
-                        ) : (
-                          <span className="font-medium text-muted-foreground">-</span>
-                        )}
-                      </div>
-                      <div className="flex items-center justify-between">
-                        <span className="text-muted-foreground">Status</span>
-                        <span className="font-medium">{status || "-"}</span>
-                      </div>
-                      <div className="flex items-center justify-between">
-                        <span className="text-muted-foreground">First Seen</span>
-                        <span className="font-medium">{formatDate(firstSeen || "")}</span>
-                      </div>
-                      <div className="flex items-center justify-between">
-                        <span className="text-muted-foreground">Last Seen</span>
-                        <span className="font-medium">{formatDate(lastSeen || "")}</span>
-                      </div>
-                      <div>
-                        <p className="text-xs uppercase text-muted-foreground mb-2">Tags</p>
-                        {tags.length > 0 ? (
-                          <div className="flex flex-wrap gap-2">
-                            {tags.map((tag: any, idx: number) => (
-                              <Badge key={idx} variant="outline">
-                                {typeof tag === 'string' ? tag : JSON.stringify(tag)}
-                              </Badge>
-                            ))}
-                          </div>
-                        ) : (
-                          <span className="text-muted-foreground">-</span>
-                        )}
-                      </div>
-                    </CardContent>
-                  </Card>
-                )
-              })()}
-
-              {/* Discovery Information */}
-              {(() => {
-                const discoverySources = getArrayField((asset as any).discoverySources)
-                const certificateId = getStringField((asset as any).certificateId)
-                const domainId = getStringField((asset as any).domainId)
-                const csDomainId = getStringField((asset as any).csDomainId)
-                
-                return (
-                  <Card>
-                    <CardHeader>
-                      <CardTitle className="text-base">Discovery Information</CardTitle>
-                    </CardHeader>
-                    <CardContent className="space-y-3 text-sm">
-                      <div>
-                        <p className="text-xs uppercase text-muted-foreground mb-2">Discovery Sources</p>
-                        {discoverySources.length > 0 ? (
-                          <div className="flex flex-wrap gap-2">
-                            {discoverySources.map((source: any, idx: number) => (
-                              <Badge key={idx} variant="outline">
-                                {typeof source === 'string' ? source : JSON.stringify(source)}
-                              </Badge>
-                            ))}
-                          </div>
-                        ) : (
-                          <span className="text-muted-foreground">-</span>
-                        )}
-                      </div>
-                      <div className="flex items-center justify-between">
-                        <span className="text-muted-foreground">Certificate ID</span>
-                        <span className="font-medium font-mono text-xs">{certificateId || "-"}</span>
-                      </div>
-                      <div className="flex items-center justify-between">
-                        <span className="text-muted-foreground">Domain ID</span>
-                        <span className="font-medium font-mono text-xs">{domainId || "-"}</span>
-                      </div>
-                      <div className="flex items-center justify-between">
-                        <span className="text-muted-foreground">CS Domain ID</span>
-                        <span className="font-medium font-mono text-xs">{csDomainId || "-"}</span>
-                      </div>
-                    </CardContent>
-                  </Card>
-                )
-              })()}
-
-              {/* Technologies & Services */}
-              {(() => {
-                const technologies = getArrayField((asset as any).technologies)
-                const openPorts = getArrayField((asset as any).openPorts)
-                const dnsRecords = getArrayField((asset as any).dnsRecords)
-                
-                return (
-                  <Card>
-                    <CardHeader>
-                      <CardTitle className="text-base">Technologies & Services</CardTitle>
-                    </CardHeader>
-                    <CardContent className="space-y-4 text-sm">
-                      <div>
-                        <p className="text-xs uppercase text-muted-foreground mb-2">Technologies</p>
-                        {technologies.length > 0 ? (
-                          <div className="flex flex-wrap gap-2">
-                            {technologies.map((tech: any, idx: number) => (
-                              <Badge key={idx} variant="outline">
-                                {typeof tech === 'string' ? tech : tech.name || tech.technology_name || JSON.stringify(tech)}
-                              </Badge>
-                            ))}
-                          </div>
-                        ) : (
-                          <span className="text-muted-foreground">-</span>
-                        )}
-                      </div>
-                      <div>
-                        <p className="text-xs uppercase text-muted-foreground mb-2">Open Ports</p>
-                        {openPorts.length > 0 ? (
-                          <div className="flex flex-wrap gap-2">
-                            {openPorts.map((port: any, idx: number) => (
-                              <Badge key={idx} variant="outline" className="font-mono">
-                                {typeof port === 'string' ? port : 
-                                 port.port ? `${port.port}${port.protocol ? `/${port.protocol}` : ''}` :
-                                 port.service_name || port.service || JSON.stringify(port)}
-                              </Badge>
-                            ))}
-                          </div>
-                        ) : (
-                          <span className="text-muted-foreground">-</span>
-                        )}
-                      </div>
-                      <div>
-                        <p className="text-xs uppercase text-muted-foreground mb-2">DNS Records</p>
-                        {dnsRecords.length > 0 ? (
-                          <div className="space-y-1">
-                            {dnsRecords.map((record: any, idx: number) => (
-                              <div key={idx} className="font-mono text-xs bg-muted/30 px-2 py-1 rounded">
-                                {typeof record === 'string' ? record : JSON.stringify(record)}
-                              </div>
-                            ))}
-                          </div>
-                        ) : (
-                          <span className="text-muted-foreground">-</span>
-                        )}
-                      </div>
-                    </CardContent>
-                  </Card>
-                )
-              })()}
-
-              {/* Domain Information - Fetched from cs_domain_id */}
-              {isHostname && csDomainId && (() => {
-                if (domainLoading) {
-                  return (
-                    <Card>
-                      <CardHeader>
-                        <CardTitle className="text-base">Domain Information</CardTitle>
-                      </CardHeader>
-                      <CardContent>
-                        <Skeleton className="h-4 w-full mb-2" />
-                        <Skeleton className="h-4 w-full mb-2" />
-                        <Skeleton className="h-4 w-full" />
-                      </CardContent>
-                    </Card>
-                  )
-                }
-                
-                if (!domainData) return null
-                
-                // Extract domain fields from the fetched data
-                const domainName = domainData.domain_name || domainData.name || "-"
-                const registrar = domainData.registrar || "-"
-                const creationDate = domainData.creation_date ? (domainData.creation_date.includes("T") ? domainData.creation_date.split("T")[0] : domainData.creation_date) : "-"
-                const expirationDate = domainData.expiration_date ? (domainData.expiration_date.includes("T") ? domainData.expiration_date.split("T")[0] : domainData.expiration_date) : "-"
-                const domainStatus = domainData.domain_status || "-"
-                const registrantName = domainData.registrant_name || "-"
-                const registrantEmail = domainData.registrant_email || "-"
-                const registrantOrg = domainData.registrant_org || "-"
-                
-                // Extract nameservers
-                const nameservers = Array.isArray(domainData.nameservers) 
-                  ? domainData.nameservers 
-                  : domainData.nameservers 
-                    ? [domainData.nameservers] 
-                    : []
-                
-                return (
-                  <Card>
-                    <CardHeader>
-                      <CardTitle className="text-base">Domain Information</CardTitle>
-                    </CardHeader>
-                    <CardContent className="space-y-3 text-sm">
-                      <div className="flex items-center justify-between">
-                        <span className="text-muted-foreground">Domain Name</span>
-                        <span className="font-medium font-mono">{domainName}</span>
-                      </div>
-                      <div className="flex items-center justify-between">
-                        <span className="text-muted-foreground">Registrar</span>
-                        <span className="font-medium">{registrar}</span>
-                      </div>
-                      <div className="flex items-center justify-between">
-                        <span className="text-muted-foreground">Creation Date</span>
-                        <span className="font-medium">{creationDate}</span>
-                      </div>
-                      <div className="flex items-center justify-between">
-                        <span className="text-muted-foreground">Expiration Date</span>
-                        <span className="font-medium">{expirationDate}</span>
-                      </div>
-                      <div className="flex items-center justify-between">
-                        <span className="text-muted-foreground">Domain Status</span>
-                        <span className="font-medium">{domainStatus}</span>
-                      </div>
-                      <div className="flex items-center justify-between">
-                        <span className="text-muted-foreground">Registrant Name</span>
-                        <span className="font-medium">{registrantName}</span>
-                      </div>
-                      <div className="flex items-center justify-between">
-                        <span className="text-muted-foreground">Registrant Email</span>
-                        <span className="font-medium">{registrantEmail}</span>
-                      </div>
-                      <div className="flex items-center justify-between">
-                        <span className="text-muted-foreground">Registrant Organization</span>
-                        <span className="font-medium">{registrantOrg}</span>
-                      </div>
-                      {nameservers.length > 0 && (
-                        <div>
-                          <p className="text-xs uppercase text-muted-foreground mb-2">Nameservers</p>
-                          <div className="space-y-1">
-                            {nameservers.map((ns: any, idx: number) => (
-                              <div key={idx} className="font-mono text-xs bg-muted/30 px-2 py-1 rounded">
-                                {typeof ns === 'string' ? ns : JSON.stringify(ns)}
-                              </div>
-                            ))}
-                          </div>
+                    <CardContent className="pt-0">
+                      {events.length > 0 ? (
+                        <div className="space-y-0">
+                          {events.map((ev, idx) => (
+                            <div key={idx} className="flex items-center justify-between gap-4 py-2 border-b border-border/50 last:border-0">
+                              <span className="text-sm text-muted-foreground shrink-0">{ev.label}</span>
+                              <span className="text-sm font-medium">{ev.value}</span>
+                            </div>
+                          ))}
                         </div>
+                      ) : (
+                        <p className="text-sm text-muted-foreground py-2">No history available</p>
                       )}
                     </CardContent>
                   </Card>
@@ -2990,255 +2919,275 @@ const AssetDetailDrawer = React.memo(({ asset, onClose }: { asset: AssetRow; onC
             </>
           ) : isIp ? (
             <>
-              {/* IP Address Information */}
-              {(() => {
-                const ipAddress = asset.name
-                const hostname = getStringField((asset as any).hostname)
-                const asn = getStringField((asset as any).asn)
-                const asnOrg = getStringField((asset as any).asnOrg)
-                const country = getStringField((asset as any).country)
-                const region = getStringField((asset as any).region)
-                const cloudProvider = getStringField((asset as any).cloudProvider) || getStringField((asset as any).provider)
-                const ispName = getStringField((asset as any).ispName)
-                const ptrRecord = getStringField((asset as any).ptrRecord)
-                const exposure = getStringField((asset as any).exposure)
-                
-                return (
-                  <Card>
-                    <CardHeader>
-                      <CardTitle className="text-base">IP Address Information</CardTitle>
-                    </CardHeader>
-                    <CardContent className="space-y-3 text-sm">
-                      <div className="flex items-center justify-between">
-                        <span className="text-muted-foreground">IP Address</span>
-                        <span className="font-medium font-mono">{ipAddress || "-"}</span>
-                      </div>
-                      <div className="flex items-center justify-between">
-                        <span className="text-muted-foreground">Hostname</span>
-                        <span className="font-medium font-mono text-xs">{hostname || "-"}</span>
-                      </div>
-                      <div className="flex items-center justify-between">
-                        <span className="text-muted-foreground">ASN</span>
-                        <span className="font-medium font-mono">{asn || "-"}</span>
-                      </div>
-                      <div className="flex items-center justify-between">
-                        <span className="text-muted-foreground">ASN Organization</span>
-                        <span className="font-medium">{asnOrg || "-"}</span>
-                      </div>
-                      <div className="flex items-center justify-between">
-                        <span className="text-muted-foreground">Country</span>
-                        <span className="font-medium">{country || "-"}</span>
-                      </div>
-                      <div className="flex items-center justify-between">
-                        <span className="text-muted-foreground">Region</span>
-                        <span className="font-medium">{region || "-"}</span>
-                      </div>
-                      <div className="flex items-center justify-between">
-                        <span className="text-muted-foreground">Cloud Provider</span>
-                        <span className="font-medium">{cloudProvider || "-"}</span>
-                      </div>
-                      <div className="flex items-center justify-between">
-                        <span className="text-muted-foreground">ISP</span>
-                        <span className="font-medium">{ispName || "-"}</span>
-                      </div>
-                      <div className="flex items-center justify-between">
-                        <span className="text-muted-foreground">PTR Record</span>
-                        <span className="font-medium font-mono text-xs">{ptrRecord || "-"}</span>
-                      </div>
-                      <div className="flex items-center justify-between">
-                        <span className="text-muted-foreground">Exposure</span>
-                        {exposure ? (
-                          <Badge variant="outline" className={
-                            exposure === "Public"
-                              ? "border-rose-500/40 bg-rose-500/10 text-rose-300"
-                              : "border-emerald-500/40 bg-emerald-500/10 text-emerald-300"
-                          }>
-                            {exposure}
-                          </Badge>
-                        ) : (
-                          <span className="font-medium text-muted-foreground">-</span>
-                        )}
-                      </div>
-                    </CardContent>
-                  </Card>
-                )
-              })()}
+              {/* IP details: basic info (from API ip_address, hostname_id), then ASN, ISP, hosting, PTR, security, geo */}
+              <Card className="border-border/70 shadow-sm">
+                <CardHeader className="pb-3">
+                  <CardTitle className="text-sm font-semibold tracking-tight">IP details</CardTitle>
+                </CardHeader>
+                <CardContent className="space-y-0 pt-0">
+                  <div className="flex items-center justify-between gap-4 py-2 border-b border-border/50">
+                    <span className="text-sm text-muted-foreground shrink-0">IP Address</span>
+                    <span className="text-sm font-medium font-mono">{asset.name || getStringField((asset as any).ip_address) || "—"}</span>
+                  </div>
+                  <div className="flex items-center justify-between gap-4 py-2 border-b border-border/50 last:border-0">
+                    <span className="text-sm text-muted-foreground shrink-0">Hostname</span>
+                    <span className="text-sm font-medium font-mono text-right break-words min-w-0">{getStringField((asset as any).hostname) || getStringField((asset as any).hostname_id) || "—"}</span>
+                  </div>
+                </CardContent>
+              </Card>
 
-              {/* Associated Assets */}
+              <Card className="border-border/70 shadow-sm">
+                <CardHeader className="pb-3">
+                  <CardTitle className="text-sm font-semibold tracking-tight">ASN details</CardTitle>
+                </CardHeader>
+                <CardContent className="space-y-0 pt-0">
+                  <div className="flex items-center justify-between gap-4 py-2 border-b border-border/50">
+                    <span className="text-sm text-muted-foreground shrink-0">ASN</span>
+                    <span className="text-sm font-medium font-mono">{getStringField((asset as any).asn) || getStringField((asset as any).asnNumber) || "—"}</span>
+                  </div>
+                  <div className="flex items-center justify-between gap-4 py-2 border-b border-border/50 last:border-0">
+                    <span className="text-sm text-muted-foreground shrink-0">ASN owner</span>
+                    <span className="text-sm font-medium text-right break-words min-w-0">{getStringField((asset as any).asnOrg) || getStringField((asset as any).asn_owner) || getStringField((asset as any).asnOwner) || "—"}</span>
+                  </div>
+                </CardContent>
+              </Card>
+
+              <Card className="border-border/70 shadow-sm">
+                <CardHeader className="pb-3">
+                  <CardTitle className="text-sm font-semibold tracking-tight">ISP</CardTitle>
+                </CardHeader>
+                <CardContent className="pt-0">
+                  <p className="text-sm font-medium">{getStringField((asset as any).ispName) || getStringField((asset as any).isp) || "—"}</p>
+                </CardContent>
+              </Card>
+
+              <Card className="border-border/70 shadow-sm">
+                <CardHeader className="pb-3">
+                  <CardTitle className="text-sm font-semibold tracking-tight">Hosting info</CardTitle>
+                </CardHeader>
+                <CardContent className="pt-0">
+                  <p className="text-sm font-medium">{getStringField((asset as any).cloudProvider) || getStringField((asset as any).provider) || getStringField((asset as any).hostingInfo) || getStringField((asset as any).hosting_info) || getStringField((asset as any).hosting_provider) || "—"}</p>
+                </CardContent>
+              </Card>
+
+              <Card className="border-border/70 shadow-sm">
+                <CardHeader className="pb-3">
+                  <CardTitle className="text-sm font-semibold tracking-tight">PTR record</CardTitle>
+                </CardHeader>
+                <CardContent className="pt-0">
+                  <p className="text-sm font-mono break-words">{getStringField((asset as any).ptrRecord) || getStringField((asset as any).ptr_record) || "—"}</p>
+                </CardContent>
+              </Card>
+
+              {/* Security checks */}
               {(() => {
-                const hostnames = getArrayField((asset as any).hostnames)
-                const openPorts = getArrayField((asset as any).openPorts)
-                const technologies = getArrayField((asset as any).technologies)
-                
-                return (
-                  <Card>
-                    <CardHeader>
-                      <CardTitle className="text-base">Associated Assets</CardTitle>
-                    </CardHeader>
-                    <CardContent className="space-y-4 text-sm">
-                      <div>
-                        <p className="text-xs uppercase text-muted-foreground mb-2">Hostnames</p>
-                        {hostnames.length > 0 ? (
-                          <div className="flex flex-wrap gap-2">
-                            {hostnames.map((host: any, idx: number) => (
-                              <Badge key={idx} variant="outline" className="font-mono text-xs">
-                                {typeof host === 'string' ? host : host.hostname || host.hostname_id || JSON.stringify(host)}
-                              </Badge>
-                            ))}
-                          </div>
-                        ) : (
-                          <span className="text-muted-foreground">-</span>
-                        )}
-                      </div>
-                      <div>
-                        <p className="text-xs uppercase text-muted-foreground mb-2">Open Ports</p>
-                        {openPorts.length > 0 ? (
-                          <div className="flex flex-wrap gap-2">
-                            {openPorts.map((port: any, idx: number) => (
-                              <Badge key={idx} variant="outline" className="font-mono">
-                                {typeof port === 'string' ? port : 
-                                 port.port ? `${port.port}${port.protocol ? `/${port.protocol}` : ''}` :
-                                 port.service_name || port.service || JSON.stringify(port)}
-                              </Badge>
-                            ))}
-                          </div>
-                        ) : (
-                          <span className="text-muted-foreground">-</span>
-                        )}
-                      </div>
-                      <div>
-                        <p className="text-xs uppercase text-muted-foreground mb-2">Technologies</p>
-                        {technologies.length > 0 ? (
-                          <div className="flex flex-wrap gap-2">
-                            {technologies.map((tech: any, idx: number) => (
-                              <Badge key={idx} variant="outline">
-                                {typeof tech === 'string' ? tech : tech.name || tech.technology_name || JSON.stringify(tech)}
-                              </Badge>
-                            ))}
-                          </div>
-                        ) : (
-                          <span className="text-muted-foreground">-</span>
-                        )}
-                      </div>
-                    </CardContent>
-                  </Card>
-                )
-              })()}
-            </>
-          ) : isWebsite ? (
-            <>
-              {/* Website Information */}
-              {(() => {
-                const url = getStringField((asset as any).url) || asset.name
-                const domain = getStringField((asset as any).domain)
-                const ipAddress = getStringField((asset as any).ipAddress)
-                const hasHttps = getStringField((asset as any).hasHttps)
-                const status = getStringField((asset as any).status)
-                const hosting = getStringField((asset as any).hosting)
+                const indicators = Array.isArray(asset.detail?.riskIndicators) ? asset.detail.riskIndicators : []
                 const exposure = getStringField((asset as any).exposure)
-                const assetId = getStringField((asset as any).assetId)
-                
+                const list = indicators.length > 0 ? indicators : (exposure === "Public" ? ["Public exposure"] : [])
                 return (
-                  <Card>
-                    <CardHeader>
-                      <CardTitle className="text-base">Website Information</CardTitle>
+                  <Card className="border-border/70 shadow-sm">
+                    <CardHeader className="pb-3">
+                      <CardTitle className="text-sm font-semibold tracking-tight">Security checks</CardTitle>
                     </CardHeader>
-                    <CardContent className="space-y-3 text-sm">
-                      <div className="flex items-center justify-between">
-                        <span className="text-muted-foreground">URL</span>
-                        <span className="font-medium break-all text-right max-w-[60%]">{url || "-"}</span>
-                      </div>
-                      <div className="flex items-center justify-between">
-                        <span className="text-muted-foreground">Domain</span>
-                        <span className="font-medium">{domain || "-"}</span>
-                      </div>
-                      <div className="flex items-center justify-between">
-                        <span className="text-muted-foreground">IP Address</span>
-                        <span className="font-medium font-mono text-xs">{ipAddress || "-"}</span>
-                      </div>
-                      <div className="flex items-center justify-between">
-                        <span className="text-muted-foreground">HTTPS</span>
-                        {hasHttps ? (
-                          <Badge variant="outline" className={
-                            hasHttps === "Yes"
-                              ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-300"
-                              : "border-rose-500/40 bg-rose-500/10 text-rose-300"
-                          }>
-                            {hasHttps}
-                          </Badge>
-                        ) : (
-                          <span className="font-medium text-muted-foreground">-</span>
-                        )}
-                      </div>
-                      <div className="flex items-center justify-between">
-                        <span className="text-muted-foreground">Status</span>
-                        {status ? (
-                          <Badge variant="outline" className={
-                            status.toLowerCase() === "online" || status.toLowerCase() === "active"
-                              ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-300"
-                              : status.toLowerCase() === "offline" || status.toLowerCase() === "inactive"
-                              ? "border-rose-500/40 bg-rose-500/10 text-rose-300"
-                              : "border-amber-500/40 bg-amber-500/10 text-amber-300"
-                          }>
-                            {status}
-                          </Badge>
-                        ) : (
-                          <span className="font-medium text-muted-foreground">-</span>
-                        )}
-                      </div>
-                      <div className="flex items-center justify-between">
-                        <span className="text-muted-foreground">Hosting</span>
-                        <span className="font-medium">{hosting || "-"}</span>
-                      </div>
-                      <div className="flex items-center justify-between">
-                        <span className="text-muted-foreground">Exposure</span>
-                        {exposure ? (
-                          <Badge variant="outline" className={
-                            exposure === "Public"
-                              ? "border-rose-500/40 bg-rose-500/10 text-rose-300"
-                              : "border-emerald-500/40 bg-emerald-500/10 text-emerald-300"
-                          }>
-                            {exposure}
-                          </Badge>
-                        ) : (
-                          <span className="font-medium text-muted-foreground">-</span>
-                        )}
-                      </div>
-                      {assetId && (
-                        <div className="flex items-center justify-between">
-                          <span className="text-muted-foreground">Asset ID</span>
-                          <span className="font-medium font-mono text-xs">{assetId}</span>
+                    <CardContent className="pt-0">
+                      {list.length > 0 ? (
+                        <div className="flex flex-wrap gap-2">
+                          {list.map((item: any, idx: number) => {
+                            const label = typeof item === "string" ? item : item?.label || item?.name || JSON.stringify(item)
+                            return (
+                              <Badge key={idx} variant="outline" className="text-sm font-normal border-amber-500/40 bg-amber-500/10 text-amber-300">
+                                {label}
+                              </Badge>
+                            )
+                          })}
                         </div>
+                      ) : (
+                        <p className="text-sm text-muted-foreground py-2">—</p>
                       )}
                     </CardContent>
                   </Card>
                 )
               })()}
 
-              {/* Tech Stack */}
+              {/* Geo details */}
+              <Card className="border-border/70 shadow-sm">
+                <CardHeader className="pb-3">
+                  <CardTitle className="text-sm font-semibold tracking-tight">Geo details</CardTitle>
+                </CardHeader>
+                <CardContent className="space-y-0 pt-0">
+                  <div className="flex items-center justify-between gap-4 py-2 border-b border-border/50">
+                    <span className="text-sm text-muted-foreground shrink-0">Country</span>
+                    <span className="text-sm font-medium">{getStringField((asset as any).country) || "—"}</span>
+                  </div>
+                  <div className="flex items-center justify-between gap-4 py-2 border-b border-border/50">
+                    <span className="text-sm text-muted-foreground shrink-0">Region</span>
+                    <span className="text-sm font-medium text-right break-words min-w-0">{getStringField((asset as any).region) || "—"}</span>
+                  </div>
+                  <div className="flex items-center justify-between gap-4 py-2 border-b border-border/50 last:border-0">
+                    <span className="text-sm text-muted-foreground shrink-0">City</span>
+                    <span className="text-sm font-medium text-right break-words min-w-0">{getStringField((asset as any).city) || "—"}</span>
+                  </div>
+                </CardContent>
+              </Card>
+            </>
+          ) : isWebsite ? (
+            <>
+              {/* Website details: URL, Domain, IP, HTTPS, Status, Exposure */}
+              <Card className="border-border/70 shadow-sm">
+                <CardHeader className="pb-3">
+                  <CardTitle className="text-sm font-semibold tracking-tight">Website details</CardTitle>
+                </CardHeader>
+                <CardContent className="space-y-0 pt-0">
+                  <div className="flex items-center justify-between gap-4 py-2 border-b border-border/50">
+                    <span className="text-sm text-muted-foreground shrink-0">URL</span>
+                    <span className="text-sm font-medium text-right break-words min-w-0">{getStringField((asset as any).url) || asset.name || "—"}</span>
+                  </div>
+                  <div className="flex items-center justify-between gap-4 py-2 border-b border-border/50">
+                    <span className="text-sm text-muted-foreground shrink-0">Domain</span>
+                    <span className="text-sm font-medium">{getStringField((asset as any).domain) || "—"}</span>
+                  </div>
+                  <div className="flex items-center justify-between gap-4 py-2 border-b border-border/50">
+                    <span className="text-sm text-muted-foreground shrink-0">IP Address</span>
+                    <span className="text-sm font-medium font-mono">{getStringField((asset as any).ipAddress) || "—"}</span>
+                  </div>
+                  <div className="flex items-center justify-between gap-4 py-2 border-b border-border/50">
+                    <span className="text-sm text-muted-foreground shrink-0">HTTPS</span>
+                    {getStringField((asset as any).hasHttps) ? (
+                      <Badge variant="outline" className={
+                        getStringField((asset as any).hasHttps) === "Yes"
+                          ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-300 text-sm font-normal"
+                          : "border-rose-500/40 bg-rose-500/10 text-rose-300 text-sm font-normal"
+                      }>
+                        {getStringField((asset as any).hasHttps)}
+                      </Badge>
+                    ) : (
+                      <span className="text-sm font-medium text-muted-foreground">—</span>
+                    )}
+                  </div>
+                  <div className="flex items-center justify-between gap-4 py-2 border-b border-border/50">
+                    <span className="text-sm text-muted-foreground shrink-0">Status</span>
+                    {getStringField((asset as any).status) ? (
+                      <Badge variant="outline" className={
+                        getStringField((asset as any).status).toLowerCase() === "online" || getStringField((asset as any).status).toLowerCase() === "active"
+                          ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-300 text-sm font-normal"
+                          : getStringField((asset as any).status).toLowerCase() === "offline" || getStringField((asset as any).status).toLowerCase() === "inactive"
+                          ? "border-rose-500/40 bg-rose-500/10 text-rose-300 text-sm font-normal"
+                          : "border-amber-500/40 bg-amber-500/10 text-amber-300 text-sm font-normal"
+                      }>
+                        {getStringField((asset as any).status)}
+                      </Badge>
+                    ) : (
+                      <span className="text-sm font-medium text-muted-foreground">—</span>
+                    )}
+                  </div>
+                  <div className="flex items-center justify-between gap-4 py-2 border-b border-border/50 last:border-0">
+                    <span className="text-sm text-muted-foreground shrink-0">Exposure</span>
+                    {getStringField((asset as any).exposure) ? (
+                      <Badge variant="outline" className={
+                        getStringField((asset as any).exposure) === "Public"
+                          ? "border-rose-500/40 bg-rose-500/10 text-rose-300 text-sm font-normal"
+                          : "border-emerald-500/40 bg-emerald-500/10 text-emerald-300 text-sm font-normal"
+                      }>
+                        {getStringField((asset as any).exposure)}
+                      </Badge>
+                    ) : (
+                      <span className="text-sm font-medium text-muted-foreground">—</span>
+                    )}
+                  </div>
+                </CardContent>
+              </Card>
+
+              {/* Technology stack */}
               {(() => {
-                const techStack = getArrayField((asset as any).techStack)
-                
+                const list = getArrayField((asset as any).technologyStack).length > 0
+                  ? getArrayField((asset as any).technologyStack)
+                  : getArrayField((asset as any).techStack)
                 return (
-                  <Card>
-                    <CardHeader>
-                      <CardTitle className="text-base">Tech Stack</CardTitle>
+                  <Card className="border-border/70 shadow-sm">
+                    <CardHeader className="pb-3">
+                      <CardTitle className="text-sm font-semibold tracking-tight">Technology stack</CardTitle>
                     </CardHeader>
-                    <CardContent className="space-y-4 text-sm">
-                      <div>
-                        <p className="text-xs uppercase text-muted-foreground mb-2">Technologies</p>
-                        {techStack.length > 0 ? (
-                          <div className="flex flex-wrap gap-2">
-                            {techStack.map((tech: any, idx: number) => (
-                              <Badge key={idx} variant="outline">
-                                {typeof tech === 'string' ? tech : tech.name || tech.technology || JSON.stringify(tech)}
-                              </Badge>
-                            ))}
-                          </div>
-                        ) : (
-                          <span className="text-muted-foreground">-</span>
-                        )}
-                      </div>
+                    <CardContent className="pt-0">
+                      {list.length > 0 ? (
+                        <div className="flex flex-wrap gap-2">
+                          {list.map((tech: any, idx: number) => (
+                            <Badge key={idx} variant="outline" className="text-sm font-normal">
+                              {typeof tech === "string" ? tech : tech.name || tech.technology || tech.version || JSON.stringify(tech)}
+                            </Badge>
+                          ))}
+                        </div>
+                      ) : (
+                        <p className="text-sm text-muted-foreground py-2">—</p>
+                      )}
+                    </CardContent>
+                  </Card>
+                )
+              })()}
+
+              {/* Hosting provider */}
+              <Card className="border-border/70 shadow-sm">
+                <CardHeader className="pb-3">
+                  <CardTitle className="text-sm font-semibold tracking-tight">Hosting provider</CardTitle>
+                </CardHeader>
+                <CardContent className="pt-0">
+                  <p className="text-sm font-medium">{getStringField((asset as any).hostingProvider) || getStringField((asset as any).hosting) || getStringField((asset as any).hosting_provider) || "—"}</p>
+                </CardContent>
+              </Card>
+
+              {/* CMS/framework */}
+              {(() => {
+                const list = getArrayField((asset as any).cmsFramework)
+                return (
+                  <Card className="border-border/70 shadow-sm">
+                    <CardHeader className="pb-3">
+                      <CardTitle className="text-sm font-semibold tracking-tight">CMS / framework</CardTitle>
+                    </CardHeader>
+                    <CardContent className="pt-0">
+                      {list.length > 0 ? (
+                        <div className="flex flex-wrap gap-2">
+                          {list.map((item: any, idx: number) => (
+                            <Badge key={idx} variant="outline" className="text-sm font-normal">
+                              {typeof item === "string" ? item : item.name || item.framework || item.cms || JSON.stringify(item)}
+                            </Badge>
+                          ))}
+                        </div>
+                      ) : (
+                        <p className="text-sm text-muted-foreground py-2">—</p>
+                      )}
+                    </CardContent>
+                  </Card>
+                )
+              })()}
+
+              {/* Security headers */}
+              {(() => {
+                const raw = (asset as any).securityHeaders
+                const isArray = Array.isArray(raw)
+                const isObject = raw != null && typeof raw === "object" && !Array.isArray(raw)
+                const entries: { name: string; value: string }[] = isObject
+                  ? Object.entries(raw).map(([k, v]) => ({ name: k, value: typeof v === "string" ? v : String(v ?? "") }))
+                  : isArray
+                    ? raw.map((h: any) => ({ name: typeof h === "string" ? h : h.name || h.header || "", value: typeof h === "string" ? "" : (h.value ?? h.present ?? "") }))
+                    : []
+                const hasAny = entries.length > 0 && entries.some((e) => e.name || e.value)
+                return (
+                  <Card className="border-border/70 shadow-sm">
+                    <CardHeader className="pb-3">
+                      <CardTitle className="text-sm font-semibold tracking-tight">Security headers</CardTitle>
+                    </CardHeader>
+                    <CardContent className="pt-0">
+                      {hasAny ? (
+                        <div className="space-y-0">
+                          {entries.map((e, idx) => (
+                            <div key={idx} className="flex items-center justify-between gap-4 py-2 border-b border-border/50 last:border-0">
+                              <span className="text-sm text-muted-foreground shrink-0 font-mono">{e.name || "—"}</span>
+                              <span className="text-sm font-medium text-right break-words min-w-0">{e.value || "—"}</span>
+                            </div>
+                          ))}
+                        </div>
+                      ) : (
+                        <p className="text-sm text-muted-foreground py-2">—</p>
+                      )}
                     </CardContent>
                   </Card>
                 )
@@ -3756,23 +3705,6 @@ const AssetDetailDrawer = React.memo(({ asset, onClose }: { asset: AssetRow; onC
                   <Badge key={indicator} variant="outline">
                     {indicator}
                   </Badge>
-                ))}
-              </CardContent>
-            </Card>
-          )}
-
-          {/* Timeline */}
-          {asset.detail.timeline.length > 0 && (
-            <Card>
-              <CardHeader>
-                <CardTitle className="text-base">Timeline</CardTitle>
-              </CardHeader>
-              <CardContent className="space-y-3 text-sm">
-                {asset.detail.timeline.map((event) => (
-                  <div key={event.label} className="flex items-center justify-between">
-                    <span className="text-muted-foreground">{event.label}</span>
-                    <span className="font-medium">{event.value}</span>
-                  </div>
                 ))}
               </CardContent>
             </Card>
