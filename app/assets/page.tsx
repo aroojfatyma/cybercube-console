@@ -2,7 +2,7 @@
 
 import React, { useMemo, useState, useEffect, useCallback } from "react"
 import Link from "next/link"
-import { useRouter } from "next/navigation"
+import { useRouter, useSearchParams } from "next/navigation"
 import { NavSidebar } from "@/components/nav-sidebar"
 import { TopHeader } from "@/components/top-header"
 import { Badge } from "@/components/ui/badge"
@@ -571,11 +571,22 @@ const getInlineBadges = (row: AssetRow) => {
   return badges
 }
 
+const validTabIds: AssetTypeId[] = ["domains", "hosts", "ips", "portsServices", "certificates", "webAssets", "technologies", "dns", "bins", "executives", "thirdPartyWebsites", "social"]
+
 export default function AssetsPage() {
   const router = useRouter()
+  const searchParams = useSearchParams()
   const { organizations, selectedOrganization } = useOrganizations()
   const { selectedOrganizations: selectedOrgIds } = useCubeSightUI()
   const [activeType, setActiveType] = useState<AssetTypeId>("domains")
+
+  // Sync active tab from URL ?tab= on load (e.g. /assets?tab=domains or /assets?tab=hosts)
+  useEffect(() => {
+    const tab = searchParams.get("tab")
+    if (tab && validTabIds.includes(tab as AssetTypeId)) {
+      setActiveType(tab as AssetTypeId)
+    }
+  }, [searchParams])
   const [isSwitching, setIsSwitching] = useState(false)
   const [deleteModalOpen, setDeleteModalOpen] = useState(false)
   const [assetToDelete, setAssetToDelete] = useState<{ id: string; name: string } | null>(null)
