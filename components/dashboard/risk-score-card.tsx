@@ -68,7 +68,7 @@ export function RiskScoreCard() {
 
                     <div className="absolute inset-0 flex flex-col items-center justify-center text-center z-10">
                         <div className="relative group cursor-default">
-                            <span className="text-lg sm:text-xl md:text-2xl lg:text-3xl font-semibold tracking-tight tabular-nums text-foreground group-hover:scale-105 transition-transform duration-300 inline-block">72</span>
+                            <span className="text-lg sm:text-xl md:text-2xl lg:text-3xl font-semibold tracking-tight tabular-nums text-foreground inline-block">72</span>
                             <ArrowUp className="absolute -right-2 sm:-right-2.5 md:-right-3 top-0.5 sm:top-1 h-2.5 w-2.5 sm:h-3 sm:w-3 md:h-3.5 md:w-3.5 text-destructive animate-bounce" />
                         </div>
                         <span className="text-[8px] sm:text-[9px] md:text-[10px] text-muted-foreground mt-0.5 sm:mt-1 bg-secondary/80 px-1 sm:px-1.5 py-0.5 rounded-full">0 – 100</span>

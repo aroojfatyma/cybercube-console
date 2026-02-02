@@ -32,7 +32,7 @@ export function AssetsOverviewCard() {
                     <div className="absolute w-[80px] h-[80px] sm:w-[110px] sm:h-[110px] md:w-[135px] md:h-[135px] lg:w-[140px] lg:h-[140px] border border-primary/20 rounded-full animate-spin-reverse-slow" />
 
                     {/* Central Node – Total Assets bubble (reduced size across breakpoints) */}
-                    <div className="relative w-10 h-10 sm:w-14 sm:h-14 md:w-16 md:h-16 lg:w-20 lg:h-20 rounded-full bg-background/80 backdrop-blur-2xl border border-white/20 shadow-2xl flex flex-col items-center justify-center z-20 group-hover:scale-105 transition-transform duration-500 shrink-0">
+                    <div className="relative w-10 h-10 sm:w-14 sm:h-14 md:w-16 md:h-16 lg:w-20 lg:h-20 rounded-full bg-background/80 backdrop-blur-2xl border border-white/20 shadow-2xl flex flex-col items-center justify-center z-20 shrink-0">
                         <div className="absolute inset-0 rounded-full bg-gradient-to-br from-primary/10 to-transparent opacity-50" />
                         <span className="text-[9px] sm:text-xs md:text-sm lg:text-base font-semibold tracking-tight text-foreground tabular-nums relative z-10 leading-none">1,230</span>
                         <span className="text-[7px] sm:text-[8px] md:text-[10px] lg:text-xs text-primary mt-0.5 relative z-10 leading-tight">Total Assets</span>
@@ -46,12 +46,12 @@ export function AssetsOverviewCard() {
 
                     <div className="absolute top-1 right-2 sm:top-3 sm:right-4 md:top-5 md:right-7 w-12 h-12 sm:w-14 sm:h-14 md:w-18 md:h-18 rounded-full bg-background/60 backdrop-blur-xl border border-white/10 shadow-lg flex flex-col items-center justify-center animate-float [animation-delay:1000ms] text-center">
                         <span className="text-xs sm:text-sm font-semibold text-foreground leading-tight">46</span>
-                        <span className="text-[8px] sm:text-[10px] text-muted-foreground uppercase tracking-wide leading-tight">Subdomains</span>
+                        <span className="text-[8px] sm:text-[10px] text-muted-foreground uppercase tracking-wide leading-tight">Hostname</span>
                     </div>
 
                     <div className="absolute bottom-1 left-2 sm:bottom-3 sm:left-4 md:bottom-5 md:left-7 w-12 h-12 sm:w-14 sm:h-14 md:w-18 md:h-18 rounded-full bg-background/60 backdrop-blur-xl border border-white/10 shadow-lg flex flex-col items-center justify-center animate-float [animation-delay:2000ms] text-center">
                         <span className="text-xs sm:text-sm font-semibold text-foreground leading-tight">8</span>
-                        <span className="text-[8px] sm:text-[10px] text-muted-foreground uppercase tracking-wide leading-tight">Cloud</span>
+                        <span className="text-[8px] sm:text-[10px] text-muted-foreground uppercase tracking-wide leading-tight">Open Ports</span>
                     </div>
 
                     <div className="absolute bottom-1 right-2 sm:bottom-3 sm:right-4 md:bottom-5 md:right-7 w-12 h-12 sm:w-14 sm:h-14 md:w-18 md:h-18 rounded-full bg-background/60 backdrop-blur-xl border border-white/10 shadow-lg flex flex-col items-center justify-center animate-float [animation-delay:3000ms] text-center">
