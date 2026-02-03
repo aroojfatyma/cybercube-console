@@ -2530,60 +2530,65 @@ const AssetDetailDrawer = React.memo(({ asset, assetType, onClose }: { asset: As
     return getAssetStatus(asset)
   }
 
+  const riskBadgeVariant = asset.risk === "High" ? "destructive" : asset.risk === "Medium" ? "default" : "secondary"
+
   return (
     <>
-      {/* Backdrop overlay - closes drawer on click */}
-      <div 
-        className="fixed inset-0 z-40 bg-black/50 backdrop-blur-sm"
+      <div
+        className="fixed inset-0 z-40 bg-black/35"
+        aria-hidden="true"
         onClick={onClose}
       />
-      
-      {/* Drawer content */}
-      <div 
-        className="fixed right-0 top-0 z-50 h-screen w-[520px] border-l border-border bg-card shadow-2xl"
+      <div
+        className="fixed right-0 top-0 z-50 h-full w-[min(100%,520px)] flex flex-col border-l border-border bg-card shadow-xl"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="asset-drawer-title"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-center justify-between border-b border-border bg-muted/30 px-5 py-4">
-        <div className="min-w-0 flex-1 pr-3">
-          <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground truncate">
-            {asset.organization}
-            {(isDomain || isHostname) && <span className="ml-1.5 font-normal normal-case tracking-normal text-foreground/70">· Details View</span>}
-          </p>
-          <h2 className="mt-0.5 text-lg font-semibold tracking-tight text-foreground truncate">{asset.name}</h2>
-          <p className="mt-1 text-sm text-muted-foreground">Status: {getStatusDisplay()}</p>
+        {/* Sticky header */}
+        <div className="sticky top-0 z-10 flex shrink-0 items-start justify-between gap-4 border-b border-border bg-card px-5 py-4">
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center gap-2">
+              <Badge variant={riskBadgeVariant} className="shrink-0 text-xs">
+                {asset.risk}
+              </Badge>
+              <span className="text-xs text-muted-foreground truncate">{asset.organization}</span>
+            </div>
+            <h2 id="asset-drawer-title" className="mt-1.5 text-lg font-semibold text-foreground truncate">
+              {asset.name}
+            </h2>
+            <p className="mt-1 text-sm text-muted-foreground">Status: {getStatusDisplay()}</p>
+          </div>
+          <Button variant="ghost" size="icon" onClick={onClose} className="shrink-0 h-9 w-9 rounded-full" aria-label="Close">
+            <X className="h-4 w-4" />
+          </Button>
         </div>
-        <Button variant="ghost" size="icon" className="shrink-0 h-9 w-9" onClick={onClose}>
-          <X className="h-4 w-4" />
-        </Button>
-      </div>
 
-      <div className="h-[calc(100vh-72px)] overflow-y-auto px-5 py-5">
-        <div className="space-y-5 pb-8">
+        <div className="flex-1 overflow-y-auto px-5 py-4">
+          <div className="space-y-6 pb-8">
           {isHostname ? (
             <>
-              {/* Hostname details: ISP, ASN, ASN owner, hosting info, security indicators, historical IPs */}
-              <Card className="border-border/70 shadow-sm">
-                <CardHeader className="pb-3">
-                  <CardTitle className="text-sm font-semibold tracking-tight">Hostname details</CardTitle>
-                  <p className="text-xs text-muted-foreground mt-0.5 font-normal">
-                    {asset.name || "—"}
-                    {getStringField(asset.domain) && (
-                      <span className="block mt-0.5 text-muted-foreground">Parent: {getStringField(asset.domain)}</span>
-                    )}
-                  </p>
-                </CardHeader>
-                <CardContent className="space-y-0 pt-0">
-                  <div className="flex items-center justify-between gap-4 py-2 border-b border-border/50">
+              <section className="rounded-lg bg-muted/30 p-4">
+                <h3 className="text-sm font-medium text-foreground mb-3">Hostname details</h3>
+                <p className="text-xs text-muted-foreground mb-3">
+                  {asset.name || "—"}
+                  {getStringField(asset.domain) && (
+                    <span className="block mt-0.5">Parent: {getStringField(asset.domain)}</span>
+                  )}
+                </p>
+                <div className="space-y-0">
+                  <div className="flex items-center justify-between gap-4 py-2.5 border-b border-border/50">
                     <span className="text-sm text-muted-foreground shrink-0">Resolved IP</span>
-                    <span className="text-sm font-medium font-mono">{getStringField((asset as any).resolvedIp) || "—"}</span>
+                    <span className="text-sm font-medium font-mono text-right min-w-0 truncate">{getStringField((asset as any).resolvedIp) || "—"}</span>
                   </div>
-                  <div className="flex items-center justify-between gap-4 py-2 border-b border-border/50">
+                  <div className="flex items-center justify-between gap-4 py-2.5 border-b border-border/50 last:border-0">
                     <span className="text-sm text-muted-foreground shrink-0">Is resolvable</span>
                     {getStringField((asset as any).isResolvable) ? (
                       <Badge variant="outline" className={
                         getStringField((asset as any).isResolvable) === "Yes"
-                          ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-300 text-sm font-normal"
-                          : "border-rose-500/40 bg-rose-500/10 text-rose-300 text-sm font-normal"
+                          ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 text-sm font-normal"
+                          : "border-rose-500/40 bg-rose-500/10 text-rose-700 dark:text-rose-300 text-sm font-normal"
                       }>
                         {getStringField((asset as any).isResolvable)}
                       </Badge>
@@ -2591,94 +2596,80 @@ const AssetDetailDrawer = React.memo(({ asset, assetType, onClose }: { asset: As
                       <span className="text-sm font-medium text-muted-foreground">—</span>
                     )}
                   </div>
-                </CardContent>
-              </Card>
+                </div>
+              </section>
 
-              {/* ISP, ASN, ASN owner, Hosting info — always show for hostname details */}
-              <Card className="border-border/70 shadow-sm">
-                <CardHeader className="pb-3">
-                  <CardTitle className="text-sm font-semibold tracking-tight">Network & hosting</CardTitle>
-                </CardHeader>
-                <CardContent className="space-y-0 pt-0">
-                  <div className="flex items-center justify-between gap-4 py-2 border-b border-border/50">
+              <section className="rounded-lg bg-muted/30 p-4">
+                <h3 className="text-sm font-medium text-foreground mb-3">Network & hosting</h3>
+                <div className="space-y-0">
+                  <div className="flex items-center justify-between gap-4 py-2.5 border-b border-border/50">
                     <span className="text-sm text-muted-foreground shrink-0">ISP</span>
-                    <span className="text-sm font-medium text-right break-words min-w-0">{getStringField((asset as any).isp) || getStringField((asset as any).ispName) || "—"}</span>
+                    <span className="text-sm font-medium text-right min-w-0 break-words">{getStringField((asset as any).isp) || getStringField((asset as any).ispName) || "—"}</span>
                   </div>
-                  <div className="flex items-center justify-between gap-4 py-2 border-b border-border/50">
+                  <div className="flex items-center justify-between gap-4 py-2.5 border-b border-border/50">
                     <span className="text-sm text-muted-foreground shrink-0">ASN</span>
                     <span className="text-sm font-medium font-mono">{getStringField((asset as any).asn) || getStringField((asset as any).asnNumber) || "—"}</span>
                   </div>
-                  <div className="flex items-center justify-between gap-4 py-2 border-b border-border/50">
+                  <div className="flex items-center justify-between gap-4 py-2.5 border-b border-border/50">
                     <span className="text-sm text-muted-foreground shrink-0">ASN owner</span>
-                    <span className="text-sm font-medium text-right break-words min-w-0">{getStringField((asset as any).asnOwner) || getStringField((asset as any).asn_owner) || getStringField((asset as any).asnOrg) || "—"}</span>
+                    <span className="text-sm font-medium text-right min-w-0 break-words">{getStringField((asset as any).asnOwner) || getStringField((asset as any).asn_owner) || getStringField((asset as any).asnOrg) || "—"}</span>
                   </div>
-                  <div className="flex items-center justify-between gap-4 py-2 border-b border-border/50 last:border-0">
+                  <div className="flex items-center justify-between gap-4 py-2.5 border-b border-border/50 last:border-0">
                     <span className="text-sm text-muted-foreground shrink-0">Hosting info</span>
-                    <span className="text-sm font-medium text-right break-words min-w-0">{getStringField((asset as any).hostingInfo) || getStringField((asset as any).hosting_info) || getStringField((asset as any).hosting_provider) || "—"}</span>
+                    <span className="text-sm font-medium text-right min-w-0 break-words">{getStringField((asset as any).hostingInfo) || getStringField((asset as any).hosting_info) || getStringField((asset as any).hosting_provider) || "—"}</span>
                   </div>
-                </CardContent>
-              </Card>
+                </div>
+              </section>
 
-              {/* Security indicators */}
               {(() => {
                 const indicators = getArrayField((asset as any).securityIndicators)
                 const fromDetail = Array.isArray(asset.detail?.riskIndicators) ? asset.detail.riskIndicators : []
                 const list = indicators.length > 0 ? indicators : fromDetail
                 return (
-                  <Card className="border-border/70 shadow-sm">
-                    <CardHeader className="pb-3">
-                      <CardTitle className="text-sm font-semibold tracking-tight">Security indicators</CardTitle>
-                    </CardHeader>
-                    <CardContent className="pt-0">
-                      {list.length > 0 ? (
-                        <div className="flex flex-wrap gap-2">
-                          {list.map((item: any, idx: number) => {
-                            const label = typeof item === "string" ? item : item?.label || item?.name || JSON.stringify(item)
-                            return (
-                              <Badge key={idx} variant="outline" className="text-sm font-normal border-amber-500/40 bg-amber-500/10 text-amber-300">
-                                {label}
-                              </Badge>
-                            )
-                          })}
-                        </div>
-                      ) : (
-                        <p className="text-sm text-muted-foreground py-2">—</p>
-                      )}
-                    </CardContent>
-                  </Card>
+                  <section className="rounded-lg bg-muted/30 p-4">
+                    <h3 className="text-sm font-medium text-foreground mb-3">Security indicators</h3>
+                    {list.length > 0 ? (
+                      <div className="flex flex-wrap gap-2">
+                        {list.map((item: any, idx: number) => {
+                          const label = typeof item === "string" ? item : item?.label || item?.name || JSON.stringify(item)
+                          return (
+                            <Badge key={idx} variant="outline" className="text-sm font-normal border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300">
+                              {label}
+                            </Badge>
+                          )
+                        })}
+                      </div>
+                    ) : (
+                      <p className="text-sm text-muted-foreground py-2">—</p>
+                    )}
+                  </section>
                 )
               })()}
 
-              {/* Historical IPs */}
               {(() => {
                 const historicalIps = getArrayField((asset as any).historicalIps)
                 const resolvedIp = getStringField((asset as any).resolvedIp)
                 const list = historicalIps.length > 0 ? historicalIps : (resolvedIp ? [resolvedIp] : [])
                 return (
-                  <Card className="border-border/70 shadow-sm">
-                    <CardHeader className="pb-3">
-                      <CardTitle className="text-sm font-semibold tracking-tight">Historical IPs</CardTitle>
-                    </CardHeader>
-                    <CardContent className="pt-0">
-                      {list.length > 0 ? (
-                        <div className="space-y-1.5">
-                          {list.map((ip: any, idx: number) => (
-                            <div key={idx} className="font-mono text-sm bg-muted/40 px-3 py-1.5 rounded-md border border-border/50">
-                              {typeof ip === "string" ? ip : ip?.ip_address || ip?.ip || JSON.stringify(ip)}
-                            </div>
-                          ))}
-                        </div>
-                      ) : (
-                        <p className="text-sm text-muted-foreground py-2">—</p>
-                      )}
-                    </CardContent>
-                  </Card>
+                  <section className="rounded-lg bg-muted/30 p-4">
+                    <h3 className="text-sm font-medium text-foreground mb-3">Historical IPs</h3>
+                    {list.length > 0 ? (
+                      <div className="space-y-1.5">
+                        {list.map((ip: any, idx: number) => (
+                          <div key={idx} className="font-mono text-sm bg-muted/50 px-3 py-1.5 rounded border border-border/50">
+                            {typeof ip === "string" ? ip : ip?.ip_address || ip?.ip || JSON.stringify(ip)}
+                          </div>
+                        ))}
+                      </div>
+                    ) : (
+                      <p className="text-sm text-muted-foreground py-2">—</p>
+                    )}
+                  </section>
                 )
               })()}
             </>
           ) : isDomain ? (
             <>
-              {/* DNS Records (grouped by DNS type) */}
               {(() => {
                 const nameservers = getArrayField((asset as any).nameservers)
                 const dnsMxRecords = getArrayField((asset as any).dnsMxRecords)
@@ -2687,12 +2678,10 @@ const AssetDetailDrawer = React.memo(({ asset, assetType, onClose }: { asset: As
                 const hasAnyDns = nameservers.length > 0 || dnsMxRecords.length > 0 || dnsTxtRecords.length > 0 || dnsCnameRecords.length > 0
                 
                 return (
-                  <Card className="border-border/70 shadow-sm">
-                    <CardHeader className="pb-3">
-                      <CardTitle className="text-sm font-semibold tracking-tight">DNS Records</CardTitle>
-                      <p className="text-xs text-muted-foreground mt-0.5 font-normal">Grouped by DNS type</p>
-                    </CardHeader>
-                    <CardContent className="space-y-4 pt-0 text-sm">
+                  <section className="rounded-lg bg-muted/30 p-4">
+                    <h3 className="text-sm font-medium text-foreground mb-1">DNS Records</h3>
+                    <p className="text-xs text-muted-foreground mb-3">Grouped by DNS type</p>
+                    <div className="space-y-4 text-sm">
                       <div>
                         <p className="text-xs font-medium text-muted-foreground mb-1.5 tracking-wide">NS (Nameservers)</p>
                         {nameservers.length > 0 ? (
@@ -2750,12 +2739,11 @@ const AssetDetailDrawer = React.memo(({ asset, assetType, onClose }: { asset: As
                         )}
                       </div>
                       {!hasAnyDns && <p className="text-sm text-muted-foreground">No DNS records available</p>}
-                    </CardContent>
-                  </Card>
+                    </div>
+                  </section>
                 )
               })()}
 
-              {/* Registrar metadata */}
               {(() => {
                 const registrantName = getStringField((asset as any).registrantName)
                 const registrantEmail = getStringField((asset as any).registrantEmail)
@@ -2768,11 +2756,9 @@ const AssetDetailDrawer = React.memo(({ asset, assetType, onClose }: { asset: As
                 const dnsProvider = getStringField((asset as any).dnsProvider)
                 
                 return (
-                  <Card className="border-border/70 shadow-sm">
-                    <CardHeader className="pb-3">
-                      <CardTitle className="text-sm font-semibold tracking-tight">Registrar metadata</CardTitle>
-                    </CardHeader>
-                    <CardContent className="space-y-3 pt-0">
+                  <section className="rounded-lg bg-muted/30 p-4">
+                    <h3 className="text-sm font-medium text-foreground mb-3">Registrar metadata</h3>
+                    <div className="space-y-3">
                       <div className="flex items-center justify-between gap-4 py-2 border-b border-border/50 last:border-0">
                         <span className="text-sm text-muted-foreground shrink-0">Domain Status</span>
                         {domainStatus ? (
@@ -2845,8 +2831,8 @@ const AssetDetailDrawer = React.memo(({ asset, assetType, onClose }: { asset: As
                         <span className="text-sm text-muted-foreground shrink-0">Expiration Date</span>
                         <span className="text-sm font-medium">{expirationDate ? formatDate(expirationDate) : "—"}</span>
                       </div>
-                    </CardContent>
-                  </Card>
+                    </div>
+                  </section>
                 )
               })()}
 
@@ -3737,9 +3723,9 @@ const AssetDetailDrawer = React.memo(({ asset, assetType, onClose }: { asset: As
               </CardContent>
             </Card>
           )}
+            </div>
+          </div>
         </div>
-      </div>
-    </div>
     </>
   )
 }, (prevProps, nextProps) => {
