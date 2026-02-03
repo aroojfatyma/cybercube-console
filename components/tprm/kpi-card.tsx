@@ -65,7 +65,7 @@ export function TprmKpiCard({
           <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground truncate sm:text-sm">
             {title}
           </p>
-          <p className="mt-1.5 text-xl font-semibold tabular-nums text-foreground sm:text-2xl md:text-3xl">
+          <p className="mt-1.5 text-lg font-semibold tabular-nums text-foreground sm:text-xl md:text-2xl">
             {loading ? (
               <span className="inline-block h-8 w-16 animate-pulse rounded bg-muted" />
             ) : typeof value === 'string' ? (

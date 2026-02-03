@@ -17,7 +17,7 @@ interface SecurityPostureChartProps {
 export function TprmSecurityPostureChart({ data, loading }: SecurityPostureChartProps) {
   if (loading) {
     return (
-      <div className="space-y-4">
+      <div className="space-y-4 pt-4">
         {[1, 2, 3, 4, 5, 6].map((i) => (
           <div key={i} className="animate-pulse">
             <div className="mb-1.5 h-3 w-28 rounded bg-muted" />
@@ -31,7 +31,7 @@ export function TprmSecurityPostureChart({ data, loading }: SecurityPostureChart
   const maxTotal = Math.max(...data.map((d) => d.implemented + d.missingEvidence + d.gaps), 1)
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-4 pt-4">
       {data.map((item) => {
         const total = item.implemented + item.missingEvidence + item.gaps
         const implementedPct = total > 0 ? (item.implemented / total) * 100 : 0
@@ -74,7 +74,7 @@ export function TprmSecurityPostureChart({ data, loading }: SecurityPostureChart
           </div>
         )
       })}
-      <div className="mt-4 flex flex-wrap gap-4 border-t border-border pt-3">
+      <div className="mt-6 flex flex-wrap gap-4 border-t border-border pt-3">
         <div className="flex items-center gap-1.5">
           <div className="h-2 w-2 rounded-full bg-primary" />
           <span className="text-xs text-muted-foreground">Implemented</span>
