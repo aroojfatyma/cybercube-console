@@ -133,8 +133,8 @@ export default function TprmPage() {
             </header>
 
             <div className="relative isolate grid grid-cols-12 gap-2.5 sm:gap-3 md:gap-3 lg:gap-4 xl:gap-5 2xl:gap-6 min-w-0">
-              {/* KPI Cards Row */}
-              <div className="col-span-12 grid grid-cols-1 gap-2.5 sm:gap-3 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
+              {/* KPI Cards Row – 1 col mobile, 2 sm, 3 md, 6 xl consistent with cubesight */}
+              <div className="col-span-12 grid grid-cols-1 gap-2.5 sm:grid-cols-2 sm:gap-3 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 min-w-0">
                 <TprmKpiCard
                   title="Controls"
                   value={totalControls}
@@ -191,26 +191,26 @@ export default function TprmPage() {
                 />
               </div>
 
-              {/* Main Content Grid */}
-              <div className="col-span-12 grid grid-cols-1 gap-4 lg:grid-cols-3 min-w-0">
-                <div className="rounded-lg border border-border bg-card p-5 lg:col-span-2 min-w-0">
+              {/* Main Content Grid – single column mobile/tablet, 3 col desktop */}
+              <div className="col-span-12 grid grid-cols-1 gap-2.5 sm:gap-3 md:gap-4 lg:grid-cols-3 lg:gap-4 min-w-0">
+                <div className="rounded-lg border border-border bg-card p-3 sm:p-4 md:p-5 lg:col-span-2 min-w-0 overflow-hidden">
                   <h2 className="text-sm font-semibold text-foreground sm:text-base">
                     Security Posture by Domain
                   </h2>
-                  <p className="mt-1 text-xs text-muted-foreground">
+                  <p className="mt-0.5 sm:mt-1 text-xs text-muted-foreground">
                     Control implementation across 6 super-domains
                   </p>
-                  <div className="mt-5">
+                  <div className="mt-3 sm:mt-4 md:mt-5">
                     <TprmSecurityPostureChart data={superDomainData} loading={loading} />
                   </div>
                 </div>
 
-                <div className="space-y-4 min-w-0">
-                  <div className="rounded-lg border border-border bg-card p-5 min-w-0">
+                <div className="space-y-2.5 sm:space-y-3 md:space-y-4 min-w-0">
+                  <div className="rounded-lg border border-border bg-card p-3 sm:p-4 md:p-5 min-w-0 overflow-hidden">
                     <h2 className="text-sm font-semibold text-foreground sm:text-base">
                       Evidence Health
                     </h2>
-                    <div className="mt-4">
+                    <div className="mt-3 sm:mt-4">
                       <TprmEvidenceHealthChart
                       valid={Math.round(totalQuestions * 0.6)}
                       dueSoon={Math.round(totalQuestions * 0.2)}
@@ -220,50 +220,50 @@ export default function TprmPage() {
                     />
                     </div>
                   </div>
-                  <div className="rounded-lg border border-border bg-card p-5 min-w-0">
+                  <div className="rounded-lg border border-border bg-card p-3 sm:p-4 md:p-5 min-w-0 overflow-hidden">
                     <h2 className="text-sm font-semibold text-foreground sm:text-base">
                       Vendor Risk Exposure
                     </h2>
-                    <div className="mt-4">
+                    <div className="mt-3 sm:mt-4">
                       <TprmVendorRiskPanel data={vendorRiskData} loading={loading} />
                     </div>
                   </div>
                 </div>
               </div>
 
-              {/* Control Distribution */}
-              <div className="col-span-12 rounded-lg border border-border bg-card p-5 min-w-0">
+              {/* Control Distribution – 2 col mobile up to 6 col desktop */}
+              <div className="col-span-12 rounded-lg border border-border bg-card p-3 sm:p-4 md:p-5 min-w-0 overflow-hidden">
                 <h2 className="text-sm font-semibold text-foreground sm:text-base">
                   Control Distribution
                 </h2>
                 <p className="mt-1 text-xs text-muted-foreground">
                   By super-domain
                 </p>
-                <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-6">
+                <div className="mt-3 sm:mt-4 grid grid-cols-2 gap-2 sm:gap-3 sm:grid-cols-3 md:grid-cols-6 min-w-0">
                   {superDomainData.map((domain) => {
                     const total = domain.implemented + domain.missingEvidence + domain.gaps
                     return (
                       <div
                         key={domain.name}
-                        className="flex flex-col rounded-lg border border-border bg-muted/20 p-3"
+                        className="flex flex-col rounded-lg border border-border bg-muted/20 p-2.5 sm:p-3 min-w-0"
                       >
                         <span
-                          className="mb-2 inline-block h-2 w-2 rounded-full"
+                          className="mb-1.5 sm:mb-2 inline-block h-2 w-2 shrink-0 rounded-full"
                           style={{ backgroundColor: domain.color }}
                         />
-                        <span className="text-lg sm:text-xl font-semibold tabular-nums text-foreground">{total}</span>
-                        <span className="mt-0.5 text-xs text-muted-foreground">{domain.shortName}</span>
+                        <span className="text-base sm:text-lg md:text-xl font-semibold tabular-nums text-foreground">{total}</span>
+                        <span className="mt-0.5 text-xs text-muted-foreground truncate">{domain.shortName}</span>
                       </div>
                     )
                   })}
                 </div>
               </div>
 
-              {/* Vendor Portfolio */}
-              <Card className="col-span-12 min-w-0">
-                <CardHeader className="border-b border-border">
-                  <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                    <div>
+              {/* Vendor Portfolio – stacked on mobile, full actions on desktop */}
+              <Card className="col-span-12 min-w-0 overflow-hidden">
+                <CardHeader className="border-b border-border p-3 sm:p-4 md:p-6">
+                  <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between min-w-0">
+                    <div className="min-w-0">
                       <CardTitle className="text-sm font-semibold sm:text-base">
                         Vendor Portfolio
                       </CardTitle>
@@ -271,65 +271,65 @@ export default function TprmPage() {
                         Review scores, findings, and ownership for each monitored partner.
                       </p>
                     </div>
-                    <Button asChild variant="outline" size="sm" className="shrink-0">
+                    <Button asChild variant="outline" size="sm" className="shrink-0 w-full sm:w-auto">
                       <Link href="/tprm/schedule">Schedule reviews</Link>
                     </Button>
                   </div>
                 </CardHeader>
-                <CardContent className="space-y-4">
+                <CardContent className="space-y-3 sm:space-y-4 p-3 sm:p-4 md:p-6">
                   {tprmData.vendors.map((vendor) => {
                     const scoreBadge = getScoreBadge(vendor.score)
                     return (
-                      <div key={vendor.id} className="rounded-lg border border-border bg-muted/10 p-4">
-                        <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
-                          <div className="min-w-0">
-                            <div className="flex flex-wrap items-center gap-2">
-                              <h3 className="text-sm font-semibold text-foreground sm:text-base">{vendor.name}</h3>
-                              <Badge variant="secondary">{vendor.category}</Badge>
-                              <Badge variant="outline" className={scoreBadge.className}>
-                                {scoreBadge.label}
-                              </Badge>
-                              <Badge variant="outline" className="capitalize">
-                                {vendor.status}
-                              </Badge>
+                      <div key={vendor.id} className="rounded-lg border border-border bg-muted/10 p-3 sm:p-4 min-w-0 overflow-hidden">
+                        <div className="flex flex-col gap-3 sm:gap-4">
+                          <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between min-w-0">
+                            <div className="min-w-0 flex-1">
+                              <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+                                <h3 className="text-sm font-semibold text-foreground sm:text-base truncate">{vendor.name}</h3>
+                                <Badge variant="secondary" className="text-xs shrink-0">{vendor.category}</Badge>
+                                <Badge variant="outline" className={scoreBadge.className}>
+                                  {scoreBadge.label}
+                                </Badge>
+                                <Badge variant="outline" className="capitalize">
+                                  {vendor.status}
+                                </Badge>
+                              </div>
+                              <p className="mt-0.5 text-xs text-muted-foreground sm:text-sm truncate">
+                                Owner: {vendor.owner} · {vendor.id}
+                              </p>
                             </div>
-                            <p className="text-xs text-muted-foreground sm:text-sm">
-                              Owner: {vendor.owner} · Vendor ID: {vendor.id}
-                            </p>
-                          </div>
-                          <div className="flex flex-wrap items-center gap-2">
-                            <Button asChild variant="outline" size="sm" className="bg-transparent">
-                              <Link href={`/tprm/${vendor.id}/report`}>View report</Link>
-                            </Button>
-                            <Button asChild size="sm">
-                              <Link href={`/tprm/${vendor.id}/risk-plan`} className="flex items-center">
-                                Open risk plan
-                                <ChevronRight className="ml-2 h-4 w-4" />
-                              </Link>
-                            </Button>
-                          </div>
-                        </div>
-                        <Separator className="my-4 border-border" />
-                        <div className="grid gap-4 text-xs sm:text-sm md:grid-cols-3">
-                          <div>
-                            <p className="text-xs text-muted-foreground">Security Score</p>
-                            <div className="mt-1.5 flex items-center gap-2">
-                              <div className="text-lg sm:text-xl font-semibold tabular-nums text-foreground">{vendor.score}</div>
+                            <div className="flex flex-wrap items-center gap-2 shrink-0">
+                              <Button asChild variant="outline" size="sm" className="flex-1 sm:flex-none bg-transparent min-w-0">
+                                <Link href={`/tprm/${vendor.id}/report`} className="truncate">View report</Link>
+                              </Button>
+                              <Button asChild size="sm" className="flex-1 sm:flex-none min-w-0">
+                                <Link href={`/tprm/${vendor.id}/risk-plan`} className="flex items-center justify-center truncate">
+                                  Risk plan
+                                  <ChevronRight className="ml-1.5 h-4 w-4 shrink-0" />
+                                </Link>
+                              </Button>
                             </div>
                           </div>
-                          <div>
-                            <p className="text-xs text-muted-foreground">Findings</p>
-                            <p className="mt-1.5 font-medium text-foreground">
-                              Critical {vendor.findings.critical} · High {vendor.findings.high} · Medium {vendor.findings.medium}
-                            </p>
-                          </div>
-                          <div>
-                            <p className="text-xs text-muted-foreground">Last Review</p>
-                            <div className="mt-1.5 flex items-center gap-2 font-medium text-foreground">
-                              <Calendar className="h-3.5 w-3.5 text-muted-foreground sm:h-4 sm:w-4" />
-                              {formatDate(vendor.lastReview)}
+                          <Separator className="border-border" />
+                          <div className="grid grid-cols-1 gap-3 min-[480px]:grid-cols-2 sm:grid-cols-3 sm:gap-4 text-xs sm:text-sm min-w-0">
+                            <div className="min-w-0">
+                              <p className="text-xs text-muted-foreground">Security Score</p>
+                              <div className="mt-1.5 font-semibold tabular-nums text-foreground text-base sm:text-lg md:text-xl">{vendor.score}</div>
                             </div>
-                            <p className="mt-0.5 text-xs text-muted-foreground">Cadence: {tprmData.reviewCadence}</p>
+                            <div className="min-w-0">
+                              <p className="text-xs text-muted-foreground">Findings</p>
+                              <p className="mt-1.5 font-medium text-foreground wrap-break-word">
+                                Critical {vendor.findings.critical} · High {vendor.findings.high} · Medium {vendor.findings.medium}
+                              </p>
+                            </div>
+                            <div className="min-w-0 min-[480px]:col-span-2 sm:col-span-1">
+                              <p className="text-xs text-muted-foreground">Last Review</p>
+                              <div className="mt-1.5 flex items-center gap-2 font-medium text-foreground">
+                                <Calendar className="h-3.5 w-3.5 shrink-0 text-muted-foreground sm:h-4 sm:w-4" />
+                                {formatDate(vendor.lastReview)}
+                              </div>
+                              <p className="mt-0.5 text-xs text-muted-foreground">Cadence: {tprmData.reviewCadence}</p>
+                            </div>
                           </div>
                         </div>
                       </div>

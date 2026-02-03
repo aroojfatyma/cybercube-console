@@ -56,16 +56,16 @@ export function TprmKpiCard({
   return (
     <div
       className={cn(
-        'relative flex flex-col rounded-lg border border-border bg-card min-w-0',
-        'p-4 transition-colors hover:bg-muted/20'
+        'relative flex flex-col rounded-lg border border-border bg-card min-w-0 overflow-hidden',
+        'p-3 sm:p-4 transition-colors hover:bg-muted/20'
       )}
     >
-      <div className="flex items-start justify-between gap-3">
+      <div className="flex items-start justify-between gap-2 sm:gap-3">
         <div className="min-w-0 flex-1">
           <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground truncate sm:text-sm">
             {title}
           </p>
-          <p className="mt-1.5 text-lg font-semibold tabular-nums text-foreground sm:text-xl md:text-2xl">
+          <p className="mt-1 sm:mt-1.5 text-base font-semibold tabular-nums text-foreground sm:text-lg md:text-xl xl:text-2xl wrap-break-word">
             {loading ? (
               <span className="inline-block h-8 w-16 animate-pulse rounded bg-muted" />
             ) : typeof value === 'string' ? (
@@ -95,7 +95,7 @@ export function TprmKpiCard({
           </div>
         </div>
         <div
-          className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground [&>svg]:h-5 [&>svg]:w-5"
+          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground sm:h-10 sm:w-10 [&>svg]:h-4 [&>svg]:w-4 sm:[&>svg]:h-5 sm:[&>svg]:w-5"
           style={accentColor ? { backgroundColor: `${accent}15`, color: accent } : undefined}
         >
           {icon}

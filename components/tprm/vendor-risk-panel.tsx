@@ -26,9 +26,9 @@ export function TprmVendorRiskPanel({ data, loading }: VendorRiskPanelProps) {
 
   if (loading) {
     return (
-      <div className="space-y-2">
+      <div className="space-y-1.5 sm:space-y-2 min-w-0">
         {[1, 2, 3, 4].map((i) => (
-          <div key={i} className="h-14 animate-pulse rounded-lg border border-border bg-muted/30" />
+          <div key={i} className="h-12 sm:h-14 animate-pulse rounded-lg border border-border bg-muted/30" />
         ))}
       </div>
     )
@@ -36,34 +36,34 @@ export function TprmVendorRiskPanel({ data, loading }: VendorRiskPanelProps) {
 
   if (total === 0) {
     return (
-      <div className="flex items-center gap-4 rounded-lg border border-border bg-muted/30 p-4">
-        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-muted">
-          <Building2 className="h-5 w-5 text-muted-foreground" />
+      <div className="flex items-center gap-3 sm:gap-4 rounded-lg border border-border bg-muted/30 p-3 sm:p-4 min-w-0">
+        <div className="flex h-9 w-9 sm:h-10 sm:w-10 shrink-0 items-center justify-center rounded-lg bg-muted">
+          <Building2 className="h-4 w-4 sm:h-5 sm:w-5 text-muted-foreground" />
         </div>
-        <div>
-          <p className="text-sm font-medium text-foreground">No vendors</p>
-          <p className="text-xs text-muted-foreground">Add vendors to track risk</p>
+        <div className="min-w-0">
+          <p className="text-xs sm:text-sm font-medium text-foreground">No vendors</p>
+          <p className="text-[10px] sm:text-xs text-muted-foreground">Add vendors to track risk</p>
         </div>
       </div>
     )
   }
 
   return (
-    <div className="space-y-2">
+    <div className="space-y-1.5 sm:space-y-2 min-w-0">
       {TIERS.map(({ label, valueKey, subtext, icon: Icon, dot }) => {
         const value = data[valueKey]
         return (
           <div
             key={label}
-            className="flex items-center gap-3 rounded-lg border border-border bg-card px-3 py-2.5"
+            className="flex items-center gap-2 sm:gap-3 rounded-lg border border-border bg-card px-2.5 py-2 sm:px-3 sm:py-2.5 min-w-0"
           >
             <span className={`h-2 w-2 shrink-0 rounded-full ${dot}`} />
-            <Icon className="h-4 w-4 shrink-0 text-muted-foreground" />
-            <div className="min-w-0 flex-1">
-              <p className="text-sm font-medium text-foreground">{label}</p>
-              <p className="text-xs text-muted-foreground">{subtext}</p>
+            <Icon className="h-3.5 w-3.5 sm:h-4 sm:w-4 shrink-0 text-muted-foreground" />
+            <div className="min-w-0 flex-1 overflow-hidden">
+              <p className="text-xs sm:text-sm font-medium text-foreground truncate">{label}</p>
+              <p className="text-[10px] sm:text-xs text-muted-foreground truncate">{subtext}</p>
             </div>
-            <span className="text-base font-semibold tabular-nums text-foreground sm:text-lg">{value}</span>
+            <span className="text-sm font-semibold tabular-nums text-foreground sm:text-base md:text-lg shrink-0">{value}</span>
           </div>
         )
       })}

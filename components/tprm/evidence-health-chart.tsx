@@ -13,8 +13,8 @@ export function TprmEvidenceHealthChart({ valid, dueSoon, overdue, expired, load
 
   if (loading) {
     return (
-      <div className="flex h-44 items-center justify-center">
-        <div className="h-28 w-28 animate-pulse rounded-full border-2 border-muted bg-muted/50" />
+      <div className="flex h-36 sm:h-40 md:h-44 items-center justify-center min-w-0">
+        <div className="h-24 w-24 sm:h-28 sm:w-28 animate-pulse rounded-full border-2 border-muted bg-muted/50 shrink-0" />
       </div>
     )
   }
@@ -36,9 +36,9 @@ export function TprmEvidenceHealthChart({ valid, dueSoon, overdue, expired, load
   const coveragePercent = total > 0 ? Math.round((valid / total) * 100) : 0
 
   return (
-    <div className="flex flex-col gap-6 sm:flex-row sm:items-center sm:gap-8">
-      <div className="relative mx-auto flex h-36 w-36 shrink-0 items-center justify-center">
-        <svg width={144} height={144} viewBox="0 0 100 100" className="-rotate-90">
+    <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:gap-6 md:gap-8 min-w-0">
+      <div className="relative mx-auto flex h-28 w-28 shrink-0 items-center justify-center sm:h-32 sm:w-32 md:h-36 md:w-36">
+        <svg viewBox="0 0 100 100" className="h-full w-full -rotate-90 min-h-28 sm:min-h-32 md:min-h-36">
           <circle
             cx="50"
             cy="50"
@@ -65,12 +65,12 @@ export function TprmEvidenceHealthChart({ valid, dueSoon, overdue, expired, load
             ) : null
           })}
         </svg>
-        <div className="absolute inset-0 flex flex-col items-center justify-center">
-          <span className="text-xl font-semibold tabular-nums text-foreground sm:text-2xl">{coveragePercent}%</span>
-          <span className="text-xs uppercase tracking-wider text-muted-foreground">Valid</span>
+        <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
+          <span className="text-lg font-semibold tabular-nums text-foreground sm:text-xl md:text-2xl">{coveragePercent}%</span>
+          <span className="text-[10px] sm:text-xs uppercase tracking-wider text-muted-foreground">Valid</span>
         </div>
       </div>
-      <ul className="grid grid-cols-2 gap-x-6 gap-y-2.5 sm:grid-cols-1">
+      <ul className="grid grid-cols-2 gap-x-4 gap-y-2 sm:gap-x-6 sm:gap-y-2.5 sm:grid-cols-1 min-w-0">
         {segments.map((segment) => (
           <li key={segment.label} className="flex items-center justify-between gap-3">
             <span className="flex items-center gap-2 text-xs text-foreground sm:text-sm">
