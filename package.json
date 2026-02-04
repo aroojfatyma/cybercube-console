@@ -68,6 +68,7 @@
     "react-redux": "^9.2.0",
     "react-resizable-panels": "^2.1.7",
     "recharts": "latest",
+    "three": "^0.170.0",
     "redux-persist": "^6.0.0",
     "rss-parser": "^3.13.0",
     "sonner": "^1.7.4",

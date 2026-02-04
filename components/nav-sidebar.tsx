@@ -132,13 +132,14 @@ const SidebarContent = memo(function SidebarContent({
       <div className="relative flex h-[92px] items-center justify-center border-b border-sidebar-border px-4">
         {showToggle && (
           <Button
+            type="button"
             variant="ghost"
             size="icon"
-            className="absolute right-3 top-3 h-8 w-8 text-sidebar-foreground"
+            className="absolute right-3 top-3 h-8 w-8 text-sidebar-foreground shrink-0 touch-manipulation"
             onClick={onToggle}
             aria-label={open ? "Collapse sidebar" : "Expand sidebar"}
           >
-            <PanelLeft className={cn("h-4 w-4 transition", open ? "" : "-scale-x-100")} />
+            <PanelLeft className={cn("h-4 w-4 transition-transform duration-200", open ? "" : "-scale-x-100")} />
           </Button>
         )}
         <Image
@@ -259,7 +260,7 @@ export const NavSidebar = memo(function NavSidebar() {
   return (
     <aside
       className={cn(
-        "fixed left-0 top-0 z-30 hidden md:flex h-screen flex-col border-r border-border bg-sidebar transition-[width] duration-300",
+        "fixed left-0 top-0 z-30 hidden md:flex h-screen flex-col border-r border-border bg-sidebar transition-[width] duration-200 ease-out",
         open ? "w-64" : "w-16",
       )}
     >

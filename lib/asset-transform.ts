@@ -155,6 +155,14 @@ function transformDomain(asset: ApiAsset, baseRow: AssetRow): AssetRow {
       ? [asset.nameservers] 
       : []
 
+  const associatedIps = Array.isArray(asset.associated_ips) ? asset.associated_ips : []
+  const primaryIp = associatedIps.length > 0
+    ? (typeof associatedIps[0] === "string" ? associatedIps[0] : (associatedIps[0] as any)?.ip_address || (associatedIps[0] as any)?.ip || "")
+    : ""
+  const firstSeenFormatted = asset.first_seen
+    ? (typeof asset.first_seen === "string" && asset.first_seen.includes("T") ? asset.first_seen.split("T")[0] : String(asset.first_seen))
+    : ""
+
   return {
     ...baseRow,
     name: asset.domain_name || asset.domain || "",
@@ -165,6 +173,8 @@ function transformDomain(asset: ApiAsset, baseRow: AssetRow): AssetRow {
     expiryStatus: expiryStatus,
     expirationDate: asset.expiration_date || "",
     creationDate: asset.creation_date || "",
+    firstSeen: firstSeenFormatted,
+    ipAddress: primaryIp,
     domainStatus: asset.domain_status || "",
     securityReputation: asset.security_reputation || "",
     registrantName: asset.registrant_name || "",
@@ -249,20 +259,39 @@ function transformHostname(asset: ApiAsset, baseRow: AssetRow): AssetRow {
       ? [asset.open_ports] 
       : []
   
-  // Extract DNS records
-  const dnsRecords = Array.isArray(asset.dns_records) 
-    ? asset.dns_records 
-    : asset.dns_records 
-      ? [asset.dns_records] 
-      : []
-  
+  // Extract DNS records - can be object like { A: ["1.2.3.4"] } or array
+  let dnsRecords: any[] = []
+  if (Array.isArray(asset.dns_records)) {
+    dnsRecords = asset.dns_records
+  } else if (asset.dns_records && typeof asset.dns_records === "object" && !Array.isArray(asset.dns_records)) {
+    const dr = asset.dns_records as Record<string, unknown>
+    dnsRecords = Object.entries(dr).flatMap(([type, values]) =>
+      (Array.isArray(values) ? values : [values]).map((v) => ({ type, value: v }))
+    )
+  } else if (asset.dns_records) {
+    dnsRecords = [asset.dns_records]
+  }
+
+  // Historical IPs: from API, or dns_records.A (e.g. { A: ["1.2.3.4"] }), or [resolved_ip]
+  let historicalIps: (string | unknown)[] = []
+  if (Array.isArray((asset as any).historical_ips)) {
+    historicalIps = (asset as any).historical_ips
+  } else if ((asset as any).historical_ips != null) {
+    historicalIps = [(asset as any).historical_ips]
+  } else if (asset.dns_records && typeof asset.dns_records === "object" && (asset.dns_records as any).A) {
+    const aRecords = (asset.dns_records as any).A
+    historicalIps = Array.isArray(aRecords) ? aRecords : [aRecords]
+  } else if (asset.resolved_ip) {
+    historicalIps = [asset.resolved_ip]
+  }
+
   // Extract tags
-  const tags = Array.isArray(asset.tags) 
-    ? asset.tags 
-    : asset.tags 
-      ? [asset.tags] 
+  const tags = Array.isArray(asset.tags)
+    ? asset.tags
+    : asset.tags
+      ? [asset.tags]
       : []
-  
+
   // Format dates
   const formatDate = (dateStr: string | null | undefined) => {
     if (!dateStr || dateStr === null) return ""
@@ -275,12 +304,32 @@ function transformHostname(asset: ApiAsset, baseRow: AssetRow): AssetRow {
   const firstSeenFormatted = formatDate(asset.first_seen)
   const lastSeenFormatted = formatDate(asset.last_seen)
 
+  const registrarOrg = asset.registrar_org || asset.organization?.registrar || asset.domain?.registrar || ""
+  const isp = (asset as any).isp || (asset as any).isp_name || ""
+  const asn = (asset as any).asn_number?.toString() || (asset as any).asn?.toString() || ""
+  const asnOwner = (asset as any).asn_owner || (asset as any).asn_org || ""
+  const hostingInfo = (asset as any).hosting_info || (asset as any).hosting_provider || (asset as any).hostingProvider || ""
+  const securityIndicators = Array.isArray((asset as any).security_indicators)
+    ? (asset as any).security_indicators
+    : (asset as any).security_indicators
+      ? [(asset as any).security_indicators]
+      : asset.is_resolvable === false
+        ? ["Not resolvable"]
+        : []
+
   return {
     ...baseRow,
     name: asset.hostname || "",
     domain: domainName,
     resolvedIp: asset.resolved_ip || "",
     ip: asset.resolved_ip || "",
+    registrarOrg: registrarOrg || "",
+    isp: isp || "",
+    asn: asn || "",
+    asnOwner: asnOwner || "",
+    hostingInfo: hostingInfo || "",
+    securityIndicators: securityIndicators,
+    historicalIps: historicalIps,
     isResolvable: asset.is_resolvable !== null && asset.is_resolvable !== undefined ? (asset.is_resolvable ? "Yes" : "No") : "",
     httpStatus: asset.http_status?.toString() || "",
     discoverySource: discoverySources.length > 0 ? discoverySources.join(", ") : "",
@@ -307,7 +356,7 @@ function transformHostname(asset: ApiAsset, baseRow: AssetRow): AssetRow {
         { label: "First Seen", value: firstSeenFormatted || "-" },
         { label: "Last Seen", value: lastSeenFormatted || "-" },
       ],
-      riskIndicators: asset.is_resolvable === false ? ["Not resolvable"] : [],
+      riskIndicators: securityIndicators.length > 0 ? securityIndicators : (asset.is_resolvable === false ? ["Not resolvable"] : []),
       relationships: [
         { label: "Open Ports", items: openPorts.map((p: any) => p.port?.toString() || p.service_name || p.service || JSON.stringify(p)) || [] },
         { label: "Technologies", items: technologies.map((t: any) => t.name || t.technology_name || t || JSON.stringify(t)) || [] },
@@ -434,6 +483,10 @@ function transformOpenPort(asset: ApiAsset, baseRow: AssetRow): AssetRow {
   // Determine state - use state field or derive from is_open
   const state = asset.state || (asset.is_open ? "open" : "closed") || ""
   
+  const hostDisplay = asset.hostname?.hostname || (typeof asset.hostname === "string" ? asset.hostname : "") || ""
+  const ipDisplay = (asset as any).ip_address || (asset as any).resolved_ip || (asset.ip?.ip_address || asset.ip?.ip) || ""
+  const assetDisplay = hostDisplay || ipDisplay || ""
+
   return {
     ...baseRow,
     name: asset.service_name || asset.service || asset.port?.toString() || "",
@@ -445,7 +498,8 @@ function transformOpenPort(asset: ApiAsset, baseRow: AssetRow): AssetRow {
     serviceName: asset.service_name || asset.service || "",
     banner: banner,
     productName: productName,
-    host: asset.hostname?.hostname || asset.hostname || "",
+    host: hostDisplay,
+    asset: assetDisplay,
     exposure: asset.is_open ? "Exposed" : "Restricted",
     serviceTier: "Internet",
     firstSeen: firstSeenFormatted || firstSeen,
@@ -552,13 +606,22 @@ function transformCertificate(asset: ApiAsset, baseRow: AssetRow): AssetRow {
 }
 
 function transformWebsite(asset: ApiAsset, baseRow: AssetRow): AssetRow {
-  // Extract tech stack
-  const techStack = Array.isArray(asset.tech_stack) 
-    ? asset.tech_stack 
-    : asset.tech_stack 
-      ? [asset.tech_stack] 
-      : []
-  
+  // Extract tech stack (technology_stack or tech_stack)
+  const techStackRaw = asset.technology_stack ?? asset.tech_stack
+  const techStack = Array.isArray(techStackRaw)
+    ? techStackRaw
+    : techStackRaw ? [techStackRaw] : []
+
+  // CMS/framework: cms, framework, cms_framework (string or array)
+  const cmsFrameworkRaw = (asset as any).cms ?? (asset as any).framework ?? (asset as any).cms_framework
+  const cmsFramework = Array.isArray(cmsFrameworkRaw)
+    ? cmsFrameworkRaw
+    : cmsFrameworkRaw ? [cmsFrameworkRaw] : []
+
+  // Security headers: security_headers (object or array)
+  const securityHeadersRaw = (asset as any).security_headers
+  const securityHeaders = securityHeadersRaw != null ? securityHeadersRaw : []
+
   // Extract domain from URL if available
   let domain = ""
   if (asset.url) {
@@ -566,12 +629,11 @@ function transformWebsite(asset: ApiAsset, baseRow: AssetRow): AssetRow {
       const urlObj = new URL(asset.url)
       domain = urlObj.hostname
     } catch {
-      // If URL parsing fails, try to extract domain from string
       const match = asset.url.match(/https?:\/\/([^\/]+)/)
       if (match) domain = match[1]
     }
   }
-  
+
   return {
     ...baseRow,
     name: asset.url || asset.website_url || asset.domain_name || "",
@@ -580,8 +642,12 @@ function transformWebsite(asset: ApiAsset, baseRow: AssetRow): AssetRow {
     hasHttps: asset.has_https !== null && asset.has_https !== undefined ? (asset.has_https ? "Yes" : "No") : "",
     status: asset.status || "",
     techStack: techStack,
+    technologyStack: techStack,
     domain: domain,
-    hosting: asset.hosting_provider || asset.hostname?.hostname || "",
+    hosting: asset.hosting_provider || asset.hostname?.hostname || (asset as any).hosting_provider || "",
+    hostingProvider: asset.hosting_provider || (asset as any).hosting_provider || asset.hostname?.hostname || "",
+    cmsFramework: cmsFramework,
+    securityHeaders: securityHeaders,
     exposure: asset.is_public ? "Public" : "Restricted",
     assetId: asset.asset_id?.toString() || "",
     detail: {
@@ -597,7 +663,7 @@ function transformWebsite(asset: ApiAsset, baseRow: AssetRow): AssetRow {
       ],
       riskIndicators: [],
       relationships: [
-        { label: "Tech Stack", items: techStack.map((t: any) => typeof t === 'string' ? t : t.name || t.technology || JSON.stringify(t)) || [] },
+        { label: "Tech Stack", items: techStack.map((t: any) => typeof t === "string" ? t : t.name || t.technology || JSON.stringify(t)) || [] },
       ],
       timeline: [
         { label: "Discovered", value: asset.first_seen?.split("T")[0] || "-" },
