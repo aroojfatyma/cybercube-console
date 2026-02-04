@@ -12,7 +12,7 @@ const schedule = [
   { id: "REV-1003", vendor: "Pulse CRM", date: "2024-06-22", time: "09:00 AM", cadence: "Monthly" },
 ]
 
-export default function TprmSchedulePage() {
+export default function ComplianceSchedulePage() {
   return (
     <div className="flex min-h-screen">
       <NavSidebar />
@@ -21,9 +21,9 @@ export default function TprmSchedulePage() {
         <main className="space-y-4 sm:space-y-6 p-4 sm:p-6">
           <div className="flex items-center justify-between">
             <Button asChild variant="ghost">
-              <Link href="/tprm" className="flex items-center gap-2">
+              <Link href="/compliance" className="flex items-center gap-2">
                 <Calendar className="h-4 w-4" />
-                Back to TPRM
+                Back to Compliance
               </Link>
             </Button>
             <Button>

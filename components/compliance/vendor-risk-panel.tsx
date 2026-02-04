@@ -21,7 +21,7 @@ const TIERS = [
   { label: 'Low', valueKey: 'low' as const, subtext: 'Acceptable', icon: Building2, dot: 'bg-emerald-500' },
 ] as const
 
-export function TprmVendorRiskPanel({ data, loading }: VendorRiskPanelProps) {
+export function ComplianceVendorRiskPanel({ data, loading }: VendorRiskPanelProps) {
   const total = data.critical + data.high + data.medium + data.low
 
   if (loading) {

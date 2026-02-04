@@ -70,7 +70,7 @@ const navGroups = [
   {
     title: "Risk & Governance",
     items: [
-      { icon: ShieldCheck, label: "TPRM", href: "/tprm" },
+      { icon: ShieldCheck, label: "Compliance", href: "/compliance" },
       { icon: FileBarChart, label: "Reports", href: "/reports" },
     ],
   },

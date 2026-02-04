@@ -1,4 +1,4 @@
-// Super-Domain mapping for TPRM (matches TPRM Hub)
+// Super-Domain mapping for Compliance (matches Compliance Hub)
 export interface SuperDomain {
   id: string
   name: string

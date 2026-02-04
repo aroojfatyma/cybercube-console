@@ -27,7 +27,7 @@ const statusBadge = (status: string) => {
   return "outline"
 }
 
-export default function TprmRiskPlanPage({ params }: { params: { id: string } }) {
+export default function ComplianceRiskPlanPage({ params }: { params: { id: string } }) {
   return (
     <div className="flex min-h-screen">
       <NavSidebar />
@@ -36,13 +36,13 @@ export default function TprmRiskPlanPage({ params }: { params: { id: string } })
         <main className="space-y-4 sm:space-y-6 p-4 sm:p-6">
           <div className="flex items-center justify-between">
             <Button asChild variant="ghost">
-              <Link href={`/tprm/${params.id}`} className="flex items-center gap-2">
+              <Link href={`/compliance/${params.id}`} className="flex items-center gap-2">
                 <ArrowLeft className="h-4 w-4" />
                 Back to vendor
               </Link>
             </Button>
             <Button asChild variant="outline" className="bg-transparent">
-              <Link href={`/tprm/${params.id}/report`}>View report</Link>
+              <Link href={`/compliance/${params.id}/report`}>View report</Link>
             </Button>
           </div>
 

@@ -8,7 +8,7 @@ interface EvidenceHealthChartProps {
   loading?: boolean
 }
 
-export function TprmEvidenceHealthChart({ valid, dueSoon, overdue, expired, loading }: EvidenceHealthChartProps) {
+export function ComplianceEvidenceHealthChart({ valid, dueSoon, overdue, expired, loading }: EvidenceHealthChartProps) {
   const total = valid + dueSoon + overdue + expired
 
   if (loading) {

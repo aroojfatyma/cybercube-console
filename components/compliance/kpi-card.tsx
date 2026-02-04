@@ -14,7 +14,7 @@ interface KpiCardProps {
   loading?: boolean
 }
 
-export function TprmKpiCard({
+export function ComplianceKpiCard({
   title,
   value,
   subtitle,

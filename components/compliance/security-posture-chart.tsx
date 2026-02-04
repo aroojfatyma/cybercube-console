@@ -14,7 +14,7 @@ interface SecurityPostureChartProps {
   loading?: boolean
 }
 
-export function TprmSecurityPostureChart({ data, loading }: SecurityPostureChartProps) {
+export function ComplianceSecurityPostureChart({ data, loading }: SecurityPostureChartProps) {
   if (loading) {
     return (
       <div className="space-y-4 pt-4">
