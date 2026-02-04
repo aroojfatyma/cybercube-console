@@ -1403,23 +1403,23 @@ export default function ThreatsHubPage() {
               size="sm"
               className={
                 statusFilter !== "Awaiting Feedback" && awaitingFeedbackCount > 0
-                  ? "h-8 px-2.5 text-xs bg-amber-400 text-amber-950 hover:bg-amber-500 focus-visible:ring-amber-500/50 dark:bg-amber-500 dark:text-amber-950 dark:hover:bg-amber-600"
+                  ? "h-7 min-w-0 rounded-sm border border-sky-500/50 px-2.5 py-1.5 text-[11px] font-medium shadow-sm bg-sky-500/25 text-sky-100 hover:bg-sky-500/40 hover:border-sky-400/60 focus-visible:ring-sky-500/50 dark:bg-sky-500/30 dark:text-sky-100 dark:hover:bg-sky-500/45"
                   : statusFilter === "Awaiting Feedback"
-                    ? "h-8 px-2.5 text-xs"
-                    : "h-8 px-2.5 text-xs bg-amber-500/80 text-amber-950 hover:bg-amber-500 dark:bg-amber-600/80 dark:text-amber-950"
+                    ? "h-7 min-w-0 rounded-sm px-2.5 py-1.5 text-[11px] font-medium shadow-sm"
+                    : "h-7 min-w-0 rounded-sm border border-sky-500/50 px-2.5 py-1.5 text-[11px] font-medium shadow-sm bg-sky-500/25 text-sky-100 hover:bg-sky-500/40 hover:border-sky-400/60 dark:bg-sky-500/30 dark:text-sky-100 dark:hover:bg-sky-500/45"
               }
               onClick={() =>
                 setStatusFilter(statusFilter === "Awaiting Feedback" ? "all" : "Awaiting Feedback")
               }
             >
-              <Clock className="mr-1.5 h-3.5 w-3.5" />
+              <Clock className="mr-1.5 h-3 w-3 shrink-0" />
               Awaiting Feedback
               {awaitingFeedbackCount > 0 && (
                 <Badge
                   variant="secondary"
                   className={
                     statusFilter !== "Awaiting Feedback"
-                      ? "ml-1.5 border-0 bg-amber-900/25 text-amber-950 text-[10px] dark:bg-amber-950/30 dark:text-amber-100"
+                      ? "ml-1.5 border-0 bg-sky-900/40 text-sky-100 text-[10px] dark:bg-sky-950/50 dark:text-sky-100"
                       : "ml-1.5 text-[10px]"
                   }
                 >
