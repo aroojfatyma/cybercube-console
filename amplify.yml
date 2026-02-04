@@ -241,6 +241,27 @@ frontend:
         # Write environment variables into .env.production for Next.js SSR
         - printf "DEMO_ACCESS_PASSWORD=%s\n" "$DEMO_ACCESS_PASSWORD" >> .env.production
         - printf "FALCON_API_KEY=%s\n" "$FALCON_API_KEY" >> .env.production
+        # S3 environment variables for upload API routes (screenshots, attachments)
+        - |
+          if [ -n "$S3_ACCESS_KEY_ID" ]; then
+            printf "S3_ACCESS_KEY_ID=%s\n" "$S3_ACCESS_KEY_ID" >> .env.production
+          fi
+        - |
+          if [ -n "$S3_SECRET_ACCESS_KEY" ]; then
+            printf "S3_SECRET_ACCESS_KEY=%s\n" "$S3_SECRET_ACCESS_KEY" >> .env.production
+          fi
+        - |
+          if [ -n "$S3_BUCKET_NAME" ]; then
+            printf "S3_BUCKET_NAME=%s\n" "$S3_BUCKET_NAME" >> .env.production
+          fi
+        - |
+          if [ -n "$S3_REGION" ]; then
+            printf "S3_REGION=%s\n" "$S3_REGION" >> .env.production
+          fi
+        - |
+          if [ -n "$S3_BASE_URL" ]; then
+            printf "S3_BASE_URL=%s\n" "$S3_BASE_URL" >> .env.production
+          fi
         # Database environment variables for threat intelligence API routes
         - |
           if [ -n "$DB_HOST" ]; then
