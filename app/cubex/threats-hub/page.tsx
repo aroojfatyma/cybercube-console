@@ -1458,11 +1458,11 @@ export default function ThreatsHubPage() {
         </div>
       </div>
 
-      <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
-        <Badge variant="destructive">Critical: {stats.critical}</Badge>
-        <Badge variant="default">High: {stats.high}</Badge>
-        <Badge variant="secondary">Medium: {stats.medium}</Badge>
-        <Badge variant="outline">Low: {stats.low}</Badge>
+      <div className="flex flex-wrap items-center gap-2 text-sm">
+        <Badge className={severityChipStyles.Critical}>Critical: {stats.critical}</Badge>
+        <Badge className={severityChipStyles.High}>High: {stats.high}</Badge>
+        <Badge className={severityChipStyles.Medium}>Medium: {stats.medium}</Badge>
+        <Badge className={severityChipStyles.Low}>Low: {stats.low}</Badge>
       </div>
 
       <Card>
