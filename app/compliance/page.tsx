@@ -21,7 +21,7 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { Separator } from '@/components/ui/separator'
-import { Calendar, ChevronRight, Sparkles } from 'lucide-react'
+import { Calendar, ChevronRight } from 'lucide-react'
 
 const tprmData = {
   client: 'Apex Fintech',
@@ -44,7 +44,7 @@ const getScoreBadge = (score: number) => {
 
 const formatDate = (value: string) => new Date(value).toLocaleDateString()
 
-export default function TprmPage() {
+export default function CompliancePage() {
   const loading = false
 
   const {
@@ -61,9 +61,6 @@ export default function TprmPage() {
     const overallScore = Math.round(
       tprmData.vendors.reduce((sum, v) => sum + v.score, 0) / tprmData.vendors.length
     )
-    const totalCritical = tprmData.vendors.reduce((sum, v) => sum + v.findings.critical, 0)
-    const totalHigh = tprmData.vendors.reduce((sum, v) => sum + v.findings.high, 0)
-    const highRiskVendors = tprmData.vendors.filter((v) => v.score < 70).length
     const totalVendors = tprmData.vendors.length
     const totalAssessments = totalVendors
     const totalControls = 120
@@ -133,7 +130,6 @@ export default function TprmPage() {
             </header>
 
             <div className="relative isolate grid grid-cols-12 gap-2.5 sm:gap-3 md:gap-3 lg:gap-4 xl:gap-5 2xl:gap-6 min-w-0">
-              {/* KPI Cards Row – 1 col mobile, 2 sm, 3 md, 6 xl consistent with cubesight */}
               <div className="col-span-12 grid grid-cols-1 gap-2.5 sm:grid-cols-2 sm:gap-3 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 min-w-0">
                 <TprmKpiCard
                   title="Controls"
@@ -191,7 +187,6 @@ export default function TprmPage() {
                 />
               </div>
 
-              {/* Main Content Grid – single column mobile/tablet, 3 col desktop */}
               <div className="col-span-12 grid grid-cols-1 gap-2.5 sm:gap-3 md:gap-4 lg:grid-cols-3 lg:gap-4 min-w-0">
                 <div className="rounded-lg border border-border bg-card p-3 sm:p-4 md:p-5 lg:col-span-2 min-w-0 overflow-hidden">
                   <h2 className="text-sm font-semibold text-foreground sm:text-base">
@@ -212,12 +207,12 @@ export default function TprmPage() {
                     </h2>
                     <div className="mt-3 sm:mt-4">
                       <TprmEvidenceHealthChart
-                      valid={Math.round(totalQuestions * 0.6)}
-                      dueSoon={Math.round(totalQuestions * 0.2)}
-                      overdue={Math.round(totalQuestions * 0.15)}
-                      expired={Math.round(totalQuestions * 0.05)}
-                      loading={loading}
-                    />
+                        valid={Math.round(totalQuestions * 0.6)}
+                        dueSoon={Math.round(totalQuestions * 0.2)}
+                        overdue={Math.round(totalQuestions * 0.15)}
+                        expired={Math.round(totalQuestions * 0.05)}
+                        loading={loading}
+                      />
                     </div>
                   </div>
                   <div className="rounded-lg border border-border bg-card p-3 sm:p-4 md:p-5 min-w-0 overflow-hidden">
@@ -231,7 +226,6 @@ export default function TprmPage() {
                 </div>
               </div>
 
-              {/* Control Distribution – 2 col mobile up to 6 col desktop */}
               <div className="col-span-12 rounded-lg border border-border bg-card p-3 sm:p-4 md:p-5 min-w-0 overflow-hidden">
                 <h2 className="text-sm font-semibold text-foreground sm:text-base">
                   Control Distribution
@@ -259,7 +253,6 @@ export default function TprmPage() {
                 </div>
               </div>
 
-              {/* Vendor Portfolio – stacked on mobile, full actions on desktop */}
               <Card className="col-span-12 min-w-0 overflow-hidden">
                 <CardHeader className="border-b border-border p-3 sm:p-4 md:p-6">
                   <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between min-w-0">
@@ -272,7 +265,7 @@ export default function TprmPage() {
                       </p>
                     </div>
                     <Button asChild variant="outline" size="sm" className="shrink-0 w-full sm:w-auto">
-                      <Link href="/tprm/schedule">Schedule reviews</Link>
+                      <Link href="/compliance/schedule">Schedule reviews</Link>
                     </Button>
                   </div>
                 </CardHeader>
@@ -300,10 +293,10 @@ export default function TprmPage() {
                             </div>
                             <div className="flex flex-wrap items-center gap-2 shrink-0">
                               <Button asChild variant="outline" size="sm" className="flex-1 sm:flex-none bg-transparent min-w-0">
-                                <Link href={`/tprm/${vendor.id}/report`} className="truncate">View report</Link>
+                                <Link href={`/compliance/${vendor.id}/report`} className="truncate">View report</Link>
                               </Button>
                               <Button asChild size="sm" className="flex-1 sm:flex-none min-w-0">
-                                <Link href={`/tprm/${vendor.id}/risk-plan`} className="flex items-center justify-center truncate">
+                                <Link href={`/compliance/${vendor.id}/risk-plan`} className="flex items-center justify-center truncate">
                                   Risk plan
                                   <ChevronRight className="ml-1.5 h-4 w-4 shrink-0" />
                                 </Link>

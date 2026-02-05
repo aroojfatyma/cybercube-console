@@ -1,84 +1,29 @@
-import { NavSidebar } from "@/components/nav-sidebar"
-import { TopHeader } from "@/components/top-header"
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
-import { Badge } from "@/components/ui/badge"
-import { Button } from "@/components/ui/button"
-import { Progress } from "@/components/ui/progress"
-import { Separator } from "@/components/ui/separator"
-import { ArrowLeft, Calendar, FileText, ShieldAlert } from "lucide-react"
-import Link from "next/link"
+import { NavSidebar } from '@/components/nav-sidebar'
+import { TopHeader } from '@/components/top-header'
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
+import { Progress } from '@/components/ui/progress'
+import { Separator } from '@/components/ui/separator'
+import { ArrowLeft, Calendar, FileText, ShieldAlert } from 'lucide-react'
+import Link from 'next/link'
 
-const vendorData = {
-  "VEN-102": {
-    name: "Cloud Harbor",
-    category: "Cloud Hosting",
-    score: 92,
-    status: "Monitored",
-    lastReview: "2024-05-12",
-    owner: "Infrastructure",
-    findings: [
-      { id: "F-1021", severity: "High", title: "Legacy TLS configuration" },
-      { id: "F-1022", severity: "Medium", title: "Missing CSP headers" },
-    ],
-  },
-  "VEN-204": {
-    name: "SignalPay",
-    category: "Payments",
-    score: 84,
-    status: "Monitored",
-    lastReview: "2024-05-04",
-    owner: "Finance",
-    findings: [
-      { id: "F-2041", severity: "Critical", title: "Key rotation overdue" },
-      { id: "F-2042", severity: "High", title: "S3 bucket access misconfig" },
-    ],
-  },
-  "VEN-318": {
-    name: "Nimbus HR",
-    category: "HR Platform",
-    score: 76,
-    status: "Onboarding",
-    lastReview: "2024-04-21",
-    owner: "People Ops",
-    findings: [
-      { id: "F-3181", severity: "High", title: "MFA coverage gaps" },
-      { id: "F-3182", severity: "Medium", title: "Incomplete audit logs" },
-    ],
-  },
-  "VEN-410": {
-    name: "Pulse CRM",
-    category: "Customer Data",
-    score: 69,
-    status: "Monitored",
-    lastReview: "2024-04-13",
-    owner: "Revenue",
-    findings: [
-      { id: "F-4101", severity: "Critical", title: "PII access controls weak" },
-      { id: "F-4102", severity: "High", title: "Encryption gaps in backups" },
-    ],
-  },
-  "VEN-522": {
-    name: "Logbridge",
-    category: "Observability",
-    score: 88,
-    status: "Monitored",
-    lastReview: "2024-05-18",
-    owner: "Security",
-    findings: [
-      { id: "F-5221", severity: "High", title: "Token lifetime too long" },
-      { id: "F-5222", severity: "Medium", title: "Stale inactive users" },
-    ],
-  },
-} as const
-
-const getSeverityBadge = (severity: string) => {
-  if (severity === "Critical") return "destructive"
-  if (severity === "High") return "default"
-  return "secondary"
+const vendorData: Record<string, { name: string; category: string; score: number; status: string; lastReview: string; owner: string; findings: { id: string; severity: string; title: string }[] }> = {
+  'VEN-102': { name: 'Cloud Harbor', category: 'Cloud Hosting', score: 92, status: 'Monitored', lastReview: '2024-05-12', owner: 'Infrastructure', findings: [{ id: 'F-1021', severity: 'High', title: 'Legacy TLS configuration' }, { id: 'F-1022', severity: 'Medium', title: 'Missing CSP headers' }] },
+  'VEN-204': { name: 'SignalPay', category: 'Payments', score: 84, status: 'Monitored', lastReview: '2024-05-04', owner: 'Finance', findings: [{ id: 'F-2041', severity: 'Critical', title: 'Key rotation overdue' }, { id: 'F-2042', severity: 'High', title: 'S3 bucket access misconfig' }] },
+  'VEN-318': { name: 'Nimbus HR', category: 'HR Platform', score: 76, status: 'Onboarding', lastReview: '2024-04-21', owner: 'People Ops', findings: [{ id: 'F-3181', severity: 'High', title: 'MFA coverage gaps' }, { id: 'F-3182', severity: 'Medium', title: 'Incomplete audit logs' }] },
+  'VEN-410': { name: 'Pulse CRM', category: 'Customer Data', score: 69, status: 'Monitored', lastReview: '2024-04-13', owner: 'Revenue', findings: [{ id: 'F-4101', severity: 'Critical', title: 'PII access controls weak' }, { id: 'F-4102', severity: 'High', title: 'Encryption gaps in backups' }] },
+  'VEN-522': { name: 'Logbridge', category: 'Observability', score: 88, status: 'Monitored', lastReview: '2024-05-18', owner: 'Security', findings: [{ id: 'F-5221', severity: 'High', title: 'Token lifetime too long' }, { id: 'F-5222', severity: 'Medium', title: 'Stale inactive users' }] },
 }
 
-export default function TprmVendorPage({ params }: { params: { id: string } }) {
-  const vendor = vendorData[params.id as keyof typeof vendorData]
+const getSeverityBadge = (severity: string) => {
+  if (severity === 'Critical') return 'destructive'
+  if (severity === 'High') return 'default'
+  return 'secondary'
+}
+
+export default function ComplianceVendorPage({ params }: { params: { id: string } }) {
+  const vendor = vendorData[params.id]
 
   if (!vendor) {
     return (
@@ -93,7 +38,7 @@ export default function TprmVendorPage({ params }: { params: { id: string } }) {
               </CardHeader>
               <CardContent>
                 <Button asChild variant="outline" className="bg-transparent">
-                  <Link href="/tprm">Back to TPRM</Link>
+                  <Link href="/compliance">Back to Compliance</Link>
                 </Button>
               </CardContent>
             </Card>
@@ -111,17 +56,17 @@ export default function TprmVendorPage({ params }: { params: { id: string } }) {
         <main className="space-y-4 sm:space-y-6 p-4 sm:p-6">
           <div className="flex items-center justify-between">
             <Button asChild variant="ghost">
-              <Link href="/tprm" className="flex items-center gap-2">
+              <Link href="/compliance" className="flex items-center gap-2">
                 <ArrowLeft className="h-4 w-4" />
-                Back to TPRM
+                Back to Compliance
               </Link>
             </Button>
             <div className="flex gap-2">
               <Button asChild variant="outline" className="bg-transparent">
-                <Link href={`/tprm/${params.id}/report`}>View report</Link>
+                <Link href={`/compliance/${params.id}/report`}>View report</Link>
               </Button>
               <Button asChild>
-                <Link href={`/tprm/${params.id}/risk-plan`}>Open risk plan</Link>
+                <Link href={`/compliance/${params.id}/risk-plan`}>Open risk plan</Link>
               </Button>
             </div>
           </div>
