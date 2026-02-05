@@ -18,7 +18,7 @@ export function GlobalSettingsBreadcrumb() {
   const pathname = usePathname()
   const segments = pathname.split("/").filter(Boolean)
   const section = segments[1]
-  const sectionLabel = section ? labelMap[section] ?? section : "Overview"
+  const sectionLabel = section ? labelMap[section] ?? section : "Profile"
 
   return (
     <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 text-[10px] sm:text-xs text-muted-foreground">

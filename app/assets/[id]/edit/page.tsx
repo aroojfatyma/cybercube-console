@@ -10,6 +10,7 @@ import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+import { SearchableOrganizationSelect } from "@/components/searchable-organization-select"
 import { useAssets } from "@/hooks/use-assets"
 import { useAssetOrganization } from "@/hooks/use-asset-organization"
 import { toast } from "@/hooks/use-toast"
@@ -1070,21 +1071,13 @@ export default function EditAssetPage() {
                   {shouldShowOrgDropdown && organizationsForDropdown.length > 0 && (
                 <div className="space-y-2">
                       <Label htmlFor="selected-org">Select Organization *</Label>
-                      <Select
+                      <SearchableOrganizationSelect
                         value={selectedOrgForAsset}
                         onValueChange={setSelectedOrgForAsset}
-                      >
-                        <SelectTrigger id="selected-org">
-                          <SelectValue placeholder="Select an organization" />
-                        </SelectTrigger>
-                        <SelectContent>
-                          {organizationsForDropdown.map((org) => (
-                            <SelectItem key={org.id} value={org.id}>
-                              {org.name}
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
+                        organizations={organizationsForDropdown}
+                        valueBy="id"
+                        placeholder="Select an organization"
+                      />
                 </div>
                   )}
               </div>
