@@ -18,6 +18,7 @@ import { Textarea } from "@/components/ui/textarea"
 import { ShieldCheck, Users, Loader2 } from "lucide-react"
 import { apiClient } from "@/lib/api-client"
 import { extractDomainsFromRawData } from "@/lib/api-utils"
+import { subscriptionProductCatalog } from "@/lib/subscription-product-catalog"
 import { toast } from "sonner"
 
 interface Subscription {
@@ -57,34 +58,6 @@ interface Subscription {
   }>
   platformAccess?: string[]
 }
-
-const productCatalog = [
-  {
-    name: "CubeSight",
-    label: "CubeSight (EASM)",
-    modules: ["Threat Surface", "Monitoring", "Remediation", "Rescan Requests"],
-  },
-  {
-    name: "CubeX",
-    label: "CubeX (DRP)",
-    modules: [
-      "Workspace: Social Media",
-      "Workspace: Phishing",
-      "Workspace: Cloned Sites",
-      "Threat Hub",
-      "Takedown",
-      "Custom Analysis",
-      "Leaks",
-      "Sentiment Analysis",
-      "On-Demand Analysis",
-    ],
-  },
-  {
-    name: "CubeIntel",
-    label: "CubeIntel",
-    modules: ["Threat Landscape", "Adversaries", "IOC Intel"],
-  },
-]
 
 const ledger = [
   { id: "L-102", type: "Allocation", product: "CubeX", credit: "takedown", amount: "+500", time: "2025-09-01" },
@@ -180,13 +153,13 @@ export default function SubscriptionDetailPage({ params }: { params: Promise<{ i
   const [isSavingEdit, setIsSavingEdit] = useState(false)
   const [productState, setProductState] = useState(() =>
     Object.fromEntries(
-      productCatalog.map((product) => [
+      subscriptionProductCatalog.map((product) => [
         product.name,
         {
           enabled: true,
           expanded: product.name === "CubeX",
-          modules: product.modules.reduce<Record<string, boolean>>((acc, module) => {
-            acc[module] = true
+          modules: product.modules.reduce<Record<string, boolean>>((acc, m) => {
+            acc[m.key] = true
             return acc
           }, {}),
         },
@@ -272,28 +245,27 @@ export default function SubscriptionDetailPage({ params }: { params: Promise<{ i
           // Set module state from API response
           if (sub.moduleAccesses && Array.isArray(sub.moduleAccesses) && sub.moduleAccesses.length > 0) {
             setModuleAccesses(sub.moduleAccesses)
-            // Update product state based on API response
-            const newProductState = { ...productState }
+            // Build product state from catalog and apply API moduleAccesses
+            const newProductState = Object.fromEntries(
+              subscriptionProductCatalog.map((product) => [
+                product.name,
+                {
+                  enabled: false,
+                  expanded: product.name === "CubeX",
+                  modules: product.modules.reduce<Record<string, boolean>>((acc, m) => {
+                    acc[m.key] = false
+                    return acc
+                  }, {}),
+                },
+              ]),
+            )
             sub.moduleAccesses.forEach((ma: any) => {
-              const productName = ma.product === 'EASM' ? 'CubeSight' : ma.product === 'DRP' ? 'CubeX' : 'CubeIntel'
+              const productName = ma.product === "EASM" ? "CubeSight" : ma.product === "DRP" ? "CubeX" : "CubeIntel"
               if (newProductState[productName]) {
                 newProductState[productName].enabled = true
-                // Map sub-modules - match module names to enabled state
                 if (ma.subModules && Array.isArray(ma.subModules)) {
-                  // Reset all modules for this product first
-                  Object.keys(newProductState[productName].modules).forEach(moduleKey => {
-                    newProductState[productName].modules[moduleKey] = false
-                  })
-                  // Then enable the ones from API
                   ma.subModules.forEach((subModule: string) => {
-                    // Try to match the subModule name to our catalog modules
-                    const matchingModule = productCatalog
-                      .find(p => p.name === productName)
-                      ?.modules.find(m => m.toLowerCase().includes(subModule.toLowerCase()) || subModule.toLowerCase().includes(m.toLowerCase()))
-                    if (matchingModule) {
-                      newProductState[productName].modules[matchingModule] = true
-                    } else {
-                      // If no exact match, enable by subModule name
+                    if (newProductState[productName].modules.hasOwnProperty(subModule)) {
                       newProductState[productName].modules[subModule] = true
                     }
                   })
@@ -400,12 +372,15 @@ export default function SubscriptionDetailPage({ params }: { params: Promise<{ i
     try {
       const modules = Object.entries(productState)
         .filter(([_, state]) => state.enabled)
-        .map(([productName, state]) => ({
-          product: productName === "CubeSight" ? "EASM" : productName === "CubeX" ? "DRP" : "CUBEINTEL",
-          subModules: Object.entries(state.modules)
-            .filter(([_, enabled]) => enabled)
-            .map(([module, _]) => module),
-        }))
+        .map(([productName, state]) => {
+          const productConfig = subscriptionProductCatalog.find((p) => p.name === productName)
+          return {
+            product: productConfig?.product ?? "EASM",
+            subModules: Object.entries(state.modules)
+              .filter(([_, enabled]) => enabled)
+              .map(([key]) => key),
+          }
+        })
 
       const response = await apiClient.put(`/subscriptions/${subscriptionId}/modules`, { modules })
       if (response.error) {
@@ -839,7 +814,7 @@ export default function SubscriptionDetailPage({ params }: { params: Promise<{ i
             </Button>
           </div>
           <div className="grid gap-4 lg:grid-cols-3">
-            {productCatalog.map((product) => {
+            {subscriptionProductCatalog.map((product) => {
               const current = productState[product.name]
               return (
                 <Card key={product.name} className="border border-border bg-card/70">
@@ -847,7 +822,7 @@ export default function SubscriptionDetailPage({ params }: { params: Promise<{ i
                     <div className="flex items-center justify-between">
                       <CardTitle className="text-base">{product.label}</CardTitle>
                       <Switch
-                        checked={current.enabled}
+                        checked={current?.enabled ?? false}
                         onCheckedChange={(checked) =>
                           setProductState((prev) => ({
                             ...prev,
@@ -868,11 +843,11 @@ export default function SubscriptionDetailPage({ params }: { params: Promise<{ i
                           [product.name]: { ...prev[product.name], expanded: !prev[product.name].expanded },
                         }))
                       }
-                      disabled={!current.enabled}
+                      disabled={!current?.enabled}
                     >
-                      {current.expanded ? "Hide Configuration" : "Configure Modules"}
+                      {current?.expanded ? "Hide Configuration" : "Configure Modules"}
                     </Button>
-                    {current.expanded ? (
+                    {current?.expanded ? (
                       <div className="space-y-2">
                         <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                           Enabled Modules
@@ -880,18 +855,18 @@ export default function SubscriptionDetailPage({ params }: { params: Promise<{ i
                         <div className="grid gap-2">
                           {product.modules.map((module) => (
                             <label
-                              key={module}
+                              key={module.key}
                               className="flex items-center justify-between rounded-lg border border-border/70 bg-muted/10 px-3 py-2 text-sm"
                             >
-                              <span>{module}</span>
+                              <span>{module.label}</span>
                               <Switch
-                                checked={current.modules[module]}
+                                checked={current.modules[module.key]}
                                 onCheckedChange={(checked) =>
                                   setProductState((prev) => ({
                                     ...prev,
                                     [product.name]: {
                                       ...prev[product.name],
-                                      modules: { ...prev[product.name].modules, [module]: checked },
+                                      modules: { ...prev[product.name].modules, [module.key]: checked },
                                     },
                                   }))
                                 }

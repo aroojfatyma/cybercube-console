@@ -15,6 +15,7 @@ import { Switch } from "@/components/ui/switch"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { Textarea } from "@/components/ui/textarea"
 import { cn } from "@/lib/utils"
+import { subscriptionProductCatalog } from "@/lib/subscription-product-catalog"
 import { ShieldCheck, Loader2 } from "lucide-react"
 import { apiClient } from "@/lib/api-client"
 import { extractDomainsFromRawData } from "@/lib/api-utils"
@@ -32,39 +33,6 @@ const steps = [
 
 const existingSubscriptions = ["Northwind Global", "Blue Harbor Annual", "Sable Health Enterprise"]
 
-const productCatalog = [
-  {
-    name: "CubeSight",
-    label: "CubeSight (EASM)",
-    modules: ["Threat Surface", "Monitoring", "Remediation", "Rescan Requests"],
-  },
-  {
-    name: "CubeX",
-    label: "CubeX (DRP)",
-    modules: [
-      "Workspace: Social Media",
-      "Workspace: Phishing",
-      "Workspace: Cloned Sites",
-      "Threat Hub",
-      "Takedown",
-      "Custom Analysis",
-      "Leaks",
-      "Sentiment Analysis",
-      "On-Demand Analysis",
-    ],
-  },
-  {
-    name: "CubeIntel",
-    label: "CubeIntel",
-    modules: ["Threat Landscape", "Adversaries", "IOC Intel"],
-  },
-  {
-    name: "CubeVISION",
-    label: "CubeVISION",
-    modules: ["Vision Overview", "Asset Tracking", "Exposure Insights"],
-  },
-]
-
 const creditGroups = [
   {
     group: "CubeSight (EASM) Credits",
@@ -80,7 +48,6 @@ const creditGroups = [
     credits: [
       { key: "cubex_takedown", label: "takedown", unit: "credits" },
       { key: "cubex_custom_analysis", label: "custom_analysis", unit: "credits" },
-      { key: "cubex_user_seats", label: "user_seats", unit: "seats" },
     ],
   },
 ]
@@ -103,13 +70,13 @@ export default function NewSubscriptionPage() {
   const [orgs, setOrgs] = useState<OrgEntry[]>([])
   const [productState, setProductState] = useState(() =>
     Object.fromEntries(
-      productCatalog.map((product) => [
+      subscriptionProductCatalog.map((product) => [
         product.name,
         {
           enabled: product.name === "CubeX",
           expanded: product.name === "CubeX",
-          modules: product.modules.reduce<Record<string, boolean>>((acc, module) => {
-            acc[module] = product.name === "CubeX"
+          modules: product.modules.reduce<Record<string, boolean>>((acc, m) => {
+            acc[m.key] = product.name === "CubeX"
             return acc
           }, {}),
         },
@@ -171,19 +138,20 @@ export default function NewSubscriptionPage() {
 
   const moduleSummary = useMemo(() => {
     const summary: string[] = []
-    productCatalog.forEach((product) => {
+    subscriptionProductCatalog.forEach((product) => {
       const state = productState[product.name]
       if (!state?.enabled) return
-      const enabledModules = Object.entries(state.modules).filter(([, enabled]) => enabled)
-      enabledModules.forEach(([module]) => {
-        summary.push(`${product.name}: ${module}`)
+      Object.entries(state.modules).forEach(([key, enabled]) => {
+        if (!enabled) return
+        const mod = product.modules.find((m) => m.key === key)
+        summary.push(`${product.name}: ${mod?.label ?? key}`)
       })
     })
     return summary
   }, [productState])
 
   const totalSeats = useMemo(() => {
-    return ["cubesight_user_seats", "cubex_user_seats"].reduce((sum, key) => sum + (creditAllocations[key]?.value ?? 0), 0)
+    return (creditAllocations["cubesight_user_seats"]?.value ?? 0)
   }, [creditAllocations])
 
   const hasAtLeastOneOrg = orgs.length > 0
@@ -380,15 +348,18 @@ export default function NewSubscriptionPage() {
         }
       }
 
-      // Step 3: Set modules
+      // Step 3: Set modules (product and subModule keys from subscription catalog)
       const modules = Object.entries(productState)
         .filter(([_, state]) => state.enabled)
-        .map(([productName, state]) => ({
-          product: productName === "CubeSight" ? "EASM" : productName === "CubeX" ? "DRP" : "CUBEINTEL",
-          subModules: Object.entries(state.modules)
-            .filter(([_, enabled]) => enabled)
-            .map(([module, _]) => module),
-        }))
+        .map(([productName, state]) => {
+          const productConfig = subscriptionProductCatalog.find((p) => p.name === productName)
+          return {
+            product: productConfig?.product ?? "EASM",
+            subModules: Object.entries(state.modules)
+              .filter(([_, enabled]) => enabled)
+              .map(([key]) => key),
+          }
+        })
 
       if (modules.length > 0) {
         try {
@@ -690,15 +661,15 @@ export default function NewSubscriptionPage() {
                 </p>
               </div>
               <div className="grid gap-4 lg:grid-cols-2">
-                {productCatalog.map((product) => {
+                {subscriptionProductCatalog.map((product) => {
                   const current = productState[product.name]
-                  const hasModule = Object.values(current.modules).some(Boolean)
+                  const hasModule = Object.values(current?.modules ?? {}).some(Boolean)
                   return (
                     <Card key={product.name} className="border border-border/80">
                       <CardHeader className="flex flex-row items-center justify-between">
                         <CardTitle className="text-base">{product.label}</CardTitle>
                         <Switch
-                          checked={current.enabled}
+                          checked={current?.enabled ?? false}
                           onCheckedChange={(checked) =>
                             setProductState((prev) => ({
                               ...prev,
@@ -718,26 +689,26 @@ export default function NewSubscriptionPage() {
                               [product.name]: { ...prev[product.name], expanded: !prev[product.name].expanded },
                             }))
                           }
-                          disabled={!current.enabled}
+                          disabled={!current?.enabled}
                         >
-                          {current.expanded ? "Hide Modules" : "Configure Modules"}
+                          {current?.expanded ? "Hide Modules" : "Configure Modules"}
                         </Button>
-                        {current.expanded ? (
+                        {current?.expanded ? (
                           <div className="grid gap-2">
                             {product.modules.map((module) => (
                               <label
-                                key={module}
+                                key={module.key}
                                 className="flex items-center justify-between rounded-lg border border-border/70 bg-muted/10 px-3 py-2 text-sm"
                               >
-                                <span>{module}</span>
+                                <span>{module.label}</span>
                                 <Switch
-                                  checked={current.modules[module]}
+                                  checked={current.modules[module.key]}
                                   onCheckedChange={(checked) =>
                                     setProductState((prev) => ({
                                       ...prev,
                                       [product.name]: {
                                         ...prev[product.name],
-                                        modules: { ...prev[product.name].modules, [module]: checked },
+                                        modules: { ...prev[product.name].modules, [module.key]: checked },
                                       },
                                     }))
                                   }
@@ -747,7 +718,7 @@ export default function NewSubscriptionPage() {
                             ))}
                           </div>
                         ) : null}
-                        {current.enabled && !hasModule ? (
+                        {current?.enabled && !hasModule ? (
                           <p className="text-xs text-amber-300">Select at least one module to keep {product.label} enabled.</p>
                         ) : null}
                       </CardContent>
