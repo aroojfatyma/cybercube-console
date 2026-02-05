@@ -21,6 +21,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Textarea } from "@/components/ui/textarea"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { useToast } from "@/components/ui/use-toast"
+import { SearchableOrganizationSelect } from "@/components/searchable-organization-select"
 import {
   Select,
   SelectContent,
@@ -3182,22 +3183,14 @@ export default function ThreatsHubPage() {
             <div className="flex-1 space-y-4 overflow-y-auto p-4">
               <div className="space-y-2">
                 <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Organization</p>
-                <Select
+                <SearchableOrganizationSelect
                   value={preAuthOrgId}
                   onValueChange={(value) => setPreAuthOrgId(value)}
-                  disabled={organizationOptions.length === 0}
-                >
-                  <SelectTrigger className="h-9 w-full">
-                    <SelectValue placeholder="Select organization" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {organizationOptions.map((org) => (
-                      <SelectItem key={org.id} value={org.id}>
-                        {org.name}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+                  organizations={organizationOptions}
+                  placeholder="Select organization"
+                  valueBy="id"
+                  triggerClassName="h-9 w-full"
+                />
               </div>
 
               <div className="rounded-lg border border-border/70 bg-muted/10 p-3 text-xs text-muted-foreground">

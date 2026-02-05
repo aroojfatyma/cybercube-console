@@ -14,13 +14,7 @@ import {
   DialogTrigger,
 } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select"
+import { SearchableOrganizationSelect } from "@/components/searchable-organization-select"
 import { Textarea } from "@/components/ui/textarea"
 import { useThreatHubUI } from "@/hooks/use-threat-hub-ui"
 import { apiClient } from "@/lib/api-client"
@@ -192,27 +186,18 @@ export function SubmitThreatDialog({ organizationOptions }: { organizationOption
               </div>
             ) : (
               <>
-                <Select
+                <SearchableOrganizationSelect
                   value={orgId}
                   onValueChange={(value) => {
                     setOrgId(value)
                     if (orgError) setOrgError(null)
                     if (formError) setFormError(null)
                   }}
-                >
-                  <SelectTrigger
-                    className={`h-9 w-full ${orgTouched && orgError ? "border-red-500 focus-visible:ring-red-500" : ""}`}
-                  >
-                    <SelectValue placeholder="Select organization" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {organizationOptions.map((org) => (
-                      <SelectItem key={`submit-org-${org.id}`} value={org.id}>
-                        {org.name}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+                  organizations={organizationOptions}
+                  valueBy="id"
+                  placeholder="Select organization"
+                  triggerClassName={orgTouched && orgError ? "border-red-500 focus-visible:ring-red-500" : undefined}
+                />
                 {orgTouched && orgError && <p className="text-xs text-red-500">{orgError}</p>}
               </>
             )}

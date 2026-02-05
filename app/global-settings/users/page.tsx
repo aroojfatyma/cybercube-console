@@ -12,6 +12,7 @@ import { Label } from "@/components/ui/label"
 import { Input } from "@/components/ui/input"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion"
+import { SearchableSubscriptionSelect } from "@/components/searchable-subscription-select"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Separator } from "@/components/ui/separator"
 import { Switch } from "@/components/ui/switch"
@@ -235,6 +236,7 @@ export default function GlobalUsersPage() {
     drp_comment: true,
   })
   const [scopeAllOrgs, setScopeAllOrgs] = useState(true)
+  const [scopeOrgSearch, setScopeOrgSearch] = useState("")
   const [selectedOrgIds, setSelectedOrgIds] = useState<number[]>([])
   const [selectedDomainIds, setSelectedDomainIds] = useState<number[]>([])
   const [subscriptionDetails, setSubscriptionDetails] = useState<any>(null)
@@ -1047,45 +1049,18 @@ export default function GlobalUsersPage() {
                 <CardContent className="space-y-6">
                   <div className="space-y-2">
                     <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Subscription</p>
-                    <Select 
-                      value={clientSubscription} 
+                    <SearchableSubscriptionSelect
+                      value={clientSubscription}
                       onValueChange={(value) => {
                         setClientSubscription(value)
                         const selected = subscriptions.find(sub => sub.name === value)
-                        setClientSubscriptionId(selected?.id || "")
+                        setClientSubscriptionId(selected?.id ?? "")
                       }}
-                    >
-                      <SelectTrigger>
-                        <SelectValue placeholder="Select subscription" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {isLoadingSubscriptions ? (
-                          <SelectItem value="loading" disabled>Loading subscriptions...</SelectItem>
-                        ) : subscriptions.length === 0 ? (
-                          <SelectItem value="no-subscriptions" disabled>No subscriptions available</SelectItem>
-                        ) : (() => {
-                          // Filter and sort: Active subscriptions first, then others
-                          const activeSubs = subscriptions.filter((sub) => 
-                            (sub.status || '').toLowerCase() === 'active'
-                          )
-                          const otherSubs = subscriptions.filter((sub) => 
-                            (sub.status || '').toLowerCase() !== 'active'
-                          )
-                          const allSubs = [...activeSubs, ...otherSubs]
-                          
-                          if (allSubs.length === 0) {
-                            return <SelectItem value="no-active" disabled>No subscriptions available</SelectItem>
-                          }
-                          
-                          return allSubs.map((sub) => (
-                            <SelectItem key={sub.id} value={sub.name || ''}>
-                              {sub.name || 'Unnamed Subscription'}
-                              {sub.status && (sub.status.toLowerCase() !== 'active') && ` (${sub.status})`}
-                            </SelectItem>
-                          ))
-                        })()}
-                      </SelectContent>
-                    </Select>
+                      subscriptions={subscriptions}
+                      isLoading={isLoadingSubscriptions}
+                      placeholder="Select subscription"
+                      selectedSubscription={selectedSubscription}
+                    />
                     {selectedSubscription ? (
                       <p className="text-xs text-muted-foreground">
                         Seats: {selectedSubscription.seatsUsed ?? 0} / {selectedSubscription.seatsTotal ?? 0}
@@ -1273,7 +1248,18 @@ export default function GlobalUsersPage() {
                                 <p className="text-sm text-muted-foreground p-3">No organizations available for this subscription</p>
                               ) : (
                                 <div className="grid gap-3">
-                                    {subscriptionOrgs.map((org) => {
+                                  <Input
+                                    placeholder="Search organizations..."
+                                    value={scopeOrgSearch}
+                                    onChange={(e) => setScopeOrgSearch(e.target.value)}
+                                    className="h-9"
+                                  />
+                                    {subscriptionOrgs
+                                      .filter((org) => {
+                                        const orgName = org.name || (org as any).brandName || (org as any).brand_name || ""
+                                        return !scopeOrgSearch.trim() || orgName.toLowerCase().includes(scopeOrgSearch.trim().toLowerCase())
+                                      })
+                                      .map((org) => {
                                       const orgId = (org as any).org_id || (org as any).organization_id || org.id
                                       const orgName = org.name || (org as any).brandName || (org as any).brand_name || 'Unnamed Organization'
                                       const isSelected = scopeAllOrgs || selectedOrgIds.includes(Number(orgId))

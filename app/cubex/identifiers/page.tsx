@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
+import { SearchableOrganizationSelect } from "@/components/searchable-organization-select"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Switch } from "@/components/ui/switch"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
@@ -2021,21 +2022,13 @@ export default function IdentifiersPage() {
             <div className="grid gap-3 md:grid-cols-2">
               <div className="space-y-2">
                 <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Organization</p>
-                <Select
+                <SearchableOrganizationSelect
                   value={keywordForm.organization ?? ""}
                   onValueChange={(value) => setKeywordForm((prev) => ({ ...prev, organization: value }))}
-                >
-                  <SelectTrigger>
-                    <SelectValue placeholder="Select organization" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {availableOrganizations.map((org) => (
-                      <SelectItem key={org.id} value={org.name}>
-                        {org.name}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+                  organizations={availableOrganizations}
+                  placeholder="Select organization"
+                  valueBy="name"
+                />
               </div>
               <div className="space-y-2">
                 <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Added By</p>
@@ -2227,21 +2220,13 @@ export default function IdentifiersPage() {
                   type="email"
                   className="md:col-span-2"
                 />
-                <Select
+                <SearchableOrganizationSelect
                   value={vvipForm.organization}
                   onValueChange={(value) => setVvipForm((prev) => ({ ...prev, organization: value }))}
-                >
-                  <SelectTrigger>
-                    <SelectValue placeholder="Select organization" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {availableOrganizations.map((org) => (
-                      <SelectItem key={org.id} value={org.name}>
-                        {org.name}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+                  organizations={availableOrganizations}
+                  placeholder="Select organization"
+                  valueBy="name"
+                />
                 <div className="space-y-2">
                   <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Added By</p>
                   <Select

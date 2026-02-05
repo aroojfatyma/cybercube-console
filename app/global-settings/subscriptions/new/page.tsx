@@ -8,6 +8,7 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
+import { SearchableOrganizationSelect } from "@/components/searchable-organization-select"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Separator } from "@/components/ui/separator"
 import { Switch } from "@/components/ui/switch"
@@ -609,36 +610,32 @@ export default function NewSubscriptionPage() {
                 </div>
                 <div className="flex gap-2">
                   {availableOrganizations.length > 0 && (
-                    <Select
-                      onValueChange={async (value) => {
-                        const org = availableOrganizations.find(o => 
-                          (o.id?.toString() || o.organization_id?.toString() || o.org_id?.toString()) === value
-                        )
-                        if (org) {
-                          const orgId = org.id || org.organization_id || org.org_id
-                          const orgName = org.brandName || org.brand_name || org.name
-                          const orgRawData = org.rawData
-                          if (orgId && orgName) {
-                            await handleAddOrg(Number(orgId), orgName, orgRawData)
-                          }
-                        }
-                      }}
-                    >
-                      <SelectTrigger className="w-[200px]">
-                        <SelectValue placeholder="Select Organization" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {availableOrganizations.map((org) => {
-                          const orgId = org.id || org.organization_id || org.org_id
-                          const orgName = org.brandName || org.brand_name || org.name
-                          return (
-                            <SelectItem key={orgId} value={orgId?.toString() || ''}>
-                              {orgName || 'Unnamed Organization'}
-                            </SelectItem>
+                    <div className="w-[200px]">
+                      <SearchableOrganizationSelect
+                        value=""
+                        onValueChange={async (value) => {
+                          const org = availableOrganizations.find(
+                            (o) =>
+                              (o.id?.toString() || o.organization_id?.toString() || o.org_id?.toString()) === value
                           )
-                        })}
-                      </SelectContent>
-                    </Select>
+                          if (org) {
+                            const orgId = org.id || org.organization_id || org.org_id
+                            const orgName = org.brandName || org.brand_name || org.name
+                            const orgRawData = org.rawData
+                            if (orgId && orgName) {
+                              await handleAddOrg(Number(orgId), orgName, orgRawData)
+                            }
+                          }
+                        }}
+                        organizations={availableOrganizations.map((o) => ({
+                          id: o.id ?? o.organization_id ?? o.org_id,
+                          name: o.brandName ?? o.brand_name ?? o.name ?? "Unnamed Organization",
+                        }))}
+                        placeholder="Select Organization"
+                        valueBy="id"
+                        triggerClassName="w-full"
+                      />
+                    </div>
                   )}
                   <Button size="sm" variant="outline" className="bg-transparent" onClick={() => handleAddOrg()}>
                     Add Manually

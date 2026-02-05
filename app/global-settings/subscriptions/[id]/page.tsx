@@ -160,6 +160,7 @@ export default function SubscriptionDetailPage({ params }: { params: Promise<{ i
   const [editingUserRole, setEditingUserRole] = useState<{ userId: number; currentRole: string } | null>(null)
   const [isAttachOrgDialogOpen, setIsAttachOrgDialogOpen] = useState(false)
   const [availableOrganizations, setAvailableOrganizations] = useState<any[]>([])
+  const [attachOrgSearch, setAttachOrgSearch] = useState("")
   const [selectedOrgIds, setSelectedOrgIds] = useState<number[]>([])
   const [isAttachingOrgs, setIsAttachingOrgs] = useState(false)
   const [isAllocateCreditsDialogOpen, setIsAllocateCreditsDialogOpen] = useState(false)
@@ -192,6 +193,16 @@ export default function SubscriptionDetailPage({ params }: { params: Promise<{ i
       ]),
     ),
   )
+
+  const attachDialogOrganizationsFiltered = useMemo(() => {
+    if (!attachOrgSearch.trim()) return availableOrganizations
+    const q = attachOrgSearch.trim().toLowerCase()
+    return availableOrganizations.filter((org: any) => {
+      const name = (org.brandName || org.brand_name || org.name || "").toLowerCase()
+      const country = (org.country || "").toLowerCase()
+      return name.includes(q) || country.includes(q)
+    })
+  }, [availableOrganizations, attachOrgSearch])
 
   const fetchOrganizationDomains = useCallback(async (orgId: number) => {
     try {
@@ -1322,7 +1333,13 @@ export default function SubscriptionDetailPage({ params }: { params: Promise<{ i
       </Dialog>
 
       {/* Attach Organizations Dialog */}
-      <Dialog open={isAttachOrgDialogOpen} onOpenChange={setIsAttachOrgDialogOpen}>
+      <Dialog
+        open={isAttachOrgDialogOpen}
+        onOpenChange={(open) => {
+          setIsAttachOrgDialogOpen(open)
+          if (!open) setAttachOrgSearch("")
+        }}
+      >
         <DialogContent className="max-w-2xl max-h-[80vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle>Attach Organizations</DialogTitle>
@@ -1334,8 +1351,15 @@ export default function SubscriptionDetailPage({ params }: { params: Promise<{ i
             {availableOrganizations.length === 0 ? (
               <p className="text-sm text-muted-foreground">No organizations available</p>
             ) : (
-              <div className="space-y-3 max-h-[400px] overflow-y-auto">
-                {availableOrganizations.map((org: any) => {
+              <>
+                <Input
+                  placeholder="Search organizations..."
+                  value={attachOrgSearch}
+                  onChange={(e) => setAttachOrgSearch(e.target.value)}
+                  className="max-w-sm"
+                />
+                <div className="space-y-3 max-h-[400px] overflow-y-auto">
+                  {attachDialogOrganizationsFiltered.map((org: any) => {
                   const orgId = org.id || org.organization_id || org.org_id
                   const orgName = org.brandName || org.brand_name || org.name || 'Unnamed Organization'
                   return (
@@ -1363,13 +1387,18 @@ export default function SubscriptionDetailPage({ params }: { params: Promise<{ i
                     </div>
                   )
                 })}
-              </div>
+                </div>
+                {attachDialogOrganizationsFiltered.length === 0 && (
+                  <p className="text-sm text-muted-foreground">No organizations match your search.</p>
+                )}
+              </>
             )}
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => {
               setIsAttachOrgDialogOpen(false)
               setSelectedOrgIds([])
+              setAttachOrgSearch("")
             }}>
               Cancel
             </Button>
