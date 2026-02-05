@@ -16,7 +16,7 @@ const navGroups = [
   {
     label: "General",
     items: [
-      { label: "Overview", href: "/global-settings" },
+      { label: "Profile", href: "/global-settings" },
       { label: "Organizations", href: "/global-settings/organizations" },
       { label: "Subscriptions", href: "/global-settings/subscriptions" },
     ],
