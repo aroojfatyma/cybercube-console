@@ -1,6 +1,8 @@
 "use client"
 
 import { useMemo, useState } from "react"
+import { useOrganizations } from "@/hooks/use-organizations"
+import { useThreatHubUI } from "@/hooks/use-threat-hub-ui"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
@@ -33,11 +35,38 @@ import {
   Users,
   MapPin,
   Network,
+  Settings2,
   TriangleAlert,
 } from "lucide-react"
 import { IdentifiersSidebar, type IdentifierSection } from "./components/IdentifiersSidebar"
 
 type ScanFrequency = "Every Hour" | "Daily" | "Weekly" | "Monthly" | "Custom"
+
+/** Per-platform scan interval for Brand Impersonation & VVIP (1h, 4h, 12h, 1d, 1w, 1m, 1q) */
+export type PlatformScanFrequency = "1h" | "4h" | "12h" | "1d" | "1w" | "1m" | "1q"
+
+const SCAN_PLATFORMS = [
+  { id: "youtube", label: "YouTube" },
+  { id: "facebook", label: "Facebook" },
+  { id: "instagram", label: "Instagram" },
+  { id: "x", label: "X" },
+  { id: "tiktok", label: "TikTok" },
+  { id: "snapchat", label: "Snapchat" },
+  { id: "telegram", label: "Telegram" },
+  { id: "linkedin", label: "LinkedIn" },
+  { id: "reddit", label: "Reddit" },
+  { id: "threads", label: "Threads" },
+] as const
+
+const PLATFORM_FREQUENCY_OPTIONS: { value: PlatformScanFrequency; label: string }[] = [
+  { value: "1h", label: "1h" },
+  { value: "4h", label: "4h" },
+  { value: "12h", label: "12h" },
+  { value: "1d", label: "1d" },
+  { value: "1w", label: "1w" },
+  { value: "1m", label: "1m" },
+  { value: "1q", label: "1q" },
+]
 
 type KeywordStatus = "Active" | "Inactive" | "Under Review"
 
@@ -64,6 +93,10 @@ type KeywordEntry = {
   resultsBreakdown?: ResultsBreakdown
   legitAppUrl?: string
   hash?: string
+  location?: string
+  imageUrl?: string
+  /** Per-platform scan frequency (Brand Impersonation). Key = platform id, value = 1h|4h|12h|1d|1w|1m|1q */
+  scanConfig?: Record<string, string>
 }
 
 type VvipKeyword = {
@@ -84,6 +117,8 @@ type VvipProfile = {
   name: string
   title: string
   email: string
+  organization?: string
+  addedBy?: AddedBy
   nameVariants: VvipKeyword[]
   nicknames: VvipKeyword[]
   aliases: VvipKeyword[]
@@ -92,6 +127,8 @@ type VvipProfile = {
   images: string[]
   status: KeywordStatus
   updatedAt?: string
+  /** Per-platform scan frequency. Key = platform id, value = 1h|4h|12h|1d|1w|1m|1q */
+  scanConfig?: Record<string, string>
 }
 
 type IncidentTypeConfig = {
@@ -554,7 +591,7 @@ const initialKeywords: Record<string, KeywordEntry[]> = {
     {
       id: "kw-502",
       value: "brand-(login|verify)",
-      matchType: "Regex",
+      matchType: "Exact",
       frequency: "Daily",
       status: "Active",
       ruleType: "Regex",
@@ -615,6 +652,8 @@ const initialVvipProfiles: VvipProfile[] = [
     name: "Rania Salman",
     title: "Chief Executive Officer",
     email: "rania.salman@example.com",
+    organization: "Acme Corp",
+    addedBy: "Member",
     nameVariants: [
       { id: "nv-1", value: "Rania Salman", frequency: "Hourly" },
       { id: "nv-2", value: "R. Salman", frequency: "Daily" },
@@ -689,6 +728,19 @@ const signalConfig: Record<
 
 export default function IdentifiersPage() {
   const { toast } = useToast()
+  const { organizations, selectedOrganizationId } = useOrganizations()
+  const { selectedOrganizations } = useThreatHubUI()
+
+  const availableOrganizations = useMemo(() => {
+    if (selectedOrganizations.length > 0) {
+      return organizations.filter((org) => selectedOrganizations.includes(org.id))
+    }
+    if (selectedOrganizationId) {
+      return organizations.filter((org) => org.id === selectedOrganizationId)
+    }
+    return organizations
+  }, [organizations, selectedOrganizations, selectedOrganizationId])
+
   const [activeSection, setActiveSection] = useState(identifierSections[0].label)
   const initialSubsection = identifierSections[0].subsections.length > 0 
     ? identifierSections[0].subsections[0] 
@@ -716,12 +768,16 @@ export default function IdentifiersPage() {
     sensitive: false,
   })
   const [keywordBulkInput, setKeywordBulkInput] = useState("")
+  const [logoFile, setLogoFile] = useState<File | null>(null)
+  const [logoPreviewUrl, setLogoPreviewUrl] = useState<string | null>(null)
   const [vvipModalOpen, setVvipModalOpen] = useState(false)
   const [editingVvipId, setEditingVvipId] = useState<string | null>(null)
   const [vvipForm, setVvipForm] = useState({
     name: "",
     title: "",
     email: "",
+    organization: "",
+    addedBy: "Member" as AddedBy,
     nameVariants: [] as VvipKeyword[],
     nicknames: [] as VvipKeyword[],
     aliases: [] as VvipKeyword[],
@@ -730,6 +786,9 @@ export default function IdentifiersPage() {
     images: [] as string[],
     status: "Active" as KeywordStatus,
   })
+  const [scanConfigModalOpen, setScanConfigModalOpen] = useState(false)
+  const [scanConfigTarget, setScanConfigTarget] = useState<{ type: "keyword" | "vvip"; id: string } | null>(null)
+  const [scanConfigForm, setScanConfigForm] = useState<Record<string, string>>({})
 
   // Get current section
   const currentSection = useMemo(
@@ -757,10 +816,28 @@ export default function IdentifiersPage() {
   const activeConfig = incidentTypeConfigs.find((type) => type.key === activeType) ?? incidentTypeConfigs[0]
   const keywords = keywordStore[activeType] ?? []
   const isVvip = activeType === "vvip-impersonation"
+  const isBrandImpersonation = activeType === "brand-impersonation"
   const supportsKeywordTypes = activeType === "phishing" || activeType === "cloned-sites"
   const isDomainImpersonation = activeType === "impersonated-domains"
+  const isDomainWatchKeywordsTab = activeSection === "Domain Watch" && resolvedActiveSubsection === "Keywords"
+  const isDomainWatchRegexTab = activeSection === "Domain Watch" && resolvedActiveSubsection === "Regex Patterns"
+  const isMaliciousSitesTitles = activeType === "malicious-sites-titles"
+  const isMaliciousSitesPhrases = activeType === "malicious-sites-phrases"
+  const isMaliciousSitesFavicons = activeType === "malicious-sites-favicons"
+  const isDataExposureDevProfiles = activeType === "exposed-dev-profiles"
+  const isDataExposureKeywordTab =
+    activeType === "exposed-docs" ||
+    activeType === "exposed-tokens" ||
+    activeType === "exposed-repositories" ||
+    activeType === "exposed-pastes"
+  const isFakeAds = activeType === "social-media-ads" || activeType === "google-ads"
+  const isFakeLocation = activeType === "fake-location"
   const isRogueApps = activeType === "rogue-apps"
   const isLogos = activeType === "logos"
+  const isLeaks = activeType === "leaks"
+  const isLeaksHostnames = activeSection === "Leaks" && resolvedActiveSubsection === "Hostnames"
+  const isLeaksBins = activeSection === "Leaks" && resolvedActiveSubsection === "Bins"
+  const showsLocationColumn = isFakeAds || isFakeLocation
 
   // Reset subsection when section changes
   const handleSectionChange = (section: string) => {
@@ -800,13 +877,17 @@ export default function IdentifiersPage() {
       const matchesStatus = activeStatuses.includes(entry.status)
       const matchesSearch = !normalized || entry.value.toLowerCase().includes(normalized)
       const matchesAddedBy = addedByFilter === "all" || entry.addedBy === addedByFilter
-      const matchesMatchType = matchTypeFilter === "all" || entry.matchType === matchTypeFilter
+      const matchesMatchType = isFakeAds || isFakeLocation || isLeaks || isRogueApps || matchTypeFilter === "all" || entry.matchType === matchTypeFilter
       const entryDate = entry.updatedAt ? new Date(entry.updatedAt) : null
       const matchesDate =
         !entryDate || (entryDate >= new Date(dateRange.from) && entryDate <= new Date(dateRange.to))
-      return matchesStatus && matchesSearch && matchesAddedBy && matchesMatchType && matchesDate
+      const matchesDomainWatchTab =
+        !isDomainImpersonation ||
+        (isDomainWatchKeywordsTab && (entry.ruleType === "Keyword" || !entry.ruleType)) ||
+        (isDomainWatchRegexTab && entry.ruleType === "Regex")
+      return matchesStatus && matchesSearch && matchesAddedBy && matchesMatchType && matchesDate && matchesDomainWatchTab
     })
-  }, [addedByFilter, dateRange.from, dateRange.to, isVvip, keywordSearch, keywords, matchTypeFilter, statusFilter])
+  }, [addedByFilter, dateRange.from, dateRange.to, isDomainImpersonation, isDomainWatchKeywordsTab, isDomainWatchRegexTab, isFakeAds, isFakeLocation, isLeaks, isRogueApps, isVvip, keywordSearch, keywords, matchTypeFilter, statusFilter])
 
   const filteredProfiles = useMemo(() => {
     if (!isVvip) return []
@@ -831,6 +912,8 @@ export default function IdentifiersPage() {
       setKeywordForm(entry)
     } else {
       setEditingKeywordId(null)
+      const defaultRuleType = isDomainWatchRegexTab ? "Regex" : "Keyword"
+      const defaultOrg = availableOrganizations.length > 0 ? availableOrganizations[0].name : ""
       setKeywordForm({
         id: "",
         value: "",
@@ -839,16 +922,22 @@ export default function IdentifiersPage() {
         customTime: "",
         status: "Active",
         keywordType: "Keyword",
-        ruleType: "Keyword",
+        ruleType: defaultRuleType,
         sensitive: false,
-        organization: "",
+        organization: defaultOrg,
         addedBy: "Member",
         resultsBreakdown: undefined,
         legitAppUrl: "",
         hash: "",
+        location: "",
       })
     }
     setKeywordBulkInput("")
+    setLogoFile(null)
+    if (logoPreviewUrl) {
+      URL.revokeObjectURL(logoPreviewUrl)
+      setLogoPreviewUrl(null)
+    }
     setKeywordModalOpen(true)
   }
 
@@ -859,7 +948,51 @@ export default function IdentifiersPage() {
       .filter(Boolean)
     const values = editingKeywordId ? [keywordForm.value.trim()] : bulkValues.length ? bulkValues : [keywordForm.value.trim()]
     if (!values[0]) {
-      toast({ title: "Keyword required", description: "Enter a keyword value." })
+      const requiredLabel =
+        activeSection === "Data Exposure"
+          ? isDataExposureDevProfiles
+            ? "Profile URL required"
+            : "Keyword required"
+          : isMaliciousSitesTitles
+            ? "Title required"
+            : isMaliciousSitesPhrases
+              ? "Phrase required"
+              : isMaliciousSitesFavicons
+                ? "Hash required"
+                : isRogueApps
+                  ? "Package required"
+                  : isLeaksHostnames
+                    ? "Hostname required"
+                    : isLeaksBins
+                      ? "Bin required"
+                      : isLogos
+                        ? "Variant name required"
+                        : isDomainWatchRegexTab
+                          ? "Regex required"
+                          : "Keyword required"
+      const requiredDesc =
+        activeSection === "Data Exposure"
+          ? isDataExposureDevProfiles
+            ? "Enter a profile URL."
+            : "Enter a keyword value."
+          : isMaliciousSitesTitles
+            ? "Enter a title."
+            : isMaliciousSitesPhrases
+              ? "Enter a phrase."
+              : isMaliciousSitesFavicons
+                ? "Enter a hash value."
+                : isRogueApps
+                  ? "Enter a package ID (e.g. com.brand.official.app)."
+                  : isLeaksHostnames
+                    ? "Enter a hostname."
+                    : isLeaksBins
+                      ? "Enter a bin number."
+                      : isLogos
+                        ? "Enter a name for this logo variant."
+                        : isDomainWatchRegexTab
+                          ? "Enter a regex pattern."
+                          : "Enter a keyword value."
+      toast({ title: requiredLabel, description: requiredDesc })
       return
     }
     if (keywordForm.frequency === "Custom" && !keywordForm.customTime) {
@@ -879,20 +1012,84 @@ export default function IdentifiersPage() {
       resultsBreakdown: keywordForm.resultsBreakdown,
       legitAppUrl: isRogueApps ? keywordForm.legitAppUrl : undefined,
       hash: isLogos ? keywordForm.hash : undefined,
+      location: showsLocationColumn ? keywordForm.location : undefined,
+      imageUrl: isLogos ? keywordForm.imageUrl : undefined,
+      scanConfig: isBrandImpersonation ? keywordForm.scanConfig : undefined,
     }
-    const nextEntries = values.map((value, index) => ({
-      ...baseEntry,
-      id: editingKeywordId ?? `kw-${Date.now()}-${index}`,
-      value,
-    }))
-    setKeywordStore((prev) => ({
-      ...prev,
-      [activeType]: editingKeywordId
-        ? prev[activeType].map((item) => (item.id === editingKeywordId ? nextEntries[0] : item))
-        : [...nextEntries, ...(prev[activeType] ?? [])],
-    }))
-    setKeywordModalOpen(false)
-    toast({ title: "Keyword saved", description: "Keyword updated for this incident type." })
+    const savedLabel =
+      activeSection === "Data Exposure"
+        ? isDataExposureDevProfiles
+          ? "Profile saved"
+          : "Keyword saved"
+        : isMaliciousSitesTitles
+          ? "Title saved"
+          : isMaliciousSitesPhrases
+            ? "Phrase saved"
+            : isMaliciousSitesFavicons
+              ? "Favicon saved"
+              : isRogueApps
+                ? "Package saved"
+                : isLeaksHostnames
+                  ? "Hostname saved"
+                  : isLeaksBins
+                    ? "Bin saved"
+                    : isLogos
+                      ? "Logo variant saved"
+                      : isDomainImpersonation && keywordForm.ruleType === "Regex"
+                        ? "Regex saved"
+                        : "Keyword saved"
+    const savedDesc =
+      activeSection === "Data Exposure"
+        ? isDataExposureDevProfiles
+          ? "Profile updated."
+          : "Keyword updated for this incident type."
+        : isMaliciousSitesTitles
+          ? "Title updated."
+          : isMaliciousSitesPhrases
+            ? "Phrase updated."
+            : isMaliciousSitesFavicons
+              ? "Favicon updated."
+              : isRogueApps
+                ? "Package updated."
+                : isLeaksHostnames
+                  ? "Hostname updated."
+                  : isLeaksBins
+                    ? "Bin updated."
+                    : isLogos
+                      ? "Logo variant updated."
+                      : isDomainImpersonation && keywordForm.ruleType === "Regex"
+                        ? "Regex pattern updated."
+                        : "Keyword updated for this incident type."
+    const applySave = (logoDataUrl?: string) => {
+      const entryWithImage = logoDataUrl
+        ? { ...baseEntry, imageUrl: logoDataUrl }
+        : baseEntry
+      const nextEntries = values.map((value, index) => ({
+        ...entryWithImage,
+        id: editingKeywordId ?? `kw-${Date.now()}-${index}`,
+        value,
+      }))
+      setKeywordStore((prev) => ({
+        ...prev,
+        [activeType]: editingKeywordId
+          ? prev[activeType].map((item) => (item.id === editingKeywordId ? nextEntries[0] : item))
+          : [...nextEntries, ...(prev[activeType] ?? [])],
+      }))
+      setKeywordModalOpen(false)
+      setLogoFile(null)
+      if (logoPreviewUrl) {
+        URL.revokeObjectURL(logoPreviewUrl)
+        setLogoPreviewUrl(null)
+      }
+      toast({ title: savedLabel, description: savedDesc })
+    }
+    if (isLogos && logoFile) {
+      const reader = new FileReader()
+      reader.onload = () => applySave(reader.result as string)
+      reader.readAsDataURL(logoFile)
+    } else {
+      applySave()
+    }
   }
 
   const removeKeyword = (entryId: string) => {
@@ -901,6 +1098,15 @@ export default function IdentifiersPage() {
       [activeType]: prev[activeType].filter((entry) => entry.id !== entryId),
     }))
     toast({ title: "Keyword removed", description: "Keyword removed from this incident type." })
+  }
+
+  const updateKeywordStatus = (entryId: string, status: KeywordStatus) => {
+    setKeywordStore((prev) => ({
+      ...prev,
+      [activeType]: prev[activeType].map((entry) =>
+        entry.id === entryId ? { ...entry, status } : entry,
+      ),
+    }))
   }
 
   const approveKeyword = (entryId: string) => {
@@ -927,6 +1133,8 @@ export default function IdentifiersPage() {
         name: profile.name,
         title: profile.title,
         email: profile.email ?? "",
+        organization: profile.organization ?? "",
+        addedBy: profile.addedBy ?? "Member",
         nameVariants: profile.nameVariants,
         nicknames: profile.nicknames,
         aliases: profile.aliases,
@@ -937,10 +1145,13 @@ export default function IdentifiersPage() {
       })
     } else {
       setEditingVvipId(null)
+      const defaultOrg = availableOrganizations.length > 0 ? availableOrganizations[0].name : ""
       setVvipForm({
         name: "",
         title: "",
         email: "",
+        organization: defaultOrg,
+        addedBy: "Member",
         nameVariants: [],
         nicknames: [],
         aliases: [],
@@ -999,6 +1210,40 @@ export default function IdentifiersPage() {
     }))
   }
 
+  const openScanConfig = (type: "keyword" | "vvip", id: string) => {
+    setScanConfigTarget({ type, id })
+    if (type === "keyword") {
+      const keywordList = keywordStore["brand-impersonation"] ?? []
+      const entry = keywordList.find((e) => e.id === id)
+      setScanConfigForm(entry?.scanConfig ? { ...entry.scanConfig } : {})
+    } else {
+      const profile = vvipProfiles.find((p) => p.id === id)
+      setScanConfigForm(profile?.scanConfig ? { ...profile.scanConfig } : {})
+    }
+    setScanConfigModalOpen(true)
+  }
+
+  const saveScanConfig = () => {
+    if (!scanConfigTarget) return
+    if (scanConfigTarget.type === "keyword") {
+      setKeywordStore((prev) => ({
+        ...prev,
+        "brand-impersonation": (prev["brand-impersonation"] ?? []).map((entry) =>
+          entry.id === scanConfigTarget.id ? { ...entry, scanConfig: { ...scanConfigForm } } : entry,
+        ),
+      }))
+    } else {
+      setVvipProfiles((prev) =>
+        prev.map((p) =>
+          p.id === scanConfigTarget.id ? { ...p, scanConfig: { ...scanConfigForm } } : p,
+        )
+      )
+    }
+    setScanConfigModalOpen(false)
+    setScanConfigTarget(null)
+    toast({ title: "Scan configuration saved", description: "Platform scan frequencies updated for this record." })
+  }
+
   const saveVvipProfile = () => {
     if (!vvipForm.name.trim() || !vvipForm.title.trim()) {
       toast({ title: "Missing fields", description: "Name and position are required." })
@@ -1013,11 +1258,14 @@ export default function IdentifiersPage() {
       toast({ title: "Picture required", description: "Add at least one profile image." })
       return
     }
+    const existingProfile = editingVvipId ? vvipProfiles.find((p) => p.id === editingVvipId) : null
     const nextProfile: VvipProfile = {
       id: editingVvipId ?? `vvip-${Date.now()}`,
       name: vvipForm.name.trim(),
       title: vvipForm.title.trim(),
       email: vvipForm.email.trim(),
+      organization: vvipForm.organization?.trim() || undefined,
+      addedBy: vvipForm.addedBy,
       nameVariants: vvipForm.nameVariants.filter((item) => item.value.trim()),
       nicknames: vvipForm.nicknames.filter((item) => item.value.trim()),
       aliases: vvipForm.aliases.filter((item) => item.value.trim()),
@@ -1026,6 +1274,7 @@ export default function IdentifiersPage() {
       images: vvipForm.images,
       status: vvipForm.status,
       updatedAt: new Date().toISOString().slice(0, 10),
+      scanConfig: existingProfile?.scanConfig,
     }
     setVvipProfiles((prev) =>
       editingVvipId ? prev.map((item) => (item.id === editingVvipId ? nextProfile : item)) : [nextProfile, ...prev],
@@ -1123,16 +1372,18 @@ export default function IdentifiersPage() {
                       <SelectItem value="Member">Member</SelectItem>
                     </SelectContent>
                   </Select>
-                  <Select value={matchTypeFilter} onValueChange={(v) => setMatchTypeFilter(v as "all" | "Exact" | "Fuzzy")}>
-                    <SelectTrigger className="h-9 w-[120px]">
-                      <SelectValue placeholder="Match Type" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="all">All</SelectItem>
-                      <SelectItem value="Exact">Exact</SelectItem>
-                      <SelectItem value="Fuzzy">Fuzzy</SelectItem>
-                    </SelectContent>
-                  </Select>
+                  {!isFakeAds && !isFakeLocation && !isLeaks && !isRogueApps && (
+                    <Select value={matchTypeFilter} onValueChange={(v) => setMatchTypeFilter(v as "all" | "Exact" | "Fuzzy")}>
+                      <SelectTrigger className="h-9 w-[120px]">
+                        <SelectValue placeholder="Match Type" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="all">All</SelectItem>
+                        <SelectItem value="Exact">Exact</SelectItem>
+                        <SelectItem value="Fuzzy">Fuzzy</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  )}
                 </>
               )}
               <Select value={dateRangePreset} onValueChange={setDateRangePreset}>
@@ -1172,68 +1423,88 @@ export default function IdentifiersPage() {
                     Add VVIP Profile
                   </Button>
                 </div>
-                <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+                <div className="grid grid-cols-1 gap-4">
                   {filteredProfiles.map((profile) => (
                     <Card key={profile.id} className="border-2 border-border bg-muted/20 shadow-sm">
-                      <CardContent className="space-y-3 p-4">
-                        <div className="flex items-start justify-between gap-2">
-                          <div className="flex items-center gap-3">
-                            <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl border border-border/70 bg-muted/30 overflow-hidden">
-                              {profile.images.length > 0 ? (
-                                <span className="text-xs font-medium text-muted-foreground truncate px-1" title={profile.images[0]}>
-                                  {profile.images[0].replace(/\.[^.]+$/, "")}
-                                </span>
-                              ) : (
-                                <Image className="h-5 w-5 text-muted-foreground" />
-                              )}
+                      <CardContent className="p-4">
+                        <div className="flex gap-6">
+                          <div className="flex h-36 w-36 shrink-0 items-center justify-center rounded-xl border-2 border-border bg-muted/30 overflow-hidden md:h-44 md:w-44">
+                            {profile.images.length > 0 ? (
+                              <span className="text-center text-sm font-medium text-muted-foreground px-2 truncate w-full" title={profile.images[0]}>
+                                {profile.images[0].replace(/\.[^.]+$/, "")}
+                              </span>
+                            ) : (
+                              <Image className="h-16 w-16 text-muted-foreground md:h-20 md:w-20" />
+                            )}
+                          </div>
+                          <div className="min-w-0 flex-1 space-y-3">
+                            <div className="flex flex-wrap items-start justify-between gap-3">
+                              <div>
+                                <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Keyword / name</p>
+                                <p className="text-base font-semibold text-foreground">{profile.name}</p>
+                              </div>
+                              <div className="flex flex-wrap items-center gap-2">
+                                <Badge variant="outline">{profile.status}</Badge>
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  className="h-8 gap-1.5"
+                                  onClick={() => openScanConfig("vvip", profile.id)}
+                                >
+                                  <Settings2 className="h-3.5 w-3.5" />
+                                  Configure
+                                </Button>
+                              </div>
                             </div>
-                            <div className="min-w-0">
-                              <p className="text-sm font-semibold text-foreground truncate">{profile.name}</p>
-                              <p className="text-xs text-muted-foreground truncate" title={profile.title}>
-                                {profile.title}
+                            <div className="grid gap-x-6 gap-y-1 text-xs sm:grid-cols-2 lg:grid-cols-4">
+                              <p className="text-muted-foreground">
+                                <span className="uppercase tracking-wide text-[10px]">Organization: </span>
+                                <span className="text-foreground">{profile.organization ?? "—"}</span>
+                              </p>
+                              <p className="text-muted-foreground">
+                                <span className="uppercase tracking-wide text-[10px]">Added By: </span>
+                                <span className="text-foreground">{profile.addedBy ?? "—"}</span>
+                                {profile.updatedAt && (
+                                  <><span className="text-muted-foreground"> · </span><span className="text-foreground">{profile.updatedAt}</span></>
+                                )}
+                              </p>
+                              <p className="text-muted-foreground">
+                                <span className="uppercase tracking-wide text-[10px]">Results Breakdown: </span>
+                                <span className="text-foreground">—</span>
+                              </p>
+                              <p className="text-muted-foreground">
+                                <span className="uppercase tracking-wide text-[10px]">Position: </span>
+                                <span className="text-foreground">{profile.title || "—"}</span>
                               </p>
                             </div>
-                          </div>
-                          <Badge variant="outline">{profile.status}</Badge>
-                        </div>
-                        {profile.email && (
-                          <p className="text-xs text-muted-foreground truncate" title={profile.email}>
-                            <span className="uppercase tracking-wide text-[10px]">Email: </span>
-                            <span className="text-foreground">{profile.email}</span>
-                          </p>
-                        )}
-                        {(profile.socialProfiles?.length ?? 0) > 0 && (
-                          <div className="space-y-1">
-                            <p className="uppercase tracking-wide text-[10px] text-muted-foreground">Social Profiles</p>
-                            <div className="flex flex-wrap gap-1">
-                              {profile.socialProfiles.map((sp) => (
-                                <a
-                                  key={sp.id}
-                                  href={sp.url}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  className="text-xs text-primary hover:underline truncate max-w-[120px]"
-                                  title={sp.url}
-                                >
-                                  {sp.platform || sp.url}
-                                </a>
-                              ))}
+                            <div className="grid gap-x-6 gap-y-1 text-xs sm:grid-cols-2 lg:grid-cols-4">
+                              {profile.email && (
+                                <p className="text-muted-foreground truncate" title={profile.email}>
+                                  <span className="uppercase tracking-wide text-[10px]">Email: </span>
+                                  <span className="text-foreground">{profile.email}</span>
+                                </p>
+                              )}
+                              {(profile.socialProfiles?.length ?? 0) > 0 && (
+                                <div className="min-w-0">
+                                  <p className="uppercase tracking-wide text-[10px] text-muted-foreground">Email Social Profiles: </p>
+                                  <div className="flex flex-wrap gap-x-2 gap-y-0.5">
+                                    {profile.socialProfiles.map((sp) => (
+                                      <a
+                                        key={sp.id}
+                                        href={sp.url}
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        className="text-primary hover:underline truncate max-w-[140px]"
+                                        title={sp.url}
+                                      >
+                                        {sp.platform || sp.url}
+                                      </a>
+                                    ))}
+                                  </div>
+                                </div>
+                              )}
                             </div>
-                          </div>
-                        )}
-                        <div className="grid grid-cols-2 gap-2 text-xs text-muted-foreground">
-                          <div>
-                            <p className="uppercase tracking-wide text-[10px]">Keywords</p>
-                            <p className="text-sm text-foreground">
-                              {profile.nameVariants.length + profile.nicknames.length + profile.aliases.length}
-                            </p>
-                          </div>
-                          <div>
-                            <p className="uppercase tracking-wide text-[10px]">Picture</p>
-                            <p className="text-sm text-foreground">{profile.images.length} image{profile.images.length !== 1 ? "s" : ""}</p>
-                          </div>
-                        </div>
-                        <div className="flex flex-wrap gap-2">
+                            <div className="flex flex-wrap gap-2 pt-1 border-t border-border/50">
                           {(profile.status === "Under Review" || profile.status === "Inactive") && (
                             <Tooltip>
                               <TooltipTrigger asChild>
@@ -1269,6 +1540,8 @@ export default function IdentifiersPage() {
                             </TooltipTrigger>
                             <TooltipContent>Remove</TooltipContent>
                           </Tooltip>
+                            </div>
+                          </div>
                         </div>
                       </CardContent>
                     </Card>
@@ -1286,36 +1559,40 @@ export default function IdentifiersPage() {
                 <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
                   {filteredKeywords.map((entry) => (
                     <Card key={entry.id} className="border-2 border-border bg-muted/20 shadow-sm">
-                      <CardContent className="space-y-3 p-4">
-                        <div className="flex items-start justify-between gap-2">
-                          <div className="flex items-center gap-3">
-                            <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-xl border-2 border-border bg-muted/30 overflow-hidden">
-                              <Image className="h-7 w-7 text-muted-foreground" />
-                            </div>
-                            <div className="min-w-0">
-                              <p className="text-sm font-semibold text-foreground truncate" title={entry.value}>
-                                {entry.value}
-                              </p>
-                              {entry.hash && (
-                                <p className="font-mono text-xs text-muted-foreground truncate max-w-[180px]" title={entry.hash}>
-                                  {entry.hash}
-                                </p>
-                              )}
-                            </div>
+                      <CardContent className="p-4">
+                        <div className="flex gap-4">
+                          <div className="flex h-40 w-40 shrink-0 items-center justify-center rounded-xl border-2 border-border bg-muted/30 overflow-hidden">
+                            {entry.imageUrl ? (
+                              <img src={entry.imageUrl} alt="" className="h-full w-full object-contain" />
+                            ) : (
+                              <Image className="h-16 w-16 text-muted-foreground" />
+                            )}
                           </div>
-                          <Badge variant="outline">{entry.status}</Badge>
-                        </div>
-                        <div className="space-y-1 text-xs text-muted-foreground">
-                          {entry.organization && (
-                            <p><span className="uppercase tracking-wide text-[10px]">Organization: </span><span className="text-foreground">{entry.organization}</span></p>
-                          )}
-                          <p>
-                            <span className="uppercase tracking-wide text-[10px]">Added by: </span>
-                            <span className="text-foreground">{entry.addedBy ?? "—"}</span>
-                            {entry.updatedAt && <span className="text-foreground"> · {entry.updatedAt}</span>}
-                          </p>
-                        </div>
-                        <div className="flex flex-wrap gap-2 pt-1">
+                          <div className="min-w-0 flex-1 space-y-1.5 text-xs">
+                            <p className="text-sm font-semibold text-foreground truncate" title={entry.value}>
+                              {entry.value}
+                            </p>
+                            <p className="text-muted-foreground truncate" title={entry.hash ?? ""}>
+                              <span className="uppercase tracking-wide text-[10px]">Hash: </span>
+                              <span className="font-mono text-foreground">{entry.hash ?? "—"}</span>
+                            </p>
+                            <p className="text-muted-foreground">
+                              <span className="uppercase tracking-wide text-[10px]">Organization: </span>
+                              <span className="text-foreground">{entry.organization ?? "—"}</span>
+                            </p>
+                            <p className="text-muted-foreground">
+                              <span className="uppercase tracking-wide text-[10px]">Added By: </span>
+                              <span className="text-foreground">{entry.addedBy ?? "—"}</span>
+                            </p>
+                            <p className="text-muted-foreground">
+                              <span className="uppercase tracking-wide text-[10px]">Date: </span>
+                              <span className="text-foreground">{entry.updatedAt ?? "—"}</span>
+                            </p>
+                            <p className="text-muted-foreground">
+                              <span className="uppercase tracking-wide text-[10px]">Status: </span>
+                              <Badge variant="outline" className="text-xs">{entry.status}</Badge>
+                            </p>
+                            <div className="flex flex-wrap gap-2 pt-2">
                           {(entry.status === "Under Review" || entry.status === "Inactive") && (
                             <Tooltip>
                               <TooltipTrigger asChild>
@@ -1342,6 +1619,8 @@ export default function IdentifiersPage() {
                             </TooltipTrigger>
                             <TooltipContent>Remove</TooltipContent>
                           </Tooltip>
+                            </div>
+                          </div>
                         </div>
                       </CardContent>
                     </Card>
@@ -1356,9 +1635,47 @@ export default function IdentifiersPage() {
             ) : (
               <div className="space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <p className="text-sm font-semibold text-foreground">Keywords</p>
+                  <p className="text-sm font-semibold text-foreground">
+                    {activeSection === "Data Exposure"
+                      ? resolvedActiveSubsection
+                      : activeSection === "Fake Ads"
+                        ? resolvedActiveSubsection
+                        : activeSection === "Leaks"
+                          ? resolvedActiveSubsection
+                          : isMaliciousSitesTitles
+                            ? "Titles"
+                            : isMaliciousSitesPhrases
+                              ? "Phrases"
+                              : isMaliciousSitesFavicons
+                                ? "Favicons"
+                                : isDomainWatchRegexTab
+                                  ? "Regex Patterns"
+                                  : isRogueApps
+                                    ? "Package IDs"
+                                    : "Keywords"}
+                  </p>
                   <Button size="sm" onClick={() => openKeywordModal()}>
-                    Add Keyword
+                    {activeSection === "Data Exposure"
+                      ? isDataExposureDevProfiles
+                        ? "Add Profile"
+                        : "Add Keyword"
+                      : activeSection === "Fake Ads"
+                        ? "Add Keyword"
+                        : isLeaksHostnames
+                          ? "Add Hostname"
+                          : isLeaksBins
+                            ? "Add Bin"
+                            : isMaliciousSitesTitles
+                              ? "Add Title"
+                              : isMaliciousSitesPhrases
+                                ? "Add Phrase"
+                                : isMaliciousSitesFavicons
+                                  ? "Add Favicon"
+                                  : isDomainWatchRegexTab
+                                    ? "Add Regex"
+                                    : isRogueApps
+                                      ? "Add Package"
+                                      : "Add Keyword"}
                   </Button>
                 </div>
                 <div className="max-h-[420px] overflow-y-auto">
@@ -1366,19 +1683,41 @@ export default function IdentifiersPage() {
                     <TableHeader>
                       <TableRow className="text-xs text-muted-foreground">
                         <TableHead>
-                          {isRogueApps ? "Package" : "Keyword"}
+                          {activeSection === "Data Exposure"
+                            ? isDataExposureDevProfiles
+                              ? "Profile URL"
+                              : "Keyword"
+                            : isMaliciousSitesTitles
+                              ? "Title"
+                              : isMaliciousSitesPhrases
+                                ? "Phrase"
+                                : isMaliciousSitesFavicons
+                                  ? "Hash"
+                                  : isLeaksHostnames
+                                    ? "Hostname"
+                                    : isLeaksBins
+                                      ? "Bin number"
+                                      : isDomainWatchRegexTab
+                                        ? "Regex"
+                                        : isRogueApps
+                                          ? "Package"
+                                          : "Keyword"}
                         </TableHead>
                         <TableHead>Organization</TableHead>
                         <TableHead>Added By</TableHead>
                         <TableHead>Date</TableHead>
+                        {showsLocationColumn && <TableHead>Location</TableHead>}
+                        {isRogueApps && <TableHead>Legit App URL</TableHead>}
                         {supportsKeywordTypes && <TableHead>Entry Type</TableHead>}
-                        {isDomainImpersonation && <TableHead>Rule Type</TableHead>}
-                        {!supportsKeywordTypes && !isDomainImpersonation && <TableHead>Match Type</TableHead>}
+                        {isDomainImpersonation && <TableHead>Match Type</TableHead>}
+                        {!supportsKeywordTypes && !isDomainImpersonation && !isFakeAds && !isFakeLocation && !isLeaks && !isRogueApps && <TableHead>Match Type</TableHead>}
                         <TableHead>Results Breakdown</TableHead>
                         <TableHead className="w-0">Signal</TableHead>
-                        <TableHead>Scan Frequency</TableHead>
-                        {isDomainImpersonation && <TableHead>Validation</TableHead>}
-                        {isRogueApps && <TableHead>Legit App URL</TableHead>}
+                        {isBrandImpersonation ? (
+                          <TableHead>Scan Frequency per platform</TableHead>
+                        ) : (
+                          <TableHead>Scan Frequency</TableHead>
+                        )}
                         <TableHead>Status</TableHead>
                         <TableHead className="text-right">Actions</TableHead>
                       </TableRow>
@@ -1399,25 +1738,28 @@ export default function IdentifiersPage() {
                           <TableCell className="text-xs text-muted-foreground">
                             {entry.addedBy ?? "—"}
                           </TableCell>
-                          <TableCell className="text-xs text-muted-foreground">
-                            {entry.updatedAt ?? "—"}
+<TableCell className="text-xs text-muted-foreground">
+                              {entry.updatedAt ?? "—"}
                           </TableCell>
+                          {showsLocationColumn && (
+                            <TableCell className="text-xs text-muted-foreground">
+                              {entry.location ?? "—"}
+                            </TableCell>
+                          )}
+                          {isRogueApps && (
+                            <TableCell className="text-xs text-muted-foreground max-w-[140px] truncate" title={entry.legitAppUrl}>
+                              {entry.legitAppUrl ?? "—"}
+                            </TableCell>
+                          )}
                           {supportsKeywordTypes && (
                             <TableCell>
                               <Badge variant="outline">{entry.keywordType ?? "Keyword"}</Badge>
                             </TableCell>
                           )}
                           {isDomainImpersonation && (
-                            <TableCell>
-                              <div className="flex items-center gap-2">
-                                <Badge variant="outline">{entry.ruleType ?? "Keyword"}</Badge>
-                                {entry.ruleType === "Keyword" && entry.sensitive && (
-                                  <Badge variant="secondary">Sensitive</Badge>
-                                )}
-                              </div>
-                            </TableCell>
+                            <TableCell>{entry.matchType === "Regex" ? "Exact" : entry.matchType}</TableCell>
                           )}
-                          {!supportsKeywordTypes && !isDomainImpersonation && <TableCell>{entry.matchType}</TableCell>}
+                          {!supportsKeywordTypes && !isDomainImpersonation && !isFakeAds && !isFakeLocation && !isLeaks && !isRogueApps && <TableCell>{entry.matchType}</TableCell>}
                           <TableCell className="text-xs text-muted-foreground">
                             {entry.resultsBreakdown
                               ? `${entry.resultsBreakdown.threats} threats / ${entry.resultsBreakdown.noise} noise`
@@ -1444,30 +1786,36 @@ export default function IdentifiersPage() {
                               <span className="text-muted-foreground">—</span>
                             )}
                           </TableCell>
-                          <TableCell>{formatFrequency(entry.frequency, entry.customTime)}</TableCell>
-                          {isDomainImpersonation && (
+                          {isBrandImpersonation ? (
                             <TableCell>
-                              {entry.ruleType === "Regex" ? (
-                                <div className="flex items-center gap-2 text-xs">
-                                  <span
-                                    className={cn(
-                                      "h-2 w-2 rounded-full",
-                                      isRegexPatternValid(entry.value) ? "bg-emerald-400" : "bg-rose-400",
-                                    )}
-                                  />
-                                  {isRegexPatternValid(entry.value) ? "Valid" : "Invalid"}
-                                </div>
-                              ) : (
-                                <span className="text-xs text-muted-foreground">N/A</span>
-                              )}
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                className="h-8 gap-1.5"
+                                onClick={() => openScanConfig("keyword", entry.id)}
+                              >
+                                <Settings2 className="h-3.5 w-3.5" />
+                                Configure
+                              </Button>
                             </TableCell>
+                          ) : (
+                            <TableCell>{formatFrequency(entry.frequency, entry.customTime)}</TableCell>
                           )}
-                          {isRogueApps && (
-                            <TableCell className="text-xs text-muted-foreground max-w-[140px] truncate" title={entry.legitAppUrl}>
-                              {entry.legitAppUrl ?? "—"}
-                            </TableCell>
-                          )}
-                          <TableCell>{entry.status}</TableCell>
+                          <TableCell>
+                            <Select
+                              value={entry.status}
+                              onValueChange={(value) => updateKeywordStatus(entry.id, value as KeywordStatus)}
+                            >
+                              <SelectTrigger className="h-8 w-[120px] border-0 bg-transparent shadow-none hover:bg-muted/50">
+                                <SelectValue />
+                              </SelectTrigger>
+                              <SelectContent>
+                                {statusOptions.map((s) => (
+                                  <SelectItem key={s} value={s}>{s}</SelectItem>
+                                ))}
+                              </SelectContent>
+                            </Select>
+                          </TableCell>
                           <TableCell className="text-right">
                             <div className="flex justify-end gap-2">
                               {(entry.status === "Under Review" || entry.status === "Inactive") && (
@@ -1505,7 +1853,7 @@ export default function IdentifiersPage() {
                           <TableCell
                             colSpan={
                               10 +
-                              (isDomainImpersonation ? 1 : 0) +
+                              (showsLocationColumn ? 1 : 0) +
                               (isRogueApps ? 1 : 0)
                             }
                             className="py-6 text-center text-xs text-muted-foreground"
@@ -1523,41 +1871,171 @@ export default function IdentifiersPage() {
         </Card>
       </div>
 
-      <Dialog open={keywordModalOpen} onOpenChange={setKeywordModalOpen}>
+      <Dialog
+        open={keywordModalOpen}
+        onOpenChange={(open) => {
+          if (!open) {
+            setLogoFile(null)
+            if (logoPreviewUrl) {
+              URL.revokeObjectURL(logoPreviewUrl)
+              setLogoPreviewUrl(null)
+            }
+          }
+          setKeywordModalOpen(open)
+        }}
+      >
         <DialogContent className="max-w-lg">
           <DialogHeader>
-            <DialogTitle>{editingKeywordId ? "Edit Keyword" : "Add Keyword"}</DialogTitle>
+            <DialogTitle>
+              {activeSection === "Data Exposure"
+                ? isDataExposureDevProfiles
+                  ? editingKeywordId
+                    ? "Edit Profile"
+                    : "Add Profile"
+                  : editingKeywordId
+                    ? "Edit Keyword"
+                    : "Add Keyword"
+                : isMaliciousSitesTitles
+                  ? editingKeywordId
+                    ? "Edit Title"
+                    : "Add Title"
+                  : isMaliciousSitesPhrases
+                    ? editingKeywordId
+                      ? "Edit Phrase"
+                      : "Add Phrase"
+                    : isMaliciousSitesFavicons
+                      ? editingKeywordId
+                        ? "Edit Favicon"
+                        : "Add Favicon"
+                      : isDomainWatchRegexTab
+                        ? editingKeywordId
+                          ? "Edit Regex"
+                          : "Add Regex"
+                        : isRogueApps
+                          ? editingKeywordId
+                            ? "Edit Package"
+                            : "Add Package"
+                          : isLeaksHostnames
+                            ? editingKeywordId
+                              ? "Edit Hostname"
+                              : "Add Hostname"
+                            : isLeaksBins
+                              ? editingKeywordId
+                                ? "Edit Bin"
+                                : "Add Bin"
+                              : isLogos
+                                ? editingKeywordId
+                                  ? "Edit Logo Variant"
+                                  : "Add Logo Variant"
+                                : editingKeywordId
+                                  ? "Edit Keyword"
+                                  : "Add Keyword"}
+            </DialogTitle>
           </DialogHeader>
           <div className="space-y-4">
+            {isLogos && (
+              <div className="space-y-2">
+                <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Logo image</p>
+                <div className="flex flex-col gap-2">
+                  <Input
+                    type="file"
+                    accept="image/*"
+                    className="cursor-pointer file:mr-2 file:rounded-md file:border-0 file:bg-primary file:px-3 file:py-1.5 file:text-primary-foreground"
+                    onChange={(e) => {
+                      const file = e.target.files?.[0]
+                      if (file) {
+                        if (logoPreviewUrl) URL.revokeObjectURL(logoPreviewUrl)
+                        setLogoFile(file)
+                        setLogoPreviewUrl(URL.createObjectURL(file))
+                      }
+                    }}
+                  />
+                  {(logoPreviewUrl || keywordForm.imageUrl) && (
+                    <div className="mt-1 flex h-24 w-24 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-border bg-muted/30">
+                      <img
+                        src={logoPreviewUrl ?? keywordForm.imageUrl}
+                        alt="Logo preview"
+                        className="h-full w-full object-contain"
+                      />
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
             <div className="space-y-2">
               <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                {isDomainImpersonation ? "Keyword / Pattern" : "Keyword"}
+                {activeSection === "Data Exposure"
+                  ? isDataExposureDevProfiles
+                    ? "Profile URL"
+                    : "Keyword"
+                  : isMaliciousSitesTitles
+                    ? "Title"
+                    : isMaliciousSitesPhrases
+                      ? "Phrase"
+                      : isMaliciousSitesFavicons
+                        ? "Hash"
+                        : isRogueApps
+                          ? "Package"
+                          : isLeaksHostnames
+                            ? "Hostname"
+                            : isLeaksBins
+                              ? "Bin number"
+                              : isLogos
+                                ? "Variant name"
+                                : isDomainWatchRegexTab
+                                  ? "Regex"
+                                  : isDomainWatchKeywordsTab
+                                    ? "Keyword"
+                                    : isDomainImpersonation
+                                      ? "Keyword / Pattern"
+                                      : "Keyword"}
               </p>
               <Input
                 value={keywordForm.value}
                 onChange={(event) => setKeywordForm((prev) => ({ ...prev, value: event.target.value }))}
-                placeholder="e.g. brand support login"
+                placeholder={
+                  activeSection === "Data Exposure"
+                    ? isDataExposureDevProfiles
+                      ? "https://..."
+                      : "e.g. keyword or pattern"
+                    : isMaliciousSitesTitles
+                      ? "e.g. Secure Login Page"
+                      : isMaliciousSitesPhrases
+                        ? "e.g. verify your account"
+                        : isMaliciousSitesFavicons
+                          ? "e.g. sha256:..."
+                          : isRogueApps
+                            ? "e.g. com.brand.official.app"
+                            : isLeaksHostnames
+                              ? "e.g. leak.example.com"
+                              : isLeaksBins
+                                ? "e.g. 123456789"
+                                : isLogos
+                                  ? "e.g. primary-logo-variant"
+                                  : isDomainWatchRegexTab
+                                    ? "e.g. brand-(login|verify)"
+                                    : "e.g. brand support login"
+                }
               />
-              {isDomainImpersonation && keywordForm.ruleType === "Regex" && (
-                <div className="flex items-center gap-2 text-xs text-muted-foreground">
-                  <span
-                    className={cn(
-                      "h-2 w-2 rounded-full",
-                      isRegexPatternValid(keywordForm.value) ? "bg-emerald-400" : "bg-rose-400",
-                    )}
-                  />
-                  {isRegexPatternValid(keywordForm.value) ? "Regex looks valid" : "Regex needs review"}
-                </div>
-              )}
-            </div>
+              </div>
             <div className="grid gap-3 md:grid-cols-2">
               <div className="space-y-2">
                 <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Organization</p>
-                <Input
+                <Select
                   value={keywordForm.organization ?? ""}
-                  onChange={(event) => setKeywordForm((prev) => ({ ...prev, organization: event.target.value }))}
-                  placeholder="e.g. Acme Corp"
-                />
+                  onValueChange={(value) => setKeywordForm((prev) => ({ ...prev, organization: value }))}
+                >
+                  <SelectTrigger>
+                    <SelectValue placeholder="Select organization" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {availableOrganizations.map((org) => (
+                      <SelectItem key={org.id} value={org.name}>
+                        {org.name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
               </div>
               <div className="space-y-2">
                 <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Added By</p>
@@ -1575,6 +2053,16 @@ export default function IdentifiersPage() {
                 </Select>
               </div>
             </div>
+            {showsLocationColumn && (
+              <div className="space-y-2">
+                <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Location</p>
+                <Input
+                  value={keywordForm.location ?? ""}
+                  onChange={(event) => setKeywordForm((prev) => ({ ...prev, location: event.target.value }))}
+                  placeholder="e.g. platform or region"
+                />
+              </div>
+            )}
             {isRogueApps && (
               <div className="space-y-2">
                 <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Legit App URL</p>
@@ -1629,30 +2117,11 @@ export default function IdentifiersPage() {
                   </Select>
                 </div>
               )}
-              {isDomainImpersonation && (
-                <div className="space-y-2">
-                  <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Rule Type</p>
-                  <div className="flex flex-wrap gap-2">
-                    {(["Keyword", "Regex"] as const).map((option) => (
-                      <Button
-                        key={option}
-                        type="button"
-                        size="sm"
-                        variant={keywordForm.ruleType === option ? "secondary" : "outline"}
-                        className="bg-transparent"
-                        onClick={() => setKeywordForm((prev) => ({ ...prev, ruleType: option }))}
-                      >
-                        {option}
-                      </Button>
-                    ))}
-                  </div>
-                </div>
-              )}
-              {!supportsKeywordTypes && !isDomainImpersonation && (
+              {(isDomainImpersonation || (!supportsKeywordTypes && !isDomainImpersonation && !isFakeAds && !isFakeLocation && !isLeaks && !isRogueApps && !isLogos)) && (
                 <div className="space-y-2">
                   <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Match Type</p>
                   <Select
-                    value={keywordForm.matchType}
+                    value={keywordForm.matchType === "Regex" ? "Exact" : keywordForm.matchType}
                     onValueChange={(value: KeywordEntry["matchType"]) =>
                       setKeywordForm((prev) => ({ ...prev, matchType: value }))
                     }
@@ -1663,41 +2132,45 @@ export default function IdentifiersPage() {
                     <SelectContent>
                       <SelectItem value="Exact">Exact</SelectItem>
                       <SelectItem value="Fuzzy">Fuzzy</SelectItem>
-                      <SelectItem value="Regex">Regex</SelectItem>
+                      {!isDomainImpersonation && <SelectItem value="Regex">Regex</SelectItem>}
                     </SelectContent>
                   </Select>
                 </div>
               )}
-              <div className="space-y-2">
-                <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Scan Frequency</p>
-                <Select
-                  value={keywordForm.frequency}
-                  onValueChange={(value: KeywordEntry["frequency"]) =>
-                    setKeywordForm((prev) => ({ ...prev, frequency: value }))
-                  }
-                >
-                  <SelectTrigger>
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {scanFrequencyOptions.map((option) => (
-                      <SelectItem key={option} value={option}>
-                        {option}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-              {keywordForm.frequency === "Custom" && (
-                <div className="space-y-2">
-                  <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Custom Time</p>
-                  <Input
-                    type="time"
-                    value={keywordForm.customTime}
-                    onChange={(event) => setKeywordForm((prev) => ({ ...prev, customTime: event.target.value }))}
-                    className="h-9"
-                  />
-                </div>
+              {!isLogos && !isBrandImpersonation && (
+                <>
+                  <div className="space-y-2">
+                    <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Scan Frequency</p>
+                    <Select
+                      value={keywordForm.frequency}
+                      onValueChange={(value: KeywordEntry["frequency"]) =>
+                        setKeywordForm((prev) => ({ ...prev, frequency: value }))
+                      }
+                    >
+                      <SelectTrigger>
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {scanFrequencyOptions.map((option) => (
+                          <SelectItem key={option} value={option}>
+                            {option}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  {keywordForm.frequency === "Custom" && (
+                    <div className="space-y-2">
+                      <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Custom Time</p>
+                      <Input
+                        type="time"
+                        value={keywordForm.customTime}
+                        onChange={(event) => setKeywordForm((prev) => ({ ...prev, customTime: event.target.value }))}
+                        className="h-9"
+                      />
+                    </div>
+                  )}
+                </>
               )}
               <div className="space-y-2">
                 <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Status</p>
@@ -1718,18 +2191,6 @@ export default function IdentifiersPage() {
                 </Select>
               </div>
             </div>
-            {isDomainImpersonation && keywordForm.ruleType === "Keyword" && (
-              <div className="flex items-center justify-between rounded-lg border border-border/70 bg-muted/20 px-3 py-2">
-                <div>
-                  <p className="text-sm font-semibold text-foreground">Sensitive keyword</p>
-                  <p className="text-xs text-muted-foreground">Highlight high-risk impersonation terms.</p>
-                </div>
-                <Switch
-                  checked={Boolean(keywordForm.sensitive)}
-                  onCheckedChange={(checked) => setKeywordForm((prev) => ({ ...prev, sensitive: checked }))}
-                />
-              </div>
-            )}
             <div className="flex justify-end gap-2">
               <Button variant="ghost" onClick={() => setKeywordModalOpen(false)}>
                 Cancel
@@ -1766,6 +2227,36 @@ export default function IdentifiersPage() {
                   type="email"
                   className="md:col-span-2"
                 />
+                <Select
+                  value={vvipForm.organization}
+                  onValueChange={(value) => setVvipForm((prev) => ({ ...prev, organization: value }))}
+                >
+                  <SelectTrigger>
+                    <SelectValue placeholder="Select organization" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {availableOrganizations.map((org) => (
+                      <SelectItem key={org.id} value={org.name}>
+                        {org.name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                <div className="space-y-2">
+                  <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Added By</p>
+                  <Select
+                    value={vvipForm.addedBy}
+                    onValueChange={(value: AddedBy) => setVvipForm((prev) => ({ ...prev, addedBy: value }))}
+                  >
+                    <SelectTrigger>
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="System">System</SelectItem>
+                      <SelectItem value="Member">Member</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
               </div>
             </div>
 
@@ -1950,6 +2441,47 @@ export default function IdentifiersPage() {
               </Button>
               <Button onClick={saveVvipProfile}>Save Profile</Button>
             </div>
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={scanConfigModalOpen} onOpenChange={setScanConfigModalOpen}>
+        <DialogContent className="max-w-lg">
+          <DialogHeader>
+            <DialogTitle>Scan configuration</DialogTitle>
+          </DialogHeader>
+          <p className="text-xs text-muted-foreground">
+            Set how often to scan each platform for this record. Intervals: 1h, 4h, 12h, 1d, 1w, 1m, 1q.
+          </p>
+          <div className="space-y-3 max-h-[60vh] overflow-y-auto">
+            {SCAN_PLATFORMS.map((platform) => (
+              <div key={platform.id} className="flex items-center justify-between gap-4 rounded-lg border border-border/70 px-3 py-2">
+                <span className="text-sm font-medium">{platform.label}</span>
+                <Select
+                  value={scanConfigForm[platform.id] ?? ""}
+                  onValueChange={(value) =>
+                    setScanConfigForm((prev) => ({ ...prev, [platform.id]: value }))
+                  }
+                >
+                  <SelectTrigger className="w-24">
+                    <SelectValue placeholder="—" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {PLATFORM_FREQUENCY_OPTIONS.map((opt) => (
+                      <SelectItem key={opt.value} value={opt.value}>
+                        {opt.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            ))}
+          </div>
+          <div className="flex justify-end gap-2">
+            <Button variant="ghost" onClick={() => setScanConfigModalOpen(false)}>
+              Cancel
+            </Button>
+            <Button onClick={saveScanConfig}>Save</Button>
           </div>
         </DialogContent>
       </Dialog>
