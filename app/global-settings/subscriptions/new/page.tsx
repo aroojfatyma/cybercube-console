@@ -101,8 +101,6 @@ export default function NewSubscriptionPage() {
   const [availableOrganizations, setAvailableOrganizations] = useState<any[]>([])
   const [isLoadingOrgs, setIsLoadingOrgs] = useState(false)
   const [orgs, setOrgs] = useState<OrgEntry[]>([])
-  const [domainInputs, setDomainInputs] = useState<Record<string, string>>({})
-  const [domainErrors, setDomainErrors] = useState<Record<string, string>>({})
   const [productState, setProductState] = useState(() =>
     Object.fromEntries(
       productCatalog.map((product) => [
@@ -252,35 +250,11 @@ export default function NewSubscriptionPage() {
       if (domains.length > 0) {
         toast.success(`Added organization with ${domains.length} domain(s)`)
       }
-    } else {
-      // Add empty org entry (for manual entry)
-      setOrgs((prev) => [
-        ...prev,
-        { id: `org-${prev.length + 1}`, name: "", domains: [], sharedApproved: false },
-      ])
     }
   }
 
   const handleRemoveOrg = (orgId: string) => {
     setOrgs((prev) => prev.filter((org) => org.id !== orgId))
-  }
-
-  const handleDomainAdd = (orgId: string) => {
-    const raw = domainInputs[orgId] ?? ""
-    const normalized = raw.trim().toLowerCase().replace(/^https?:\/\//, "")
-    if (!normalized || !normalized.includes(".") || normalized.includes(" ")) {
-      setDomainErrors((prev) => ({ ...prev, [orgId]: "Enter a valid domain (example.com)." }))
-      return
-    }
-    setDomainErrors((prev) => ({ ...prev, [orgId]: "" }))
-    setOrgs((prev) =>
-      prev.map((org) => {
-        if (org.id !== orgId) return org
-        if (org.domains.includes(normalized)) return org
-        return { ...org, domains: [...org.domains, normalized] }
-      }),
-    )
-    setDomainInputs((prev) => ({ ...prev, [orgId]: "" }))
   }
 
   const handleCreateSubscription = async (activate: boolean) => {
@@ -637,9 +611,6 @@ export default function NewSubscriptionPage() {
                       />
                     </div>
                   )}
-                  <Button size="sm" variant="outline" className="bg-transparent" onClick={() => handleAddOrg()}>
-                    Add Manually
-                  </Button>
                 </div>
               </div>
               <div className="grid gap-4">
@@ -650,48 +621,31 @@ export default function NewSubscriptionPage() {
                       <CardContent className="space-y-4 p-4">
                         <div className="flex items-start justify-between gap-4">
                           <div className="flex-1 space-y-4">
-                            <div className="grid gap-3 md:grid-cols-[1.1fr_0.9fr]">
-                              <div className="space-y-2">
+                            <div className="grid gap-4 md:grid-cols-[minmax(0,1fr)_minmax(0,2fr)] items-start">
+                              <div className="space-y-1">
                                 <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                                   Organization Name
                                 </p>
-                                <Input
-                                  value={org.name}
-                                  onChange={(event) =>
-                                    setOrgs((prev) =>
-                                      prev.map((item) => (item.id === org.id ? { ...item, name: event.target.value } : item)),
-                                    )
-                                  }
-                                  placeholder="Northwind Holdings"
-                                />
-                              </div>
-                              <div className="space-y-2">
-                                <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                                  Add Domain
+                                <p className="text-sm font-medium text-foreground">
+                                  {org.name || "Unnamed Organization"}
                                 </p>
-                                <div className="flex gap-2">
-                                  <Input
-                                    value={domainInputs[org.id] ?? ""}
-                                    onChange={(event) =>
-                                      setDomainInputs((prev) => ({ ...prev, [org.id]: event.target.value }))
-                                    }
-                                    placeholder="example.com"
-                                  />
-                                  <Button type="button" onClick={() => handleDomainAdd(org.id)}>
-                                    Add
-                                  </Button>
-                                </div>
-                                {domainErrors[org.id] ? (
-                                  <p className="text-xs text-destructive">{domainErrors[org.id]}</p>
-                                ) : null}
                               </div>
-                            </div>
-                            <div className="flex flex-wrap gap-2">
-                              {org.domains.map((domain) => (
-                                <Badge key={domain} variant="outline">
-                                  {domain}
-                                </Badge>
-                              ))}
+                              <div className="space-y-1">
+                                <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                                  Domains
+                                </p>
+                                <div className="flex flex-wrap gap-2">
+                                  {org.domains.length > 0 ? (
+                                    org.domains.map((domain) => (
+                                      <Badge key={domain} variant="outline">
+                                        {domain}
+                                      </Badge>
+                                    ))
+                                  ) : (
+                                    <span className="text-sm text-muted-foreground">No domains for this organization</span>
+                                  )}
+                                </div>
+                              </div>
                             </div>
                             {sharedDetected ? (
                               <div className="rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-amber-200">
