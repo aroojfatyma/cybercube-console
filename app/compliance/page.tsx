@@ -1,149 +1,112 @@
 'use client'
 
-import { useState, useMemo } from 'react'
-import Link from 'next/link'
-import { useRouter } from 'next/navigation'
 import { NavSidebar } from '@/components/nav-sidebar'
 import { TopHeader } from '@/components/top-header'
-import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
+import { TprmKpiCard } from '@/components/tprm/kpi-card'
+import { TprmSecurityPostureChart } from '@/components/tprm/security-posture-chart'
+import { TprmEvidenceHealthChart } from '@/components/tprm/evidence-health-chart'
+import { TprmVendorRiskPanel } from '@/components/tprm/vendor-risk-panel'
+import { SUPER_DOMAINS, mapDomainStatsToSuperDomains, getAllSuperDomainsWithCounts } from '@/lib/super-domains'
 import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select'
-import { Plus, AlertTriangle, Activity, Users } from 'lucide-react'
-import { ComplianceSecurityGauge } from '@/components/compliance/security-gauge'
-import { ComplianceVendorRiskHeatmap, type VendorHeatmapItem } from '@/components/compliance/vendor-risk-heatmap'
-import { ComplianceRiskCategoryChart } from '@/components/compliance/risk-category-chart'
-import { ComplianceRiskTierPie } from '@/components/compliance/risk-tier-pie'
-import { ComplianceExposureCards } from '@/components/compliance/exposure-cards'
-import { ComplianceKpiSparklineCard } from '@/components/compliance/kpi-sparkline-card'
-import { ComplianceAddVendorModal } from '@/components/compliance/add-vendor-modal'
-import { ComplianceTagEditModal } from '@/components/compliance/tag-edit-modal'
-import { ComplianceTagActionModal, type TagData } from '@/components/compliance/tag-action-modal'
+  Shield,
+  HelpCircle,
+  FileCheck,
+  AlertTriangle,
+  Building2,
+  CheckCircle,
+} from 'lucide-react'
+import { useMemo } from 'react'
+import Link from 'next/link'
+import { Button } from '@/components/ui/button'
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { Badge } from '@/components/ui/badge'
+import { Separator } from '@/components/ui/separator'
+import { Calendar, ChevronRight } from 'lucide-react'
 
-export type RiskTier = 'Low' | 'Medium' | 'High' | 'Critical'
-
-export interface ComplianceVendorRow {
-  id: number
-  name: string
-  industry: string
-  score: number
-  tier: RiskTier
-  date: string
-  tags: string[]
-  impact: number
-  likelihood: number
+const tprmData = {
+  client: 'Apex Fintech',
+  reviewCadence: 'Quarterly',
+  vendors: [
+    { id: 'VEN-102', name: 'Cloud Harbor', category: 'Cloud Hosting', status: 'Monitored', score: 92, lastReview: '2024-05-12', owner: 'Infrastructure', findings: { critical: 0, high: 1, medium: 3 } },
+    { id: 'VEN-204', name: 'SignalPay', category: 'Payments', status: 'Monitored', score: 84, lastReview: '2024-05-04', owner: 'Finance', findings: { critical: 1, high: 2, medium: 4 } },
+    { id: 'VEN-318', name: 'Nimbus HR', category: 'HR Platform', status: 'Onboarding', score: 76, lastReview: '2024-04-21', owner: 'People Ops', findings: { critical: 0, high: 4, medium: 6 } },
+    { id: 'VEN-410', name: 'Pulse CRM', category: 'Customer Data', status: 'Monitored', score: 69, lastReview: '2024-04-13', owner: 'Revenue', findings: { critical: 2, high: 5, medium: 8 } },
+    { id: 'VEN-522', name: 'Logbridge', category: 'Observability', status: 'Monitored', score: 88, lastReview: '2024-05-18', owner: 'Security', findings: { critical: 0, high: 1, medium: 2 } },
+  ],
 }
 
-const INITIAL_VENDORS: ComplianceVendorRow[] = [
-  { id: 1, name: 'Acme Corp', industry: 'Finance', score: 92, tier: 'Low', date: '2025-10-12', tags: ['SOC2', 'Critical'], impact: 8, likelihood: 2 },
-  { id: 2, name: 'Globex Inc', industry: 'Technology', score: 45, tier: 'Medium', date: '2025-10-10', tags: ['Cloud'], impact: 5, likelihood: 6 },
-  { id: 3, name: 'Soylent Corp', industry: 'Manufacturing', score: 12, tier: 'Critical', date: '2025-10-08', tags: ['P1', 'Legacy'], impact: 9, likelihood: 9 },
-  { id: 4, name: 'Umbrella Corp', industry: 'Biotech', tier: 'High', score: 25, date: '2025-10-15', tags: ['Bio', 'Research'], impact: 7, likelihood: 8 },
-  { id: 5, name: 'Cyberdyne', industry: 'Defense', score: 88, tier: 'Low', date: '2025-10-11', tags: ['AI', 'Gov'], impact: 3, likelihood: 2 },
-  { id: 6, name: 'Massive Dynamic', industry: 'Technology', score: 75, tier: 'Low', date: '2025-10-18', tags: ['API', 'Beta'], impact: 4, likelihood: 3 },
-  { id: 7, name: 'Hooli', industry: 'Software', score: 33, tier: 'High', date: '2025-10-20', tags: ['Cloud', 'Infra'], impact: 6, likelihood: 8 },
-  { id: 8, name: 'Vehement', industry: 'Finance', score: 95, tier: 'Low', date: '2025-10-22', tags: ['Audit'], impact: 2, likelihood: 1 },
-]
-
-const KPI = {
-  avgScore: 82,
-  highRisk: 3,
-  criticalFindings: 12,
-  totalVendors: 42,
+const getScoreBadge = (score: number) => {
+  if (score >= 90) return { label: 'Excellent', className: 'border-emerald-500/30 text-emerald-600 bg-emerald-500/10' }
+  if (score >= 80) return { label: 'Strong', className: 'border-sky-500/30 text-sky-600 bg-sky-500/10' }
+  if (score >= 70) return { label: 'Moderate', className: 'border-amber-500/30 text-amber-600 bg-amber-500/10' }
+  return { label: 'High Risk', className: 'border-rose-500/30 text-rose-600 bg-rose-500/10' }
 }
+
+const formatDate = (value: string) => new Date(value).toLocaleDateString()
 
 export default function CompliancePage() {
-  const router = useRouter()
-  const [vendors, setVendors] = useState<ComplianceVendorRow[]>(INITIAL_VENDORS)
-  const [search, setSearch] = useState('')
-  const [addVendorOpen, setAddVendorOpen] = useState(false)
-  const [tagModalVendorId, setTagModalVendorId] = useState<number | null>(null)
-  const [selectedTag, setSelectedTag] = useState<TagData | null>(null)
+  const loading = false
 
-  const heatmapData: VendorHeatmapItem[] = useMemo(
-    () => vendors.map((v) => ({ id: v.id, name: v.name, impact: v.impact, likelihood: v.likelihood })),
-    [vendors]
-  )
-
-  const filteredVendors = useMemo(() => {
-    if (!search.trim()) return vendors
-    const q = search.toLowerCase()
-    return vendors.filter(
-      (v) =>
-        v.name.toLowerCase().includes(q) ||
-        v.industry.toLowerCase().includes(q) ||
-        v.tags.some((t) => t.toLowerCase().includes(q))
+  const {
+    totalControls,
+    totalQuestions,
+    totalVendors,
+    totalAssessments,
+    evidenceCoverage,
+    openGaps,
+    auditReadiness,
+    superDomainData,
+    vendorRiskData,
+  } = useMemo(() => {
+    const overallScore = Math.round(
+      tprmData.vendors.reduce((sum, v) => sum + v.score, 0) / tprmData.vendors.length
     )
-  }, [vendors, search])
+    const totalVendors = tprmData.vendors.length
+    const totalAssessments = totalVendors
+    const totalControls = 120
+    const totalQuestions = 380
+    const evidenceCoverage = totalControls > 0 ? Math.round((totalQuestions / totalControls) * 15) : 0
+    const openGaps = Math.max(0, totalControls - Math.round(totalControls * 0.7))
+    const auditReadiness = overallScore
 
-  const handleTierChange = (id: number, tier: RiskTier) => {
-    setVendors((prev) => prev.map((v) => (v.id === id ? { ...v, tier } : v)))
-  }
+    const byDomain = SUPER_DOMAINS.map((sd, i) => ({
+      domain: sd.shortName,
+      count: 12 + i * 8 + Math.floor(Math.random() * 10),
+    }))
+    const mapped = mapDomainStatsToSuperDomains(byDomain)
+    const allDomains = getAllSuperDomainsWithCounts()
+    const countByShortName = Object.fromEntries(mapped.map((d) => [d.shortName, d.count]))
+    allDomains.forEach((d) => {
+      d.count = countByShortName[d.shortName] ?? 0
+    })
+    const superDomainData = allDomains.map((d) => ({
+      name: d.name,
+      shortName: d.shortName,
+      implemented: Math.round(d.count * 0.7),
+      missingEvidence: Math.round(d.count * 0.2),
+      gaps: Math.round(d.count * 0.1),
+      color: d.color,
+    }))
 
-  const handleSaveTags = (input: string) => {
-    if (!input.trim() || tagModalVendorId == null) return
-    const newTags = input
-      .split('\n')
-      .map((t) => t.trim())
-      .filter(Boolean)
-    setVendors((prev) =>
-      prev.map((v) =>
-        v.id === tagModalVendorId ? { ...v, tags: [...v.tags, ...newTags] } : v
-      )
-    )
-    setTagModalVendorId(null)
-  }
-
-  const handleUpdateTag = (tagData: TagData, newText: string) => {
-    if (!newText.trim()) return
-    setVendors((prev) =>
-      prev.map((v) => {
-        if (v.id !== tagData.vendorId) return v
-        const next = [...v.tags]
-        next[tagData.index] = newText.trim()
-        return { ...v, tags: next }
-      })
-    )
-    setSelectedTag(null)
-  }
-
-  const handleDeleteTag = (tagData: TagData) => {
-    setVendors((prev) =>
-      prev.map((v) => {
-        if (v.id !== tagData.vendorId) return v
-        const next = [...v.tags]
-        next.splice(tagData.index, 1)
-        return { ...v, tags: next }
-      })
-    )
-    setSelectedTag(null)
-  }
-
-  const scoreBadgeClass = (score: number) => {
-    if (score > 80) return 'bg-emerald-500/10 text-emerald-600 border-emerald-500/20 dark:text-emerald-400'
-    if (score > 50) return 'bg-amber-500/10 text-amber-600 border-amber-500/20 dark:text-amber-400'
-    return 'bg-destructive/10 text-destructive border-destructive/20'
-  }
-
-  const tierSelectClass = (tier: RiskTier) => {
-    switch (tier) {
-      case 'Low':
-        return 'bg-emerald-500/10 text-emerald-600 border-emerald-500/20'
-      case 'Medium':
-        return 'bg-amber-500/10 text-amber-600 border-amber-500/20'
-      case 'High':
-        return 'bg-destructive/10 text-destructive border-destructive/20'
-      case 'Critical':
-        return 'bg-destructive/20 text-destructive border-destructive/30'
-      default:
-        return ''
+    const vendorRiskData = {
+      critical: tprmData.vendors.filter((v) => v.score < 60).length,
+      high: tprmData.vendors.filter((v) => v.score >= 60 && v.score < 70).length,
+      medium: tprmData.vendors.filter((v) => v.score >= 70 && v.score < 85).length,
+      low: tprmData.vendors.filter((v) => v.score >= 85).length,
     }
-  }
+
+    return {
+      totalControls,
+      totalQuestions,
+      totalVendors,
+      totalAssessments,
+      evidenceCoverage: Math.min(evidenceCoverage, 100),
+      openGaps,
+      auditReadiness,
+      superDomainData,
+      vendorRiskData,
+    }
+  }, [])
 
   return (
     <div className="flex min-h-screen w-full min-w-0">
@@ -151,188 +114,223 @@ export default function CompliancePage() {
       <div className="flex-1 w-full min-w-0 md:ml-[var(--sidebar-offset,16rem)] transition-[margin] duration-200 ease-out">
         <TopHeader />
         <main className="flex flex-col min-w-0 w-full overflow-x-hidden px-3 py-3 pl-10 pr-3 sm:px-4 sm:pl-5 sm:pr-4 sm:py-4 md:px-4 md:py-5 lg:px-5 lg:py-6 xl:px-6 xl:py-7 2xl:px-8 2xl:py-8">
-          <div className="mx-auto w-full max-w-full min-w-0 lg:max-w-[1400px] xl:max-w-[1600px] 2xl:max-w-[1800px]">
-            {/* Header: title + monitoring credits + Add Vendor */}
-            <header className="mb-8 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-              <div className="min-w-0">
-                <h1 className="text-2xl font-semibold tracking-tight text-foreground">
-                  Compliance
+          <div className="w-full max-w-full min-w-0 mx-auto lg:max-w-[1400px] xl:max-w-[1600px] 2xl:max-w-[1800px]">
+            <header className="mb-2 sm:mb-4 md:mb-5 lg:mb-6 xl:mb-8 min-w-0 border-b border-border pb-6">
+              <div className="flex flex-wrap items-baseline gap-3">
+                <h1 className="text-base font-semibold tracking-tight text-foreground sm:text-lg md:text-xl lg:text-2xl">
+                  Security Posture Dashboard
                 </h1>
-                <div className="mt-3 flex items-center gap-4 rounded-full border border-border bg-card/50 px-5 py-2.5 shadow-sm">
-                  <div className="h-2 w-20 overflow-hidden rounded bg-muted">
-                    <div className="h-full w-[40%] rounded bg-primary" />
-                  </div>
-                  <span className="text-sm font-semibold text-foreground">4 / 10 Vendors</span>
-                </div>
+                <Badge variant="secondary" className="text-xs font-medium">
+                  {tprmData.client}
+                </Badge>
               </div>
-              <Button onClick={() => setAddVendorOpen(true)} className="shrink-0">
-                <Plus className="mr-2 h-[18px] w-[18px]" />
-                Add Vendor
-              </Button>
+              <p className="mt-0.5 text-xs text-muted-foreground sm:text-sm">
+                Third-Party Risk Management Overview
+              </p>
             </header>
 
-            {/* KPI row: Gauge + 3 sparkline cards */}
-            <div className="mb-8 grid grid-cols-1 gap-6 sm:grid-cols-2 xl:grid-cols-4">
-              <div className="flex items-center gap-6 rounded-2xl border border-border bg-card p-6 transition-colors hover:border-primary/30 hover:shadow-md">
-                <div className="h-[140px] w-[140px] shrink-0">
-                  <ComplianceSecurityGauge score={KPI.avgScore} />
-                </div>
-                <div className="min-w-0">
-                  <p className="text-base font-medium text-muted-foreground">Overall Security Score</p>
-                  <span className="mt-1 inline-block rounded bg-emerald-500/10 px-2.5 py-1 text-sm font-medium text-emerald-600 dark:text-emerald-400">
-                    +2.4% vs last week
-                  </span>
-                </div>
-              </div>
-              <ComplianceKpiSparklineCard
-                value={KPI.highRisk}
-                label="High-Risk Vendors"
-                icon={<AlertTriangle className="h-6 w-6" />}
-                sparklineData={[{ v: 2 }, { v: 5 }, { v: 3 }, { v: 4 }, { v: 6 }, { v: 3 }]}
-                accentClass="bg-destructive/10 text-destructive"
-                strokeColor="#ef4444"
-                valueClass="text-destructive"
-              />
-              <ComplianceKpiSparklineCard
-                value={KPI.criticalFindings}
-                label="Critical Findings"
-                icon={<Activity className="h-6 w-6" />}
-                sparklineData={[{ v: 10 }, { v: 12 }, { v: 15 }, { v: 11 }, { v: 12 }, { v: 13 }]}
-                accentClass="bg-amber-500/10 text-amber-600 dark:text-amber-400"
-                strokeColor="#f59e0b"
-              />
-              <ComplianceKpiSparklineCard
-                value={KPI.totalVendors}
-                label="Total Vendors"
-                icon={<Users className="h-6 w-6" />}
-                sparklineData={[{ v: 40 }, { v: 41 }, { v: 41 }, { v: 42 }, { v: 42 }, { v: 42 }]}
-                accentClass="bg-primary/10 text-primary"
-                strokeColor="#6366f1"
-              />
-            </div>
-
-            {/* Main charts: Heatmap | Category + Tier */}
-            <div className="mb-8 grid grid-cols-1 gap-6 lg:grid-cols-3">
-              <div className="overflow-hidden rounded-2xl border border-border bg-card p-6 lg:col-span-2">
-                <h3 className="mb-4 text-lg font-semibold text-foreground">Vendor Risk Heatmap</h3>
-                <ComplianceVendorRiskHeatmap data={heatmapData} onVendorSelect={(id) => router.push(`/compliance/${id}`)} />
-              </div>
-              <div className="flex flex-col gap-6">
-                <div className="rounded-2xl border border-border bg-card p-6">
-                  <h3 className="mb-6 text-lg font-semibold text-foreground">Risk Category Breakdown</h3>
-                  <ComplianceRiskCategoryChart />
-                </div>
-                <div className="rounded-2xl border border-border bg-card p-6">
-                  <h3 className="mb-6 text-lg font-semibold text-foreground">Risk Tier Breakdown</h3>
-                  <ComplianceRiskTierPie />
-                </div>
-              </div>
-            </div>
-
-            {/* Exposure Intelligence */}
-            <h3 className="mb-4 text-lg font-semibold text-foreground">Exposure Intelligence</h3>
-            <div className="mb-8">
-              <ComplianceExposureCards />
-            </div>
-
-            {/* Vendor table */}
-            <div className="rounded-2xl border border-border bg-card p-6">
-              <div className="mb-6 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-                <h3 className="text-lg font-semibold text-foreground">All Vendors</h3>
-                <Input
-                  type="text"
-                  placeholder="Search vendors..."
-                  value={search}
-                  onChange={(e) => setSearch(e.target.value)}
-                  className="max-w-[300px]"
+            <div className="relative isolate grid grid-cols-12 gap-2.5 sm:gap-3 md:gap-3 lg:gap-4 xl:gap-5 2xl:gap-6 min-w-0">
+              <div className="col-span-12 grid grid-cols-1 gap-2.5 sm:grid-cols-2 sm:gap-3 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 min-w-0">
+                <TprmKpiCard
+                  title="Controls"
+                  value={totalControls}
+                  subtitle="SCF Framework"
+                  icon={<Shield className="h-6 w-6" />}
+                  accentColor="var(--chart-1)"
+                  loading={loading}
+                />
+                <TprmKpiCard
+                  title="Questions"
+                  value={totalQuestions}
+                  subtitle="Assessment Objectives"
+                  icon={<HelpCircle className="h-6 w-6" />}
+                  accentColor="var(--chart-2)"
+                  loading={loading}
+                />
+                <TprmKpiCard
+                  title="Evidence"
+                  value={`${evidenceCoverage}%`}
+                  subtitle="Coverage"
+                  trend={evidenceCoverage > 50 ? 'up' : 'down'}
+                  trendValue={evidenceCoverage > 50 ? '+5% this month' : 'Needs attention'}
+                  icon={<FileCheck className="h-6 w-6" />}
+                  accentColor="var(--chart-3)"
+                  loading={loading}
+                />
+                <TprmKpiCard
+                  title="Open Gaps"
+                  value={openGaps}
+                  subtitle="Require action"
+                  trend={openGaps > 50 ? 'down' : 'up'}
+                  trendValue={openGaps > 50 ? 'Critical' : 'Improving'}
+                  icon={<AlertTriangle className="h-6 w-6" />}
+                  accentColor="var(--destructive)"
+                  loading={loading}
+                />
+                <TprmKpiCard
+                  title="Vendors"
+                  value={totalVendors}
+                  subtitle="Third Parties"
+                  icon={<Building2 className="h-6 w-6" />}
+                  accentColor="var(--chart-4)"
+                  loading={loading}
+                />
+                <TprmKpiCard
+                  title="Audit Ready"
+                  value={`${Math.round(auditReadiness)}%`}
+                  subtitle="Compliance Score"
+                  trend={auditReadiness >= 70 ? 'up' : 'neutral'}
+                  trendValue={auditReadiness >= 70 ? 'On track' : 'In progress'}
+                  icon={<CheckCircle className="h-6 w-6" />}
+                  accentColor="var(--chart-5)"
+                  loading={loading}
                 />
               </div>
-              <div className="overflow-x-auto">
-                <table className="w-full border-collapse">
-                  <thead>
-                    <tr className="border-b border-border">
-                      <th className="pb-3 text-left text-xs font-semibold uppercase tracking-wider text-muted-foreground">Vendor Name</th>
-                      <th className="pb-3 text-left text-xs font-semibold uppercase tracking-wider text-muted-foreground">Industry</th>
-                      <th className="pb-3 text-left text-xs font-semibold uppercase tracking-wider text-muted-foreground">Score</th>
-                      <th className="pb-3 text-left text-xs font-semibold uppercase tracking-wider text-muted-foreground">Risk Tier</th>
-                      <th className="pb-3 text-left text-xs font-semibold uppercase tracking-wider text-muted-foreground">Tags</th>
-                      <th className="pb-3 text-left text-xs font-semibold uppercase tracking-wider text-muted-foreground">Last Scan</th>
-                      <th className="pb-3 text-left text-xs font-semibold uppercase tracking-wider text-muted-foreground">Action</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {filteredVendors.map((v) => (
-                      <tr key={v.id} className="border-b border-border/50 transition-colors hover:bg-muted/20">
-                        <td className="py-4 text-sm font-medium text-foreground">{v.name}</td>
-                        <td className="py-4 text-sm text-muted-foreground">{v.industry}</td>
-                        <td className="py-4">
-                          <span
-                            className={`inline-block min-w-10 rounded-md border px-3 py-1.5 text-center text-sm font-semibold ${scoreBadgeClass(v.score)}`}
-                          >
-                            {v.score}
-                          </span>
-                        </td>
-                        <td className="py-4">
-                          <Select value={v.tier} onValueChange={(val) => handleTierChange(v.id, val as RiskTier)}>
-                            <SelectTrigger className={`w-[120px] border ${tierSelectClass(v.tier)}`}>
-                              <SelectValue />
-                            </SelectTrigger>
-                            <SelectContent>
-                              <SelectItem value="Low">Low</SelectItem>
-                              <SelectItem value="Medium">Medium</SelectItem>
-                              <SelectItem value="High">High</SelectItem>
-                              <SelectItem value="Critical">Critical</SelectItem>
-                            </SelectContent>
-                          </Select>
-                        </td>
-                        <td className="py-4">
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            {v.tags.map((t, idx) => (
-                              <span
-                                key={idx}
-                                className="cursor-pointer rounded-full border border-border bg-muted/50 px-2 py-0.5 text-xs transition-colors hover:bg-muted"
-                                onClick={() => setSelectedTag({ vendorId: v.id, index: idx, text: t })}
-                              >
-                                {t}
-                              </span>
-                            ))}
-                            <button
-                              type="button"
-                              className="flex h-5 w-5 items-center justify-center rounded-full border border-border bg-muted/50 text-foreground transition-colors hover:bg-muted"
-                              onClick={() => setTagModalVendorId(v.id)}
-                              title="Add Tag"
-                            >
-                              <Plus className="h-2.5 w-2.5" />
-                            </button>
-                          </div>
-                        </td>
-                        <td className="py-4 text-sm text-muted-foreground">{v.date}</td>
-                        <td className="py-4">
-                          <Button asChild variant="secondary" size="sm">
-                            <Link href={`/compliance/${v.id}`}>View</Link>
-                          </Button>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </div>
 
-            <ComplianceAddVendorModal open={addVendorOpen} onOpenChange={setAddVendorOpen} />
-            <ComplianceTagEditModal
-              open={tagModalVendorId != null}
-              onOpenChange={(open) => !open && setTagModalVendorId(null)}
-              vendorName={vendors.find((x) => x.id === tagModalVendorId)?.name}
-              onSave={handleSaveTags}
-            />
-            <ComplianceTagActionModal
-              open={selectedTag != null}
-              onOpenChange={(open) => !open && setSelectedTag(null)}
-              tagData={selectedTag}
-              onUpdate={handleUpdateTag}
-              onDelete={handleDeleteTag}
-            />
+              <div className="col-span-12 grid grid-cols-1 gap-2.5 sm:gap-3 md:gap-4 lg:grid-cols-3 lg:gap-4 min-w-0">
+                <div className="rounded-lg border border-border bg-card p-3 sm:p-4 md:p-5 lg:col-span-2 min-w-0 overflow-hidden">
+                  <h2 className="text-sm font-semibold text-foreground sm:text-base">
+                    Security Posture by Domain
+                  </h2>
+                  <p className="mt-0.5 sm:mt-1 text-xs text-muted-foreground">
+                    Control implementation across 6 super-domains
+                  </p>
+                  <div className="mt-3 sm:mt-4 md:mt-5">
+                    <TprmSecurityPostureChart data={superDomainData} loading={loading} />
+                  </div>
+                </div>
+
+                <div className="space-y-2.5 sm:space-y-3 md:space-y-4 min-w-0">
+                  <div className="rounded-lg border border-border bg-card p-3 sm:p-4 md:p-5 min-w-0 overflow-hidden">
+                    <h2 className="text-sm font-semibold text-foreground sm:text-base">
+                      Evidence Health
+                    </h2>
+                    <div className="mt-3 sm:mt-4">
+                      <TprmEvidenceHealthChart
+                        valid={Math.round(totalQuestions * 0.6)}
+                        dueSoon={Math.round(totalQuestions * 0.2)}
+                        overdue={Math.round(totalQuestions * 0.15)}
+                        expired={Math.round(totalQuestions * 0.05)}
+                        loading={loading}
+                      />
+                    </div>
+                  </div>
+                  <div className="rounded-lg border border-border bg-card p-3 sm:p-4 md:p-5 min-w-0 overflow-hidden">
+                    <h2 className="text-sm font-semibold text-foreground sm:text-base">
+                      Vendor Risk Exposure
+                    </h2>
+                    <div className="mt-3 sm:mt-4">
+                      <TprmVendorRiskPanel data={vendorRiskData} loading={loading} />
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <div className="col-span-12 rounded-lg border border-border bg-card p-3 sm:p-4 md:p-5 min-w-0 overflow-hidden">
+                <h2 className="text-sm font-semibold text-foreground sm:text-base">
+                  Control Distribution
+                </h2>
+                <p className="mt-1 text-xs text-muted-foreground">
+                  By super-domain
+                </p>
+                <div className="mt-3 sm:mt-4 grid grid-cols-2 gap-2 sm:gap-3 sm:grid-cols-3 md:grid-cols-6 min-w-0">
+                  {superDomainData.map((domain) => {
+                    const total = domain.implemented + domain.missingEvidence + domain.gaps
+                    return (
+                      <div
+                        key={domain.name}
+                        className="flex flex-col rounded-lg border border-border bg-muted/20 p-2.5 sm:p-3 min-w-0"
+                      >
+                        <span
+                          className="mb-1.5 sm:mb-2 inline-block h-2 w-2 shrink-0 rounded-full"
+                          style={{ backgroundColor: domain.color }}
+                        />
+                        <span className="text-base sm:text-lg md:text-xl font-semibold tabular-nums text-foreground">{total}</span>
+                        <span className="mt-0.5 text-xs text-muted-foreground truncate">{domain.shortName}</span>
+                      </div>
+                    )
+                  })}
+                </div>
+              </div>
+
+              <Card className="col-span-12 min-w-0 overflow-hidden">
+                <CardHeader className="border-b border-border p-3 sm:p-4 md:p-6">
+                  <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between min-w-0">
+                    <div className="min-w-0">
+                      <CardTitle className="text-sm font-semibold sm:text-base">
+                        Vendor Portfolio
+                      </CardTitle>
+                      <p className="mt-1 text-xs text-muted-foreground">
+                        Review scores, findings, and ownership for each monitored partner.
+                      </p>
+                    </div>
+                    <Button asChild variant="outline" size="sm" className="shrink-0 w-full sm:w-auto">
+                      <Link href="/compliance/schedule">Schedule reviews</Link>
+                    </Button>
+                  </div>
+                </CardHeader>
+                <CardContent className="space-y-3 sm:space-y-4 p-3 sm:p-4 md:p-6">
+                  {tprmData.vendors.map((vendor) => {
+                    const scoreBadge = getScoreBadge(vendor.score)
+                    return (
+                      <div key={vendor.id} className="rounded-lg border border-border bg-muted/10 p-3 sm:p-4 min-w-0 overflow-hidden">
+                        <div className="flex flex-col gap-3 sm:gap-4">
+                          <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between min-w-0">
+                            <div className="min-w-0 flex-1">
+                              <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+                                <h3 className="text-sm font-semibold text-foreground sm:text-base truncate">{vendor.name}</h3>
+                                <Badge variant="secondary" className="text-xs shrink-0">{vendor.category}</Badge>
+                                <Badge variant="outline" className={scoreBadge.className}>
+                                  {scoreBadge.label}
+                                </Badge>
+                                <Badge variant="outline" className="capitalize">
+                                  {vendor.status}
+                                </Badge>
+                              </div>
+                              <p className="mt-0.5 text-xs text-muted-foreground sm:text-sm truncate">
+                                Owner: {vendor.owner} · {vendor.id}
+                              </p>
+                            </div>
+                            <div className="flex flex-wrap items-center gap-2 shrink-0">
+                              <Button asChild variant="outline" size="sm" className="flex-1 sm:flex-none bg-transparent min-w-0">
+                                <Link href={`/compliance/${vendor.id}/report`} className="truncate">View report</Link>
+                              </Button>
+                              <Button asChild size="sm" className="flex-1 sm:flex-none min-w-0">
+                                <Link href={`/compliance/${vendor.id}/risk-plan`} className="flex items-center justify-center truncate">
+                                  Risk plan
+                                  <ChevronRight className="ml-1.5 h-4 w-4 shrink-0" />
+                                </Link>
+                              </Button>
+                            </div>
+                          </div>
+                          <Separator className="border-border" />
+                          <div className="grid grid-cols-1 gap-3 min-[480px]:grid-cols-2 sm:grid-cols-3 sm:gap-4 text-xs sm:text-sm min-w-0">
+                            <div className="min-w-0">
+                              <p className="text-xs text-muted-foreground">Security Score</p>
+                              <div className="mt-1.5 font-semibold tabular-nums text-foreground text-base sm:text-lg md:text-xl">{vendor.score}</div>
+                            </div>
+                            <div className="min-w-0">
+                              <p className="text-xs text-muted-foreground">Findings</p>
+                              <p className="mt-1.5 font-medium text-foreground wrap-break-word">
+                                Critical {vendor.findings.critical} · High {vendor.findings.high} · Medium {vendor.findings.medium}
+                              </p>
+                            </div>
+                            <div className="min-w-0 min-[480px]:col-span-2 sm:col-span-1">
+                              <p className="text-xs text-muted-foreground">Last Review</p>
+                              <div className="mt-1.5 flex items-center gap-2 font-medium text-foreground">
+                                <Calendar className="h-3.5 w-3.5 shrink-0 text-muted-foreground sm:h-4 sm:w-4" />
+                                {formatDate(vendor.lastReview)}
+                              </div>
+                              <p className="mt-0.5 text-xs text-muted-foreground">Cadence: {tprmData.reviewCadence}</p>
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                    )
+                  })}
+                </CardContent>
+              </Card>
+            </div>
           </div>
         </main>
       </div>

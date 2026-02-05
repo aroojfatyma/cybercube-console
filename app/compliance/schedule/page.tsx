@@ -1,15 +1,15 @@
-import { NavSidebar } from "@/components/nav-sidebar"
-import { TopHeader } from "@/components/top-header"
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
-import { Badge } from "@/components/ui/badge"
-import { Button } from "@/components/ui/button"
-import { Calendar, Clock, Plus } from "lucide-react"
-import Link from "next/link"
+import { NavSidebar } from '@/components/nav-sidebar'
+import { TopHeader } from '@/components/top-header'
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
+import { Calendar, Clock, Plus } from 'lucide-react'
+import Link from 'next/link'
 
 const schedule = [
-  { id: "REV-1001", vendor: "Cloud Harbor", date: "2024-06-12", time: "10:00 AM", cadence: "Quarterly" },
-  { id: "REV-1002", vendor: "SignalPay", date: "2024-06-18", time: "02:00 PM", cadence: "Quarterly" },
-  { id: "REV-1003", vendor: "Pulse CRM", date: "2024-06-22", time: "09:00 AM", cadence: "Monthly" },
+  { id: 'REV-1001', vendor: 'Cloud Harbor', date: '2024-06-12', time: '10:00 AM', cadence: 'Quarterly' },
+  { id: 'REV-1002', vendor: 'SignalPay', date: '2024-06-18', time: '02:00 PM', cadence: 'Quarterly' },
+  { id: 'REV-1003', vendor: 'Pulse CRM', date: '2024-06-22', time: '09:00 AM', cadence: 'Monthly' },
 ]
 
 export default function ComplianceSchedulePage() {

@@ -1,44 +1,44 @@
-import { NavSidebar } from "@/components/nav-sidebar"
-import { TopHeader } from "@/components/top-header"
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
-import { Badge } from "@/components/ui/badge"
-import { Button } from "@/components/ui/button"
-import { Progress } from "@/components/ui/progress"
-import { Separator } from "@/components/ui/separator"
-import { ArrowLeft, FileBarChart, ShieldCheck, ShieldAlert } from "lucide-react"
-import Link from "next/link"
+import { NavSidebar } from '@/components/nav-sidebar'
+import { TopHeader } from '@/components/top-header'
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
+import { Progress } from '@/components/ui/progress'
+import { Separator } from '@/components/ui/separator'
+import { ArrowLeft, FileBarChart, ShieldCheck, ShieldAlert } from 'lucide-react'
+import Link from 'next/link'
 
 const reportData = {
   executiveSummary:
-    "Security posture remains stable with targeted improvements needed across identity governance and encryption hygiene.",
+    'Security posture remains stable with targeted improvements needed across identity governance and encryption hygiene.',
   domains: [
-    { name: "Identity & Access", score: 78, risk: "Medium" },
-    { name: "Data Protection", score: 82, risk: "Medium" },
-    { name: "Infrastructure", score: 91, risk: "Low" },
-    { name: "App Security", score: 74, risk: "Medium" },
+    { name: 'Identity & Access', score: 78, risk: 'Medium' },
+    { name: 'Data Protection', score: 82, risk: 'Medium' },
+    { name: 'Infrastructure', score: 91, risk: 'Low' },
+    { name: 'App Security', score: 74, risk: 'Medium' },
   ],
   highlights: [
-    "Implemented MFA for 92% of privileged users",
-    "Reduced exposed endpoints by 35% since last review",
-    "Pending: formalize key rotation SLA",
+    'Implemented MFA for 92% of privileged users',
+    'Reduced exposed endpoints by 35% since last review',
+    'Pending: formalize key rotation SLA',
   ],
   findings: [
-    { id: "R-1001", severity: "Critical", title: "Key rotation SLA missing", status: "Open" },
-    { id: "R-1002", severity: "High", title: "Backup encryption gaps", status: "In progress" },
-    { id: "R-1003", severity: "Medium", title: "Legacy TLS endpoints", status: "Open" },
+    { id: 'R-1001', severity: 'Critical', title: 'Key rotation SLA missing', status: 'Open' },
+    { id: 'R-1002', severity: 'High', title: 'Backup encryption gaps', status: 'In progress' },
+    { id: 'R-1003', severity: 'Medium', title: 'Legacy TLS endpoints', status: 'Open' },
   ],
 }
 
 const getRiskBadge = (risk: string) => {
-  if (risk === "Low") return "secondary"
-  if (risk === "Medium") return "default"
-  return "destructive"
+  if (risk === 'Low') return 'secondary'
+  if (risk === 'Medium') return 'default'
+  return 'destructive'
 }
 
 const getSeverityBadge = (severity: string) => {
-  if (severity === "Critical") return "destructive"
-  if (severity === "High") return "default"
-  return "secondary"
+  if (severity === 'Critical') return 'destructive'
+  if (severity === 'High') return 'default'
+  return 'secondary'
 }
 
 export default function ComplianceReportPage({ params }: { params: { id: string } }) {

@@ -12,6 +12,7 @@ import {
   AlertTriangle,
   ClipboardCheck,
   ShieldCheck,
+  ShieldAlert,
   Activity,
   FileBarChart,
   Building2,
@@ -70,8 +71,9 @@ const navGroups = [
   {
     title: "Risk & Governance",
     items: [
+      { icon: ShieldAlert, label: "Vendor Risk", href: "/vendor-risk" },
       { icon: ShieldCheck, label: "Compliance", href: "/compliance" },
-      { icon: FileBarChart, label: "Reports", href: "/reports" },
+      { icon: FileBarChart, label: "Risk Reports", href: "/reports" },
     ],
   },
   {

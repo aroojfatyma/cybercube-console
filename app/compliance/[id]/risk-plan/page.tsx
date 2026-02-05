@@ -1,30 +1,30 @@
-import { NavSidebar } from "@/components/nav-sidebar"
-import { TopHeader } from "@/components/top-header"
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
-import { Badge } from "@/components/ui/badge"
-import { Button } from "@/components/ui/button"
-import { Progress } from "@/components/ui/progress"
-import { Separator } from "@/components/ui/separator"
-import { ArrowLeft, CheckCircle2, ClipboardList, Clock } from "lucide-react"
-import Link from "next/link"
+import { NavSidebar } from '@/components/nav-sidebar'
+import { TopHeader } from '@/components/top-header'
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
+import { Progress } from '@/components/ui/progress'
+import { Separator } from '@/components/ui/separator'
+import { ArrowLeft, CheckCircle2, ClipboardList, Clock } from 'lucide-react'
+import Link from 'next/link'
 
 const riskPlan = {
-  title: "Vendor Risk Remediation Plan",
+  title: 'Vendor Risk Remediation Plan',
   progress: 58,
-  owner: "Third Party Risk Team",
-  dueDate: "2024-06-30",
+  owner: 'Third Party Risk Team',
+  dueDate: '2024-06-30',
   tasks: [
-    { id: "T-1", title: "Finalize key rotation policy", status: "In progress" },
-    { id: "T-2", title: "Encrypt backups at rest", status: "Not started" },
-    { id: "T-3", title: "Disable legacy TLS endpoints", status: "In progress" },
-    { id: "T-4", title: "Expand MFA coverage", status: "Done" },
+    { id: 'T-1', title: 'Finalize key rotation policy', status: 'In progress' },
+    { id: 'T-2', title: 'Encrypt backups at rest', status: 'Not started' },
+    { id: 'T-3', title: 'Disable legacy TLS endpoints', status: 'In progress' },
+    { id: 'T-4', title: 'Expand MFA coverage', status: 'Done' },
   ],
 }
 
 const statusBadge = (status: string) => {
-  if (status === "Done") return "secondary"
-  if (status === "In progress") return "default"
-  return "outline"
+  if (status === 'Done') return 'secondary'
+  if (status === 'In progress') return 'default'
+  return 'outline'
 }
 
 export default function ComplianceRiskPlanPage({ params }: { params: { id: string } }) {
