@@ -789,6 +789,8 @@ export default function IdentifiersPage() {
   const [scanConfigModalOpen, setScanConfigModalOpen] = useState(false)
   const [scanConfigTarget, setScanConfigTarget] = useState<{ type: "keyword" | "vvip"; id: string } | null>(null)
   const [scanConfigForm, setScanConfigForm] = useState<Record<string, string>>({})
+  /** Per-section (incident type) active/paused override; used by the top-right toggle. */
+  const [sectionStatusOverrides, setSectionStatusOverrides] = useState<Record<string, "Active" | "Paused">>({})
 
   // Get current section
   const currentSection = useMemo(
@@ -814,7 +816,27 @@ export default function IdentifiersPage() {
 
   const activeType = getActiveType
   const activeConfig = incidentTypeConfigs.find((type) => type.key === activeType) ?? incidentTypeConfigs[0]
+  const resolvedSectionStatus = sectionStatusOverrides[activeType] ?? activeConfig.status
   const keywords = keywordStore[activeType] ?? []
+
+  const sectionStatusByLabel = useMemo(() => {
+    const out: Record<string, "Active" | "Paused"> = {}
+    for (const section of identifierSections) {
+      const sectionMap = sectionToIncidentTypeMap[section.label]
+      if (!sectionMap) {
+        out[section.label] = "Active"
+        continue
+      }
+      const typeKeys = [...new Set(Object.values(sectionMap))]
+      const statuses = typeKeys.map((typeKey) => {
+        const config = incidentTypeConfigs.find((t) => t.key === typeKey)
+        return sectionStatusOverrides[typeKey] ?? config?.status ?? "Active"
+      })
+      out[section.label] = statuses.some((s) => s === "Active") ? "Active" : "Paused"
+    }
+    return out
+  }, [sectionStatusOverrides])
+
   const isVvip = activeType === "vvip-impersonation"
   const isBrandImpersonation = activeType === "brand-impersonation"
   const supportsKeywordTypes = activeType === "phishing" || activeType === "cloned-sites"
@@ -1119,6 +1141,12 @@ export default function IdentifiersPage() {
     toast({ title: "Keyword approved", description: "Status set to Active." })
   }
 
+  const updateVvipProfileStatus = (profileId: string, status: KeywordStatus) => {
+    setVvipProfiles((prev) =>
+      prev.map((p) => (p.id === profileId ? { ...p, status } : p)),
+    )
+  }
+
   const approveVvipProfile = (profileId: string) => {
     setVvipProfiles((prev) =>
       prev.map((p) => (p.id === profileId ? { ...p, status: "Active" as KeywordStatus } : p)),
@@ -1295,6 +1323,7 @@ export default function IdentifiersPage() {
           sections={identifierSections}
           activeSection={activeSection}
           onSectionChange={handleSectionChange}
+          sectionStatusByLabel={sectionStatusByLabel}
         />
 
         <Card className="border-border/70 bg-card/70">
@@ -1305,8 +1334,14 @@ export default function IdentifiersPage() {
                 <p className="text-sm text-muted-foreground">{activeConfig.description}</p>
               </div>
               <div className="flex items-center gap-3">
-                <span className="text-xs text-muted-foreground">Active</span>
-                <Switch checked={activeConfig.status === "Active"} />
+                <span className="text-xs text-muted-foreground">{resolvedSectionStatus === "Active" ? "Active" : "Inactive"}</span>
+                <Switch
+                  checked={resolvedSectionStatus === "Active"}
+                  onCheckedChange={(checked) => {
+                    const next = checked ? "Active" : "Paused"
+                    setSectionStatusOverrides((prev) => ({ ...prev, [activeType]: next }))
+                  }}
+                />
               </div>
             </div>
             
@@ -1326,14 +1361,18 @@ export default function IdentifiersPage() {
             )}
             
             <div className="flex items-center gap-2 text-xs text-muted-foreground">
+              <span className="text-muted-foreground">Frequency guidance</span>
               <Tooltip>
                 <TooltipTrigger asChild>
-                  <button type="button" className="flex items-center gap-1 text-muted-foreground hover:text-foreground">
-                    <span className="rounded-full border border-border/70 px-2 py-0.5">i</span>
-                    Frequency guidance
+                  <button
+                    type="button"
+                    className="rounded-full border border-border/70 px-2 py-0.5 text-muted-foreground hover:text-foreground focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2"
+                    aria-label="Frequency guidance"
+                  >
+                    i
                   </button>
                 </TooltipTrigger>
-                <TooltipContent>
+                <TooltipContent side="right" align="center" sideOffset={8} className="max-w-[280px]">
                   Scan frequency defines how often identifiers are checked. Use every hour for critical
                   coverage, daily or weekly for routine monitoring, monthly for lighter checks, and custom for precision timing.
                 </TooltipContent>
@@ -1444,7 +1483,17 @@ export default function IdentifiersPage() {
                                 <p className="text-base font-semibold text-foreground">{profile.name}</p>
                               </div>
                               <div className="flex flex-wrap items-center gap-2">
-                                <Badge variant="outline">{profile.status}</Badge>
+                                <div className="flex items-center gap-2">
+                                  <span className="text-xs text-muted-foreground whitespace-nowrap">
+                                    {profile.status === "Active" ? "Active" : "Inactive"}
+                                  </span>
+                                  <Switch
+                                    checked={profile.status === "Active"}
+                                    onCheckedChange={(checked) =>
+                                      updateVvipProfileStatus(profile.id, checked ? "Active" : "Inactive")
+                                    }
+                                  />
+                                </div>
                                 <Button
                                   size="sm"
                                   variant="outline"
@@ -1505,7 +1554,7 @@ export default function IdentifiersPage() {
                               )}
                             </div>
                             <div className="flex flex-wrap gap-2 pt-1 border-t border-border/50">
-                          {(profile.status === "Under Review" || profile.status === "Inactive") && (
+                          {profile.status === "Under Review" && (
                             <Tooltip>
                               <TooltipTrigger asChild>
                                 <Button size="icon" variant="ghost" className="h-8 w-8 text-emerald-600 hover:text-emerald-700 hover:bg-emerald-50 dark:text-emerald-400 dark:hover:text-emerald-300 dark:hover:bg-emerald-950/50" onClick={() => approveVvipProfile(profile.id)} aria-label="Approve">
@@ -1588,12 +1637,20 @@ export default function IdentifiersPage() {
                               <span className="uppercase tracking-wide text-[10px]">Date: </span>
                               <span className="text-foreground">{entry.updatedAt ?? "—"}</span>
                             </p>
-                            <p className="text-muted-foreground">
-                              <span className="uppercase tracking-wide text-[10px]">Status: </span>
-                              <Badge variant="outline" className="text-xs">{entry.status}</Badge>
-                            </p>
+                            <div className="flex items-center gap-2">
+                              <span className="text-muted-foreground uppercase tracking-wide text-[10px]">Status: </span>
+                              <span className="text-xs text-muted-foreground whitespace-nowrap">
+                                {entry.status === "Active" ? "Active" : "Inactive"}
+                              </span>
+                              <Switch
+                                checked={entry.status === "Active"}
+                                onCheckedChange={(checked) =>
+                                  updateKeywordStatus(entry.id, checked ? "Active" : "Inactive")
+                                }
+                              />
+                            </div>
                             <div className="flex flex-wrap gap-2 pt-2">
-                          {(entry.status === "Under Review" || entry.status === "Inactive") && (
+                          {entry.status === "Under Review" && (
                             <Tooltip>
                               <TooltipTrigger asChild>
                                 <Button size="icon" variant="ghost" className="h-8 w-8 text-emerald-600 hover:text-emerald-700 hover:bg-emerald-50 dark:text-emerald-400 dark:hover:text-emerald-300 dark:hover:bg-emerald-950/50" onClick={() => approveKeyword(entry.id)} aria-label="Approve">
@@ -1705,7 +1762,6 @@ export default function IdentifiersPage() {
                         </TableHead>
                         <TableHead>Organization</TableHead>
                         <TableHead>Added By</TableHead>
-                        <TableHead>Date</TableHead>
                         {showsLocationColumn && <TableHead>Location</TableHead>}
                         {isRogueApps && <TableHead>Legit App URL</TableHead>}
                         {supportsKeywordTypes && <TableHead>Entry Type</TableHead>}
@@ -1719,6 +1775,7 @@ export default function IdentifiersPage() {
                           <TableHead>Scan Frequency</TableHead>
                         )}
                         <TableHead>Status</TableHead>
+                        <TableHead>Date</TableHead>
                         <TableHead className="text-right">Actions</TableHead>
                       </TableRow>
                     </TableHeader>
@@ -1729,7 +1786,7 @@ export default function IdentifiersPage() {
                         return (
                         <TableRow
                           key={entry.id}
-                          className={cn("text-sm", config?.rowClass)}
+                          className="text-sm"
                         >
                           <TableCell className="font-mono text-xs text-foreground">{entry.value}</TableCell>
                           <TableCell className="text-xs text-muted-foreground">
@@ -1737,9 +1794,6 @@ export default function IdentifiersPage() {
                           </TableCell>
                           <TableCell className="text-xs text-muted-foreground">
                             {entry.addedBy ?? "—"}
-                          </TableCell>
-<TableCell className="text-xs text-muted-foreground">
-                              {entry.updatedAt ?? "—"}
                           </TableCell>
                           {showsLocationColumn && (
                             <TableCell className="text-xs text-muted-foreground">
@@ -1802,23 +1856,24 @@ export default function IdentifiersPage() {
                             <TableCell>{formatFrequency(entry.frequency, entry.customTime)}</TableCell>
                           )}
                           <TableCell>
-                            <Select
-                              value={entry.status}
-                              onValueChange={(value) => updateKeywordStatus(entry.id, value as KeywordStatus)}
-                            >
-                              <SelectTrigger className="h-8 w-[120px] border-0 bg-transparent shadow-none hover:bg-muted/50">
-                                <SelectValue />
-                              </SelectTrigger>
-                              <SelectContent>
-                                {statusOptions.map((s) => (
-                                  <SelectItem key={s} value={s}>{s}</SelectItem>
-                                ))}
-                              </SelectContent>
-                            </Select>
+                            <div className="flex items-center gap-2">
+                              <span className="text-xs text-muted-foreground whitespace-nowrap">
+                                {entry.status === "Active" ? "Active" : "Inactive"}
+                              </span>
+                              <Switch
+                                checked={entry.status === "Active"}
+                                onCheckedChange={(checked) =>
+                                  updateKeywordStatus(entry.id, checked ? "Active" : "Inactive")
+                                }
+                              />
+                            </div>
+                          </TableCell>
+                          <TableCell className="text-xs text-muted-foreground">
+                            {entry.updatedAt ?? "—"}
                           </TableCell>
                           <TableCell className="text-right">
                             <div className="flex justify-end gap-2">
-                              {(entry.status === "Under Review" || entry.status === "Inactive") && (
+                              {entry.status === "Under Review" && (
                                 <Tooltip>
                                   <TooltipTrigger asChild>
                                     <Button size="icon" variant="ghost" className="h-8 w-8 text-emerald-600 hover:text-emerald-700 hover:bg-emerald-50 dark:text-emerald-400 dark:hover:text-emerald-300 dark:hover:bg-emerald-950/50" onClick={() => approveKeyword(entry.id)} aria-label="Approve">

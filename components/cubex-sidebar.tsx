@@ -83,7 +83,7 @@ export function CubeXSidebar() {
   const { open, toggle } = useSidebarState()
   const { user } = useAuth()
   const { theme } = useTheme()
-  
+
   const userInitials = useMemo(() => getUserInitials(user), [user])
   const userDisplayName = useMemo(() => {
     if (!user) return "User"
