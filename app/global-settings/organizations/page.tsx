@@ -293,7 +293,6 @@ export default function GlobalOrganizationsPage() {
               </span>
             </Button>
           )}
-          <Badge variant="secondary" className="text-[10px] sm:text-xs md:text-sm whitespace-normal sm:whitespace-nowrap">Applies across DRP + EASM immediately</Badge>
         </div>
       </div>
 
@@ -301,7 +300,7 @@ export default function GlobalOrganizationsPage() {
         <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div className="min-w-0 flex-1">
             <CardTitle className="text-base sm:text-lg">Organizations</CardTitle>
-            <p className="text-xs sm:text-sm text-muted-foreground">Central registry of organizations across all platforms.</p>
+            <p className="text-xs sm:text-sm text-muted-foreground">Central registry of organizations.</p>
           </div>
           <Button asChild size="sm" className="w-full sm:w-auto flex-shrink-0">
             <Link href="/global-settings/organizations/new">

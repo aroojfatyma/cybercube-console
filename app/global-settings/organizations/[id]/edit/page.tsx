@@ -7,7 +7,7 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
-import { Building2, FileCheck2, Loader2 } from "lucide-react"
+import { Building2, Loader2 } from "lucide-react"
 import { apiClient } from "@/lib/api-client"
 import { toast } from "sonner"
 import { Label } from "@/components/ui/label"
@@ -128,9 +128,8 @@ export default function EditOrganizationPage() {
         <Building2 className="h-5 w-5" />
         <div>
           <h1 className="text-3xl font-bold">Edit Organization</h1>
-          <p className="text-sm text-muted-foreground">Update organization profile. Changes apply globally across all products.</p>
+          <p className="text-sm text-muted-foreground">Update organization profile.</p>
         </div>
-        <Badge variant="secondary">Applies globally</Badge>
       </div>
 
       <div className="grid gap-6 xl:grid-cols-[1.1fr_0.9fr]">
@@ -205,13 +204,6 @@ export default function EditOrganizationPage() {
           </CardContent>
         </Card>
       </div>
-
-      <Card className="border border-border bg-muted/20">
-        <CardContent className="flex items-center gap-3 p-4 text-sm text-muted-foreground">
-          <FileCheck2 className="h-4 w-4" />
-          Changes apply across CubeSight + CubeX + CubeIntel immediately.
-        </CardContent>
-      </Card>
 
       <form onSubmit={handleSubmit}>
         <div className="flex flex-wrap justify-end gap-2">
