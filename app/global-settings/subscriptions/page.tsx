@@ -226,6 +226,7 @@ export default function GlobalSubscriptionsPage() {
             <Table>
               <TableHeader>
                 <TableRow>
+                  <TableHead>Subscription ID</TableHead>
                   <TableHead>Subscription Name</TableHead>
                   <TableHead>Status</TableHead>
                   <TableHead>Term</TableHead>
@@ -240,19 +241,22 @@ export default function GlobalSubscriptionsPage() {
               <TableBody>
                 {isLoading ? (
                   <TableRow>
-                    <TableCell colSpan={9} className="text-center py-8 text-muted-foreground">
+                    <TableCell colSpan={10} className="text-center py-8 text-muted-foreground">
                       Loading subscriptions...
                     </TableCell>
                   </TableRow>
                 ) : filtered.length === 0 ? (
                   <TableRow>
-                    <TableCell colSpan={9} className="text-center py-8 text-muted-foreground">
+                    <TableCell colSpan={10} className="text-center py-8 text-muted-foreground">
                       No subscriptions found
                     </TableCell>
                   </TableRow>
                 ) : (
                   filtered.map((sub) => (
                     <TableRow key={sub.id} className="text-xs sm:text-sm">
+                      <TableCell className="text-muted-foreground font-mono text-[10px] sm:text-xs">
+                        {sub.id ?? '—'}
+                      </TableCell>
                       <TableCell>
                         <p className="font-semibold text-foreground break-words">{sub.name || 'Unnamed Subscription'}</p>
                       </TableCell>
