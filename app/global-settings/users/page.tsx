@@ -85,9 +85,9 @@ export default function GlobalUsersPage() {
   const [viewingUser, setViewingUser] = useState<User | null>(null)
   const [isViewDialogOpen, setIsViewDialogOpen] = useState(false)
   const [editingUser, setEditingUser] = useState<User | null>(null)
-  const [isEditDialogOpen, setIsEditDialogOpen] = useState(false)
-  const [editUserRole, setEditUserRole] = useState("")
   const [isSavingEdit, setIsSavingEdit] = useState(false)
+  const [isLoadingEditPrefill, setIsLoadingEditPrefill] = useState(false)
+  const isEditMode = Boolean(editingUser?.id && isCreateOpen)
   const [subscriptions, setSubscriptions] = useState<Subscription[]>([])
   const [isLoadingSubscriptions, setIsLoadingSubscriptions] = useState(false)
   const fetchingSubscriptionsRef = useRef(false)
@@ -527,6 +527,91 @@ export default function GlobalUsersPage() {
   const goNext = () => setStepIndex((prev) => Math.min(steps.length - 1, prev + 1))
   const goBack = () => setStepIndex((prev) => Math.max(0, prev - 1))
 
+  // Prefill form when opening dialog in edit mode
+  useEffect(() => {
+    if (!isCreateOpen || !editingUser?.id) return
+    const uid = editingUser.id
+    let cancelled = false
+    setIsLoadingEditPrefill(true)
+    const roleInternalToDisplay: Record<string, string> = {
+      internal_trainee: 'Trainee',
+      internal_security_analyst: 'Security Analyst',
+      internal_super_admin: 'Super Admin',
+    }
+    const roleClientToDisplay: Record<string, string> = {
+      client_view_only: 'View-Only',
+      client_custom: 'Custom',
+      client_admin: 'Admin',
+    }
+    ;(async () => {
+      try {
+        const [userRes, bindingsRes] = await Promise.all([
+          apiClient.get<Record<string, unknown>>(`/users/${uid}`),
+          apiClient.get<Array<{ scopeType: string; scopeId: number; roleClient?: string }>>(`/users/${uid}/bindings`),
+        ])
+        if (cancelled) return
+        const user = userRes.error ? null : (userRes.data as Record<string, unknown>)
+        const bindings = bindingsRes.error || !Array.isArray(bindingsRes.data) ? [] : (bindingsRes.data as Array<{ scopeType: string; scopeId: number; roleClient?: string }>)
+        if (!user) return
+        const userTypeVal = (user.userType ?? user.type ?? editingUser.type ?? '').toString().toLowerCase()
+        const isInternal = userTypeVal === 'internal' || userTypeVal.includes('internal')
+        if (isInternal) {
+          setInternalEmail((user.email as string) ?? '')
+          setInternalName(([user.firstname, user.lastname].filter(Boolean).join(' ') || (user.name as string) || (editingUser.name as string)) ?? '')
+          const rInternal = (user.roleInternal ?? user.role) as string
+          setInternalRole(roleInternalToDisplay[rInternal] ?? (rInternal ? roleInternalToDisplay[rInternal.toLowerCase?.()] : 'Security Analyst') ?? 'Security Analyst')
+          setInternalSsoOnly(Boolean(user.ssoOnly))
+          const subBinding = bindings.find((b) => b.scopeType === 'subscription')
+          if (subBinding) {
+            const subId = subBinding.scopeId
+            const sub = subscriptions.find((s) => String(s.id) === String(subId))
+            setInternalSubscriptionId(subId)
+            setInternalSubscription(sub?.name ?? '')
+            const orgIds = bindings.filter((b) => b.scopeType === 'organization').map((b) => b.scopeId)
+            setSelectedOrgIds(orgIds)
+          } else {
+            setInternalSubscriptionId('')
+            setInternalSubscription('')
+            setSelectedOrgIds([])
+          }
+        } else {
+          setClientEmail((user.email as string) ?? '')
+          setClientFullName(([user.firstname, user.lastname].filter(Boolean).join(' ') || (user.name as string) || (editingUser.name as string)) ?? '')
+          setClientPhone((user.phone as string) ?? '')
+          const subBinding = bindings.find((b) => b.scopeType === 'subscription')
+          const roleClient = subBinding?.roleClient as string | undefined
+          setClientRole(roleClientToDisplay[roleClient ?? ''] ?? 'View-Only')
+          if (subBinding) {
+            const subId = subBinding.scopeId
+            const sub = subscriptions.find((s) => String(s.id) === String(subId))
+            setClientSubscriptionId(subId)
+            setClientSubscription(sub?.name ?? '')
+            setSelectedOrgIds(bindings.filter((b) => b.scopeType === 'organization').map((b) => b.scopeId))
+            setSelectedDomainIds(bindings.filter((b) => b.scopeType === 'domain').map((b) => b.scopeId))
+          } else {
+            setClientSubscriptionId('')
+            setClientSubscription('')
+            setSelectedOrgIds([])
+            setSelectedDomainIds([])
+          }
+          const linkedinEntry = (editingUser as any).linkedin ?? user.linkedin
+          if (linkedinEntry && Array.isArray(clientSocials) && clientSocials.length > 0) {
+            setClientSocials((prev) =>
+              prev.map((item) => (item.id === 'linkedin' ? { ...item, value: String(linkedinEntry ?? '') } : item)),
+            )
+          }
+        }
+      } catch (e) {
+        if (!cancelled) toast.error('Failed to load user details')
+      } finally {
+        if (!cancelled) setIsLoadingEditPrefill(false)
+      }
+    })()
+    return () => {
+      cancelled = true
+    }
+  }, [isCreateOpen, editingUser?.id, subscriptions])
+
   return (
     <div className="space-y-4 sm:space-y-6 min-w-0">
       <div className="flex items-center gap-2">
@@ -726,21 +811,9 @@ export default function GlobalUsersPage() {
                                   className="bg-transparent"
                                   onClick={() => {
                                     setEditingUser(user)
-                                    // Map display role to API enum value
-                                    let roleValue = ''
-                                    if (user.type?.toLowerCase() === 'internal') {
-                                      if (user.role === 'Trainee') roleValue = 'internal_trainee'
-                                      else if (user.role === 'Security Analyst') roleValue = 'internal_security_analyst'
-                                      else if (user.role === 'Super Admin') roleValue = 'internal_super_admin'
-                                      else roleValue = user.role || 'internal_security_analyst'
-                                    } else {
-                                      if (user.role === 'View-Only') roleValue = 'client_view_only'
-                                      else if (user.role === 'Custom') roleValue = 'client_custom'
-                                      else if (user.role === 'Admin') roleValue = 'client_admin'
-                                      else roleValue = user.role || 'client_view_only'
-                                    }
-                                    setEditUserRole(roleValue)
-                                    setIsEditDialogOpen(true)
+                                    setUserType((user.type ?? '').toString().toLowerCase().includes('internal') ? 'internal' : 'client')
+                                    setStepIndex(0)
+                                    setIsCreateOpen(true)
                                   }}
                                 >
                                   Edit
@@ -899,21 +972,9 @@ export default function GlobalUsersPage() {
                                   className="bg-transparent"
                                   onClick={() => {
                                     setEditingUser(user)
-                                    // Map display role to API enum value
-                                    let roleValue = ''
-                                    if (user.type?.toLowerCase() === 'internal') {
-                                      if (user.role === 'Trainee') roleValue = 'internal_trainee'
-                                      else if (user.role === 'Security Analyst') roleValue = 'internal_security_analyst'
-                                      else if (user.role === 'Super Admin') roleValue = 'internal_super_admin'
-                                      else roleValue = user.role || 'internal_security_analyst'
-                                    } else {
-                                      if (user.role === 'View-Only') roleValue = 'client_view_only'
-                                      else if (user.role === 'Custom') roleValue = 'client_custom'
-                                      else if (user.role === 'Admin') roleValue = 'client_admin'
-                                      else roleValue = user.role || 'client_view_only'
-                                    }
-                                    setEditUserRole(roleValue)
-                                    setIsEditDialogOpen(true)
+                                    setUserType((user.type ?? '').toString().toLowerCase().includes('internal') ? 'internal' : 'client')
+                                    setStepIndex(0)
+                                    setIsCreateOpen(true)
                                   }}
                                 >
                                   Edit
@@ -958,15 +1019,26 @@ export default function GlobalUsersPage() {
         open={isCreateOpen}
         onOpenChange={(open) => {
           setIsCreateOpen(open)
-          if (!open) resetWizard()
+          if (!open) {
+            setEditingUser(null)
+            resetWizard()
+          }
         }}
       >
         <DialogContent className="flex max-h-[90vh] w-[90vw] max-w-[800px] flex-col gap-0 overflow-hidden p-4 sm:p-6 sm:max-w-[800px]">
           <DialogHeader className="shrink-0 space-y-1 pb-3">
-            <DialogTitle>Create User</DialogTitle>
+            <DialogTitle>{isEditMode ? "Edit User" : "Create User"}</DialogTitle>
           </DialogHeader>
 
           <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-4 overflow-x-hidden overflow-y-auto">
+            {isEditMode && isLoadingEditPrefill ? (
+              <div className="flex flex-1 items-center justify-center py-8">
+                <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
+                <span className="ml-2 text-sm text-muted-foreground">Loading user details…</span>
+              </div>
+            ) : null}
+            {!(isEditMode && isLoadingEditPrefill) ? (
+              <>
             <div className="grid shrink-0 gap-2 md:grid-cols-4">
               {steps.map((step, index) => (
                 <div key={step} className="space-y-2">
@@ -1597,8 +1669,74 @@ export default function GlobalUsersPage() {
                     <div className="mt-4 grid gap-2">
                       <Button 
                         className="w-full" 
-                        disabled={!seatAvailable || !clientEmail || !clientFullName || !clientPhone || !clientSubscriptionId}
+                        disabled={
+                          isEditMode
+                            ? isSavingEdit || !clientSubscriptionId
+                            : !seatAvailable || !clientEmail || !clientFullName || !clientPhone || !clientSubscriptionId
+                        }
                         onClick={async () => {
+                          const roleMap: Record<string, string> = {
+                            'View-Only': 'client_view_only',
+                            'Custom': 'client_custom',
+                            'Admin': 'client_admin',
+                          }
+                          const role = roleMap[clientRole] || 'client_view_only'
+
+                          // Edit mode: update client user (role + bindings), no invite
+                          if (isEditMode && editingUser?.id) {
+                            setIsSavingEdit(true)
+                            try {
+                              const roleRes = await apiClient.put(
+                                `/subscriptions/${clientSubscriptionId}/users/${editingUser.id}/role`,
+                                { role },
+                              )
+                              if (roleRes.error) {
+                                toast.error(roleRes.error)
+                                return
+                              }
+                              const bindingsRes = await apiClient.get<Array<{ id: string; scopeType: string }>>(
+                                `/users/${editingUser.id}/bindings`,
+                              )
+                              const bindings = Array.isArray(bindingsRes.data) ? bindingsRes.data : []
+                              const toDelete = bindings.filter(
+                                (b: { scopeType: string }) => b.scopeType === 'organization' || b.scopeType === 'domain',
+                              )
+                              for (const b of toDelete) {
+                                await apiClient.delete(`/users/bindings/${b.id}`)
+                              }
+                              const orgIds = selectedOrgIds.length > 0
+                                ? selectedOrgIds
+                                : subscriptionOrgs.map((o: any) => Number((o as any).org_id ?? (o as any).id))
+                              const domainIds = selectedDomainIds.length > 0
+                                ? selectedDomainIds
+                                : subscriptionDomains.map((d: any) => Number(d.id ?? d.domain_id))
+                              for (const orgId of orgIds) {
+                                await apiClient.post(`/users/${editingUser.id}/bindings`, {
+                                  roleClient: role,
+                                  scopeType: 'organization',
+                                  scopeId: orgId,
+                                })
+                              }
+                              for (const domainId of domainIds) {
+                                await apiClient.post(`/users/${editingUser.id}/bindings`, {
+                                  roleClient: role,
+                                  scopeType: 'domain',
+                                  scopeId: domainId,
+                                })
+                              }
+                              toast.success('User updated successfully')
+                              setIsCreateOpen(false)
+                              setEditingUser(null)
+                              resetWizard()
+                              fetchUsers()
+                            } catch (err: any) {
+                              toast.error(err?.message ?? 'Failed to update user')
+                            } finally {
+                              setIsSavingEdit(false)
+                            }
+                            return
+                          }
+
                           if (!clientEmail || !clientFullName) {
                             toast.error('Email and full name are required')
                             return
@@ -1611,14 +1749,6 @@ export default function GlobalUsersPage() {
                             toast.error('Please select a subscription')
                             return
                           }
-                          
-                          // Map role to API enum format
-                          const roleMap: Record<string, string> = {
-                            'View-Only': 'client_view_only',
-                            'Custom': 'client_custom',
-                            'Admin': 'client_admin',
-                          }
-                          const role = roleMap[clientRole] || 'client_view_only'
                           
                           try {
                             // Build scope bindings
@@ -1672,7 +1802,7 @@ export default function GlobalUsersPage() {
                           }
                         }}
                       >
-                        Create User
+                        {isEditMode ? (isSavingEdit ? 'Saving…' : 'Save Changes') : 'Create User'}
                       </Button>
                       <Button variant="outline" className="w-full bg-transparent">
                         Save as Draft
@@ -1694,16 +1824,62 @@ export default function GlobalUsersPage() {
                 />
               </div>
             ) : null}
+              </>
+            ) : null}
           </div>
 
-          {userType ? (
+          {userType && !(isEditMode && isLoadingEditPrefill) ? (
             <div className="flex shrink-0 items-center justify-between border-t border-border pt-4">
               <Button variant="outline" className="bg-transparent" onClick={goBack} disabled={stepIndex === 0}>
                 Back
               </Button>
               <Button
                 onClick={async () => {
-                  // If at the last step for internal users, perform the invite/create action
+                  // Edit mode: save changes (no invite) for internal user on last step
+                  if (isEditMode && userType === "internal" && stepIndex === steps.length - 1 && editingUser?.id) {
+                    if (!internalEmail) {
+                      toast.error('Email is required')
+                      return
+                    }
+                    const roleMap: Record<string, string> = {
+                      'Trainee': 'internal_trainee',
+                      'Security Analyst': 'internal_security_analyst',
+                      'Super Admin': 'internal_super_admin',
+                    }
+                    const roleInternal = roleMap[internalRole] || 'internal_security_analyst'
+                    const nameParts = (internalName || '').trim().split(/\s+/)
+                    const firstname = nameParts[0] ?? ''
+                    const lastname = (nameParts.slice(1).join(' ') || nameParts[0]) ?? ''
+                    setIsSavingEdit(true)
+                    try {
+                      const patchRes = await apiClient.patch(`/users/${editingUser.id}`, {
+                        firstname: firstname || (editingUser as any).firstname,
+                        lastname: lastname || (editingUser as any).lastname,
+                        email: internalEmail,
+                      })
+                      if (patchRes.error) {
+                        toast.error(patchRes.error)
+                        return
+                      }
+                      const roleRes = await apiClient.put(`/internal/users/${editingUser.id}/role`, { roleInternal })
+                      if (roleRes.error) {
+                        toast.error(roleRes.error)
+                        return
+                      }
+                      toast.success('User updated successfully')
+                      setIsCreateOpen(false)
+                      setEditingUser(null)
+                      resetWizard()
+                      fetchUsers()
+                    } catch (err: any) {
+                      toast.error(err?.message ?? 'Failed to update user')
+                    } finally {
+                      setIsSavingEdit(false)
+                    }
+                    return
+                  }
+
+                  // If at the last step for internal users (create mode), perform the invite/create action
                   if (userType === "internal" && stepIndex === steps.length - 1) {
                     if (!internalEmail) {
                       toast.error('Email is required')
@@ -1712,7 +1888,7 @@ export default function GlobalUsersPage() {
                     
                     // Map role names to enum values
                     const roleMap: Record<string, string> = {
-                      'Trainee': 'internal_security_analyst',
+                      'Trainee': 'internal_trainee',
                       'Security Analyst': 'internal_security_analyst',
                       'Super Admin': 'internal_super_admin',
                     }
@@ -1769,11 +1945,19 @@ export default function GlobalUsersPage() {
                     goNext()
                   }
                 }}
-                disabled={userType === "internal" && stepIndex === steps.length - 1 ? false : stepIndex >= steps.length - 1}
+                disabled={
+                  isEditMode && userType === "internal" && stepIndex === steps.length - 1
+                    ? isSavingEdit
+                    : userType === "internal" && stepIndex === steps.length - 1
+                      ? false
+                      : stepIndex >= steps.length - 1
+                }
               >
-                {userType === "internal" && stepIndex === steps.length - 1
-                  ? (internalSsoOnly ? "Invite User" : "Create User")
-                  : "Next"}
+                {isEditMode && userType === "internal" && stepIndex === steps.length - 1
+                  ? (isSavingEdit ? "Saving…" : "Save Changes")
+                  : userType === "internal" && stepIndex === steps.length - 1
+                    ? (internalSsoOnly ? "Invite User" : "Create User")
+                    : "Next"}
               </Button>
             </div>
           ) : null}
@@ -1849,86 +2033,6 @@ export default function GlobalUsersPage() {
         </DialogContent>
       </Dialog>
 
-      {/* Edit User Dialog */}
-      <Dialog open={isEditDialogOpen} onOpenChange={setIsEditDialogOpen}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Edit User Role</DialogTitle>
-            <DialogDescription>
-              Update the role for {editingUser?.name || editingUser?.email || 'this user'}.
-            </DialogDescription>
-          </DialogHeader>
-          <div className="space-y-4 py-4">
-            <div className="space-y-2">
-              <Label htmlFor="editUserRole">Role *</Label>
-              <Select value={editUserRole} onValueChange={setEditUserRole}>
-                <SelectTrigger>
-                  <SelectValue placeholder="Select role" />
-                </SelectTrigger>
-                <SelectContent>
-                  {editingUser?.type?.toLowerCase() === 'internal' ? (
-                    <>
-                      <SelectItem value="internal_trainee">Trainee</SelectItem>
-                      <SelectItem value="internal_security_analyst">Security Analyst</SelectItem>
-                      <SelectItem value="internal_super_admin">Super Admin</SelectItem>
-                    </>
-                  ) : (
-                    <>
-                      <SelectItem value="client_view_only">View-Only</SelectItem>
-                      <SelectItem value="client_custom">Custom</SelectItem>
-                      <SelectItem value="client_admin">Admin</SelectItem>
-                    </>
-                  )}
-                </SelectContent>
-              </Select>
-            </div>
-          </div>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setIsEditDialogOpen(false)}>
-              Cancel
-            </Button>
-            <Button
-              onClick={async () => {
-                if (!editingUser?.id || !editUserRole) {
-                  toast.error('User ID and role are required')
-                  return
-                }
-                setIsSavingEdit(true)
-                try {
-                  if (editingUser.type?.toLowerCase() === 'internal') {
-                    // Update internal user role
-                    const response = await apiClient.put(`/internal/users/${editingUser.id}/role`, {
-                      roleInternal: editUserRole,
-                    })
-                    if (response.error) {
-                      toast.error(response.error)
-                    } else {
-                      toast.success('User role updated successfully')
-                      setIsEditDialogOpen(false)
-                      fetchUsers()
-                    }
-                  } else {
-                    // For client users, we need to find their subscription and update role there
-                    // This is a simplified version - in production, you'd need to handle multiple subscriptions
-                    toast.info('Client user role updates require subscription context. Please update from the subscription page.')
-                    setIsEditDialogOpen(false)
-                  }
-                } catch (err: any) {
-                  const errorMsg = err?.response?.data?.message || err?.message || 'Failed to update user role'
-                  const errorText = Array.isArray(errorMsg) ? errorMsg.join('. ') : errorMsg
-                  toast.error(errorText)
-                } finally {
-                  setIsSavingEdit(false)
-                }
-              }}
-              disabled={isSavingEdit || !editUserRole}
-            >
-              {isSavingEdit ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
-              Save Changes
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
     </div>
   )
 }
