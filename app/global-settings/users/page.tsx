@@ -1041,12 +1041,22 @@ export default function GlobalUsersPage() {
               <>
             <div className="grid shrink-0 gap-2 md:grid-cols-4">
               {steps.map((step, index) => (
-                <div key={step} className="space-y-2">
+                <button
+                  key={step}
+                  type="button"
+                  onClick={() => userType !== "" && setStepIndex(index)}
+                  className={cn(
+                    "space-y-2 text-left transition-opacity",
+                    userType !== "" ? "cursor-pointer hover:opacity-90" : "cursor-default",
+                  )}
+                  disabled={userType === ""}
+                  aria-current={index === stepIndex ? "step" : undefined}
+                >
                   <div className={cn("h-1 rounded-full", index <= stepIndex ? "bg-foreground" : "bg-muted")} />
                   <p className={cn("text-xs font-semibold", index === stepIndex ? "text-foreground" : "text-muted-foreground")}>
                     {index + 1}. {step}
                   </p>
-                </div>
+                </button>
               ))}
             </div>
 

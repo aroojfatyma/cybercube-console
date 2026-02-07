@@ -1,7 +1,8 @@
 "use client"
 
 import { useMemo, useState, useEffect, useCallback } from "react"
-import { useRouter } from "next/navigation"
+import Link from "next/link"
+import { useParams, useRouter } from "next/navigation"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
@@ -54,6 +55,8 @@ interface Organization {
 
 export default function OrganizationDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const router = useRouter()
+  const urlParams = useParams()
+  const idFromRoute = (urlParams?.id as string) ?? null
   const [activeTab, setActiveTab] = useState("overview")
   const [organization, setOrganization] = useState<Organization | null>(null)
   const [isLoading, setIsLoading] = useState(true)
@@ -63,14 +66,6 @@ export default function OrganizationDetailPage({ params }: { params: Promise<{ i
   const [isAddDomainDialogOpen, setIsAddDomainDialogOpen] = useState(false)
   const [newDomains, setNewDomains] = useState("")
   const [isAddingDomains, setIsAddingDomains] = useState(false)
-  const [isEditDialogOpen, setIsEditDialogOpen] = useState(false)
-  const [editBrandName, setEditBrandName] = useState("")
-  const [editDomain, setEditDomain] = useState("")
-  const [editCountries, setEditCountries] = useState<string[]>([])
-  const [editRegions, setEditRegions] = useState<string[]>([])
-  const [editSubRegions, setEditSubRegions] = useState<string[]>([])
-  const [editIndustries, setEditIndustries] = useState<string[]>([])
-  const [isSavingEdit, setIsSavingEdit] = useState(false)
   const [scanFrequency, setScanFrequency] = useState("daily")
   const [isScanning, setIsScanning] = useState(false)
   const [scanAssets, setScanAssets] = useState<{
@@ -400,19 +395,11 @@ export default function OrganizationDetailPage({ params }: { params: Promise<{ i
             size="sm" 
             variant="outline" 
             className="bg-transparent"
-            onClick={() => {
-              if (organization) {
-                setEditBrandName(organization.brandName || organization.brand_name || organization.name || "")
-                setEditDomain(organization.domain || "")
-                setEditCountries(countries)
-                setEditRegions(regions)
-                setEditSubRegions(subRegions)
-                setEditIndustries(industries)
-                setIsEditDialogOpen(true)
-              }
-            }}
+            asChild
           >
-            Edit Organization
+            <Link href={`/global-settings/organizations/${idFromRoute ?? resolvedParams?.id ?? organization?.id ?? orgId}/edit`}>
+              Edit Organization
+            </Link>
           </Button>
         </div>
       </div>
@@ -954,123 +941,6 @@ export default function OrganizationDetailPage({ params }: { params: Promise<{ i
           </Card>
         </TabsContent>
       </Tabs>
-
-      {/* Edit Organization Dialog */}
-      <Dialog open={isEditDialogOpen} onOpenChange={setIsEditDialogOpen}>
-        <DialogContent className="max-w-2xl">
-          <DialogHeader>
-            <DialogTitle>Edit Organization</DialogTitle>
-            <DialogDescription>
-              Update organization details.
-            </DialogDescription>
-          </DialogHeader>
-          <div className="space-y-4 py-4">
-            <div className="space-y-2">
-              <Label htmlFor="editBrandName">Brand Name *</Label>
-              <Input
-                id="editBrandName"
-                value={editBrandName}
-                onChange={(e) => setEditBrandName(e.target.value)}
-                placeholder="Enter brand name"
-              />
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="editDomain">Domain *</Label>
-              <Input
-                id="editDomain"
-                value={editDomain}
-                onChange={(e) => setEditDomain(e.target.value)}
-                placeholder="example.com"
-              />
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="editCountries">Countries</Label>
-              <CountryMultiSelect
-                selectedCountries={editCountries}
-                onChange={setEditCountries}
-                placeholder="Select countries..."
-              />
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="editRegions">Regions</Label>
-              <RegionMultiSelect
-                selectedRegions={editRegions}
-                onChange={setEditRegions}
-                placeholder="Select regions..."
-              />
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="editSubRegions">Sub-Regions</Label>
-              <SubRegionMultiSelect
-                selectedSubRegions={editSubRegions}
-                onChange={setEditSubRegions}
-                placeholder="Select sub-regions..."
-              />
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="editIndustries">Industries</Label>
-              <IndustryMultiSelect
-                selectedIndustries={editIndustries}
-                onChange={setEditIndustries}
-                placeholder="Select industries..."
-              />
-            </div>
-          </div>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setIsEditDialogOpen(false)}>
-              Cancel
-            </Button>
-            <Button
-              onClick={async () => {
-                if (!editBrandName.trim() || !editDomain.trim()) {
-                  toast.error('Brand name and domain are required')
-                  return
-                }
-                setIsSavingEdit(true)
-                try {
-                  const orgId = resolvedParams?.id
-                  if (!orgId) {
-                    toast.error('Organization ID not found')
-                    setIsSavingEdit(false)
-                    return
-                  }
-                  const response = await apiClient.patch(`/organizations/${orgId}`, {
-                    brandName: editBrandName.trim(),
-                    domain: editDomain.trim(),
-                    countries: editCountries.length > 0 ? editCountries : undefined,
-                    regions: editRegions.length > 0 ? editRegions : undefined,
-                    subRegions: editSubRegions.length > 0 ? editSubRegions : undefined,
-                    industries: editIndustries.length > 0 ? editIndustries : undefined,
-                  })
-                  if (response.error) {
-                    toast.error(response.error)
-                  } else {
-                    toast.success('Organization updated successfully')
-                    setIsEditDialogOpen(false)
-                    // Refresh organization data
-                    if (resolvedParams) {
-                      const fetchResponse = await apiClient.get<Organization>(`/organizations/${resolvedParams.id}`)
-                      if (!fetchResponse.error && fetchResponse.data) {
-                        setOrganization(fetchResponse.data)
-                      }
-                    }
-                  }
-                } catch (err: any) {
-                  const errorMsg = err?.response?.data?.message || err?.message || 'Failed to update organization'
-                  const errorText = Array.isArray(errorMsg) ? errorMsg.join('. ') : errorMsg
-                  toast.error(errorText)
-                } finally {
-                  setIsSavingEdit(false)
-                }
-              }}
-              disabled={isSavingEdit}
-            >
-              {isSavingEdit ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
-              Save Changes
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
 
       {/* Add Domain Dialog */}
       <Dialog open={isAddDomainDialogOpen} onOpenChange={setIsAddDomainDialogOpen}>

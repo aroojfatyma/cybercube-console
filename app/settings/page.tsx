@@ -24,7 +24,6 @@ export default function SettingsPage() {
                 Platform-specific settings have been deprecated. Use Global Settings for all organization, user,
                 subscription, and notification configuration.
               </p>
-              <Badge variant="secondary">Applies across CubeSight + CubeX + CubeIntel</Badge>
               <Button asChild className="mt-2 w-fit">
                 <Link href="/global-settings">
                   Open Global Settings
