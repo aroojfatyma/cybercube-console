@@ -9,7 +9,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Input } from "@/components/ui/input"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
-import { Building2, FileCheck2, Loader2 } from "lucide-react"
+import { Building2, Loader2 } from "lucide-react"
 import { apiClient } from "@/lib/api-client"
 import { toast } from "sonner"
 import { useAuth } from "@/contexts/auth-context"
@@ -76,9 +76,8 @@ export default function NewOrganizationPage() {
         <Building2 className="h-5 w-5" />
         <div>
           <h1 className="text-3xl font-bold">Create Organization</h1>
-          <p className="text-sm text-muted-foreground">Profiles apply globally across all products.</p>
+          <p className="text-sm text-muted-foreground">Create and manage organization profiles.</p>
         </div>
-        <Badge variant="secondary">Applies globally</Badge>
       </div>
 
       <div className="grid gap-6 xl:grid-cols-[1.1fr_0.9fr]">
@@ -172,13 +171,6 @@ export default function NewOrganizationPage() {
               <Input placeholder={`Official ${platform} URL`} />
             </div>
           ))}
-        </CardContent>
-      </Card>
-
-      <Card className="border border-border bg-muted/20">
-        <CardContent className="flex items-center gap-3 p-4 text-sm text-muted-foreground">
-          <FileCheck2 className="h-4 w-4" />
-          Changes apply across CubeSight + CubeX + CubeIntel immediately.
         </CardContent>
       </Card>
 

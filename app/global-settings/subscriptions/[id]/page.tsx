@@ -1,7 +1,7 @@
 "use client"
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
-import { useRouter } from "next/navigation"
+import { useParams, useRouter } from "next/navigation"
 import { AuditLogTimeline } from "@/components/audit-log-timeline"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -110,6 +110,8 @@ const subscriptionUsers = [
 
 export default function SubscriptionDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const router = useRouter()
+  const urlParams = useParams()
+  const idFromRoute = urlParams?.id as string | undefined
   const [activeTab, setActiveTab] = useState("overview")
   const [subscription, setSubscription] = useState<Subscription | null>(null)
   const [isLoading, setIsLoading] = useState(true)
@@ -144,13 +146,6 @@ export default function SubscriptionDetailPage({ params }: { params: Promise<{ i
   const [adjustUnit, setAdjustUnit] = useState("")
   const [adjustReason, setAdjustReason] = useState("")
   const [isAdjusting, setIsAdjusting] = useState(false)
-  const [isEditDialogOpen, setIsEditDialogOpen] = useState(false)
-  const [editSubscriptionName, setEditSubscriptionName] = useState("")
-  const [editStartDate, setEditStartDate] = useState("")
-  const [editEndDate, setEditEndDate] = useState("")
-  const [editPlatformAccess, setEditPlatformAccess] = useState<string[]>([])
-  const [editNumberOfUsers, setEditNumberOfUsers] = useState("")
-  const [isSavingEdit, setIsSavingEdit] = useState(false)
   const [productState, setProductState] = useState(() =>
     Object.fromEntries(
       subscriptionProductCatalog.map((product) => [
@@ -626,13 +621,11 @@ export default function SubscriptionDetailPage({ params }: { params: Promise<{ i
             variant="outline" 
             className="bg-transparent"
             onClick={() => {
-              if (subscription) {
-                setEditSubscriptionName(subscription.name || subscription.subscriptionName || "")
-                setEditStartDate(subscription.startDate || subscription.termStart || "")
-                setEditEndDate(subscription.endDate || subscription.termEnd || "")
-                setEditPlatformAccess(subscription.platformAccess || [])
-                setEditNumberOfUsers(subscription.numberOfUsers?.toString() || "")
-                setIsEditDialogOpen(true)
+              const id = idFromRoute ?? subscriptionId ?? subscription?.id
+              if (id != null && String(id).trim() !== "") {
+                router.push(`/global-settings/subscriptions/${id}/edit`)
+              } else {
+                toast.error("Cannot open edit: subscription ID not available")
               }
             }}
           >
@@ -1380,130 +1373,6 @@ export default function SubscriptionDetailPage({ params }: { params: Promise<{ i
             <Button onClick={handleAttachOrganizations} disabled={isAttachingOrgs || selectedOrgIds.length === 0}>
               {isAttachingOrgs ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
               Attach Organizations
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
-      {/* Edit Subscription Dialog */}
-      <Dialog open={isEditDialogOpen} onOpenChange={setIsEditDialogOpen}>
-        <DialogContent className="max-w-2xl max-h-[80vh] overflow-y-auto">
-          <DialogHeader>
-            <DialogTitle>Edit Subscription</DialogTitle>
-            <DialogDescription>
-              Update subscription details. Note: Some fields may have restrictions based on subscription status.
-            </DialogDescription>
-          </DialogHeader>
-          <div className="space-y-4 py-4">
-            <div className="space-y-2">
-              <Label htmlFor="editSubscriptionName">Subscription Name *</Label>
-              <Input
-                id="editSubscriptionName"
-                value={editSubscriptionName}
-                onChange={(e) => setEditSubscriptionName(e.target.value)}
-                placeholder="Enter subscription name"
-              />
-            </div>
-            <div className="grid gap-4 md:grid-cols-2">
-              <div className="space-y-2">
-                <Label htmlFor="editStartDate">Start Date *</Label>
-                <Input
-                  id="editStartDate"
-                  type="date"
-                  value={editStartDate}
-                  onChange={(e) => setEditStartDate(e.target.value)}
-                />
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="editEndDate">End Date *</Label>
-                <Input
-                  id="editEndDate"
-                  type="date"
-                  value={editEndDate}
-                  onChange={(e) => setEditEndDate(e.target.value)}
-                />
-              </div>
-            </div>
-            <div className="space-y-2">
-              <Label>Platform Access *</Label>
-              <div className="space-y-2">
-                {['EASM', 'DRP', 'CUBEINTEL'].map((platform) => (
-                  <div key={platform} className="flex items-center space-x-2">
-                    <Checkbox
-                      id={`edit-platform-${platform}`}
-                      checked={editPlatformAccess.includes(platform)}
-                      onCheckedChange={(checked) => {
-                        if (checked) {
-                          setEditPlatformAccess([...editPlatformAccess, platform])
-                        } else {
-                          setEditPlatformAccess(editPlatformAccess.filter(p => p !== platform))
-                        }
-                      }}
-                    />
-                    <label
-                      htmlFor={`edit-platform-${platform}`}
-                      className="text-sm font-medium leading-none peer-disabled:cursor-not-allowed peer-disabled:opacity-70 cursor-pointer"
-                    >
-                      {platform === 'EASM' ? 'EASM (CubeSight)' : platform === 'DRP' ? 'DRP (CubeX)' : 'CubeIntel'}
-                    </label>
-                  </div>
-                ))}
-              </div>
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="editNumberOfUsers">Number of Users *</Label>
-              <Input
-                id="editNumberOfUsers"
-                type="number"
-                min="1"
-                value={editNumberOfUsers}
-                onChange={(e) => setEditNumberOfUsers(e.target.value)}
-                placeholder="Enter number of users"
-              />
-            </div>
-          </div>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setIsEditDialogOpen(false)}>
-              Cancel
-            </Button>
-            <Button
-              onClick={async () => {
-                if (!editSubscriptionName.trim() || !editStartDate || !editEndDate || editPlatformAccess.length === 0 || !editNumberOfUsers) {
-                  toast.error('Please fill all required fields')
-                  return
-                }
-                if (new Date(editStartDate) >= new Date(editEndDate)) {
-                  toast.error('End date must be after start date')
-                  return
-                }
-                setIsSavingEdit(true)
-                try {
-                  const response = await apiClient.patch(`/subscriptions/${subscriptionId}`, {
-                    subscriptionName: editSubscriptionName.trim(),
-                    startDate: editStartDate,
-                    endDate: editEndDate,
-                    platformAccess: editPlatformAccess,
-                    numberOfUsers: Number(editNumberOfUsers),
-                  })
-                  if (response.error) {
-                    toast.error(response.error)
-                  } else {
-                    toast.success('Subscription updated successfully')
-                    setIsEditDialogOpen(false)
-                    await fetchSubscription(subscriptionId!)
-                  }
-                } catch (err: any) {
-                  const errorMsg = err?.response?.data?.message || err?.message || 'Failed to update subscription'
-                  const errorText = Array.isArray(errorMsg) ? errorMsg.join('. ') : errorMsg
-                  toast.error(errorText)
-                } finally {
-                  setIsSavingEdit(false)
-                }
-              }}
-              disabled={isSavingEdit}
-            >
-              {isSavingEdit ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
-              Save Changes
             </Button>
           </DialogFooter>
         </DialogContent>

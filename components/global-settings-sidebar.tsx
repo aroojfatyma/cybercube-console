@@ -112,7 +112,6 @@ const GlobalSettingsSidebarContent = ({
         <div className={cn("flex items-center justify-between", open ? "" : "justify-center")}>
           <span className={cn("flex items-center gap-2", open ? "opacity-100" : "sr-only")}>
             <ShieldHalf className="h-4 w-4" />
-            Applies globally
           </span>
           <Globe2 className="h-4 w-4" />
         </div>
@@ -234,7 +233,6 @@ export function GlobalSettingsSidebar() {
         <div className={cn("flex items-center justify-between", open ? "" : "justify-center")}>
           <span className={cn("flex items-center gap-2", open ? "opacity-100" : "sr-only")}>
             <ShieldHalf className="h-4 w-4" />
-            Applies globally
           </span>
           <Globe2 className="h-4 w-4" />
         </div>
