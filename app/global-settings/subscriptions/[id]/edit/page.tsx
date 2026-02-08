@@ -62,15 +62,44 @@ const defaultCreditAllocations = () =>
     return acc
   }, {})
 
+/** Map API credit balances to wizard creditAllocations keys */
+function creditBalancesToAllocations(
+  balances: Array<{ product?: string; creditType?: string; balance?: number; unit?: string }> | undefined,
+  numberOfUsers?: number,
+): Record<string, { value: number; reason: string }> {
+  const out = defaultCreditAllocations()
+  if (!Array.isArray(balances)) return out
+  const keyMap: Record<string, string> = {
+    "EASM:issues_rescan": "cubesight_issues_rescan",
+    "EASM:third_party_watchlist": "cubesight_third_party_monitoring",
+    "EASM:vvip_profile": "cubesight_vvip_monitoring",
+    "EASM:user_seats": "cubesight_user_seats",
+    "DRP:takedown": "cubex_takedown",
+    "DRP:custom_analysis": "cubex_custom_analysis",
+  }
+  balances.forEach((b) => {
+    const product = b.product ?? ""
+    const creditType = b.creditType ?? ""
+    const key = keyMap[`${product}:${creditType}`]
+    if (key && typeof b.balance === "number") {
+      out[key] = { value: Math.max(0, b.balance), reason: "initial_allocation" }
+    }
+  })
+  if (typeof numberOfUsers === "number" && numberOfUsers > 0 && out["cubesight_user_seats"].value === 0) {
+    out["cubesight_user_seats"] = { value: numberOfUsers, reason: "initial_allocation" }
+  }
+  return out
+}
+
 function buildProductStateFromModuleAccesses(moduleAccesses: Array<{ product?: string; subModules?: string[] }> | undefined) {
   const base = Object.fromEntries(
     subscriptionProductCatalog.map((product) => [
       product.name,
       {
-        enabled: product.name === "CubeX",
+        enabled: false,
         expanded: product.name === "CubeX",
         modules: product.modules.reduce<Record<string, boolean>>((acc, m) => {
-          acc[m.key] = product.name === "CubeX"
+          acc[m.key] = false
           return acc
         }, {}),
       },
@@ -78,7 +107,8 @@ function buildProductStateFromModuleAccesses(moduleAccesses: Array<{ product?: s
   )
   if (!moduleAccesses?.length) return base
   moduleAccesses.forEach((ma: any) => {
-    const productName = ma.product === "EASM" ? "CubeSight" : ma.product === "DRP" ? "CubeX" : "CubeIntel"
+    const productName =
+      ma.product === "EASM" ? "CubeSight" : ma.product === "DRP" ? "CubeX" : ma.product === "CUBEINTEL" ? "CubeIntel" : "CubeIntel"
     if (base[productName]) {
       base[productName].enabled = true
       if (ma.subModules && Array.isArray(ma.subModules)) {
@@ -105,9 +135,10 @@ export default function EditSubscriptionPage() {
     if (!id) return
     setIsLoadingSub(true)
     try {
-      const [subRes, orgsRes] = await Promise.all([
+      const [subRes, orgsRes, creditsRes] = await Promise.all([
         apiClient.get<SubscriptionDetail>(`/subscriptions/${id}`),
         apiClient.get<unknown>(`/subscriptions/${id}/organizations`),
+        apiClient.get<unknown[]>(`/subscriptions/${id}/credits/balances`),
       ])
       if (subRes.error || !subRes.data) {
         toast.error(subRes.error || "Failed to load subscription")
@@ -149,12 +180,32 @@ export default function EditSubscriptionPage() {
         }))
       }
 
+      // Fetch domains for each org that has none (so edit form shows existing domains)
+      const orgsWithDomains = await Promise.all(
+        orgsList.map(async (org) => {
+          if (org.domains && org.domains.length > 0) return org
+          const orgId = org.id && !Number.isNaN(Number(org.id)) ? Number(org.id) : null
+          if (!orgId) return org
+          try {
+            const domRes = await apiClient.get<unknown[]>(`/organizations/${orgId}/domains`)
+            const list = Array.isArray(domRes?.data) ? domRes.data : []
+            const domains = list.map((d: any) => d.domain || d.name || String(d)).filter(Boolean)
+            return { ...org, domains }
+          } catch {
+            return org
+          }
+        }),
+      )
+
       const productState = buildProductStateFromModuleAccesses(sub.moduleAccesses)
-      const creditAllocations = defaultCreditAllocations()
+      const creditAllocations = creditBalancesToAllocations(
+        Array.isArray(creditsRes?.data) ? (creditsRes.data as Array<{ product?: string; creditType?: string; balance?: number; unit?: string }>) : undefined,
+        sub.numberOfUsers,
+      )
       setInitialData({
         subscriptionName: sub.subscriptionName || sub.name || "",
         notes: "",
-        orgs: orgsList,
+        orgs: orgsWithDomains,
         productState,
         creditAllocations,
         termStart: sub.startDate || sub.termStart || "",

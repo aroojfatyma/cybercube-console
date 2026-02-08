@@ -91,12 +91,17 @@ export default function NewSubscriptionPage() {
       }
 
       const orgIds = stateOrgs
-        .map((org) => {
+        .map((org): number | null => {
           if (typeof org.id === "number") return org.id
+          if (typeof org.id === "string") {
+            const n = Number(org.id)
+            if (!Number.isNaN(n)) return n
+          }
           const found = availableOrganizations.find((o) => (o.brandName || o.brand_name || o.name) === org.name)
-          return found?.id || found?.organization_id || found?.org_id
+          const id = found?.id ?? found?.organization_id ?? found?.org_id
+          return id != null ? Number(id) : null
         })
-        .filter(Boolean) as number[]
+        .filter((id): id is number => id != null && !Number.isNaN(id))
       if (orgIds.length > 0) {
         try {
           await apiClient.post(`/subscriptions/${subscriptionId}/organizations`, { organizationIds: orgIds })
