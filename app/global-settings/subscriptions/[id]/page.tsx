@@ -16,6 +16,7 @@ import { Label } from "@/components/ui/label"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Textarea } from "@/components/ui/textarea"
 import { ShieldCheck, Users, Loader2 } from "lucide-react"
+import { usePermissions } from "@/hooks/use-permissions"
 import { apiClient } from "@/lib/api-client"
 import { extractDomainsFromRawData } from "@/lib/api-utils"
 import { subscriptionProductCatalog } from "@/lib/subscription-product-catalog"
@@ -47,9 +48,11 @@ interface Subscription {
     rawData?: any
   }
   orgs?: Array<{
+    id?: number
     name?: string
     domains?: string[]
-    country?: string
+    country?: string | string[]
+    rawData?: any
   }>
   moduleAccesses?: Array<{
     id?: number
@@ -111,6 +114,7 @@ const subscriptionUsers = [
 export default function SubscriptionDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const router = useRouter()
   const urlParams = useParams()
+  const { canEditSubscription } = usePermissions()
   const idFromRoute = urlParams?.id as string | undefined
   const [activeTab, setActiveTab] = useState("overview")
   const [subscription, setSubscription] = useState<Subscription | null>(null)
@@ -123,6 +127,8 @@ export default function SubscriptionDetailPage({ params }: { params: Promise<{ i
   const [organizationDomains, setOrganizationDomains] = useState<any[]>([])
   const [isRenewDialogOpen, setIsRenewDialogOpen] = useState(false)
   const [isCloseDialogOpen, setIsCloseDialogOpen] = useState(false)
+  const [isDeleteDialogOpen, setIsDeleteDialogOpen] = useState(false)
+  const [isDeleting, setIsDeleting] = useState(false)
   const [renewEndDate, setRenewEndDate] = useState("")
   const [isSavingModules, setIsSavingModules] = useState(false)
   const [isSavingPolicy, setIsSavingPolicy] = useState(false)
@@ -201,18 +207,32 @@ export default function SubscriptionDetailPage({ params }: { params: Promise<{ i
       } else {
         const sub = response.data
         if (sub) {
-          // Extract domains from organization rawData
-          const domainsFromRawData = sub.organization?.rawData 
-            ? extractDomainsFromRawData(sub.organization.rawData)
-            : []
-          
-          // Convert organization object to array for UI compatibility
-          const orgs = sub.organization ? [{
-            id: sub.organization.id,
-            name: sub.organization.brandName || sub.organization.brand_name || sub.organization.name,
-            country: sub.organization.country,
-            domains: domainsFromRawData,
-          }] : (sub.orgs || [])
+          let orgs: Array<{ id?: number; name?: string; country?: string | string[]; domains?: string[]; rawData?: any }> = sub.orgs || []
+          if (orgs.length === 0 && sub.organization) {
+            const domainsFromRawData = sub.organization.rawData 
+              ? extractDomainsFromRawData(sub.organization.rawData)
+              : []
+            orgs = [{
+              id: sub.organization.id,
+              name: sub.organization.brandName || sub.organization.brand_name || sub.organization.name,
+              country: sub.organization.country,
+              domains: domainsFromRawData,
+            }]
+          }
+          try {
+            const orgsResponse = await apiClient.get<unknown[]>(`/subscriptions/${id}/organizations`)
+            if (!orgsResponse.error && Array.isArray(orgsResponse.data) && orgsResponse.data.length > 0) {
+              orgs = orgsResponse.data.map((o: any) => ({
+                id: o.id,
+                name: o.brandName || o.brand_name || o.name,
+                country: o.country,
+                domains: o.rawData ? extractDomainsFromRawData(o.rawData) : [],
+                rawData: o.rawData,
+              }))
+            }
+          } catch (_) {
+            // keep orgs from subscription response
+          }
           
           setSubscription({
             id: sub.id?.toString() || id,
@@ -222,18 +242,47 @@ export default function SubscriptionDetailPage({ params }: { params: Promise<{ i
             termEnd: sub.endDate || sub.termEnd || '',
             sla: sub.slaTier || sub.sla || 'Gold',
             autoRenew: sub.autoRenew ?? true,
-            graceDays: sub.graceDays || 14,
+            graceDays: sub.graceDays ?? 14,
             rateLimit: sub.rateLimit || '120 req/min',
             orgs: orgs,
             organization: sub.organization,
             moduleAccesses: sub.moduleAccesses || [],
           })
           
-          // Set domains from rawData if available, otherwise fetch from API
-          if (domainsFromRawData.length > 0) {
-            setOrganizationDomains(domainsFromRawData.map((domain: string) => ({ domain })))
+          // Fetch domains for all organizations so view matches created data
+          const orgIds = orgs.map((o) => (o as any).id).filter((id): id is number => typeof id === 'number')
+          if (orgIds.length > 0) {
+            try {
+              const domainResponses = await Promise.all(
+                orgIds.map((orgId) => apiClient.get<unknown[]>(`/organizations/${orgId}/domains`))
+              )
+              const merged: Array<{ domain?: string; name?: string; id?: number; organizationId?: number; organization?: { id?: number } }> = []
+              domainResponses.forEach((res, i) => {
+                const list = Array.isArray(res?.data) ? res.data : []
+                const orgId = orgIds[i]
+                list.forEach((d: any) => {
+                  merged.push({
+                    ...d,
+                    organizationId: d.organizationId ?? orgId,
+                    organization: d.organization ?? { id: orgId },
+                  })
+                })
+              })
+              setOrganizationDomains(merged)
+            } catch (_) {
+              const fromRaw = orgs.flatMap((o) => {
+                const list = (o as any).domains
+                if (!Array.isArray(list)) return []
+                return list.map((domain: string) => ({
+                  domain,
+                  organizationId: (o as any).id,
+                  organization: (o as any).id != null ? { id: (o as any).id } : undefined,
+                }))
+              })
+              if (fromRaw.length > 0) setOrganizationDomains(fromRaw)
+              else if (orgIds[0]) fetchOrganizationDomains(orgIds[0])
+            }
           } else if (sub.organization?.id) {
-            // Fallback to API call if no domains in rawData
             fetchOrganizationDomains(sub.organization.id)
           }
           
@@ -255,7 +304,8 @@ export default function SubscriptionDetailPage({ params }: { params: Promise<{ i
               ]),
             )
             sub.moduleAccesses.forEach((ma: any) => {
-              const productName = ma.product === "EASM" ? "CubeSight" : ma.product === "DRP" ? "CubeX" : "CubeIntel"
+              const productName =
+                ma.product === "EASM" ? "CubeSight" : ma.product === "DRP" ? "CubeX" : ma.product === "CUBEINTEL" ? "CubeIntel" : "CubeIntel"
               if (newProductState[productName]) {
                 newProductState[productName].enabled = true
                 if (ma.subModules && Array.isArray(ma.subModules)) {
@@ -358,6 +408,25 @@ export default function SubscriptionDetailPage({ params }: { params: Promise<{ i
       }
     } catch (err: any) {
       toast.error(err.message || 'Failed to close subscription')
+    }
+  }
+
+  const handleDelete = async () => {
+    if (!subscriptionId) return
+    setIsDeleting(true)
+    try {
+      const response = await apiClient.delete(`/subscriptions/${subscriptionId}`)
+      if (response.error) {
+        toast.error(response.error)
+      } else {
+        toast.success('Subscription deleted successfully')
+        setIsDeleteDialogOpen(false)
+        router.push('/global-settings/subscriptions')
+      }
+    } catch (err: any) {
+      toast.error(err.message || 'Failed to delete subscription')
+    } finally {
+      setIsDeleting(false)
     }
   }
 
@@ -616,28 +685,30 @@ export default function SubscriptionDetailPage({ params }: { params: Promise<{ i
           {subscription.status || 'Active'}
         </Badge>
         <div className="ml-auto flex flex-wrap items-center gap-2">
-          <Button 
-            size="sm" 
-            variant="outline" 
-            className="bg-transparent"
-            onClick={() => {
-              const id = idFromRoute ?? subscriptionId ?? subscription?.id
-              if (id != null && String(id).trim() !== "") {
-                router.push(`/global-settings/subscriptions/${id}/edit`)
-              } else {
-                toast.error("Cannot open edit: subscription ID not available")
-              }
-            }}
-          >
-            Edit Subscription
-          </Button>
-          {subscription?.status === 'Draft' && (
+          {canEditSubscription && (
+            <Button 
+              size="sm" 
+              variant="outline" 
+              className="bg-transparent"
+              onClick={() => {
+                const id = idFromRoute ?? subscriptionId ?? subscription?.id
+                if (id != null && String(id).trim() !== "") {
+                  router.push(`/global-settings/subscriptions/${id}/edit`)
+                } else {
+                  toast.error("Cannot open edit: subscription ID not available")
+                }
+              }}
+            >
+              Edit Subscription
+            </Button>
+          )}
+          {canEditSubscription && subscription?.status === 'Draft' && (
             <Button size="sm" onClick={handleActivate} disabled={isActivating}>
               {isActivating ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
               Activate
             </Button>
           )}
-          {subscription?.status === 'Active' && (
+          {canEditSubscription && subscription?.status === 'Active' && (
             <>
               <Button size="sm" onClick={() => setIsRenewDialogOpen(true)}>Renew</Button>
               <Button size="sm" variant="destructive" onClick={() => setIsCloseDialogOpen(true)}>Close</Button>
@@ -683,7 +754,9 @@ export default function SubscriptionDetailPage({ params }: { params: Promise<{ i
               <div className="rounded-lg border border-border bg-muted/20 p-4">
                 <p className="text-xs uppercase tracking-wide text-muted-foreground">Domains</p>
                 <p className="mt-2 text-lg font-semibold text-foreground">
-                  {organizationDomains.length || 0}
+                  {organizationDomains.length > 0
+                    ? organizationDomains.length
+                    : (subscription?.orgs?.reduce((s, o) => s + ((o as any).domains?.length ?? 0), 0) ?? 0)}
                 </p>
               </div>
             </CardContent>
@@ -1240,6 +1313,33 @@ export default function SubscriptionDetailPage({ params }: { params: Promise<{ i
             </Button>
             <Button variant="destructive" onClick={handleClose}>
               Close Subscription
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Delete Dialog */}
+      <Dialog open={isDeleteDialogOpen} onOpenChange={setIsDeleteDialogOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Delete Subscription</DialogTitle>
+            <DialogDescription>
+              Are you sure you want to permanently delete this subscription? All associated data (modules, credits, user bindings) will be removed. This action cannot be undone.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setIsDeleteDialogOpen(false)} disabled={isDeleting}>
+              Cancel
+            </Button>
+            <Button variant="destructive" onClick={handleDelete} disabled={isDeleting}>
+              {isDeleting ? (
+                <>
+                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                  Deleting...
+                </>
+              ) : (
+                'Delete Subscription'
+              )}
             </Button>
           </DialogFooter>
         </DialogContent>

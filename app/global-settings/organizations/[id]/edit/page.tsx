@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { Building2, Loader2 } from "lucide-react"
+import { usePermissions } from "@/hooks/use-permissions"
 import { apiClient } from "@/lib/api-client"
 import { toast } from "sonner"
 import { Label } from "@/components/ui/label"
@@ -35,6 +36,7 @@ interface Organization {
 export default function EditOrganizationPage() {
   const router = useRouter()
   const params = useParams()
+  const { canEditOrganization } = usePermissions()
   const id = params?.id as string
   const [isLoading, setIsLoading] = useState(false)
   const [isLoadingOrg, setIsLoadingOrg] = useState(true)
@@ -48,7 +50,20 @@ export default function EditOrganizationPage() {
   })
 
   useEffect(() => {
-    if (!id) return
+    if (!canEditOrganization) {
+      router.replace("/global-settings/organizations")
+      return
+    }
+    if (!id) {
+      router.push("/global-settings/organizations")
+      return
+    }
+    const numId = Number(id)
+    if (Number.isNaN(numId) || numId <= 0) {
+      toast.error("Invalid organization")
+      router.push("/global-settings/organizations")
+      return
+    }
     const fetchOrg = async () => {
       setIsLoadingOrg(true)
       try {
@@ -82,7 +97,7 @@ export default function EditOrganizationPage() {
       }
     }
     fetchOrg()
-  }, [id, router])
+  }, [canEditOrganization, id, router])
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -91,9 +106,11 @@ export default function EditOrganizationPage() {
       toast.error("Brand name and domain are required")
       return
     }
+    const numId = Number(id)
+    if (Number.isNaN(numId) || numId <= 0) return
     setIsLoading(true)
     try {
-      const response = await apiClient.patch(`/organizations/${id}`, {
+      const response = await apiClient.patch(`/organizations/${numId}`, {
         brandName: formData.brandName,
         domain: formData.domain,
         countries: formData.countries.length > 0 ? formData.countries : undefined,
@@ -112,6 +129,10 @@ export default function EditOrganizationPage() {
     } finally {
       setIsLoading(false)
     }
+  }
+
+  if (!canEditOrganization) {
+    return null
   }
 
   if (isLoadingOrg) {

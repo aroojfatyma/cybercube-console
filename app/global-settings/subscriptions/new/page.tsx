@@ -1,6 +1,8 @@
 "use client"
 
+import { useEffect } from "react"
 import { useRouter } from "next/navigation"
+import { usePermissions } from "@/hooks/use-permissions"
 import { SubscriptionWizard, type SubscriptionWizardState } from "@/components/subscription-wizard"
 import { subscriptionProductCatalog } from "@/lib/subscription-product-catalog"
 import { apiClient } from "@/lib/api-client"
@@ -10,6 +12,17 @@ import { useAuth } from "@/contexts/auth-context"
 export default function NewSubscriptionPage() {
   const router = useRouter()
   const { user } = useAuth()
+  const { canCreateSubscription } = usePermissions()
+
+  useEffect(() => {
+    if (!canCreateSubscription) {
+      router.replace("/global-settings/subscriptions")
+    }
+  }, [canCreateSubscription, router])
+
+  if (!canCreateSubscription) {
+    return null
+  }
 
   const handleSaveCreate = async (state: SubscriptionWizardState, activate: boolean) => {
     const {
@@ -60,7 +73,7 @@ export default function NewSubscriptionPage() {
     const platformAccess: string[] = []
     if (prodState.CubeSight?.enabled) platformAccess.push("EASM")
     if (prodState.CubeX?.enabled) platformAccess.push("DRP")
-    if (prodState.CubeIntel?.enabled) platformAccess.push("EASM")
+    if (prodState.CubeIntel?.enabled) platformAccess.push("CUBEINTEL")
     if (platformAccess.length === 0) {
       toast.error("At least one product must be enabled")
       return
@@ -90,21 +103,24 @@ export default function NewSubscriptionPage() {
         return
       }
 
-      if (stateOrgs.length > 1) {
-        const orgIds = stateOrgs
-          .map((org) => {
-            if (typeof org.id === "number") return org.id
-            const found = availableOrganizations.find((o) => (o.brandName || o.brand_name || o.name) === org.name)
-            return found?.id || found?.organization_id || found?.org_id
-          })
-          .filter(Boolean) as number[]
-        if (orgIds.length > 0) {
-          try {
-            await apiClient.post(`/subscriptions/${subscriptionId}/organizations`, { organizationIds: orgIds })
-          } catch (err: any) {
-            const errorMsg = err?.response?.data?.message || err?.message || "Failed to attach organizations"
-            toast.error(Array.isArray(errorMsg) ? errorMsg.join(". ") : errorMsg)
+      const orgIds = stateOrgs
+        .map((org): number | null => {
+          if (typeof org.id === "number") return org.id
+          if (typeof org.id === "string") {
+            const n = Number(org.id)
+            if (!Number.isNaN(n)) return n
           }
+          const found = availableOrganizations.find((o) => (o.brandName || o.brand_name || o.name) === org.name)
+          const id = found?.id ?? found?.organization_id ?? found?.org_id
+          return id != null ? Number(id) : null
+        })
+        .filter((id): id is number => id != null && !Number.isNaN(id))
+      if (orgIds.length > 0) {
+        try {
+          await apiClient.post(`/subscriptions/${subscriptionId}/organizations`, { organizationIds: orgIds })
+        } catch (err: any) {
+          const errorMsg = err?.response?.data?.message || err?.message || "Failed to attach organizations"
+          toast.error(Array.isArray(errorMsg) ? errorMsg.join(". ") : errorMsg)
         }
       }
 

@@ -12,9 +12,11 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Textarea } from "@/components/ui/textarea"
 import { Building2, ShieldCheck, Loader2, Scan } from "lucide-react"
+import { usePermissions } from "@/hooks/use-permissions"
 import { apiClient } from "@/lib/api-client"
 import { toast } from "sonner"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
+import { DeleteConfirmationModal } from "@/components/shared/delete-confirmation-modal"
 import { Label } from "@/components/ui/label"
 import { CountryMultiSelect } from "@/components/organization/country-multi-select"
 import { RegionMultiSelect } from "@/components/organization/region-multi-select"
@@ -56,6 +58,7 @@ interface Organization {
 export default function OrganizationDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const router = useRouter()
   const urlParams = useParams()
+  const { canEditOrganization } = usePermissions()
   const idFromRoute = (urlParams?.id as string) ?? null
   const [activeTab, setActiveTab] = useState("overview")
   const [organization, setOrganization] = useState<Organization | null>(null)
@@ -74,6 +77,8 @@ export default function OrganizationDetailPage({ params }: { params: Promise<{ i
     hostnames: any[]
     ips: any[]
   } | null>(null)
+  const [domainToRemove, setDomainToRemove] = useState<{ id: number; name: string } | null>(null)
+  const [isRemovingDomain, setIsRemovingDomain] = useState(false)
 
   useEffect(() => {
     params.then(setResolvedParams)
@@ -343,19 +348,31 @@ export default function OrganizationDetailPage({ params }: { params: Promise<{ i
     }
   }
 
-  const handleRemoveDomain = async (domainId: number) => {
-    if (!confirm('Are you sure you want to remove this domain?')) return
+  const openRemoveDomainModal = (domain: { id: number; domain?: string; name?: string }) => {
+    setDomainToRemove({
+      id: domain.id,
+      name: domain.domain || domain.name || String(domain.id),
+    })
+  }
+
+  const confirmRemoveDomain = async () => {
+    if (!domainToRemove) return
+    const domainId = domainToRemove.id
+    setIsRemovingDomain(true)
     try {
       const response = await apiClient.delete(`/organizations/domains/${domainId}`)
       if (response.error) {
         toast.error(response.error)
       } else {
         toast.success('Domain removed successfully')
+        setDomainToRemove(null)
         const orgId = getOrgIdFromOrganization(organization) || resolvedParams?.id
         if (orgId) fetchDomains(orgId as string)
       }
     } catch (err: any) {
-      toast.error(err.message || 'Failed to remove domain')
+      toast.error(err?.message || 'Failed to remove domain')
+    } finally {
+      setIsRemovingDomain(false)
     }
   }
 
@@ -390,18 +407,20 @@ export default function OrganizationDetailPage({ params }: { params: Promise<{ i
         {organization.subscription && (
           <Badge variant="outline">{organization.subscription}</Badge>
         )}
-        <div className="ml-auto">
-          <Button 
-            size="sm" 
-            variant="outline" 
-            className="bg-transparent"
-            asChild
-          >
-            <Link href={`/global-settings/organizations/${idFromRoute ?? resolvedParams?.id ?? organization?.id ?? orgId}/edit`}>
-              Edit Organization
-            </Link>
-          </Button>
-        </div>
+        {canEditOrganization && (
+          <div className="ml-auto">
+            <Button 
+              size="sm" 
+              variant="outline" 
+              className="bg-transparent"
+              asChild
+            >
+              <Link href={`/global-settings/organizations/${idFromRoute ?? resolvedParams?.id ?? organization?.id ?? orgId}/edit`}>
+                Edit Organization
+              </Link>
+            </Button>
+          </div>
+        )}
       </div>
 
       <Tabs value={activeTab} onValueChange={setActiveTab}>
@@ -526,7 +545,7 @@ export default function OrganizationDetailPage({ params }: { params: Promise<{ i
                                 <Button 
                                   size="sm" 
                                   variant="ghost"
-                                  onClick={() => handleRemoveDomain(domain.id)}
+                                  onClick={() => openRemoveDomainModal(domain)}
                                 >
                                   Remove
                                 </Button>
@@ -977,6 +996,20 @@ export default function OrganizationDetailPage({ params }: { params: Promise<{ i
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      <DeleteConfirmationModal
+        isOpen={domainToRemove !== null}
+        onClose={() => setDomainToRemove(null)}
+        onConfirm={confirmRemoveDomain}
+        title="Remove domain"
+        description={
+          domainToRemove
+            ? `Are you sure you want to remove "${domainToRemove.name}" from this organization? This action cannot be undone.`
+            : ""
+        }
+        itemName={domainToRemove?.name}
+        isLoading={isRemovingDomain}
+      />
     </div>
   )
 }

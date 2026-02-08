@@ -22,7 +22,10 @@ import { cn } from "@/lib/utils"
 import { ShieldCheck, Users, Loader2 } from "lucide-react"
 import { apiClient } from "@/lib/api-client"
 import { extractArrayData, extractDomainsFromRawData } from "@/lib/api-utils"
+import { subscriptionProductCatalog } from "@/lib/subscription-product-catalog"
 import { toast } from "sonner"
+import { useAuth } from "@/contexts/auth-context"
+import { DeleteConfirmationModal } from "@/components/shared/delete-confirmation-modal"
 
 interface User {
   id?: number
@@ -91,6 +94,15 @@ export default function GlobalUsersPage() {
   const [subscriptions, setSubscriptions] = useState<Subscription[]>([])
   const [isLoadingSubscriptions, setIsLoadingSubscriptions] = useState(false)
   const fetchingSubscriptionsRef = useRef(false)
+  const { user: currentUser } = useAuth()
+  const canDeleteUsers = Boolean(
+    currentUser?.role &&
+      (String(currentUser.role).toLowerCase().includes("internal") || String(currentUser.role).toLowerCase().includes("admin"))
+  )
+  const [userToDelete, setUserToDelete] = useState<User | null>(null)
+  const [deleteUserModalOpen, setDeleteUserModalOpen] = useState(false)
+  const [isDeletingUser, setIsDeletingUser] = useState(false)
+  const [deleteUserError, setDeleteUserError] = useState<string | null>(null)
 
   const fetchUsers = useCallback(async () => {
     // Prevent duplicate calls
@@ -249,13 +261,27 @@ export default function GlobalUsersPage() {
   const fetchingSubscriptionOrgsRef = useRef(false)
   const [userSeatsBalance, setUserSeatsBalance] = useState<number | null>(null)
   const [isLoadingSeatsBalance, setIsLoadingSeatsBalance] = useState(false)
-  const [moduleBindings, setModuleBindings] = useState<Record<string, boolean>>({
-    "CubeSight/Threat Surface": true,
-    "CubeSight/Monitoring": true,
-    "CubeX/Threat Hub": true,
-    "CubeX/Workspace": true,
-    "CubeIntel/Threat Landscape": false,
-  })
+  const [moduleBindings, setModuleBindings] = useState<Record<string, boolean>>({})
+
+  // Module options for the selected subscription only (from subscription's enabled modules)
+  const subscriptionModuleOptions = useMemo(() => {
+    const details = subscriptionDetails as { moduleAccesses?: Array<{ product?: string; subModules?: string[] }> } | null
+    if (!details?.moduleAccesses?.length) return []
+    const productNameMap: Record<string, string> = { EASM: "CubeSight", DRP: "CubeX", CUBEINTEL: "CubeIntel" }
+    const out: { key: string; label: string }[] = []
+    details.moduleAccesses.forEach((ma: any) => {
+      const productName = productNameMap[ma.product] || ma.product
+      const productConfig = subscriptionProductCatalog.find((p) => p.name === productName || p.product === ma.product)
+      const subModules = Array.isArray(ma.subModules) ? ma.subModules : []
+      subModules.forEach((moduleKey: string) => {
+        const mod = productConfig?.modules.find((m) => m.key === moduleKey)
+        const label = mod?.label ?? moduleKey
+        const key = `${ma.product}/${moduleKey}`
+        out.push({ key, label: `${productName}/${label}` })
+      })
+    })
+    return out
+  }, [subscriptionDetails])
 
   const selectedSubscription = subscriptions.find((sub) => sub.name === clientSubscription)
   // Check seat availability from credit balance (user_seats) instead of subscription fields
@@ -304,12 +330,13 @@ export default function GlobalUsersPage() {
     setClientSubscriptionId(firstSub?.id || "")
     setInternalSubscription("")
     setInternalSubscriptionId("")
-    // Reset scope selections
+    // Reset scope selections and module access
     setSelectedOrgIds([])
     setSelectedDomainIds([])
     setSubscriptionDetails(null)
     setSubscriptionOrgs([])
     setSubscriptionDomains([])
+    setModuleBindings({})
   }
 
   const fetchSubscriptionDetails = useCallback(async (subscriptionId: string | number) => {
@@ -332,6 +359,7 @@ export default function GlobalUsersPage() {
         setSubscriptionDetails(null)
         setSubscriptionOrgs([])
         setSubscriptionDomains([])
+        setModuleBindings({})
       } else {
         const sub = response.data
         if (sub) {
@@ -407,23 +435,20 @@ export default function GlobalUsersPage() {
             }
           }
           
-          // Extract modules from subscription
+          // Set module bindings to only the modules enabled on this subscription (replace, do not merge)
           if (sub.moduleAccesses && Array.isArray(sub.moduleAccesses) && sub.moduleAccesses.length > 0) {
             const newModuleBindings: Record<string, boolean> = {}
             sub.moduleAccesses.forEach((ma: any) => {
               if (ma.subModules && Array.isArray(ma.subModules)) {
                 ma.subModules.forEach((module: string) => {
-                  // Map module names to our format
-                  const moduleKey = module.includes('/') ? module : `${ma.product}/${module}`
-                  newModuleBindings[moduleKey] = true
+                  const key = module.includes('/') ? module : `${ma.product}/${module}`
+                  newModuleBindings[key] = true
                 })
               }
             })
-            // Merge with existing bindings, keeping defaults for unmapped modules
-            setModuleBindings(prev => ({
-              ...prev,
-              ...newModuleBindings,
-            }))
+            setModuleBindings(newModuleBindings)
+          } else {
+            setModuleBindings({})
           }
         }
       }
@@ -432,6 +457,7 @@ export default function GlobalUsersPage() {
       setSubscriptionDetails(null)
       setSubscriptionOrgs([])
       setSubscriptionDomains([])
+      setModuleBindings({})
     } finally {
       setIsLoadingSubscriptionDetails(false)
       fetchingSubscriptionDetailsRef.current = false
@@ -508,12 +534,12 @@ export default function GlobalUsersPage() {
     }
   }, [userType, clientSubscriptionId, internalSubscriptionId, fetchSubscriptionOrganizations])
 
-  // Fetch subscription details when subscription changes or when entering step 2
+  // Fetch subscription details when subscription is selected (so orgs, domains, and module access options are based on selected subscription)
   useEffect(() => {
-    if (userType === "client" && clientSubscriptionId && (stepIndex === 2 || stepIndex === 1)) {
+    if (userType === "client" && clientSubscriptionId) {
       fetchSubscriptionDetails(clientSubscriptionId)
     }
-  }, [clientSubscriptionId, stepIndex, userType, fetchSubscriptionDetails])
+  }, [clientSubscriptionId, userType, fetchSubscriptionDetails])
 
   // Fetch user seats balance when subscription changes
   useEffect(() => {
@@ -530,7 +556,9 @@ export default function GlobalUsersPage() {
   // Prefill form when opening dialog in edit mode
   useEffect(() => {
     if (!isCreateOpen || !editingUser?.id) return
-    const uid = editingUser.id
+    const rawUid = editingUser.id
+    const uid = typeof rawUid === "number" ? rawUid : Number(rawUid)
+    if (Number.isNaN(uid) || uid <= 0) return
     let cancelled = false
     setIsLoadingEditPrefill(true)
     const roleInternalToDisplay: Record<string, string> = {
@@ -611,6 +639,43 @@ export default function GlobalUsersPage() {
       cancelled = true
     }
   }, [isCreateOpen, editingUser?.id, subscriptions])
+
+  const openDeleteUserModal = (user: User) => {
+    setUserToDelete(user)
+    setDeleteUserModalOpen(true)
+    setDeleteUserError(null)
+  }
+
+  const confirmDeleteUser = async () => {
+    const rawId = userToDelete?.id
+    if (!userToDelete || rawId == null) return
+    const userId = typeof rawId === "number" ? rawId : Number(rawId)
+    if (Number.isNaN(userId) || userId <= 0) {
+      toast.error("Invalid user")
+      return
+    }
+    setIsDeletingUser(true)
+    setDeleteUserError(null)
+    try {
+      const response = await apiClient.delete(`/users/${userId}`)
+      if (response.error) {
+        toast.error(response.error)
+        setDeleteUserError(response.error)
+      } else {
+        toast.success("User deleted successfully")
+        setDeleteUserModalOpen(false)
+        setUserToDelete(null)
+        setDeleteUserError(null)
+        fetchUsers()
+      }
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : "Failed to delete user"
+      toast.error(message)
+      setDeleteUserError(message)
+    } finally {
+      setIsDeletingUser(false)
+    }
+  }
 
   return (
     <div className="space-y-4 sm:space-y-6 min-w-0">
@@ -818,6 +883,16 @@ export default function GlobalUsersPage() {
                                 >
                                   Edit
                                 </Button>
+                                {canDeleteUsers && user.id != null && !Number.isNaN(Number(user.id)) && Number(user.id) > 0 && (
+                                  <Button
+                                    size="sm"
+                                    variant="ghost"
+                                    className="text-destructive hover:text-destructive hover:bg-destructive/10"
+                                    onClick={() => openDeleteUserModal(user)}
+                                  >
+                                    Delete
+                                  </Button>
+                                )}
                                 <Button size="sm" variant="ghost">
                                   Suspend
                                 </Button>
@@ -979,6 +1054,16 @@ export default function GlobalUsersPage() {
                                 >
                                   Edit
                                 </Button>
+                                {canDeleteUsers && user.id != null && !Number.isNaN(Number(user.id)) && Number(user.id) > 0 && (
+                                  <Button
+                                    size="sm"
+                                    variant="ghost"
+                                    className="text-destructive hover:text-destructive hover:bg-destructive/10"
+                                    onClick={() => openDeleteUserModal(user)}
+                                  >
+                                    Delete
+                                  </Button>
+                                )}
                                 <Button size="sm" variant="ghost">
                                   Suspend
                                 </Button>
@@ -1548,22 +1633,33 @@ export default function GlobalUsersPage() {
                           <AccordionItem value="modules" className="min-w-0">
                             <AccordionTrigger className="min-w-0 text-left [&>span]:break-words">Modules</AccordionTrigger>
                             <AccordionContent>
-                              <div className="grid gap-3">
-                                {Object.entries(moduleBindings).map(([module, enabled]) => (
-                                  <label
-                                    key={module}
-                                    className="flex items-start justify-between gap-4 rounded-lg border border-border/70 bg-muted/10 px-4 py-3 text-sm"
-                                  >
-                                    <span className="min-w-0 flex-1 text-sm leading-snug break-words">{module}</span>
-                                    <Switch
-                                      checked={enabled}
-                                      onCheckedChange={(checked) =>
-                                        setModuleBindings((prev) => ({ ...prev, [module]: checked }))
-                                      }
-                                    />
-                                  </label>
-                                ))}
-                              </div>
+                              <p className="text-xs text-muted-foreground mb-2">
+                                Module access options are limited to modules enabled in the selected subscription.
+                              </p>
+                              {subscriptionModuleOptions.length === 0 ? (
+                                <p className="text-sm text-muted-foreground py-2">
+                                  {clientSubscriptionId
+                                    ? "No modules enabled for this subscription."
+                                    : "Select a subscription above to see module access options."}
+                                </p>
+                              ) : (
+                                <div className="grid gap-3">
+                                  {subscriptionModuleOptions.map(({ key, label }) => (
+                                    <label
+                                      key={key}
+                                      className="flex items-start justify-between gap-4 rounded-lg border border-border/70 bg-muted/10 px-4 py-3 text-sm"
+                                    >
+                                      <span className="min-w-0 flex-1 text-sm leading-snug break-words">{label}</span>
+                                      <Switch
+                                        checked={moduleBindings[key] ?? false}
+                                        onCheckedChange={(checked) =>
+                                          setModuleBindings((prev) => ({ ...prev, [key]: checked }))
+                                        }
+                                      />
+                                    </label>
+                                  ))}
+                                </div>
+                              )}
                             </AccordionContent>
                           </AccordionItem>
                         </Accordion>
@@ -1604,7 +1700,9 @@ export default function GlobalUsersPage() {
                     <div className="rounded-lg border border-border bg-muted/20 p-3">
                       <p className="text-xs text-muted-foreground">Modules Selected</p>
                       <p className="text-sm text-foreground">
-                        {Object.values(moduleBindings).filter(Boolean).length}
+                        {subscriptionModuleOptions.length === 0
+                          ? "—"
+                          : subscriptionModuleOptions.filter((o) => moduleBindings[o.key]).length}
                       </p>
                     </div>
                     <Separator />
@@ -1694,10 +1792,15 @@ export default function GlobalUsersPage() {
 
                           // Edit mode: update client user (role + bindings), no invite
                           if (isEditMode && editingUser?.id) {
+                            const editUserId = typeof editingUser.id === "number" ? editingUser.id : Number(editingUser.id)
+                            if (Number.isNaN(editUserId) || editUserId <= 0) {
+                              toast.error("Invalid user")
+                              return
+                            }
                             setIsSavingEdit(true)
                             try {
                               const roleRes = await apiClient.put(
-                                `/subscriptions/${clientSubscriptionId}/users/${editingUser.id}/role`,
+                                `/subscriptions/${clientSubscriptionId}/users/${editUserId}/role`,
                                 { role },
                               )
                               if (roleRes.error) {
@@ -1705,7 +1808,7 @@ export default function GlobalUsersPage() {
                                 return
                               }
                               const bindingsRes = await apiClient.get<Array<{ id: string; scopeType: string }>>(
-                                `/users/${editingUser.id}/bindings`,
+                                `/users/${editUserId}/bindings`,
                               )
                               const bindings = Array.isArray(bindingsRes.data) ? bindingsRes.data : []
                               const toDelete = bindings.filter(
@@ -1721,14 +1824,14 @@ export default function GlobalUsersPage() {
                                 ? selectedDomainIds
                                 : subscriptionDomains.map((d: any) => Number(d.id ?? d.domain_id))
                               for (const orgId of orgIds) {
-                                await apiClient.post(`/users/${editingUser.id}/bindings`, {
+                                await apiClient.post(`/users/${editUserId}/bindings`, {
                                   roleClient: role,
                                   scopeType: 'organization',
                                   scopeId: orgId,
                                 })
                               }
                               for (const domainId of domainIds) {
-                                await apiClient.post(`/users/${editingUser.id}/bindings`, {
+                                await apiClient.post(`/users/${editUserId}/bindings`, {
                                   roleClient: role,
                                   scopeType: 'domain',
                                   scopeId: domainId,
@@ -1847,6 +1950,11 @@ export default function GlobalUsersPage() {
                 onClick={async () => {
                   // Edit mode: save changes (no invite) for internal user on last step
                   if (isEditMode && userType === "internal" && stepIndex === steps.length - 1 && editingUser?.id) {
+                    const editUserId = typeof editingUser.id === "number" ? editingUser.id : Number(editingUser.id)
+                    if (Number.isNaN(editUserId) || editUserId <= 0) {
+                      toast.error("Invalid user")
+                      return
+                    }
                     if (!internalEmail) {
                       toast.error('Email is required')
                       return
@@ -1862,7 +1970,7 @@ export default function GlobalUsersPage() {
                     const lastname = (nameParts.slice(1).join(' ') || nameParts[0]) ?? ''
                     setIsSavingEdit(true)
                     try {
-                      const patchRes = await apiClient.patch(`/users/${editingUser.id}`, {
+                      const patchRes = await apiClient.patch(`/users/${editUserId}`, {
                         firstname: firstname || (editingUser as any).firstname,
                         lastname: lastname || (editingUser as any).lastname,
                         email: internalEmail,
@@ -1871,7 +1979,7 @@ export default function GlobalUsersPage() {
                         toast.error(patchRes.error)
                         return
                       }
-                      const roleRes = await apiClient.put(`/internal/users/${editingUser.id}/role`, { roleInternal })
+                      const roleRes = await apiClient.put(`/internal/users/${editUserId}/role`, { roleInternal })
                       if (roleRes.error) {
                         toast.error(roleRes.error)
                         return
@@ -2043,6 +2151,24 @@ export default function GlobalUsersPage() {
         </DialogContent>
       </Dialog>
 
+      <DeleteConfirmationModal
+        isOpen={deleteUserModalOpen}
+        onClose={() => {
+          setDeleteUserModalOpen(false)
+          setUserToDelete(null)
+          setDeleteUserError(null)
+        }}
+        onConfirm={confirmDeleteUser}
+        title="Delete user"
+        description={
+          userToDelete
+            ? `Are you sure you want to permanently delete "${userToDelete.name || userToDelete.email || userToDelete.username || "this user"}"? This action cannot be undone and will remove all associated data.`
+            : ""
+        }
+        itemName={userToDelete?.name || userToDelete?.email || userToDelete?.username}
+        isLoading={isDeletingUser}
+        error={deleteUserError}
+      />
     </div>
   )
 }

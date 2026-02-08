@@ -16,6 +16,7 @@ import { toast } from "sonner"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
+import { usePermissions } from "@/hooks/use-permissions"
 import { DeleteConfirmationModal } from "@/components/shared/delete-confirmation-modal"
 import { CountryMultiSelect } from "@/components/organization/country-multi-select"
 import { RegionMultiSelect } from "@/components/organization/region-multi-select"
@@ -47,6 +48,7 @@ interface Organization {
 
 export default function GlobalOrganizationsPage() {
   const router = useRouter()
+  const { canCreateOrganization, canDeleteOrganization } = usePermissions()
   const [searchQuery, setSearchQuery] = useState("")
   const [statusFilter, setStatusFilter] = useState("All")
   const [countryFilter, setCountryFilter] = useState<string[]>([])
@@ -64,6 +66,7 @@ export default function GlobalOrganizationsPage() {
   const [deleteModalOpen, setDeleteModalOpen] = useState(false)
   const [orgToDelete, setOrgToDelete] = useState<Organization | null>(null)
   const [deleteError, setDeleteError] = useState<string | null>(null)
+  const [isDeleting, setIsDeleting] = useState(false)
 
   const fetchOrganizations = useCallback(async () => {
     // Prevent duplicate calls
@@ -242,31 +245,32 @@ export default function GlobalOrganizationsPage() {
   }
 
   const confirmDeleteOrganization = async () => {
-    const orgId = orgToDelete?.id || orgToDelete?.org_id || orgToDelete?.organization_id
-    if (!orgToDelete || !orgId) return
-    
-    setIsLoading(true)
+    const rawId = orgToDelete?.id ?? orgToDelete?.org_id ?? orgToDelete?.organization_id
+    if (!orgToDelete || rawId == null) return
+    const orgId = typeof rawId === "number" ? rawId : Number(rawId)
+    if (Number.isNaN(orgId) || orgId <= 0) {
+      toast.error("Invalid organization")
+      return
+    }
+    setIsDeleting(true)
     setDeleteError(null)
     try {
       const response = await apiClient.delete(`/organizations/${orgId}`)
-      
       if (response.error) {
         toast.error(response.error)
         setDeleteError(response.error)
-        setIsLoading(false)
       } else {
         toast.success("Organization deleted successfully")
-        setDeleteError(null)
-        setIsLoading(false)
         setDeleteModalOpen(false)
         setOrgToDelete(null)
-        // Refresh organizations list after deletion
+        setDeleteError(null)
         await fetchOrganizations()
       }
     } catch (err: any) {
-      toast.error(err.message || 'Failed to delete organization')
-      setDeleteError(err.message || 'Failed to delete organization')
-      setIsLoading(false)
+      toast.error(err?.message || "Failed to delete organization")
+      setDeleteError(err?.message || "Failed to delete organization")
+    } finally {
+      setIsDeleting(false)
     }
   }
 
@@ -302,12 +306,14 @@ export default function GlobalOrganizationsPage() {
             <CardTitle className="text-base sm:text-lg">Organizations</CardTitle>
             <p className="text-xs sm:text-sm text-muted-foreground">Central registry of organizations.</p>
           </div>
-          <Button asChild size="sm" className="w-full sm:w-auto flex-shrink-0">
-            <Link href="/global-settings/organizations/new">
-              <Plus className="mr-2 h-4 w-4" />
-              <span className="text-xs sm:text-sm">Create Organization</span>
-            </Link>
-          </Button>
+          {canCreateOrganization && (
+            <Button asChild size="sm" className="w-full sm:w-auto flex-shrink-0">
+              <Link href="/global-settings/organizations/new">
+                <Plus className="mr-2 h-4 w-4" />
+                <span className="text-xs sm:text-sm">Create Organization</span>
+              </Link>
+            </Button>
+          )}
         </CardHeader>
         <CardContent className="space-y-4">
           <div className="flex flex-wrap items-center gap-3">
@@ -513,16 +519,20 @@ export default function GlobalOrganizationsPage() {
                             ) : (
                               <span className="text-xs text-muted-foreground">N/A</span>
                             )}
-                            {orgIdForUrl && (
-                              <Button 
-                                size="sm" 
-                                variant="outline" 
-                                className="bg-transparent whitespace-nowrap text-xs sm:text-sm h-7 sm:h-8 text-destructive hover:text-destructive hover:bg-destructive/10"
-                                onClick={() => handleDeleteOrganization(org)}
-                              >
-                                <Trash2 className="h-3 w-3 sm:h-4 sm:w-4" />
-                              </Button>
-                            )}
+                            {orgIdForUrl && canDeleteOrganization && (() => {
+                              const n = Number(org.id ?? org.org_id ?? org.organization_id)
+                              if (Number.isNaN(n) || n <= 0) return null
+                              return (
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  className="bg-transparent whitespace-nowrap text-xs sm:text-sm h-7 sm:h-8 text-destructive hover:text-destructive hover:bg-destructive/10"
+                                  onClick={() => handleDeleteOrganization(org)}
+                                >
+                                  <Trash2 className="h-3 w-3 sm:h-4 sm:w-4" />
+                                </Button>
+                              )
+                            })()}
                           </div>
                         </TableCell>
                         </TableRow>
@@ -614,7 +624,7 @@ export default function GlobalOrganizationsPage() {
         title="Delete Organization"
         description={`Are you sure you want to delete "${orgToDelete?.brandName || orgToDelete?.brand_name || orgToDelete?.name || orgToDelete?.domain || 'this organization'}"? This action cannot be undone and will remove all associated data.`}
         itemName={orgToDelete?.brandName || orgToDelete?.brand_name || orgToDelete?.name || orgToDelete?.domain || undefined}
-        isLoading={isLoading}
+        isLoading={isDeleting}
         error={deleteError}
       />
     </div>
