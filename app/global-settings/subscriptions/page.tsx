@@ -13,6 +13,7 @@ import { Search, ShieldCheck } from "lucide-react"
 import { apiClient } from "@/lib/api-client"
 import { extractArrayData, extractDomainsFromRawData } from "@/lib/api-utils"
 import { toast } from "sonner"
+import { DeleteConfirmationModal } from "@/components/shared/delete-confirmation-modal"
 
 interface Subscription {
   id?: string | number
@@ -69,6 +70,10 @@ export default function GlobalSubscriptionsPage() {
   const [subscriptions, setSubscriptions] = useState<Subscription[]>([])
   const [isLoading, setIsLoading] = useState(false)
   const fetchingSubscriptionsRef = useRef(false)
+  const [deleteModalOpen, setDeleteModalOpen] = useState(false)
+  const [subscriptionToDelete, setSubscriptionToDelete] = useState<Subscription | null>(null)
+  const [deleteError, setDeleteError] = useState<string | null>(null)
+  const [isDeleting, setIsDeleting] = useState(false)
 
   const fetchSubscriptions = useCallback(async () => {
     // Prevent duplicate calls
@@ -171,6 +176,38 @@ export default function GlobalSubscriptionsPage() {
       return matchesQuery && matchesStatus
     })
   }, [searchQuery, statusFilter, subscriptions])
+
+  const openDeleteModal = (sub: Subscription) => {
+    setSubscriptionToDelete(sub)
+    setDeleteModalOpen(true)
+    setDeleteError(null)
+  }
+
+  const confirmDeleteSubscription = async () => {
+    const subId = subscriptionToDelete?.id
+    if (!subscriptionToDelete || subId == null) return
+    setIsDeleting(true)
+    setDeleteError(null)
+    try {
+      const response = await apiClient.delete(`/subscriptions/${subId}`)
+      if (response.error) {
+        toast.error(response.error)
+        setDeleteError(response.error)
+      } else {
+        toast.success('Subscription deleted successfully')
+        setDeleteModalOpen(false)
+        setSubscriptionToDelete(null)
+        setDeleteError(null)
+        await fetchSubscriptions()
+      }
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : 'Failed to delete subscription'
+      toast.error(message)
+      setDeleteError(message)
+    } finally {
+      setIsDeleting(false)
+    }
+  }
 
   return (
     <div className="space-y-4 sm:space-y-6 min-w-0">
@@ -298,9 +335,6 @@ export default function GlobalSubscriptionsPage() {
                         <Button asChild size="sm" variant="outline" className="bg-transparent text-xs sm:text-sm h-7 sm:h-8">
                           <Link href={`/global-settings/subscriptions/${sub.id}`}>View</Link>
                         </Button>
-                        <Button size="sm" variant="ghost" className="text-xs sm:text-sm h-7 sm:h-8">
-                          Edit
-                        </Button>
                         {sub.status === 'Active' && (
                           <Button 
                             size="sm" 
@@ -327,20 +361,7 @@ export default function GlobalSubscriptionsPage() {
                           size="sm"
                           variant="ghost"
                           className="text-destructive hover:text-destructive hover:bg-destructive/10"
-                          onClick={async () => {
-                            if (!confirm('Are you sure you want to permanently delete this subscription? This action cannot be undone.')) return
-                            try {
-                              const response = await apiClient.delete(`/subscriptions/${sub.id}`)
-                              if (response.error) {
-                                toast.error(response.error)
-                              } else {
-                                toast.success('Subscription deleted successfully')
-                                fetchSubscriptions()
-                              }
-                            } catch (err: any) {
-                              toast.error(err.message || 'Failed to delete subscription')
-                            }
-                          }}
+                          onClick={() => openDeleteModal(sub)}
                         >
                           Delete
                         </Button>
@@ -354,6 +375,21 @@ export default function GlobalSubscriptionsPage() {
           </div>
         </CardContent>
       </Card>
+
+      <DeleteConfirmationModal
+        isOpen={deleteModalOpen}
+        onClose={() => {
+          setDeleteModalOpen(false)
+          setSubscriptionToDelete(null)
+          setDeleteError(null)
+        }}
+        onConfirm={confirmDeleteSubscription}
+        title="Delete subscription"
+        description={`Are you sure you want to permanently delete "${subscriptionToDelete?.name || subscriptionToDelete?.subscriptionName || 'this subscription'}"? This action cannot be undone and will remove all associated data.`}
+        itemName={subscriptionToDelete?.name || subscriptionToDelete?.subscriptionName || undefined}
+        isLoading={isDeleting}
+        error={deleteError}
+      />
     </div>
   )
 }
