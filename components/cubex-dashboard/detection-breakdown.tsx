@@ -33,12 +33,12 @@ export function DetectionBreakdown({ data = null }: DetectionBreakdownProps) {
   const memberOffset = -((cyberArc / 100) * circumference + gapLength)
 
   return (
-    <Card className="glass-card p-5 relative overflow-hidden">
+    <Card className="glass-card p-5 relative overflow-hidden h-full w-full min-h-0 flex flex-col">
       <div className="absolute -left-12 -top-12 w-44 h-44 bg-purple/12 rounded-full blur-[70px]" />
       <div className="absolute -right-12 top-6 w-40 h-40 bg-cyan/12 rounded-full blur-[80px]" />
 
-      <div className="relative">
-        <div className="text-center">
+      <div className="relative flex-1 min-h-0 flex flex-col">
+        <div className="text-center flex-shrink-0">
           <h3 className="text-lg font-semibold">Detection Breakdown</h3>
         </div>
 

@@ -599,11 +599,11 @@ export default function CubeXDashboardPage() {
     ],
   )
 
-  // Activity by month (last 9 months) for new Activity Tracker bar chart
+  // Activity by month (last 3 months) for Activity Tracker bar chart
   const activityCountsByMonth = useMemo(() => {
     const now = new Date()
     const months: { month: string; count: number }[] = []
-    for (let i = 8; i >= 0; i--) {
+    for (let i = 2; i >= 0; i--) {
       const d = new Date(now.getFullYear(), now.getMonth() - i, 1)
       const monthKey = d.toLocaleDateString("en-US", { month: "short" })
       const nextMonth = new Date(d.getFullYear(), d.getMonth() + 1, 0)
@@ -874,28 +874,39 @@ export default function CubeXDashboardPage() {
           </div>
         </div>
 
-        {/* Three column layout: Left | Center (Pulse) | Right */}
-        <div className="grid grid-cols-1 gap-6 items-start lg:grid-cols-[360px_1fr_360px]">
-          <div className="space-y-5 order-2 lg:order-1">
-            <ThreatComposition items={threatCompositionItems} baseLinkParams={baseLinkParams} />
-            <ActivityTracker countsByMonth={activityCountsByMonth} />
+        {/* Three column layout: Left | Center (Pulse) | Right — percentage widths with min/max */}
+        {/* Four corner cards share same size: equal width (from grid columns) and equal height (flex-1 split 50/50) */}
+        <div className="grid grid-cols-1 gap-6 items-stretch lg:min-h-[72vh] lg:grid-cols-[minmax(320px,26%)_1fr_minmax(320px,26%)]">
+          <div className="flex flex-col gap-5 order-2 lg:order-1 w-full min-w-0 lg:min-w-[320px] lg:min-h-0">
+            <div className="w-full min-w-0 lg:min-w-[320px] max-w-full min-h-[260px] flex-1 min-h-0 rounded-lg overflow-hidden">
+              <ThreatComposition items={threatCompositionItems} baseLinkParams={baseLinkParams} />
+            </div>
+            <div className="w-full min-w-0 lg:min-w-[320px] max-w-full min-h-[260px] flex-1 min-h-0 rounded-lg overflow-hidden">
+              <ActivityTracker countsByMonth={activityCountsByMonth} />
+            </div>
           </div>
 
-          <div className="flex flex-col items-center justify-center min-h-[500px] order-1 lg:order-2">
-            <BrandThreatPulse metrics={pulseMetrics} />
+          <div className="flex flex-col items-center justify-center min-h-[420px] max-h-[80vh] order-1 lg:order-2 w-full min-w-0">
+            <div className="w-full h-full min-h-[400px] max-h-[70vh] flex items-center justify-center">
+              <BrandThreatPulse metrics={pulseMetrics} />
+            </div>
           </div>
 
-          <div className="space-y-5 order-3">
-            <AIInsights
-              insightText={
-                aiSummary ||
-                "Increase in impersonation activity detected over the last 7 days. Generate a full AI summary for detailed analysis."
-              }
-              sparklineData={activityCountsByMonth.map((m) => m.count)}
-              onGenerateSummary={generateAISummary}
-              isGenerating={isGeneratingSummary}
-            />
-            <DetectionBreakdown />
+          <div className="flex flex-col gap-5 order-3 w-full min-w-0 lg:min-w-[320px] lg:min-h-0">
+            <div className="w-full min-w-0 lg:min-w-[320px] max-w-full min-h-[260px] flex-1 min-h-0 rounded-lg overflow-hidden">
+              <AIInsights
+                insightText={
+                  aiSummary ||
+                  "Increase in impersonation activity detected over the last 7 days. Generate a full AI summary for detailed analysis."
+                }
+                sparklineData={activityCountsByMonth.map((m) => m.count)}
+                onGenerateSummary={generateAISummary}
+                isGenerating={isGeneratingSummary}
+              />
+            </div>
+            <div className="w-full min-w-0 lg:min-w-[320px] max-w-full min-h-[260px] flex-1 min-h-0 rounded-lg overflow-hidden">
+              <DetectionBreakdown />
+            </div>
           </div>
         </div>
 

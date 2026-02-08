@@ -38,27 +38,27 @@ export function ActivityTracker({ countsByMonth }: ActivityTrackerProps) {
     const max = Math.max(...data.map((d) => d.value), 1)
     const rawLines =
       max <= 10
-        ? [max, Math.ceil(max * 0.6), Math.ceil(max * 0.3)]
-        : [max, Math.ceil(max * 0.66), Math.ceil(max * 0.33), Math.ceil(max * 0.1)]
+        ? [max, Math.ceil(max * 0.6), Math.ceil(max * 0.3), 0].filter((v) => v >= 0)
+        : [max, Math.ceil(max * 0.66), Math.ceil(max * 0.33), Math.ceil(max * 0.1), 0].filter((v) => v >= 0)
     // Dedupe and sort descending so Y-axis labels are unique and ordered
-    const lines = [...new Set(rawLines.filter((l) => l >= 0))].sort((a, b) => b - a)
+    const lines = [...new Set(rawLines)].sort((a, b) => b - a)
     return { activityData: data, gridLines: lines, maxValue: max }
   }, [countsByMonth])
 
   return (
-    <Card className="glass-card p-5 relative overflow-hidden">
+    <Card className="glass-card p-5 relative overflow-hidden h-full w-full min-h-0 flex flex-col">
       <div className="absolute -left-16 -top-16 w-56 h-56 bg-purple/12 rounded-full blur-[80px]" />
       <div className="absolute -right-20 top-10 w-52 h-52 bg-cyan/10 rounded-full blur-[90px]" />
 
-      <div className="relative">
-        <div className="space-y-1">
+      <div className="relative flex-1 min-h-0 flex flex-col overflow-hidden">
+        <div className="space-y-1 flex-shrink-0">
           <h3 className="text-lg font-semibold">Activity Tracker</h3>
-          <p className="text-sm text-muted-foreground">Activity over the last 9 months</p>
+          <p className="text-sm text-muted-foreground">Activity over the last 3 months</p>
         </div>
 
-        <div className="mt-6">
-          <div className="grid grid-cols-[32px_1fr] gap-3">
-            <div className="relative h-[260px] text-xs text-muted-foreground flex flex-col justify-between pb-6">
+        <div className="mt-4 flex-1 min-h-0 flex flex-col min-h-[160px]">
+          <div className="grid grid-cols-[32px_1fr] gap-3 flex-1 min-h-0 grid-rows-[1fr_auto]">
+            <div className="relative min-h-[120px] text-xs text-muted-foreground flex flex-col justify-between pb-2 row-span-1">
               {gridLines.map((value, index) => (
                 <span key={`grid-label-${index}-${value}`} className="leading-none">
                   {value}
@@ -66,7 +66,7 @@ export function ActivityTracker({ countsByMonth }: ActivityTrackerProps) {
               ))}
             </div>
 
-            <div className="relative h-[260px] pb-6">
+            <div className="relative min-h-[100px] pb-2 row-span-1 flex flex-col">
               <div className="absolute inset-x-0 top-0 bottom-0">
                 {gridLines.map((value, index) => (
                   <div
@@ -77,13 +77,15 @@ export function ActivityTracker({ countsByMonth }: ActivityTrackerProps) {
                 ))}
               </div>
 
-              <div className="relative h-full grid gap-3 items-end" style={{ gridTemplateColumns: `repeat(${activityData.length}, 1fr)` }}>
+              <div className="relative h-full grid gap-3 items-end min-h-0" style={{ gridTemplateColumns: `repeat(${activityData.length}, 1fr)` }}>
                 {activityData.map((item) => {
-                  const height = (item.value / maxValue) * 100
+                  // Scale bar by value; ensure non-zero values have at least 12% height so they're visible
+                  const rawHeight = maxValue > 0 ? (item.value / maxValue) * 100 : 0
+                  const height = item.value > 0 ? Math.max(rawHeight, 12) : 0
                   return (
                     <div key={item.month} className="relative flex items-end justify-center h-full">
                       <div
-                        className="relative w-11 rounded-[28px] border border-white/60 overflow-hidden mx-auto"
+                        className="relative w-11 min-h-[6px] rounded-[28px] border border-white/60 overflow-hidden mx-auto max-h-full"
                         style={{
                           height: `${height}%`,
                           background: `linear-gradient(180deg, ${item.color} 0%, ${item.color} 55%, oklch(0.98 0 0 / 0.75) 100%)`,
@@ -99,7 +101,7 @@ export function ActivityTracker({ countsByMonth }: ActivityTrackerProps) {
               </div>
             </div>
 
-            <div className="col-start-2 pt-2">
+            <div className="col-span-2 pt-2 row-start-2 flex-shrink-0">
               <div className="grid gap-3 text-xs text-muted-foreground" style={{ gridTemplateColumns: `repeat(${activityData.length}, 1fr)` }}>
                 {activityData.map((item) => (
                   <div key={`label-${item.month}`} className="text-center">
@@ -107,14 +109,6 @@ export function ActivityTracker({ countsByMonth }: ActivityTrackerProps) {
                   </div>
                 ))}
               </div>
-            </div>
-          </div>
-
-          <div className="mt-5">
-            <div className="relative h-2 rounded-full bg-gradient-to-r from-purple/30 via-cyan/35 to-amber/30 shadow-[0_6px_16px_rgba(122,92,255,0.2)]">
-              <span className="absolute left-[40%] top-1/2 -translate-y-1/2 w-3 h-3 rounded-full bg-cyan/70 shadow-[0_0_12px_rgba(0,190,220,0.5)]" />
-              <span className="absolute left-[70%] top-1/2 -translate-y-1/2 w-3 h-3 rounded-full bg-amber/70 shadow-[0_0_12px_rgba(255,190,90,0.5)]" />
-              <span className="absolute left-[94%] top-1/2 -translate-y-1/2 w-3 h-3 rounded-full bg-rose-300/80 shadow-[0_0_10px_rgba(255,130,140,0.45)]" />
             </div>
           </div>
         </div>

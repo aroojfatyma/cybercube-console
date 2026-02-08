@@ -30,13 +30,16 @@ export function BrandThreatPulse({ metrics }: BrandThreatPulseProps) {
     const element = containerRef.current
     if (!element) return
 
-    const baseDiameter = 800
-    const minScale = 0.6
+    const baseSize = 700
+    const minScale = 0.45
 
     const updateScale = () => {
-      const width = element.getBoundingClientRect().width
-      if (!width) return
-      const nextScale = Math.min(1, Math.max(minScale, width / baseDiameter))
+      const { width, height } = element.getBoundingClientRect()
+      if (!width || !height) return
+      // Scale by both width and height so the pulse fits the container (e.g. center column with max-h)
+      const scaleByWidth = width / baseSize
+      const scaleByHeight = height / baseSize
+      const nextScale = Math.min(1, Math.max(minScale, Math.min(scaleByWidth, scaleByHeight)))
       setPulseScale(Number(nextScale.toFixed(3)))
     }
 
@@ -53,10 +56,16 @@ export function BrandThreatPulse({ metrics }: BrandThreatPulseProps) {
   }, [])
 
   return (
-    <div ref={containerRef} className="relative w-full max-w-[700px]">
+    <div
+      ref={containerRef}
+      className="relative w-full h-full min-h-[400px] max-h-[70vh] max-w-[700px] overflow-hidden"
+    >
       <div
-        className="relative h-[700px]"
-        style={{ transform: `scale(${pulseScale})`, transformOrigin: "center" }}
+        className="absolute left-1/2 top-1/2 w-[700px] h-[700px]"
+        style={{
+          transform: `translate(-50%, -50%) scale(${pulseScale})`,
+          transformOrigin: "center center",
+        }}
       >
         <div className="absolute inset-0 overflow-visible pointer-events-none">
           <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[520px] h-[520px] bg-gradient-to-br from-amber/12 via-cyan/8 to-purple/16 rounded-full blur-[120px]" />

@@ -23,15 +23,15 @@ export function ThreatComposition({ items, baseLinkParams }: ThreatCompositionPr
   const maxValue = Math.max(...items.map((t) => t.value), 1)
 
   return (
-    <Card className="glass-card p-5 relative overflow-hidden">
+    <Card className="glass-card p-5 relative overflow-hidden h-full w-full min-h-[260px] flex flex-col">
       <div className="absolute -left-20 -top-20 w-64 h-64 bg-purple/10 rounded-full blur-[80px]" />
 
-      <div className="relative">
-        <div className="mb-5">
+      <div className="relative flex-1 min-h-0 flex flex-col">
+        <div className="mb-5 flex-shrink-0">
           <h3 className="text-lg font-semibold">Incident Distribution</h3>
         </div>
 
-        <div className="space-y-4">
+        <div className="space-y-4 flex-1 min-h-0 min-w-0">
           {items.map((threat, index) => (
             <div
               key={threat.name}

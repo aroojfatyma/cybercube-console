@@ -83,7 +83,7 @@ export function AIInsights({
   }, [sparklineData])
 
   return (
-    <Card className="glass-card p-5 relative overflow-visible group border-purple-500/30 shadow-[0_0_30px_-10px_rgba(168,85,247,0.15)]">
+    <Card className="glass-card p-5 relative overflow-visible group border-purple-500/30 shadow-[0_0_30px_-10px_rgba(168,85,247,0.15)] h-full w-full min-h-0 flex flex-col">
       <div className="absolute inset-0 bg-gradient-to-b from-purple-500/5 to-transparent opacity-50" />
       <div className="absolute -top-32 -right-32 w-80 h-80 bg-primary/15 rounded-full blur-[100px]" />
 
@@ -104,7 +104,7 @@ export function AIInsights({
         </Badge>
       </div>
 
-      <div className="relative z-10">
+      <div className="relative z-10 flex-1 min-h-0 flex flex-col">
         <div className="flex items-center gap-2 mb-4">
           <div className="p-2 rounded-lg bg-primary/20 backdrop-blur-sm border border-primary/30">
             <Sparkles className="h-5 w-5 text-primary animate-pulse" />
