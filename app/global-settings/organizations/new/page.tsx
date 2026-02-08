@@ -61,7 +61,12 @@ export default function NewOrganizationPage() {
         toast.error(response.error || 'Failed to create organization')
       } else {
         toast.success('Organization created successfully')
-        router.push('/global-settings/organizations')
+        const newId = response.data?.id ?? response.data?.data?.id
+        if (newId != null) {
+          router.push(`/global-settings/organizations/${newId}`)
+        } else {
+          router.push('/global-settings/organizations')
+        }
       }
     } catch (err: any) {
       toast.error(err.message || 'Failed to create organization')
