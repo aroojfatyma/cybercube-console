@@ -152,6 +152,7 @@ export default function SubscriptionDetailPage({ params }: { params: Promise<{ i
   const [adjustUnit, setAdjustUnit] = useState("")
   const [adjustReason, setAdjustReason] = useState("")
   const [isAdjusting, setIsAdjusting] = useState(false)
+  const [isEditMode, setIsEditMode] = useState(false)
   const [productState, setProductState] = useState(() =>
     Object.fromEntries(
       subscriptionProductCatalog.map((product) => [
@@ -686,10 +687,31 @@ export default function SubscriptionDetailPage({ params }: { params: Promise<{ i
         </Badge>
         <div className="ml-auto flex flex-wrap items-center gap-2">
           {canEditSubscription && (
-            <Button 
-              size="sm" 
-              variant="outline" 
-              className="bg-transparent"
+            isEditMode ? (
+              <Button
+                size="sm"
+                variant="outline"
+                className="bg-transparent"
+                onClick={() => setIsEditMode(false)}
+              >
+                Done (View mode)
+              </Button>
+            ) : (
+              <Button
+                size="sm"
+                variant="outline"
+                className="bg-transparent"
+                onClick={() => setIsEditMode(true)}
+              >
+                Edit mode
+              </Button>
+            )
+          )}
+          {canEditSubscription && (
+            <Button
+              size="sm"
+              variant="ghost"
+              className="text-muted-foreground"
               onClick={() => {
                 const id = idFromRoute ?? subscriptionId ?? subscription?.id
                 if (id != null && String(id).trim() !== "") {
@@ -699,16 +721,16 @@ export default function SubscriptionDetailPage({ params }: { params: Promise<{ i
                 }
               }}
             >
-              Edit Subscription
+              Edit in wizard
             </Button>
           )}
-          {canEditSubscription && subscription?.status === 'Draft' && (
+          {canEditSubscription && isEditMode && subscription?.status === 'Draft' && (
             <Button size="sm" onClick={handleActivate} disabled={isActivating}>
               {isActivating ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
               Activate
             </Button>
           )}
-          {canEditSubscription && subscription?.status === 'Active' && (
+          {canEditSubscription && isEditMode && subscription?.status === 'Active' && (
             <>
               <Button size="sm" onClick={() => setIsRenewDialogOpen(true)}>Renew</Button>
               <Button size="sm" variant="destructive" onClick={() => setIsCloseDialogOpen(true)}>Close</Button>
@@ -767,10 +789,12 @@ export default function SubscriptionDetailPage({ params }: { params: Promise<{ i
           <Card>
             <CardHeader className="flex flex-col gap-2 md:flex-row md:items-center md:justify-between">
               <CardTitle>Organizations & Domains</CardTitle>
-              <Button size="sm" onClick={() => {
-                setIsAttachOrgDialogOpen(true)
-                fetchAvailableOrganizations()
-              }}>Add Organization</Button>
+              {canEditSubscription && isEditMode && (
+                <Button size="sm" onClick={() => {
+                  setIsAttachOrgDialogOpen(true)
+                  fetchAvailableOrganizations()
+                }}>Add Organization</Button>
+              )}
             </CardHeader>
             <CardContent>
               <div className="rounded-lg border border-border bg-card/60">
@@ -873,76 +897,107 @@ export default function SubscriptionDetailPage({ params }: { params: Promise<{ i
         </TabsContent>
 
         <TabsContent value="modules" className="mt-4 space-y-4">
-          <div className="flex justify-end mb-4">
-            <Button onClick={handleSaveModules} disabled={isSavingModules}>
-              {isSavingModules ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
-              Save Modules
-            </Button>
-          </div>
+          {canEditSubscription && isEditMode && (
+            <div className="flex justify-end mb-4">
+              <Button onClick={handleSaveModules} disabled={isSavingModules}>
+                {isSavingModules ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
+                Save Modules
+              </Button>
+            </div>
+          )}
           <div className="grid gap-4 lg:grid-cols-3">
             {subscriptionProductCatalog.map((product) => {
               const current = productState[product.name]
+              const isProductEnabled = current?.enabled ?? false
+              const enabledModules = isProductEnabled && current?.modules
+                ? product.modules.filter((m) => current.modules[m.key]).map((m) => m.label)
+                : []
               return (
                 <Card key={product.name} className="border border-border bg-card/70">
                   <CardHeader>
                     <div className="flex items-center justify-between">
                       <CardTitle className="text-base">{product.label}</CardTitle>
-                      <Switch
-                        checked={current?.enabled ?? false}
-                        onCheckedChange={(checked) =>
-                          setProductState((prev) => ({
-                            ...prev,
-                            [product.name]: { ...prev[product.name], enabled: checked },
-                          }))
-                        }
-                      />
+                      {canEditSubscription && isEditMode ? (
+                        <Switch
+                          checked={isProductEnabled}
+                          onCheckedChange={(checked) =>
+                            setProductState((prev) => ({
+                              ...prev,
+                              [product.name]: { ...prev[product.name], enabled: checked },
+                            }))
+                          }
+                        />
+                      ) : (
+                        <Badge variant={isProductEnabled ? "default" : "secondary"}>
+                          {isProductEnabled ? "Enabled" : "Disabled"}
+                        </Badge>
+                      )}
                     </div>
                   </CardHeader>
                   <CardContent className="space-y-3">
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      className="w-full bg-transparent"
-                      onClick={() =>
-                        setProductState((prev) => ({
-                          ...prev,
-                          [product.name]: { ...prev[product.name], expanded: !prev[product.name].expanded },
-                        }))
-                      }
-                      disabled={!current?.enabled}
-                    >
-                      {current?.expanded ? "Hide Configuration" : "Configure Modules"}
-                    </Button>
-                    {current?.expanded ? (
+                    {canEditSubscription && isEditMode ? (
+                      <>
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          className="w-full bg-transparent"
+                          onClick={() =>
+                            setProductState((prev) => ({
+                              ...prev,
+                              [product.name]: { ...prev[product.name], expanded: !prev[product.name].expanded },
+                            }))
+                          }
+                          disabled={!isProductEnabled}
+                        >
+                          {current?.expanded ? "Hide Configuration" : "Configure Modules"}
+                        </Button>
+                        {current?.expanded ? (
+                          <div className="space-y-2">
+                            <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                              Enabled Modules
+                            </p>
+                            <div className="grid gap-2">
+                              {product.modules.map((module) => (
+                                <label
+                                  key={module.key}
+                                  className="flex items-center justify-between rounded-lg border border-border/70 bg-muted/10 px-3 py-2 text-sm"
+                                >
+                                  <span>{module.label}</span>
+                                  <Switch
+                                    checked={current.modules[module.key]}
+                                    onCheckedChange={(checked) =>
+                                      setProductState((prev) => ({
+                                        ...prev,
+                                        [product.name]: {
+                                          ...prev[product.name],
+                                          modules: { ...prev[product.name].modules, [module.key]: checked },
+                                        },
+                                      }))
+                                    }
+                                    disabled={!current.enabled}
+                                  />
+                                </label>
+                              ))}
+                            </div>
+                          </div>
+                        ) : null}
+                      </>
+                    ) : (
                       <div className="space-y-2">
                         <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                           Enabled Modules
                         </p>
-                        <div className="grid gap-2">
-                          {product.modules.map((module) => (
-                            <label
-                              key={module.key}
-                              className="flex items-center justify-between rounded-lg border border-border/70 bg-muted/10 px-3 py-2 text-sm"
-                            >
-                              <span>{module.label}</span>
-                              <Switch
-                                checked={current.modules[module.key]}
-                                onCheckedChange={(checked) =>
-                                  setProductState((prev) => ({
-                                    ...prev,
-                                    [product.name]: {
-                                      ...prev[product.name],
-                                      modules: { ...prev[product.name].modules, [module.key]: checked },
-                                    },
-                                  }))
-                                }
-                                disabled={!current.enabled}
-                              />
-                            </label>
-                          ))}
-                        </div>
+                        {enabledModules.length > 0 ? (
+                          <ul className="list-disc list-inside text-sm text-foreground space-y-1">
+                            {enabledModules.map((label) => (
+                              <li key={label}>{label}</li>
+                            ))}
+                          </ul>
+                        ) : (
+                          <p className="text-sm text-muted-foreground">None</p>
+                        )}
                       </div>
-                    ) : null}
+                    )}
                   </CardContent>
                 </Card>
               )
@@ -954,14 +1009,16 @@ export default function SubscriptionDetailPage({ params }: { params: Promise<{ i
           <Card>
             <CardHeader className="flex flex-row items-center justify-between">
               <CardTitle>Credit Balances</CardTitle>
-              <div className="flex gap-2">
-                <Button size="sm" variant="outline" onClick={() => setIsAllocateCreditsDialogOpen(true)}>
-                  Allocate Credits
-                </Button>
-                <Button size="sm" variant="outline" onClick={() => setIsAdjustCreditsDialogOpen(true)}>
-                  Adjust Credits
-                </Button>
-              </div>
+              {canEditSubscription && isEditMode && (
+                <div className="flex gap-2">
+                  <Button size="sm" variant="outline" onClick={() => setIsAllocateCreditsDialogOpen(true)}>
+                    Allocate Credits
+                  </Button>
+                  <Button size="sm" variant="outline" onClick={() => setIsAdjustCreditsDialogOpen(true)}>
+                    Adjust Credits
+                  </Button>
+                </div>
+              )}
             </CardHeader>
             <CardContent className="grid gap-3 md:grid-cols-3">
               {creditBalances.length > 0 ? (
@@ -1076,74 +1133,124 @@ export default function SubscriptionDetailPage({ params }: { params: Promise<{ i
           <Card>
             <CardHeader className="flex flex-row items-center justify-between">
               <CardTitle>Policies & Renewal</CardTitle>
-              <Button onClick={handleSavePolicy} disabled={isSavingPolicy} size="sm">
-                {isSavingPolicy ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
-                Save Policy
-              </Button>
+              {canEditSubscription && isEditMode && (
+                <Button onClick={handleSavePolicy} disabled={isSavingPolicy} size="sm">
+                  {isSavingPolicy ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
+                  Save Policy
+                </Button>
+              )}
             </CardHeader>
             <CardContent className="grid gap-4 md:grid-cols-2">
-              <div className="space-y-2">
-                <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Term Start</p>
-                <Input 
-                  value={subscription.termStart || ''} 
-                  onChange={(e) => setSubscription(prev => prev ? { ...prev, termStart: e.target.value } : null)}
-                  type="date"
-                />
-              </div>
-              <div className="space-y-2">
-                <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Term End</p>
-                <Input 
-                  value={subscription.termEnd || ''} 
-                  onChange={(e) => setSubscription(prev => prev ? { ...prev, termEnd: e.target.value } : null)}
-                  type="date"
-                />
-              </div>
-              <div className="space-y-2">
-                <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">SLA Tier</p>
-                <Select 
-                  value={subscription.sla || 'Gold'}
-                  onValueChange={(value) => setSubscription(prev => prev ? { ...prev, sla: value } : null)}
-                >
-                  <SelectTrigger>
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {["Bronze", "Silver", "Gold", "Platinum"].map((tier) => (
-                      <SelectItem key={tier} value={tier}>
-                        {tier}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-              <div className="space-y-2">
-                <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Grace Days</p>
-                <Input 
-                  value={subscription.graceDays?.toString() || '14'} 
-                  onChange={(e) => setSubscription(prev => prev ? { ...prev, graceDays: e.target.value } : null)}
-                  type="number"
-                />
-              </div>
-              <div className="space-y-2">
-                <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Rate Limits</p>
-                <Input defaultValue={subscription.rateLimit || '120 req/min'} />
-              </div>
-              <div className="flex items-center justify-between rounded-lg border border-border bg-muted/20 p-3">
-                <div>
-                  <p className="text-sm font-semibold">Auto-Renew</p>
-                  <p className="text-xs text-muted-foreground">Apply renewal at term end.</p>
-                </div>
-                <Switch 
-                  checked={subscription.autoRenew ?? true}
-                  onCheckedChange={(checked) => setSubscription(prev => prev ? { ...prev, autoRenew: checked } : null)}
-                />
-              </div>
+              {canEditSubscription && isEditMode ? (
+                <>
+                  <div className="space-y-2">
+                    <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Term Start</p>
+                    <Input 
+                      value={subscription.termStart || ''} 
+                      onChange={(e) => setSubscription(prev => prev ? { ...prev, termStart: e.target.value } : null)}
+                      type="date"
+                    />
+                  </div>
+                  <div className="space-y-2">
+                    <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Term End</p>
+                    <Input 
+                      value={subscription.termEnd || ''} 
+                      onChange={(e) => setSubscription(prev => prev ? { ...prev, termEnd: e.target.value } : null)}
+                      type="date"
+                    />
+                  </div>
+                  <div className="space-y-2">
+                    <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">SLA Tier</p>
+                    <Select 
+                      value={subscription.sla || 'Gold'}
+                      onValueChange={(value) => setSubscription(prev => prev ? { ...prev, sla: value } : null)}
+                    >
+                      <SelectTrigger>
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {["Bronze", "Silver", "Gold", "Platinum"].map((tier) => (
+                          <SelectItem key={tier} value={tier}>
+                            {tier}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <div className="space-y-2">
+                    <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Grace Days</p>
+                    <Input 
+                      value={subscription.graceDays?.toString() || '14'} 
+                      onChange={(e) => setSubscription(prev => prev ? { ...prev, graceDays: e.target.value } : null)}
+                      type="number"
+                    />
+                  </div>
+                  <div className="space-y-2">
+                    <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Rate Limits</p>
+                    <Input defaultValue={subscription.rateLimit || '120 req/min'} />
+                  </div>
+                  <div className="flex items-center justify-between rounded-lg border border-border bg-muted/20 p-3">
+                    <div>
+                      <p className="text-sm font-semibold">Auto-Renew</p>
+                      <p className="text-xs text-muted-foreground">Apply renewal at term end.</p>
+                    </div>
+                    <Switch 
+                      checked={subscription.autoRenew ?? true}
+                      onCheckedChange={(checked) => setSubscription(prev => prev ? { ...prev, autoRenew: checked } : null)}
+                    />
+                  </div>
+                </>
+              ) : (
+                <>
+                  <div className="space-y-2">
+                    <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Term Start</p>
+                    <p className="rounded-lg border border-border bg-muted/20 px-3 py-2 text-sm text-foreground">
+                      {subscription.termStart || 'N/A'}
+                    </p>
+                  </div>
+                  <div className="space-y-2">
+                    <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Term End</p>
+                    <p className="rounded-lg border border-border bg-muted/20 px-3 py-2 text-sm text-foreground">
+                      {subscription.termEnd || 'N/A'}
+                    </p>
+                  </div>
+                  <div className="space-y-2">
+                    <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">SLA Tier</p>
+                    <p className="rounded-lg border border-border bg-muted/20 px-3 py-2 text-sm text-foreground">
+                      {subscription.sla || 'Gold'}
+                    </p>
+                  </div>
+                  <div className="space-y-2">
+                    <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Grace Days</p>
+                    <p className="rounded-lg border border-border bg-muted/20 px-3 py-2 text-sm text-foreground">
+                      {subscription.graceDays?.toString() ?? '14'}
+                    </p>
+                  </div>
+                  <div className="space-y-2">
+                    <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Rate Limits</p>
+                    <p className="rounded-lg border border-border bg-muted/20 px-3 py-2 text-sm text-foreground">
+                      {subscription.rateLimit || '120 req/min'}
+                    </p>
+                  </div>
+                  <div className="flex items-center justify-between rounded-lg border border-border bg-muted/20 p-3">
+                    <div>
+                      <p className="text-sm font-semibold">Auto-Renew</p>
+                      <p className="text-xs text-muted-foreground">Apply renewal at term end.</p>
+                    </div>
+                    <p className="text-sm font-medium text-foreground">
+                      {subscription.autoRenew ?? true ? 'Yes' : 'No'}
+                    </p>
+                  </div>
+                </>
+              )}
             </CardContent>
           </Card>
           <Card>
             <CardHeader className="flex flex-col gap-2 md:flex-row md:items-center md:justify-between">
               <CardTitle>Renewal Notices</CardTitle>
-              <Button size="sm" onClick={() => setIsRenewDialogOpen(true)}>Renew Subscription</Button>
+              {canEditSubscription && isEditMode && (
+                <Button size="sm" onClick={() => setIsRenewDialogOpen(true)}>Renew Subscription</Button>
+              )}
             </CardHeader>
             <CardContent className="space-y-2 text-sm text-muted-foreground">
               <div className="rounded-lg border border-border bg-muted/20 p-3">T-30: Renewal reminder</div>
@@ -1157,10 +1264,12 @@ export default function SubscriptionDetailPage({ params }: { params: Promise<{ i
           <Card>
             <CardHeader className="flex flex-col gap-2 md:flex-row md:items-center md:justify-between">
               <CardTitle>Subscription Users</CardTitle>
-              <Button size="sm" onClick={() => setIsInviteDialogOpen(true)}>
-                <Users className="mr-2 h-4 w-4" />
-                Invite User
-              </Button>
+              {canEditSubscription && isEditMode && (
+                <Button size="sm" onClick={() => setIsInviteDialogOpen(true)}>
+                  <Users className="mr-2 h-4 w-4" />
+                  Invite User
+                </Button>
+              )}
             </CardHeader>
             <CardContent>
               <div className="rounded-lg border border-border bg-card/60">
@@ -1191,7 +1300,7 @@ export default function SubscriptionDetailPage({ params }: { params: Promise<{ i
                             </div>
                           </TableCell>
                           <TableCell>
-                            {editingUserRole?.userId === user.userId ? (
+                            {canEditSubscription && isEditMode && editingUserRole?.userId === user.userId ? (
                               <Select
                                 value={editingUserRole?.currentRole || ''}
                                 onValueChange={(value) => {
@@ -1220,23 +1329,27 @@ export default function SubscriptionDetailPage({ params }: { params: Promise<{ i
                             {user.scopeType || 'Subscription'}
                           </TableCell>
                           <TableCell>
-                            <div className="flex flex-wrap gap-2">
-                              <Button 
-                                size="sm" 
-                                variant="outline" 
-                                className="bg-transparent"
-                                onClick={() => setEditingUserRole({ userId: user.userId, currentRole: user.role || 'client_admin' })}
-                              >
-                                Change Role
-                              </Button>
-                              <Button 
-                                size="sm" 
-                                variant="ghost"
-                                onClick={() => handleRemoveUser(user.userId)}
-                              >
-                                Remove
-                              </Button>
-                            </div>
+                            {canEditSubscription && isEditMode ? (
+                              <div className="flex flex-wrap gap-2">
+                                <Button 
+                                  size="sm" 
+                                  variant="outline" 
+                                  className="bg-transparent"
+                                  onClick={() => setEditingUserRole({ userId: user.userId, currentRole: user.role || 'client_admin' })}
+                                >
+                                  Change Role
+                                </Button>
+                                <Button 
+                                  size="sm" 
+                                  variant="ghost"
+                                  onClick={() => handleRemoveUser(user.userId)}
+                                >
+                                  Remove
+                                </Button>
+                              </div>
+                            ) : (
+                              <span className="text-muted-foreground">—</span>
+                            )}
                           </TableCell>
                         </TableRow>
                       ))
@@ -1245,17 +1358,19 @@ export default function SubscriptionDetailPage({ params }: { params: Promise<{ i
                 </Table>
               </div>
               <div className="mt-4 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-                <Button 
-                  size="sm" 
-                  variant="outline" 
-                  className="bg-transparent"
-                  onClick={() => {
-                    fetchSubscriptionUsers(subscriptionId!)
-                    toast.info('Access review data refreshed')
-                  }}
-                >
-                  Refresh Access Review
-                </Button>
+                {canEditSubscription && isEditMode && (
+                  <Button 
+                    size="sm" 
+                    variant="outline" 
+                    className="bg-transparent"
+                    onClick={() => {
+                      fetchSubscriptionUsers(subscriptionId!)
+                      toast.info('Access review data refreshed')
+                    }}
+                  >
+                    Refresh Access Review
+                  </Button>
+                )}
                 <span>Quarterly reviews recommended for subscription-scoped users.</span>
               </div>
             </CardContent>
