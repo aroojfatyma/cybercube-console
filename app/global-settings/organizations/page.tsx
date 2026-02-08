@@ -248,9 +248,13 @@ export default function GlobalOrganizationsPage() {
   }
 
   const confirmDeleteOrganization = async () => {
-    const orgId = orgToDelete?.id || orgToDelete?.org_id || orgToDelete?.organization_id
-    if (!orgToDelete || !orgId) return
-    
+    const rawId = orgToDelete?.id ?? orgToDelete?.org_id ?? orgToDelete?.organization_id
+    if (!orgToDelete || rawId == null) return
+    const orgId = typeof rawId === "number" ? rawId : Number(rawId)
+    if (Number.isNaN(orgId) || orgId <= 0) {
+      toast.error("Invalid organization")
+      return
+    }
     setIsLoading(true)
     setDeleteError(null)
     try {
