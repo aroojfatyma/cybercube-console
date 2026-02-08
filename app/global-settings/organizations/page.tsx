@@ -16,6 +16,7 @@ import { toast } from "sonner"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
+import { useAuth } from "@/contexts/auth-context"
 import { DeleteConfirmationModal } from "@/components/shared/delete-confirmation-modal"
 import { CountryMultiSelect } from "@/components/organization/country-multi-select"
 import { RegionMultiSelect } from "@/components/organization/region-multi-select"
@@ -47,6 +48,11 @@ interface Organization {
 
 export default function GlobalOrganizationsPage() {
   const router = useRouter()
+  const { user: currentUser } = useAuth()
+  const canDeleteOrganizations = Boolean(
+    currentUser?.role &&
+      (currentUser.role.toLowerCase().includes("internal") || currentUser.role.toLowerCase().includes("admin"))
+  )
   const [searchQuery, setSearchQuery] = useState("")
   const [statusFilter, setStatusFilter] = useState("All")
   const [countryFilter, setCountryFilter] = useState<string[]>([])
@@ -513,7 +519,7 @@ export default function GlobalOrganizationsPage() {
                             ) : (
                               <span className="text-xs text-muted-foreground">N/A</span>
                             )}
-                            {orgIdForUrl && (
+                            {orgIdForUrl && canDeleteOrganizations && (
                               <Button 
                                 size="sm" 
                                 variant="outline" 
