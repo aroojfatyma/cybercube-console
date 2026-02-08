@@ -22,6 +22,7 @@ import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
 import { useSidebarState } from "@/hooks/use-sidebar-state"
 import { useAuth } from "@/contexts/auth-context"
+import { useSubscriptionModuleAccess, isModuleAllowed } from "@/hooks/use-subscription-module-access"
 
 // Utility function to calculate user initials
 function getUserInitials(user: any | null): string {
@@ -53,29 +54,31 @@ function getUserInitials(user: any | null): string {
   return name.toUpperCase() || "U"
 }
 
+const DRP_PRODUCT = "DRP" as const
+
 const navGroups = [
   {
     title: "Dashboards",
     items: [
-      { icon: LayoutDashboard, label: "Dashboard", href: "/cubex" },
-      { icon: AlertTriangle, label: "Threats Hub", href: "/cubex/threats-hub" },
+      { icon: LayoutDashboard, label: "Dashboard", href: "/cubex", moduleKey: "dashboard" },
+      { icon: AlertTriangle, label: "Threats Hub", href: "/cubex/threats-hub", moduleKey: "threats_hub" },
     ],
   },
   {
     title: "Workspace",
     items: [
-      { icon: Layers, label: "Workspace", href: "/cubex/workspace" },
-      { icon: Key, label: "Leaks", href: "/cubex/leaks" },
-      { icon: FileSearch, label: "On-Demand Analysis", href: "/cubex/on-demand-analysis" },
-      { icon: MessageSquareWarning, label: "Sentiment Analysis", href: "/cubex/sentiment" },
+      { icon: Layers, label: "Workspace", href: "/cubex/workspace", moduleKey: "workspace" },
+      { icon: Key, label: "Leaks", href: "/cubex/leaks", moduleKey: "leaks" },
+      { icon: FileSearch, label: "On-Demand Analysis", href: "/cubex/on-demand-analysis", moduleKey: "on_demand_analysis" },
+      { icon: MessageSquareWarning, label: "Sentiment Analysis", href: "/cubex/sentiment", moduleKey: "sentiment_analysis" },
     ],
   },
   {
     title: "Tools",
     items: [
-      { icon: Tag, label: "Identifiers", href: "/cubex/identifiers" },
-      { icon: FileText, label: "Generate Reports", href: "/cubex/reports" },
-      { icon: Send, label: "Takedown Request", href: "/cubex/takedown" },
+      { icon: Tag, label: "Identifiers", href: "/cubex/identifiers", moduleKey: "identifiers" },
+      { icon: FileText, label: "Generate Reports", href: "/cubex/reports", moduleKey: "reports" },
+      { icon: Send, label: "Takedown Request", href: "/cubex/takedown", moduleKey: "takedown_request" },
     ],
   },
 ]
@@ -85,6 +88,7 @@ export function CubeXSidebar() {
   const { open, toggle } = useSidebarState()
   const { user } = useAuth()
   const { theme } = useTheme()
+  const { allowedByProduct } = useSubscriptionModuleAccess()
 
   const userInitials = useMemo(() => getUserInitials(user), [user])
   const userDisplayName = useMemo(() => {
@@ -158,7 +162,9 @@ export function CubeXSidebar() {
               {group.title}
             </p>
             <div className="space-y-1">
-              {group.items.map((item) => {
+              {group.items
+                .filter((item) => isModuleAllowed(allowedByProduct, DRP_PRODUCT, item.moduleKey ?? ""))
+                .map((item) => {
                 const Icon = item.icon
                 const isActive = pathname === item.href
                 return (
