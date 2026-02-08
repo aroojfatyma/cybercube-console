@@ -184,8 +184,13 @@ export default function GlobalSubscriptionsPage() {
   }
 
   const confirmDeleteSubscription = async () => {
-    const subId = subscriptionToDelete?.id
-    if (!subscriptionToDelete || subId == null) return
+    const rawId = subscriptionToDelete?.id
+    if (!subscriptionToDelete || rawId == null) return
+    const subId = typeof rawId === "number" ? rawId : Number(rawId)
+    if (Number.isNaN(subId) || subId <= 0) {
+      toast.error("Invalid subscription")
+      return
+    }
     setIsDeleting(true)
     setDeleteError(null)
     try {
@@ -357,14 +362,16 @@ export default function GlobalSubscriptionsPage() {
                             Close
                           </Button>
                         )}
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          className="text-destructive hover:text-destructive hover:bg-destructive/10"
-                          onClick={() => openDeleteModal(sub)}
-                        >
-                          Delete
-                        </Button>
+                        {sub.id != null && sub.id !== "N/A" && !Number.isNaN(Number(sub.id)) && (
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            className="text-destructive hover:text-destructive hover:bg-destructive/10"
+                            onClick={() => openDeleteModal(sub)}
+                          >
+                            Delete
+                          </Button>
+                        )}
                       </div>
                     </TableCell>
                   </TableRow>

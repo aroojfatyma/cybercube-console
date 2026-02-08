@@ -108,7 +108,7 @@ function buildProductStateFromModuleAccesses(moduleAccesses: Array<{ product?: s
   if (!moduleAccesses?.length) return base
   moduleAccesses.forEach((ma: any) => {
     const productName =
-      ma.product === "EASM" ? "CubeSight" : ma.product === "DRP" ? "CubeX" : ma.product === "CUBEINTEL" ? "CubeIntel" : "CubeIntel"
+      ma.product === "EASM" ? "CubeSight" : ma.product === "DRP" ? "CubeX" : ma.product === "CUBEINTEL" ? "CubeIntel" : ma.product ?? ""
     if (base[productName]) {
       base[productName].enabled = true
       if (ma.subModules && Array.isArray(ma.subModules)) {
@@ -276,55 +276,59 @@ export default function EditSubscriptionPage() {
         return
       }
 
-      const modules = Object.entries(prodState)
-        .filter(([, s]) => s.enabled)
-        .map(([productName, s]) => {
-          const config = subscriptionProductCatalog.find((p) => p.name === productName)
-          return {
-            product: config?.product ?? "EASM",
-            subModules: Object.entries(s.modules)
-              .filter(([, en]) => en)
-              .map(([key]) => key),
+      // Backend only allows organizations, modules, and policy changes when subscription is in DRAFT status
+      const isDraft = (status || "").toLowerCase() === "draft"
+      if (isDraft) {
+        const modules = Object.entries(prodState)
+          .filter(([, s]) => s.enabled)
+          .map(([productName, s]) => {
+            const config = subscriptionProductCatalog.find((p) => p.name === productName)
+            return {
+              product: config?.product ?? "EASM",
+              subModules: Object.entries(s.modules)
+                .filter(([, en]) => en)
+                .map(([key]) => key),
+            }
+          })
+        if (modules.length > 0) {
+          try {
+            await apiClient.put(`/subscriptions/${id}/modules`, { modules })
+          } catch (err: any) {
+            const errorMsg = err?.response?.data?.message || err?.message || "Failed to set modules"
+            toast.error(Array.isArray(errorMsg) ? errorMsg.join(". ") : errorMsg)
           }
-        })
-      if (modules.length > 0) {
+        }
+
         try {
-          await apiClient.put(`/subscriptions/${id}/modules`, { modules })
+          await apiClient.put(`/subscriptions/${id}/policy`, {
+            startDate: termStart,
+            endDate: termEnd,
+            autoRenew,
+            graceDays: parseInt(graceDays) || 14,
+            slaTier,
+          })
         } catch (err: any) {
-          const errorMsg = err?.response?.data?.message || err?.message || "Failed to set modules"
+          const errorMsg = err?.response?.data?.message || err?.message || "Failed to set policy"
           toast.error(Array.isArray(errorMsg) ? errorMsg.join(". ") : errorMsg)
         }
-      }
 
-      try {
-        await apiClient.put(`/subscriptions/${id}/policy`, {
-          startDate: termStart,
-          endDate: termEnd,
-          autoRenew,
-          graceDays: parseInt(graceDays) || 14,
-          slaTier,
-        })
-      } catch (err: any) {
-        const errorMsg = err?.response?.data?.message || err?.message || "Failed to set policy"
-        toast.error(Array.isArray(errorMsg) ? errorMsg.join(". ") : errorMsg)
-      }
-
-      if (stateOrgs.length > 0) {
-        const orgIds = stateOrgs
-          .map((org) => {
-            if (typeof org.id === "number") return org.id
-            const num = Number(org.id)
-            if (!Number.isNaN(num)) return num
-            const found = availableOrganizations.find((o) => (o.brandName || o.brand_name || o.name) === org.name)
-            return found?.id || found?.organization_id || found?.org_id
-          })
-          .filter((x): x is number => typeof x === "number")
-        if (orgIds.length > 0) {
-          try {
-            await apiClient.post(`/subscriptions/${id}/organizations`, { organizationIds: orgIds })
-          } catch (err: any) {
-            const errorMsg = err?.response?.data?.message || err?.message || "Failed to update organizations"
-            toast.error(Array.isArray(errorMsg) ? errorMsg.join(". ") : errorMsg)
+        if (stateOrgs.length > 0) {
+          const orgIds = stateOrgs
+            .map((org) => {
+              if (typeof org.id === "number") return org.id
+              const num = Number(org.id)
+              if (!Number.isNaN(num)) return num
+              const found = availableOrganizations.find((o) => (o.brandName || o.brand_name || o.name) === org.name)
+              return found?.id || found?.organization_id || found?.org_id
+            })
+            .filter((x): x is number => typeof x === "number")
+          if (orgIds.length > 0) {
+            try {
+              await apiClient.post(`/subscriptions/${id}/organizations`, { organizationIds: orgIds })
+            } catch (err: any) {
+              const errorMsg = err?.response?.data?.message || err?.message || "Failed to update organizations"
+              toast.error(Array.isArray(errorMsg) ? errorMsg.join(". ") : errorMsg)
+            }
           }
         }
       }
