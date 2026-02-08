@@ -2,6 +2,7 @@
 
 import Link from "next/link"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { usePermissions } from "@/hooks/use-permissions"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
@@ -65,6 +66,7 @@ const healthClass = (value: number) => {
 }
 
 export default function GlobalSubscriptionsPage() {
+  const { canCreateSubscription } = usePermissions()
   const [searchQuery, setSearchQuery] = useState("")
   const [statusFilter, setStatusFilter] = useState("All")
   const [subscriptions, setSubscriptions] = useState<Subscription[]>([])
@@ -224,11 +226,13 @@ export default function GlobalSubscriptionsPage() {
             <p className="text-xs sm:text-sm text-muted-foreground">Commercial scope, entitlements, and credit coverage.</p>
           </div>
         </div>
-        <Button asChild size="sm" className="w-full sm:w-auto flex-shrink-0">
-          <Link href="/global-settings/subscriptions/new">
-            <span className="text-xs sm:text-sm">Create Subscription</span>
-          </Link>
-        </Button>
+        {canCreateSubscription && (
+          <Button asChild size="sm" className="w-full sm:w-auto flex-shrink-0">
+            <Link href="/global-settings/subscriptions/new">
+              <span className="text-xs sm:text-sm">Create Subscription</span>
+            </Link>
+          </Button>
+        )}
       </div>
 
       <Card>

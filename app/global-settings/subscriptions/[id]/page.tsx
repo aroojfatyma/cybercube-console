@@ -16,6 +16,7 @@ import { Label } from "@/components/ui/label"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Textarea } from "@/components/ui/textarea"
 import { ShieldCheck, Users, Loader2 } from "lucide-react"
+import { usePermissions } from "@/hooks/use-permissions"
 import { apiClient } from "@/lib/api-client"
 import { extractDomainsFromRawData } from "@/lib/api-utils"
 import { subscriptionProductCatalog } from "@/lib/subscription-product-catalog"
@@ -113,6 +114,7 @@ const subscriptionUsers = [
 export default function SubscriptionDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const router = useRouter()
   const urlParams = useParams()
+  const { canEditSubscription } = usePermissions()
   const idFromRoute = urlParams?.id as string | undefined
   const [activeTab, setActiveTab] = useState("overview")
   const [subscription, setSubscription] = useState<Subscription | null>(null)
@@ -683,28 +685,30 @@ export default function SubscriptionDetailPage({ params }: { params: Promise<{ i
           {subscription.status || 'Active'}
         </Badge>
         <div className="ml-auto flex flex-wrap items-center gap-2">
-          <Button 
-            size="sm" 
-            variant="outline" 
-            className="bg-transparent"
-            onClick={() => {
-              const id = idFromRoute ?? subscriptionId ?? subscription?.id
-              if (id != null && String(id).trim() !== "") {
-                router.push(`/global-settings/subscriptions/${id}/edit`)
-              } else {
-                toast.error("Cannot open edit: subscription ID not available")
-              }
-            }}
-          >
-            Edit Subscription
-          </Button>
-          {subscription?.status === 'Draft' && (
+          {canEditSubscription && (
+            <Button 
+              size="sm" 
+              variant="outline" 
+              className="bg-transparent"
+              onClick={() => {
+                const id = idFromRoute ?? subscriptionId ?? subscription?.id
+                if (id != null && String(id).trim() !== "") {
+                  router.push(`/global-settings/subscriptions/${id}/edit`)
+                } else {
+                  toast.error("Cannot open edit: subscription ID not available")
+                }
+              }}
+            >
+              Edit Subscription
+            </Button>
+          )}
+          {canEditSubscription && subscription?.status === 'Draft' && (
             <Button size="sm" onClick={handleActivate} disabled={isActivating}>
               {isActivating ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
               Activate
             </Button>
           )}
-          {subscription?.status === 'Active' && (
+          {canEditSubscription && subscription?.status === 'Active' && (
             <>
               <Button size="sm" onClick={() => setIsRenewDialogOpen(true)}>Renew</Button>
               <Button size="sm" variant="destructive" onClick={() => setIsCloseDialogOpen(true)}>Close</Button>

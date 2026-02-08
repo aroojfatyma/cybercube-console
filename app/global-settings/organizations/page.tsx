@@ -16,7 +16,7 @@ import { toast } from "sonner"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
-import { useAuth } from "@/contexts/auth-context"
+import { usePermissions } from "@/hooks/use-permissions"
 import { DeleteConfirmationModal } from "@/components/shared/delete-confirmation-modal"
 import { CountryMultiSelect } from "@/components/organization/country-multi-select"
 import { RegionMultiSelect } from "@/components/organization/region-multi-select"
@@ -48,11 +48,7 @@ interface Organization {
 
 export default function GlobalOrganizationsPage() {
   const router = useRouter()
-  const { user: currentUser } = useAuth()
-  const canDeleteOrganizations = Boolean(
-    currentUser?.role &&
-      (currentUser.role.toLowerCase().includes("internal") || currentUser.role.toLowerCase().includes("admin"))
-  )
+  const { canCreateOrganization, canDeleteOrganization } = usePermissions()
   const [searchQuery, setSearchQuery] = useState("")
   const [statusFilter, setStatusFilter] = useState("All")
   const [countryFilter, setCountryFilter] = useState<string[]>([])
@@ -310,12 +306,14 @@ export default function GlobalOrganizationsPage() {
             <CardTitle className="text-base sm:text-lg">Organizations</CardTitle>
             <p className="text-xs sm:text-sm text-muted-foreground">Central registry of organizations.</p>
           </div>
-          <Button asChild size="sm" className="w-full sm:w-auto flex-shrink-0">
-            <Link href="/global-settings/organizations/new">
-              <Plus className="mr-2 h-4 w-4" />
-              <span className="text-xs sm:text-sm">Create Organization</span>
-            </Link>
-          </Button>
+          {canCreateOrganization && (
+            <Button asChild size="sm" className="w-full sm:w-auto flex-shrink-0">
+              <Link href="/global-settings/organizations/new">
+                <Plus className="mr-2 h-4 w-4" />
+                <span className="text-xs sm:text-sm">Create Organization</span>
+              </Link>
+            </Button>
+          )}
         </CardHeader>
         <CardContent className="space-y-4">
           <div className="flex flex-wrap items-center gap-3">
@@ -521,7 +519,7 @@ export default function GlobalOrganizationsPage() {
                             ) : (
                               <span className="text-xs text-muted-foreground">N/A</span>
                             )}
-                            {orgIdForUrl && canDeleteOrganizations && (() => {
+                            {orgIdForUrl && canDeleteOrganization && (() => {
                               const n = Number(org.id ?? org.org_id ?? org.organization_id)
                               if (Number.isNaN(n) || n <= 0) return null
                               return (

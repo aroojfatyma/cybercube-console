@@ -12,6 +12,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Textarea } from "@/components/ui/textarea"
 import { Building2, ShieldCheck, Loader2, Scan } from "lucide-react"
+import { usePermissions } from "@/hooks/use-permissions"
 import { apiClient } from "@/lib/api-client"
 import { toast } from "sonner"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
@@ -57,6 +58,7 @@ interface Organization {
 export default function OrganizationDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const router = useRouter()
   const urlParams = useParams()
+  const { canEditOrganization } = usePermissions()
   const idFromRoute = (urlParams?.id as string) ?? null
   const [activeTab, setActiveTab] = useState("overview")
   const [organization, setOrganization] = useState<Organization | null>(null)
@@ -405,18 +407,20 @@ export default function OrganizationDetailPage({ params }: { params: Promise<{ i
         {organization.subscription && (
           <Badge variant="outline">{organization.subscription}</Badge>
         )}
-        <div className="ml-auto">
-          <Button 
-            size="sm" 
-            variant="outline" 
-            className="bg-transparent"
-            asChild
-          >
-            <Link href={`/global-settings/organizations/${idFromRoute ?? resolvedParams?.id ?? organization?.id ?? orgId}/edit`}>
-              Edit Organization
-            </Link>
-          </Button>
-        </div>
+        {canEditOrganization && (
+          <div className="ml-auto">
+            <Button 
+              size="sm" 
+              variant="outline" 
+              className="bg-transparent"
+              asChild
+            >
+              <Link href={`/global-settings/organizations/${idFromRoute ?? resolvedParams?.id ?? organization?.id ?? orgId}/edit`}>
+                Edit Organization
+              </Link>
+            </Button>
+          </div>
+        )}
       </div>
 
       <Tabs value={activeTab} onValueChange={setActiveTab}>

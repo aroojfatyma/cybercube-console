@@ -1,6 +1,8 @@
 "use client"
 
+import { useEffect } from "react"
 import { useRouter } from "next/navigation"
+import { usePermissions } from "@/hooks/use-permissions"
 import { SubscriptionWizard, type SubscriptionWizardState } from "@/components/subscription-wizard"
 import { subscriptionProductCatalog } from "@/lib/subscription-product-catalog"
 import { apiClient } from "@/lib/api-client"
@@ -10,6 +12,17 @@ import { useAuth } from "@/contexts/auth-context"
 export default function NewSubscriptionPage() {
   const router = useRouter()
   const { user } = useAuth()
+  const { canCreateSubscription } = usePermissions()
+
+  useEffect(() => {
+    if (!canCreateSubscription) {
+      router.replace("/global-settings/subscriptions")
+    }
+  }, [canCreateSubscription, router])
+
+  if (!canCreateSubscription) {
+    return null
+  }
 
   const handleSaveCreate = async (state: SubscriptionWizardState, activate: boolean) => {
     const {

@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback } from "react"
 import { useRouter, useParams } from "next/navigation"
+import { usePermissions } from "@/hooks/use-permissions"
 import { SubscriptionWizard, type SubscriptionWizardState, type OrgEntry } from "@/components/subscription-wizard"
 import { subscriptionProductCatalog } from "@/lib/subscription-product-catalog"
 import { extractDomainsFromRawData } from "@/lib/api-utils"
@@ -126,10 +127,17 @@ function buildProductStateFromModuleAccesses(moduleAccesses: Array<{ product?: s
 export default function EditSubscriptionPage() {
   const router = useRouter()
   const params = useParams()
+  const { canEditSubscription } = usePermissions()
   const id = params?.id as string
   const [initialData, setInitialData] = useState<Partial<SubscriptionWizardState> | null>(null)
   const [status, setStatus] = useState<string>("Draft")
   const [isLoadingSub, setIsLoadingSub] = useState(true)
+
+  useEffect(() => {
+    if (!canEditSubscription) {
+      router.replace("/global-settings/subscriptions")
+    }
+  }, [canEditSubscription, router])
 
   const fetchSubscriptionAndOrgs = useCallback(async () => {
     if (!id) return
@@ -225,8 +233,10 @@ export default function EditSubscriptionPage() {
   }, [id, router])
 
   useEffect(() => {
-    fetchSubscriptionAndOrgs()
-  }, [fetchSubscriptionAndOrgs])
+    if (canEditSubscription && id) {
+      fetchSubscriptionAndOrgs()
+    }
+  }, [canEditSubscription, id, fetchSubscriptionAndOrgs])
 
   const handleSaveUpdate = async (state: SubscriptionWizardState) => {
     if (!id) return
@@ -370,6 +380,10 @@ export default function EditSubscriptionPage() {
       const errorMsg = err?.response?.data?.message || err?.message || "Failed to update subscription"
       toast.error(Array.isArray(errorMsg) ? errorMsg.join(". ") : errorMsg)
     }
+  }
+
+  if (!canEditSubscription) {
+    return null
   }
 
   if (isLoadingSub || initialData === null) {

@@ -1,6 +1,6 @@
 "use client"
 
-import { useState } from "react"
+import { useState, useEffect } from "react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { Badge } from "@/components/ui/badge"
@@ -13,6 +13,7 @@ import { Building2, Loader2 } from "lucide-react"
 import { apiClient } from "@/lib/api-client"
 import { toast } from "sonner"
 import { useAuth } from "@/contexts/auth-context"
+import { usePermissions } from "@/hooks/use-permissions"
 import { Label } from "@/components/ui/label"
 import { CountryMultiSelect } from "@/components/organization/country-multi-select"
 import { RegionMultiSelect } from "@/components/organization/region-multi-select"
@@ -22,7 +23,14 @@ import { IndustryMultiSelect } from "@/components/organization/industry-multi-se
 export default function NewOrganizationPage() {
   const router = useRouter()
   const { user } = useAuth()
+  const { canCreateOrganization } = usePermissions()
   const [isLoading, setIsLoading] = useState(false)
+
+  useEffect(() => {
+    if (!canCreateOrganization) {
+      router.replace("/global-settings/organizations")
+    }
+  }, [canCreateOrganization, router])
   const [formData, setFormData] = useState({
     brandName: "",
     domain: "",
@@ -31,6 +39,10 @@ export default function NewOrganizationPage() {
     regions: [] as string[],
     subRegions: [] as string[],
   })
+
+  if (!canCreateOrganization) {
+    return null
+  }
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
