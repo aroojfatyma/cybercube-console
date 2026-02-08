@@ -523,12 +523,12 @@ export default function GlobalUsersPage() {
     }
   }, [userType, clientSubscriptionId, internalSubscriptionId, fetchSubscriptionOrganizations])
 
-  // Fetch subscription details when subscription changes or when entering step 2
+  // Fetch subscription details when subscription is selected (so orgs, domains, and module access options are based on selected subscription)
   useEffect(() => {
-    if (userType === "client" && clientSubscriptionId && (stepIndex === 2 || stepIndex === 1)) {
+    if (userType === "client" && clientSubscriptionId) {
       fetchSubscriptionDetails(clientSubscriptionId)
     }
-  }, [clientSubscriptionId, stepIndex, userType, fetchSubscriptionDetails])
+  }, [clientSubscriptionId, userType, fetchSubscriptionDetails])
 
   // Fetch user seats balance when subscription changes
   useEffect(() => {
@@ -1563,6 +1563,9 @@ export default function GlobalUsersPage() {
                           <AccordionItem value="modules" className="min-w-0">
                             <AccordionTrigger className="min-w-0 text-left [&>span]:break-words">Modules</AccordionTrigger>
                             <AccordionContent>
+                              <p className="text-xs text-muted-foreground mb-2">
+                                Module access options are limited to modules enabled in the selected subscription.
+                              </p>
                               {subscriptionModuleOptions.length === 0 ? (
                                 <p className="text-sm text-muted-foreground py-2">
                                   {clientSubscriptionId
