@@ -26,17 +26,21 @@ export function BrandThreatPulse({ metrics }: BrandThreatPulseProps) {
     { size: 520, opacity: 0.2 },
   ]
 
+  // Canvas size: 800x800 so 700x700 content has 50px margin on each side — badges no longer get clipped
+  const canvasSize = 800
+  const contentSize = 700
+  const contentOffset = (canvasSize - contentSize) / 2 // 50
+
   useEffect(() => {
     const element = containerRef.current
     if (!element) return
 
-    const baseSize = 700
+    const baseSize = canvasSize
     const minScale = 0.45
 
     const updateScale = () => {
       const { width, height } = element.getBoundingClientRect()
       if (!width || !height) return
-      // Scale by both width and height so the pulse fits the container (e.g. center column with max-h)
       const scaleByWidth = width / baseSize
       const scaleByHeight = height / baseSize
       const nextScale = Math.min(1, Math.max(minScale, Math.min(scaleByWidth, scaleByHeight)))
@@ -58,15 +62,27 @@ export function BrandThreatPulse({ metrics }: BrandThreatPulseProps) {
   return (
     <div
       ref={containerRef}
-      className="relative w-full h-full min-h-[400px] max-h-[70vh] max-w-[700px] overflow-hidden"
+      className="relative w-full h-full min-h-[400px] max-h-[70vh] max-w-[800px] overflow-hidden"
     >
       <div
-        className="absolute left-1/2 top-1/2 w-[700px] h-[700px]"
+        className="absolute left-1/2 top-1/2"
         style={{
+          width: `${canvasSize}px`,
+          height: `${canvasSize}px`,
           transform: `translate(-50%, -50%) scale(${pulseScale})`,
           transformOrigin: "center center",
         }}
       >
+        {/* 700x700 content centered inside 800x800 canvas so badges have 50px margin and don't get clipped */}
+        <div
+          className="absolute overflow-visible"
+          style={{
+            left: `${contentOffset}px`,
+            top: `${contentOffset}px`,
+            width: `${contentSize}px`,
+            height: `${contentSize}px`,
+          }}
+        >
         <div className="absolute inset-0 overflow-visible pointer-events-none">
           <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[520px] h-[520px] bg-gradient-to-br from-amber/12 via-cyan/8 to-purple/16 rounded-full blur-[120px]" />
           <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[420px] h-[420px] bg-gradient-to-br from-cyan/10 via-purple/10 to-amber/12 rounded-full blur-[100px]" />
@@ -165,11 +181,11 @@ export function BrandThreatPulse({ metrics }: BrandThreatPulseProps) {
         </div>
 
         {metrics.map((metric) => {
-          const isTotalIncidents = metric.label === "Total Incidents"
-          const baseRadius = metric.radius ?? 290
-          const radius = isTotalIncidents ? baseRadius + 20 : baseRadius
-          const x = Math.cos((metric.angle * Math.PI) / 180) * radius
-          const y = Math.sin((metric.angle * Math.PI) / 180) * radius
+          // Position badges by percentage of content box so they scale with container and never get cut
+          const radiusPercent = 36 // slightly more spread out; stays inside ~10%–90%
+          const angleRad = (metric.angle * Math.PI) / 180
+          const xPercent = 50 + radiusPercent * Math.cos(angleRad)
+          const yPercent = 50 + radiusPercent * Math.sin(angleRad)
 
           const pill = (
             <div
@@ -187,10 +203,10 @@ export function BrandThreatPulse({ metrics }: BrandThreatPulseProps) {
                 }}
               />
               <div className="flex items-center gap-3 relative z-10">
-                <div className="text-3xl font-medium tracking-tight" style={{ color: metric.glowColor }}>
+                <div className="text-3xl font-medium tracking-tight shrink-0" style={{ color: metric.glowColor }}>
                   {metric.value}
                 </div>
-                <div className="text-xs text-muted-foreground font-regular whitespace-nowrap max-w-[110px]">
+                <div className="text-xs text-muted-foreground font-regular whitespace-nowrap">
                   {metric.label}
                 </div>
               </div>
@@ -202,15 +218,15 @@ export function BrandThreatPulse({ metrics }: BrandThreatPulseProps) {
               key={metric.label}
               className="absolute transform -translate-x-1/2 -translate-y-1/2 z-20 group"
               style={{
-                left: `calc(50% + ${x}px)`,
-                top: `calc(50% + ${y}px)`,
+                left: `${xPercent}%`,
+                top: `${yPercent}%`,
               }}
             >
               <div
                 className="absolute top-1/2 left-1/2 h-[1px] bg-gradient-to-r from-transparent via-white/20 to-transparent -z-10 opacity-0 group-hover:opacity-100 transition-opacity duration-300 pointer-events-none origin-left"
                 style={{
                   transform: `rotate(${metric.angle - 180}deg) translateX(50%)`,
-                  width: `${radius - coreRingSize / 2}px`,
+                  width: "180px",
                 }}
               />
               {metric.href ? (
@@ -223,6 +239,7 @@ export function BrandThreatPulse({ metrics }: BrandThreatPulseProps) {
             </div>
           )
         })}
+        </div>
       </div>
     </div>
   )
