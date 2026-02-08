@@ -208,7 +208,7 @@ export default function EditSubscriptionPage() {
     const platformAccess: string[] = []
     if (prodState.CubeSight?.enabled) platformAccess.push("EASM")
     if (prodState.CubeX?.enabled) platformAccess.push("DRP")
-    if (prodState.CubeIntel?.enabled) platformAccess.push("EASM")
+    if (prodState.CubeIntel?.enabled) platformAccess.push("CUBEINTEL")
     const totalSeats = credits["cubesight_user_seats"]?.value ?? 0
     const numberOfUsers = totalSeats || 1
 

@@ -323,6 +323,27 @@ export default function GlobalSubscriptionsPage() {
                             Close
                           </Button>
                         )}
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          className="text-destructive hover:text-destructive hover:bg-destructive/10"
+                          onClick={async () => {
+                            if (!confirm('Are you sure you want to permanently delete this subscription? This action cannot be undone.')) return
+                            try {
+                              const response = await apiClient.delete(`/subscriptions/${sub.id}`)
+                              if (response.error) {
+                                toast.error(response.error)
+                              } else {
+                                toast.success('Subscription deleted successfully')
+                                fetchSubscriptions()
+                              }
+                            } catch (err: any) {
+                              toast.error(err.message || 'Failed to delete subscription')
+                            }
+                          }}
+                        >
+                          Delete
+                        </Button>
                       </div>
                     </TableCell>
                   </TableRow>

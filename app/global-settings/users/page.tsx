@@ -22,6 +22,7 @@ import { cn } from "@/lib/utils"
 import { ShieldCheck, Users, Loader2 } from "lucide-react"
 import { apiClient } from "@/lib/api-client"
 import { extractArrayData, extractDomainsFromRawData } from "@/lib/api-utils"
+import { subscriptionProductCatalog } from "@/lib/subscription-product-catalog"
 import { toast } from "sonner"
 
 interface User {
@@ -249,13 +250,27 @@ export default function GlobalUsersPage() {
   const fetchingSubscriptionOrgsRef = useRef(false)
   const [userSeatsBalance, setUserSeatsBalance] = useState<number | null>(null)
   const [isLoadingSeatsBalance, setIsLoadingSeatsBalance] = useState(false)
-  const [moduleBindings, setModuleBindings] = useState<Record<string, boolean>>({
-    "CubeSight/Threat Surface": true,
-    "CubeSight/Monitoring": true,
-    "CubeX/Threat Hub": true,
-    "CubeX/Workspace": true,
-    "CubeIntel/Threat Landscape": false,
-  })
+  const [moduleBindings, setModuleBindings] = useState<Record<string, boolean>>({})
+
+  // Module options for the selected subscription only (from subscription's enabled modules)
+  const subscriptionModuleOptions = useMemo(() => {
+    const details = subscriptionDetails as { moduleAccesses?: Array<{ product?: string; subModules?: string[] }> } | null
+    if (!details?.moduleAccesses?.length) return []
+    const productNameMap: Record<string, string> = { EASM: "CubeSight", DRP: "CubeX", CUBEINTEL: "CubeIntel" }
+    const out: { key: string; label: string }[] = []
+    details.moduleAccesses.forEach((ma: any) => {
+      const productName = productNameMap[ma.product] || ma.product
+      const productConfig = subscriptionProductCatalog.find((p) => p.name === productName || p.product === ma.product)
+      const subModules = Array.isArray(ma.subModules) ? ma.subModules : []
+      subModules.forEach((moduleKey: string) => {
+        const mod = productConfig?.modules.find((m) => m.key === moduleKey)
+        const label = mod?.label ?? moduleKey
+        const key = `${ma.product}/${moduleKey}`
+        out.push({ key, label: `${productName}/${label}` })
+      })
+    })
+    return out
+  }, [subscriptionDetails])
 
   const selectedSubscription = subscriptions.find((sub) => sub.name === clientSubscription)
   // Check seat availability from credit balance (user_seats) instead of subscription fields
@@ -304,12 +319,13 @@ export default function GlobalUsersPage() {
     setClientSubscriptionId(firstSub?.id || "")
     setInternalSubscription("")
     setInternalSubscriptionId("")
-    // Reset scope selections
+    // Reset scope selections and module access
     setSelectedOrgIds([])
     setSelectedDomainIds([])
     setSubscriptionDetails(null)
     setSubscriptionOrgs([])
     setSubscriptionDomains([])
+    setModuleBindings({})
   }
 
   const fetchSubscriptionDetails = useCallback(async (subscriptionId: string | number) => {
@@ -332,6 +348,7 @@ export default function GlobalUsersPage() {
         setSubscriptionDetails(null)
         setSubscriptionOrgs([])
         setSubscriptionDomains([])
+        setModuleBindings({})
       } else {
         const sub = response.data
         if (sub) {
@@ -407,23 +424,20 @@ export default function GlobalUsersPage() {
             }
           }
           
-          // Extract modules from subscription
+          // Set module bindings to only the modules enabled on this subscription (replace, do not merge)
           if (sub.moduleAccesses && Array.isArray(sub.moduleAccesses) && sub.moduleAccesses.length > 0) {
             const newModuleBindings: Record<string, boolean> = {}
             sub.moduleAccesses.forEach((ma: any) => {
               if (ma.subModules && Array.isArray(ma.subModules)) {
                 ma.subModules.forEach((module: string) => {
-                  // Map module names to our format
-                  const moduleKey = module.includes('/') ? module : `${ma.product}/${module}`
-                  newModuleBindings[moduleKey] = true
+                  const key = module.includes('/') ? module : `${ma.product}/${module}`
+                  newModuleBindings[key] = true
                 })
               }
             })
-            // Merge with existing bindings, keeping defaults for unmapped modules
-            setModuleBindings(prev => ({
-              ...prev,
-              ...newModuleBindings,
-            }))
+            setModuleBindings(newModuleBindings)
+          } else {
+            setModuleBindings({})
           }
         }
       }
@@ -432,6 +446,7 @@ export default function GlobalUsersPage() {
       setSubscriptionDetails(null)
       setSubscriptionOrgs([])
       setSubscriptionDomains([])
+      setModuleBindings({})
     } finally {
       setIsLoadingSubscriptionDetails(false)
       fetchingSubscriptionDetailsRef.current = false
@@ -1548,22 +1563,30 @@ export default function GlobalUsersPage() {
                           <AccordionItem value="modules" className="min-w-0">
                             <AccordionTrigger className="min-w-0 text-left [&>span]:break-words">Modules</AccordionTrigger>
                             <AccordionContent>
-                              <div className="grid gap-3">
-                                {Object.entries(moduleBindings).map(([module, enabled]) => (
-                                  <label
-                                    key={module}
-                                    className="flex items-start justify-between gap-4 rounded-lg border border-border/70 bg-muted/10 px-4 py-3 text-sm"
-                                  >
-                                    <span className="min-w-0 flex-1 text-sm leading-snug break-words">{module}</span>
-                                    <Switch
-                                      checked={enabled}
-                                      onCheckedChange={(checked) =>
-                                        setModuleBindings((prev) => ({ ...prev, [module]: checked }))
-                                      }
-                                    />
-                                  </label>
-                                ))}
-                              </div>
+                              {subscriptionModuleOptions.length === 0 ? (
+                                <p className="text-sm text-muted-foreground py-2">
+                                  {clientSubscriptionId
+                                    ? "No modules enabled for this subscription."
+                                    : "Select a subscription above to see module access options."}
+                                </p>
+                              ) : (
+                                <div className="grid gap-3">
+                                  {subscriptionModuleOptions.map(({ key, label }) => (
+                                    <label
+                                      key={key}
+                                      className="flex items-start justify-between gap-4 rounded-lg border border-border/70 bg-muted/10 px-4 py-3 text-sm"
+                                    >
+                                      <span className="min-w-0 flex-1 text-sm leading-snug break-words">{label}</span>
+                                      <Switch
+                                        checked={moduleBindings[key] ?? false}
+                                        onCheckedChange={(checked) =>
+                                          setModuleBindings((prev) => ({ ...prev, [key]: checked }))
+                                        }
+                                      />
+                                    </label>
+                                  ))}
+                                </div>
+                              )}
                             </AccordionContent>
                           </AccordionItem>
                         </Accordion>
@@ -1604,7 +1627,9 @@ export default function GlobalUsersPage() {
                     <div className="rounded-lg border border-border bg-muted/20 p-3">
                       <p className="text-xs text-muted-foreground">Modules Selected</p>
                       <p className="text-sm text-foreground">
-                        {Object.values(moduleBindings).filter(Boolean).length}
+                        {subscriptionModuleOptions.length === 0
+                          ? "—"
+                          : subscriptionModuleOptions.filter((o) => moduleBindings[o.key]).length}
                       </p>
                     </div>
                     <Separator />

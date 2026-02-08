@@ -60,7 +60,7 @@ export default function NewSubscriptionPage() {
     const platformAccess: string[] = []
     if (prodState.CubeSight?.enabled) platformAccess.push("EASM")
     if (prodState.CubeX?.enabled) platformAccess.push("DRP")
-    if (prodState.CubeIntel?.enabled) platformAccess.push("EASM")
+    if (prodState.CubeIntel?.enabled) platformAccess.push("CUBEINTEL")
     if (platformAccess.length === 0) {
       toast.error("At least one product must be enabled")
       return
@@ -90,21 +90,19 @@ export default function NewSubscriptionPage() {
         return
       }
 
-      if (stateOrgs.length > 1) {
-        const orgIds = stateOrgs
-          .map((org) => {
-            if (typeof org.id === "number") return org.id
-            const found = availableOrganizations.find((o) => (o.brandName || o.brand_name || o.name) === org.name)
-            return found?.id || found?.organization_id || found?.org_id
-          })
-          .filter(Boolean) as number[]
-        if (orgIds.length > 0) {
-          try {
-            await apiClient.post(`/subscriptions/${subscriptionId}/organizations`, { organizationIds: orgIds })
-          } catch (err: any) {
-            const errorMsg = err?.response?.data?.message || err?.message || "Failed to attach organizations"
-            toast.error(Array.isArray(errorMsg) ? errorMsg.join(". ") : errorMsg)
-          }
+      const orgIds = stateOrgs
+        .map((org) => {
+          if (typeof org.id === "number") return org.id
+          const found = availableOrganizations.find((o) => (o.brandName || o.brand_name || o.name) === org.name)
+          return found?.id || found?.organization_id || found?.org_id
+        })
+        .filter(Boolean) as number[]
+      if (orgIds.length > 0) {
+        try {
+          await apiClient.post(`/subscriptions/${subscriptionId}/organizations`, { organizationIds: orgIds })
+        } catch (err: any) {
+          const errorMsg = err?.response?.data?.message || err?.message || "Failed to attach organizations"
+          toast.error(Array.isArray(errorMsg) ? errorMsg.join(". ") : errorMsg)
         }
       }
 
