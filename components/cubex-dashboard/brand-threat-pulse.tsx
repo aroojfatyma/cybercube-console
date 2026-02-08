@@ -1,0 +1,220 @@
+"use client"
+
+import { useEffect, useRef, useState, type CSSProperties } from "react"
+import Link from "next/link"
+
+export type PulseMetric = {
+  label: string
+  value: number
+  angle: number
+  radius?: number
+  glowColor: string
+  href?: string
+}
+
+type BrandThreatPulseProps = {
+  metrics: PulseMetric[]
+}
+
+export function BrandThreatPulse({ metrics }: BrandThreatPulseProps) {
+  const containerRef = useRef<HTMLDivElement>(null)
+  const [pulseScale, setPulseScale] = useState(1)
+  const coreRingSize = 220
+  const iconShellSize = 132
+  const outerRings = [
+    { size: 360, opacity: 0.28 },
+    { size: 520, opacity: 0.2 },
+  ]
+
+  useEffect(() => {
+    const element = containerRef.current
+    if (!element) return
+
+    const baseDiameter = 800
+    const minScale = 0.6
+
+    const updateScale = () => {
+      const width = element.getBoundingClientRect().width
+      if (!width) return
+      const nextScale = Math.min(1, Math.max(minScale, width / baseDiameter))
+      setPulseScale(Number(nextScale.toFixed(3)))
+    }
+
+    updateScale()
+
+    if (typeof ResizeObserver === "undefined") {
+      window.addEventListener("resize", updateScale)
+      return () => window.removeEventListener("resize", updateScale)
+    }
+
+    const observer = new ResizeObserver(updateScale)
+    observer.observe(element)
+    return () => observer.disconnect()
+  }, [])
+
+  return (
+    <div ref={containerRef} className="relative w-full max-w-[700px]">
+      <div
+        className="relative h-[700px]"
+        style={{ transform: `scale(${pulseScale})`, transformOrigin: "center" }}
+      >
+        <div className="absolute inset-0 overflow-visible pointer-events-none">
+          <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[520px] h-[520px] bg-gradient-to-br from-amber/12 via-cyan/8 to-purple/16 rounded-full blur-[120px]" />
+          <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[420px] h-[420px] bg-gradient-to-br from-cyan/10 via-purple/10 to-amber/12 rounded-full blur-[100px]" />
+          <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[300px] h-[300px] bg-gradient-to-br from-purple/18 via-amber/12 to-cyan/12 rounded-full blur-[80px]" />
+        </div>
+
+        {outerRings.map((ring) => (
+          <div
+            key={ring.size}
+            className="absolute top-1/2 left-1/2 rounded-full border -translate-x-1/2 -translate-y-1/2"
+            style={{
+              width: `${ring.size}px`,
+              height: `${ring.size}px`,
+              borderColor: `oklch(0.75 0.08 285 / ${ring.opacity})`,
+              borderWidth: "2px",
+            }}
+          >
+            <div
+              className="absolute inset-0 rounded-full"
+              style={{
+                boxShadow: `0 0 24px oklch(0.75 0.08 285 / ${ring.opacity * 0.6})`,
+              }}
+            />
+          </div>
+        ))}
+
+        <div className="absolute inset-0 z-5 pointer-events-none">
+          <div className="pulse-blob-field">
+            <div className="pulse-blob-orbit pulse-blob-orbit--a">
+              <div className="pulse-blob pulse-blob--a" />
+            </div>
+            <div className="pulse-blob-orbit pulse-blob-orbit--b">
+              <div className="pulse-blob pulse-blob--b" />
+            </div>
+            <div className="pulse-blob-orbit pulse-blob-orbit--c">
+              <div className="pulse-blob pulse-blob--c" />
+            </div>
+            <div className="pulse-blob-glow" />
+          </div>
+        </div>
+
+        <div className="absolute inset-0 z-10 pointer-events-none">
+          <div
+            className="absolute top-1/2 left-1/2 flex items-center justify-center -translate-x-1/2 -translate-y-1/2"
+            style={{ width: `${coreRingSize}px`, height: `${coreRingSize}px` }}
+          >
+            <div className="absolute inset-0 rounded-full border border-white/10" />
+            <div
+              className="relative flex items-center justify-center"
+              style={{ width: `${iconShellSize}px`, height: `${iconShellSize}px` }}
+            >
+              <div className="absolute inset-0 bg-transparent rounded-full shadow-[inset_0_0_40px_rgba(56,189,248,0.1)]" />
+              <svg
+                viewBox="0 0 24 24"
+                className="brand-shield-icon relative z-10 drop-shadow-[0_0_15px_rgba(56,189,248,0.5)]"
+                aria-hidden="true"
+              >
+                <defs>
+                  <linearGradient id="brand-shield-gradient" x1="0" y1="0" x2="1" y2="1">
+                    <stop offset="0%" stopColor="oklch(0.98 0 0)" stopOpacity="0.9" />
+                    <stop offset="45%" stopColor="oklch(0.75 0.18 285)" stopOpacity="0.8" />
+                    <stop offset="100%" stopColor="oklch(0.65 0.2 200)" stopOpacity="0.8" />
+                  </linearGradient>
+                </defs>
+                <path
+                  d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"
+                  fill="url(#brand-shield-gradient)"
+                  stroke="url(#brand-shield-gradient)"
+                  strokeWidth="1.1"
+                  strokeLinejoin="round"
+                />
+              </svg>
+            </div>
+          </div>
+        </div>
+
+        <div className="absolute inset-0 z-15 pointer-events-none">
+          <svg className="w-full h-full opacity-20">
+            <circle
+              cx="50%"
+              cy="50%"
+              r="290"
+              fill="none"
+              stroke="url(#orbit-gradient)"
+              strokeWidth="1"
+              strokeDasharray="4 4"
+            />
+            <defs>
+              <linearGradient id="orbit-gradient" x1="0%" y1="0%" x2="100%" y2="100%">
+                <stop offset="0%" stopColor="oklch(0.7 0.22 285)" stopOpacity="0" />
+                <stop offset="50%" stopColor="oklch(0.7 0.22 285)" stopOpacity="1" />
+                <stop offset="100%" stopColor="oklch(0.7 0.22 285)" stopOpacity="0" />
+              </linearGradient>
+            </defs>
+          </svg>
+        </div>
+
+        {metrics.map((metric) => {
+          const isTotalIncidents = metric.label === "Total Incidents"
+          const baseRadius = metric.radius ?? 290
+          const radius = isTotalIncidents ? baseRadius + 20 : baseRadius
+          const x = Math.cos((metric.angle * Math.PI) / 180) * radius
+          const y = Math.sin((metric.angle * Math.PI) / 180) * radius
+
+          const pill = (
+            <div
+              className="glass-card px-6 py-3.5 rounded-full border-2 shadow-2xl relative overflow-hidden cursor-pointer hover:scale-105 transition-all duration-[300ms]"
+              style={{
+                borderColor: metric.glowColor,
+                boxShadow: `0 0 20px ${metric.glowColor}40, 0 10px 40px -10px ${metric.glowColor}60`,
+              }}
+            >
+              <div
+                className="absolute inset-0 opacity-0 group-hover:opacity-100 rounded-full transition-opacity duration-[350ms]"
+                style={{
+                  boxShadow: `inset 0 0 20px ${metric.glowColor}30`,
+                  background: `linear-gradient(135deg, ${metric.glowColor}10, transparent)`,
+                }}
+              />
+              <div className="flex items-center gap-3 relative z-10">
+                <div className="text-3xl font-medium tracking-tight" style={{ color: metric.glowColor }}>
+                  {metric.value}
+                </div>
+                <div className="text-xs text-muted-foreground font-regular whitespace-nowrap max-w-[110px]">
+                  {metric.label}
+                </div>
+              </div>
+            </div>
+          )
+
+          return (
+            <div
+              key={metric.label}
+              className="absolute transform -translate-x-1/2 -translate-y-1/2 z-20 group"
+              style={{
+                left: `calc(50% + ${x}px)`,
+                top: `calc(50% + ${y}px)`,
+              }}
+            >
+              <div
+                className="absolute top-1/2 left-1/2 h-[1px] bg-gradient-to-r from-transparent via-white/20 to-transparent -z-10 opacity-0 group-hover:opacity-100 transition-opacity duration-300 pointer-events-none origin-left"
+                style={{
+                  transform: `rotate(${metric.angle - 180}deg) translateX(50%)`,
+                  width: `${radius - coreRingSize / 2}px`,
+                }}
+              />
+              {metric.href ? (
+                <Link href={metric.href} className="block">
+                  {pill}
+                </Link>
+              ) : (
+                pill
+              )}
+            </div>
+          )
+        })}
+      </div>
+    </div>
+  )
+}

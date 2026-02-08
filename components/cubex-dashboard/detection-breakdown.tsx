@@ -1,0 +1,126 @@
+"use client"
+
+import { Card } from "@/components/ui/card"
+
+const MOCK_CYBERCUBE_PERCENT = 56
+const MOCK_MEMBER_PERCENT = 44
+const MOCK_TOTAL_DETECTIONS = 1540
+
+export type DetectionBreakdownData = {
+  cybercubePercent?: number
+  memberPercent?: number
+  totalDetections?: number
+}
+
+type DetectionBreakdownProps = {
+  /** When provided, uses live data; otherwise mock */
+  data?: DetectionBreakdownData | null
+}
+
+export function DetectionBreakdown({ data = null }: DetectionBreakdownProps) {
+  const cybercubeValue = data?.cybercubePercent ?? MOCK_CYBERCUBE_PERCENT
+  const memberValue = data?.memberPercent ?? MOCK_MEMBER_PERCENT
+  const totalDetections = data?.totalDetections ?? MOCK_TOTAL_DETECTIONS
+  const gapPercent = 2
+  const radius = 74
+  const strokeWidth = 18
+  const circumference = 2 * Math.PI * radius
+  const cyberArc = cybercubeValue - gapPercent / 2
+  const memberArc = memberValue - gapPercent / 2
+  const cyberLength = (cyberArc / 100) * circumference
+  const memberLength = (memberArc / 100) * circumference
+  const gapLength = (gapPercent / 100) * circumference
+  const memberOffset = -((cyberArc / 100) * circumference + gapLength)
+
+  return (
+    <Card className="glass-card p-5 relative overflow-hidden">
+      <div className="absolute -left-12 -top-12 w-44 h-44 bg-purple/12 rounded-full blur-[70px]" />
+      <div className="absolute -right-12 top-6 w-40 h-40 bg-cyan/12 rounded-full blur-[80px]" />
+
+      <div className="relative">
+        <div className="text-center">
+          <h3 className="text-lg font-semibold">Detection Breakdown</h3>
+        </div>
+
+        <div className="relative mt-6 flex items-center justify-center">
+          <div className="absolute left-2 top-1/2 -translate-y-1/2 z-10">
+            <div className="px-3 py-1 rounded-full bg-white/80 dark:bg-white/10 text-purple-600 dark:text-purple-400 text-sm font-semibold shadow-[0_8px_20px_rgba(122,92,255,0.25)]">
+              {cybercubeValue}%
+            </div>
+          </div>
+          <div className="absolute right-2 top-1/2 -translate-y-1/2 z-10">
+            <div className="px-3 py-1 rounded-full bg-white/80 dark:bg-white/10 text-[#ef3a5f] text-sm font-semibold shadow-[0_8px_20px_rgba(239,58,95,0.25)]">
+              {memberValue}%
+            </div>
+          </div>
+
+          <div className="relative">
+            <svg width="220" height="220" viewBox="0 0 220 220" className="drop-shadow-[0_20px_40px_rgba(120,105,255,0.2)]">
+              <defs>
+                <linearGradient id="cybercube-gradient-dash" x1="0" y1="0" x2="1" y2="1">
+                  <stop offset="0%" stopColor="oklch(0.62 0.25 285)" />
+                  <stop offset="100%" stopColor="oklch(0.72 0.18 265)" />
+                </linearGradient>
+                <linearGradient id="member-gradient-dash" x1="0" y1="0" x2="1" y2="1">
+                  <stop offset="0%" stopColor="#ef3a5f" />
+                  <stop offset="100%" stopColor="#ef3a5f" />
+                </linearGradient>
+              </defs>
+              <circle
+                cx="110"
+                cy="110"
+                r={radius}
+                fill="none"
+                stroke="oklch(0.9 0.03 285 / 0.35)"
+                strokeWidth={strokeWidth}
+              />
+              <circle
+                cx="110"
+                cy="110"
+                r={radius}
+                fill="none"
+                stroke="url(#cybercube-gradient-dash)"
+                strokeWidth={strokeWidth}
+                strokeDasharray={`${cyberLength} ${circumference - cyberLength}`}
+                strokeDashoffset="0"
+                strokeLinecap="round"
+                transform="rotate(-90 110 110)"
+              />
+              <circle
+                cx="110"
+                cy="110"
+                r={radius}
+                fill="none"
+                stroke="url(#member-gradient-dash)"
+                strokeWidth={strokeWidth}
+                strokeDasharray={`${memberLength} ${circumference - memberLength}`}
+                strokeDashoffset={memberOffset}
+                strokeLinecap="round"
+                transform="rotate(-90 110 110)"
+              />
+            </svg>
+
+            <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
+              <div className="text-3xl font-semibold text-foreground">
+                {totalDetections.toLocaleString()}
+              </div>
+              <div className="text-sm text-muted-foreground">Total Detections</div>
+              <div className="text-xs text-muted-foreground">Last 30 days</div>
+            </div>
+          </div>
+        </div>
+
+        <div className="mt-4 flex items-center justify-center gap-6 text-sm text-muted-foreground">
+          <div className="flex items-center gap-2">
+            <span className="w-3 h-3 rounded-full bg-purple-500/80" />
+            CyberCube
+          </div>
+          <div className="flex items-center gap-2">
+            <span className="w-3 h-3 rounded-full bg-[#ef3a5f]/80" />
+            Member
+          </div>
+        </div>
+      </div>
+    </Card>
+  )
+}

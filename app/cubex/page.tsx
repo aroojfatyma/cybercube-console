@@ -50,6 +50,17 @@ import {
   XCircle,
 } from "lucide-react"
 import {
+  BrandThreatPulse,
+  ThreatComposition,
+  ActivityTracker,
+  AIInsights,
+  LatestIncidents,
+  LeakBreakdown,
+  DetectionBreakdown,
+  MTTRGauge,
+} from "@/components/cubex-dashboard"
+import { useLeakCounts } from "@/hooks/use-leak-counts"
+import {
   Area,
   CartesianGrid,
   Cell,
@@ -86,6 +97,7 @@ export default function CubeXDashboardPage() {
   const { organizations, selectedOrganizationId } = useOrganizations()
   const { selectedOrganizations } = useThreatHubUI()
   const { incidents, isLoading } = useThreats()
+  const leakCounts = useLeakCounts()
   const [mounted, setMounted] = useState(false)
   const [isAISummaryOpen, setIsAISummaryOpen] = useState(false)
   const [aiSummary, setAiSummary] = useState<string>("")
@@ -256,7 +268,7 @@ export default function CubeXDashboardPage() {
         },
       ]
     },
-    [incidents],
+    [filteredIncidents],
   )
 
   // Calculate type distribution (group incident.type into categories)
@@ -513,6 +525,111 @@ export default function CubeXDashboardPage() {
     [baseLinkParams],
   )
 
+  // Pulse metrics for Brand Threat Pulse (orbiting pills)
+  const highSeverityCount = filteredIncidents.filter((i) => i.severity === "High").length
+  const pulseMetrics = useMemo(
+    () => [
+      {
+        label: "Awaiting Feedback",
+        value: statusCards.find((s) => s.label === "Awaiting Feedback")?.value ?? 0,
+        angle: 0,
+        glowColor: "oklch(0.7 0.15 45)",
+        href: buildDashboardLink({ page: "threat-hub", ...baseLinkParams, status: "Awaiting Feedback" }),
+      },
+      {
+        label: "High Severity",
+        value: highSeverityCount,
+        angle: 45,
+        glowColor: "oklch(0.6 0.2 25)",
+        href: buildDashboardLink({ page: "threat-hub", ...baseLinkParams, severity: "High" }),
+      },
+      {
+        label: "Takedown Completed",
+        value: takedownCompletedCount,
+        angle: 90,
+        glowColor: "oklch(0.65 0.15 150)",
+        href: buildDashboardLink({ page: "threat-hub", ...baseLinkParams, status: "Takedown Completed" }),
+      },
+      {
+        label: "Closed Incidents",
+        value: statusCards.find((s) => s.label === "Closed")?.value ?? 0,
+        angle: 135,
+        glowColor: "oklch(0.7 0.08 285)",
+        href: buildDashboardLink({ page: "threat-hub", ...baseLinkParams, status: "Closed" }),
+      },
+      {
+        label: "In Progress",
+        value: statusCards.find((s) => s.label === "Work In Progress")?.value ?? 0,
+        angle: 180,
+        glowColor: "oklch(0.65 0.2 200)",
+        href: buildDashboardLink({ page: "threat-hub", ...baseLinkParams, status: "Work In Progress" }),
+      },
+      {
+        label: "Critical Severity",
+        value: criticalSeverityCount,
+        angle: 225,
+        glowColor: "oklch(0.55 0.18 15)",
+        href: buildDashboardLink({ page: "threat-hub", ...baseLinkParams, severity: "Critical" }),
+      },
+      {
+        label: "Total Incidents",
+        value: totalIncidents,
+        angle: 270,
+        radius: 310,
+        glowColor: "oklch(0.8 0.12 285)",
+        href: threatHubBaseLink,
+      },
+      {
+        label: "Active Monitoring",
+        value: monitoredIncidents,
+        angle: 315,
+        glowColor: "oklch(0.85 0.2 85)",
+        href: threatHubBaseLink,
+      },
+    ],
+    [
+      baseLinkParams,
+      criticalSeverityCount,
+      highSeverityCount,
+      monitoredIncidents,
+      statusCards,
+      takedownCompletedCount,
+      threatHubBaseLink,
+      totalIncidents,
+    ],
+  )
+
+  // Activity by month (last 9 months) for new Activity Tracker bar chart
+  const activityCountsByMonth = useMemo(() => {
+    const now = new Date()
+    const months: { month: string; count: number }[] = []
+    for (let i = 8; i >= 0; i--) {
+      const d = new Date(now.getFullYear(), now.getMonth() - i, 1)
+      const monthKey = d.toLocaleDateString("en-US", { month: "short" })
+      const nextMonth = new Date(d.getFullYear(), d.getMonth() + 1, 0)
+      const count = filteredIncidents.filter((inc) => {
+        const added = new Date(inc.added)
+        return added >= d && added <= nextMonth
+      }).length
+      months.push({ month: monthKey, count })
+    }
+    return months
+  }, [filteredIncidents])
+
+  // Threat composition (horizontal bars) from type distribution
+  const threatCompositionItems = useMemo(
+    () =>
+      typeDistribution
+        .filter((item) => item.name !== "No Data")
+        .map((item) => ({
+          name: item.name,
+          value: item.count,
+          color: item.color,
+          glowColor: item.color,
+        })),
+    [typeDistribution],
+  )
+
   // Get selected organization name
   const selectedOrgName = useMemo(() => {
     if (selectedOrganizations.length === 1) {
@@ -670,133 +787,136 @@ export default function CubeXDashboardPage() {
     ],
   )
 
+  const latestForList = useMemo(
+    () =>
+      filteredIncidents
+        .sort((a, b) => new Date(b.modified).getTime() - new Date(a.modified).getTime())
+        .slice(0, 4)
+        .map((inc) => ({ id: inc.id, url: inc.url, severity: inc.severity })),
+    [filteredIncidents],
+  )
+
   return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <div className="flex flex-wrap items-center gap-3">
-            <h1 className="text-3xl font-bold text-balance">DRP Dashboard</h1>
-            <Badge variant="secondary">Brand Protection</Badge>
-          </div>
-          <p className="mt-1 text-muted-foreground">
-            Central overview of all brand-related threats identified across the internet.
-          </p>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <Select
-            value={dateFilterMode}
-            onValueChange={(value) => setDateFilterMode(value as DateFilterMode)}
-          >
-            <SelectTrigger className="h-9 min-w-[160px] bg-transparent">
-              <Calendar className="mr-2 h-4 w-4" />
-              <SelectValue placeholder="Select date range">
-                {dateFilterMode === "last24" && "Last 24 hours"}
-                {dateFilterMode === "last7" && "Last 7 days"}
-                {dateFilterMode === "last30" && "Last 30 days"}
-                {dateFilterMode === "custom" && "Custom range"}
-              </SelectValue>
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="last24">Last 24 hours</SelectItem>
-              <SelectItem value="last7">Last 7 days</SelectItem>
-              <SelectItem value="last30">Last 30 days</SelectItem>
-              <SelectItem value="custom">Custom range</SelectItem>
-            </SelectContent>
-          </Select>
-          {dateFilterMode === "custom" && (
-            <div className="flex flex-wrap items-center gap-2">
-              <div className="flex items-center gap-2">
-                <Calendar className="h-4 w-4 text-muted-foreground" />
-                <span className="text-xs text-muted-foreground">From</span>
-                <Input
-                  type="date"
-                  value={customStartDate}
-                  onChange={(event) => setCustomStartDate(event.target.value)}
-                  className="h-9 w-[160px]"
-                />
-              </div>
-              <div className="flex items-center gap-2">
-                <Calendar className="h-4 w-4 text-muted-foreground" />
-                <span className="text-xs text-muted-foreground">To</span>
-                <Input
-                  type="date"
-                  value={customEndDate}
-                  onChange={(event) => setCustomEndDate(event.target.value)}
-                  className="h-9 w-[160px]"
-                />
-              </div>
+    <div className="cubex-dashboard-content starfield min-h-screen">
+      <div className="relative z-0 space-y-6">
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div>
+            <div className="flex flex-wrap items-center gap-3">
+              <h1 className="text-3xl font-bold text-balance">DRP Dashboard</h1>
+              <Badge variant="secondary">Brand Protection</Badge>
             </div>
-          )}
-          <Button
-            size="sm"
-            onClick={generateAISummary}
-            disabled={isGeneratingSummary || filteredIncidents.length === 0}
-          >
-            {isGeneratingSummary ? (
-              <>
-                <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                Generating...
-              </>
-            ) : (
-              <>
-                <Sparkles className="mr-2 h-4 w-4" />
-                AI Summary
-              </>
+            <p className="mt-1 text-muted-foreground">
+              Central overview of all brand-related threats identified across the internet.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <Select
+              value={dateFilterMode}
+              onValueChange={(value) => setDateFilterMode(value as DateFilterMode)}
+            >
+              <SelectTrigger className="h-9 min-w-[160px] bg-transparent">
+                <Calendar className="mr-2 h-4 w-4" />
+                <SelectValue placeholder="Select date range">
+                  {dateFilterMode === "last24" && "Last 24 hours"}
+                  {dateFilterMode === "last7" && "Last 7 days"}
+                  {dateFilterMode === "last30" && "Last 30 days"}
+                  {dateFilterMode === "custom" && "Custom range"}
+                </SelectValue>
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="last24">Last 24 hours</SelectItem>
+                <SelectItem value="last7">Last 7 days</SelectItem>
+                <SelectItem value="last30">Last 30 days</SelectItem>
+                <SelectItem value="custom">Custom range</SelectItem>
+              </SelectContent>
+            </Select>
+            {dateFilterMode === "custom" && (
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="flex items-center gap-2">
+                  <Calendar className="h-4 w-4 text-muted-foreground" />
+                  <span className="text-xs text-muted-foreground">From</span>
+                  <Input
+                    type="date"
+                    value={customStartDate}
+                    onChange={(event) => setCustomStartDate(event.target.value)}
+                    className="h-9 w-[160px]"
+                  />
+                </div>
+                <div className="flex items-center gap-2">
+                  <Calendar className="h-4 w-4 text-muted-foreground" />
+                  <span className="text-xs text-muted-foreground">To</span>
+                  <Input
+                    type="date"
+                    value={customEndDate}
+                    onChange={(event) => setCustomEndDate(event.target.value)}
+                    className="h-9 w-[160px]"
+                  />
+                </div>
+              </div>
             )}
-          </Button>
+            <Button
+              size="sm"
+              onClick={generateAISummary}
+              disabled={isGeneratingSummary || filteredIncidents.length === 0}
+            >
+              {isGeneratingSummary ? (
+                <>
+                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                  Generating...
+                </>
+              ) : (
+                <>
+                  <Sparkles className="mr-2 h-4 w-4" />
+                  AI Summary
+                </>
+              )}
+            </Button>
+          </div>
+        </div>
+
+        {/* Three column layout: Left | Center (Pulse) | Right */}
+        <div className="grid grid-cols-1 gap-6 items-start lg:grid-cols-[360px_1fr_360px]">
+          <div className="space-y-5 order-2 lg:order-1">
+            <ThreatComposition items={threatCompositionItems} baseLinkParams={baseLinkParams} />
+            <ActivityTracker countsByMonth={activityCountsByMonth} />
+          </div>
+
+          <div className="flex flex-col items-center justify-center min-h-[500px] order-1 lg:order-2">
+            <BrandThreatPulse metrics={pulseMetrics} />
+          </div>
+
+          <div className="space-y-5 order-3">
+            <AIInsights
+              insightText={
+                aiSummary ||
+                "Increase in impersonation activity detected over the last 7 days. Generate a full AI summary for detailed analysis."
+              }
+              sparklineData={activityCountsByMonth.map((m) => m.count)}
+              onGenerateSummary={generateAISummary}
+              isGenerating={isGeneratingSummary}
+            />
+            <DetectionBreakdown />
+          </div>
+        </div>
+
+        {/* Bottom row: Leak Breakdown | MTTR | Latest Incidents */}
+        <div className="grid grid-cols-1 gap-4 xl:grid-cols-3 items-stretch">
+          <LeakBreakdown data={leakCounts.data} isLoading={leakCounts.isLoading} />
+          <MTTRGauge />
+          <LatestIncidents
+            incidents={latestForList}
+            viewAllHref={threatHubBaseLink}
+            baseLinkParams={baseLinkParams}
+          />
         </div>
       </div>
 
-      <div className="flex gap-4 overflow-x-auto pb-2 md:grid md:grid-cols-2 xl:grid-cols-4">
-        {kpiCards.map((card) => {
-          const Icon = card.icon
-          return (
-            <Link
-              key={card.label}
-              href={card.href}
-              className="group min-w-[220px] rounded-xl border border-border/70 bg-card/70 p-4 transition hover:-translate-y-0.5 hover:border-primary/60 hover:shadow-sm"
-            >
-              <div className="flex items-start justify-between">
-                <div className="space-y-1">
-                  <p className="text-xs uppercase tracking-wide text-muted-foreground">{card.label}</p>
-                  <p className="text-3xl font-semibold text-foreground">{card.value}</p>
-                </div>
-                {card.label === "Total Incidents" ? (
-                  <div className="flex h-10 w-10 items-center justify-center rounded-full border-4 border-primary/70 border-t-muted/40">
-                    <Icon className="h-4 w-4 text-muted-foreground" />
-                  </div>
-                ) : (
-                  <div className="flex h-9 w-9 items-center justify-center rounded-full border border-border/60 bg-muted/30">
-                    <Icon className="h-4.5 w-4.5 text-muted-foreground" />
-                  </div>
-                )}
-              </div>
-              <div className="mt-3 flex items-center justify-between text-xs text-muted-foreground">
-                <span>{card.subtext}</span>
-                <div className="flex items-center gap-2">
-                  <span className="flex items-center gap-1 text-muted-foreground">
-                    {card.trend?.startsWith("-") ? (
-                      <TrendingDown className="h-3.5 w-3.5 text-amber-300" />
-                    ) : (
-                      <TrendingUp className="h-3.5 w-3.5 text-emerald-300" />
-                    )}
-                    {card.trend}
-                  </span>
-                  {card.chip ? <Badge variant="outline">{card.chip}</Badge> : null}
-                  <ChevronRight className="h-3.5 w-3.5 opacity-0 transition group-hover:opacity-100" />
-                </div>
-              </div>
-            </Link>
-          )
-        })}
-      </div>
-
-      <div className="grid gap-4 md:grid-cols-2">
+      <div className="hidden">
         <Card>
           <CardHeader className="border-b border-border/60">
             <CardTitle className="flex items-center gap-2">
               <PieChartIcon className="h-4 w-4 text-primary" />
-              Type Distribution
+              Type Distribution (legacy)
             </CardTitle>
             <CardDescription>Share of incidents by type.</CardDescription>
           </CardHeader>
@@ -972,11 +1092,12 @@ export default function CubeXDashboardPage() {
         </Card>
       </div>
 
+      <div className="hidden" aria-hidden="true">
       <Card>
         <CardHeader className="border-b border-border/60">
           <CardTitle className="flex items-center gap-2">
             <Activity className="h-4 w-4 text-primary" />
-            Activity Tracker
+            Activity Tracker (legacy)
           </CardTitle>
           <CardDescription>Status movement over the last 30 days.</CardDescription>
         </CardHeader>
@@ -1352,6 +1473,7 @@ export default function CubeXDashboardPage() {
           </div>
         </CardContent>
       </Card>
+      </div>
 
       {/* AI Summary Modal */}
       <Dialog open={isAISummaryOpen} onOpenChange={(open) => {

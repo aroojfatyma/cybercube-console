@@ -8,6 +8,7 @@ type DashboardLinkParams = {
   platform?: string
   incidentId?: string
   findingId?: string
+  severity?: string
   q?: string
 }
 
@@ -24,6 +25,7 @@ export function buildDashboardLink(params: DashboardLinkParams) {
   if (params.platform) search.set("platform", params.platform)
   if (params.incidentId) search.set("incidentId", params.incidentId)
   if (params.findingId) search.set("findingId", params.findingId)
+  if (params.severity) search.set("severity", params.severity)
   if (params.q) search.set("q", params.q)
 
   const base = params.page === "threat-hub" ? "/cubex/threats-hub" : "/cubex/workspace"

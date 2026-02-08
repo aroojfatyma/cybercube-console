@@ -70,3 +70,6 @@ cybercube-drp-dashboard/
 
 # Backend codebase (for reference only, don't push)
 cybercube-drp-be/
+
+# Samples (local only, never push)
+samples/
