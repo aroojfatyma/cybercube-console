@@ -1890,7 +1890,7 @@ export default function GlobalUsersPage() {
                               ? selectedOrgIds
                               : subscriptionOrgs.map((o: any) => Number((o as any).org_id ?? (o as any).id))
                             orgIdsForBindings.forEach(orgId => {
-                              scopeBindings.push({ scopeType: 'organization', scopeId: orgId })
+                              scopeBindings.push({ scopeType: 'organization', scopeId: Number(orgId) })
                             })
                             
                             // Add domain bindings (selected domains, or all if none selected)
@@ -1898,7 +1898,7 @@ export default function GlobalUsersPage() {
                               ? selectedDomainIds
                               : subscriptionDomains.map((d: any) => Number(d.id ?? d.domain_id))
                             domainIdsForBindings.forEach(domainId => {
-                              scopeBindings.push({ scopeType: 'domain', scopeId: domainId })
+                              scopeBindings.push({ scopeType: 'domain', scopeId: Number(domainId) })
                             })
                             
                             // Invite user via subscription invite endpoint

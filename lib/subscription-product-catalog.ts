@@ -37,13 +37,11 @@ const CUBESIGHT_MODULES: SubscriptionModule[] = [
 const CUBEX_MODULES: SubscriptionModule[] = [
   { key: "dashboard", label: "Dashboard" },
   { key: "threats_hub", label: "Threats Hub" },
-  { key: "workspace", label: "Workspace" },
   { key: "leaks", label: "Leaks" },
   { key: "on_demand_analysis", label: "On-Demand Analysis" },
   { key: "sentiment_analysis", label: "Sentiment Analysis" },
   { key: "identifiers", label: "Identifiers" },
   { key: "reports", label: "Generate Reports" },
-  { key: "takedown_request", label: "Takedown Request" },
 ]
 
 /** CubeIntel – matches cubeintel-sidebar.tsx */

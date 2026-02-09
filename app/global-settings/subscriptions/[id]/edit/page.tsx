@@ -289,7 +289,7 @@ export default function EditSubscriptionPage() {
       // Backend only allows organizations, modules, and policy changes when subscription is in DRAFT status
       const isDraft = (status || "").toLowerCase() === "draft"
       if (isDraft) {
-        const modules = Object.entries(prodState)
+        const modulesRaw = Object.entries(prodState)
           .filter(([, s]) => s.enabled)
           .map(([productName, s]) => {
             const config = subscriptionProductCatalog.find((p) => p.name === productName)
@@ -300,12 +300,16 @@ export default function EditSubscriptionPage() {
                 .map(([key]) => key),
             }
           })
+        const modules = Array.from(
+          new Map(modulesRaw.map((m) => [m.product, m])).values(),
+        )
         if (modules.length > 0) {
           try {
             await apiClient.put(`/subscriptions/${id}/modules`, { modules })
           } catch (err: any) {
             const errorMsg = err?.response?.data?.message || err?.message || "Failed to set modules"
             toast.error(Array.isArray(errorMsg) ? errorMsg.join(". ") : errorMsg)
+            return
           }
         }
 
@@ -323,7 +327,7 @@ export default function EditSubscriptionPage() {
         }
 
         if (stateOrgs.length > 0) {
-          const orgIds = stateOrgs
+          const orgIdsRaw = stateOrgs
             .map((org) => {
               if (typeof org.id === "number") return org.id
               const num = Number(org.id)
@@ -332,12 +336,14 @@ export default function EditSubscriptionPage() {
               return found?.id || found?.organization_id || found?.org_id
             })
             .filter((x): x is number => typeof x === "number")
+          const orgIds = [...new Set(orgIdsRaw)]
           if (orgIds.length > 0) {
             try {
               await apiClient.post(`/subscriptions/${id}/organizations`, { organizationIds: orgIds })
             } catch (err: any) {
               const errorMsg = err?.response?.data?.message || err?.message || "Failed to update organizations"
               toast.error(Array.isArray(errorMsg) ? errorMsg.join(". ") : errorMsg)
+              return
             }
           }
         }

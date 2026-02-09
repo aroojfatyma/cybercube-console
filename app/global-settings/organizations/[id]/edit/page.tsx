@@ -113,10 +113,9 @@ export default function EditOrganizationPage() {
       const response = await apiClient.patch(`/organizations/${numId}`, {
         brandName: formData.brandName,
         domain: formData.domain,
-        countries: formData.countries.length > 0 ? formData.countries : undefined,
-        industries: formData.industries.length > 0 ? formData.industries : undefined,
-        regions: formData.regions.length > 0 ? formData.regions : undefined,
-        subRegions: formData.subRegions.length > 0 ? formData.subRegions : undefined,
+        country: formData.countries.length > 0 ? formData.countries.map(String) : [],
+        industry: formData.industries.length > 0 ? formData.industries.map(String) : [],
+        region: formData.regions.length > 0 ? formData.regions.map(String) : [],
       })
       if (response.error) {
         toast.error(response.error || "Failed to update organization")

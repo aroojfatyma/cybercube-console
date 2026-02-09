@@ -11,7 +11,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Textarea } from "@/components/ui/textarea"
-import { Building2, ShieldCheck, Loader2, Scan } from "lucide-react"
+import { Building2, Loader2, Scan } from "lucide-react"
 import { usePermissions } from "@/hooks/use-permissions"
 import { apiClient } from "@/lib/api-client"
 import { toast } from "sonner"
@@ -79,6 +79,7 @@ export default function OrganizationDetailPage({ params }: { params: Promise<{ i
   } | null>(null)
   const [domainToRemove, setDomainToRemove] = useState<{ id: number; name: string } | null>(null)
   const [isRemovingDomain, setIsRemovingDomain] = useState(false)
+  const [assignedSubscriptions, setAssignedSubscriptions] = useState<Array<{ id: number; subscriptionName?: string; name?: string; status?: string }>>([])
 
   useEffect(() => {
     params.then(setResolvedParams)
@@ -104,6 +105,19 @@ export default function OrganizationDetailPage({ params }: { params: Promise<{ i
           router.push('/global-settings/organizations')
         } else if (response.data) {
           setOrganization(response.data)
+          const orgId = response.data.id ?? resolvedParams.id
+          if (orgId != null) {
+            try {
+              const subRes = await apiClient.get<Array<{ id: number; subscriptionName?: string; name?: string; status?: string }>>(
+                `/subscriptions/by-organization/${orgId}`,
+              )
+              if (!subRes.error && Array.isArray(subRes.data)) {
+                setAssignedSubscriptions(subRes.data)
+              }
+            } catch {
+              setAssignedSubscriptions([])
+            }
+          }
         }
       } catch (err: any) {
         toast.error(err.message || 'Failed to fetch organization')
@@ -495,10 +509,21 @@ export default function OrganizationDetailPage({ params }: { params: Promise<{ i
                   )}
                 </div>
               </div>
-              <div className="rounded-lg border border-border bg-muted/20 p-3 md:col-span-2">
-                <p className="text-xs text-muted-foreground">Scope Hierarchy</p>
-                <p className="text-sm text-muted-foreground">Subscription → Organization → Domain → Module</p>
-              </div>
+              {assignedSubscriptions.length > 0 && (
+                <div className="rounded-lg border border-border bg-muted/20 p-3 md:col-span-2">
+                  <p className="text-xs text-muted-foreground">Assigned subscriptions</p>
+                  <div className="mt-2 flex flex-wrap gap-2">
+                    {assignedSubscriptions.map((sub) => (
+                      <Link key={sub.id} href={`/global-settings/subscriptions/${sub.id}`}>
+                        <Badge variant="secondary" className="cursor-pointer hover:bg-muted">
+                          {sub.subscriptionName ?? sub.name ?? `Subscription ${sub.id}`}
+                          {sub.status ? ` (${sub.status})` : ""}
+                        </Badge>
+                      </Link>
+                    ))}
+                  </div>
+                </div>
+              )}
             </CardContent>
           </Card>
         </TabsContent>
@@ -608,10 +633,6 @@ export default function OrganizationDetailPage({ params }: { params: Promise<{ i
               <div className="space-y-2 md:col-span-2">
                 <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Notes</p>
                 <Textarea rows={3} placeholder="Policy notes or SLA exceptions" />
-              </div>
-              <div className="flex items-center gap-2 text-xs text-muted-foreground">
-                <ShieldCheck className="h-4 w-4" />
-                Changes apply across CubeSight + CubeX + CubeIntel.
               </div>
             </CardContent>
           </Card>
