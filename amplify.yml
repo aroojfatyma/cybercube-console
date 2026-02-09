@@ -241,6 +241,11 @@ frontend:
         # Write environment variables into .env.production for Next.js SSR
         - printf "DEMO_ACCESS_PASSWORD=%s\n" "$DEMO_ACCESS_PASSWORD" >> .env.production
         - printf "FALCON_API_KEY=%s\n" "$FALCON_API_KEY" >> .env.production
+        # OpenAI (server-side: executive summary, incident report AI)
+        - |
+          if [ -n "$OPENAI_API_KEY" ]; then
+            printf "OPENAI_API_KEY=%s\n" "$OPENAI_API_KEY" >> .env.production
+          fi
         # S3 environment variables for upload API routes (screenshots, attachments)
         - |
           if [ -n "$S3_ACCESS_KEY_ID" ]; then
