@@ -44,16 +44,22 @@ Recommendations rules:
 Tone & Style: Executive-friendly, SOC-ready, clear and objective, non-stressful for stakeholders. No emojis. No markdown beyond the JSON structure.`
 
 function getLogoDataUri(): string {
-  try {
-    const logoPath = path.join(process.cwd(), "public", "logo.png")
-    if (fs.existsSync(logoPath)) {
-      const base64 = fs.readFileSync(logoPath).toString("base64")
-      return `data:image/png;base64,${base64}`
+  const fallback =
+    "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
+  for (const name of ["cybercube-report-logo.png", "logo.png", "cyber-cube-logo.png"]) {
+    try {
+      const logoPath = path.join(process.cwd(), "public", name)
+      if (fs.existsSync(logoPath)) {
+        const buf = fs.readFileSync(logoPath)
+        if (buf.length > 0) {
+          return `data:image/png;base64,${buf.toString("base64")}`
+        }
+      }
+    } catch {
+      //
     }
-  } catch {
-    // fallback
   }
-  return "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
+  return fallback
 }
 
 async function fetchScreenshotDataUri(

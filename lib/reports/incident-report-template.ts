@@ -97,7 +97,7 @@ export function buildIncidentReportHtml(data: IncidentReportData): string {
             background: linear-gradient(135deg, #f8f9fc 0%, #f0f1f7 100%);
             display: flex; flex-direction: column; justify-content: center;
         }
-        .cover-logo { position: absolute; top: 15mm; left: 20mm; width: 320px; height: auto; }
+        .cover-logo { position: absolute; top: 15mm; left: 20mm; width: 200px; height: auto; }
 
         .cover-decorations { position: absolute; top: 0; right: 0; width: 60%; height: 100%; pointer-events: none; }
         .cover-shape-1 {

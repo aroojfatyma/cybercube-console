@@ -94,7 +94,7 @@ export function buildExecutiveSummaryHtml(data: ExecutiveSummaryData): string {
         body { font-family: "Century Gothic", CenturyGothic, AppleGothic, sans-serif; background: #F7F8FB; color: #111827; line-height: 1.5; }
         .page { width: 210mm; min-height: 297mm; background: #F7F8FB; page-break-after: always; position: relative; }
         .cover-page { width: 210mm; height: 297mm; background: linear-gradient(135deg, #f8f9fc 0%, #f0f1f7 100%); position: relative; overflow: hidden; display: flex; flex-direction: column; justify-content: center; padding: 40px 40px 30px 40px; }
-        .cover-logo { position: absolute; top: 40px; left: 40px; width: 420px; height: auto; }
+        .cover-logo { position: absolute; top: 40px; left: 40px; width: 200px; height: auto; }
         .cover-decorations { position: absolute; top: 0; right: 0; width: 70%; height: 100%; opacity: 1; pointer-events: none; }
         .cover-shape { position: absolute; }
         .cover-shape-1 { width: 380px; height: 380px; top: 50px; right: -80px; background: linear-gradient(135deg, rgba(125, 95, 168, 0.08), rgba(54, 39, 102, 0.08)); border-radius: 30% 70% 70% 30% / 30% 30% 70% 70%; transform: rotate(25deg); }
