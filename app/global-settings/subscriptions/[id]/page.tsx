@@ -138,7 +138,6 @@ export default function SubscriptionDetailPage({ params }: { params: Promise<{ i
   const [invitePhone, setInvitePhone] = useState("")
   const [inviteRole, setInviteRole] = useState("client_admin")
   const [isInviting, setIsInviting] = useState(false)
-  const [editingUserRole, setEditingUserRole] = useState<{ userId: number; currentRole: string } | null>(null)
   const [isAttachOrgDialogOpen, setIsAttachOrgDialogOpen] = useState(false)
   const [availableOrganizations, setAvailableOrganizations] = useState<any[]>([])
   const [attachOrgSearch, setAttachOrgSearch] = useState("")
@@ -531,7 +530,6 @@ export default function SubscriptionDetailPage({ params }: { params: Promise<{ i
         toast.error(response.error)
       } else {
         toast.success('User role updated successfully')
-        setEditingUserRole(null)
         fetchSubscriptionUsers(subscriptionId)
       }
     } catch (err: any) {
@@ -686,9 +684,9 @@ export default function SubscriptionDetailPage({ params }: { params: Promise<{ i
         </Badge>
         <div className="ml-auto flex flex-wrap items-center gap-2">
           {canEditSubscription && (
-            <Button 
-              size="sm" 
-              variant="outline" 
+            <Button
+              size="sm"
+              variant="outline"
               className="bg-transparent"
               onClick={() => {
                 const id = idFromRoute ?? subscriptionId ?? subscription?.id
@@ -699,7 +697,7 @@ export default function SubscriptionDetailPage({ params }: { params: Promise<{ i
                 }
               }}
             >
-              Edit Subscription
+              Edit
             </Button>
           )}
           {canEditSubscription && subscription?.status === 'Draft' && (
@@ -732,32 +730,101 @@ export default function SubscriptionDetailPage({ params }: { params: Promise<{ i
           <Card>
             <CardHeader>
               <CardTitle>Subscription Summary</CardTitle>
+              <p className="text-sm text-muted-foreground">
+                Snapshot of status, scope, modules, and credits at a glance.
+              </p>
             </CardHeader>
-            <CardContent className="grid gap-4 md:grid-cols-2">
+            <CardContent className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
               <div className="rounded-lg border border-border bg-muted/20 p-4">
-                <p className="text-xs uppercase tracking-wide text-muted-foreground">Term</p>
-                <p className="mt-2 text-sm text-foreground">
-                  {subscription.termStart || 'N/A'} → {subscription.termEnd || 'N/A'}
+                <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Status</p>
+                <div className="mt-2">
+                  <Badge
+                    variant={
+                      subscription.status === "Active"
+                        ? "default"
+                        : subscription.status === "Draft"
+                          ? "secondary"
+                          : "outline"
+                    }
+                    className="text-sm"
+                  >
+                    {subscription.status || "N/A"}
+                  </Badge>
+                </div>
+              </div>
+              <div className="rounded-lg border border-border bg-muted/20 p-4">
+                <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Term</p>
+                <p className="mt-2 text-sm font-medium text-foreground">
+                  {subscription.termStart || "N/A"} → {subscription.termEnd || "N/A"}
                 </p>
-                <p className="text-xs text-muted-foreground">SLA Tier: {subscription.sla || 'N/A'}</p>
+                <p className="text-xs text-muted-foreground">SLA: {subscription.sla || "N/A"}</p>
               </div>
               <div className="rounded-lg border border-border bg-muted/20 p-4">
-                <p className="text-xs uppercase tracking-wide text-muted-foreground">Scope Hierarchy</p>
-                <p className="mt-2 text-sm text-muted-foreground">
-                  Subscription → Organization → Domain → Module
+                <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Organizations</p>
+                <p className="mt-2 text-xl font-semibold text-foreground">
+                  {subscription.orgs?.length ?? (subscription.organization ? 1 : 0)}
                 </p>
               </div>
               <div className="rounded-lg border border-border bg-muted/20 p-4">
-                <p className="text-xs uppercase tracking-wide text-muted-foreground">Organizations</p>
-                <p className="mt-2 text-lg font-semibold text-foreground">{subscription.orgs?.length || (subscription.organization ? 1 : 0)}</p>
-              </div>
-              <div className="rounded-lg border border-border bg-muted/20 p-4">
-                <p className="text-xs uppercase tracking-wide text-muted-foreground">Domains</p>
-                <p className="mt-2 text-lg font-semibold text-foreground">
+                <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Domains</p>
+                <p className="mt-2 text-xl font-semibold text-foreground">
                   {organizationDomains.length > 0
                     ? organizationDomains.length
-                    : (subscription?.orgs?.reduce((s, o) => s + ((o as any).domains?.length ?? 0), 0) ?? 0)}
+                    : subscription?.orgs?.reduce((s, o) => s + ((o as any).domains?.length ?? 0), 0) ?? 0}
                 </p>
+              </div>
+              <div className="rounded-lg border border-border bg-muted/20 p-4">
+                <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Modules enabled</p>
+                <p className="mt-2 text-sm font-medium text-foreground">
+                  {(() => {
+                    const enabledProducts = Object.entries(productState).filter(
+                      ([_, state]) => state?.enabled
+                    )
+                    const totalModules = enabledProducts.reduce(
+                      (sum, [_, state]) =>
+                        sum +
+                        (state?.modules
+                          ? Object.values(state.modules).filter(Boolean).length
+                          : 0),
+                      0
+                    )
+                    return (
+                      <>
+                        {enabledProducts.length} product{enabledProducts.length !== 1 ? "s" : ""},{" "}
+                        {totalModules} module{totalModules !== 1 ? "s" : ""}
+                      </>
+                    )
+                  })()}
+                </p>
+                <p className="mt-1 text-xs text-muted-foreground">
+                  {Object.entries(productState)
+                    .filter(([_, state]) => state?.enabled)
+                    .map(([name]) => name)
+                    .join(", ") || "None"}
+                </p>
+              </div>
+              <div className="rounded-lg border border-border bg-muted/20 p-4">
+                <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Credits & usage</p>
+                {creditBalances.length > 0 ? (
+                  <>
+                    <p className="mt-2 text-sm font-medium text-foreground">
+                      {creditBalances.length} balance type{creditBalances.length !== 1 ? "s" : ""}
+                    </p>
+                    <p className="mt-1 text-xs text-muted-foreground">
+                      {creditBalances
+                        .slice(0, 3)
+                        .map(
+                          (b: any) =>
+                            `${b.product ?? "—"} ${b.creditType ?? ""}: ${b.balance ?? 0}`
+                        )
+                        .join(" · ")}
+                      {creditBalances.length > 3 &&
+                        ` +${creditBalances.length - 3} more`}
+                    </p>
+                  </>
+                ) : (
+                  <p className="mt-2 text-sm text-muted-foreground">No credit data</p>
+                )}
               </div>
             </CardContent>
           </Card>
@@ -765,12 +832,8 @@ export default function SubscriptionDetailPage({ params }: { params: Promise<{ i
 
         <TabsContent value="orgs" className="mt-4 space-y-4">
           <Card>
-            <CardHeader className="flex flex-col gap-2 md:flex-row md:items-center md:justify-between">
+            <CardHeader>
               <CardTitle>Organizations & Domains</CardTitle>
-              <Button size="sm" onClick={() => {
-                setIsAttachOrgDialogOpen(true)
-                fetchAvailableOrganizations()
-              }}>Add Organization</Button>
             </CardHeader>
             <CardContent>
               <div className="rounded-lg border border-border bg-card/60">
@@ -873,76 +936,36 @@ export default function SubscriptionDetailPage({ params }: { params: Promise<{ i
         </TabsContent>
 
         <TabsContent value="modules" className="mt-4 space-y-4">
-          <div className="flex justify-end mb-4">
-            <Button onClick={handleSaveModules} disabled={isSavingModules}>
-              {isSavingModules ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
-              Save Modules
-            </Button>
-          </div>
           <div className="grid gap-4 lg:grid-cols-3">
             {subscriptionProductCatalog.map((product) => {
               const current = productState[product.name]
+              const isProductEnabled = current?.enabled ?? false
+              const enabledModules = isProductEnabled && current?.modules
+                ? product.modules.filter((m) => current.modules[m.key]).map((m) => m.label)
+                : []
               return (
                 <Card key={product.name} className="border border-border bg-card/70">
                   <CardHeader>
                     <div className="flex items-center justify-between">
                       <CardTitle className="text-base">{product.label}</CardTitle>
-                      <Switch
-                        checked={current?.enabled ?? false}
-                        onCheckedChange={(checked) =>
-                          setProductState((prev) => ({
-                            ...prev,
-                            [product.name]: { ...prev[product.name], enabled: checked },
-                          }))
-                        }
-                      />
+                      <Badge variant={isProductEnabled ? "default" : "secondary"}>
+                        {isProductEnabled ? "Enabled" : "Disabled"}
+                      </Badge>
                     </div>
                   </CardHeader>
-                  <CardContent className="space-y-3">
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      className="w-full bg-transparent"
-                      onClick={() =>
-                        setProductState((prev) => ({
-                          ...prev,
-                          [product.name]: { ...prev[product.name], expanded: !prev[product.name].expanded },
-                        }))
-                      }
-                      disabled={!current?.enabled}
-                    >
-                      {current?.expanded ? "Hide Configuration" : "Configure Modules"}
-                    </Button>
-                    {current?.expanded ? (
-                      <div className="space-y-2">
-                        <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                          Enabled Modules
-                        </p>
-                        <div className="grid gap-2">
-                          {product.modules.map((module) => (
-                            <label
-                              key={module.key}
-                              className="flex items-center justify-between rounded-lg border border-border/70 bg-muted/10 px-3 py-2 text-sm"
-                            >
-                              <span>{module.label}</span>
-                              <Switch
-                                checked={current.modules[module.key]}
-                                onCheckedChange={(checked) =>
-                                  setProductState((prev) => ({
-                                    ...prev,
-                                    [product.name]: {
-                                      ...prev[product.name],
-                                      modules: { ...prev[product.name].modules, [module.key]: checked },
-                                    },
-                                  }))
-                                }
-                                disabled={!current.enabled}
-                              />
-                            </label>
-                          ))}
-                        </div>
-                      </div>
-                    ) : null}
+                  <CardContent className="space-y-2">
+                    <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                      Enabled Modules
+                    </p>
+                    {enabledModules.length > 0 ? (
+                      <ul className="list-disc list-inside text-sm text-foreground space-y-1">
+                        {enabledModules.map((label) => (
+                          <li key={label}>{label}</li>
+                        ))}
+                      </ul>
+                    ) : (
+                      <p className="text-sm text-muted-foreground">None</p>
+                    )}
                   </CardContent>
                 </Card>
               )
@@ -952,16 +975,8 @@ export default function SubscriptionDetailPage({ params }: { params: Promise<{ i
 
         <TabsContent value="credits" className="mt-4 space-y-4">
           <Card>
-            <CardHeader className="flex flex-row items-center justify-between">
+            <CardHeader>
               <CardTitle>Credit Balances</CardTitle>
-              <div className="flex gap-2">
-                <Button size="sm" variant="outline" onClick={() => setIsAllocateCreditsDialogOpen(true)}>
-                  Allocate Credits
-                </Button>
-                <Button size="sm" variant="outline" onClick={() => setIsAdjustCreditsDialogOpen(true)}>
-                  Adjust Credits
-                </Button>
-              </div>
             </CardHeader>
             <CardContent className="grid gap-3 md:grid-cols-3">
               {creditBalances.length > 0 ? (
@@ -1074,76 +1089,54 @@ export default function SubscriptionDetailPage({ params }: { params: Promise<{ i
 
         <TabsContent value="policy" className="mt-4 space-y-4">
           <Card>
-            <CardHeader className="flex flex-row items-center justify-between">
+            <CardHeader>
               <CardTitle>Policies & Renewal</CardTitle>
-              <Button onClick={handleSavePolicy} disabled={isSavingPolicy} size="sm">
-                {isSavingPolicy ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
-                Save Policy
-              </Button>
             </CardHeader>
             <CardContent className="grid gap-4 md:grid-cols-2">
               <div className="space-y-2">
                 <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Term Start</p>
-                <Input 
-                  value={subscription.termStart || ''} 
-                  onChange={(e) => setSubscription(prev => prev ? { ...prev, termStart: e.target.value } : null)}
-                  type="date"
-                />
+                <p className="rounded-lg border border-border bg-muted/20 px-3 py-2 text-sm text-foreground">
+                  {subscription.termStart || 'N/A'}
+                </p>
               </div>
               <div className="space-y-2">
                 <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Term End</p>
-                <Input 
-                  value={subscription.termEnd || ''} 
-                  onChange={(e) => setSubscription(prev => prev ? { ...prev, termEnd: e.target.value } : null)}
-                  type="date"
-                />
+                <p className="rounded-lg border border-border bg-muted/20 px-3 py-2 text-sm text-foreground">
+                  {subscription.termEnd || 'N/A'}
+                </p>
               </div>
               <div className="space-y-2">
                 <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">SLA Tier</p>
-                <Select 
-                  value={subscription.sla || 'Gold'}
-                  onValueChange={(value) => setSubscription(prev => prev ? { ...prev, sla: value } : null)}
-                >
-                  <SelectTrigger>
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {["Bronze", "Silver", "Gold", "Platinum"].map((tier) => (
-                      <SelectItem key={tier} value={tier}>
-                        {tier}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+                <p className="rounded-lg border border-border bg-muted/20 px-3 py-2 text-sm text-foreground">
+                  {subscription.sla || 'Gold'}
+                </p>
               </div>
               <div className="space-y-2">
                 <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Grace Days</p>
-                <Input 
-                  value={subscription.graceDays?.toString() || '14'} 
-                  onChange={(e) => setSubscription(prev => prev ? { ...prev, graceDays: e.target.value } : null)}
-                  type="number"
-                />
+                <p className="rounded-lg border border-border bg-muted/20 px-3 py-2 text-sm text-foreground">
+                  {subscription.graceDays?.toString() ?? '14'}
+                </p>
               </div>
               <div className="space-y-2">
                 <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Rate Limits</p>
-                <Input defaultValue={subscription.rateLimit || '120 req/min'} />
+                <p className="rounded-lg border border-border bg-muted/20 px-3 py-2 text-sm text-foreground">
+                  {subscription.rateLimit || '120 req/min'}
+                </p>
               </div>
               <div className="flex items-center justify-between rounded-lg border border-border bg-muted/20 p-3">
                 <div>
                   <p className="text-sm font-semibold">Auto-Renew</p>
                   <p className="text-xs text-muted-foreground">Apply renewal at term end.</p>
                 </div>
-                <Switch 
-                  checked={subscription.autoRenew ?? true}
-                  onCheckedChange={(checked) => setSubscription(prev => prev ? { ...prev, autoRenew: checked } : null)}
-                />
+                <p className="text-sm font-medium text-foreground">
+                  {subscription.autoRenew ?? true ? 'Yes' : 'No'}
+                </p>
               </div>
             </CardContent>
           </Card>
           <Card>
-            <CardHeader className="flex flex-col gap-2 md:flex-row md:items-center md:justify-between">
+            <CardHeader>
               <CardTitle>Renewal Notices</CardTitle>
-              <Button size="sm" onClick={() => setIsRenewDialogOpen(true)}>Renew Subscription</Button>
             </CardHeader>
             <CardContent className="space-y-2 text-sm text-muted-foreground">
               <div className="rounded-lg border border-border bg-muted/20 p-3">T-30: Renewal reminder</div>
@@ -1155,12 +1148,8 @@ export default function SubscriptionDetailPage({ params }: { params: Promise<{ i
 
         <TabsContent value="users" className="mt-4 space-y-4">
           <Card>
-            <CardHeader className="flex flex-col gap-2 md:flex-row md:items-center md:justify-between">
+            <CardHeader>
               <CardTitle>Subscription Users</CardTitle>
-              <Button size="sm" onClick={() => setIsInviteDialogOpen(true)}>
-                <Users className="mr-2 h-4 w-4" />
-                Invite User
-              </Button>
             </CardHeader>
             <CardContent>
               <div className="rounded-lg border border-border bg-card/60">
@@ -1191,25 +1180,7 @@ export default function SubscriptionDetailPage({ params }: { params: Promise<{ i
                             </div>
                           </TableCell>
                           <TableCell>
-                            {editingUserRole?.userId === user.userId ? (
-                              <Select
-                                value={editingUserRole?.currentRole || ''}
-                                onValueChange={(value) => {
-                                  handleUpdateUserRole(user.userId, value)
-                                  setEditingUserRole(null)
-                                }}
-                              >
-                                <SelectTrigger className="w-[140px]">
-                                  <SelectValue />
-                                </SelectTrigger>
-                                <SelectContent>
-                                  <SelectItem value="client_admin">Admin</SelectItem>
-                                  <SelectItem value="client_user">View-Only</SelectItem>
-                                </SelectContent>
-                              </Select>
-                            ) : (
-                              <span>{user.role || 'N/A'}</span>
-                            )}
+                            <span>{user.role || 'N/A'}</span>
                           </TableCell>
                           <TableCell>
                             <Badge variant="secondary">
@@ -1220,23 +1191,7 @@ export default function SubscriptionDetailPage({ params }: { params: Promise<{ i
                             {user.scopeType || 'Subscription'}
                           </TableCell>
                           <TableCell>
-                            <div className="flex flex-wrap gap-2">
-                              <Button 
-                                size="sm" 
-                                variant="outline" 
-                                className="bg-transparent"
-                                onClick={() => setEditingUserRole({ userId: user.userId, currentRole: user.role || 'client_admin' })}
-                              >
-                                Change Role
-                              </Button>
-                              <Button 
-                                size="sm" 
-                                variant="ghost"
-                                onClick={() => handleRemoveUser(user.userId)}
-                              >
-                                Remove
-                              </Button>
-                            </div>
+                            <span className="text-muted-foreground">—</span>
                           </TableCell>
                         </TableRow>
                       ))
@@ -1245,17 +1200,6 @@ export default function SubscriptionDetailPage({ params }: { params: Promise<{ i
                 </Table>
               </div>
               <div className="mt-4 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-                <Button 
-                  size="sm" 
-                  variant="outline" 
-                  className="bg-transparent"
-                  onClick={() => {
-                    fetchSubscriptionUsers(subscriptionId!)
-                    toast.info('Access review data refreshed')
-                  }}
-                >
-                  Refresh Access Review
-                </Button>
                 <span>Quarterly reviews recommended for subscription-scoped users.</span>
               </div>
             </CardContent>

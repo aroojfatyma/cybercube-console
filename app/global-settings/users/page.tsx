@@ -1807,10 +1807,23 @@ export default function GlobalUsersPage() {
                                 toast.error(roleRes.error)
                                 return
                               }
-                              const bindingsRes = await apiClient.get<Array<{ id: string; scopeType: string }>>(
+                              const bindingsRes = await apiClient.get<Array<{ id: string; scopeType: string; scopeId: number }>>(
                                 `/users/${editUserId}/bindings`,
                               )
                               const bindings = Array.isArray(bindingsRes.data) ? bindingsRes.data : []
+                              const targetSubId = clientSubscriptionId ? Number(clientSubscriptionId) : null
+                              const subBindings = bindings.filter((b: { scopeType: string }) => b.scopeType === 'subscription')
+                              for (const b of subBindings) {
+                                if (targetSubId != null && b.scopeId === targetSubId) continue
+                                await apiClient.delete(`/users/bindings/${b.id}`)
+                              }
+                              if (targetSubId != null && !subBindings.some((b: { scopeId: number }) => b.scopeId === targetSubId)) {
+                                await apiClient.post(`/users/${editUserId}/bindings`, {
+                                  roleClient: role,
+                                  scopeType: 'subscription',
+                                  scopeId: targetSubId,
+                                })
+                              }
                               const toDelete = bindings.filter(
                                 (b: { scopeType: string }) => b.scopeType === 'organization' || b.scopeType === 'domain',
                               )
@@ -1983,6 +1996,23 @@ export default function GlobalUsersPage() {
                       if (roleRes.error) {
                         toast.error(roleRes.error)
                         return
+                      }
+                      // Sync subscription binding: ensure one binding for selected subscription, remove others
+                      const bindingsRes = await apiClient.get<Array<{ id: string; scopeType: string; scopeId: number }>>(
+                        `/users/${editUserId}/bindings`,
+                      )
+                      const bindings = Array.isArray(bindingsRes.data) ? bindingsRes.data : []
+                      const subBindings = bindings.filter((b: { scopeType: string }) => b.scopeType === 'subscription')
+                      const targetSubId = internalSubscriptionId ? Number(internalSubscriptionId) : null
+                      for (const b of subBindings) {
+                        if (targetSubId != null && b.scopeId === targetSubId) continue
+                        await apiClient.delete(`/users/bindings/${b.id}`)
+                      }
+                      if (targetSubId != null && !subBindings.some((b: { scopeId: number }) => b.scopeId === targetSubId)) {
+                        await apiClient.post(`/users/${editUserId}/bindings`, {
+                          scopeType: 'subscription',
+                          scopeId: targetSubId,
+                        })
                       }
                       toast.success('User updated successfully')
                       setIsCreateOpen(false)

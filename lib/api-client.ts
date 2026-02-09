@@ -142,13 +142,9 @@ class ApiClient {
       
       // Special handling for users endpoint - route to specific API route
       if (path.startsWith('/users')) {
-        // Route /users/{id} to /api/users/[id], otherwise route to /api/users
-        const userIdMatch = path.match(/^\/users\/([^\/]+)$/)
-        if (userIdMatch) {
-          return `/api/users/${userIdMatch[1]}${query}`
-        }
-        // Route users endpoint to specific API route, preserving query parameters
-        return `/api/users${query}`
+        // Route /users, /users/{id}, /users/{id}/bindings, etc. - preserve full path
+        const userPath = path.replace(/^\/users/, '') || ''
+        return `/api/users${userPath}${query}`
       }
       
       // Special handling for organizations endpoint - route to specific API route

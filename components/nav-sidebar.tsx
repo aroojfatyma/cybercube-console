@@ -26,6 +26,7 @@ import { useSidebarState } from "@/hooks/use-sidebar-state"
 import { useIsMobile } from "@/components/ui/use-mobile"
 import { Sheet, SheetContent, SheetTrigger } from "@/components/ui/sheet"
 import { useAuth } from "@/contexts/auth-context"
+import { useSubscriptionModuleAccess, isModuleAllowed } from "@/hooks/use-subscription-module-access"
 
 // Utility function to calculate user initials
 function getUserInitials(user: any | null): string {
@@ -57,30 +58,32 @@ function getUserInitials(user: any | null): string {
   return name.toUpperCase() || "U"
 }
 
+const EASM_PRODUCT = "EASM" as const
+
 const navGroups = [
   {
     title: "Operations",
     items: [
-      { icon: LayoutDashboard, label: "Dashboard", href: "/cubesight" },
-      { icon: Server, label: "Assets", href: "/assets" },
-      { icon: AlertTriangle, label: "Issues", href: "/issues", badge: 12 },
-      { icon: ClipboardCheck, label: "Remediation", href: "/remediation" },
-      { icon: Activity, label: "Monitoring", href: "/monitoring" },
+      { icon: LayoutDashboard, label: "Dashboard", href: "/cubesight", moduleKey: "dashboard" },
+      { icon: Server, label: "Assets", href: "/assets", moduleKey: "assets" },
+      { icon: AlertTriangle, label: "Issues", href: "/issues", badge: 12, moduleKey: "issues" },
+      { icon: ClipboardCheck, label: "Remediation", href: "/remediation", moduleKey: "remediation" },
+      { icon: Activity, label: "Monitoring", href: "/monitoring", moduleKey: "monitoring" },
     ],
   },
   {
     title: "Risk & Governance",
     items: [
-      { icon: ShieldAlert, label: "Vendor Risk", href: "/vendor-risk" },
-      { icon: ShieldCheck, label: "Compliance", href: "/compliance" },
-      { icon: FileBarChart, label: "Risk Reports", href: "/reports" },
+      { icon: ShieldAlert, label: "Vendor Risk", href: "/vendor-risk", moduleKey: "vendor_risk" },
+      { icon: ShieldCheck, label: "Compliance", href: "/compliance", moduleKey: "compliance" },
+      { icon: FileBarChart, label: "Risk Reports", href: "/reports", moduleKey: "risk_reports" },
     ],
   },
   {
     title: "Admin",
     items: [
-      { icon: Building2, label: "Organizations", href: "/organizations" },
-      { icon: Globe, label: "Env & Tech Map", href: "/environment-map" },
+      { icon: Building2, label: "Organizations", href: "/organizations", moduleKey: "organizations" },
+      { icon: Globe, label: "Env & Tech Map", href: "/environment-map", moduleKey: "environment_map" },
     ],
   },
 ]
@@ -100,6 +103,7 @@ const SidebarContent = memo(function SidebarContent({
 }) {
   const { user } = useAuth()
   const { theme } = useTheme()
+  const { allowedByProduct } = useSubscriptionModuleAccess()
   
   const userInitials = useMemo(() => getUserInitials(user), [user])
   const userDisplayName = useMemo(() => {
@@ -173,7 +177,9 @@ const SidebarContent = memo(function SidebarContent({
               {group.title}
             </p>
             <div className="space-y-1">
-              {group.items.map((item) => {
+              {group.items
+                .filter((item) => isModuleAllowed(allowedByProduct, EASM_PRODUCT, item.moduleKey ?? ""))
+                .map((item) => {
                 const Icon = item.icon
                 // Check if pathname matches exactly or starts with the href (for sub-routes)
                 const isActive = pathname === item.href || (item.href !== "/" && pathname?.startsWith(item.href + "/"))

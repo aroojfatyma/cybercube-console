@@ -25,7 +25,8 @@ interface Subscription {
   termEnd?: string
   startDate?: string
   endDate?: string
-  orgs?: number
+  orgs?: number | unknown[]
+  orgCount?: number
   domains?: number
   products?: string[]
   platformAccess?: string[]
@@ -116,8 +117,16 @@ export default function GlobalSubscriptionsPage() {
             }
           }
           
-          // Handle organization data from API
-          const orgCount = sub.orgs || (sub.organization ? 1 : 0)
+          // Handle organization data from API: prefer orgCount (real count from backend), then orgs array length, then single org
+          const rawOrgs = sub.orgs
+          const orgCountFromApi =
+            typeof (sub as { orgCount?: number }).orgCount === 'number'
+              ? (sub as { orgCount?: number }).orgCount
+              : undefined
+          const orgCount =
+            orgCountFromApi ??
+            (Array.isArray(rawOrgs) ? rawOrgs.length : typeof rawOrgs === 'number' ? rawOrgs : undefined) ??
+            (sub.organization ? 1 : 0)
           const orgNames = sub.orgNames || (sub.organization ? [sub.organization.brandName || sub.organization.brand_name || sub.organization.name || 'Unnamed Organization'] : [])
           
           // Extract domains from organization rawData
@@ -312,7 +321,9 @@ export default function GlobalSubscriptionsPage() {
                     <TableCell className="text-[10px] sm:text-xs text-muted-foreground break-words">
                       {sub.termStart} → {sub.termEnd}
                     </TableCell>
-                    <TableCell className="text-xs sm:text-sm">{sub.orgs}</TableCell>
+                    <TableCell className="text-xs sm:text-sm">
+                      {typeof sub.orgs === 'number' ? sub.orgs : Array.isArray(sub.orgs) ? sub.orgs.length : 0}
+                    </TableCell>
                     <TableCell className="text-xs sm:text-sm">{sub.domains}</TableCell>
                     <TableCell>
                       <div className="flex flex-wrap gap-1">

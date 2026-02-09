@@ -1,0 +1,19 @@
+---
+description: Console uses cybercube-drp-be as backend; update backend when API contracts change
+alwaysApply: true
+---
+
+# Backend: cybercube-drp-be
+
+The **cybercube-console** project talks to the **cybercube-drp-be** backend. When working on console features that touch APIs:
+
+1. **API changes**  
+   If you add or change endpoints, request/response shapes, or query params that the console uses, implement or update the corresponding routes, DTOs, and services in **cybercube-drp-be** (e.g. `src/subscription/`, `src/organization/`, `src/user/`, etc.).
+
+2. **New console features**  
+   If a feature needs new backend support (new endpoints, new fields, new permissions), implement them in drp-be and then consume them from the console.
+
+3. **Existing subscriptions/organizations/users**  
+   Subscription APIs live in `cybercube-drp-be/src/subscription/` (controller, service, DTOs, entities). Keep console API calls in sync with these routes and payloads.
+
+Do not change only the console when the change affects API contracts; update drp-be in the same workflow when needed.
