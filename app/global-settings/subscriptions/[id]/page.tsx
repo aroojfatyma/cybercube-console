@@ -304,12 +304,13 @@ export default function SubscriptionDetailPage({ params }: { params: Promise<{ i
             )
             sub.moduleAccesses.forEach((ma: any) => {
               const productName =
-                ma.product === "EASM" ? "CubeSight" : ma.product === "DRP" ? "CubeX" : ma.product === "CUBEINTEL" ? "CubeIntel" : "CubeIntel"
-              if (newProductState[productName]) {
+                ma.product === "EASM" ? "CubeSight" : ma.product === "DRP" ? "CubeX" : ma.product === "CUBEINTEL" ? "CubeIntel" : (ma.product ?? "")
+              if (productName && newProductState[productName]) {
                 newProductState[productName].enabled = true
-                if (ma.subModules && Array.isArray(ma.subModules)) {
-                  ma.subModules.forEach((subModule: string) => {
-                    if (newProductState[productName].modules.hasOwnProperty(subModule)) {
+                const subModules = ma.subModules ?? ma.sub_modules
+                if (Array.isArray(subModules)) {
+                  subModules.forEach((subModule: string) => {
+                    if (Object.prototype.hasOwnProperty.call(newProductState[productName].modules, subModule)) {
                       newProductState[productName].modules[subModule] = true
                     }
                   })

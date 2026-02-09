@@ -27,6 +27,15 @@ import { toast } from "@/hooks/use-toast"
 import { transformAssets } from "@/lib/asset-transform"
 import { apiClient } from "@/lib/api-client"
 import { DeleteConfirmationModal } from "@/components/shared/delete-confirmation-modal"
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog"
+import { Label } from "@/components/ui/label"
 import { cn } from "@/lib/utils"
 import type { AssetListRow } from "@/types/assets"
 import {
@@ -579,6 +588,20 @@ export default function AssetsPage() {
   const { organizations, selectedOrganization } = useOrganizations()
   const { selectedOrganizations: selectedOrgIds } = useCubeSightUI()
   const [activeType, setActiveType] = useState<AssetTypeId>("domains")
+  const [profileUserType, setProfileUserType] = useState<string | null>(null)
+
+  useEffect(() => {
+    let cancelled = false
+    apiClient.get<{ userType?: string }>("/auth/profile").then((res) => {
+      if (cancelled || res.error) return
+      const userType = (res.data as any)?.userType ?? null
+      setProfileUserType(userType)
+    })
+    return () => { cancelled = true }
+  }, [])
+
+  const isClientUser = profileUserType !== null && String(profileUserType).toLowerCase() === "client"
+  const isInternalUser = profileUserType !== null && String(profileUserType).toLowerCase() === "internal"
 
   // Sync active tab from URL ?tab= on load (e.g. /assets?tab=domains or /assets?tab=hosts)
   useEffect(() => {
@@ -592,6 +615,17 @@ export default function AssetsPage() {
   const [assetToDelete, setAssetToDelete] = useState<{ id: string; name: string } | null>(null)
   const [isDeleting, setIsDeleting] = useState(false)
   const [deleteError, setDeleteError] = useState<string | null>(null)
+
+  const [requestAdditionOpen, setRequestAdditionOpen] = useState(false)
+  const [requestAdditionDomain, setRequestAdditionDomain] = useState("")
+  const [requestAdditionOrgId, setRequestAdditionOrgId] = useState("")
+  const [requestAdditionSubmitting, setRequestAdditionSubmitting] = useState(false)
+  const [requestAdditionError, setRequestAdditionError] = useState<string | null>(null)
+
+  const [requestRemovalOpen, setRequestRemovalOpen] = useState(false)
+  const [assetToRequestRemoval, setAssetToRequestRemoval] = useState<{ id: string; name: string; orgId?: string } | null>(null)
+  const [requestRemovalSubmitting, setRequestRemovalSubmitting] = useState(false)
+  const [requestRemovalError, setRequestRemovalError] = useState<string | null>(null)
 
   // Determine which organization IDs to use for filtering
   // If selectedOrgIds is empty array, it means "All organizations" is selected - show all
@@ -718,6 +752,83 @@ export default function AssetsPage() {
     setAssetToDelete(null)
     setDeleteError(null)
   }, [])
+
+  const orgIdForRequest = selectedOrgIds && selectedOrgIds.length > 0 ? selectedOrgIds[0] : undefined
+  const handleRequestAdditionOpen = useCallback(() => {
+    setRequestAdditionDomain("")
+    setRequestAdditionOrgId(orgIdForRequest ?? "")
+    setRequestAdditionError(null)
+    setRequestAdditionOpen(true)
+  }, [orgIdForRequest])
+  const handleRequestAdditionSubmit = useCallback(async () => {
+    const domain = requestAdditionDomain.trim()
+    const org_id = requestAdditionOrgId.trim() || orgIdForRequest
+    if (!domain) {
+      setRequestAdditionError("Domain name is required")
+      return
+    }
+    if (!org_id) {
+      setRequestAdditionError("Organization is required")
+      return
+    }
+    setRequestAdditionSubmitting(true)
+    setRequestAdditionError(null)
+    try {
+      const res = await apiClient.createAssetRequest({
+        type: "add",
+        assetType: "domains",
+        payload: { domain_name: domain, org_id },
+        org_id,
+      })
+      if (res.error) {
+        setRequestAdditionError(res.error)
+        return
+      }
+      toast({ title: "Request submitted", description: "Asset addition request is under review." })
+      setRequestAdditionOpen(false)
+      refetchAssets()
+    } catch (e: any) {
+      setRequestAdditionError(e?.message || "Failed to submit request")
+    } finally {
+      setRequestAdditionSubmitting(false)
+    }
+  }, [requestAdditionDomain, requestAdditionOrgId, orgIdForRequest, refetchAssets])
+
+  const handleRequestRemovalClick = useCallback((assetId: string, assetName: string, rowOrgId?: string) => {
+    setAssetToRequestRemoval({ id: assetId, name: assetName, orgId: rowOrgId })
+    setRequestRemovalError(null)
+    setRequestRemovalOpen(true)
+  }, [])
+  const handleRequestRemovalConfirm = useCallback(async () => {
+    if (!assetToRequestRemoval) return
+    const org_id = assetToRequestRemoval.orgId || orgIdForRequest
+    if (!org_id) {
+      setRequestRemovalError("Organization is required for removal request")
+      return
+    }
+    setRequestRemovalSubmitting(true)
+    setRequestRemovalError(null)
+    try {
+      const res = await apiClient.createAssetRequest({
+        type: "remove",
+        assetType: activeType,
+        assetId: parseInt(assetToRequestRemoval.id, 10),
+        org_id,
+      })
+      if (res.error) {
+        setRequestRemovalError(res.error)
+        return
+      }
+      toast({ title: "Request submitted", description: "Asset removal request requires approval." })
+      setRequestRemovalOpen(false)
+      setAssetToRequestRemoval(null)
+      refetchAssets()
+    } catch (e: any) {
+      setRequestRemovalError(e?.message || "Failed to submit request")
+    } finally {
+      setRequestRemovalSubmitting(false)
+    }
+  }, [assetToRequestRemoval, activeType, orgIdForRequest, refetchAssets])
 
   const handleCloseDrawer = useCallback(() => {
     setSelectedAsset(null)
@@ -988,12 +1099,34 @@ export default function AssetsPage() {
                 <Download className="mr-2 h-4 w-4" />
                 Export
               </Button>
-              <Link href="/assets/new">
-                <Button>
-                  <Plus className="mr-2 h-4 w-4" />
-                  Add Asset
+              {isClientUser && (
+                <Button variant="outline" onClick={handleRequestAdditionOpen}>
+                  Request asset addition
                 </Button>
-              </Link>
+              )}
+              {isInternalUser && (
+                <>
+                  <Link href="/assets/new">
+                    <Button>
+                      <Plus className="mr-2 h-4 w-4" />
+                      Add Asset
+                    </Button>
+                  </Link>
+                </>
+              )}
+              {profileUserType === null && (
+                <>
+                  <Button variant="outline" onClick={handleRequestAdditionOpen}>
+                    Request asset addition
+                  </Button>
+                  <Link href="/assets/new">
+                    <Button>
+                      <Plus className="mr-2 h-4 w-4" />
+                      Add Asset
+                    </Button>
+                  </Link>
+                </>
+              )}
             </div>
           </div>
 
@@ -1273,6 +1406,10 @@ export default function AssetsPage() {
                               activeType={activeType}
                               onRowClick={handleRowClick}
                               onDeleteClick={handleDeleteClick}
+                              onRequestRemovalClick={handleRequestRemovalClick}
+                              canEdit={isInternalUser || profileUserType === null}
+                              canDelete={isInternalUser || profileUserType === null}
+                              canRequestRemoval={isClientUser || profileUserType === null}
                               router={router}
                             />
                           ))}
@@ -1353,6 +1490,79 @@ export default function AssetsPage() {
         isLoading={isDeleting}
         error={deleteError}
       />
+
+      <Dialog open={requestAdditionOpen} onOpenChange={setRequestAdditionOpen}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Request asset addition</DialogTitle>
+            <DialogDescription>
+              Submit a request to add an asset. It will be reviewed and added by your administrator.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="grid gap-4 py-4">
+            <div className="space-y-2">
+              <Label htmlFor="request-domain">Domain name</Label>
+              <Input
+                id="request-domain"
+                value={requestAdditionDomain}
+                onChange={(e) => setRequestAdditionDomain(e.target.value)}
+                placeholder="example.com"
+              />
+            </div>
+            {organizations.length > 1 && (
+              <div className="space-y-2">
+                <Label htmlFor="request-org">Organization</Label>
+                <Select value={requestAdditionOrgId} onValueChange={setRequestAdditionOrgId}>
+                  <SelectTrigger id="request-org">
+                    <SelectValue placeholder="Select organization" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {organizations.map((org) => (
+                      <SelectItem key={org.id} value={org.id}>{org.name || org.id}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            )}
+            {requestAdditionError && (
+              <p className="text-sm text-destructive">{requestAdditionError}</p>
+            )}
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setRequestAdditionOpen(false)}>Cancel</Button>
+            <Button onClick={handleRequestAdditionSubmit} disabled={requestAdditionSubmitting}>
+              {requestAdditionSubmitting ? "Submitting…" : "Submit request"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={requestRemovalOpen} onOpenChange={(open) => { if (!open) { setRequestRemovalOpen(false); setAssetToRequestRemoval(null); setRequestRemovalError(null); } }}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Request asset removal</DialogTitle>
+            <DialogDescription>
+              Submit a request to remove this asset. The request will require approval before the asset is removed.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="py-4">
+            {assetToRequestRemoval && (
+              <p className="text-sm text-muted-foreground">
+                Asset: <span className="font-medium text-foreground">{assetToRequestRemoval.name}</span>
+              </p>
+            )}
+            {requestRemovalError && (
+              <p className="mt-2 text-sm text-destructive">{requestRemovalError}</p>
+            )}
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => { setRequestRemovalOpen(false); setAssetToRequestRemoval(null); }}>Cancel</Button>
+            <Button onClick={handleRequestRemovalConfirm} disabled={requestRemovalSubmitting}>
+              {requestRemovalSubmitting ? "Submitting…" : "Submit request"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   )
 }
@@ -1364,6 +1574,10 @@ const AssetTableRow = React.memo(({
   activeType,
   onRowClick,
   onDeleteClick,
+  onRequestRemovalClick,
+  canEdit,
+  canDelete,
+  canRequestRemoval,
   router,
 }: {
   row: AssetRow
@@ -1371,6 +1585,10 @@ const AssetTableRow = React.memo(({
   activeType: AssetTypeId
   onRowClick: (row: AssetRow) => void
   onDeleteClick: (assetId: string, assetName: string) => void
+  onRequestRemovalClick: (assetId: string, assetName: string, rowOrgId?: string) => void
+  canEdit: boolean
+  canDelete: boolean
+  canRequestRemoval: boolean
   router: ReturnType<typeof useRouter>
 }) => {
   const handleViewClick = useCallback((event: React.MouseEvent) => {
@@ -1387,6 +1605,12 @@ const AssetTableRow = React.memo(({
     event.stopPropagation()
     onDeleteClick(row.id, row.name)
   }, [onDeleteClick, row.id, row.name])
+
+  const handleRequestRemovalClick = useCallback((event: React.MouseEvent) => {
+    event.stopPropagation()
+    const rowOrgId = (row as any).orgId
+    onRequestRemovalClick(row.id, row.name, rowOrgId)
+  }, [onRequestRemovalClick, row.id, row.name, row])
 
   return (
     <TableRow
@@ -1446,17 +1670,26 @@ const AssetTableRow = React.memo(({
               <TooltipContent>Actions</TooltipContent>
             </Tooltip>
             <DropdownMenuContent align="end">
-              <DropdownMenuItem onClick={handleEditClick}>
-                <Edit className="mr-2 h-4 w-4" />
-                Edit
-              </DropdownMenuItem>
-              <DropdownMenuItem
-                onClick={handleDeleteClick}
-                className="text-destructive focus:text-destructive"
-              >
-                <Trash2 className="mr-2 h-4 w-4" />
-                Delete
-              </DropdownMenuItem>
+              {canEdit && (
+                <DropdownMenuItem onClick={handleEditClick}>
+                  <Edit className="mr-2 h-4 w-4" />
+                  Edit
+                </DropdownMenuItem>
+              )}
+              {canRequestRemoval && (
+                <DropdownMenuItem onClick={handleRequestRemovalClick}>
+                  Request removal
+                </DropdownMenuItem>
+              )}
+              {canDelete && (
+                <DropdownMenuItem
+                  onClick={handleDeleteClick}
+                  className="text-destructive focus:text-destructive"
+                >
+                  <Trash2 className="mr-2 h-4 w-4" />
+                  Delete
+                </DropdownMenuItem>
+              )}
             </DropdownMenuContent>
           </DropdownMenu>
         </div>
@@ -1468,7 +1701,10 @@ const AssetTableRow = React.memo(({
   return (
     prevProps.row.id === nextProps.row.id &&
     prevProps.activeType === nextProps.activeType &&
-    prevProps.activeColumns.length === nextProps.activeColumns.length
+    prevProps.activeColumns.length === nextProps.activeColumns.length &&
+    prevProps.canEdit === nextProps.canEdit &&
+    prevProps.canDelete === nextProps.canDelete &&
+    prevProps.canRequestRemoval === nextProps.canRequestRemoval
   )
 })
 

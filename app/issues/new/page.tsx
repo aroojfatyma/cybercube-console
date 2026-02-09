@@ -5,9 +5,11 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
+import { InternalOnlyGuard } from "@/components/internal-only-guard"
 
-export default async function NewIssuePage() {
+export default function NewIssuePage() {
   return (
+    <InternalOnlyGuard redirectTo="/issues">
     <div className="min-h-screen bg-background">
       <div className="border-b border-border bg-card/50">
         <div className="flex items-center justify-between px-8 py-4">
@@ -203,5 +205,6 @@ export default async function NewIssuePage() {
         </div>
       </div>
     </div>
+    </InternalOnlyGuard>
   )
 }

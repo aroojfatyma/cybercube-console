@@ -286,33 +286,34 @@ export default function EditSubscriptionPage() {
         return
       }
 
-      // Backend only allows organizations, modules, and policy changes when subscription is in DRAFT status
+      // Modules can be updated for any status (Draft and Active); backend accepts module updates for both
+      const modulesRaw = Object.entries(prodState)
+        .filter(([, s]) => s.enabled)
+        .map(([productName, s]) => {
+          const config = subscriptionProductCatalog.find((p) => p.name === productName)
+          return {
+            product: config?.product ?? "EASM",
+            subModules: Object.entries(s.modules)
+              .filter(([, en]) => en)
+              .map(([key]) => key),
+          }
+        })
+      const modules = Array.from(
+        new Map(modulesRaw.map((m) => [m.product, m])).values(),
+      )
+      if (modules.length > 0) {
+        try {
+          await apiClient.put(`/subscriptions/${id}/modules`, { modules })
+        } catch (err: any) {
+          const errorMsg = err?.response?.data?.message || err?.message || "Failed to set modules"
+          toast.error(Array.isArray(errorMsg) ? errorMsg.join(". ") : errorMsg)
+          return
+        }
+      }
+
+      // Backend only allows organizations and policy changes when subscription is in DRAFT status
       const isDraft = (status || "").toLowerCase() === "draft"
       if (isDraft) {
-        const modulesRaw = Object.entries(prodState)
-          .filter(([, s]) => s.enabled)
-          .map(([productName, s]) => {
-            const config = subscriptionProductCatalog.find((p) => p.name === productName)
-            return {
-              product: config?.product ?? "EASM",
-              subModules: Object.entries(s.modules)
-                .filter(([, en]) => en)
-                .map(([key]) => key),
-            }
-          })
-        const modules = Array.from(
-          new Map(modulesRaw.map((m) => [m.product, m])).values(),
-        )
-        if (modules.length > 0) {
-          try {
-            await apiClient.put(`/subscriptions/${id}/modules`, { modules })
-          } catch (err: any) {
-            const errorMsg = err?.response?.data?.message || err?.message || "Failed to set modules"
-            toast.error(Array.isArray(errorMsg) ? errorMsg.join(". ") : errorMsg)
-            return
-          }
-        }
-
         try {
           await apiClient.put(`/subscriptions/${id}/policy`, {
             startDate: termStart,

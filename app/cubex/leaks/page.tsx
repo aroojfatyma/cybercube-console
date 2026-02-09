@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState, useCallback, useRef } from "react"
 import { useTheme } from "next-themes"
 import { Badge } from "@/components/ui/badge"
+import { apiClient } from "@/lib/api-client"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
@@ -38,7 +39,18 @@ export default function LeaksPage() {
   const { theme } = useTheme()
   const { selectedOrganizations } = useThreatHubUI()
   const { organizations, selectedOrganizationId } = useOrganizations()
-  
+  const [profileUserType, setProfileUserType] = useState<string | null>(null)
+  useEffect(() => {
+    let cancelled = false
+    apiClient.get<{ userType?: string }>("/auth/profile").then((res) => {
+      if (cancelled || res.error) return
+      setProfileUserType((res.data as { userType?: string })?.userType ?? null)
+    })
+    return () => { cancelled = true }
+  }, [])
+  const isInternalUser = profileUserType != null && String(profileUserType).toLowerCase() === "internal"
+  const canRescanLeaks = isInternalUser
+
   // Determine which organizations to fetch for
   // Priority: selectedOrganizations > selectedOrganizationId > first org (default)
   const orgsToFetch = useMemo(() => {
@@ -792,19 +804,21 @@ export default function LeaksPage() {
             </p>
           </div>
           <div className="flex gap-2">
-            <Button
-              variant="outline"
-              onClick={handleRefresh}
-              disabled={orgsToFetch.length === 0 || isRefreshing}
-              className="bg-transparent"
-            >
-              {isRefreshing ? (
-                <Loader2 className="w-4 h-4 mr-2 animate-spin" />
-              ) : (
-                <RefreshCw className="w-4 h-4 mr-2" />
-              )}
-              Refresh
-            </Button>
+            {canRescanLeaks && (
+              <Button
+                variant="outline"
+                onClick={handleRefresh}
+                disabled={orgsToFetch.length === 0 || isRefreshing}
+                className="bg-transparent"
+              >
+                {isRefreshing ? (
+                  <Loader2 className="w-4 h-4 mr-2 animate-spin" />
+                ) : (
+                  <RefreshCw className="w-4 h-4 mr-2" />
+                )}
+                Refresh
+              </Button>
+            )}
             <Button variant="outline" className="bg-transparent">
               <Download className="w-4 h-4 mr-2" />
               Export

@@ -1,8 +1,9 @@
 "use client"
 
-import { useMemo, useState } from "react"
+import { useEffect, useMemo, useState } from "react"
 import { useOrganizations } from "@/hooks/use-organizations"
 import { useThreatHubUI } from "@/hooks/use-threat-hub-ui"
+import { apiClient } from "@/lib/api-client"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
@@ -793,6 +794,39 @@ export default function IdentifiersPage() {
   /** Per-section (incident type) active/paused override; used by the top-right toggle. */
   const [sectionStatusOverrides, setSectionStatusOverrides] = useState<Record<string, "Active" | "Paused">>({})
 
+  const [profileUserType, setProfileUserType] = useState<string | null>(null)
+  const [subscriptionId, setSubscriptionId] = useState<number | null>(null)
+  const [vvipProfileBalance, setVvipProfileBalance] = useState<number | null>(null)
+  useEffect(() => {
+    let cancelled = false
+    apiClient.get<{ userType?: string; subscriptionId?: number }>("/auth/profile").then((res) => {
+      if (cancelled || res.error) return
+      const data = res.data as { userType?: string; subscriptionId?: number }
+      setProfileUserType(data?.userType ?? null)
+      setSubscriptionId(data?.subscriptionId ?? null)
+    })
+    return () => { cancelled = true }
+  }, [])
+  useEffect(() => {
+    if (profileUserType?.toLowerCase() !== "client" || subscriptionId == null) {
+      setVvipProfileBalance(null)
+      return
+    }
+    let cancelled = false
+    apiClient.get<Array<{ creditType?: string; balance?: number }>>(`/subscriptions/${subscriptionId}/credits/balances`).then((res) => {
+      if (cancelled || res.error || !Array.isArray(res.data)) return
+      const vvip = res.data.find(
+        (b) => b.creditType === "vvip_profile" || b.creditType === "VVIP_PROFILE"
+      )
+      setVvipProfileBalance(vvip?.balance ?? 0)
+    })
+    return () => { cancelled = true }
+  }, [profileUserType, subscriptionId])
+
+  const isInternalUser = profileUserType != null && String(profileUserType).toLowerCase() === "internal"
+  const canEditIdentifiers = isInternalUser
+  const canAddVvipProfile = isInternalUser || (vvipProfileBalance != null && vvipProfileBalance > 0)
+
   // Get current section
   const currentSection = useMemo(
     () => identifierSections.find((section) => section.label === activeSection) ?? identifierSections[0],
@@ -1334,16 +1368,18 @@ export default function IdentifiersPage() {
                 <CardTitle className="text-2xl">{activeConfig.label}</CardTitle>
                 <p className="text-sm text-muted-foreground">{activeConfig.description}</p>
               </div>
-              <div className="flex items-center gap-3">
-                <span className="text-xs text-muted-foreground">{resolvedSectionStatus === "Active" ? "Active" : "Inactive"}</span>
-                <Switch
-                  checked={resolvedSectionStatus === "Active"}
-                  onCheckedChange={(checked) => {
-                    const next = checked ? "Active" : "Paused"
-                    setSectionStatusOverrides((prev) => ({ ...prev, [activeType]: next }))
-                  }}
-                />
-              </div>
+              {canEditIdentifiers && (
+                <div className="flex items-center gap-3">
+                  <span className="text-xs text-muted-foreground">{resolvedSectionStatus === "Active" ? "Active" : "Inactive"}</span>
+                  <Switch
+                    checked={resolvedSectionStatus === "Active"}
+                    onCheckedChange={(checked) => {
+                      const next = checked ? "Active" : "Paused"
+                      setSectionStatusOverrides((prev) => ({ ...prev, [activeType]: next }))
+                    }}
+                  />
+                </div>
+              )}
             </div>
             
             {/* Subsection Tabs */}
@@ -1459,9 +1495,25 @@ export default function IdentifiersPage() {
               <div className="space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <p className="text-sm font-semibold text-foreground">VVIP Profiles</p>
-                  <Button size="sm" onClick={() => openVvipModal()}>
-                    Add VVIP Profile
-                  </Button>
+                  <Tooltip>
+                    <TooltipTrigger asChild>
+                      <span className="inline-block">
+                        <Button
+                          size="sm"
+                          onClick={() => {
+                            if (!canAddVvipProfile) return
+                            openVvipModal()
+                          }}
+                          disabled={!canAddVvipProfile}
+                        >
+                          Add VVIP Profile
+                        </Button>
+                      </span>
+                    </TooltipTrigger>
+                    <TooltipContent>
+                      {canAddVvipProfile ? "Add a new VVIP profile (credit consumed on assignment)." : "No VVIP credits available. Contact your administrator."}
+                    </TooltipContent>
+                  </Tooltip>
                 </div>
                 <div className="grid grid-cols-1 gap-4">
                   {filteredProfiles.map((profile) => (
@@ -1483,28 +1535,30 @@ export default function IdentifiersPage() {
                                 <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Keyword / name</p>
                                 <p className="text-base font-semibold text-foreground">{profile.name}</p>
                               </div>
-                              <div className="flex flex-wrap items-center gap-2">
-                                <div className="flex items-center gap-2">
-                                  <span className="text-xs text-muted-foreground whitespace-nowrap">
-                                    {profile.status === "Active" ? "Active" : "Inactive"}
-                                  </span>
-                                  <Switch
-                                    checked={profile.status === "Active"}
-                                    onCheckedChange={(checked) =>
-                                      updateVvipProfileStatus(profile.id, checked ? "Active" : "Inactive")
-                                    }
-                                  />
+                              {canEditIdentifiers && (
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <div className="flex items-center gap-2">
+                                    <span className="text-xs text-muted-foreground whitespace-nowrap">
+                                      {profile.status === "Active" ? "Active" : "Inactive"}
+                                    </span>
+                                    <Switch
+                                      checked={profile.status === "Active"}
+                                      onCheckedChange={(checked) =>
+                                        updateVvipProfileStatus(profile.id, checked ? "Active" : "Inactive")
+                                      }
+                                    />
+                                  </div>
+                                  <Button
+                                    size="sm"
+                                    variant="outline"
+                                    className="h-8 gap-1.5"
+                                    onClick={() => openScanConfig("vvip", profile.id)}
+                                  >
+                                    <Settings2 className="h-3.5 w-3.5" />
+                                    Configure
+                                  </Button>
                                 </div>
-                                <Button
-                                  size="sm"
-                                  variant="outline"
-                                  className="h-8 gap-1.5"
-                                  onClick={() => openScanConfig("vvip", profile.id)}
-                                >
-                                  <Settings2 className="h-3.5 w-3.5" />
-                                  Configure
-                                </Button>
-                              </div>
+                              )}
                             </div>
                             <div className="grid gap-x-6 gap-y-1 text-xs sm:grid-cols-2 lg:grid-cols-4">
                               <p className="text-muted-foreground">
@@ -1555,41 +1609,45 @@ export default function IdentifiersPage() {
                               )}
                             </div>
                             <div className="flex flex-wrap gap-2 pt-1 border-t border-border/50">
-                          {profile.status === "Under Review" && (
-                            <Tooltip>
-                              <TooltipTrigger asChild>
-                                <Button size="icon" variant="ghost" className="h-8 w-8 text-emerald-600 hover:text-emerald-700 hover:bg-emerald-50 dark:text-emerald-400 dark:hover:text-emerald-300 dark:hover:bg-emerald-950/50" onClick={() => approveVvipProfile(profile.id)} aria-label="Approve">
-                                  <CheckCircle className="h-4 w-4" />
-                                </Button>
-                              </TooltipTrigger>
-                              <TooltipContent>Approve</TooltipContent>
-                            </Tooltip>
+                          {canEditIdentifiers && (
+                            <>
+                              {profile.status === "Under Review" && (
+                                <Tooltip>
+                                  <TooltipTrigger asChild>
+                                    <Button size="icon" variant="ghost" className="h-8 w-8 text-emerald-600 hover:text-emerald-700 hover:bg-emerald-50 dark:text-emerald-400 dark:hover:text-emerald-300 dark:hover:bg-emerald-950/50" onClick={() => approveVvipProfile(profile.id)} aria-label="Approve">
+                                      <CheckCircle className="h-4 w-4" />
+                                    </Button>
+                                  </TooltipTrigger>
+                                  <TooltipContent>Approve</TooltipContent>
+                                </Tooltip>
+                              )}
+                              <Tooltip>
+                                <TooltipTrigger asChild>
+                                  <Button size="icon" variant="ghost" className="h-8 w-8 text-blue-600 hover:text-blue-700 hover:bg-blue-50 dark:text-blue-400 dark:hover:text-blue-300 dark:hover:bg-blue-950/50" onClick={() => openVvipModal(profile)} aria-label="Edit">
+                                    <Edit className="h-4 w-4" />
+                                  </Button>
+                                </TooltipTrigger>
+                                <TooltipContent>Edit</TooltipContent>
+                              </Tooltip>
+                              <Tooltip>
+                                <TooltipTrigger asChild>
+                                  <Button
+                                    size="icon"
+                                    variant="ghost"
+                                    className="h-8 w-8 text-red-600 hover:text-red-700 hover:bg-red-50 dark:text-red-400 dark:hover:text-red-300 dark:hover:bg-red-950/50"
+                                    onClick={() => {
+                                      setVvipProfiles((prev) => prev.filter((item) => item.id !== profile.id))
+                                      toast({ title: "Profile removed", description: "VVIP profile removed." })
+                                    }}
+                                    aria-label="Remove"
+                                  >
+                                    <Trash2 className="h-4 w-4" />
+                                  </Button>
+                                </TooltipTrigger>
+                                <TooltipContent>Remove</TooltipContent>
+                              </Tooltip>
+                            </>
                           )}
-                          <Tooltip>
-                            <TooltipTrigger asChild>
-                              <Button size="icon" variant="ghost" className="h-8 w-8 text-blue-600 hover:text-blue-700 hover:bg-blue-50 dark:text-blue-400 dark:hover:text-blue-300 dark:hover:bg-blue-950/50" onClick={() => openVvipModal(profile)} aria-label="Edit">
-                                <Edit className="h-4 w-4" />
-                              </Button>
-                            </TooltipTrigger>
-                            <TooltipContent>Edit</TooltipContent>
-                          </Tooltip>
-                          <Tooltip>
-                            <TooltipTrigger asChild>
-                              <Button
-                                size="icon"
-                                variant="ghost"
-                                className="h-8 w-8 text-red-600 hover:text-red-700 hover:bg-red-50 dark:text-red-400 dark:hover:text-red-300 dark:hover:bg-red-950/50"
-                                onClick={() => {
-                                  setVvipProfiles((prev) => prev.filter((item) => item.id !== profile.id))
-                                  toast({ title: "Profile removed", description: "VVIP profile removed." })
-                                }}
-                                aria-label="Remove"
-                              >
-                                <Trash2 className="h-4 w-4" />
-                              </Button>
-                            </TooltipTrigger>
-                            <TooltipContent>Remove</TooltipContent>
-                          </Tooltip>
                             </div>
                           </div>
                         </div>
@@ -1643,40 +1701,46 @@ export default function IdentifiersPage() {
                               <span className="text-xs text-muted-foreground whitespace-nowrap">
                                 {entry.status === "Active" ? "Active" : "Inactive"}
                               </span>
-                              <Switch
-                                checked={entry.status === "Active"}
-                                onCheckedChange={(checked) =>
-                                  updateKeywordStatus(entry.id, checked ? "Active" : "Inactive")
-                                }
-                              />
+                              {canEditIdentifiers && (
+                                <Switch
+                                  checked={entry.status === "Active"}
+                                  onCheckedChange={(checked) =>
+                                    updateKeywordStatus(entry.id, checked ? "Active" : "Inactive")
+                                  }
+                                />
+                              )}
                             </div>
                             <div className="flex flex-wrap gap-2 pt-2">
-                          {entry.status === "Under Review" && (
-                            <Tooltip>
-                              <TooltipTrigger asChild>
-                                <Button size="icon" variant="ghost" className="h-8 w-8 text-emerald-600 hover:text-emerald-700 hover:bg-emerald-50 dark:text-emerald-400 dark:hover:text-emerald-300 dark:hover:bg-emerald-950/50" onClick={() => approveKeyword(entry.id)} aria-label="Approve">
-                                  <CheckCircle className="h-4 w-4" />
-                                </Button>
-                              </TooltipTrigger>
-                              <TooltipContent>Approve</TooltipContent>
-                            </Tooltip>
+                          {canEditIdentifiers && (
+                            <>
+                              {entry.status === "Under Review" && (
+                                <Tooltip>
+                                  <TooltipTrigger asChild>
+                                    <Button size="icon" variant="ghost" className="h-8 w-8 text-emerald-600 hover:text-emerald-700 hover:bg-emerald-50 dark:text-emerald-400 dark:hover:text-emerald-300 dark:hover:bg-emerald-950/50" onClick={() => approveKeyword(entry.id)} aria-label="Approve">
+                                      <CheckCircle className="h-4 w-4" />
+                                    </Button>
+                                  </TooltipTrigger>
+                                  <TooltipContent>Approve</TooltipContent>
+                                </Tooltip>
+                              )}
+                              <Tooltip>
+                                <TooltipTrigger asChild>
+                                  <Button size="icon" variant="ghost" className="h-8 w-8 text-blue-600 hover:text-blue-700 hover:bg-blue-50 dark:text-blue-400 dark:hover:text-blue-300 dark:hover:bg-blue-950/50" onClick={() => openKeywordModal(entry)} aria-label="Edit">
+                                    <Edit className="h-4 w-4" />
+                                  </Button>
+                                </TooltipTrigger>
+                                <TooltipContent>Edit</TooltipContent>
+                              </Tooltip>
+                              <Tooltip>
+                                <TooltipTrigger asChild>
+                                  <Button size="icon" variant="ghost" className="h-8 w-8 text-red-600 hover:text-red-700 hover:bg-red-50 dark:text-red-400 dark:hover:text-red-300 dark:hover:bg-red-950/50" onClick={() => removeKeyword(entry.id)} aria-label="Remove">
+                                    <Trash2 className="h-4 w-4" />
+                                  </Button>
+                                </TooltipTrigger>
+                                <TooltipContent>Remove</TooltipContent>
+                              </Tooltip>
+                            </>
                           )}
-                          <Tooltip>
-                            <TooltipTrigger asChild>
-                              <Button size="icon" variant="ghost" className="h-8 w-8 text-blue-600 hover:text-blue-700 hover:bg-blue-50 dark:text-blue-400 dark:hover:text-blue-300 dark:hover:bg-blue-950/50" onClick={() => openKeywordModal(entry)} aria-label="Edit">
-                                <Edit className="h-4 w-4" />
-                              </Button>
-                            </TooltipTrigger>
-                            <TooltipContent>Edit</TooltipContent>
-                          </Tooltip>
-                          <Tooltip>
-                            <TooltipTrigger asChild>
-                              <Button size="icon" variant="ghost" className="h-8 w-8 text-red-600 hover:text-red-700 hover:bg-red-50 dark:text-red-400 dark:hover:text-red-300 dark:hover:bg-red-950/50" onClick={() => removeKeyword(entry.id)} aria-label="Remove">
-                                <Trash2 className="h-4 w-4" />
-                              </Button>
-                            </TooltipTrigger>
-                            <TooltipContent>Remove</TooltipContent>
-                          </Tooltip>
                             </div>
                           </div>
                         </div>
@@ -1843,15 +1907,19 @@ export default function IdentifiersPage() {
                           </TableCell>
                           {isBrandImpersonation ? (
                             <TableCell>
-                              <Button
-                                size="sm"
-                                variant="outline"
-                                className="h-8 gap-1.5"
-                                onClick={() => openScanConfig("keyword", entry.id)}
-                              >
-                                <Settings2 className="h-3.5 w-3.5" />
-                                Configure
-                              </Button>
+                              {canEditIdentifiers ? (
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  className="h-8 gap-1.5"
+                                  onClick={() => openScanConfig("keyword", entry.id)}
+                                >
+                                  <Settings2 className="h-3.5 w-3.5" />
+                                  Configure
+                                </Button>
+                              ) : (
+                                <span className="text-xs text-muted-foreground">{formatFrequency(entry.frequency, entry.customTime)}</span>
+                              )}
                             </TableCell>
                           ) : (
                             <TableCell>{formatFrequency(entry.frequency, entry.customTime)}</TableCell>
@@ -1861,46 +1929,50 @@ export default function IdentifiersPage() {
                               <span className="text-xs text-muted-foreground whitespace-nowrap">
                                 {entry.status === "Active" ? "Active" : "Inactive"}
                               </span>
-                              <Switch
-                                checked={entry.status === "Active"}
-                                onCheckedChange={(checked) =>
-                                  updateKeywordStatus(entry.id, checked ? "Active" : "Inactive")
-                                }
-                              />
+                              {canEditIdentifiers && (
+                                <Switch
+                                  checked={entry.status === "Active"}
+                                  onCheckedChange={(checked) =>
+                                    updateKeywordStatus(entry.id, checked ? "Active" : "Inactive")
+                                  }
+                                />
+                              )}
                             </div>
                           </TableCell>
                           <TableCell className="text-xs text-muted-foreground">
                             {entry.updatedAt ?? "—"}
                           </TableCell>
                           <TableCell className="text-right">
-                            <div className="flex justify-end gap-2">
-                              {entry.status === "Under Review" && (
+                            {canEditIdentifiers ? (
+                              <div className="flex justify-end gap-2">
+                                {entry.status === "Under Review" && (
+                                  <Tooltip>
+                                    <TooltipTrigger asChild>
+                                      <Button size="icon" variant="ghost" className="h-8 w-8 text-emerald-600 hover:text-emerald-700 hover:bg-emerald-50 dark:text-emerald-400 dark:hover:text-emerald-300 dark:hover:bg-emerald-950/50" onClick={() => approveKeyword(entry.id)} aria-label="Approve">
+                                        <CheckCircle className="h-4 w-4" />
+                                      </Button>
+                                    </TooltipTrigger>
+                                    <TooltipContent>Approve</TooltipContent>
+                                  </Tooltip>
+                                )}
                                 <Tooltip>
                                   <TooltipTrigger asChild>
-                                    <Button size="icon" variant="ghost" className="h-8 w-8 text-emerald-600 hover:text-emerald-700 hover:bg-emerald-50 dark:text-emerald-400 dark:hover:text-emerald-300 dark:hover:bg-emerald-950/50" onClick={() => approveKeyword(entry.id)} aria-label="Approve">
-                                      <CheckCircle className="h-4 w-4" />
+                                    <Button size="icon" variant="ghost" className="h-8 w-8 text-blue-600 hover:text-blue-700 hover:bg-blue-50 dark:text-blue-400 dark:hover:text-blue-300 dark:hover:bg-blue-950/50" onClick={() => openKeywordModal(entry)} aria-label="Edit">
+                                      <Edit className="h-4 w-4" />
                                     </Button>
                                   </TooltipTrigger>
-                                  <TooltipContent>Approve</TooltipContent>
+                                  <TooltipContent>Edit</TooltipContent>
                                 </Tooltip>
-                              )}
-                              <Tooltip>
-                                <TooltipTrigger asChild>
-                                  <Button size="icon" variant="ghost" className="h-8 w-8 text-blue-600 hover:text-blue-700 hover:bg-blue-50 dark:text-blue-400 dark:hover:text-blue-300 dark:hover:bg-blue-950/50" onClick={() => openKeywordModal(entry)} aria-label="Edit">
-                                    <Edit className="h-4 w-4" />
-                                  </Button>
-                                </TooltipTrigger>
-                                <TooltipContent>Edit</TooltipContent>
-                              </Tooltip>
-                              <Tooltip>
-                                <TooltipTrigger asChild>
-                                  <Button size="icon" variant="ghost" className="h-8 w-8 text-red-600 hover:text-red-700 hover:bg-red-50 dark:text-red-400 dark:hover:text-red-300 dark:hover:bg-red-950/50" onClick={() => removeKeyword(entry.id)} aria-label="Remove">
-                                    <Trash2 className="h-4 w-4" />
-                                  </Button>
-                                </TooltipTrigger>
-                                <TooltipContent>Remove</TooltipContent>
-                              </Tooltip>
-                            </div>
+                                <Tooltip>
+                                  <TooltipTrigger asChild>
+                                    <Button size="icon" variant="ghost" className="h-8 w-8 text-red-600 hover:text-red-700 hover:bg-red-50 dark:text-red-400 dark:hover:text-red-300 dark:hover:bg-red-950/50" onClick={() => removeKeyword(entry.id)} aria-label="Remove">
+                                      <Trash2 className="h-4 w-4" />
+                                    </Button>
+                                  </TooltipTrigger>
+                                  <TooltipContent>Remove</TooltipContent>
+                                </Tooltip>
+                              </div>
+                            ) : null}
                           </TableCell>
                         </TableRow>
                       )})}

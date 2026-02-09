@@ -244,6 +244,7 @@ export default function GlobalUsersPage() {
   const [customActions, setCustomActions] = useState({
     easm_rescan: true,
     easm_add_asset: true,
+    easm_remove_asset: true,
     easm_comment: true,
     drp_takedown: true,
     drp_custom_analysis: false,
@@ -1716,6 +1717,10 @@ export default function GlobalUsersPage() {
                         <label className="flex items-center gap-2">
                           <Checkbox checked={customActions.easm_add_asset} onCheckedChange={() => setCustomActions((prev) => ({ ...prev, easm_add_asset: !prev.easm_add_asset }))} />
                           request add asset
+                        </label>
+                        <label className="flex items-center gap-2">
+                          <Checkbox checked={customActions.easm_remove_asset} onCheckedChange={() => setCustomActions((prev) => ({ ...prev, easm_remove_asset: !prev.easm_remove_asset }))} />
+                          request remove asset
                         </label>
                         <label className="flex items-center gap-2">
                           <Checkbox checked={customActions.easm_comment} onCheckedChange={() => setCustomActions((prev) => ({ ...prev, easm_comment: !prev.easm_comment }))} />
