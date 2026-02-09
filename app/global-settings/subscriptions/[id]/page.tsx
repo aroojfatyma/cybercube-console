@@ -433,7 +433,7 @@ export default function SubscriptionDetailPage({ params }: { params: Promise<{ i
     if (!subscriptionId) return
     setIsSavingModules(true)
     try {
-      const modules = Object.entries(productState)
+      const modulesRaw = Object.entries(productState)
         .filter(([_, state]) => state.enabled)
         .map(([productName, state]) => {
           const productConfig = subscriptionProductCatalog.find((p) => p.name === productName)
@@ -444,6 +444,9 @@ export default function SubscriptionDetailPage({ params }: { params: Promise<{ i
               .map(([key]) => key),
           }
         })
+      const modules = Array.from(
+        new Map(modulesRaw.map((m) => [m.product, m])).values(),
+      )
 
       const response = await apiClient.put(`/subscriptions/${subscriptionId}/modules`, { modules })
       if (response.error) {
@@ -762,7 +765,13 @@ export default function SubscriptionDetailPage({ params }: { params: Promise<{ i
               <div className="rounded-lg border border-border bg-muted/20 p-4">
                 <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Organizations</p>
                 <p className="mt-2 text-xl font-semibold text-foreground">
-                  {subscription.orgs?.length ?? (subscription.organization ? 1 : 0)}
+                  {typeof subscription.orgs === "number"
+                    ? subscription.orgs
+                    : Array.isArray(subscription.orgs)
+                      ? subscription.orgs.length
+                      : subscription.organization
+                        ? 1
+                        : 0}
                 </p>
               </div>
               <div className="rounded-lg border border-border bg-muted/20 p-4">
@@ -1434,7 +1443,13 @@ export default function SubscriptionDetailPage({ params }: { params: Promise<{ i
           <div className="space-y-4 py-4">
             <div className="space-y-2">
               <Label htmlFor="adjustProduct">Product *</Label>
-              <Select value={adjustCreditProduct} onValueChange={setAdjustCreditProduct}>
+              <Select
+                value={adjustCreditProduct}
+                onValueChange={(v) => {
+                  setAdjustCreditProduct(v)
+                  if (v === "DRP" && adjustCreditType === "user_seats") setAdjustCreditType("")
+                }}
+              >
                 <SelectTrigger>
                   <SelectValue placeholder="Select product" />
                 </SelectTrigger>
@@ -1452,7 +1467,10 @@ export default function SubscriptionDetailPage({ params }: { params: Promise<{ i
                   <SelectValue placeholder="Select credit type" />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="user_seats">User Seats</SelectItem>
+                  {/* CubeX (DRP) must not have user-seat allocation per requirement */}
+                  {adjustCreditProduct !== "DRP" && (
+                    <SelectItem value="user_seats">User Seats</SelectItem>
+                  )}
                   <SelectItem value="issues_rescan">Issues Rescan</SelectItem>
                   <SelectItem value="takedown">Takedown</SelectItem>
                   <SelectItem value="custom_analysis">Custom Analysis</SelectItem>

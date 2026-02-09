@@ -103,7 +103,7 @@ export default function NewSubscriptionPage() {
         return
       }
 
-      const orgIds = stateOrgs
+      const orgIdsRaw = stateOrgs
         .map((org): number | null => {
           if (typeof org.id === "number") return org.id
           if (typeof org.id === "string") {
@@ -115,16 +115,18 @@ export default function NewSubscriptionPage() {
           return id != null ? Number(id) : null
         })
         .filter((id): id is number => id != null && !Number.isNaN(id))
+      const orgIds = [...new Set(orgIdsRaw)]
       if (orgIds.length > 0) {
         try {
           await apiClient.post(`/subscriptions/${subscriptionId}/organizations`, { organizationIds: orgIds })
         } catch (err: any) {
           const errorMsg = err?.response?.data?.message || err?.message || "Failed to attach organizations"
           toast.error(Array.isArray(errorMsg) ? errorMsg.join(". ") : errorMsg)
+          return
         }
       }
 
-      const modules = Object.entries(prodState)
+      const modulesRaw = Object.entries(prodState)
         .filter(([, s]) => s.enabled)
         .map(([productName, s]) => {
           const config = subscriptionProductCatalog.find((p) => p.name === productName)
@@ -135,12 +137,16 @@ export default function NewSubscriptionPage() {
               .map(([key]) => key),
           }
         })
+      const modules = Array.from(
+        new Map(modulesRaw.map((m) => [m.product, m])).values(),
+      )
       if (modules.length > 0) {
         try {
           await apiClient.put(`/subscriptions/${subscriptionId}/modules`, { modules })
         } catch (err: any) {
           const errorMsg = err?.response?.data?.message || err?.message || "Failed to set modules"
           toast.error(Array.isArray(errorMsg) ? errorMsg.join(". ") : errorMsg)
+          return
         }
       }
 
