@@ -12,10 +12,7 @@ import { useOrganizations } from "@/hooks/use-organizations"
 import { useThreatHubUI } from "@/hooks/use-threat-hub-ui"
 import { useThreats, type Incident } from "@/hooks/use-threats"
 import { useToast } from "@/components/ui/use-toast"
-import { Building2, CalendarClock, FileText, Globe, LayoutList, Mail, TimerReset } from "lucide-react"
-
-const REPORT_TYPES = ["Executive Summary", "Incident Report"] as const
-type ReportType = (typeof REPORT_TYPES)[number]
+import { Building2, CalendarClock, FileText, Globe, Mail, TimerReset } from "lucide-react"
 
 export default function CubeXReportsPage() {
   const { selectedOrganizations } = useThreatHubUI()
@@ -26,7 +23,6 @@ export default function CubeXReportsPage() {
   const [format, setFormat] = useState("PDF Document")
   const [timeRange, setTimeRange] = useState("Last 30 days")
   const [customRange, setCustomRange] = useState({ from: "", to: "" })
-  const [reportType, setReportType] = useState<ReportType>("Executive Summary")
   const [selectedReportOrgId, setSelectedReportOrgId] = useState<string>("")
   const [isGenerating, setIsGenerating] = useState(false)
   const [scheduledEnabled, setScheduledEnabled] = useState(false)
@@ -140,72 +136,46 @@ export default function CubeXReportsPage() {
   }, [reportIncidents])
 
   const handleGenerateReport = async () => {
-    if (reportType === "Incident Report") {
-      toast({ title: "Coming soon", description: "Incident Report is not available yet.", variant: "destructive" })
-      return
-    }
-    if (reportType === "Executive Summary") {
-      if (!selectedReportOrgId || !selectedReportOrg) {
-        toast({ title: "Select organization", description: "Please select an organization for the report.", variant: "destructive" })
-        return
-      }
-      setIsGenerating(true)
-      try {
-        const periodStart = dateRange.from !== "--" ? dateRange.from : new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10)
-        const periodEnd = dateRange.to !== "--" ? dateRange.to : new Date().toISOString().slice(0, 10)
-        const res = await fetch("/api/cubex/reports/executive-summary", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            dashboardData: reportDashboardData,
-            orgName: selectedReportOrg.name,
-            periodStart,
-            periodEnd,
-            timeRangeLabel: timeRange,
-          }),
-        })
-        if (!res.ok) {
-          const err = await res.json().catch(() => ({}))
-          throw new Error(err.error || "Failed to generate report")
-        }
-        const { html } = await res.json()
-        const win = window.open("", "_blank")
-        if (!win) {
-          toast({ title: "Popup blocked", description: "Allow popups to view the report.", variant: "destructive" })
-          return
-        }
-        win.document.write(html)
-        win.document.close()
-        win.focus()
-        setTimeout(() => {
-          win.print()
-        }, 500)
-      } catch (e) {
-        const message = e instanceof Error ? e.message : "Failed to generate report"
-        toast({ title: "Error", description: message, variant: "destructive" })
-      } finally {
-        setIsGenerating(false)
-      }
+    if (!selectedReportOrgId || !selectedReportOrg) {
+      toast({ title: "Select organization", description: "Please select an organization for the report.", variant: "destructive" })
       return
     }
     setIsGenerating(true)
-    window.setTimeout(() => {
-      const blob = new Blob(
-        [
-          `CubeX Report\nLanguage: ${language}\nFormat: ${format}\nTime Range: ${timeRange}\nFrom: ${dateRange.from}\nTo: ${dateRange.to}\nOrganizations: ${selectedOrganizations.join(", ") || "All"}`,
-        ],
-        { type: "application/pdf" },
-      )
+    try {
+      const periodStart = dateRange.from !== "--" ? dateRange.from : new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10)
+      const periodEnd = dateRange.to !== "--" ? dateRange.to : new Date().toISOString().slice(0, 10)
+      const res = await fetch("/api/cubex/reports/executive-summary", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          dashboardData: reportDashboardData,
+          orgName: selectedReportOrg.name,
+          periodStart,
+          periodEnd,
+          timeRangeLabel: timeRange,
+          format: "pdf",
+        }),
+      })
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}))
+        throw new Error(err.error || "Failed to generate report")
+      }
+      const blob = await res.blob()
       const url = URL.createObjectURL(blob)
       const link = document.createElement("a")
       link.href = url
-      link.download = "cubex-report.pdf"
+      link.download = res.headers.get("Content-Disposition")?.match(/filename="?([^";]+)"?/)?.[1] ?? "cubex-executive-summary.pdf"
       document.body.appendChild(link)
       link.click()
       document.body.removeChild(link)
       URL.revokeObjectURL(url)
+      toast({ title: "Report ready", description: "Your PDF has been downloaded." })
+    } catch (e) {
+      const message = e instanceof Error ? e.message : "Failed to generate report"
+      toast({ title: "Error", description: message, variant: "destructive" })
+    } finally {
       setIsGenerating(false)
-    }, 800)
+    }
   }
 
   return (
@@ -290,20 +260,6 @@ export default function CubeXReportsPage() {
               </div>
             )}
             <div className="space-y-2">
-              <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Report Type</p>
-              <Select value={reportType} onValueChange={(v) => setReportType(v as ReportType)}>
-                <SelectTrigger className="h-9 w-full">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="Executive Summary">Executive Summary</SelectItem>
-                  <SelectItem value="Incident Report" disabled>
-                    Incident Report
-                  </SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-            <div className="space-y-2">
               <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Organization</p>
               <Select
                 value={selectedReportOrgId || (reportOrgs.length === 1 ? reportOrgs[0].id : "")}
@@ -325,10 +281,7 @@ export default function CubeXReportsPage() {
             <Button
               className="w-full"
               onClick={handleGenerateReport}
-              disabled={
-                isGenerating ||
-                (reportType === "Executive Summary" && (threatsLoading || !selectedReportOrgId))
-              }
+              disabled={isGenerating || threatsLoading || !selectedReportOrgId}
             >
               {isGenerating ? "Generating..." : "Generate Report"}
             </Button>
@@ -451,13 +404,6 @@ export default function CubeXReportsPage() {
                 <span className="text-xs uppercase tracking-wide text-muted-foreground">Format</span>
               </div>
               <span className="font-semibold text-foreground">{format}</span>
-            </div>
-            <div className="flex items-center justify-between rounded-lg border border-border/70 bg-muted/10 px-3 py-2">
-              <div className="flex items-center gap-2">
-                <LayoutList className="h-4 w-4 text-muted-foreground" />
-                <span className="text-xs uppercase tracking-wide text-muted-foreground">Report Type</span>
-              </div>
-              <span className="font-semibold text-foreground">{reportType}</span>
             </div>
             <div className="flex items-center justify-between rounded-lg border border-border/70 bg-muted/10 px-3 py-2">
               <div className="flex items-center gap-2">

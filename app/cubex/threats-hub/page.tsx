@@ -359,6 +359,7 @@ export default function ThreatsHubPage() {
   const [isRequestingTakedown, setIsRequestingTakedown] = useState(false)
   const [isBulkRequestingTakedown, setIsBulkRequestingTakedown] = useState(false)
   const [sidePanelStatusLoading, setSidePanelStatusLoading] = useState<'close' | 'reopen' | null>(null)
+  const [isGeneratingIncidentReport, setIsGeneratingIncidentReport] = useState(false)
   const [notes, setNotes] = useState<any[]>([])
   const [isLoadingNotes, setIsLoadingNotes] = useState(false)
   const [newCommentText, setNewCommentText] = useState("")
@@ -901,6 +902,51 @@ export default function ThreatsHubPage() {
       toast({ title: "Error", description: err?.message || "Failed to set status", variant: "destructive" })
     } finally {
       setSidePanelStatusLoading(null)
+    }
+  }
+
+  const generateIncidentReport = async () => {
+    if (!selectedIncident?.id || isGeneratingIncidentReport) return
+    setIsGeneratingIncidentReport(true)
+    try {
+      const screenshotUrl = selectedIncident.screenshots?.[0]
+        ? selectedIncident.screenshots[0].startsWith("http")
+          ? selectedIncident.screenshots[0]
+          : `${typeof window !== "undefined" ? window.location.origin : ""}${selectedIncident.screenshots[0].startsWith("/") ? "" : "/"}${selectedIncident.screenshots[0]}`
+        : undefined
+      const res = await fetch("/api/cubex/reports/incident-report", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          organizationName: selectedIncident.organizationName || "Organization",
+          incidentUrl: selectedIncident.url || "",
+          incidentType: selectedIncident.type || "",
+          incidentStatus: selectedIncident.status || "",
+          incidentDate: selectedIncident.added || "",
+          severity: selectedIncident.severity || "",
+          screenshotUrl,
+        }),
+      })
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}))
+        throw new Error((err as { error?: string }).error || "Failed to generate report")
+      }
+      const blob = await res.blob()
+      const url = URL.createObjectURL(blob)
+      const link = document.createElement("a")
+      link.href = url
+      link.download =
+        res.headers.get("Content-Disposition")?.match(/filename="?([^";]+)"?/)?.[1] ?? "cubex-incident-report.pdf"
+      document.body.appendChild(link)
+      link.click()
+      document.body.removeChild(link)
+      URL.revokeObjectURL(url)
+      toast({ title: "Report ready", description: "Incident report PDF has been downloaded." })
+    } catch (e) {
+      const message = e instanceof Error ? e.message : "Failed to generate incident report"
+      toast({ title: "Error", description: message, variant: "destructive" })
+    } finally {
+      setIsGeneratingIncidentReport(false)
     }
   }
 
@@ -2430,9 +2476,23 @@ export default function ThreatsHubPage() {
                       )}
                     </Button>
                   )}
-                  <Button variant="outline" className="bg-transparent">
-                    <Sparkles className="mr-2 h-4 w-4" />
-                    AI Report
+                  <Button
+                    variant="outline"
+                    className="bg-transparent"
+                    disabled={isGeneratingIncidentReport}
+                    onClick={generateIncidentReport}
+                  >
+                    {isGeneratingIncidentReport ? (
+                      <>
+                        <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                        Generating...
+                      </>
+                    ) : (
+                      <>
+                        <Sparkles className="mr-2 h-4 w-4" />
+                        AI Report
+                      </>
+                    )}
                   </Button>
                 </div>
               </TabsContent>

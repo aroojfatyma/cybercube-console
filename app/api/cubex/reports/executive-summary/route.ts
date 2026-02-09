@@ -5,6 +5,7 @@ import {
   buildExecutiveSummaryHtml,
   type ExecutiveSummaryData,
 } from "@/lib/reports/executive-summary-template"
+import { htmlToPdfBuffer } from "@/lib/reports/html-to-pdf"
 
 type DashboardDataPayload = {
   totalIncidents: number
@@ -41,12 +42,14 @@ export async function POST(request: NextRequest) {
       periodStart,
       periodEnd,
       timeRangeLabel,
+      format,
     }: {
       dashboardData: DashboardDataPayload
       orgName: string
       periodStart: string
       periodEnd: string
       timeRangeLabel: string
+      format?: "pdf"
     } = body
 
     if (!dashboardData || !orgName) {
@@ -140,6 +143,20 @@ export async function POST(request: NextRequest) {
     }
 
     const html = buildExecutiveSummaryHtml(templateData)
+
+    if (format === "pdf") {
+      const pdfBuffer = await htmlToPdfBuffer(html)
+      const filename = `cubex-executive-summary-${orgName.replace(/[^a-z0-9]/gi, "-").toLowerCase()}-${periodStart}.pdf`
+      return new NextResponse(pdfBuffer, {
+        status: 200,
+        headers: {
+          "Content-Type": "application/pdf",
+          "Content-Disposition": `attachment; filename="${filename}"`,
+          "Content-Length": String(pdfBuffer.length),
+        },
+      })
+    }
+
     return NextResponse.json({ html })
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : "Failed to generate report"
