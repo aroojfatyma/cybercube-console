@@ -668,6 +668,7 @@ export default function GlobalUsersPage() {
         setUserToDelete(null)
         setDeleteUserError(null)
         fetchUsers()
+        fetchSubscriptions()
       }
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : "Failed to delete user"
@@ -1350,7 +1351,7 @@ export default function GlobalUsersPage() {
                     />
                     {selectedSubscription ? (
                       <p className="text-xs text-muted-foreground">
-                        Seats: {selectedSubscription.seatsUsed ?? 0} / {selectedSubscription.seatsTotal ?? 0}
+                        Seats: {Math.max(0, (selectedSubscription.seatsTotal ?? 0) - (selectedSubscription.seatsUsed ?? 0))} / {selectedSubscription.seatsTotal ?? 0}
                       </p>
                     ) : null}
                     {clientSubscriptionId ? (
@@ -1860,6 +1861,7 @@ export default function GlobalUsersPage() {
                               setEditingUser(null)
                               resetWizard()
                               fetchUsers()
+                              fetchSubscriptions()
                             } catch (err: any) {
                               toast.error(err?.message ?? 'Failed to update user')
                             } finally {
@@ -1883,27 +1885,31 @@ export default function GlobalUsersPage() {
                           
                           try {
                             // Build scope bindings
-                            const scopeBindings: any[] = [
-                              {
-                                scopeType: 'subscription',
-                                scopeId: Number(clientSubscriptionId),
-                              },
+                            const subIdNum = Number(clientSubscriptionId)
+                            if (isNaN(subIdNum) || subIdNum <= 0) {
+                              toast.error('Invalid subscription')
+                              return
+                            }
+                            const scopeBindings: Array<{ scopeType: string; scopeId: number }> = [
+                              { scopeType: 'subscription', scopeId: subIdNum },
                             ]
                             
-                            // Add organization bindings (selected orgs, or all subscription orgs if none selected)
+                            // Add organization bindings (selected orgs, or all subscription orgs if none selected) — ensure numeric scopeIds
                             const orgIdsForBindings = selectedOrgIds.length > 0
                               ? selectedOrgIds
                               : subscriptionOrgs.map((o: any) => Number((o as any).org_id ?? (o as any).id))
                             orgIdsForBindings.forEach(orgId => {
-                              scopeBindings.push({ scopeType: 'organization', scopeId: Number(orgId) })
+                              const n = Number(orgId)
+                              if (!isNaN(n) && n > 0) scopeBindings.push({ scopeType: 'organization', scopeId: n })
                             })
                             
-                            // Add domain bindings (selected domains, or all if none selected)
+                            // Add domain bindings (selected domains, or all if none selected) — ensure numeric scopeIds
                             const domainIdsForBindings = selectedDomainIds.length > 0
                               ? selectedDomainIds
                               : subscriptionDomains.map((d: any) => Number(d.id ?? d.domain_id))
                             domainIdsForBindings.forEach(domainId => {
-                              scopeBindings.push({ scopeType: 'domain', scopeId: Number(domainId) })
+                              const n = Number(domainId)
+                              if (!isNaN(n) && n > 0) scopeBindings.push({ scopeType: 'domain', scopeId: n })
                             })
                             
                             // Invite user via subscription invite endpoint
@@ -1927,6 +1933,7 @@ export default function GlobalUsersPage() {
                               setClientSubscriptionId("")
                               setClientRole("View-Only")
                               fetchUsers()
+                              fetchSubscriptions()
                             }
                           } catch (err: any) {
                             toast.error(err.message || 'Failed to invite user')
@@ -2024,6 +2031,7 @@ export default function GlobalUsersPage() {
                       setEditingUser(null)
                       resetWizard()
                       fetchUsers()
+                      fetchSubscriptions()
                     } catch (err: any) {
                       toast.error(err?.message ?? 'Failed to update user')
                     } finally {
@@ -2076,6 +2084,7 @@ export default function GlobalUsersPage() {
                         setInternalSubscription("")
                         setInternalSubscriptionId("")
                         fetchUsers()
+                        fetchSubscriptions()
                       }
                     } catch (err: any) {
                       toast.error(err.message || 'Failed to create internal user')
