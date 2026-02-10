@@ -1,10 +1,12 @@
 'use client'
 
+import { useEffect, useState } from 'react'
 import Link from 'next/link'
 import { useParams } from 'next/navigation'
 import { NavSidebar } from '@/components/nav-sidebar'
 import { TopHeader } from '@/components/top-header'
 import { Button } from '@/components/ui/button'
+import { apiClient } from '@/lib/api-client'
 import {
   BarChart,
   Bar,
@@ -54,6 +56,19 @@ export default function VendorRiskVendorPage() {
   const params = useParams()
   const id = typeof params.id === 'string' ? params.id : ''
   const vendor = VENDOR_DB[id]
+  const [profileUserType, setProfileUserType] = useState<string | null>(null)
+
+  useEffect(() => {
+    let cancelled = false
+    apiClient.get<{ userType?: string }>('/auth/profile').then((res) => {
+      if (cancelled || res.error) return
+      setProfileUserType((res.data as { userType?: string })?.userType ?? null)
+    })
+    return () => { cancelled = true }
+  }, [])
+
+  const isInternalUser = profileUserType != null && String(profileUserType).toLowerCase() === 'internal'
+  const canRescanVendor = isInternalUser
 
   if (!vendor) {
     return (
@@ -115,7 +130,9 @@ export default function VendorRiskVendorPage() {
                 </Button>
                 <div className="flex gap-2">
                   <Button variant="outline" size="sm">Export Report</Button>
-                  <Button size="sm">Rescan Vendor</Button>
+                  {canRescanVendor && (
+                    <Button size="sm">Rescan Vendor</Button>
+                  )}
                 </div>
               </div>
               <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">

@@ -373,7 +373,21 @@ export default function ThreatsHubPage() {
   const [isLoadingChangeLogs, setIsLoadingChangeLogs] = useState(false)
   const commentsEndRef = useRef<HTMLDivElement | null>(null)
   const currentUser = useAppSelector((state) => state.auth?.user ?? null)
-  const canEditPreAuthRules = true
+  const [profileUserType, setProfileUserType] = useState<string | null>(null)
+  useEffect(() => {
+    let cancelled = false
+    apiClient.get<{ userType?: string }>("/auth/profile").then((res) => {
+      if (cancelled || res.error) return
+      setProfileUserType((res.data as { userType?: string })?.userType ?? null)
+    })
+    return () => { cancelled = true }
+  }, [])
+  const isInternalUser = profileUserType != null && String(profileUserType).toLowerCase() === "internal"
+  const canEditPreAuthRules = isInternalUser
+  const canEditIncident = isInternalUser
+  const canChangeStatusOrSeverity = isInternalUser
+  const canDeleteIncident = isInternalUser
+  const canShowActionButton = isInternalUser
   const preAuthIncidentTypes = useMemo(
     () => Array.from(new Set(incidentTypeOptions)),
     [],
@@ -1594,39 +1608,43 @@ export default function ThreatsHubPage() {
                 </Button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end">
-                <DropdownMenuItem
-                  onSelect={() => handleBulkAction("reopen")}
-                  disabled={selectedClosedIncidentIds.length === 0}
-                >
-                  <RefreshCw className="mr-2 h-4 w-4" />
-                  Reopen Incidents
-                </DropdownMenuItem>
-                <DropdownMenuItem onSelect={() => handleBulkAction("bulkTag")}>
-                  <Tag className="mr-2 h-4 w-4" />
-                  Bulk Tag
-                </DropdownMenuItem>
-                <DropdownMenuItem onSelect={() => handleBulkAction("uploadAttachment")}>
-                  <Upload className="mr-2 h-4 w-4" />
-                  Upload Attachment
-                </DropdownMenuItem>
-                <DropdownMenuItem onSelect={() => handleBulkAction("uploadScreenshot")}>
-                  <Upload className="mr-2 h-4 w-4" />
-                  Upload Screenshot
-                </DropdownMenuItem>
-                <DropdownMenuSeparator />
-                <DropdownMenuItem onSelect={() => handleBulkAction("changeSource")}>
-                  <ShieldAlert className="mr-2 h-4 w-4" />
-                  Change Detection Source
-                </DropdownMenuItem>
-                <DropdownMenuItem onSelect={() => handleBulkAction("changeStatus")}>
-                  <ShieldAlert className="mr-2 h-4 w-4" />
-                  Change Status
-                </DropdownMenuItem>
-                <DropdownMenuItem onSelect={() => handleBulkAction("changeSeverity")}>
-                  <ShieldAlert className="mr-2 h-4 w-4" />
-                  Change Severity
-                </DropdownMenuItem>
-                <DropdownMenuSeparator />
+                {canEditIncident && (
+                  <>
+                    <DropdownMenuItem
+                      onSelect={() => handleBulkAction("reopen")}
+                      disabled={selectedClosedIncidentIds.length === 0}
+                    >
+                      <RefreshCw className="mr-2 h-4 w-4" />
+                      Reopen Incidents
+                    </DropdownMenuItem>
+                    <DropdownMenuItem onSelect={() => handleBulkAction("bulkTag")}>
+                      <Tag className="mr-2 h-4 w-4" />
+                      Bulk Tag
+                    </DropdownMenuItem>
+                    <DropdownMenuItem onSelect={() => handleBulkAction("uploadAttachment")}>
+                      <Upload className="mr-2 h-4 w-4" />
+                      Upload Attachment
+                    </DropdownMenuItem>
+                    <DropdownMenuItem onSelect={() => handleBulkAction("uploadScreenshot")}>
+                      <Upload className="mr-2 h-4 w-4" />
+                      Upload Screenshot
+                    </DropdownMenuItem>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuItem onSelect={() => handleBulkAction("changeSource")}>
+                      <ShieldAlert className="mr-2 h-4 w-4" />
+                      Change Detection Source
+                    </DropdownMenuItem>
+                    <DropdownMenuItem onSelect={() => handleBulkAction("changeStatus")}>
+                      <ShieldAlert className="mr-2 h-4 w-4" />
+                      Change Status
+                    </DropdownMenuItem>
+                    <DropdownMenuItem onSelect={() => handleBulkAction("changeSeverity")}>
+                      <ShieldAlert className="mr-2 h-4 w-4" />
+                      Change Severity
+                    </DropdownMenuItem>
+                    <DropdownMenuSeparator />
+                  </>
+                )}
                 <DropdownMenuItem
                   onSelect={() => handleBulkAction("requestTakedown")}
                   disabled={hasAnySelectedClosed || hasAnySelectedTakedownCompleted}
@@ -1634,14 +1652,18 @@ export default function ThreatsHubPage() {
                   <FileDown className="mr-2 h-4 w-4" />
                   Request Takedown
                 </DropdownMenuItem>
-                <DropdownMenuSeparator />
-                <DropdownMenuItem
-                  onSelect={() => handleBulkAction("delete")}
-                  className="text-destructive focus:text-destructive"
-                >
-                  <Trash2 className="mr-2 h-4 w-4" />
-                  Delete Threat
-                </DropdownMenuItem>
+                {canDeleteIncident && (
+                  <>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuItem
+                      onSelect={() => handleBulkAction("delete")}
+                      className="text-destructive focus:text-destructive"
+                    >
+                      <Trash2 className="mr-2 h-4 w-4" />
+                      Delete Threat
+                    </DropdownMenuItem>
+                  </>
+                )}
               </DropdownMenuContent>
             </DropdownMenu>
           </div>
@@ -2457,24 +2479,26 @@ export default function ThreatsHubPage() {
                         : "Request Takedown"}
                   </Button>
                   {selectedIncident.status?.toLowerCase() === "closed" ? (
-                    <Button
-                      variant="outline"
-                      className="border-emerald-500/60 bg-emerald-500/10 text-emerald-700 hover:bg-emerald-500/20 hover:text-emerald-800 dark:text-emerald-300 dark:hover:bg-emerald-500/20 dark:hover:text-emerald-200"
-                      disabled={!!sidePanelStatusLoading}
-                      onClick={() => setToAwaitingFeedback(selectedIncident.id)}
-                    >
-                      {sidePanelStatusLoading === "reopen" ? (
-                        <>
-                          <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                          Reopen...
-                        </>
-                      ) : (
-                        <>
-                          <RefreshCw className="mr-2 h-4 w-4" />
-                          Reopen
-                        </>
-                      )}
-                    </Button>
+                    canChangeStatusOrSeverity && (
+                      <Button
+                        variant="outline"
+                        className="border-emerald-500/60 bg-emerald-500/10 text-emerald-700 hover:bg-emerald-500/20 hover:text-emerald-800 dark:text-emerald-300 dark:hover:bg-emerald-500/20 dark:hover:text-emerald-200"
+                        disabled={!!sidePanelStatusLoading}
+                        onClick={() => setToAwaitingFeedback(selectedIncident.id)}
+                      >
+                        {sidePanelStatusLoading === "reopen" ? (
+                          <>
+                            <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                            Reopen...
+                          </>
+                        ) : (
+                          <>
+                            <RefreshCw className="mr-2 h-4 w-4" />
+                            Reopen
+                          </>
+                        )}
+                      </Button>
+                    )
                   ) : (
                     <Button
                       variant="outline"

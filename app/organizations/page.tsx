@@ -6,9 +6,17 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Separator } from "@/components/ui/separator"
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipProvider,
+  TooltipTrigger,
+} from "@/components/ui/tooltip"
 import { useToast } from "@/components/ui/use-toast"
 import { useOrganizations } from "@/hooks/use-organizations"
 import { Activity, Building2, Gauge, ListChecks, Loader2, Radar } from "lucide-react"
+import { useEffect, useState } from "react"
+import { apiClient } from "@/lib/api-client"
 
 const formatTimestamp = (timestamp?: string) => {
   if (!timestamp) return "Never"
@@ -18,6 +26,39 @@ const formatTimestamp = (timestamp?: string) => {
 export default function OrganizationsPage() {
   const { organizations, triggerScan, selectedOrganization, selectOrganization } = useOrganizations()
   const { toast } = useToast()
+  const [profileUserType, setProfileUserType] = useState<string | null>(null)
+  const [subscriptionId, setSubscriptionId] = useState<number | null>(null)
+  const [issuesRescanBalance, setIssuesRescanBalance] = useState<number | null>(null)
+
+  useEffect(() => {
+    let cancelled = false
+    apiClient.get<{ userType?: string; subscriptionId?: number }>("/auth/profile").then((res) => {
+      if (cancelled || res.error) return
+      const data = res.data as { userType?: string; subscriptionId?: number }
+      setProfileUserType(data?.userType ?? null)
+      setSubscriptionId(data?.subscriptionId ?? null)
+    })
+    return () => { cancelled = true }
+  }, [])
+
+  useEffect(() => {
+    if (profileUserType?.toLowerCase() !== "client" || subscriptionId == null) {
+      setIssuesRescanBalance(null)
+      return
+    }
+    let cancelled = false
+    apiClient.get<Array<{ creditType?: string; balance?: number }>>(`/subscriptions/${subscriptionId}/credits/balances`).then((res) => {
+      if (cancelled || res.error || !Array.isArray(res.data)) return
+      const issuesRescan = res.data.find(
+        (b) => b.creditType === "issues_rescan" || b.creditType === "ISSUES_RESCAN"
+      )
+      setIssuesRescanBalance(issuesRescan?.balance ?? 0)
+    })
+    return () => { cancelled = true }
+  }, [profileUserType, subscriptionId])
+
+  const isClientUser = profileUserType != null && profileUserType.toLowerCase() === "client"
+  const canRunIssueScan = !isClientUser || (issuesRescanBalance != null && issuesRescanBalance > 0)
 
   const scopedOrganizations = selectedOrganization ? [selectedOrganization] : organizations
 
@@ -34,6 +75,14 @@ export default function OrganizationsPage() {
   ).length
 
   const handleScan = async (orgId: string, _type: "assets" | "issues", orgName: string) => {
+    if (_type === "issues" && !canRunIssueScan) {
+      toast({
+        title: "No credits",
+        description: "Issue re-scan requires credits. Contact your administrator to top up.",
+        variant: "destructive",
+      })
+      return
+    }
     try {
       selectOrganization(orgId)
       await triggerScan(orgId, _type)
@@ -162,25 +211,40 @@ export default function OrganizationsPage() {
                             </>
                           )}
                         </Button>
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          className="bg-transparent"
-                          disabled={org.issueScanStatus === "Running"}
-                          onClick={() => handleScan(org.id, "issues", org.name)}
-                        >
-                          {org.issueScanStatus === "Running" ? (
-                            <>
-                              <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                              Scanning...
-                            </>
-                          ) : (
-                            <>
-                              <Activity className="mr-2 h-4 w-4" />
-                              Issue Scan
-                            </>
-                          )}
-                        </Button>
+                        <TooltipProvider>
+                          <Tooltip>
+                            <TooltipTrigger asChild>
+                              <span>
+                                <Button
+                                  variant="outline"
+                                  size="sm"
+                                  className="bg-transparent"
+                                  disabled={org.issueScanStatus === "Running" || !canRunIssueScan}
+                                  onClick={() => handleScan(org.id, "issues", org.name)}
+                                >
+                                  {org.issueScanStatus === "Running" ? (
+                                    <>
+                                      <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                                      Scanning...
+                                    </>
+                                  ) : (
+                                    <>
+                                      <Activity className="mr-2 h-4 w-4" />
+                                      Issue Scan
+                                    </>
+                                  )}
+                                </Button>
+                              </span>
+                            </TooltipTrigger>
+                            <TooltipContent>
+                              {!canRunIssueScan && isClientUser
+                                ? "No issue re-scan credits available"
+                                : org.issueScanStatus === "Running"
+                                  ? "Scan in progress"
+                                  : "Run an issue scan for this organization"}
+                            </TooltipContent>
+                          </Tooltip>
+                        </TooltipProvider>
                       </div>
                     </div>
                     <Separator className="my-4" />

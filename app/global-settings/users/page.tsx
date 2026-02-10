@@ -25,6 +25,7 @@ import { extractArrayData, extractDomainsFromRawData } from "@/lib/api-utils"
 import { subscriptionProductCatalog } from "@/lib/subscription-product-catalog"
 import { toast } from "sonner"
 import { useAuth } from "@/contexts/auth-context"
+import { useCurrentUserProfile } from "@/hooks/use-current-user-profile"
 import { DeleteConfirmationModal } from "@/components/shared/delete-confirmation-modal"
 
 interface User {
@@ -95,6 +96,7 @@ export default function GlobalUsersPage() {
   const [isLoadingSubscriptions, setIsLoadingSubscriptions] = useState(false)
   const fetchingSubscriptionsRef = useRef(false)
   const { user: currentUser } = useAuth()
+  const { profile: currentUserProfile, isLoading: profileLoading, isClientUser: isCurrentUserClient } = useCurrentUserProfile()
   const canDeleteUsers = Boolean(
     currentUser?.role &&
       (String(currentUser.role).toLowerCase().includes("internal") || String(currentUser.role).toLowerCase().includes("admin"))
@@ -114,7 +116,11 @@ export default function GlobalUsersPage() {
     setIsLoading(true)
     
     try {
-      const response = await apiClient.get<User[]>('/users')
+      const subscriptionId = isCurrentUserClient && currentUserProfile?.subscriptionId
+        ? String(currentUserProfile.subscriptionId)
+        : undefined
+      const url = subscriptionId ? `/users?subscriptionId=${subscriptionId}` : '/users'
+      const response = await apiClient.get<User[]>(url)
       
       if (response.error) {
         toast.error(response.error || 'Failed to fetch users')
@@ -141,7 +147,7 @@ export default function GlobalUsersPage() {
       setIsLoading(false)
       fetchingUsersRef.current = false
     }
-  }, [])
+  }, [isCurrentUserClient, currentUserProfile?.subscriptionId])
 
   const fetchSubscriptions = useCallback(async () => {
     // Prevent duplicate calls
@@ -153,7 +159,8 @@ export default function GlobalUsersPage() {
     setIsLoadingSubscriptions(true)
     
     try {
-      const response = await apiClient.get<Subscription[]>('/subscriptions')
+      const url = isCurrentUserClient ? '/auth/me/subscriptions' : '/subscriptions'
+      const response = await apiClient.get<Subscription[]>(url)
       
       if (response.error) {
         toast.error(response.error || 'Failed to fetch subscriptions')
@@ -187,8 +194,8 @@ export default function GlobalUsersPage() {
             id: sub.id?.toString() || 'N/A',
             name: sub.subscriptionName || sub.name || 'Unnamed Subscription',
             status: sub.status || calculatedStatus,
-            seatsUsed: sub.seatUsed || sub.seatsUsed || sub.numberOfUsers || 0,
-            seatsTotal: sub.seatTotal || sub.seatsTotal || sub.numberOfUsers || 0,
+            seatsUsed: sub.seatUsed ?? sub.seatsUsed ?? 0,
+            seatsTotal: sub.seatTotal ?? sub.seatsTotal ?? sub.numberOfUsers ?? 0,
           }
         })
         setSubscriptions(subList)
@@ -200,12 +207,13 @@ export default function GlobalUsersPage() {
       setIsLoadingSubscriptions(false)
       fetchingSubscriptionsRef.current = false
     }
-  }, [])
+  }, [isCurrentUserClient])
 
   useEffect(() => {
+    if (isCurrentUserClient && profileLoading) return
     fetchUsers()
     fetchSubscriptions()
-  }, [fetchUsers, fetchSubscriptions])
+  }, [fetchUsers, fetchSubscriptions, isCurrentUserClient, profileLoading])
 
   // Set initial subscription when subscriptions are loaded
   useEffect(() => {
@@ -244,6 +252,7 @@ export default function GlobalUsersPage() {
   const [customActions, setCustomActions] = useState({
     easm_rescan: true,
     easm_add_asset: true,
+    easm_remove_asset: true,
     easm_comment: true,
     drp_takedown: true,
     drp_custom_analysis: false,
@@ -667,6 +676,7 @@ export default function GlobalUsersPage() {
         setUserToDelete(null)
         setDeleteUserError(null)
         fetchUsers()
+        fetchSubscriptions()
       }
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : "Failed to delete user"
@@ -1718,6 +1728,10 @@ export default function GlobalUsersPage() {
                           request add asset
                         </label>
                         <label className="flex items-center gap-2">
+                          <Checkbox checked={customActions.easm_remove_asset} onCheckedChange={() => setCustomActions((prev) => ({ ...prev, easm_remove_asset: !prev.easm_remove_asset }))} />
+                          request remove asset
+                        </label>
+                        <label className="flex items-center gap-2">
                           <Checkbox checked={customActions.easm_comment} onCheckedChange={() => setCustomActions((prev) => ({ ...prev, easm_comment: !prev.easm_comment }))} />
                           comment
                         </label>
@@ -1760,20 +1774,27 @@ export default function GlobalUsersPage() {
                     <p>Subscription: <span className="text-foreground">{clientSubscription}</span></p>
                     <p>Role: <span className="text-foreground">{clientRole}</span></p>
                     <p>Seat consumption: <span className="text-foreground">On accept invite</span></p>
-                    {isLoadingSeatsBalance ? (
-                      <div className="flex items-center gap-2 text-xs text-muted-foreground">
-                        <Loader2 className="h-3 w-3 animate-spin" />
-                        Checking seat availability...
-                      </div>
-                    ) : userSeatsBalance !== null && !seatAvailable ? (
-                      <p className="text-xs text-amber-200">
-                        Seat capacity reached ({userSeatsBalance} remaining). Invite blocked.
-                      </p>
-                    ) : userSeatsBalance !== null && seatAvailable ? (
-                      <p className="text-xs text-emerald-200">
-                        {userSeatsBalance} seat{userSeatsBalance !== 1 ? 's' : ''} available.
+                    {selectedSubscription ? (
+                      <p className="text-xs text-muted-foreground">
+                        Seats: {selectedSubscription.seatsUsed ?? 0} / {selectedSubscription.seatsTotal ?? 0}
                       </p>
                     ) : null}
+                    {!isEditMode && (
+                      isLoadingSeatsBalance ? (
+                        <div className="flex items-center gap-2 text-xs text-muted-foreground">
+                          <Loader2 className="h-3 w-3 animate-spin" />
+                          Checking seat availability...
+                        </div>
+                      ) : userSeatsBalance !== null && !seatAvailable ? (
+                        <p className="text-xs text-amber-200">
+                          Seat capacity reached ({userSeatsBalance} remaining). Invite blocked.
+                        </p>
+                      ) : userSeatsBalance !== null && seatAvailable ? (
+                        <p className="text-xs text-emerald-200">
+                          {userSeatsBalance} credit seat{userSeatsBalance !== 1 ? 's' : ''} available for invite.
+                        </p>
+                      ) : null
+                    )}
                     <div className="mt-4 grid gap-2">
                       <Button 
                         className="w-full" 
@@ -1799,6 +1820,25 @@ export default function GlobalUsersPage() {
                             }
                             setIsSavingEdit(true)
                             try {
+                              const targetSubIdRaw = clientSubscriptionId ? Number(clientSubscriptionId) : null
+                              const targetSubId = targetSubIdRaw != null && !Number.isNaN(targetSubIdRaw) && targetSubIdRaw > 0 ? targetSubIdRaw : null
+                              const bindingsRes = await apiClient.get<Array<{ id: string; scopeType: string; scopeId: number }>>(
+                                `/users/${editUserId}/bindings`,
+                              )
+                              const bindings = Array.isArray(bindingsRes.data) ? bindingsRes.data : []
+                              const subBindings = bindings.filter((b: { scopeType: string }) => b.scopeType === 'subscription')
+                              // Ensure subscription binding exists before calling role API (backend requires it)
+                              if (targetSubId != null && !subBindings.some((b: { scopeId: number }) => b.scopeId === targetSubId)) {
+                                const createRes = await apiClient.post(`/users/${editUserId}/bindings`, {
+                                  roleClient: role,
+                                  scopeType: 'subscription',
+                                  scopeId: targetSubId as number,
+                                })
+                                if (createRes.error) {
+                                  toast.error(createRes.error || 'Failed to add user to subscription')
+                                  return
+                                }
+                              }
                               const roleRes = await apiClient.put(
                                 `/subscriptions/${clientSubscriptionId}/users/${editUserId}/role`,
                                 { role },
@@ -1807,22 +1847,10 @@ export default function GlobalUsersPage() {
                                 toast.error(roleRes.error)
                                 return
                               }
-                              const bindingsRes = await apiClient.get<Array<{ id: string; scopeType: string; scopeId: number }>>(
-                                `/users/${editUserId}/bindings`,
-                              )
-                              const bindings = Array.isArray(bindingsRes.data) ? bindingsRes.data : []
-                              const targetSubId = clientSubscriptionId ? Number(clientSubscriptionId) : null
-                              const subBindings = bindings.filter((b: { scopeType: string }) => b.scopeType === 'subscription')
+                              // Remove other subscription bindings (keep only target)
                               for (const b of subBindings) {
                                 if (targetSubId != null && b.scopeId === targetSubId) continue
                                 await apiClient.delete(`/users/bindings/${b.id}`)
-                              }
-                              if (targetSubId != null && !subBindings.some((b: { scopeId: number }) => b.scopeId === targetSubId)) {
-                                await apiClient.post(`/users/${editUserId}/bindings`, {
-                                  roleClient: role,
-                                  scopeType: 'subscription',
-                                  scopeId: targetSubId,
-                                })
                               }
                               const toDelete = bindings.filter(
                                 (b: { scopeType: string }) => b.scopeType === 'organization' || b.scopeType === 'domain',
@@ -1830,12 +1858,20 @@ export default function GlobalUsersPage() {
                               for (const b of toDelete) {
                                 await apiClient.delete(`/users/bindings/${b.id}`)
                               }
-                              const orgIds = selectedOrgIds.length > 0
+                              const orgIdsRaw = selectedOrgIds.length > 0
                                 ? selectedOrgIds
                                 : subscriptionOrgs.map((o: any) => Number((o as any).org_id ?? (o as any).id))
-                              const domainIds = selectedDomainIds.length > 0
+                              const orgIds = orgIdsRaw.filter((id) => {
+                                const n = Number(id)
+                                return !Number.isNaN(n) && n > 0
+                              }).map((id) => Number(id))
+                              const domainIdsRaw = selectedDomainIds.length > 0
                                 ? selectedDomainIds
                                 : subscriptionDomains.map((d: any) => Number(d.id ?? d.domain_id))
+                              const domainIds = domainIdsRaw.filter((id) => {
+                                const n = Number(id)
+                                return !Number.isNaN(n) && n > 0
+                              }).map((id) => Number(id))
                               for (const orgId of orgIds) {
                                 await apiClient.post(`/users/${editUserId}/bindings`, {
                                   roleClient: role,
@@ -1855,6 +1891,7 @@ export default function GlobalUsersPage() {
                               setEditingUser(null)
                               resetWizard()
                               fetchUsers()
+                              fetchSubscriptions()
                             } catch (err: any) {
                               toast.error(err?.message ?? 'Failed to update user')
                             } finally {
@@ -1878,27 +1915,31 @@ export default function GlobalUsersPage() {
                           
                           try {
                             // Build scope bindings
-                            const scopeBindings: any[] = [
-                              {
-                                scopeType: 'subscription',
-                                scopeId: Number(clientSubscriptionId),
-                              },
+                            const subIdNum = Number(clientSubscriptionId)
+                            if (isNaN(subIdNum) || subIdNum <= 0) {
+                              toast.error('Invalid subscription')
+                              return
+                            }
+                            const scopeBindings: Array<{ scopeType: string; scopeId: number }> = [
+                              { scopeType: 'subscription', scopeId: subIdNum },
                             ]
                             
-                            // Add organization bindings (selected orgs, or all subscription orgs if none selected)
+                            // Add organization bindings (selected orgs, or all subscription orgs if none selected) — ensure numeric scopeIds
                             const orgIdsForBindings = selectedOrgIds.length > 0
                               ? selectedOrgIds
                               : subscriptionOrgs.map((o: any) => Number((o as any).org_id ?? (o as any).id))
                             orgIdsForBindings.forEach(orgId => {
-                              scopeBindings.push({ scopeType: 'organization', scopeId: Number(orgId) })
+                              const n = Number(orgId)
+                              if (!isNaN(n) && n > 0) scopeBindings.push({ scopeType: 'organization', scopeId: n })
                             })
                             
-                            // Add domain bindings (selected domains, or all if none selected)
+                            // Add domain bindings (selected domains, or all if none selected) — ensure numeric scopeIds
                             const domainIdsForBindings = selectedDomainIds.length > 0
                               ? selectedDomainIds
                               : subscriptionDomains.map((d: any) => Number(d.id ?? d.domain_id))
                             domainIdsForBindings.forEach(domainId => {
-                              scopeBindings.push({ scopeType: 'domain', scopeId: Number(domainId) })
+                              const n = Number(domainId)
+                              if (!isNaN(n) && n > 0) scopeBindings.push({ scopeType: 'domain', scopeId: n })
                             })
                             
                             // Invite user via subscription invite endpoint
@@ -1922,6 +1963,7 @@ export default function GlobalUsersPage() {
                               setClientSubscriptionId("")
                               setClientRole("View-Only")
                               fetchUsers()
+                              fetchSubscriptions()
                             }
                           } catch (err: any) {
                             toast.error(err.message || 'Failed to invite user')
@@ -2019,6 +2061,7 @@ export default function GlobalUsersPage() {
                       setEditingUser(null)
                       resetWizard()
                       fetchUsers()
+                      fetchSubscriptions()
                     } catch (err: any) {
                       toast.error(err?.message ?? 'Failed to update user')
                     } finally {
@@ -2071,6 +2114,7 @@ export default function GlobalUsersPage() {
                         setInternalSubscription("")
                         setInternalSubscriptionId("")
                         fetchUsers()
+                        fetchSubscriptions()
                       }
                     } catch (err: any) {
                       toast.error(err.message || 'Failed to create internal user')

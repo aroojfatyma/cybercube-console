@@ -636,6 +636,37 @@ class ApiClient {
     return this.post(`/cs-domains/websites/discover?${qs.toString()}`, {}, undefined, true)
   }
 
+  // Asset requests (CubeSight: request add / request removal with review flow)
+  async createAssetRequest(body: {
+    type: 'add' | 'remove'
+    assetType: string
+    payload?: Record<string, unknown>
+    assetId?: number
+    org_id?: string
+  }): Promise<ApiResponse<any>> {
+    return this.post('/asset-requests', body)
+  }
+
+  async getAssetRequests(params?: { status?: string; org_id?: string }): Promise<ApiResponse<any[]>> {
+    const qs = new URLSearchParams()
+    if (params?.status) qs.append('status', params.status)
+    if (params?.org_id) qs.append('org_id', params.org_id)
+    const query = qs.toString() ? `?${qs.toString()}` : ''
+    return this.get(`/asset-requests${query}`)
+  }
+
+  async getAssetRequest(id: number): Promise<ApiResponse<any>> {
+    return this.get(`/asset-requests/${id}`)
+  }
+
+  async approveAssetRequest(id: number, body?: { reviewNotes?: string }): Promise<ApiResponse<any>> {
+    return this.patch(`/asset-requests/${id}/approve`, body ?? {})
+  }
+
+  async rejectAssetRequest(id: number, body: { reviewNotes?: string }): Promise<ApiResponse<any>> {
+    return this.patch(`/asset-requests/${id}/reject`, body)
+  }
+
   // Hostnames
   async getHostnames(orgId?: string): Promise<ApiResponse<any[]>> {
     return this.get('/cs-hostnames', undefined, !orgId)

@@ -14,6 +14,7 @@ import { Filter, MoreVertical, Download, UserPlus, AlertTriangle, Eye, Plus, Edi
 import { useEffect, useMemo, useState } from "react"
 import Link from "next/link"
 import { useOrganizations } from "@/hooks/use-organizations"
+import { apiClient } from "@/lib/api-client"
 
 type IssueRow = {
   id: string
@@ -31,6 +32,24 @@ type IssueRow = {
 export default function IssuesPage() {
   const { organizations, selectedOrganization } = useOrganizations()
   const scopedOrganizations = selectedOrganization ? [selectedOrganization] : organizations
+  const [profileUserType, setProfileUserType] = useState<string | null>(null)
+
+  useEffect(() => {
+    let cancelled = false
+    apiClient.get<{ userType?: string }>("/auth/profile").then((res) => {
+      if (cancelled || res.error) return
+      const userType = (res.data as { userType?: string })?.userType ?? null
+      setProfileUserType(userType)
+    })
+    return () => { cancelled = true }
+  }, [])
+
+  const isInternalUser = profileUserType !== null && String(profileUserType).toLowerCase() === "internal"
+  const isClientUser = profileUserType !== null && String(profileUserType).toLowerCase() === "client"
+  const canCreateIssue = isInternalUser
+  const canEditIssue = isInternalUser
+  const canChangeSeverityStatus = isInternalUser
+
   const severityScores: Record<string, number> = {
     critical: 95,
     high: 80,
@@ -161,12 +180,14 @@ export default function IssuesPage() {
                 <Download className="mr-2 h-4 w-4" />
                 Export
               </Button>
-              <Link href="/issues/new">
-                <Button>
-                  <Plus className="mr-2 h-4 w-4" />
-                  Create Issue
-                </Button>
-              </Link>
+              {canCreateIssue && (
+                <Link href="/issues/new">
+                  <Button>
+                    <Plus className="mr-2 h-4 w-4" />
+                    Create Issue
+                  </Button>
+                </Link>
+              )}
             </div>
           </div>
 
@@ -345,16 +366,22 @@ export default function IssuesPage() {
                                 View Details
                               </DropdownMenuItem>
                             </Link>
-                            <Link href={`/issues/${issue.id}/edit`}>
-                              <DropdownMenuItem>
-                                <Edit className="mr-2 h-4 w-4" />
-                                Edit Issue
-                              </DropdownMenuItem>
-                            </Link>
-                            <DropdownMenuItem>Assign Team</DropdownMenuItem>
-                            <DropdownMenuItem>Create Ticket</DropdownMenuItem>
-                            <DropdownMenuItem>Mark as Resolved</DropdownMenuItem>
-                            <DropdownMenuItem className="text-muted-foreground">Mark as Ignored</DropdownMenuItem>
+                            {canEditIssue && (
+                              <Link href={`/issues/${issue.id}/edit`}>
+                                <DropdownMenuItem>
+                                  <Edit className="mr-2 h-4 w-4" />
+                                  Edit Issue
+                                </DropdownMenuItem>
+                              </Link>
+                            )}
+                            {canChangeSeverityStatus && (
+                              <>
+                                <DropdownMenuItem>Assign Team</DropdownMenuItem>
+                                <DropdownMenuItem>Create Ticket</DropdownMenuItem>
+                                <DropdownMenuItem>Mark as Resolved</DropdownMenuItem>
+                                <DropdownMenuItem className="text-muted-foreground">Mark as Ignored</DropdownMenuItem>
+                              </>
+                            )}
                           </DropdownMenuContent>
                         </DropdownMenu>
                       </TableCell>

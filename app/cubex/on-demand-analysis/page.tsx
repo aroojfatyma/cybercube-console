@@ -1,6 +1,6 @@
 "use client"
 
-import { useMemo, useState } from "react"
+import { useEffect, useMemo, useState } from "react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
@@ -11,6 +11,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Textarea } from "@/components/ui/textarea"
 import { useToast } from "@/components/ui/use-toast"
 import { useThreatHubUI } from "@/hooks/use-threat-hub-ui"
+import { apiClient } from "@/lib/api-client"
 import { cn } from "@/lib/utils"
 import { Download, Eye, FileText, Link2, Mail, MessageSquareText, Upload, X } from "lucide-react"
 
@@ -113,6 +114,39 @@ export default function OnDemandAnalysisPage() {
   const [searchQuery, setSearchQuery] = useState("")
   const [selectedRequestId, setSelectedRequestId] = useState<string | null>(null)
   const [isDrawerOpen, setIsDrawerOpen] = useState(false)
+
+  const [profileUserType, setProfileUserType] = useState<string | null>(null)
+  const [subscriptionId, setSubscriptionId] = useState<number | null>(null)
+  const [customAnalysisBalance, setCustomAnalysisBalance] = useState<number | null>(null)
+  useEffect(() => {
+    let cancelled = false
+    apiClient.get<{ userType?: string; subscriptionId?: number }>("/auth/profile").then((res) => {
+      if (cancelled || res.error) return
+      const data = res.data as { userType?: string; subscriptionId?: number }
+      setProfileUserType(data?.userType ?? null)
+      setSubscriptionId(data?.subscriptionId ?? null)
+    })
+    return () => { cancelled = true }
+  }, [])
+  useEffect(() => {
+    if (profileUserType?.toLowerCase() !== "client" || subscriptionId == null) {
+      setCustomAnalysisBalance(null)
+      return
+    }
+    let cancelled = false
+    apiClient.get<Array<{ creditType?: string; balance?: number }>>(`/subscriptions/${subscriptionId}/credits/balances`).then((res) => {
+      if (cancelled || res.error || !Array.isArray(res.data)) return
+      const custom = res.data.find(
+        (b) => b.creditType === "custom_analysis" || b.creditType === "CUSTOM_ANALYSIS"
+      )
+      setCustomAnalysisBalance(custom?.balance ?? 0)
+    })
+    return () => { cancelled = true }
+  }, [profileUserType, subscriptionId])
+
+  const isInternalUser = profileUserType != null && String(profileUserType).toLowerCase() === "internal"
+  const canRequestAnalysis = isInternalUser || (customAnalysisBalance != null && customAnalysisBalance > 0)
+  const canEditAnalysis = isInternalUser
 
   const [formState, setFormState] = useState({
     email: "",
@@ -288,7 +322,18 @@ export default function OnDemandAnalysisPage() {
             Submit custom analysis requests and track analyst findings.
           </p>
         </div>
-        <Button onClick={() => setIsModalOpen(true)}>Request Analysis</Button>
+        <Button
+          onClick={() => {
+            if (!canRequestAnalysis) {
+              toast({ title: "No credits", description: "You need analysis credits to request a new analysis.", variant: "destructive" })
+              return
+            }
+            setIsModalOpen(true)
+          }}
+          disabled={!canRequestAnalysis}
+        >
+          Request Analysis
+        </Button>
       </div>
 
       <Card className="border-border/70 bg-card/70">
@@ -672,7 +717,7 @@ export default function OnDemandAnalysisPage() {
                         updateFindings(item.field as keyof typeof selectedRequest.findings, event.target.value)
                       }
                       rows={3}
-                      disabled={selectedRequest.status === "Completed"}
+                      disabled={!canEditAnalysis || selectedRequest.status === "Completed"}
                     />
                   </div>
                 ))}
@@ -685,7 +730,7 @@ export default function OnDemandAnalysisPage() {
                     multiple
                     accept=".pdf,.doc,.docx,.ppt,.pptx,.png,.jpg,.jpeg,.gif,.txt"
                     onChange={(event) => addFindingsAttachments(selectedRequest.id, event.target.files)}
-                    disabled={selectedRequest.status === "Completed"}
+                    disabled={!canEditAnalysis || selectedRequest.status === "Completed"}
                   />
                   {selectedRequest.findings.attachments?.length > 0 ? (
                     <div className="space-y-2">
@@ -717,24 +762,30 @@ export default function OnDemandAnalysisPage() {
 
               <div className="space-y-2">
                 <p className="text-sm font-semibold text-foreground">Status Control</p>
-                <Select
-                  value={selectedRequest.status}
-                  onValueChange={(value) => handleStatusUpdate(selectedRequest.id, value)}
-                  disabled={selectedRequest.status === "Completed"}
-                >
-                  <SelectTrigger className="h-9 w-full">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {statusOptions.map((status) => (
-                      <SelectItem key={status} value={status}>
-                        {status}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-                {selectedRequest.status === "Completed" && (
-                  <p className="text-xs text-muted-foreground">Completed requests are read-only.</p>
+                {canEditAnalysis ? (
+                  <>
+                    <Select
+                      value={selectedRequest.status}
+                      onValueChange={(value) => handleStatusUpdate(selectedRequest.id, value)}
+                      disabled={selectedRequest.status === "Completed"}
+                    >
+                      <SelectTrigger className="h-9 w-full">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {statusOptions.map((status) => (
+                          <SelectItem key={status} value={status}>
+                            {status}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                    {selectedRequest.status === "Completed" && (
+                      <p className="text-xs text-muted-foreground">Completed requests are read-only.</p>
+                    )}
+                  </>
+                ) : (
+                  <p className="text-sm text-muted-foreground">{selectedRequest.status}</p>
                 )}
               </div>
 

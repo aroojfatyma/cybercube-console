@@ -134,6 +134,17 @@ export default function WorkspacePage() {
   const { toast } = useToast()
   const { organizations, selectedOrganizationId } = useOrganizations()
   const { selectedOrganizations } = useThreatHubUI()
+  const [profileUserType, setProfileUserType] = useState<string | null>(null)
+  useEffect(() => {
+    let cancelled = false
+    apiClient.get<{ userType?: string }>("/auth/profile").then((res) => {
+      if (cancelled || res.error) return
+      setProfileUserType((res.data as { userType?: string })?.userType ?? null)
+    })
+    return () => { cancelled = true }
+  }, [])
+  const isClientUser = profileUserType != null && String(profileUserType).toLowerCase() === "client"
+  const canEditFindings = !isClientUser
   
   // API hooks
   const { findings: domainWatchFindings, isLoading: isLoadingDomainWatch, refetch: refetchDomainWatch } = useDomainWatch()
@@ -1639,10 +1650,10 @@ export default function WorkspacePage() {
                     setCustomDateRange({ from: "", to: "" })
                     setSearchQuery("")
                   }}
-              onAddFinding={() => {
+              onAddFinding={canEditFindings ? () => {
                     const subsection = currentSection.subsections.length === 0 ? "" : resolvedActiveSubsection
                     openManualCreate(currentSection.label, subsection)
-                  }}
+                  } : undefined}
             />
             <CardContent className="space-y-6 -mt-1 pt-0">
               <div className="space-y-4">
@@ -1674,6 +1685,7 @@ export default function WorkspacePage() {
                     setSortColumn(column)
                     setSortDirection(direction)
                   }}
+                  canEdit={canEditFindings}
                 />
               </div>
             </CardContent>

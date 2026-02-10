@@ -14,6 +14,7 @@ import { Search, ShieldCheck } from "lucide-react"
 import { apiClient } from "@/lib/api-client"
 import { extractArrayData, extractDomainsFromRawData } from "@/lib/api-utils"
 import { toast } from "sonner"
+import { useCurrentUserProfile } from "@/hooks/use-current-user-profile"
 import { DeleteConfirmationModal } from "@/components/shared/delete-confirmation-modal"
 
 interface Subscription {
@@ -67,7 +68,8 @@ const healthClass = (value: number) => {
 }
 
 export default function GlobalSubscriptionsPage() {
-  const { canCreateSubscription } = usePermissions()
+  const { canCreateSubscription, canDeleteSubscription, canEditSubscription } = usePermissions()
+  const { isLoading: profileLoading, isClientUser } = useCurrentUserProfile()
   const [searchQuery, setSearchQuery] = useState("")
   const [statusFilter, setStatusFilter] = useState("All")
   const [subscriptions, setSubscriptions] = useState<Subscription[]>([])
@@ -88,7 +90,8 @@ export default function GlobalSubscriptionsPage() {
     setIsLoading(true)
     
     try {
-      const response = await apiClient.get<Subscription[]>('/subscriptions')
+      const url = isClientUser ? '/auth/me/subscriptions' : '/subscriptions'
+      const response = await apiClient.get<Subscription[]>(url)
       
       if (response.error) {
         toast.error(response.error)
@@ -152,8 +155,8 @@ export default function GlobalSubscriptionsPage() {
             products: sub.platformAccess || sub.platforms || sub.products || [],
             orgs: orgCount,
             domains: domainCount,
-            seatUsed: sub.seatUsed || sub.numberOfUsers || 0,
-            seatTotal: sub.seatTotal || sub.numberOfUsers || 0,
+            seatUsed: sub.seatUsed ?? sub.seatsUsed ?? 0,
+            seatTotal: sub.seatTotal ?? sub.numberOfUsers ?? 0,
             creditsHealth: sub.creditsHealth || 0,
             orgNames: orgNames,
             domainList: domainList,
@@ -168,11 +171,12 @@ export default function GlobalSubscriptionsPage() {
       setIsLoading(false)
       fetchingSubscriptionsRef.current = false
     }
-  }, [])
+  }, [isClientUser])
 
   useEffect(() => {
+    if (isClientUser && profileLoading) return
     fetchSubscriptions()
-  }, [fetchSubscriptions])
+  }, [fetchSubscriptions, isClientUser, profileLoading])
 
   const filtered = useMemo(() => {
     const query = searchQuery.trim().toLowerCase()
@@ -339,7 +343,7 @@ export default function GlobalSubscriptionsPage() {
                       </div>
                     </TableCell>
                     <TableCell className="text-[10px] sm:text-xs text-muted-foreground">
-                      {sub.seatUsed || 0} / {sub.seatTotal || 0}
+                      {sub.seatUsed ?? 0} / {sub.seatTotal ?? 0}
                     </TableCell>
                     <TableCell>
                       <div className="space-y-1 sm:space-y-2">
@@ -355,7 +359,7 @@ export default function GlobalSubscriptionsPage() {
                         <Button asChild size="sm" variant="outline" className="bg-transparent text-xs sm:text-sm h-7 sm:h-8">
                           <Link href={`/global-settings/subscriptions/${sub.id}`}>View</Link>
                         </Button>
-                        {sub.status === 'Active' && (
+                        {canEditSubscription && sub.status === 'Active' && (
                           <Button 
                             size="sm" 
                             variant="ghost"
@@ -377,7 +381,7 @@ export default function GlobalSubscriptionsPage() {
                             Close
                           </Button>
                         )}
-                        {sub.id != null && sub.id !== "N/A" && !Number.isNaN(Number(sub.id)) && (
+                        {canDeleteSubscription && sub.id != null && sub.id !== "N/A" && !Number.isNaN(Number(sub.id)) && (
                           <Button
                             size="sm"
                             variant="ghost"

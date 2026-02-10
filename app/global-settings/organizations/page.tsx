@@ -17,6 +17,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
 import { usePermissions } from "@/hooks/use-permissions"
+import { useCurrentUserProfile } from "@/hooks/use-current-user-profile"
 import { DeleteConfirmationModal } from "@/components/shared/delete-confirmation-modal"
 import { CountryMultiSelect } from "@/components/organization/country-multi-select"
 import { RegionMultiSelect } from "@/components/organization/region-multi-select"
@@ -49,6 +50,7 @@ interface Organization {
 export default function GlobalOrganizationsPage() {
   const router = useRouter()
   const { canCreateOrganization, canDeleteOrganization } = usePermissions()
+  const { profile: currentUserProfile, isLoading: profileLoading, isClientUser } = useCurrentUserProfile()
   const [searchQuery, setSearchQuery] = useState("")
   const [statusFilter, setStatusFilter] = useState("All")
   const [countryFilter, setCountryFilter] = useState<string[]>([])
@@ -78,7 +80,10 @@ export default function GlobalOrganizationsPage() {
     setIsLoading(true)
     
     try {
-      const response = await apiClient.get<Organization[]>('/organizations')
+      const url = isClientUser && currentUserProfile?.id
+        ? `/organizations/user/${currentUserProfile.id}/accessible`
+        : '/organizations'
+      const response = await apiClient.get<Organization[]>(url)
       
       if (response.error) {
         toast.error(response.error || 'Failed to fetch organizations')
@@ -94,7 +99,7 @@ export default function GlobalOrganizationsPage() {
       setIsLoading(false)
       fetchingOrganizationsRef.current = false
     }
-  }, [])
+  }, [isClientUser, currentUserProfile?.id])
 
   const fetchPendingSharedDomains = useCallback(async () => {
     try {
@@ -137,9 +142,10 @@ export default function GlobalOrganizationsPage() {
   }
 
   useEffect(() => {
+    if (isClientUser && profileLoading) return
     fetchOrganizations()
     fetchPendingSharedDomains()
-  }, [fetchOrganizations, fetchPendingSharedDomains])
+  }, [fetchOrganizations, fetchPendingSharedDomains, isClientUser, profileLoading])
 
   const filteredOrganizations = useMemo(() => {
     let filtered = organizations

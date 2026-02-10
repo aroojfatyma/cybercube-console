@@ -6,6 +6,7 @@ import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
+import { InternalOnlyGuard } from "@/components/internal-only-guard"
 
 export default async function EditIssuePage({
   params,
@@ -35,6 +36,7 @@ export default async function EditIssuePage({
   }
 
   return (
+    <InternalOnlyGuard redirectTo={`/issues/${id}`}>
     <div className="min-h-screen bg-background">
       <div className="border-b border-border bg-card/50">
         <div className="flex items-center justify-between px-8 py-4">
@@ -261,5 +263,6 @@ export default async function EditIssuePage({
         </div>
       </div>
     </div>
+    </InternalOnlyGuard>
   )
 }

@@ -11,6 +11,7 @@ import {
   mayClientEditOrganization,
   mayClientDeleteOrganization,
   mayClientEditSubscription,
+  mayClientDeleteSubscription,
   mayClientCreateSubscription,
 } from "@/lib/permissions"
 
@@ -43,6 +44,7 @@ export interface UsePermissionsReturn {
   canEditOrganization: boolean
   canDeleteOrganization: boolean
   canEditSubscription: boolean
+  canDeleteSubscription: boolean
   canCreateSubscription: boolean
 }
 
@@ -63,6 +65,7 @@ export function usePermissions(): UsePermissionsReturn {
     canEditOrganization: isInternal || mayClientEditOrganization(),
     canDeleteOrganization: isInternal || mayClientDeleteOrganization(),
     canEditSubscription: isInternal || mayClientEditSubscription(),
+    canDeleteSubscription: isInternal || mayClientDeleteSubscription(),
     canCreateSubscription: isInternal || mayClientCreateSubscription(),
   }), [isClient, isInternal])
 }
