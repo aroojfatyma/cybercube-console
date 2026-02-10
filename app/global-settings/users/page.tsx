@@ -1766,20 +1766,27 @@ export default function GlobalUsersPage() {
                     <p>Subscription: <span className="text-foreground">{clientSubscription}</span></p>
                     <p>Role: <span className="text-foreground">{clientRole}</span></p>
                     <p>Seat consumption: <span className="text-foreground">On accept invite</span></p>
-                    {isLoadingSeatsBalance ? (
-                      <div className="flex items-center gap-2 text-xs text-muted-foreground">
-                        <Loader2 className="h-3 w-3 animate-spin" />
-                        Checking seat availability...
-                      </div>
-                    ) : userSeatsBalance !== null && !seatAvailable ? (
-                      <p className="text-xs text-amber-200">
-                        Seat capacity reached ({userSeatsBalance} remaining). Invite blocked.
-                      </p>
-                    ) : userSeatsBalance !== null && seatAvailable ? (
-                      <p className="text-xs text-emerald-200">
-                        {userSeatsBalance} seat{userSeatsBalance !== 1 ? 's' : ''} available.
+                    {selectedSubscription ? (
+                      <p className="text-xs text-muted-foreground">
+                        Seats: {Math.max(0, (selectedSubscription.seatsTotal ?? 0) - (selectedSubscription.seatsUsed ?? 0))} / {selectedSubscription.seatsTotal ?? 0}
                       </p>
                     ) : null}
+                    {!isEditMode && (
+                      isLoadingSeatsBalance ? (
+                        <div className="flex items-center gap-2 text-xs text-muted-foreground">
+                          <Loader2 className="h-3 w-3 animate-spin" />
+                          Checking seat availability...
+                        </div>
+                      ) : userSeatsBalance !== null && !seatAvailable ? (
+                        <p className="text-xs text-amber-200">
+                          Seat capacity reached ({userSeatsBalance} remaining). Invite blocked.
+                        </p>
+                      ) : userSeatsBalance !== null && seatAvailable ? (
+                        <p className="text-xs text-emerald-200">
+                          {userSeatsBalance} credit seat{userSeatsBalance !== 1 ? 's' : ''} available for invite.
+                        </p>
+                      ) : null
+                    )}
                     <div className="mt-4 grid gap-2">
                       <Button 
                         className="w-full" 
@@ -1805,6 +1812,25 @@ export default function GlobalUsersPage() {
                             }
                             setIsSavingEdit(true)
                             try {
+                              const targetSubIdRaw = clientSubscriptionId ? Number(clientSubscriptionId) : null
+                              const targetSubId = targetSubIdRaw != null && !Number.isNaN(targetSubIdRaw) && targetSubIdRaw > 0 ? targetSubIdRaw : null
+                              const bindingsRes = await apiClient.get<Array<{ id: string; scopeType: string; scopeId: number }>>(
+                                `/users/${editUserId}/bindings`,
+                              )
+                              const bindings = Array.isArray(bindingsRes.data) ? bindingsRes.data : []
+                              const subBindings = bindings.filter((b: { scopeType: string }) => b.scopeType === 'subscription')
+                              // Ensure subscription binding exists before calling role API (backend requires it)
+                              if (targetSubId != null && !subBindings.some((b: { scopeId: number }) => b.scopeId === targetSubId)) {
+                                const createRes = await apiClient.post(`/users/${editUserId}/bindings`, {
+                                  roleClient: role,
+                                  scopeType: 'subscription',
+                                  scopeId: targetSubId as number,
+                                })
+                                if (createRes.error) {
+                                  toast.error(createRes.error || 'Failed to add user to subscription')
+                                  return
+                                }
+                              }
                               const roleRes = await apiClient.put(
                                 `/subscriptions/${clientSubscriptionId}/users/${editUserId}/role`,
                                 { role },
@@ -1813,22 +1839,10 @@ export default function GlobalUsersPage() {
                                 toast.error(roleRes.error)
                                 return
                               }
-                              const bindingsRes = await apiClient.get<Array<{ id: string; scopeType: string; scopeId: number }>>(
-                                `/users/${editUserId}/bindings`,
-                              )
-                              const bindings = Array.isArray(bindingsRes.data) ? bindingsRes.data : []
-                              const targetSubId = clientSubscriptionId ? Number(clientSubscriptionId) : null
-                              const subBindings = bindings.filter((b: { scopeType: string }) => b.scopeType === 'subscription')
+                              // Remove other subscription bindings (keep only target)
                               for (const b of subBindings) {
                                 if (targetSubId != null && b.scopeId === targetSubId) continue
                                 await apiClient.delete(`/users/bindings/${b.id}`)
-                              }
-                              if (targetSubId != null && !subBindings.some((b: { scopeId: number }) => b.scopeId === targetSubId)) {
-                                await apiClient.post(`/users/${editUserId}/bindings`, {
-                                  roleClient: role,
-                                  scopeType: 'subscription',
-                                  scopeId: targetSubId,
-                                })
                               }
                               const toDelete = bindings.filter(
                                 (b: { scopeType: string }) => b.scopeType === 'organization' || b.scopeType === 'domain',
@@ -1836,12 +1850,20 @@ export default function GlobalUsersPage() {
                               for (const b of toDelete) {
                                 await apiClient.delete(`/users/bindings/${b.id}`)
                               }
-                              const orgIds = selectedOrgIds.length > 0
+                              const orgIdsRaw = selectedOrgIds.length > 0
                                 ? selectedOrgIds
                                 : subscriptionOrgs.map((o: any) => Number((o as any).org_id ?? (o as any).id))
-                              const domainIds = selectedDomainIds.length > 0
+                              const orgIds = orgIdsRaw.filter((id) => {
+                                const n = Number(id)
+                                return !Number.isNaN(n) && n > 0
+                              }).map((id) => Number(id))
+                              const domainIdsRaw = selectedDomainIds.length > 0
                                 ? selectedDomainIds
                                 : subscriptionDomains.map((d: any) => Number(d.id ?? d.domain_id))
+                              const domainIds = domainIdsRaw.filter((id) => {
+                                const n = Number(id)
+                                return !Number.isNaN(n) && n > 0
+                              }).map((id) => Number(id))
                               for (const orgId of orgIds) {
                                 await apiClient.post(`/users/${editUserId}/bindings`, {
                                   roleClient: role,
