@@ -15,7 +15,6 @@ import {
   Layers,
   MessageSquareWarning,
   PanelLeft,
-  Send,
   Tag,
 } from "lucide-react"
 import { Button } from "@/components/ui/button"
@@ -78,7 +77,6 @@ const navGroups = [
     items: [
       { icon: Tag, label: "Identifiers", href: "/cubex/identifiers", moduleKey: "identifiers" },
       { icon: FileText, label: "Generate Reports", href: "/cubex/reports", moduleKey: "reports" },
-      { icon: Send, label: "Takedown Request", href: "/cubex/takedown", moduleKey: "takedown_request" },
     ],
   },
 ]

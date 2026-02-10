@@ -443,6 +443,13 @@ export default function ThreatsHubPage() {
     [organizationNameById, selectedOrganizations],
   )
 
+  /** Org to show in Pre-Auth: current selection, or first selected when multiple are selected. */
+  const effectivePreAuthOrgId = useMemo(() => {
+    if (selectedOrganizations.length > 0) return selectedOrganizations[0]
+    if (selectedOrganizationId) return selectedOrganizationId
+    return organizationOptions[0]?.id ?? ""
+  }, [selectedOrganizations, selectedOrganizationId, organizationOptions])
+
   const stats = useMemo(
     () => ({
       critical: incidentRows.filter((incident) => incident.severity === "Critical").length,
@@ -459,9 +466,15 @@ export default function ThreatsHubPage() {
   useEffect(() => {
     if (!enablePreAuthorizationRules) return
     if (!preAuthOrgId && organizationOptions.length > 0) {
-      setPreAuthOrgId(selectedOrganizationId ?? organizationOptions[0].id)
+      setPreAuthOrgId(effectivePreAuthOrgId)
     }
-  }, [organizationOptions, preAuthOrgId, selectedOrganizationId])
+  }, [organizationOptions, preAuthOrgId, effectivePreAuthOrgId])
+
+  // When Pre-Auth drawer opens, show the currently selected org (or first of multiple).
+  useEffect(() => {
+    if (!enablePreAuthorizationRules || !preAuthDrawerOpen || !effectivePreAuthOrgId) return
+    setPreAuthOrgId(effectivePreAuthOrgId)
+  }, [enablePreAuthorizationRules, preAuthDrawerOpen, effectivePreAuthOrgId])
 
   useEffect(() => {
     if (!enablePreAuthorizationRules || !preAuthOrgId) return
@@ -621,7 +634,7 @@ export default function ThreatsHubPage() {
       )
     })
 
-    return [...filtered].sort((a, b) => new Date(b.modified).getTime() - new Date(a.modified).getTime())
+    return [...filtered].sort((a, b) => new Date(b.added).getTime() - new Date(a.added).getTime())
   }, [
     incidentRows,
     debouncedGlobalSearchQuery,
@@ -1533,7 +1546,10 @@ export default function ThreatsHubPage() {
                 variant="outline"
                 size="sm"
                 className="bg-transparent"
-                onClick={() => setPreAuthDrawerOpen(true)}
+                onClick={() => {
+                  setPreAuthOrgId(effectivePreAuthOrgId)
+                  setPreAuthDrawerOpen(true)
+                }}
               >
                 <Settings className="mr-2 h-4 w-4" />
                 Pre-Authorization Rules

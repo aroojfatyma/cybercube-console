@@ -25,15 +25,6 @@ type LatestIncidentsProps = {
   baseLinkParams: { orgIds?: string[]; from?: string; to?: string }
 }
 
-function getDomain(url: string): string {
-  try {
-    const u = new URL(url.startsWith("http") ? url : `https://${url}`)
-    return u.hostname.replace(/^www\./, "")
-  } catch {
-    return url.length > 40 ? url.slice(0, 40) + "…" : url
-  }
-}
-
 export function LatestIncidents({ incidents, viewAllHref, baseLinkParams }: LatestIncidentsProps) {
   const router = useRouter()
 
@@ -74,9 +65,9 @@ export function LatestIncidents({ incidents, viewAllHref, baseLinkParams }: Late
                     className={`w-1.5 h-10 rounded-full ${severityColor[incident.severity] || "bg-muted"} shadow-[0_0_8px_rgba(0,0,0,0.3)] shrink-0`}
                   />
                   <div className="flex-1 min-w-0">
-                    <div className="font-medium text-sm mb-1">INC {incident.id.slice(0, 6)}</div>
-                    <div className="text-xs text-muted-foreground truncate font-regular">
-                      {getDomain(incident.url)}
+                    <div className="font-medium text-sm mb-1 break-all">INC {incident.id}</div>
+                    <div className="text-xs text-muted-foreground break-all font-regular">
+                      {incident.url}
                     </div>
                   </div>
                 </div>

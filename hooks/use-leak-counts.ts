@@ -1,6 +1,6 @@
 "use client"
 
-import { useCallback, useEffect, useMemo, useState } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { breachService } from "@/app/cubex/leaks/services/breach-service"
 import { infostealerService } from "@/app/cubex/leaks/services/infostealer-service"
 import { useOrganizations } from "@/hooks/use-organizations"
@@ -22,6 +22,9 @@ export function useLeakCounts(): {
   const [isLoading, setIsLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
 
+  // Ignore results from outdated fetches (avoids race when orgIds change or effect runs twice)
+  const fetchIdRef = useRef(0)
+
   const orgIds = useMemo(() => {
     if (selectedOrganizations.length > 0) return selectedOrganizations
     if (selectedOrganizationId) return [selectedOrganizationId]
@@ -33,9 +36,12 @@ export function useLeakCounts(): {
     if (orgIds.length === 0) {
       setData(null)
       setIsLoading(false)
+      setError(null)
       return
     }
 
+    const thisFetchId = fetchIdRef.current + 1
+    fetchIdRef.current = thisFetchId
     setIsLoading(true)
     setError(null)
 
@@ -61,6 +67,9 @@ export function useLeakCounts(): {
         ),
       ])
 
+      // Only apply result if this is still the latest fetch (avoid stale response overwriting new data)
+      if (fetchIdRef.current !== thisFetchId) return
+
       let breachedCredentials = 0
       if (breachTotals.status === "fulfilled") {
         breachedCredentials = breachTotals.value.reduce((a, b) => a + b, 0)
@@ -80,12 +89,15 @@ export function useLeakCounts(): {
         cardLeaks: 0,
       })
     } catch (err) {
+      if (fetchIdRef.current !== thisFetchId) return
       setError(err instanceof Error ? err.message : "Failed to load leak counts")
       setData(null)
     } finally {
-      setIsLoading(false)
+      if (fetchIdRef.current === thisFetchId) {
+        setIsLoading(false)
+      }
     }
-  }, [orgIds.join(",")])
+  }, [orgIds])
 
   useEffect(() => {
     fetchCounts()
