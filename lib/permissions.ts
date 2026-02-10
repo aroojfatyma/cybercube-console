@@ -90,6 +90,7 @@ export const PERMISSION_MATRIX: PermissionRule[] = [
   // Settings - Subscription
   { platform: "Settings", module: "Subscription", action: "View subscription", clientAccess: "scoped", creditRequired: false, reviewFlow: false, notes: "Their own only" },
   { platform: "Settings", module: "Subscription", action: "Edit subscription", clientAccess: "denied", creditRequired: false, reviewFlow: false },
+  { platform: "Settings", module: "Subscription", action: "Delete subscription", clientAccess: "denied", creditRequired: false, reviewFlow: false },
   { platform: "Settings", module: "Subscription", action: "Create subscription", clientAccess: "denied", creditRequired: false, reviewFlow: false },
   // Settings - Users
   { platform: "Settings", module: "Users", action: "View users", clientAccess: "scoped", creditRequired: false, reviewFlow: false, notes: "Within subscription" },
@@ -173,6 +174,11 @@ export function mayClientDeleteOrganization(): boolean {
 /** Settings: may client edit subscription? */
 export function mayClientEditSubscription(): boolean {
   return isClientAllowed("Settings", "Subscription", "Edit subscription")
+}
+
+/** Settings: may client delete subscription? */
+export function mayClientDeleteSubscription(): boolean {
+  return isClientAllowed("Settings", "Subscription", "Delete subscription")
 }
 
 /** Settings: may client create subscription? */

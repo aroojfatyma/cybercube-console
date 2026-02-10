@@ -25,6 +25,7 @@ import { extractArrayData, extractDomainsFromRawData } from "@/lib/api-utils"
 import { subscriptionProductCatalog } from "@/lib/subscription-product-catalog"
 import { toast } from "sonner"
 import { useAuth } from "@/contexts/auth-context"
+import { useCurrentUserProfile } from "@/hooks/use-current-user-profile"
 import { DeleteConfirmationModal } from "@/components/shared/delete-confirmation-modal"
 
 interface User {
@@ -95,6 +96,7 @@ export default function GlobalUsersPage() {
   const [isLoadingSubscriptions, setIsLoadingSubscriptions] = useState(false)
   const fetchingSubscriptionsRef = useRef(false)
   const { user: currentUser } = useAuth()
+  const { profile: currentUserProfile, isLoading: profileLoading, isClientUser: isCurrentUserClient } = useCurrentUserProfile()
   const canDeleteUsers = Boolean(
     currentUser?.role &&
       (String(currentUser.role).toLowerCase().includes("internal") || String(currentUser.role).toLowerCase().includes("admin"))
@@ -114,7 +116,11 @@ export default function GlobalUsersPage() {
     setIsLoading(true)
     
     try {
-      const response = await apiClient.get<User[]>('/users')
+      const subscriptionId = isCurrentUserClient && currentUserProfile?.subscriptionId
+        ? String(currentUserProfile.subscriptionId)
+        : undefined
+      const url = subscriptionId ? `/users?subscriptionId=${subscriptionId}` : '/users'
+      const response = await apiClient.get<User[]>(url)
       
       if (response.error) {
         toast.error(response.error || 'Failed to fetch users')
@@ -141,7 +147,7 @@ export default function GlobalUsersPage() {
       setIsLoading(false)
       fetchingUsersRef.current = false
     }
-  }, [])
+  }, [isCurrentUserClient, currentUserProfile?.subscriptionId])
 
   const fetchSubscriptions = useCallback(async () => {
     // Prevent duplicate calls
@@ -153,7 +159,8 @@ export default function GlobalUsersPage() {
     setIsLoadingSubscriptions(true)
     
     try {
-      const response = await apiClient.get<Subscription[]>('/subscriptions')
+      const url = isCurrentUserClient ? '/auth/me/subscriptions' : '/subscriptions'
+      const response = await apiClient.get<Subscription[]>(url)
       
       if (response.error) {
         toast.error(response.error || 'Failed to fetch subscriptions')
@@ -187,8 +194,8 @@ export default function GlobalUsersPage() {
             id: sub.id?.toString() || 'N/A',
             name: sub.subscriptionName || sub.name || 'Unnamed Subscription',
             status: sub.status || calculatedStatus,
-            seatsUsed: sub.seatUsed || sub.seatsUsed || sub.numberOfUsers || 0,
-            seatsTotal: sub.seatTotal || sub.seatsTotal || sub.numberOfUsers || 0,
+            seatsUsed: sub.seatUsed ?? sub.seatsUsed ?? 0,
+            seatsTotal: sub.seatTotal ?? sub.seatsTotal ?? sub.numberOfUsers ?? 0,
           }
         })
         setSubscriptions(subList)
@@ -200,12 +207,13 @@ export default function GlobalUsersPage() {
       setIsLoadingSubscriptions(false)
       fetchingSubscriptionsRef.current = false
     }
-  }, [])
+  }, [isCurrentUserClient])
 
   useEffect(() => {
+    if (isCurrentUserClient && profileLoading) return
     fetchUsers()
     fetchSubscriptions()
-  }, [fetchUsers, fetchSubscriptions])
+  }, [fetchUsers, fetchSubscriptions, isCurrentUserClient, profileLoading])
 
   // Set initial subscription when subscriptions are loaded
   useEffect(() => {
@@ -1351,7 +1359,7 @@ export default function GlobalUsersPage() {
                     />
                     {selectedSubscription ? (
                       <p className="text-xs text-muted-foreground">
-                        Seats: {Math.max(0, (selectedSubscription.seatsTotal ?? 0) - (selectedSubscription.seatsUsed ?? 0))} / {selectedSubscription.seatsTotal ?? 0}
+                        Seats: {selectedSubscription.seatsUsed ?? 0} / {selectedSubscription.seatsTotal ?? 0}
                       </p>
                     ) : null}
                     {clientSubscriptionId ? (
@@ -1768,7 +1776,7 @@ export default function GlobalUsersPage() {
                     <p>Seat consumption: <span className="text-foreground">On accept invite</span></p>
                     {selectedSubscription ? (
                       <p className="text-xs text-muted-foreground">
-                        Seats: {Math.max(0, (selectedSubscription.seatsTotal ?? 0) - (selectedSubscription.seatsUsed ?? 0))} / {selectedSubscription.seatsTotal ?? 0}
+                        Seats: {selectedSubscription.seatsUsed ?? 0} / {selectedSubscription.seatsTotal ?? 0}
                       </p>
                     ) : null}
                     {!isEditMode && (
