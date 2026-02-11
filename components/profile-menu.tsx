@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react"
 import { useTheme } from "next-themes"
 import Link from "next/link"
-import { ChevronDown, LogOut, Settings, SlidersHorizontal, SunMoon } from "lucide-react"
+import { ChevronDown, LogOut, Settings, SunMoon } from "lucide-react"
 import { useAuth } from "@/contexts/auth-context"
 import { Avatar, AvatarFallback } from "@/components/ui/avatar"
 import {
@@ -174,7 +174,7 @@ export function ProfileMenu({ initials: propInitials, triggerVariant = "avatar",
         {!hideGlobalSettings && (
           <DropdownMenuItem asChild>
             <Link href="/global-settings" className="flex items-center gap-2">
-              <SlidersHorizontal className="h-4 w-4" />
+              <Settings className="h-4 w-4" />
               Settings
             </Link>
           </DropdownMenuItem>
