@@ -11,7 +11,7 @@ export interface CurrentUserProfile {
 }
 
 /**
- * Fetches current user profile from GET /auth/me (includes subscriptionId for client users).
+ * Fetches current user profile from GET /auth/profile (includes subscriptionId for client users).
  * Use for global settings scoping: client users see only their subscription's orgs/users/subscriptions.
  */
 export function useCurrentUserProfile() {
@@ -20,7 +20,7 @@ export function useCurrentUserProfile() {
 
   const fetchProfile = useCallback(async () => {
     try {
-      const res = await apiClient.get<CurrentUserProfile>('/auth/me')
+      const res = await apiClient.get<CurrentUserProfile>('/auth/profile')
       if (!res.error && res.data) {
         const data = res.data as CurrentUserProfile & { subscriptionId?: number }
         setProfile({

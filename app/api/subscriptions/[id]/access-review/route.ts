@@ -9,7 +9,10 @@ export async function GET(
   try {
     const authHeader = request.headers.get('authorization')
     const { id } = await params
-    
+    const { searchParams } = new URL(request.url)
+    const orgId = searchParams.get('org_id')
+    const query = orgId ? `?org_id=${encodeURIComponent(orgId)}` : ''
+
     if (!authHeader) {
       return NextResponse.json(
         { error: 'Authorization header is required' },
@@ -17,7 +20,7 @@ export async function GET(
       )
     }
 
-    const { data, status } = await safeFetch(`${API_CONFIG.baseURL}/subscriptions/${id}/access-review`, {
+    const { data, status } = await safeFetch(`${API_CONFIG.baseURL}/subscriptions/${id}/access-review${query}`, {
       method: 'GET',
       headers: {
         'Content-Type': 'application/json',

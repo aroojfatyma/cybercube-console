@@ -16,6 +16,7 @@ import { toast } from "sonner"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
+import { useAuth } from "@/contexts/auth-context"
 import { usePermissions } from "@/hooks/use-permissions"
 import { useCurrentUserProfile } from "@/hooks/use-current-user-profile"
 import { DeleteConfirmationModal } from "@/components/shared/delete-confirmation-modal"
@@ -49,8 +50,10 @@ interface Organization {
 
 export default function GlobalOrganizationsPage() {
   const router = useRouter()
-  const { canCreateOrganization, canDeleteOrganization } = usePermissions()
-  const { profile: currentUserProfile, isLoading: profileLoading, isClientUser } = useCurrentUserProfile()
+  const { user: authUser } = useAuth()
+  const { canCreateOrganization, canDeleteOrganization, isClient: isClientByRole } = usePermissions()
+  const { profile: currentUserProfile, isLoading: profileLoading } = useCurrentUserProfile()
+  const clientUserId = currentUserProfile?.id ?? (authUser?.id != null ? Number(authUser.id) : undefined)
   const [searchQuery, setSearchQuery] = useState("")
   const [statusFilter, setStatusFilter] = useState("All")
   const [countryFilter, setCountryFilter] = useState<string[]>([])
@@ -80,8 +83,8 @@ export default function GlobalOrganizationsPage() {
     setIsLoading(true)
     
     try {
-      const url = isClientUser && currentUserProfile?.id
-        ? `/organizations/user/${currentUserProfile.id}/accessible`
+      const url = isClientByRole && clientUserId != null
+        ? `/organizations/user/${clientUserId}/accessible`
         : '/organizations'
       const response = await apiClient.get<Organization[]>(url)
       
@@ -99,7 +102,7 @@ export default function GlobalOrganizationsPage() {
       setIsLoading(false)
       fetchingOrganizationsRef.current = false
     }
-  }, [isClientUser, currentUserProfile?.id])
+  }, [isClientByRole, clientUserId])
 
   const fetchPendingSharedDomains = useCallback(async () => {
     try {
@@ -142,10 +145,10 @@ export default function GlobalOrganizationsPage() {
   }
 
   useEffect(() => {
-    if (isClientUser && profileLoading) return
+    if (isClientByRole && (profileLoading || clientUserId == null)) return
     fetchOrganizations()
     fetchPendingSharedDomains()
-  }, [fetchOrganizations, fetchPendingSharedDomains, isClientUser, profileLoading])
+  }, [fetchOrganizations, fetchPendingSharedDomains, isClientByRole, profileLoading, clientUserId])
 
   const filteredOrganizations = useMemo(() => {
     let filtered = organizations

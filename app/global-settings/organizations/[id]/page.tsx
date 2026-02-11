@@ -13,6 +13,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Textarea } from "@/components/ui/textarea"
 import { Building2, Loader2, Scan } from "lucide-react"
 import { usePermissions } from "@/hooks/use-permissions"
+import { useCurrentUserProfile } from "@/hooks/use-current-user-profile"
 import { apiClient } from "@/lib/api-client"
 import { toast } from "sonner"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
@@ -59,6 +60,8 @@ export default function OrganizationDetailPage({ params }: { params: Promise<{ i
   const router = useRouter()
   const urlParams = useParams()
   const { canEditOrganization } = usePermissions()
+  const { isClient: isClientUser } = usePermissions()
+  const { profile, isLoading: profileLoading } = useCurrentUserProfile()
   const idFromRoute = (urlParams?.id as string) ?? null
   const [activeTab, setActiveTab] = useState("overview")
   const [organization, setOrganization] = useState<Organization | null>(null)
@@ -84,6 +87,32 @@ export default function OrganizationDetailPage({ params }: { params: Promise<{ i
   useEffect(() => {
     params.then(setResolvedParams)
   }, [params])
+
+  // Client users: only allow viewing organizations in their accessible list
+  useEffect(() => {
+    if (!resolvedParams?.id || !isClientUser || profileLoading || !profile?.id) return
+    const checkAccess = async () => {
+      try {
+        const res = await apiClient.get<Array<{ id?: number; org_id?: number | string; organization_id?: number | string }>>(
+          `/organizations/user/${profile.id}/accessible`
+        )
+        const list = Array.isArray(res?.data) ? res.data : []
+        const idStr = resolvedParams.id
+        const isAccessible = list.some(
+          (org) =>
+            String(org.id) === idStr ||
+            String(org.org_id) === idStr ||
+            String(org.organization_id) === idStr
+        )
+        if (!isAccessible) {
+          router.replace('/global-settings/organizations')
+        }
+      } catch {
+        router.replace('/global-settings/organizations')
+      }
+    }
+    checkAccess()
+  }, [resolvedParams?.id, isClientUser, profileLoading, profile?.id, router])
 
   // Helper function to get org_id from organization response (prioritize org_id field)
   const getOrgIdFromOrganization = useCallback((org: Organization | null): string | number | null => {

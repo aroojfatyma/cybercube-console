@@ -17,6 +17,7 @@ import { Checkbox } from "@/components/ui/checkbox"
 import { Textarea } from "@/components/ui/textarea"
 import { ShieldCheck, Users, Loader2 } from "lucide-react"
 import { usePermissions } from "@/hooks/use-permissions"
+import { useCurrentUserProfile } from "@/hooks/use-current-user-profile"
 import { apiClient } from "@/lib/api-client"
 import { extractDomainsFromRawData } from "@/lib/api-utils"
 import { subscriptionProductCatalog } from "@/lib/subscription-product-catalog"
@@ -115,6 +116,8 @@ export default function SubscriptionDetailPage({ params }: { params: Promise<{ i
   const router = useRouter()
   const urlParams = useParams()
   const { canEditSubscription } = usePermissions()
+  const { isClient: isClientUser } = usePermissions()
+  const { isLoading: profileLoading } = useCurrentUserProfile()
   const idFromRoute = urlParams?.id as string | undefined
   const [activeTab, setActiveTab] = useState("overview")
   const [subscription, setSubscription] = useState<Subscription | null>(null)
@@ -348,7 +351,13 @@ export default function SubscriptionDetailPage({ params }: { params: Promise<{ i
     try {
       const response = await apiClient.get(`/subscriptions/${id}/access-review`)
       if (!response.error && response.data) {
-        setSubscriptionUsers(Array.isArray(response.data) ? response.data : [])
+        const raw = Array.isArray(response.data) ? response.data : []
+        const byUserId = new Map<number, any>()
+        for (const row of raw) {
+          const uid = row.userId ?? row.id
+          if (uid != null && !byUserId.has(uid)) byUserId.set(uid, row)
+        }
+        setSubscriptionUsers(Array.from(byUserId.values()))
       }
     } catch (err: any) {
       console.error('Failed to fetch subscription users:', err)
@@ -630,13 +639,31 @@ export default function SubscriptionDetailPage({ params }: { params: Promise<{ i
   }
 
   useEffect(() => {
-    params.then(({ id }) => {
+    let cancelled = false
+    params.then(async ({ id }) => {
+      if (isClientUser) {
+        if (profileLoading) return
+        try {
+          const res = await apiClient.get<Array<{ id?: number | string }>>('/auth/me/subscriptions')
+          const list = Array.isArray(res?.data) ? res.data : []
+          const myIds = new Set(list.map((s) => String(s.id)))
+          if (!myIds.has(String(id))) {
+            router.replace('/global-settings/subscriptions')
+            return
+          }
+        } catch {
+          router.replace('/global-settings/subscriptions')
+          return
+        }
+      }
+      if (cancelled) return
       setSubscriptionId(id)
       fetchSubscription(id)
       fetchCreditBalances(id)
       fetchSubscriptionUsers(id)
     })
-  }, [params, fetchSubscription, fetchCreditBalances, fetchSubscriptionUsers])
+    return () => { cancelled = true }
+  }, [params, isClientUser, profileLoading, router, fetchSubscription, fetchCreditBalances, fetchSubscriptionUsers])
   
   // Refresh organization domains when subscription orgs change
   useEffect(() => {
@@ -1181,8 +1208,8 @@ export default function SubscriptionDetailPage({ params }: { params: Promise<{ i
                         </TableCell>
                       </TableRow>
                     ) : (
-                      subscriptionUsers.map((user: any) => (
-                        <TableRow key={user.userId} className="text-sm">
+                      subscriptionUsers.map((user: any, index: number) => (
+                        <TableRow key={user.userId ?? user.id ?? `user-${index}`} className="text-sm">
                           <TableCell>
                             <div className="space-y-1">
                               <p className="font-semibold text-foreground">{user.email}</p>
