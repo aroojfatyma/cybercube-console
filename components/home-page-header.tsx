@@ -1,7 +1,7 @@
 "use client"
 
 import Link from "next/link"
-import { Bell, SlidersHorizontal } from "lucide-react"
+import { Bell, Settings } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
 import { ProfileMenu } from "@/components/profile-menu"
@@ -20,7 +20,7 @@ export function HomePageHeader() {
           asChild
         >
           <Link href="/global-settings" aria-label="Settings">
-            <SlidersHorizontal className="h-4 w-4" />
+            <Settings className="h-4 w-4" />
           </Link>
         </Button>
         <Button
@@ -37,7 +37,7 @@ export function HomePageHeader() {
             {NOTIFICATION_COUNT}
           </Badge>
         </Button>
-        <ProfileMenu triggerVariant="full" />
+        <ProfileMenu triggerVariant="full" hideGlobalSettings />
       </div>
     </header>
   )

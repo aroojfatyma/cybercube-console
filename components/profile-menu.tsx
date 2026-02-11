@@ -2,7 +2,8 @@
 
 import { useEffect, useState } from "react"
 import { useTheme } from "next-themes"
-import { ChevronDown, LogOut, Settings, SunMoon } from "lucide-react"
+import Link from "next/link"
+import { ChevronDown, LogOut, Settings, SlidersHorizontal, SunMoon } from "lucide-react"
 import { useAuth } from "@/contexts/auth-context"
 import { Avatar, AvatarFallback } from "@/components/ui/avatar"
 import {
@@ -78,9 +79,11 @@ type ProfileMenuProps = {
   initials?: string
   /** Show avatar + name + role in trigger (for home page header) */
   triggerVariant?: "avatar" | "full"
+  /** Hide Settings link (e.g. on home page where it's in the header) */
+  hideGlobalSettings?: boolean
 }
 
-export function ProfileMenu({ initials: propInitials, triggerVariant = "avatar" }: ProfileMenuProps) {
+export function ProfileMenu({ initials: propInitials, triggerVariant = "avatar", hideGlobalSettings = false }: ProfileMenuProps) {
   const { theme, setTheme } = useTheme()
   const { logout, user } = useAuth()
   const [mounted, setMounted] = useState(false)
@@ -168,6 +171,14 @@ export function ProfileMenu({ initials: propInitials, triggerVariant = "avatar" 
           <Settings className="h-4 w-4" />
           Account settings
         </DropdownMenuItem>
+        {!hideGlobalSettings && (
+          <DropdownMenuItem asChild>
+            <Link href="/global-settings" className="flex items-center gap-2">
+              <SlidersHorizontal className="h-4 w-4" />
+              Settings
+            </Link>
+          </DropdownMenuItem>
+        )}
         <DropdownMenuItem onClick={logout}>
           <LogOut className="h-4 w-4" />
           Logout
