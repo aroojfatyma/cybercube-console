@@ -216,7 +216,7 @@
     left: var(--sidebar-offset) !important;
   }
   
-  /* Global settings specific sidebar offset */
+  /* Settings area sidebar offset */
   :root .global-settings-content {
     margin-left: var(--sidebar-offset) !important;
     transition: margin-left 0.3s cubic-bezier(0.4, 0, 0.2, 1);

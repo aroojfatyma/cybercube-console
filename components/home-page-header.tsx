@@ -19,7 +19,7 @@ export function HomePageHeader() {
           className="h-9 w-9 rounded-full text-muted-foreground hover:bg-accent/50 hover:text-foreground"
           asChild
         >
-          <Link href="/global-settings" aria-label="Global Settings">
+          <Link href="/global-settings" aria-label="Settings">
             <SlidersHorizontal className="h-4 w-4" />
           </Link>
         </Button>

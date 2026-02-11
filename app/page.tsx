@@ -278,9 +278,6 @@ export default function LandingPage() {
                 </Link>
                 <span className="opacity-50">Status</span>
                 <span className="opacity-50">Support</span>
-                <Link href="/global-settings" className="hover:text-foreground">
-                  Global Settings
-                </Link>
               </div>
             </div>
           </footer>
