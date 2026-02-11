@@ -117,7 +117,7 @@ export default function SubscriptionDetailPage({ params }: { params: Promise<{ i
   const urlParams = useParams()
   const { canEditSubscription } = usePermissions()
   const { isClient: isClientUser } = usePermissions()
-  const { isLoading: profileLoading } = useCurrentUserProfile()
+  const { profile: currentUserProfile, isLoading: profileLoading } = useCurrentUserProfile()
   const idFromRoute = urlParams?.id as string | undefined
   const [activeTab, setActiveTab] = useState("overview")
   const [subscription, setSubscription] = useState<Subscription | null>(null)
@@ -568,7 +568,11 @@ export default function SubscriptionDetailPage({ params }: { params: Promise<{ i
 
   const fetchAvailableOrganizations = useCallback(async () => {
     try {
-      const response = await apiClient.get('/organizations')
+      const url =
+        isClientUser && currentUserProfile?.id != null
+          ? `/organizations/user/${currentUserProfile.id}/accessible`
+          : '/organizations'
+      const response = await apiClient.get(url)
       if (!response.error && response.data) {
         const orgs = Array.isArray(response.data) ? response.data : []
         setAvailableOrganizations(orgs)
@@ -576,7 +580,7 @@ export default function SubscriptionDetailPage({ params }: { params: Promise<{ i
     } catch (err: any) {
       console.error('Failed to fetch organizations:', err)
     }
-  }, [])
+  }, [isClientUser, currentUserProfile?.id])
 
   const handleAttachOrganizations = async () => {
     if (!subscriptionId || selectedOrgIds.length === 0) {
