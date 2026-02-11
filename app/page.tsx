@@ -1,16 +1,111 @@
 "use client"
 
-import { useEffect, useState } from "react"
+import { useEffect, useState, useRef } from "react"
 import { useRouter } from "next/navigation"
 import Link from "next/link"
 import Image from "next/image"
 import { useTheme } from "next-themes"
+import { HomePageHeader } from "@/components/home-page-header"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
 import { Eye, Shield, SignalHigh, Sparkles } from "lucide-react"
 import { useAuth } from "@/contexts/auth-context"
 import { Loader2 } from "lucide-react"
 import { cn } from "@/lib/utils"
+
+/** Ease-out cubic for count-up animation */
+function easeOutCubic(t: number): number {
+  return 1 - Math.pow(1 - t, 3)
+}
+
+/** Animate from 0 to target over duration (ms), call onUpdate with current value. */
+function useCountUp(
+  target: number,
+  durationMs: number,
+  enabled: boolean,
+  decimals = 1
+) {
+  const [value, setValue] = useState(0)
+  const startRef = useRef<number | null>(null)
+  const rafRef = useRef<number>(0)
+
+  useEffect(() => {
+    if (!enabled || target <= 0) return
+    startRef.current = null
+    setValue(0)
+    let cancelled = false
+
+    const tick = (now: number) => {
+      if (cancelled) return
+      if (startRef.current === null) startRef.current = now
+      const elapsed = now - startRef.current
+      const t = Math.min(elapsed / durationMs, 1)
+      const eased = easeOutCubic(t)
+      const current = target * eased
+      setValue(Number(current.toFixed(decimals)))
+      if (t < 1) rafRef.current = requestAnimationFrame(tick)
+    }
+    rafRef.current = requestAnimationFrame(tick)
+    return () => {
+      cancelled = true
+      cancelAnimationFrame(rafRef.current)
+    }
+  }, [target, durationMs, enabled, decimals])
+
+  return value
+}
+
+/** Single stat: count-up number + suffix (e.g. 1.5, "M+") or static label (e.g. "24/7"). */
+function LiveStat({
+  target,
+  suffix,
+  label,
+  format = "decimal",
+  enabled,
+  staticLabel,
+}: {
+  target?: number
+  suffix?: string
+  label: string
+  format?: "decimal" | "integer"
+  enabled: boolean
+  staticLabel?: string
+}) {
+  const decimals = format === "decimal" ? 1 : 0
+  const count = useCountUp(target ?? 0, 1600, enabled && target != null && target > 0, decimals)
+
+  if (staticLabel != null) {
+    return (
+      <div>
+        <p className="text-lg sm:text-xl font-semibold text-foreground/80 flex items-center justify-center gap-1.5">
+          <span>{staticLabel}</span>
+          <span
+            className="relative flex h-2 w-2"
+            title="Live"
+            aria-hidden
+          >
+            <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400/60 opacity-75" />
+            <span className="relative inline-flex h-2 w-2 rounded-full bg-emerald-500" />
+          </span>
+        </p>
+        <p>{label}</p>
+      </div>
+    )
+  }
+
+  const display =
+    suffix === "M+"
+      ? `${count}M+`
+      : suffix === "K+"
+        ? `${Math.round(count)}K+`
+        : `${Math.round(count)}+`
+  return (
+    <div>
+      <p className="text-lg sm:text-xl font-semibold text-foreground/80">{display}</p>
+      <p>{label}</p>
+    </div>
+  )
+}
 
 const products = [
   {
@@ -93,13 +188,14 @@ export default function LandingPage() {
         <div className="radar-scan-bg">
           <div className="radar-blips" />
         </div>
-        <main className="relative z-10 mx-auto flex min-h-screen w-full max-w-6xl flex-col items-center gap-6 sm:gap-8 lg:gap-10 px-4 sm:px-6 py-8 sm:py-12 lg:py-14 text-center text-foreground">
+        <HomePageHeader />
+        <main className="relative z-10 mx-auto flex min-h-screen w-full max-w-6xl flex-col items-center gap-6 sm:gap-8 lg:gap-10 px-4 sm:px-6 py-8 sm:py-12 lg:py-14 pt-20 sm:pt-24 text-center text-foreground">
           <div className="space-y-3 sm:space-y-4 pt-4 sm:pt-6">
             <div className="flex justify-center">
-              <Image 
-                src="/cybercube-logo-console.svg" 
-                alt="CyberCube" 
-                width={199} 
+              <Image
+                src="/cybercube-logo-console.svg"
+                alt="CyberCube"
+                width={199}
                 height={84}
                 className="h-12 sm:h-14 md:h-16 lg:h-18 w-auto"
                 style={mounted && theme === "cyber-light" ? {
@@ -152,19 +248,11 @@ export default function LandingPage() {
             })}
           </div>
 
-          <div className="grid w-full gap-4 sm:gap-6 rounded-xl sm:rounded-2xl border border-white/10 bg-white/5 p-4 sm:p-6 text-xs sm:text-sm text-muted-foreground/80 grid-cols-1 sm:grid-cols-3">
-            <div>
-              <p className="text-lg sm:text-xl font-semibold text-foreground/80">8.6K+</p>
-              <p>Total threats monitored</p>
-            </div>
-            <div>
-              <p className="text-lg sm:text-xl font-semibold text-foreground/80">99.2%</p>
-              <p>Platform uptime</p>
-            </div>
-            <div>
-              <p className="text-lg sm:text-xl font-semibold text-foreground/80">190+</p>
-              <p>Countries covered</p>
-            </div>
+          <div className="grid w-full gap-4 sm:gap-6 rounded-xl sm:rounded-2xl border border-white/10 bg-white/5 p-4 sm:p-6 text-center text-xs sm:text-sm text-muted-foreground/80 grid-cols-1 sm:grid-cols-2 lg:grid-cols-4">
+            <LiveStat target={1.5} suffix="M+" label="Assets Discovered" enabled={mounted} />
+            <LiveStat target={900} suffix="K+" label="Threats Detected" format="integer" enabled={mounted} />
+            <LiveStat label="AI Monitoring" enabled={mounted} staticLabel="24/7" />
+            <LiveStat target={190} suffix="+" label="Countries Covered" format="integer" enabled={mounted} />
           </div>
 
           <footer className="w-full border-t border-white/10 pt-4 sm:pt-6 text-[10px] sm:text-xs text-muted-foreground">
