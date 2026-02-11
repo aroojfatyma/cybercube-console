@@ -31,6 +31,7 @@ import { DeleteConfirmationModal } from "@/components/shared/delete-confirmation
 
 interface User {
   id?: number
+  userId?: number
   firstname?: string
   lastname?: string
   username?: string
@@ -111,76 +112,39 @@ export default function GlobalUsersPage() {
   const [clientSubscriptionId, setClientSubscriptionId] = useState<string | number>("")
 
   const fetchUsers = useCallback(async () => {
-    // Prevent duplicate calls
-    if (fetchingUsersRef.current) {
-      return
-    }
-
-    // Internal admins: only show users in the selected subscription (require list subscription)
-    if (!isClientByRole) {
-      const listSubId = clientSubscriptionId != null && clientSubscriptionId !== '' ? String(clientSubscriptionId) : undefined
-      if (!listSubId) {
-        setAllUsers([])
-        return
-      }
-    }
-
+    if (fetchingUsersRef.current) return
     fetchingUsersRef.current = true
     setIsLoading(true)
-
     try {
-      let subscriptionId: string | undefined
-      if (isClientByRole) {
-        subscriptionId = currentUserProfile?.subscriptionId != null ? String(currentUserProfile.subscriptionId) : undefined
-        if (subscriptionId == null) {
-          const subRes = await apiClient.get<Array<{ id?: number }>>('/auth/me/subscriptions')
-          const list = Array.isArray(subRes?.data) ? subRes.data : []
-          const firstId = list[0]?.id
-          subscriptionId = firstId != null ? String(firstId) : undefined
-        }
-      } else {
-        subscriptionId = clientSubscriptionId != null && clientSubscriptionId !== '' ? String(clientSubscriptionId) : undefined
-      }
-      if (!subscriptionId) {
-        setAllUsers([])
-        setIsLoading(false)
-        return
-      }
-      // Use subscription access-review API so list is scoped to users in this subscription only
-      const url = `/subscriptions/${subscriptionId}/access-review`
-      const response = await apiClient.get<User[]>(url)
-
+      // Backend returns user-scoped list: INTERNAL = all users, CLIENT = subscription-based only
+      const response = await apiClient.get<User[]>('/users/list')
       if (response.error) {
         toast.error(response.error || 'Failed to fetch users')
         setAllUsers([])
       } else {
         const rawList = extractArrayData(response)
-        // Dedupe by userId (API may return multiple bindings per user)
         const byUserId = new Map<number, any>()
         for (const row of rawList) {
           const uid = row.userId ?? row.id
           if (uid != null && !byUserId.has(uid)) byUserId.set(uid, row)
         }
         const deduped = Array.from(byUserId.values())
-        // null/empty role = Internal tab; client role (e.g. client_view_only) = Client tab
-        const userList = deduped.map((user: any) => {
-          const role = user.role
-          const listType = role == null || role === '' ? 'Internal' : 'Client'
-          return {
-            ...user,
-            id: user.id ?? user.userId,
-            name: user.firstname && user.lastname
-              ? `${user.firstname} ${user.lastname}`
-              : user.firstname || user.lastname || user.username || user.email || 'Unknown',
-            type: user.userType ?? user.type ?? listType,
-            userType: user.userType ?? user.type ?? listType,
-            status: user.status ?? (user.isTotpEnabled ? 'Active' : 'Inactive'),
-            mfa: user.isTotpEnabled ?? false,
-            subscription: user.subscription ?? 'N/A',
-            scopeSummary: user.scopeSummary ?? 'N/A',
-            scopes: user.scopes ?? [],
-          }
-        })
+        const role = (u: any) => u.role
+        const listType = (u: any) => (role(u) == null || role(u) === '' ? 'Internal' : 'Client')
+        const userList = deduped.map((user: any) => ({
+          ...user,
+          id: user.id ?? user.userId,
+          name: user.firstname && user.lastname
+            ? `${user.firstname} ${user.lastname}`
+            : user.firstname || user.lastname || user.username || user.email || 'Unknown',
+          type: user.userType ?? user.type ?? listType(user),
+          userType: user.userType ?? user.type ?? listType(user),
+          status: user.status ?? (user.isTotpEnabled ? 'Active' : 'Inactive'),
+          mfa: user.isTotpEnabled ?? false,
+          subscription: user.subscription ?? 'N/A',
+          scopeSummary: user.scopeSummary ?? 'N/A',
+          scopes: user.scopes ?? [],
+        }))
         setAllUsers(userList)
       }
     } catch (err: any) {
@@ -190,7 +154,7 @@ export default function GlobalUsersPage() {
       setIsLoading(false)
       fetchingUsersRef.current = false
     }
-  }, [isClientByRole, currentUserProfile?.subscriptionId, clientSubscriptionId])
+  }, [])
 
   const fetchSubscriptions = useCallback(async () => {
     // Prevent duplicate calls
@@ -253,10 +217,9 @@ export default function GlobalUsersPage() {
   }, [isClientByRole])
 
   useEffect(() => {
-    if (isClientByRole && profileLoading) return
     fetchUsers()
     fetchSubscriptions()
-  }, [fetchUsers, fetchSubscriptions, isClientByRole, profileLoading])
+  }, [fetchUsers, fetchSubscriptions])
 
   // Set initial subscription when subscriptions are loaded
   useEffect(() => {
