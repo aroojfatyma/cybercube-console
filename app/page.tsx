@@ -13,35 +13,37 @@ import { useAuth } from "@/contexts/auth-context"
 import { Loader2 } from "lucide-react"
 import { cn } from "@/lib/utils"
 
-/** Ease-out cubic for count-up animation */
-function easeOutCubic(t: number): number {
-  return 1 - Math.pow(1 - t, 3)
+/** Ease-in-out cubic for smoother count-up animation */
+function easeInOutCubic(t: number): number {
+  return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2
 }
 
-/** Animate from 0 to target over duration (ms), call onUpdate with current value. */
+/** Animate from start to target over duration (ms). */
 function useCountUp(
   target: number,
   durationMs: number,
   enabled: boolean,
-  decimals = 1
+  decimals = 1,
+  startFrom = 0
 ) {
-  const [value, setValue] = useState(0)
+  const [value, setValue] = useState(startFrom)
   const startRef = useRef<number | null>(null)
   const rafRef = useRef<number>(0)
 
   useEffect(() => {
-    if (!enabled || target <= 0) return
+    if (!enabled || target <= startFrom) return
     startRef.current = null
-    setValue(0)
+    setValue(startFrom)
     let cancelled = false
+    const range = target - startFrom
 
     const tick = (now: number) => {
       if (cancelled) return
       if (startRef.current === null) startRef.current = now
       const elapsed = now - startRef.current
       const t = Math.min(elapsed / durationMs, 1)
-      const eased = easeOutCubic(t)
-      const current = target * eased
+      const eased = easeInOutCubic(t)
+      const current = startFrom + range * eased
       setValue(Number(current.toFixed(decimals)))
       if (t < 1) rafRef.current = requestAnimationFrame(tick)
     }
@@ -50,12 +52,12 @@ function useCountUp(
       cancelled = true
       cancelAnimationFrame(rafRef.current)
     }
-  }, [target, durationMs, enabled, decimals])
+  }, [target, durationMs, enabled, decimals, startFrom])
 
   return value
 }
 
-/** Single stat: count-up number + suffix (e.g. 1.5, "M+") or static label (e.g. "24/7"). */
+/** Single stat: count-up number + suffix (e.g. 1.5, "M+") or static label (e.g. "24/7"). startFromK: for M+ stat, animate from K (e.g. 0.9 = 900K) to target for smoother transition. */
 function LiveStat({
   target,
   suffix,
@@ -63,6 +65,7 @@ function LiveStat({
   format = "decimal",
   enabled,
   staticLabel,
+  startFromK,
 }: {
   target?: number
   suffix?: string
@@ -70,9 +73,18 @@ function LiveStat({
   format?: "decimal" | "integer"
   enabled: boolean
   staticLabel?: string
+  /** When true and suffix is M+, count starts from startFrom (in M, e.g. 0.9) and display shows K+ until >= 1M */
+  startFromK?: number
 }) {
   const decimals = format === "decimal" ? 1 : 0
-  const count = useCountUp(target ?? 0, 1600, enabled && target != null && target > 0, decimals)
+  const startFrom = suffix === "M+" && startFromK != null ? startFromK : 0
+  const count = useCountUp(
+    target ?? 0,
+    2200,
+    enabled && target != null && target > startFrom,
+    decimals,
+    startFrom
+  )
 
   if (staticLabel != null) {
     return (
@@ -95,7 +107,9 @@ function LiveStat({
 
   const display =
     suffix === "M+"
-      ? `${count}M+`
+      ? count < 1
+        ? `${Math.round(count * 1000)}K+`
+        : `${count.toFixed(1)}M+`
       : suffix === "K+"
         ? `${Math.round(count)}K+`
         : `${Math.round(count)}+`
@@ -249,7 +263,7 @@ export default function LandingPage() {
           </div>
 
           <div className="grid w-full gap-4 sm:gap-6 rounded-xl sm:rounded-2xl border border-white/10 bg-white/5 p-4 sm:p-6 text-center text-xs sm:text-sm text-muted-foreground/80 grid-cols-1 sm:grid-cols-2 lg:grid-cols-4">
-            <LiveStat target={1.5} suffix="M+" label="Assets Discovered" enabled={mounted} />
+            <LiveStat target={1.5} suffix="M+" label="Assets Discovered" enabled={mounted} startFromK={0.9} />
             <LiveStat target={900} suffix="K+" label="Threats Detected" format="integer" enabled={mounted} />
             <LiveStat label="AI Monitoring" enabled={mounted} staticLabel="24/7" />
             <LiveStat target={190} suffix="+" label="Countries Covered" format="integer" enabled={mounted} />
