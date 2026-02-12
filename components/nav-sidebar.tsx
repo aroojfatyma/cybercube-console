@@ -242,35 +242,45 @@ const SidebarContent = memo(function SidebarContent({
                       .sort((a, b) => b.href.length - a.href.length)[0]
                   : undefined
                 const isActive = matchingItem != null && item.href === matchingItem.href
-                return (
-                  <Link 
-                    key={item.href} 
-                    href={item.href} 
-                    onClick={onItemClick}
-                    prefetch={true}
-                  >
-                    <Button
-                      variant={isActive ? "secondary" : "ghost"}
-                      className={cn(
-                        "w-full gap-3 text-left text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground",
-                        open ? "justify-start" : "justify-center",
-                        isActive && "bg-sidebar-accent text-sidebar-accent-foreground",
-                      )}
-                    >
-                      <Icon className="h-4 w-4 shrink-0" />
-                      <span className={cn("min-w-0 flex-1 truncate text-left transition-opacity", open ? "opacity-100" : "sr-only")}>
-                        {item.label}
+                const isLocked = !isInternal && SOON_MODULE_KEYS.has(item.moduleKey)
+                const buttonContent = (
+                  <>
+                    <Icon className="h-4 w-4 shrink-0" />
+                    <span className={cn("min-w-0 flex-1 truncate text-left transition-opacity", open ? "opacity-100" : "sr-only")}>
+                      {item.label}
+                    </span>
+                    {isLocked && open && (
+                      <span className="shrink-0 rounded-full border border-border/60 bg-muted/40 px-1.5 py-0 text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
+                        Soon
                       </span>
-                      {!isInternal && SOON_MODULE_KEYS.has(item.moduleKey) && open && (
-                        <span className="shrink-0 rounded-full border border-border/60 bg-muted/40 px-1.5 py-0 text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
-                          Soon
-                        </span>
-                      )}
-                      {item.badge && open && (
-                        <Badge variant="destructive" className="ml-auto h-5 min-w-5 rounded-full px-1 text-xs">
-                          {item.badge}
-                        </Badge>
-                      )}
+                    )}
+                    {item.badge && open && (
+                      <Badge variant="destructive" className="ml-auto h-5 min-w-5 rounded-full px-1 text-xs">
+                        {item.badge}
+                      </Badge>
+                    )}
+                  </>
+                )
+                const buttonClass = cn(
+                  "w-full gap-3 text-left text-sidebar-foreground",
+                  open ? "justify-start" : "justify-center",
+                  isActive && "bg-sidebar-accent text-sidebar-accent-foreground",
+                  isLocked && "opacity-70 hover:opacity-70 hover:bg-transparent",
+                  !isLocked && "hover:bg-sidebar-accent hover:text-sidebar-accent-foreground",
+                )
+                if (isLocked) {
+                  return (
+                    <div key={item.href} title="Coming soon">
+                      <Button variant={isActive ? "secondary" : "ghost"} className={buttonClass} disabled asChild={false}>
+                        {buttonContent}
+                      </Button>
+                    </div>
+                  )
+                }
+                return (
+                  <Link key={item.href} href={item.href} onClick={onItemClick} prefetch={true}>
+                    <Button variant={isActive ? "secondary" : "ghost"} className={buttonClass}>
+                      {buttonContent}
                     </Button>
                   </Link>
                 )
