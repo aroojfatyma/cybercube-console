@@ -813,12 +813,13 @@ export default function IdentifiersPage() {
       return
     }
     let cancelled = false
-    apiClient.get<Array<{ creditType?: string; balance?: number }>>(`/subscriptions/${subscriptionId}/credits/balances`).then((res) => {
+    apiClient.get<Array<{ creditType?: string; balance?: number; remaining?: number }>>(`/subscriptions/${subscriptionId}/credits/balances`).then((res) => {
       if (cancelled || res.error || !Array.isArray(res.data)) return
       const vvip = res.data.find(
-        (b) => b.creditType === "vvip_profile" || b.creditType === "VVIP_PROFILE"
+        (b) => (b.creditType ?? "").toLowerCase() === "vvip_profile"
       )
-      setVvipProfileBalance(vvip?.balance ?? 0)
+      const rem = vvip?.remaining ?? vvip?.balance
+      setVvipProfileBalance(typeof rem === "number" ? rem : 0)
     })
     return () => { cancelled = true }
   }, [profileUserType, subscriptionId])

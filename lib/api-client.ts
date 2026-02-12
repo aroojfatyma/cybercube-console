@@ -157,7 +157,7 @@ class ApiClient {
       
       // Special handling for subscriptions endpoint - route to specific API route
       if (path.startsWith('/subscriptions')) {
-        // Handle nested subscription routes like /subscriptions/{id}/organizations, /subscriptions/{id}/credits/allocate, etc.
+        // Handle nested subscription routes like /subscriptions/{id}/organizations, /subscriptions/{id}/credits, etc.
         // Route these through Next.js API routes (they will be handled by dynamic routes)
         // Extract the path after /subscriptions and route it
         const subPath = path.replace(/^\/subscriptions/, '')

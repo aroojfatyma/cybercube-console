@@ -848,18 +848,19 @@ export default function ThreatsHubPage() {
       for (const sub of subList) {
         const subId = sub.id != null ? String(sub.id) : null
         if (!subId) continue
-        const balRes = await apiClient.get<Array<{ product?: string; creditType?: string; balance?: number }>>(`/subscriptions/${subId}/credits/balances`)
-        const balances = Array.isArray((balRes as { data?: unknown }).data) ? (balRes as { data: Array<{ product?: string; creditType?: string; balance?: number }> }).data : []
-        const takedown = balances.find((b) => (b.product === "DRP" || b.product === "drp") && (b.creditType === "takedown" || b.creditType === "Takedown"))
-        if (takedown != null && typeof takedown.balance === "number") {
-          takedownBalance = takedown.balance
+        const balRes = await apiClient.get<Array<{ creditType?: string; balance?: number; remaining?: number }>>(`/subscriptions/${subId}/credits/balances`)
+        const balances = Array.isArray((balRes as { data?: unknown }).data) ? (balRes as { data: Array<{ creditType?: string; balance?: number; remaining?: number }> }).data : []
+        const takedown = balances.find((b) => (b.creditType ?? "").toLowerCase() === "takedown")
+        if (takedown != null) {
+          const rem = takedown.remaining ?? takedown.balance
+          takedownBalance = typeof rem === "number" ? rem : 0
           break
         }
       }
       if (takedownBalance !== null && takedownBalance <= 0) {
         toast({
-          title: "No takedown credits",
-          description: "You have no takedown credits remaining. Contact your administrator to request more.",
+          title: "Takedown request limit reached",
+          description: "Takedown request limit reached.",
           variant: "destructive",
         })
         setIsRequestingTakedown(false)

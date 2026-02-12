@@ -63,9 +63,17 @@ const defaultCreditAllocations = () =>
     return acc
   }, {})
 
-/** Map API credit balances to wizard creditAllocations keys */
+/** Map API credit summary (allocated, consumed, remaining) to wizard creditAllocations. Uses allocated as the limit value. */
 function creditBalancesToAllocations(
-  balances: Array<{ product?: string; creditType?: string; balance?: number; unit?: string }> | undefined,
+  balances: Array<{
+    product?: string
+    creditType?: string
+    balance?: number
+    allocated?: number
+    consumed?: number
+    remaining?: number
+    unit?: string
+  }> | undefined,
   numberOfUsers?: number,
 ): Record<string, { value: number; reason: string }> {
   const out = defaultCreditAllocations()
@@ -78,12 +86,20 @@ function creditBalancesToAllocations(
     "DRP:takedown": "cubex_takedown",
     "DRP:custom_analysis": "cubex_custom_analysis",
   }
+  const keyByCreditType: Record<string, string> = {
+    user_seats: "cubesight_user_seats",
+    issues_rescan: "cubesight_issues_rescan",
+    third_party_watchlist: "cubesight_third_party_monitoring",
+    vvip_profile: "cubesight_vvip_monitoring",
+    takedown: "cubex_takedown",
+    custom_analysis: "cubex_custom_analysis",
+  }
   balances.forEach((b) => {
-    const product = b.product ?? ""
-    const creditType = b.creditType ?? ""
-    const key = keyMap[`${product}:${creditType}`]
-    if (key && typeof b.balance === "number") {
-      out[key] = { value: Math.max(0, b.balance), reason: "initial_allocation" }
+    const creditType = (b.creditType ?? "").toLowerCase()
+    const key = keyByCreditType[creditType] ?? keyMap[`${b.product ?? ""}:${creditType}`]
+    if (key) {
+      const limit = typeof b.allocated === "number" ? b.allocated : typeof b.balance === "number" ? b.balance : 0
+      out[key] = { value: Math.max(0, limit), reason: "initial_allocation" }
     }
   })
   if (typeof numberOfUsers === "number" && numberOfUsers > 0 && out["cubesight_user_seats"].value === 0) {
@@ -366,54 +382,25 @@ export default function EditSubscriptionPage() {
         }
       }
 
-      // Send deltas so backend applies change instead of adding (e.g. 9 → 10 should become 10, not 19)
-      const initialCredits = initialData?.creditAllocations ?? defaultCreditAllocations()
-      const toAllocate: Array<{ product: string; creditType: string; quantity: number; unit: string; reason: string }> = []
-      const toAdjust: Array<{ product: string; creditType: string; delta: number; unit: string; reason: string }> = []
-
-      for (const [key, a] of Object.entries(credits)) {
-        const initialValue = initialCredits[key]?.value ?? 0
-        const delta = a.value - initialValue
-        if (delta === 0) continue
-
-        const isCubeSight = key.includes("cubesight")
-        const isCubeX = key.includes("cubex")
-        const product = isCubeSight ? "EASM" : isCubeX ? "DRP" : "CUBEINTEL"
-        let creditType = "user_seats"
-        if (key.includes("issues_rescan")) creditType = "issues_rescan"
-        else if (key.includes("third_party")) creditType = "third_party_watchlist"
-        else if (key.includes("vvip")) creditType = "vvip_profile"
-        else if (key.includes("takedown")) creditType = "takedown"
-        else if (key.includes("custom_analysis")) creditType = "custom_analysis"
-        const unit = key.includes("seats") ? "seats" : "credits"
-        const reason = a.reason || "subscription_edit"
-
-        if (delta > 0) {
-          toAllocate.push({ product, creditType, quantity: delta, unit, reason })
-        } else {
-          toAdjust.push({ product, creditType, delta, unit, reason })
-        }
+      // Set credit limits (allocated) via PUT; values are set directly, not added
+      const creditTypeByKey: Record<string, string> = {
+        cubesight_user_seats: "user_seats",
+        cubesight_issues_rescan: "issues_rescan",
+        cubesight_third_party_monitoring: "third_party_watchlist",
+        cubesight_vvip_monitoring: "vvip_profile",
+        cubex_takedown: "takedown",
+        cubex_custom_analysis: "custom_analysis",
       }
-
-      if (toAllocate.length > 0) {
-        try {
-          await apiClient.post(`/subscriptions/${id}/credits/allocate`, {
-            allocations: toAllocate,
-          })
-        } catch (err: any) {
-          const errorMsg = err?.response?.data?.message || err?.message || "Failed to allocate credits"
-          toast.error(Array.isArray(errorMsg) ? errorMsg.join(". ") : errorMsg)
-          return
-        }
-      }
-      for (const adj of toAdjust) {
-        try {
-          await apiClient.post(`/subscriptions/${id}/credits/adjust`, adj)
-        } catch (err: any) {
-          const errorMsg = err?.response?.data?.message || err?.message || "Failed to adjust credits"
-          toast.error(Array.isArray(errorMsg) ? errorMsg.join(". ") : errorMsg)
-          return
-        }
+      const allocations = Object.entries(credits).map(([key, a]) => ({
+        creditType: creditTypeByKey[key] ?? key,
+        allocated: Math.max(0, a.value ?? 0),
+      }))
+      try {
+        await apiClient.put(`/subscriptions/${id}/credits`, { allocations })
+      } catch (err: any) {
+        const errorMsg = err?.response?.data?.message || err?.message || "Failed to set credit limits"
+        toast.error(Array.isArray(errorMsg) ? errorMsg.join(". ") : errorMsg)
+        return
       }
 
       toast.success("Subscription updated successfully")

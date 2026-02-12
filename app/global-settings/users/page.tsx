@@ -540,10 +540,11 @@ export default function GlobalUsersPage() {
       if (!response.error && response.data) {
         const balances = Array.isArray(response.data) ? response.data : []
         // Find user_seats credit balance (can be from DRP or EASM product)
-        const userSeatsBalance = balances.find((b: any) => 
-          b.creditType === 'user_seats' || b.creditType === 'USER_SEATS'
+        const userSeatsEntry = balances.find((b: any) =>
+          (b.creditType ?? '').toLowerCase() === 'user_seats'
         )
-        setUserSeatsBalance(userSeatsBalance?.balance ?? 0)
+        const remaining = userSeatsEntry?.remaining ?? userSeatsEntry?.balance
+        setUserSeatsBalance(typeof remaining === 'number' ? remaining : 0)
       } else {
         setUserSeatsBalance(null)
       }
@@ -1835,11 +1836,11 @@ export default function GlobalUsersPage() {
                         </div>
                       ) : userSeatsBalance !== null && !seatAvailable ? (
                         <p className="text-xs text-amber-200">
-                          Seat capacity reached ({userSeatsBalance} remaining). Invite blocked.
+                          User seat limit reached for this subscription.
                         </p>
                       ) : userSeatsBalance !== null && seatAvailable ? (
                         <p className="text-xs text-emerald-200">
-                          {userSeatsBalance} credit seat{userSeatsBalance !== 1 ? 's' : ''} available for invite.
+                          {userSeatsBalance} seat{userSeatsBalance !== 1 ? 's' : ''} available for invite.
                         </p>
                       ) : null
                     )}

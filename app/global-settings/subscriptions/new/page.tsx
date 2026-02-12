@@ -163,35 +163,23 @@ export default function NewSubscriptionPage() {
         toast.error(Array.isArray(errorMsg) ? errorMsg.join(". ") : errorMsg)
       }
 
-      const creditAllocationsToSend = Object.entries(credits)
-        .filter(([, a]) => a.value > 0)
-        .map(([key, a]) => {
-          const isCubeSight = key.includes("cubesight")
-          const isCubeX = key.includes("cubex")
-          const product = isCubeSight ? "EASM" : isCubeX ? "DRP" : "CUBEINTEL"
-          let creditType = "user_seats"
-          if (key.includes("issues_rescan")) creditType = "issues_rescan"
-          else if (key.includes("third_party")) creditType = "third_party_watchlist"
-          else if (key.includes("vvip")) creditType = "vvip_profile"
-          else if (key.includes("takedown")) creditType = "takedown"
-          else if (key.includes("custom_analysis")) creditType = "custom_analysis"
-          return {
-            product,
-            creditType,
-            quantity: a.value,
-            unit: key.includes("seats") ? "seats" : "credits",
-            reason: a.reason || "initial_allocation",
-          }
-        })
-      if (creditAllocationsToSend.length > 0) {
-        try {
-          await apiClient.post(`/subscriptions/${subscriptionId}/credits/allocate`, {
-            allocations: creditAllocationsToSend,
-          })
-        } catch (err: any) {
-          const errorMsg = err?.response?.data?.message || err?.message || "Failed to allocate credits"
-          toast.error(Array.isArray(errorMsg) ? errorMsg.join(". ") : errorMsg)
-        }
+      const creditTypeByKey: Record<string, string> = {
+        cubesight_user_seats: "user_seats",
+        cubesight_issues_rescan: "issues_rescan",
+        cubesight_third_party_monitoring: "third_party_watchlist",
+        cubesight_vvip_monitoring: "vvip_profile",
+        cubex_takedown: "takedown",
+        cubex_custom_analysis: "custom_analysis",
+      }
+      const allocations = Object.entries(credits).map(([key, a]) => ({
+        creditType: creditTypeByKey[key] ?? key,
+        allocated: Math.max(0, a.value ?? 0),
+      }))
+      try {
+        await apiClient.put(`/subscriptions/${subscriptionId}/credits`, { allocations })
+      } catch (err: any) {
+        const errorMsg = err?.response?.data?.message || err?.message || "Failed to set credit limits"
+        toast.error(Array.isArray(errorMsg) ? errorMsg.join(". ") : errorMsg)
       }
 
       if (activate) {
