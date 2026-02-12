@@ -1,6 +1,7 @@
 "use client"
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import Link from "next/link"
 import { useParams, useRouter } from "next/navigation"
 import { AuditLogTimeline } from "@/components/audit-log-timeline"
 import { Badge } from "@/components/ui/badge"
@@ -17,6 +18,7 @@ import { Checkbox } from "@/components/ui/checkbox"
 import { Textarea } from "@/components/ui/textarea"
 import { ShieldCheck, Users, Loader2 } from "lucide-react"
 import { usePermissions } from "@/hooks/use-permissions"
+import { useCurrentUserProfile } from "@/hooks/use-current-user-profile"
 import { apiClient } from "@/lib/api-client"
 import { extractDomainsFromRawData } from "@/lib/api-utils"
 import { subscriptionProductCatalog } from "@/lib/subscription-product-catalog"
@@ -115,6 +117,8 @@ export default function SubscriptionDetailPage({ params }: { params: Promise<{ i
   const router = useRouter()
   const urlParams = useParams()
   const { canEditSubscription } = usePermissions()
+  const { isClient: isClientUser } = usePermissions()
+  const { profile: currentUserProfile, isLoading: profileLoading } = useCurrentUserProfile()
   const idFromRoute = urlParams?.id as string | undefined
   const [activeTab, setActiveTab] = useState("overview")
   const [subscription, setSubscription] = useState<Subscription | null>(null)
@@ -144,13 +148,6 @@ export default function SubscriptionDetailPage({ params }: { params: Promise<{ i
   const [selectedOrgIds, setSelectedOrgIds] = useState<number[]>([])
   const [isAttachingOrgs, setIsAttachingOrgs] = useState(false)
   const [isAllocateCreditsDialogOpen, setIsAllocateCreditsDialogOpen] = useState(false)
-  const [isAdjustCreditsDialogOpen, setIsAdjustCreditsDialogOpen] = useState(false)
-  const [adjustCreditProduct, setAdjustCreditProduct] = useState("")
-  const [adjustCreditType, setAdjustCreditType] = useState("")
-  const [adjustDelta, setAdjustDelta] = useState("")
-  const [adjustUnit, setAdjustUnit] = useState("")
-  const [adjustReason, setAdjustReason] = useState("")
-  const [isAdjusting, setIsAdjusting] = useState(false)
   const [productState, setProductState] = useState(() =>
     Object.fromEntries(
       subscriptionProductCatalog.map((product) => [
@@ -348,7 +345,13 @@ export default function SubscriptionDetailPage({ params }: { params: Promise<{ i
     try {
       const response = await apiClient.get(`/subscriptions/${id}/access-review`)
       if (!response.error && response.data) {
-        setSubscriptionUsers(Array.isArray(response.data) ? response.data : [])
+        const raw = Array.isArray(response.data) ? response.data : []
+        const byUserId = new Map<number, any>()
+        for (const row of raw) {
+          const uid = row.userId ?? row.id
+          if (uid != null && !byUserId.has(uid)) byUserId.set(uid, row)
+        }
+        setSubscriptionUsers(Array.from(byUserId.values()))
       }
     } catch (err: any) {
       console.error('Failed to fetch subscription users:', err)
@@ -559,7 +562,11 @@ export default function SubscriptionDetailPage({ params }: { params: Promise<{ i
 
   const fetchAvailableOrganizations = useCallback(async () => {
     try {
-      const response = await apiClient.get('/organizations')
+      const url =
+        isClientUser && currentUserProfile?.id != null
+          ? `/organizations/user/${currentUserProfile.id}/accessible`
+          : '/organizations'
+      const response = await apiClient.get(url)
       if (!response.error && response.data) {
         const orgs = Array.isArray(response.data) ? response.data : []
         setAvailableOrganizations(orgs)
@@ -567,7 +574,7 @@ export default function SubscriptionDetailPage({ params }: { params: Promise<{ i
     } catch (err: any) {
       console.error('Failed to fetch organizations:', err)
     }
-  }, [])
+  }, [isClientUser, currentUserProfile?.id])
 
   const handleAttachOrganizations = async () => {
     if (!subscriptionId || selectedOrgIds.length === 0) {
@@ -595,48 +602,32 @@ export default function SubscriptionDetailPage({ params }: { params: Promise<{ i
     }
   }
 
-  const handleAdjustCredits = async () => {
-    if (!subscriptionId || !adjustCreditProduct || !adjustCreditType || !adjustDelta || !adjustUnit || !adjustReason) {
-      toast.error('Please fill all fields')
-      return
-    }
-    setIsAdjusting(true)
-    try {
-      const response = await apiClient.post(`/subscriptions/${subscriptionId}/credits/adjust`, {
-        product: adjustCreditProduct,
-        creditType: adjustCreditType,
-        delta: Number(adjustDelta),
-        unit: adjustUnit,
-        reason: adjustReason,
-      })
-      if (response.error) {
-        toast.error(response.error)
-      } else {
-        toast.success('Credits adjusted successfully')
-        setIsAdjustCreditsDialogOpen(false)
-        setAdjustCreditProduct("")
-        setAdjustCreditType("")
-        setAdjustDelta("")
-        setAdjustUnit("")
-        setAdjustReason("")
-        // Refresh credit balances after adjustment
-        await fetchCreditBalances(subscriptionId)
-      }
-    } catch (err: any) {
-      toast.error(err.message || 'Failed to adjust credits')
-    } finally {
-      setIsAdjusting(false)
-    }
-  }
-
   useEffect(() => {
-    params.then(({ id }) => {
+    let cancelled = false
+    params.then(async ({ id }) => {
+      if (isClientUser) {
+        if (profileLoading) return
+        try {
+          const res = await apiClient.get<Array<{ id?: number | string }>>('/auth/me/subscriptions')
+          const list = Array.isArray(res?.data) ? res.data : []
+          const myIds = new Set(list.map((s) => String(s.id)))
+          if (!myIds.has(String(id))) {
+            router.replace('/global-settings/subscriptions')
+            return
+          }
+        } catch {
+          router.replace('/global-settings/subscriptions')
+          return
+        }
+      }
+      if (cancelled) return
       setSubscriptionId(id)
       fetchSubscription(id)
       fetchCreditBalances(id)
       fetchSubscriptionUsers(id)
     })
-  }, [params, fetchSubscription, fetchCreditBalances, fetchSubscriptionUsers])
+    return () => { cancelled = true }
+  }, [params, isClientUser, profileLoading, router, fetchSubscription, fetchCreditBalances, fetchSubscriptionUsers])
   
   // Refresh organization domains when subscription orgs change
   useEffect(() => {
@@ -818,15 +809,19 @@ export default function SubscriptionDetailPage({ params }: { params: Promise<{ i
                 {creditBalances.length > 0 ? (
                   <>
                     <p className="mt-2 text-sm font-medium text-foreground">
-                      {creditBalances.length} balance type{creditBalances.length !== 1 ? "s" : ""}
+                      {creditBalances.length} credit type{creditBalances.length !== 1 ? "s" : ""}
                     </p>
                     <p className="mt-1 text-xs text-muted-foreground">
                       {creditBalances
                         .slice(0, 3)
                         .map(
-                          (b: any) =>
-                            `${b.product ?? "—"} ${b.creditType ?? ""}: ${b.balance ?? 0}`
+                          (b: any) => {
+                            const label = (b.creditType ?? "").replace(/_/g, " ")
+                            const rem = b.remaining ?? b.balance ?? 0
+                            return label ? `${label}: ${rem} left` : ""
+                          }
                         )
+                        .filter(Boolean)
                         .join(" · ")}
                       {creditBalances.length > 3 &&
                         ` +${creditBalances.length - 3} more`}
@@ -985,16 +980,27 @@ export default function SubscriptionDetailPage({ params }: { params: Promise<{ i
 
         <TabsContent value="credits" className="mt-4 space-y-4">
           <Card>
-            <CardHeader>
-              <CardTitle>Credit Balances</CardTitle>
+            <CardHeader className="flex flex-row items-center justify-between">
+              <CardTitle>Credits & Usage</CardTitle>
+              {canEditSubscription && subscriptionId && (
+                <Button variant="outline" size="sm" asChild>
+                  <Link href={`/global-settings/subscriptions/${subscriptionId}/edit`}>Edit limits</Link>
+                </Button>
+              )}
             </CardHeader>
             <CardContent className="grid gap-3 md:grid-cols-3">
               {creditBalances.length > 0 ? (
                 creditBalances.map((balance: any) => (
-                  <div key={`${balance.product}-${balance.creditType}`} className="rounded-lg border border-border bg-muted/20 p-3">
-                    <p className="text-xs text-muted-foreground">{balance.product} {balance.creditType}</p>
-                    <p className="mt-2 text-lg font-semibold text-foreground">{balance.balance || 0}</p>
-                    <p className="text-xs text-amber-300">Unit: {balance.unit || 'N/A'}</p>
+                  <div key={balance.creditType} className="rounded-lg border border-border bg-muted/20 p-3">
+                    <p className="text-xs text-muted-foreground">{balance.creditType?.replace(/_/g, ' ') ?? '—'}</p>
+                    <p className="mt-2 text-lg font-semibold text-foreground">
+                      {typeof balance.remaining === 'number' ? balance.remaining : balance.balance ?? 0} remaining
+                    </p>
+                    <p className="text-xs text-muted-foreground">
+                      {typeof balance.consumed === 'number' && typeof balance.allocated === 'number'
+                        ? `${balance.consumed} / ${balance.allocated} used`
+                        : balance.unit ? `Unit: ${balance.unit}` : '—'}
+                    </p>
                   </div>
                 ))
               ) : (
@@ -1181,8 +1187,8 @@ export default function SubscriptionDetailPage({ params }: { params: Promise<{ i
                         </TableCell>
                       </TableRow>
                     ) : (
-                      subscriptionUsers.map((user: any) => (
-                        <TableRow key={user.userId} className="text-sm">
+                      subscriptionUsers.map((user: any, index: number) => (
+                        <TableRow key={user.userId ?? user.id ?? `user-${index}`} className="text-sm">
                           <TableCell>
                             <div className="space-y-1">
                               <p className="font-semibold text-foreground">{user.email}</p>
@@ -1432,103 +1438,6 @@ export default function SubscriptionDetailPage({ params }: { params: Promise<{ i
         </DialogContent>
       </Dialog>
 
-      {/* Adjust Credits Dialog */}
-      <Dialog open={isAdjustCreditsDialogOpen} onOpenChange={setIsAdjustCreditsDialogOpen}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Adjust Credits</DialogTitle>
-            <DialogDescription>
-              Adjust credits for this subscription. Use positive values to add credits, negative values to reduce.
-            </DialogDescription>
-          </DialogHeader>
-          <div className="space-y-4 py-4">
-            <div className="space-y-2">
-              <Label htmlFor="adjustProduct">Product *</Label>
-              <Select
-                value={adjustCreditProduct}
-                onValueChange={(v) => {
-                  setAdjustCreditProduct(v)
-                  if (v === "DRP" && adjustCreditType === "user_seats") setAdjustCreditType("")
-                }}
-              >
-                <SelectTrigger>
-                  <SelectValue placeholder="Select product" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="EASM">EASM (CubeSight)</SelectItem>
-                  <SelectItem value="DRP">DRP (CubeX)</SelectItem>
-                  <SelectItem value="CUBEINTEL">CubeIntel</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="adjustCreditType">Credit Type *</Label>
-              <Select value={adjustCreditType} onValueChange={setAdjustCreditType}>
-                <SelectTrigger>
-                  <SelectValue placeholder="Select credit type" />
-                </SelectTrigger>
-                <SelectContent>
-                  {/* CubeX (DRP) must not have user-seat allocation per requirement */}
-                  {adjustCreditProduct !== "DRP" && (
-                    <SelectItem value="user_seats">User Seats</SelectItem>
-                  )}
-                  <SelectItem value="issues_rescan">Issues Rescan</SelectItem>
-                  <SelectItem value="takedown">Takedown</SelectItem>
-                  <SelectItem value="custom_analysis">Custom Analysis</SelectItem>
-                  <SelectItem value="third_party_watchlist">Third Party Watchlist</SelectItem>
-                  <SelectItem value="vvip_profile">VVIP Profile</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="adjustDelta">Delta (change amount) *</Label>
-              <Input
-                id="adjustDelta"
-                type="number"
-                value={adjustDelta}
-                onChange={(e) => setAdjustDelta(e.target.value)}
-                placeholder="e.g., 10 or -5"
-              />
-              <p className="text-xs text-muted-foreground">Positive to add, negative to reduce</p>
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="adjustUnit">Unit *</Label>
-              <Input
-                id="adjustUnit"
-                value={adjustUnit}
-                onChange={(e) => setAdjustUnit(e.target.value)}
-                placeholder="e.g., seats, credits, tasks"
-              />
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="adjustReason">Reason *</Label>
-              <Textarea
-                id="adjustReason"
-                value={adjustReason}
-                onChange={(e) => setAdjustReason(e.target.value)}
-                placeholder="Reason for adjustment"
-                rows={3}
-              />
-            </div>
-          </div>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => {
-              setIsAdjustCreditsDialogOpen(false)
-              setAdjustCreditProduct("")
-              setAdjustCreditType("")
-              setAdjustDelta("")
-              setAdjustUnit("")
-              setAdjustReason("")
-            }}>
-              Cancel
-            </Button>
-            <Button onClick={handleAdjustCredits} disabled={isAdjusting || !adjustCreditProduct || !adjustCreditType || !adjustDelta || !adjustUnit || !adjustReason}>
-              {isAdjusting ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
-              Adjust Credits
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
     </div>
   )
 }

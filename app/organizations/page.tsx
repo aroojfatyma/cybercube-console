@@ -47,12 +47,13 @@ export default function OrganizationsPage() {
       return
     }
     let cancelled = false
-    apiClient.get<Array<{ creditType?: string; balance?: number }>>(`/subscriptions/${subscriptionId}/credits/balances`).then((res) => {
+    apiClient.get<Array<{ creditType?: string; balance?: number; remaining?: number }>>(`/subscriptions/${subscriptionId}/credits/balances`).then((res) => {
       if (cancelled || res.error || !Array.isArray(res.data)) return
       const issuesRescan = res.data.find(
-        (b) => b.creditType === "issues_rescan" || b.creditType === "ISSUES_RESCAN"
+        (b) => (b.creditType ?? "").toLowerCase() === "issues_rescan"
       )
-      setIssuesRescanBalance(issuesRescan?.balance ?? 0)
+      const rem = issuesRescan?.remaining ?? issuesRescan?.balance
+      setIssuesRescanBalance(typeof rem === "number" ? rem : 0)
     })
     return () => { cancelled = true }
   }, [profileUserType, subscriptionId])

@@ -26,7 +26,6 @@ const ALL_NAV_GROUPS: { label: string; items: { label: string; href: string; per
     label: "Access Management",
     items: [
       { label: "Users", href: "/global-settings/users" },
-      { label: "Access Reviews", href: "/global-settings/access-reviews" },
     ],
   },
   {

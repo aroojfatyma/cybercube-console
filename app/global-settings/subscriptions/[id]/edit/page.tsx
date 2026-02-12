@@ -1,6 +1,6 @@
 "use client"
 
-import { useState, useEffect, useCallback } from "react"
+import { useState, useEffect, useCallback, useRef } from "react"
 import { useRouter, useParams } from "next/navigation"
 import { usePermissions } from "@/hooks/use-permissions"
 import { SubscriptionWizard, type SubscriptionWizardState, type OrgEntry } from "@/components/subscription-wizard"
@@ -63,9 +63,17 @@ const defaultCreditAllocations = () =>
     return acc
   }, {})
 
-/** Map API credit balances to wizard creditAllocations keys */
+/** Map API credit summary (allocated, consumed, remaining) to wizard creditAllocations. Uses allocated as the limit value. */
 function creditBalancesToAllocations(
-  balances: Array<{ product?: string; creditType?: string; balance?: number; unit?: string }> | undefined,
+  balances: Array<{
+    product?: string
+    creditType?: string
+    balance?: number
+    allocated?: number
+    consumed?: number
+    remaining?: number
+    unit?: string
+  }> | undefined,
   numberOfUsers?: number,
 ): Record<string, { value: number; reason: string }> {
   const out = defaultCreditAllocations()
@@ -78,12 +86,20 @@ function creditBalancesToAllocations(
     "DRP:takedown": "cubex_takedown",
     "DRP:custom_analysis": "cubex_custom_analysis",
   }
+  const keyByCreditType: Record<string, string> = {
+    user_seats: "cubesight_user_seats",
+    issues_rescan: "cubesight_issues_rescan",
+    third_party_watchlist: "cubesight_third_party_monitoring",
+    vvip_profile: "cubesight_vvip_monitoring",
+    takedown: "cubex_takedown",
+    custom_analysis: "cubex_custom_analysis",
+  }
   balances.forEach((b) => {
-    const product = b.product ?? ""
-    const creditType = b.creditType ?? ""
-    const key = keyMap[`${product}:${creditType}`]
-    if (key && typeof b.balance === "number") {
-      out[key] = { value: Math.max(0, b.balance), reason: "initial_allocation" }
+    const creditType = (b.creditType ?? "").toLowerCase()
+    const key = keyByCreditType[creditType] ?? keyMap[`${b.product ?? ""}:${creditType}`]
+    if (key) {
+      const limit = typeof b.allocated === "number" ? b.allocated : typeof b.balance === "number" ? b.balance : 0
+      out[key] = { value: Math.max(0, limit), reason: "initial_allocation" }
     }
   })
   if (typeof numberOfUsers === "number" && numberOfUsers > 0 && out["cubesight_user_seats"].value === 0) {
@@ -132,6 +148,7 @@ export default function EditSubscriptionPage() {
   const [initialData, setInitialData] = useState<Partial<SubscriptionWizardState> | null>(null)
   const [status, setStatus] = useState<string>("Draft")
   const [isLoadingSub, setIsLoadingSub] = useState(true)
+  const initialNumberOfUsersRef = useRef<number | null>(null)
 
   useEffect(() => {
     if (!canEditSubscription) {
@@ -172,11 +189,18 @@ export default function EditSubscriptionPage() {
         ]
       }
       const orgsApi = orgsRes.data
+      const domainsFromOrg = (o: any): string[] => {
+        if (Array.isArray(o.domains)) {
+          return o.domains.map((d: any) => (typeof d === "string" ? d : (d?.name ?? d?.domain ?? ""))).filter(Boolean)
+        }
+        if (o.rawData) return extractDomainsFromRawData(o.rawData)
+        return []
+      }
       if (Array.isArray(orgsApi) && orgsApi.length > 0) {
         orgsList = orgsApi.map((o: any) => ({
           id: String(o.id ?? o.organization_id ?? o.org_id ?? ""),
           name: o.brandName ?? o.brand_name ?? o.name ?? "Unnamed",
-          domains: Array.isArray(o.domains) ? o.domains : (o.rawData ? extractDomainsFromRawData(o.rawData) : []),
+          domains: domainsFromOrg(o),
           sharedApproved: false,
         }))
       } else if (subOrgs.length > 0) {
@@ -210,6 +234,8 @@ export default function EditSubscriptionPage() {
         Array.isArray(creditsRes?.data) ? (creditsRes.data as Array<{ product?: string; creditType?: string; balance?: number; unit?: string }>) : undefined,
         sub.numberOfUsers,
       )
+      const loadedUserCount = typeof sub.numberOfUsers === "number" ? sub.numberOfUsers : null
+      initialNumberOfUsersRef.current = loadedUserCount
       setInitialData({
         subscriptionName: sub.subscriptionName || sub.name || "",
         notes: "",
@@ -272,15 +298,20 @@ export default function EditSubscriptionPage() {
     if (prodState.CubeIntel?.enabled) platformAccess.push("CUBEINTEL")
     const totalSeats = credits["cubesight_user_seats"]?.value ?? 0
     const numberOfUsers = totalSeats || 1
+    const initialCount = initialNumberOfUsersRef.current
+    // Only send numberOfUsers when explicitly changed to prevent duplication on no-op save
+    const patchPayload: Record<string, unknown> = {
+      subscriptionName: name.trim(),
+      startDate: termStart,
+      endDate: termEnd,
+      platformAccess: platformAccess.length ? platformAccess : undefined,
+    }
+    if (initialCount === null || numberOfUsers !== initialCount) {
+      patchPayload.numberOfUsers = numberOfUsers
+    }
 
     try {
-      const patchRes = await apiClient.patch(`/subscriptions/${id}`, {
-        subscriptionName: name.trim(),
-        startDate: termStart,
-        endDate: termEnd,
-        platformAccess: platformAccess.length ? platformAccess : undefined,
-        numberOfUsers,
-      })
+      const patchRes = await apiClient.patch(`/subscriptions/${id}`, patchPayload)
       if (patchRes.error) {
         toast.error(patchRes.error || "Failed to update subscription")
         return
@@ -311,8 +342,8 @@ export default function EditSubscriptionPage() {
         }
       }
 
-      // Backend only allows organizations and policy changes when subscription is in DRAFT status
       const isDraft = (status || "").toLowerCase() === "draft"
+      // Policy changes only when subscription is in DRAFT status
       if (isDraft) {
         try {
           await apiClient.put(`/subscriptions/${id}/policy`, {
@@ -326,59 +357,50 @@ export default function EditSubscriptionPage() {
           const errorMsg = err?.response?.data?.message || err?.message || "Failed to set policy"
           toast.error(Array.isArray(errorMsg) ? errorMsg.join(". ") : errorMsg)
         }
+      }
 
-        if (stateOrgs.length > 0) {
-          const orgIdsRaw = stateOrgs
-            .map((org) => {
-              if (typeof org.id === "number") return org.id
-              const num = Number(org.id)
-              if (!Number.isNaN(num)) return num
-              const found = availableOrganizations.find((o) => (o.brandName || o.brand_name || o.name) === org.name)
-              return found?.id || found?.organization_id || found?.org_id
-            })
-            .filter((x): x is number => typeof x === "number")
-          const orgIds = [...new Set(orgIdsRaw)]
-          if (orgIds.length > 0) {
-            try {
-              await apiClient.post(`/subscriptions/${id}/organizations`, { organizationIds: orgIds })
-            } catch (err: any) {
-              const errorMsg = err?.response?.data?.message || err?.message || "Failed to update organizations"
-              toast.error(Array.isArray(errorMsg) ? errorMsg.join(". ") : errorMsg)
-              return
-            }
+      // Attach organizations for both DRAFT and ACTIVE (backend allows both)
+      if (stateOrgs.length > 0) {
+        const orgIdsRaw = stateOrgs
+          .map((org) => {
+            if (typeof org.id === "number") return org.id
+            const num = Number(org.id)
+            if (!Number.isNaN(num)) return num
+            const found = availableOrganizations.find((o) => (o.brandName || o.brand_name || o.name) === org.name)
+            return found?.id || found?.organization_id || found?.org_id
+          })
+          .filter((x): x is number => typeof x === "number")
+        const orgIds = [...new Set(orgIdsRaw)]
+        if (orgIds.length > 0) {
+          try {
+            await apiClient.post(`/subscriptions/${id}/organizations`, { organizationIds: orgIds })
+          } catch (err: any) {
+            const errorMsg = err?.response?.data?.message || err?.message || "Failed to update organizations"
+            toast.error(Array.isArray(errorMsg) ? errorMsg.join(". ") : errorMsg)
+            return
           }
         }
       }
 
-      const creditAllocationsToSend = Object.entries(credits)
-        .filter(([, a]) => a.value > 0)
-        .map(([key, a]) => {
-          const isCubeSight = key.includes("cubesight")
-          const isCubeX = key.includes("cubex")
-          const product = isCubeSight ? "EASM" : isCubeX ? "DRP" : "CUBEINTEL"
-          let creditType = "user_seats"
-          if (key.includes("issues_rescan")) creditType = "issues_rescan"
-          else if (key.includes("third_party")) creditType = "third_party_watchlist"
-          else if (key.includes("vvip")) creditType = "vvip_profile"
-          else if (key.includes("takedown")) creditType = "takedown"
-          else if (key.includes("custom_analysis")) creditType = "custom_analysis"
-          return {
-            product,
-            creditType,
-            quantity: a.value,
-            unit: key.includes("seats") ? "seats" : "credits",
-            reason: a.reason || "initial_allocation",
-          }
-        })
-      if (creditAllocationsToSend.length > 0) {
-        try {
-          await apiClient.post(`/subscriptions/${id}/credits/allocate`, {
-            allocations: creditAllocationsToSend,
-          })
-        } catch (err: any) {
-          const errorMsg = err?.response?.data?.message || err?.message || "Failed to allocate credits"
-          toast.error(Array.isArray(errorMsg) ? errorMsg.join(". ") : errorMsg)
-        }
+      // Set credit limits (allocated) via PUT; values are set directly, not added
+      const creditTypeByKey: Record<string, string> = {
+        cubesight_user_seats: "user_seats",
+        cubesight_issues_rescan: "issues_rescan",
+        cubesight_third_party_monitoring: "third_party_watchlist",
+        cubesight_vvip_monitoring: "vvip_profile",
+        cubex_takedown: "takedown",
+        cubex_custom_analysis: "custom_analysis",
+      }
+      const allocations = Object.entries(credits).map(([key, a]) => ({
+        creditType: creditTypeByKey[key] ?? key,
+        allocated: Math.max(0, a.value ?? 0),
+      }))
+      try {
+        await apiClient.put(`/subscriptions/${id}/credits`, { allocations })
+      } catch (err: any) {
+        const errorMsg = err?.response?.data?.message || err?.message || "Failed to set credit limits"
+        toast.error(Array.isArray(errorMsg) ? errorMsg.join(". ") : errorMsg)
+        return
       }
 
       toast.success("Subscription updated successfully")

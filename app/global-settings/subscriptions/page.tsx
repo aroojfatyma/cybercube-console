@@ -34,6 +34,8 @@ interface Subscription {
   platforms?: string[]
   seatUsed?: number
   seatTotal?: number
+  seatsUsed?: number
+  seatsTotal?: number
   numberOfUsers?: number
   creditsHealth?: number
   orgNames?: string[]
@@ -68,8 +70,8 @@ const healthClass = (value: number) => {
 }
 
 export default function GlobalSubscriptionsPage() {
-  const { canCreateSubscription, canDeleteSubscription, canEditSubscription } = usePermissions()
-  const { isLoading: profileLoading, isClientUser } = useCurrentUserProfile()
+  const { canCreateSubscription, canDeleteSubscription, canEditSubscription, isClient: isClientByRole } = usePermissions()
+  const { isLoading: profileLoading } = useCurrentUserProfile()
   const [searchQuery, setSearchQuery] = useState("")
   const [statusFilter, setStatusFilter] = useState("All")
   const [subscriptions, setSubscriptions] = useState<Subscription[]>([])
@@ -90,7 +92,7 @@ export default function GlobalSubscriptionsPage() {
     setIsLoading(true)
     
     try {
-      const url = isClientUser ? '/auth/me/subscriptions' : '/subscriptions'
+      const url = isClientByRole ? '/auth/me/subscriptions' : '/subscriptions'
       const response = await apiClient.get<Subscription[]>(url)
       
       if (response.error) {
@@ -162,7 +164,14 @@ export default function GlobalSubscriptionsPage() {
             domainList: domainList,
           }
         })
-        setSubscriptions(subList)
+        // Deduplicate by id so React keys are unique (API may return same subscription twice, e.g. multiple bindings)
+        const byId = new Map<string | number, Subscription>()
+        for (const s of subList) {
+          const id = s.id ?? 'N/A'
+          if (id !== 'N/A' && !byId.has(id)) byId.set(id, s)
+          else if (id === 'N/A') byId.set(`no-id-${byId.size}`, s)
+        }
+        setSubscriptions(Array.from(byId.values()))
       }
     } catch (err: any) {
       toast.error(err.message || 'Failed to fetch subscriptions')
@@ -171,12 +180,12 @@ export default function GlobalSubscriptionsPage() {
       setIsLoading(false)
       fetchingSubscriptionsRef.current = false
     }
-  }, [isClientUser])
+  }, [isClientByRole])
 
   useEffect(() => {
-    if (isClientUser && profileLoading) return
+    if (isClientByRole && profileLoading) return
     fetchSubscriptions()
-  }, [fetchSubscriptions, isClientUser, profileLoading])
+  }, [fetchSubscriptions, isClientByRole, profileLoading])
 
   const filtered = useMemo(() => {
     const query = searchQuery.trim().toLowerCase()
@@ -290,7 +299,6 @@ export default function GlobalSubscriptionsPage() {
                   <TableHead>Status</TableHead>
                   <TableHead>Term</TableHead>
                   <TableHead>Orgs</TableHead>
-                  <TableHead>Domains</TableHead>
                   <TableHead>Enabled Products</TableHead>
                   <TableHead>Seat Usage</TableHead>
                   <TableHead>Credits Health</TableHead>
@@ -300,19 +308,19 @@ export default function GlobalSubscriptionsPage() {
               <TableBody>
                 {isLoading ? (
                   <TableRow>
-                    <TableCell colSpan={10} className="text-center py-8 text-muted-foreground">
+                    <TableCell colSpan={9} className="text-center py-8 text-muted-foreground">
                       Loading subscriptions...
                     </TableCell>
                   </TableRow>
                 ) : filtered.length === 0 ? (
                   <TableRow>
-                    <TableCell colSpan={10} className="text-center py-8 text-muted-foreground">
+                    <TableCell colSpan={9} className="text-center py-8 text-muted-foreground">
                       No subscriptions found
                     </TableCell>
                   </TableRow>
                 ) : (
-                  filtered.map((sub) => (
-                    <TableRow key={sub.id} className="text-xs sm:text-sm">
+                  filtered.map((sub, index) => (
+                    <TableRow key={sub.id !== undefined && sub.id !== 'N/A' ? String(sub.id) : `sub-${index}`} className="text-xs sm:text-sm">
                       <TableCell className="text-muted-foreground font-mono text-[10px] sm:text-xs">
                         {sub.id ?? '—'}
                       </TableCell>
@@ -328,7 +336,6 @@ export default function GlobalSubscriptionsPage() {
                     <TableCell className="text-xs sm:text-sm">
                       {typeof sub.orgs === 'number' ? sub.orgs : Array.isArray(sub.orgs) ? sub.orgs.length : 0}
                     </TableCell>
-                    <TableCell className="text-xs sm:text-sm">{sub.domains}</TableCell>
                     <TableCell>
                       <div className="flex flex-wrap gap-1">
                         {(sub.products || []).length > 0 ? (

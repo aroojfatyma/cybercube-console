@@ -4,26 +4,40 @@ import { memo, useMemo } from "react"
 import Link from "next/link"
 import { usePathname } from "next/navigation"
 import { Button } from "@/components/ui/button"
-import { Eye, Shield, Database, Sparkles } from "lucide-react"
+import { Eye, Shield, Database, Sparkles, Lock } from "lucide-react"
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
+import { usePermissions } from "@/hooks/use-permissions"
+import { useSubscriptionModuleAccess, hasPlatformAccess, type PlatformKey } from "@/hooks/use-subscription-module-access"
 
-const platforms = [
-  { label: "CubeSight", href: "/cubesight", icon: Eye, match: (path: string) => path.startsWith("/cubesight") },
-  { label: "CubeX", href: "/cubex", icon: Shield, match: (path: string) => path.startsWith("/cubex") },
-  { label: "CubeIntel", href: "/cubeintel", icon: Database, match: (path: string) => path.startsWith("/cubeintel") },
+const platforms: Array<{
+  label: string
+  href: string
+  icon: typeof Eye
+  platformKey?: PlatformKey
+  match: (path: string) => boolean
+  disabled?: boolean
+}> = [
+  { label: "CubeSight", href: "/cubesight", icon: Eye, platformKey: "EASM", match: (path: string) => path.startsWith("/cubesight") },
+  { label: "CubeX", href: "/cubex", icon: Shield, platformKey: "DRP", match: (path: string) => path.startsWith("/cubex") },
+  { label: "CubeIntel", href: "/cubeintel", icon: Database, platformKey: "CUBEINTEL", match: (path: string) => path.startsWith("/cubeintel") },
   { label: "CubeVISION", href: "/cubevision", icon: Sparkles, match: () => false, disabled: true },
 ]
 
 export const PlatformSwitcher = memo(function PlatformSwitcher() {
   const pathname = usePathname()
+  const { isInternal } = usePermissions()
+  const { allowedByProduct } = useSubscriptionModuleAccess()
 
-  const platformItems = useMemo(
-    () =>
-      platforms.map((platform) => ({
+  const platformItems = useMemo(() => {
+    return platforms.map((platform) => {
+      const hasAccess = !platform.platformKey || isInternal || hasPlatformAccess(allowedByProduct, platform.platformKey)
+      return {
         ...platform,
         isActive: platform.match(pathname),
-      })),
-    [pathname],
-  )
+        isLocked: !platform.disabled && !hasAccess,
+      }
+    })
+  }, [pathname, isInternal, allowedByProduct])
 
   return (
     <nav className="hidden items-center rounded-full border border-border/70 bg-muted/30 p-1 md:flex">
@@ -32,13 +46,38 @@ export const PlatformSwitcher = memo(function PlatformSwitcher() {
         const isActive = platform.isActive
         if (platform.disabled) {
           return (
-            <span
-              key={platform.label}
-              className="flex min-w-[96px] items-center justify-center gap-2 rounded-full px-3 py-1 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground opacity-60"
-            >
-              <Icon className="h-3.5 w-3.5" />
-              {platform.label}
-            </span>
+            <Tooltip key={platform.label}>
+              <TooltipTrigger asChild>
+                <span
+                  className="flex min-w-[96px] cursor-default items-center justify-center gap-2 rounded-full px-3 py-1 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground opacity-60"
+                  aria-label={`${platform.label} (coming soon)`}
+                >
+                  <Icon className="h-3.5 w-3.5 shrink-0" />
+                  {platform.label}
+                </span>
+              </TooltipTrigger>
+              <TooltipContent>
+                <p>Coming soon</p>
+              </TooltipContent>
+            </Tooltip>
+          )
+        }
+        if (platform.isLocked) {
+          return (
+            <Tooltip key={platform.label}>
+              <TooltipTrigger asChild>
+                <span
+                  className="flex min-w-[96px] cursor-default items-center justify-center gap-2 rounded-full px-3 py-1 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground opacity-60 pointer-events-auto"
+                  aria-label={`${platform.label} (not in subscription)`}
+                >
+                  <Lock className="h-3.5 w-3.5 shrink-0" />
+                  {platform.label}
+                </span>
+              </TooltipTrigger>
+              <TooltipContent>
+                <p>Not part of your subscription</p>
+              </TooltipContent>
+            </Tooltip>
           )
         }
         return (

@@ -13,6 +13,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Textarea } from "@/components/ui/textarea"
 import { Building2, Loader2, Scan } from "lucide-react"
 import { usePermissions } from "@/hooks/use-permissions"
+import { useCurrentUserProfile } from "@/hooks/use-current-user-profile"
 import { apiClient } from "@/lib/api-client"
 import { toast } from "sonner"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
@@ -59,6 +60,8 @@ export default function OrganizationDetailPage({ params }: { params: Promise<{ i
   const router = useRouter()
   const urlParams = useParams()
   const { canEditOrganization } = usePermissions()
+  const { isClient: isClientUser } = usePermissions()
+  const { profile, isLoading: profileLoading } = useCurrentUserProfile()
   const idFromRoute = (urlParams?.id as string) ?? null
   const [activeTab, setActiveTab] = useState("overview")
   const [organization, setOrganization] = useState<Organization | null>(null)
@@ -84,6 +87,32 @@ export default function OrganizationDetailPage({ params }: { params: Promise<{ i
   useEffect(() => {
     params.then(setResolvedParams)
   }, [params])
+
+  // Client users: only allow viewing organizations in their accessible list
+  useEffect(() => {
+    if (!resolvedParams?.id || !isClientUser || profileLoading || !profile?.id) return
+    const checkAccess = async () => {
+      try {
+        const res = await apiClient.get<Array<{ id?: number; org_id?: number | string; organization_id?: number | string }>>(
+          `/organizations/user/${profile.id}/accessible`
+        )
+        const list = Array.isArray(res?.data) ? res.data : []
+        const idStr = resolvedParams.id
+        const isAccessible = list.some(
+          (org) =>
+            String(org.id) === idStr ||
+            String(org.org_id) === idStr ||
+            String(org.organization_id) === idStr
+        )
+        if (!isAccessible) {
+          router.replace('/global-settings/organizations')
+        }
+      } catch {
+        router.replace('/global-settings/organizations')
+      }
+    }
+    checkAccess()
+  }, [resolvedParams?.id, isClientUser, profileLoading, profile?.id, router])
 
   // Helper function to get org_id from organization response (prioritize org_id field)
   const getOrgIdFromOrganization = useCallback((org: Organization | null): string | number | null => {
@@ -532,7 +561,9 @@ export default function OrganizationDetailPage({ params }: { params: Promise<{ i
           <Card>
             <CardHeader className="flex flex-col gap-2 md:flex-row md:items-center md:justify-between">
               <CardTitle>Domains & Brand Names</CardTitle>
-              <Button size="sm" onClick={() => setIsAddDomainDialogOpen(true)}>Add Domain</Button>
+              {canEditOrganization && (
+                <Button size="sm" onClick={() => setIsAddDomainDialogOpen(true)}>Add Domain</Button>
+              )}
             </CardHeader>
             <CardContent>
               <div className="rounded-lg border border-border bg-card/60">
@@ -566,7 +597,7 @@ export default function OrganizationDetailPage({ params }: { params: Promise<{ i
                             <TableCell>
                               {domain.fromRawData ? (
                                 <span className="text-xs text-muted-foreground">From Organization Data</span>
-                              ) : (
+                              ) : canEditOrganization ? (
                                 <Button 
                                   size="sm" 
                                   variant="ghost"
@@ -574,6 +605,8 @@ export default function OrganizationDetailPage({ params }: { params: Promise<{ i
                                 >
                                   Remove
                                 </Button>
+                              ) : (
+                                <span className="text-xs text-muted-foreground">—</span>
                               )}
                             </TableCell>
                           </TableRow>
@@ -597,7 +630,7 @@ export default function OrganizationDetailPage({ params }: { params: Promise<{ i
           <Card>
             <CardHeader className="flex flex-col gap-2 md:flex-row md:items-center md:justify-between">
               <CardTitle>Whitelisted Social Profiles</CardTitle>
-              <Button size="sm">Add Profile</Button>
+              {canEditOrganization && <Button size="sm">Add Profile</Button>}
             </CardHeader>
             <CardContent className="space-y-3">
               <p className="text-sm text-muted-foreground">Whitelist functionality coming soon</p>
@@ -613,26 +646,30 @@ export default function OrganizationDetailPage({ params }: { params: Promise<{ i
             <CardContent className="grid gap-4 md:grid-cols-2">
               <div className="space-y-2">
                 <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">SLA Tier</p>
-                <Select defaultValue="Gold">
-                  <SelectTrigger>
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {["Bronze", "Silver", "Gold", "Platinum"].map((tier) => (
-                      <SelectItem key={tier} value={tier}>
-                        {tier}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+                {canEditOrganization ? (
+                  <Select defaultValue="Gold">
+                    <SelectTrigger>
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {["Bronze", "Silver", "Gold", "Platinum"].map((tier) => (
+                        <SelectItem key={tier} value={tier}>
+                          {tier}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                ) : (
+                  <p className="text-sm text-muted-foreground">Gold</p>
+                )}
               </div>
               <div className="space-y-2">
                 <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Grace Days</p>
-                <Input defaultValue="14" />
+                {canEditOrganization ? <Input defaultValue="14" /> : <p className="text-sm text-muted-foreground">14</p>}
               </div>
               <div className="space-y-2 md:col-span-2">
                 <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Notes</p>
-                <Textarea rows={3} placeholder="Policy notes or SLA exceptions" />
+                {canEditOrganization ? <Textarea rows={3} placeholder="Policy notes or SLA exceptions" /> : <p className="text-sm text-muted-foreground">—</p>}
               </div>
             </CardContent>
           </Card>
@@ -646,21 +683,26 @@ export default function OrganizationDetailPage({ params }: { params: Promise<{ i
             <CardContent className="space-y-4">
               <div className="space-y-2">
                 <Label htmlFor="scanFrequency">Frequency</Label>
-                <Select value={scanFrequency} onValueChange={setScanFrequency}>
-                  <SelectTrigger id="scanFrequency" className="w-full md:w-[300px]">
-                    <SelectValue placeholder="Select frequency" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="hourly">Hourly</SelectItem>
-                    <SelectItem value="daily">Daily</SelectItem>
-                    <SelectItem value="weekly">Weekly</SelectItem>
-                    <SelectItem value="monthly">Monthly</SelectItem>
-                  </SelectContent>
-                </Select>
+                {canEditOrganization ? (
+                  <Select value={scanFrequency} onValueChange={setScanFrequency}>
+                    <SelectTrigger id="scanFrequency" className="w-full md:w-[300px]">
+                      <SelectValue placeholder="Select frequency" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="hourly">Hourly</SelectItem>
+                      <SelectItem value="daily">Daily</SelectItem>
+                      <SelectItem value="weekly">Weekly</SelectItem>
+                      <SelectItem value="monthly">Monthly</SelectItem>
+                    </SelectContent>
+                  </Select>
+                ) : (
+                  <p className="text-sm text-muted-foreground capitalize">{scanFrequency}</p>
+                )}
                 <p className="text-xs text-muted-foreground">
                   Set how often the initial scan should run for this organization.
                 </p>
               </div>
+              {canEditOrganization && (
               <div className="pt-4">
                 <Button
                   onClick={async () => {
@@ -948,6 +990,7 @@ export default function OrganizationDetailPage({ params }: { params: Promise<{ i
                   )}
                 </Button>
               </div>
+              )}
             </CardContent>
           </Card>
         </TabsContent>

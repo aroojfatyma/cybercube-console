@@ -4,7 +4,7 @@ import Link from "next/link"
 import { usePathname } from "next/navigation"
 
 const labelMap: Record<string, string> = {
-  "global-settings": "Global Settings",
+  "global-settings": "Settings",
   organizations: "Organizations",
   subscriptions: "Subscriptions",
   users: "Users",
@@ -27,7 +27,7 @@ export function GlobalSettingsBreadcrumb() {
       </Link>
       <span className="flex-shrink-0">→</span>
       <Link href="/global-settings" className="hover:text-foreground truncate">
-        Global Settings
+        Settings
       </Link>
       {section && (
         <>

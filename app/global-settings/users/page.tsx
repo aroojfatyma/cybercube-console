@@ -25,11 +25,13 @@ import { extractArrayData, extractDomainsFromRawData } from "@/lib/api-utils"
 import { subscriptionProductCatalog } from "@/lib/subscription-product-catalog"
 import { toast } from "sonner"
 import { useAuth } from "@/contexts/auth-context"
+import { usePermissions } from "@/hooks/use-permissions"
 import { useCurrentUserProfile } from "@/hooks/use-current-user-profile"
 import { DeleteConfirmationModal } from "@/components/shared/delete-confirmation-modal"
 
 interface User {
   id?: number
+  userId?: number
   firstname?: string
   lastname?: string
   username?: string
@@ -43,6 +45,8 @@ interface User {
   phone?: string
   linkedin?: string
   subscription?: string
+  /** Subscription ID from API (used to resolve subscription name from subscriptions list) */
+  scopeId?: number
   scopeSummary?: string
   scopes?: string[]
   organization?: any
@@ -96,7 +100,8 @@ export default function GlobalUsersPage() {
   const [isLoadingSubscriptions, setIsLoadingSubscriptions] = useState(false)
   const fetchingSubscriptionsRef = useRef(false)
   const { user: currentUser } = useAuth()
-  const { profile: currentUserProfile, isLoading: profileLoading, isClientUser: isCurrentUserClient } = useCurrentUserProfile()
+  const { isClient: isClientByRole } = usePermissions()
+  const { profile: currentUserProfile, isLoading: profileLoading } = useCurrentUserProfile()
   const canDeleteUsers = Boolean(
     currentUser?.role &&
       (String(currentUser.role).toLowerCase().includes("internal") || String(currentUser.role).toLowerCase().includes("admin"))
@@ -105,38 +110,43 @@ export default function GlobalUsersPage() {
   const [deleteUserModalOpen, setDeleteUserModalOpen] = useState(false)
   const [isDeletingUser, setIsDeletingUser] = useState(false)
   const [deleteUserError, setDeleteUserError] = useState<string | null>(null)
+  const [clientSubscription, setClientSubscription] = useState("")
+  const [clientSubscriptionId, setClientSubscriptionId] = useState<string | number>("")
 
   const fetchUsers = useCallback(async () => {
-    // Prevent duplicate calls
-    if (fetchingUsersRef.current) {
-      return
-    }
-    
+    if (fetchingUsersRef.current) return
     fetchingUsersRef.current = true
     setIsLoading(true)
-    
     try {
-      const subscriptionId = isCurrentUserClient && currentUserProfile?.subscriptionId
-        ? String(currentUserProfile.subscriptionId)
-        : undefined
-      const url = subscriptionId ? `/users?subscriptionId=${subscriptionId}` : '/users'
-      const response = await apiClient.get<User[]>(url)
-      
+      // Backend returns user-scoped list: INTERNAL = all users, CLIENT = subscription-based only
+      const response = await apiClient.get<User[]>('/users/list')
       if (response.error) {
         toast.error(response.error || 'Failed to fetch users')
         setAllUsers([])
       } else {
-        const userList = extractArrayData(response).map(user => ({
+        const rawList = extractArrayData(response)
+        const byUserId = new Map<number, any>()
+        for (const row of rawList) {
+          const uid = row.userId ?? row.id
+          if (uid != null && !byUserId.has(uid)) byUserId.set(uid, row)
+        }
+        const deduped = Array.from(byUserId.values())
+        const role = (u: any) => u.role
+        const listType = (u: any) => (role(u) == null || role(u) === '' ? 'Internal' : 'Client')
+        const userList = deduped.map((user: any) => ({
           ...user,
-          name: user.firstname && user.lastname 
-            ? `${user.firstname} ${user.lastname}` 
+          id: user.id ?? user.userId,
+          name: user.firstname && user.lastname
+            ? `${user.firstname} ${user.lastname}`
             : user.firstname || user.lastname || user.username || user.email || 'Unknown',
-          type: user.userType || user.type || 'Client',
-          status: user.status || (user.isTotpEnabled ? 'Active' : 'Inactive'),
-          mfa: user.isTotpEnabled || false,
-          subscription: user.subscription || 'N/A',
-          scopeSummary: user.scopeSummary || 'N/A',
-          scopes: user.scopes || [],
+          type: user.userType ?? user.type ?? listType(user),
+          userType: user.userType ?? user.type ?? listType(user),
+          status: user.status ?? (user.isTotpEnabled ? 'Active' : 'Inactive'),
+          mfa: user.isTotpEnabled ?? false,
+          scopeId: user.scopeId != null ? Number(user.scopeId) : undefined,
+          subscription: user.subscription ?? 'N/A',
+          scopeSummary: user.scopeSummary ?? 'N/A',
+          scopes: user.scopes ?? [],
         }))
         setAllUsers(userList)
       }
@@ -147,7 +157,7 @@ export default function GlobalUsersPage() {
       setIsLoading(false)
       fetchingUsersRef.current = false
     }
-  }, [isCurrentUserClient, currentUserProfile?.subscriptionId])
+  }, [])
 
   const fetchSubscriptions = useCallback(async () => {
     // Prevent duplicate calls
@@ -159,7 +169,7 @@ export default function GlobalUsersPage() {
     setIsLoadingSubscriptions(true)
     
     try {
-      const url = isCurrentUserClient ? '/auth/me/subscriptions' : '/subscriptions'
+      const url = isClientByRole ? '/auth/me/subscriptions' : '/subscriptions'
       const response = await apiClient.get<Subscription[]>(url)
       
       if (response.error) {
@@ -198,7 +208,13 @@ export default function GlobalUsersPage() {
             seatsTotal: sub.seatTotal ?? sub.seatsTotal ?? sub.numberOfUsers ?? 0,
           }
         })
-        setSubscriptions(subList)
+        // Deduplicate by id so the same subscription does not appear multiple times
+        const byId = new Map<string, (typeof subList)[0]>()
+        for (const sub of subList) {
+          const id = String((sub as { id?: string }).id ?? (sub as { name?: string }).name ?? '')
+          if (id && !byId.has(id)) byId.set(id, sub)
+        }
+        setSubscriptions(Array.from(byId.values()))
       }
     } catch (err: any) {
       toast.error(err.message || 'Failed to fetch subscriptions')
@@ -207,13 +223,12 @@ export default function GlobalUsersPage() {
       setIsLoadingSubscriptions(false)
       fetchingSubscriptionsRef.current = false
     }
-  }, [isCurrentUserClient])
+  }, [isClientByRole])
 
   useEffect(() => {
-    if (isCurrentUserClient && profileLoading) return
     fetchUsers()
     fetchSubscriptions()
-  }, [fetchUsers, fetchSubscriptions, isCurrentUserClient, profileLoading])
+  }, [fetchUsers, fetchSubscriptions])
 
   // Set initial subscription when subscriptions are loaded
   useEffect(() => {
@@ -238,8 +253,6 @@ export default function GlobalUsersPage() {
   const [internalSubscription, setInternalSubscription] = useState("")
   const [internalSubscriptionId, setInternalSubscriptionId] = useState<string | number>("")
 
-  const [clientSubscription, setClientSubscription] = useState("")
-  const [clientSubscriptionId, setClientSubscriptionId] = useState<string | number>("")
   const [clientEmail, setClientEmail] = useState("")
   const [clientPhone, setClientPhone] = useState("")
   const [clientFullName, setClientFullName] = useState("")
@@ -296,20 +309,29 @@ export default function GlobalUsersPage() {
   // Check seat availability from credit balance (user_seats) instead of subscription fields
   const seatAvailable = userSeatsBalance !== null && userSeatsBalance > 0
 
-  // Filter users by type (internal vs client)
+  /** Resolve subscription name for the user list (API returns scopeId; we map to subscription name from subscriptions list). */
+  const getSubscriptionDisplayName = useCallback((u: User): string => {
+    if (u.scopeId != null) {
+      const sub = subscriptions.find((s) => String(s.id) === String(u.scopeId))
+      if (sub?.name) return sub.name
+    }
+    return u.subscription ?? 'N/A'
+  }, [subscriptions])
+
+  // For client users: show all users (backend already returns subscription-scoped list). No internal/client tab filter.
   const users = useMemo(() => {
+    if (isClientByRole) return allUsers
     if (activeTab === "internal") {
       return allUsers.filter(user => {
-        const userType = user.userType || user.type || ''
-        return userType.toLowerCase() === 'internal' || userType.toLowerCase().includes('internal')
-      })
-    } else {
-      return allUsers.filter(user => {
-        const userType = user.userType || user.type || ''
-        return userType.toLowerCase() === 'client' || (!userType.toLowerCase().includes('internal') && userType !== '')
+        const ut = user.userType || user.type || ''
+        return ut.toLowerCase() === 'internal' || ut.toLowerCase().includes('internal')
       })
     }
-  }, [allUsers, activeTab])
+    return allUsers.filter(user => {
+      const ut = user.userType || user.type || ''
+      return ut.toLowerCase() === 'client' || (!ut.toLowerCase().includes('internal') && ut !== '')
+    })
+  }, [allUsers, activeTab, isClientByRole])
 
   const filteredUsers = useMemo(() => {
     const query = searchQuery.trim().toLowerCase()
@@ -518,10 +540,11 @@ export default function GlobalUsersPage() {
       if (!response.error && response.data) {
         const balances = Array.isArray(response.data) ? response.data : []
         // Find user_seats credit balance (can be from DRP or EASM product)
-        const userSeatsBalance = balances.find((b: any) => 
-          b.creditType === 'user_seats' || b.creditType === 'USER_SEATS'
+        const userSeatsEntry = balances.find((b: any) =>
+          (b.creditType ?? '').toLowerCase() === 'user_seats'
         )
-        setUserSeatsBalance(userSeatsBalance?.balance ?? 0)
+        const remaining = userSeatsEntry?.remaining ?? userSeatsEntry?.balance
+        setUserSeatsBalance(typeof remaining === 'number' ? remaining : 0)
       } else {
         setUserSeatsBalance(null)
       }
@@ -697,6 +720,22 @@ export default function GlobalUsersPage() {
       <Card>
         <CardContent className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 sm:gap-4 p-3 sm:p-4">
           <div className="flex flex-wrap items-center gap-2 sm:gap-3 w-full sm:w-auto">
+            {!isClientByRole && subscriptions.length > 0 ? (
+              <div className="w-full sm:w-[220px] md:w-[260px]">
+                <SearchableSubscriptionSelect
+                  value={clientSubscription}
+                  onValueChange={(value) => {
+                    setClientSubscription(value)
+                    const selected = subscriptions.find((sub) => (sub.name || sub.subscriptionName) === value)
+                    setClientSubscriptionId(selected?.id ?? "")
+                  }}
+                  subscriptions={subscriptions}
+                  isLoading={isLoadingSubscriptions}
+                  placeholder="Subscription (scope list)"
+                  triggerClassName="h-9 sm:h-10 w-full text-sm"
+                />
+              </div>
+            ) : null}
             <Input
               value={searchQuery}
               onChange={(event) => setSearchQuery(event.target.value)}
@@ -715,18 +754,20 @@ export default function GlobalUsersPage() {
                 ))}
               </SelectContent>
             </Select>
-            <Select value={typeFilter} onValueChange={setTypeFilter}>
-              <SelectTrigger className="h-9 sm:h-10 w-full sm:w-[120px] md:w-[160px] text-sm">
-                <SelectValue placeholder="User Type" />
-              </SelectTrigger>
-              <SelectContent>
-                {["All", "Internal", "Client"].map((type) => (
-                  <SelectItem key={type} value={type}>
-                    {type}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+            {!isClientByRole && (
+              <Select value={typeFilter} onValueChange={setTypeFilter}>
+                <SelectTrigger className="h-9 sm:h-10 w-full sm:w-[120px] md:w-[160px] text-sm">
+                  <SelectValue placeholder="User Type" />
+                </SelectTrigger>
+                <SelectContent>
+                  {["All", "Internal", "Client"].map((type) => (
+                    <SelectItem key={type} value={type}>
+                      {type}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            )}
             <Select value={statusFilter} onValueChange={setStatusFilter}>
               <SelectTrigger className="h-9 sm:h-10 w-full sm:w-[120px] md:w-[160px] text-sm">
                 <SelectValue placeholder="Status" />
@@ -743,10 +784,10 @@ export default function GlobalUsersPage() {
           <Button
             onClick={() => {
               setIsCreateOpen(true)
-              setUserType(activeTab === "internal" ? "internal" : "client")
+              setUserType(isClientByRole ? "client" : (activeTab === "internal" ? "internal" : "client"))
               setStepIndex(0)
               // Set initial subscription for client users
-              if (activeTab === "client") {
+              if (isClientByRole || activeTab === "client") {
                 const firstActiveSub = subscriptions.find(sub => 
                   (sub.status || '').toLowerCase() === 'active'
                 )
@@ -761,11 +802,13 @@ export default function GlobalUsersPage() {
         </CardContent>
       </Card>
 
-      <Tabs value={activeTab} onValueChange={setActiveTab}>
-        <TabsList className="flex flex-wrap">
-          <TabsTrigger value="internal">Internal Users</TabsTrigger>
-          <TabsTrigger value="client">Client Users</TabsTrigger>
-        </TabsList>
+      <Tabs value={isClientByRole ? "client" : activeTab} onValueChange={isClientByRole ? () => {} : setActiveTab}>
+        {!isClientByRole && (
+          <TabsList className="flex flex-wrap">
+            <TabsTrigger value="internal">Internal Users</TabsTrigger>
+            <TabsTrigger value="client">Client Users</TabsTrigger>
+          </TabsList>
+        )}
 
         <TabsContent value="internal" className="mt-4 space-y-4">
           <Card>
@@ -831,8 +874,10 @@ export default function GlobalUsersPage() {
                             </TableCell>
                             <TableCell className="text-muted-foreground">
                               <div className="space-y-1">
-                                <p>{user.subscription || 'N/A'}</p>
-                                <p className="text-xs text-muted-foreground">{user.scopeSummary || 'N/A'}</p>
+                                <p>{getSubscriptionDisplayName(user)}</p>
+                                {user.scopeSummary && user.scopeSummary.trim() && user.scopeSummary !== 'N/A' && (
+                                  <p className="text-xs text-muted-foreground">{user.scopeSummary}</p>
+                                )}
                                 {user.scopes && user.scopes.length > 0 && (
                                   <Popover>
                                     <PopoverTrigger asChild>
@@ -942,8 +987,10 @@ export default function GlobalUsersPage() {
           <Card>
             <CardHeader className="flex flex-col gap-2 sm:gap-3 sm:flex-row sm:items-center sm:justify-between">
               <div className="min-w-0 flex-1">
-                <CardTitle className="text-base sm:text-lg">Client Users</CardTitle>
-                <p className="text-xs sm:text-sm text-muted-foreground">Client users are scoped by subscription.</p>
+                <CardTitle className="text-base sm:text-lg">{isClientByRole ? "Users" : "Client Users"}</CardTitle>
+                <p className="text-xs sm:text-sm text-muted-foreground">
+                  {isClientByRole ? "Users associated with your subscription(s)." : "Client users are scoped by subscription."}
+                </p>
               </div>
             </CardHeader>
             <CardContent className="space-y-3 sm:space-y-4">
@@ -1002,8 +1049,10 @@ export default function GlobalUsersPage() {
                             </TableCell>
                             <TableCell className="text-muted-foreground">
                               <div className="space-y-1">
-                                <p>{user.subscription || 'N/A'}</p>
-                                <p className="text-xs text-muted-foreground">{user.scopeSummary || 'N/A'}</p>
+                                <p>{getSubscriptionDisplayName(user)}</p>
+                                {user.scopeSummary && user.scopeSummary.trim() && user.scopeSummary !== 'N/A' && (
+                                  <p className="text-xs text-muted-foreground">{user.scopeSummary}</p>
+                                )}
                                 {user.scopes && user.scopes.length > 0 && (
                                   <Popover>
                                     <PopoverTrigger asChild>
@@ -1787,11 +1836,11 @@ export default function GlobalUsersPage() {
                         </div>
                       ) : userSeatsBalance !== null && !seatAvailable ? (
                         <p className="text-xs text-amber-200">
-                          Seat capacity reached ({userSeatsBalance} remaining). Invite blocked.
+                          User seat limit reached for this subscription.
                         </p>
                       ) : userSeatsBalance !== null && seatAvailable ? (
                         <p className="text-xs text-emerald-200">
-                          {userSeatsBalance} credit seat{userSeatsBalance !== 1 ? 's' : ''} available for invite.
+                          {userSeatsBalance} seat{userSeatsBalance !== 1 ? 's' : ''} available for invite.
                         </p>
                       ) : null
                     )}
@@ -2202,7 +2251,7 @@ export default function GlobalUsersPage() {
                 </div>
                 <div className="space-y-2">
                   <Label>Subscription</Label>
-                  <p className="text-sm font-medium">{viewingUser.subscription || 'N/A'}</p>
+                  <p className="text-sm font-medium">{getSubscriptionDisplayName(viewingUser)}</p>
                 </div>
               </div>
               {viewingUser.scopes && viewingUser.scopes.length > 0 && (

@@ -134,12 +134,13 @@ export default function OnDemandAnalysisPage() {
       return
     }
     let cancelled = false
-    apiClient.get<Array<{ creditType?: string; balance?: number }>>(`/subscriptions/${subscriptionId}/credits/balances`).then((res) => {
+    apiClient.get<Array<{ creditType?: string; balance?: number; remaining?: number }>>(`/subscriptions/${subscriptionId}/credits/balances`).then((res) => {
       if (cancelled || res.error || !Array.isArray(res.data)) return
       const custom = res.data.find(
-        (b) => b.creditType === "custom_analysis" || b.creditType === "CUSTOM_ANALYSIS"
+        (b) => (b.creditType ?? "").toLowerCase() === "custom_analysis"
       )
-      setCustomAnalysisBalance(custom?.balance ?? 0)
+      const rem = custom?.remaining ?? custom?.balance
+      setCustomAnalysisBalance(typeof rem === "number" ? rem : 0)
     })
     return () => { cancelled = true }
   }, [profileUserType, subscriptionId])

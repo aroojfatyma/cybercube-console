@@ -60,13 +60,24 @@ export function SearchableSubscriptionSelect({
 }: SearchableSubscriptionSelectProps) {
   const [open, setOpen] = React.useState(false)
 
+  // Deduplicate by id so the same subscription never appears twice
+  const uniqueSubscriptions = React.useMemo(() => {
+    const seen = new Set<string | number>()
+    return subscriptions.filter((sub) => {
+      const id = sub.id ?? sub.name ?? sub.subscriptionName ?? ""
+      if (seen.has(id)) return false
+      seen.add(id)
+      return true
+    })
+  }, [subscriptions])
+
   const activeSubs = React.useMemo(
-    () => subscriptions.filter((sub) => (sub.status || "").toLowerCase() === "active"),
-    [subscriptions]
+    () => uniqueSubscriptions.filter((sub) => (sub.status || "").toLowerCase() === "active"),
+    [uniqueSubscriptions]
   )
   const otherSubs = React.useMemo(
-    () => subscriptions.filter((sub) => (sub.status || "").toLowerCase() !== "active"),
-    [subscriptions]
+    () => uniqueSubscriptions.filter((sub) => (sub.status || "").toLowerCase() !== "active"),
+    [uniqueSubscriptions]
   )
   const sortedSubscriptions = React.useMemo(
     () => [...activeSubs, ...otherSubs],
@@ -108,10 +119,13 @@ export function SearchableSubscriptionSelect({
           )}
         </Button>
       </PopoverTrigger>
-      <PopoverContent className="w-[var(--radix-popover-trigger-width)] p-0" align="start">
-        <Command shouldFilter={true}>
-          <CommandInput placeholder="Search subscriptions..." className="h-9" />
-          <CommandList>
+      <PopoverContent
+        className="w-[var(--radix-popover-trigger-width)] max-h-[min(400px,70vh)] flex flex-col overflow-hidden p-0"
+        align="start"
+      >
+        <Command className="flex flex-col overflow-hidden" shouldFilter={true}>
+          <CommandInput placeholder="Search subscriptions..." className="h-9 shrink-0" />
+          <CommandList className="max-h-[300px] min-h-0 shrink overflow-y-auto">
             <CommandEmpty>No subscription found.</CommandEmpty>
             <CommandGroup>
               {sortedSubscriptions.map((sub) => {

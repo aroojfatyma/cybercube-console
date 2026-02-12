@@ -841,6 +841,32 @@ export default function ThreatsHubPage() {
     if (isRequestingTakedown) return
     setIsRequestingTakedown(true)
     try {
+      // Enforce takedown credits: block when 0 remaining
+      const subRes = await apiClient.get<Array<{ id?: number | string }>>("/auth/me/subscriptions")
+      const subList = Array.isArray((subRes as { data?: unknown }).data) ? (subRes as { data: Array<{ id?: number | string }> }).data : []
+      let takedownBalance: number | null = null
+      for (const sub of subList) {
+        const subId = sub.id != null ? String(sub.id) : null
+        if (!subId) continue
+        const balRes = await apiClient.get<Array<{ creditType?: string; balance?: number; remaining?: number }>>(`/subscriptions/${subId}/credits/balances`)
+        const balances = Array.isArray((balRes as { data?: unknown }).data) ? (balRes as { data: Array<{ creditType?: string; balance?: number; remaining?: number }> }).data : []
+        const takedown = balances.find((b) => (b.creditType ?? "").toLowerCase() === "takedown")
+        if (takedown != null) {
+          const rem = takedown.remaining ?? takedown.balance
+          takedownBalance = typeof rem === "number" ? rem : 0
+          break
+        }
+      }
+      if (takedownBalance !== null && takedownBalance <= 0) {
+        toast({
+          title: "Takedown request limit reached",
+          description: "Takedown request limit reached.",
+          variant: "destructive",
+        })
+        setIsRequestingTakedown(false)
+        return
+      }
+
       const response = await apiClient.patch(
         `/organizations/threat/${encodeURIComponent(incidentId)}`,
         { threatStatus: "work in progress" },

@@ -21,6 +21,7 @@ import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
 import { useSidebarState } from "@/hooks/use-sidebar-state"
 import { useAuth } from "@/contexts/auth-context"
+import { usePermissions } from "@/hooks/use-permissions"
 import { useSubscriptionModuleAccess, isModuleAllowed } from "@/hooks/use-subscription-module-access"
 
 // Utility function to calculate user initials
@@ -86,6 +87,7 @@ export function CubeXSidebar() {
   const { open, toggle } = useSidebarState()
   const { user } = useAuth()
   const { theme } = useTheme()
+  const { isInternal } = usePermissions()
   const { allowedByProduct } = useSubscriptionModuleAccess()
 
   const userInitials = useMemo(() => getUserInitials(user), [user])
@@ -161,7 +163,7 @@ export function CubeXSidebar() {
             </p>
             <div className="space-y-1">
               {group.items
-                .filter((item) => isModuleAllowed(allowedByProduct, DRP_PRODUCT, item.moduleKey ?? ""))
+                .filter((item) => isInternal || isModuleAllowed(allowedByProduct, DRP_PRODUCT, item.moduleKey ?? ""))
                 .map((item) => {
                 const Icon = item.icon
                 const isActive = pathname === item.href

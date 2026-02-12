@@ -216,7 +216,7 @@
     left: var(--sidebar-offset) !important;
   }
   
-  /* Global settings specific sidebar offset */
+  /* Settings area sidebar offset */
   :root .global-settings-content {
     margin-left: var(--sidebar-offset) !important;
     transition: margin-left 0.3s cubic-bezier(0.4, 0, 0.2, 1);
@@ -628,6 +628,40 @@
 }
 .stream-animate {
   animation: stream-draw 2.2s ease-out forwards;
+}
+
+/* Custom scrollbar for dashboard and card scroll areas */
+.custom-scrollbar {
+  scroll-behavior: smooth;
+  scrollbar-width: thin;
+  scrollbar-color: var(--border) transparent;
+}
+.custom-scrollbar::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+.custom-scrollbar::-webkit-scrollbar-track {
+  background: transparent;
+  border-radius: 3px;
+}
+.custom-scrollbar::-webkit-scrollbar-thumb {
+  background: var(--border);
+  border-radius: 3px;
+}
+.custom-scrollbar::-webkit-scrollbar-thumb:hover {
+  background: var(--muted-foreground);
+}
+.custom-scrollbar::-webkit-scrollbar-thumb:active {
+  background: var(--muted-foreground);
+}
+
+/* Hide scrollbar but keep scroll (e.g. sidebar) */
+.no-scrollbar {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
 }
 
 /* Dashboard cards - exact copy from modern-dashboard-animation */

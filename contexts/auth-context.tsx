@@ -6,6 +6,7 @@ import { apiClient } from '@/lib/api-client'
 import { toast } from 'sonner'
 import { useAppDispatch, useAppSelector } from '@/store/hooks'
 import { setAuth, clearAuth, setLoading as setAuthLoading } from '@/store/slices/authSlice'
+import { clearCache } from '@/store/slices/apiCacheSlice'
 
 interface User {
   id: string
@@ -141,29 +142,21 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const logout = () => {
     // Clear Redux state
     dispatch(clearAuth())
-    
+    // Clear API cache (in-memory and any cached request data)
+    dispatch(clearCache())
+
     // Clear user state
     setUser(null)
-    
+
     // Remove auth token
     apiClient.removeAuthToken()
-    
-    // Clear all stored authentication data (for backward compatibility)
+
+    // Clear all cache and stored data so the next user gets a clean slate
     if (typeof window !== 'undefined') {
-      localStorage.removeItem('cybercube_user')
-      localStorage.removeItem('cybercube_token')
-      localStorage.removeItem('cyber_cube_auth_token')
-      localStorage.removeItem('cybercube_refresh_token')
-      localStorage.removeItem('cybercube_organizations')
-      localStorage.removeItem('cyber_cube_login_data')
-      localStorage.removeItem('persisted_organization')
-      localStorage.removeItem('cybercube_token_backup')
-      localStorage.removeItem('cybercube_user_backup')
-      
-      // Clear sessionStorage as well
+      localStorage.clear()
       sessionStorage.clear()
     }
-    
+
     // Redirect to login page
     router.push('/login')
   }
