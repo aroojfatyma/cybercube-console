@@ -99,9 +99,9 @@ const navGroups: { title: string; items: NavItem[] }[] = [
     title: "Exposure Monitoring",
     items: [
       { icon: Activity, label: "Uptime Monitoring", href: "/monitoring", moduleKey: "uptime_monitoring" },
-      { icon: Globe2, label: "DNS Monitoring", href: "/monitoring/dns", moduleKey: "dns_monitoring" },
-      { icon: Eye, label: "Defacement Monitoring", href: "/monitoring/defacement", moduleKey: "defacement_monitoring" },
-      { icon: TrendingUp, label: "Emerging Risks", href: "/monitoring/emerging-risks", moduleKey: "emerging_risks" },
+      { icon: Globe2, label: "DNS Monitoring", href: "/dns", moduleKey: "dns_monitoring" },
+      { icon: Eye, label: "Defacement Monitoring", href: "/defacement", moduleKey: "defacement_monitoring" },
+      { icon: TrendingUp, label: "Emerging Risks", href: "/emerging-risks", moduleKey: "emerging_risks" },
     ],
   },
   {
@@ -214,8 +214,19 @@ const SidebarContent = memo(function SidebarContent({
                 .filter((item) => isInternal || isModuleAllowed(allowedByProduct, EASM_PRODUCT, item.moduleKey ?? ""))
                 .map((item) => {
                 const Icon = item.icon
-                // Check if pathname matches exactly or starts with the href (for sub-routes)
-                const isActive = pathname === item.href || (item.href !== "/" && pathname?.startsWith(item.href + "/"))
+                // Active = this item is the most specific match (longest href that matches pathname).
+                // Prevents e.g. /monitoring and /monitoring/emerging-risks both being active under Exposure Monitoring.
+                const visibleItems = navGroups.flatMap((g) => g.items).filter(
+                  (i) => isInternal || isModuleAllowed(allowedByProduct, EASM_PRODUCT, i.moduleKey ?? ""),
+                )
+                const matchingItem = pathname
+                  ? visibleItems
+                      .filter(
+                        (i) => pathname === i.href || (i.href !== "/" && pathname.startsWith(i.href + "/")),
+                      )
+                      .sort((a, b) => b.href.length - a.href.length)[0]
+                  : undefined
+                const isActive = matchingItem != null && item.href === matchingItem.href
                 return (
                   <Link 
                     key={item.href} 
