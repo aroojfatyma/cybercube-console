@@ -366,34 +366,53 @@ export default function EditSubscriptionPage() {
         }
       }
 
-      const creditAllocationsToSend = Object.entries(credits)
-        .filter(([, a]) => a.value > 0)
-        .map(([key, a]) => {
-          const isCubeSight = key.includes("cubesight")
-          const isCubeX = key.includes("cubex")
-          const product = isCubeSight ? "EASM" : isCubeX ? "DRP" : "CUBEINTEL"
-          let creditType = "user_seats"
-          if (key.includes("issues_rescan")) creditType = "issues_rescan"
-          else if (key.includes("third_party")) creditType = "third_party_watchlist"
-          else if (key.includes("vvip")) creditType = "vvip_profile"
-          else if (key.includes("takedown")) creditType = "takedown"
-          else if (key.includes("custom_analysis")) creditType = "custom_analysis"
-          return {
-            product,
-            creditType,
-            quantity: a.value,
-            unit: key.includes("seats") ? "seats" : "credits",
-            reason: a.reason || "initial_allocation",
-          }
-        })
-      if (creditAllocationsToSend.length > 0) {
+      // Send deltas so backend applies change instead of adding (e.g. 9 → 10 should become 10, not 19)
+      const initialCredits = initialData?.creditAllocations ?? defaultCreditAllocations()
+      const toAllocate: Array<{ product: string; creditType: string; quantity: number; unit: string; reason: string }> = []
+      const toAdjust: Array<{ product: string; creditType: string; delta: number; unit: string; reason: string }> = []
+
+      for (const [key, a] of Object.entries(credits)) {
+        const initialValue = initialCredits[key]?.value ?? 0
+        const delta = a.value - initialValue
+        if (delta === 0) continue
+
+        const isCubeSight = key.includes("cubesight")
+        const isCubeX = key.includes("cubex")
+        const product = isCubeSight ? "EASM" : isCubeX ? "DRP" : "CUBEINTEL"
+        let creditType = "user_seats"
+        if (key.includes("issues_rescan")) creditType = "issues_rescan"
+        else if (key.includes("third_party")) creditType = "third_party_watchlist"
+        else if (key.includes("vvip")) creditType = "vvip_profile"
+        else if (key.includes("takedown")) creditType = "takedown"
+        else if (key.includes("custom_analysis")) creditType = "custom_analysis"
+        const unit = key.includes("seats") ? "seats" : "credits"
+        const reason = a.reason || "subscription_edit"
+
+        if (delta > 0) {
+          toAllocate.push({ product, creditType, quantity: delta, unit, reason })
+        } else {
+          toAdjust.push({ product, creditType, delta, unit, reason })
+        }
+      }
+
+      if (toAllocate.length > 0) {
         try {
           await apiClient.post(`/subscriptions/${id}/credits/allocate`, {
-            allocations: creditAllocationsToSend,
+            allocations: toAllocate,
           })
         } catch (err: any) {
           const errorMsg = err?.response?.data?.message || err?.message || "Failed to allocate credits"
           toast.error(Array.isArray(errorMsg) ? errorMsg.join(". ") : errorMsg)
+          return
+        }
+      }
+      for (const adj of toAdjust) {
+        try {
+          await apiClient.post(`/subscriptions/${id}/credits/adjust`, adj)
+        } catch (err: any) {
+          const errorMsg = err?.response?.data?.message || err?.message || "Failed to adjust credits"
+          toast.error(Array.isArray(errorMsg) ? errorMsg.join(". ") : errorMsg)
+          return
         }
       }
 

@@ -208,7 +208,13 @@ export default function GlobalUsersPage() {
             seatsTotal: sub.seatTotal ?? sub.seatsTotal ?? sub.numberOfUsers ?? 0,
           }
         })
-        setSubscriptions(subList)
+        // Deduplicate by id so the same subscription does not appear multiple times
+        const byId = new Map<string, (typeof subList)[0]>()
+        for (const sub of subList) {
+          const id = String((sub as { id?: string }).id ?? (sub as { name?: string }).name ?? '')
+          if (id && !byId.has(id)) byId.set(id, sub)
+        }
+        setSubscriptions(Array.from(byId.values()))
       }
     } catch (err: any) {
       toast.error(err.message || 'Failed to fetch subscriptions')
