@@ -3,14 +3,9 @@ const nextConfig = {
   typescript: {
     ignoreBuildErrors: true,
   },
-  productionBrowserSourceMaps: false,
-  // Keep heavy optional deps out of server bundle (loaded at runtime from node_modules); reduces .next size for Amplify 220MB limit
-  serverExternalPackages: ['puppeteer-core', '@sparticuz/chromium', 'puppeteer', 'pg'],
   images: {
     unoptimized: true,
   },
-  // Deploy minimal bundle to stay under Amplify 220MB (standalone has no full node_modules in artifact)
-  output: "standalone",
   // Configure for AWS Amplify deployment
   trailingSlash: true,
   // Remove assetPrefix to let AWS Amplify handle asset serving automatically

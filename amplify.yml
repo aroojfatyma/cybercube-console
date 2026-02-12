@@ -37,7 +37,6 @@ frontend:
         - 'echo "Node version: $(node --version)"'
         - 'echo "NPM version: $(npm --version)"'
         - export NODE_ENV=production
-        - export NEXT_PRIVATE_STANDALONE=1
         
         # ============================================
         # S3 Configuration Environment Variables
@@ -105,16 +104,13 @@ frontend:
         # ============================================
         # OpenAI Configuration Environment Variables
         # ============================================
-        # Server-side OpenAI API key (used in API routes). Accept OPENAI_API_KEY or OPENAI_API_KEY_CUBEX.
+        # Server-side OpenAI API key (used in API routes)
         - |
           if [ -n "$OPENAI_API_KEY" ]; then
             export OPENAI_API_KEY="$OPENAI_API_KEY"
             echo "OPENAI_API_KEY is set (length: ${#OPENAI_API_KEY})"
-          elif [ -n "$OPENAI_API_KEY_CUBEX" ]; then
-            export OPENAI_API_KEY="$OPENAI_API_KEY_CUBEX"
-            echo "OPENAI_API_KEY is set from OPENAI_API_KEY_CUBEX (length: ${#OPENAI_API_KEY})"
           else
-            echo "WARNING: OPENAI_API_KEY and OPENAI_API_KEY_CUBEX not found in environment variables"
+            echo "WARNING: OPENAI_API_KEY not found in environment variables"
           fi
         # Client-side OpenAI API key (used in client components)
         - |
@@ -245,13 +241,6 @@ frontend:
         # Write environment variables into .env.production for Next.js SSR
         - printf "DEMO_ACCESS_PASSWORD=%s\n" "$DEMO_ACCESS_PASSWORD" >> .env.production
         - printf "FALCON_API_KEY=%s\n" "$FALCON_API_KEY" >> .env.production
-        # OpenAI (server-side: executive summary, incident report AI). Use OPENAI_API_KEY or OPENAI_API_KEY_CUBEX.
-        - |
-          if [ -n "$OPENAI_API_KEY" ]; then
-            printf "OPENAI_API_KEY=%s\n" "$OPENAI_API_KEY" >> .env.production
-          elif [ -n "$OPENAI_API_KEY_CUBEX" ]; then
-            printf "OPENAI_API_KEY=%s\n" "$OPENAI_API_KEY_CUBEX" >> .env.production
-          fi
         # S3 environment variables for upload API routes (screenshots, attachments)
         - |
           if [ -n "$S3_ACCESS_KEY_ID" ]; then
@@ -326,21 +315,15 @@ frontend:
         - echo "=== End Environment Variables Summary ==="
         
         - npm run build
-        # Standalone: copy static assets into standalone (Next.js does not copy them by default)
-        - cp -r public .next/standalone/ 2>/dev/null || true
-        - cp -r .next/static .next/standalone/.next/ 2>/dev/null || true
-        # So Amplify runs node server.js when it runs npm start from artifact root
-        - echo '{"scripts":{"start":"node server.js"}}' > .next/standalone/package.json
-        # Strip bloat so compute bundle stays under 220MB
-        - find .next/standalone -name "*.map" -delete
         - echo "Build completed successfully"
   artifacts:
-    baseDirectory: .next/standalone
+    baseDirectory: .next
     files:
       - '**/*'
   cache:
     paths:
       - node_modules/**/*
+      - .next/cache/**/*
       - package-lock.json
       - .npm/**/*
   customHeaders:
