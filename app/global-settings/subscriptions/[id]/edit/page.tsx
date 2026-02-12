@@ -1,6 +1,6 @@
 "use client"
 
-import { useState, useEffect, useCallback } from "react"
+import { useState, useEffect, useCallback, useRef } from "react"
 import { useRouter, useParams } from "next/navigation"
 import { usePermissions } from "@/hooks/use-permissions"
 import { SubscriptionWizard, type SubscriptionWizardState, type OrgEntry } from "@/components/subscription-wizard"
@@ -132,6 +132,7 @@ export default function EditSubscriptionPage() {
   const [initialData, setInitialData] = useState<Partial<SubscriptionWizardState> | null>(null)
   const [status, setStatus] = useState<string>("Draft")
   const [isLoadingSub, setIsLoadingSub] = useState(true)
+  const initialNumberOfUsersRef = useRef<number | null>(null)
 
   useEffect(() => {
     if (!canEditSubscription) {
@@ -172,11 +173,18 @@ export default function EditSubscriptionPage() {
         ]
       }
       const orgsApi = orgsRes.data
+      const domainsFromOrg = (o: any): string[] => {
+        if (Array.isArray(o.domains)) {
+          return o.domains.map((d: any) => (typeof d === "string" ? d : (d?.name ?? d?.domain ?? ""))).filter(Boolean)
+        }
+        if (o.rawData) return extractDomainsFromRawData(o.rawData)
+        return []
+      }
       if (Array.isArray(orgsApi) && orgsApi.length > 0) {
         orgsList = orgsApi.map((o: any) => ({
           id: String(o.id ?? o.organization_id ?? o.org_id ?? ""),
           name: o.brandName ?? o.brand_name ?? o.name ?? "Unnamed",
-          domains: Array.isArray(o.domains) ? o.domains : (o.rawData ? extractDomainsFromRawData(o.rawData) : []),
+          domains: domainsFromOrg(o),
           sharedApproved: false,
         }))
       } else if (subOrgs.length > 0) {
@@ -210,6 +218,8 @@ export default function EditSubscriptionPage() {
         Array.isArray(creditsRes?.data) ? (creditsRes.data as Array<{ product?: string; creditType?: string; balance?: number; unit?: string }>) : undefined,
         sub.numberOfUsers,
       )
+      const loadedUserCount = typeof sub.numberOfUsers === "number" ? sub.numberOfUsers : null
+      initialNumberOfUsersRef.current = loadedUserCount
       setInitialData({
         subscriptionName: sub.subscriptionName || sub.name || "",
         notes: "",
@@ -272,15 +282,20 @@ export default function EditSubscriptionPage() {
     if (prodState.CubeIntel?.enabled) platformAccess.push("CUBEINTEL")
     const totalSeats = credits["cubesight_user_seats"]?.value ?? 0
     const numberOfUsers = totalSeats || 1
+    const initialCount = initialNumberOfUsersRef.current
+    // Only send numberOfUsers when explicitly changed to prevent duplication on no-op save
+    const patchPayload: Record<string, unknown> = {
+      subscriptionName: name.trim(),
+      startDate: termStart,
+      endDate: termEnd,
+      platformAccess: platformAccess.length ? platformAccess : undefined,
+    }
+    if (initialCount === null || numberOfUsers !== initialCount) {
+      patchPayload.numberOfUsers = numberOfUsers
+    }
 
     try {
-      const patchRes = await apiClient.patch(`/subscriptions/${id}`, {
-        subscriptionName: name.trim(),
-        startDate: termStart,
-        endDate: termEnd,
-        platformAccess: platformAccess.length ? platformAccess : undefined,
-        numberOfUsers,
-      })
+      const patchRes = await apiClient.patch(`/subscriptions/${id}`, patchPayload)
       if (patchRes.error) {
         toast.error(patchRes.error || "Failed to update subscription")
         return
@@ -311,8 +326,8 @@ export default function EditSubscriptionPage() {
         }
       }
 
-      // Backend only allows organizations and policy changes when subscription is in DRAFT status
       const isDraft = (status || "").toLowerCase() === "draft"
+      // Policy changes only when subscription is in DRAFT status
       if (isDraft) {
         try {
           await apiClient.put(`/subscriptions/${id}/policy`, {
@@ -326,26 +341,27 @@ export default function EditSubscriptionPage() {
           const errorMsg = err?.response?.data?.message || err?.message || "Failed to set policy"
           toast.error(Array.isArray(errorMsg) ? errorMsg.join(". ") : errorMsg)
         }
+      }
 
-        if (stateOrgs.length > 0) {
-          const orgIdsRaw = stateOrgs
-            .map((org) => {
-              if (typeof org.id === "number") return org.id
-              const num = Number(org.id)
-              if (!Number.isNaN(num)) return num
-              const found = availableOrganizations.find((o) => (o.brandName || o.brand_name || o.name) === org.name)
-              return found?.id || found?.organization_id || found?.org_id
-            })
-            .filter((x): x is number => typeof x === "number")
-          const orgIds = [...new Set(orgIdsRaw)]
-          if (orgIds.length > 0) {
-            try {
-              await apiClient.post(`/subscriptions/${id}/organizations`, { organizationIds: orgIds })
-            } catch (err: any) {
-              const errorMsg = err?.response?.data?.message || err?.message || "Failed to update organizations"
-              toast.error(Array.isArray(errorMsg) ? errorMsg.join(". ") : errorMsg)
-              return
-            }
+      // Attach organizations for both DRAFT and ACTIVE (backend allows both)
+      if (stateOrgs.length > 0) {
+        const orgIdsRaw = stateOrgs
+          .map((org) => {
+            if (typeof org.id === "number") return org.id
+            const num = Number(org.id)
+            if (!Number.isNaN(num)) return num
+            const found = availableOrganizations.find((o) => (o.brandName || o.brand_name || o.name) === org.name)
+            return found?.id || found?.organization_id || found?.org_id
+          })
+          .filter((x): x is number => typeof x === "number")
+        const orgIds = [...new Set(orgIdsRaw)]
+        if (orgIds.length > 0) {
+          try {
+            await apiClient.post(`/subscriptions/${id}/organizations`, { organizationIds: orgIds })
+          } catch (err: any) {
+            const errorMsg = err?.response?.data?.message || err?.message || "Failed to update organizations"
+            toast.error(Array.isArray(errorMsg) ? errorMsg.join(". ") : errorMsg)
+            return
           }
         }
       }

@@ -299,7 +299,6 @@ export default function GlobalSubscriptionsPage() {
                   <TableHead>Status</TableHead>
                   <TableHead>Term</TableHead>
                   <TableHead>Orgs</TableHead>
-                  <TableHead>Domains</TableHead>
                   <TableHead>Enabled Products</TableHead>
                   <TableHead>Seat Usage</TableHead>
                   <TableHead>Credits Health</TableHead>
@@ -309,13 +308,13 @@ export default function GlobalSubscriptionsPage() {
               <TableBody>
                 {isLoading ? (
                   <TableRow>
-                    <TableCell colSpan={10} className="text-center py-8 text-muted-foreground">
+                    <TableCell colSpan={9} className="text-center py-8 text-muted-foreground">
                       Loading subscriptions...
                     </TableCell>
                   </TableRow>
                 ) : filtered.length === 0 ? (
                   <TableRow>
-                    <TableCell colSpan={10} className="text-center py-8 text-muted-foreground">
+                    <TableCell colSpan={9} className="text-center py-8 text-muted-foreground">
                       No subscriptions found
                     </TableCell>
                   </TableRow>
@@ -337,7 +336,6 @@ export default function GlobalSubscriptionsPage() {
                     <TableCell className="text-xs sm:text-sm">
                       {typeof sub.orgs === 'number' ? sub.orgs : Array.isArray(sub.orgs) ? sub.orgs.length : 0}
                     </TableCell>
-                    <TableCell className="text-xs sm:text-sm">{sub.domains}</TableCell>
                     <TableCell>
                       <div className="flex flex-wrap gap-1">
                         {(sub.products || []).length > 0 ? (

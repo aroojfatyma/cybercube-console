@@ -8,10 +8,17 @@ import { useTheme } from "next-themes"
 import { HomePageHeader } from "@/components/home-page-header"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
-import { Eye, Shield, SignalHigh, Sparkles } from "lucide-react"
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipProvider,
+  TooltipTrigger,
+} from "@/components/ui/tooltip"
+import { Eye, Shield, SignalHigh, Sparkles, Lock } from "lucide-react"
 import { useAuth } from "@/contexts/auth-context"
 import { Loader2 } from "lucide-react"
 import { cn } from "@/lib/utils"
+import { apiClient } from "@/lib/api-client"
 
 /** Ease-in-out cubic for smoother count-up animation */
 function easeInOutCubic(t: number): number {
@@ -121,6 +128,13 @@ function LiveStat({
   )
 }
 
+/** Product name to subscription platform key (API value). */
+const PRODUCT_TO_PLATFORM: Record<string, string> = {
+  CubeSight: "EASM",
+  CubeX: "DRP",
+  CubeIntel: "CUBEINTEL",
+}
+
 const products = [
   {
     name: "CubeSight",
@@ -157,6 +171,19 @@ export default function LandingPage() {
   const router = useRouter()
   const [mounted, setMounted] = useState(false)
   const { theme } = useTheme()
+  const [subscribedPlatforms, setSubscribedPlatforms] = useState<Set<string>>(new Set())
+  useEffect(() => {
+    if (!isAuthenticated) return
+    apiClient.get<Array<{ platformAccess?: string[]; platforms?: string[] }>>("/auth/me/subscriptions").then((res) => {
+      const list = Array.isArray((res as { data?: unknown }).data) ? (res as { data: Array<{ platformAccess?: string[]; platforms?: string[] }> }).data : []
+      const platforms = new Set<string>()
+      list.forEach((sub) => {
+        const access = sub.platformAccess ?? sub.platforms ?? []
+        access.forEach((p) => platforms.add(String(p)))
+      })
+      setSubscribedPlatforms(platforms)
+    })
+  }, [isAuthenticated])
 
   // Track if component has mounted to prevent hydration mismatch
   useEffect(() => {
@@ -225,8 +252,12 @@ export default function LandingPage() {
           </div>
 
           <div className="grid w-full auto-rows-fr gap-4 sm:gap-6 grid-cols-1 sm:grid-cols-2 lg:grid-cols-4">
+            <TooltipProvider>
             {products.map((product) => {
               const Icon = product.icon
+              const platformKey = PRODUCT_TO_PLATFORM[product.name]
+              const isSubscribed = !platformKey || subscribedPlatforms.has(platformKey)
+              const showLock = product.cta && !product.comingSoon && !isSubscribed
               return (
                 <div
                   key={product.name}
@@ -242,15 +273,43 @@ export default function LandingPage() {
                         )} />
                       </div>
                       {product.comingSoon && <Badge variant="secondary">Coming soon</Badge>}
+                      {showLock && (
+                        <Tooltip>
+                          <TooltipTrigger asChild>
+                            <span className="flex h-8 w-8 items-center justify-center rounded-lg text-muted-foreground">
+                              <Lock className="h-4 w-4" />
+                            </span>
+                          </TooltipTrigger>
+                          <TooltipContent>
+                            <p>Not part of your subscription</p>
+                          </TooltipContent>
+                        </Tooltip>
+                      )}
                     </div>
                     <div className="space-y-2">
                       <h2 className="text-2xl font-semibold">{product.name}</h2>
                       <p className="text-sm text-muted-foreground">{product.category}</p>
                     </div>
                     {product.cta ? (
-                      <Button asChild className="w-full">
-                        <Link href={product.cta.href}>{product.cta.label}</Link>
-                      </Button>
+                      showLock ? (
+                        <Tooltip>
+                          <TooltipTrigger asChild>
+                            <span className="w-full">
+                              <Button className="w-full pointer-events-none" variant="outline" disabled>
+                                <Lock className="mr-2 h-4 w-4" />
+                                {product.cta.label}
+                              </Button>
+                            </span>
+                          </TooltipTrigger>
+                          <TooltipContent>
+                            <p>Not part of your subscription</p>
+                          </TooltipContent>
+                        </Tooltip>
+                      ) : (
+                        <Button asChild className="w-full">
+                          <Link href={product.cta.href}>{product.cta.label}</Link>
+                        </Button>
+                      )
                     ) : (
                       <Button className="w-full" variant="outline" disabled>
                         Coming soon
@@ -260,6 +319,7 @@ export default function LandingPage() {
                 </div>
               )
             })}
+            </TooltipProvider>
           </div>
 
           <div className="grid w-full gap-4 sm:gap-6 rounded-xl sm:rounded-2xl border border-white/10 bg-white/5 p-4 sm:p-6 text-center text-xs sm:text-sm text-muted-foreground/80 grid-cols-1 sm:grid-cols-2 lg:grid-cols-4">

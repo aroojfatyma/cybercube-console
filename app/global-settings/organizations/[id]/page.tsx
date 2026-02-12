@@ -561,7 +561,9 @@ export default function OrganizationDetailPage({ params }: { params: Promise<{ i
           <Card>
             <CardHeader className="flex flex-col gap-2 md:flex-row md:items-center md:justify-between">
               <CardTitle>Domains & Brand Names</CardTitle>
-              <Button size="sm" onClick={() => setIsAddDomainDialogOpen(true)}>Add Domain</Button>
+              {canEditOrganization && (
+                <Button size="sm" onClick={() => setIsAddDomainDialogOpen(true)}>Add Domain</Button>
+              )}
             </CardHeader>
             <CardContent>
               <div className="rounded-lg border border-border bg-card/60">
@@ -595,7 +597,7 @@ export default function OrganizationDetailPage({ params }: { params: Promise<{ i
                             <TableCell>
                               {domain.fromRawData ? (
                                 <span className="text-xs text-muted-foreground">From Organization Data</span>
-                              ) : (
+                              ) : canEditOrganization ? (
                                 <Button 
                                   size="sm" 
                                   variant="ghost"
@@ -603,6 +605,8 @@ export default function OrganizationDetailPage({ params }: { params: Promise<{ i
                                 >
                                   Remove
                                 </Button>
+                              ) : (
+                                <span className="text-xs text-muted-foreground">—</span>
                               )}
                             </TableCell>
                           </TableRow>
@@ -626,7 +630,7 @@ export default function OrganizationDetailPage({ params }: { params: Promise<{ i
           <Card>
             <CardHeader className="flex flex-col gap-2 md:flex-row md:items-center md:justify-between">
               <CardTitle>Whitelisted Social Profiles</CardTitle>
-              <Button size="sm">Add Profile</Button>
+              {canEditOrganization && <Button size="sm">Add Profile</Button>}
             </CardHeader>
             <CardContent className="space-y-3">
               <p className="text-sm text-muted-foreground">Whitelist functionality coming soon</p>
@@ -642,26 +646,30 @@ export default function OrganizationDetailPage({ params }: { params: Promise<{ i
             <CardContent className="grid gap-4 md:grid-cols-2">
               <div className="space-y-2">
                 <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">SLA Tier</p>
-                <Select defaultValue="Gold">
-                  <SelectTrigger>
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {["Bronze", "Silver", "Gold", "Platinum"].map((tier) => (
-                      <SelectItem key={tier} value={tier}>
-                        {tier}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+                {canEditOrganization ? (
+                  <Select defaultValue="Gold">
+                    <SelectTrigger>
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {["Bronze", "Silver", "Gold", "Platinum"].map((tier) => (
+                        <SelectItem key={tier} value={tier}>
+                          {tier}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                ) : (
+                  <p className="text-sm text-muted-foreground">Gold</p>
+                )}
               </div>
               <div className="space-y-2">
                 <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Grace Days</p>
-                <Input defaultValue="14" />
+                {canEditOrganization ? <Input defaultValue="14" /> : <p className="text-sm text-muted-foreground">14</p>}
               </div>
               <div className="space-y-2 md:col-span-2">
                 <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Notes</p>
-                <Textarea rows={3} placeholder="Policy notes or SLA exceptions" />
+                {canEditOrganization ? <Textarea rows={3} placeholder="Policy notes or SLA exceptions" /> : <p className="text-sm text-muted-foreground">—</p>}
               </div>
             </CardContent>
           </Card>
@@ -675,21 +683,26 @@ export default function OrganizationDetailPage({ params }: { params: Promise<{ i
             <CardContent className="space-y-4">
               <div className="space-y-2">
                 <Label htmlFor="scanFrequency">Frequency</Label>
-                <Select value={scanFrequency} onValueChange={setScanFrequency}>
-                  <SelectTrigger id="scanFrequency" className="w-full md:w-[300px]">
-                    <SelectValue placeholder="Select frequency" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="hourly">Hourly</SelectItem>
-                    <SelectItem value="daily">Daily</SelectItem>
-                    <SelectItem value="weekly">Weekly</SelectItem>
-                    <SelectItem value="monthly">Monthly</SelectItem>
-                  </SelectContent>
-                </Select>
+                {canEditOrganization ? (
+                  <Select value={scanFrequency} onValueChange={setScanFrequency}>
+                    <SelectTrigger id="scanFrequency" className="w-full md:w-[300px]">
+                      <SelectValue placeholder="Select frequency" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="hourly">Hourly</SelectItem>
+                      <SelectItem value="daily">Daily</SelectItem>
+                      <SelectItem value="weekly">Weekly</SelectItem>
+                      <SelectItem value="monthly">Monthly</SelectItem>
+                    </SelectContent>
+                  </Select>
+                ) : (
+                  <p className="text-sm text-muted-foreground capitalize">{scanFrequency}</p>
+                )}
                 <p className="text-xs text-muted-foreground">
                   Set how often the initial scan should run for this organization.
                 </p>
               </div>
+              {canEditOrganization && (
               <div className="pt-4">
                 <Button
                   onClick={async () => {
@@ -977,6 +990,7 @@ export default function OrganizationDetailPage({ params }: { params: Promise<{ i
                   )}
                 </Button>
               </div>
+              )}
             </CardContent>
           </Card>
         </TabsContent>

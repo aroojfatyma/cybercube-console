@@ -565,6 +565,18 @@ export default function ThreatLandscapePage() {
     return null
   }
 
+  // Guard stats so we never show a long/random number on first load or bad API response
+  const raw = data.stats && typeof data.stats === "object" ? data.stats : null
+  const safeStats = raw
+    ? {
+        totalClaims: Number.isFinite(raw.totalClaims) ? Number(raw.totalClaims) : 0,
+        totalRansomware: Number.isFinite(raw.totalRansomware) ? Number(raw.totalRansomware) : 0,
+        totalDDoS: Number.isFinite(raw.totalDDoS) ? Number(raw.totalDDoS) : 0,
+        mostTargetedCountry: raw.mostTargetedCountry ?? null,
+        mostTargetedIndustry: raw.mostTargetedIndustry ?? null,
+      }
+    : { totalClaims: 0, totalRansomware: 0, totalDDoS: 0, mostTargetedCountry: null, mostTargetedIndustry: null }
+
   return (
     <div className="space-y-6">
       <CubeIntelPageHeader
@@ -709,24 +721,24 @@ export default function ThreatLandscapePage() {
           <div className="rounded-lg border border-border bg-muted/20 p-3">
             <p className="text-xs text-muted-foreground">Ransomware Share</p>
             <p className="text-lg font-semibold">
-              {data.stats.totalClaims > 0 
-                ? Math.round((data.stats.totalRansomware / data.stats.totalClaims) * 100) 
+              {safeStats.totalClaims > 0 
+                ? Math.round((safeStats.totalRansomware / safeStats.totalClaims) * 100) 
                 : 0}%
             </p>
           </div>
           <div className="rounded-lg border border-border bg-muted/20 p-3">
             <p className="text-xs text-muted-foreground">DDoS Share</p>
             <p className="text-lg font-semibold">
-              {data.stats.totalClaims > 0 
-                ? Math.round((data.stats.totalDDoS / data.stats.totalClaims) * 100) 
+              {safeStats.totalClaims > 0 
+                ? Math.round((safeStats.totalDDoS / safeStats.totalClaims) * 100) 
                 : 0}%
             </p>
           </div>
           <div className="rounded-lg border border-border bg-muted/20 p-3">
             <p className="text-xs text-muted-foreground">Claims per Day</p>
             <p className="text-lg font-semibold">
-              {timeRange !== "custom" && data.stats.totalClaims > 0
-                ? Math.round(data.stats.totalClaims / (timeRange === "24h" ? 1 : timeRange === "7d" ? 7 : timeRange === "30d" ? 30 : 90))
+              {timeRange !== "custom" && safeStats.totalClaims > 0
+                ? Math.round(safeStats.totalClaims / (timeRange === "24h" ? 1 : timeRange === "7d" ? 7 : timeRange === "30d" ? 30 : 90))
                 : "Custom"}
             </p>
           </div>
@@ -737,20 +749,20 @@ export default function ThreatLandscapePage() {
         <Card>
           <CardContent className="pt-6">
             <p className="text-xs text-muted-foreground">Total Threat Claims</p>
-            <p className="text-2xl font-semibold">{data.stats.totalClaims.toLocaleString()}</p>
+            <p className="text-2xl font-semibold">{safeStats.totalClaims.toLocaleString()}</p>
           </CardContent>
         </Card>
         <Card>
           <CardContent className="pt-6">
             <p className="text-xs text-muted-foreground">Total DDoS Attacks</p>
-            <p className="text-2xl font-semibold">{data.stats.totalDDoS.toLocaleString()}</p>
+            <p className="text-2xl font-semibold">{safeStats.totalDDoS.toLocaleString()}</p>
           </CardContent>
         </Card>
         <Card>
           <CardContent className="pt-6">
             <p className="text-xs text-muted-foreground">Most Targeted Country</p>
             <p className="text-2xl font-semibold">
-              {data.stats.mostTargetedCountry?.name || "N/A"}
+              {safeStats.mostTargetedCountry?.name || "N/A"}
             </p>
           </CardContent>
         </Card>
@@ -758,7 +770,7 @@ export default function ThreatLandscapePage() {
           <CardContent className="pt-6">
             <p className="text-xs text-muted-foreground">Most Targeted Industry</p>
             <p className="text-2xl font-semibold">
-              {data.stats.mostTargetedIndustry?.name || "N/A"}
+              {safeStats.mostTargetedIndustry?.name || "N/A"}
             </p>
           </CardContent>
         </Card>
@@ -790,8 +802,8 @@ export default function ThreatLandscapePage() {
             </ResponsiveContainer>
             <div className="space-y-2 text-xs text-muted-foreground">
               {data.topCountries.map((countryItem) => {
-                const percent = data.stats.totalClaims > 0 
-                  ? Math.round((countryItem.count / data.stats.totalClaims) * 100) 
+                const percent = safeStats.totalClaims > 0 
+                  ? Math.round((countryItem.count / safeStats.totalClaims) * 100) 
                   : 0
                 return (
                 <div key={countryItem.name} className="flex items-center justify-between">
@@ -830,7 +842,7 @@ export default function ThreatLandscapePage() {
                         count: item.count,
                         fill: reversedColors[index % reversedColors.length],
                         value: maxCount > 0 ? (item.count / maxCount) * 100 : 0,
-                        actualPercent: data.stats.totalClaims > 0 ? (item.count / data.stats.totalClaims) * 100 : 0,
+                        actualPercent: safeStats.totalClaims > 0 ? (item.count / safeStats.totalClaims) * 100 : 0,
                       }))
                       return industries
                     })()}
@@ -879,7 +891,7 @@ export default function ThreatLandscapePage() {
                     const colors = ["#6e6ad5", "#3b82f6", "#06b6d4", "#f97316", "#ef4444"]
                     const reversedColors = [...colors].reverse()
                     return data.topIndustries.map((item, index) => {
-                      const percent = data.stats.totalClaims > 0 ? ((item.count / data.stats.totalClaims) * 100).toFixed(1) : "0.0"
+                      const percent = safeStats.totalClaims > 0 ? ((item.count / safeStats.totalClaims) * 100).toFixed(1) : "0.0"
                       return (
                         <div key={index} className="flex items-center gap-3">
                           <div
@@ -992,7 +1004,7 @@ export default function ThreatLandscapePage() {
         </Card>
       </div>
 
-      {data.stats.totalRansomware > 0 && (
+      {safeStats.totalRansomware > 0 && (
         <Card>
           <CardHeader>
             <CardTitle>Top Active Ransomware Groups</CardTitle>
@@ -1680,13 +1692,13 @@ export default function ThreatLandscapePage() {
             <CardDescription>Generated from filtered adversary claims.</CardDescription>
           </CardHeader>
           <CardContent className="space-y-3 text-sm text-muted-foreground">
-            <p>Total Claims: {data.stats.totalClaims}</p>
+            <p>Total Claims: {safeStats.totalClaims}</p>
             <p>Total DDoS Attacks: {data.stats.totalDDoS}</p>
-            <p>Most Targeted Country: {data.stats.mostTargetedCountry?.name || "N/A"}</p>
-            <p>Most Targeted Industry: {data.stats.mostTargetedIndustry?.name || "N/A"}</p>
+            <p>Most Targeted Country: {safeStats.mostTargetedCountry?.name || "N/A"}</p>
+            <p>Most Targeted Industry: {safeStats.mostTargetedIndustry?.name || "N/A"}</p>
             <p>Top Category: {data.attackTypeDistribution.length > 0 ? data.attackTypeDistribution[0].category : "N/A"}</p>
-            <p>Ransomware Share: {data.stats.totalClaims > 0 ? Math.round((data.stats.totalRansomware / data.stats.totalClaims) * 100) : 0}%</p>
-            <p>DDoS Share: {data.stats.totalClaims > 0 ? Math.round((data.stats.totalDDoS / data.stats.totalClaims) * 100) : 0}%</p>
+            <p>Ransomware Share: {safeStats.totalClaims > 0 ? Math.round((safeStats.totalRansomware / safeStats.totalClaims) * 100) : 0}%</p>
+            <p>DDoS Share: {safeStats.totalClaims > 0 ? Math.round((data.stats.totalDDoS / safeStats.totalClaims) * 100) : 0}%</p>
           </CardContent>
         </Card>
       </div>

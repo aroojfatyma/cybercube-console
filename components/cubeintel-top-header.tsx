@@ -1,7 +1,6 @@
 "use client"
 
 import { Bell, Database } from "lucide-react"
-import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { PlatformSwitcher } from "@/components/platform-switcher"
 import { SearchableOrganizationSelect } from "@/components/searchable-organization-select"
@@ -44,9 +43,7 @@ export function CubeIntelTopHeader() {
           </div>
           <Button variant="ghost" size="icon" className="relative h-8 w-8 flex-shrink-0">
             <Bell className="h-4 w-4" />
-            <Badge className="absolute -right-1 -top-1 h-4 w-4 rounded-full bg-destructive p-0 text-[10px]">
-              2
-            </Badge>
+            {/* Badge count only shown when we have a real notification count to avoid incorrect number on first load */}
           </Button>
           <ProfileMenu />
         </div>
