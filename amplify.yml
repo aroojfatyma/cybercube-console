@@ -37,6 +37,7 @@ frontend:
         - 'echo "Node version: $(node --version)"'
         - 'echo "NPM version: $(npm --version)"'
         - export NODE_ENV=production
+        - export NEXT_PRIVATE_STANDALONE=1
         
         # ============================================
         # S3 Configuration Environment Variables
@@ -325,17 +326,21 @@ frontend:
         - echo "=== End Environment Variables Summary ==="
         
         - npm run build
-        # Remove build cache to stay under Amplify 220MB deploy limit (cache not needed at runtime)
-        - rm -rf .next/cache
+        # Standalone: copy static assets into standalone (Next.js does not copy them by default)
+        - cp -r public .next/standalone/ 2>/dev/null || true
+        - cp -r .next/static .next/standalone/.next/ 2>/dev/null || true
+        # So Amplify runs node server.js when it runs npm start from artifact root
+        - echo '{"scripts":{"start":"node server.js"}}' > .next/standalone/package.json
+        # Strip bloat so compute bundle stays under 220MB
+        - find .next/standalone -name "*.map" -delete
         - echo "Build completed successfully"
   artifacts:
-    baseDirectory: .next
+    baseDirectory: .next/standalone
     files:
       - '**/*'
   cache:
     paths:
       - node_modules/**/*
-      - .next/cache/**/*
       - package-lock.json
       - .npm/**/*
   customHeaders:

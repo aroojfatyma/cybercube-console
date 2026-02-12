@@ -1,0 +1,3 @@
+# Exclude from deploy artifact to stay under Amplify 220MB limit
+.next/cache/
+**/*.map
