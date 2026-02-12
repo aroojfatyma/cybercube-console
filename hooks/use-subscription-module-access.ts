@@ -3,6 +3,7 @@
 import { useState, useEffect, useMemo } from "react"
 import { apiClient } from "@/lib/api-client"
 import { useAuth } from "@/contexts/auth-context"
+import { usePermissions } from "@/hooks/use-permissions"
 
 export type AllowedByProduct = Map<string, Set<string>>
 
@@ -16,7 +17,8 @@ interface ModuleAccessResponse {
 
 /**
  * Returns the current user's subscription-based module access for sidebar visibility.
- * - When allowedByProduct is null: user has no subscription binding → show all sidebar items.
+ * - Internal users: always get allowedByProduct = null (no restriction; access all platforms and modules).
+ * - When allowedByProduct is null: user has no subscription binding or is internal → show all.
  * - When allowedByProduct is a Map: only show items whose (product, moduleKey) is in the map.
  */
 export function useSubscriptionModuleAccess(): {
@@ -25,6 +27,7 @@ export function useSubscriptionModuleAccess(): {
   error: Error | null
 } {
   const { isAuthenticated } = useAuth()
+  const { isInternal } = usePermissions()
   const [raw, setRaw] = useState<ModuleAccessResponse | null>(null)
   const [loading, setLoading] = useState(true)
   const [err, setErr] = useState<Error | null>(null)
@@ -66,6 +69,8 @@ export function useSubscriptionModuleAccess(): {
   }, [isAuthenticated])
 
   const allowedByProduct = useMemo((): AllowedByProduct | null => {
+    // Internal users have no restriction: treat as full access to all platforms and modules
+    if (isInternal) return null
     const list = raw?.allowedModules
     if (list == null) return null
     const map = new Map<string, Set<string>>()
@@ -73,7 +78,7 @@ export function useSubscriptionModuleAccess(): {
       map.set(product, new Set(subModules ?? []))
     }
     return map
-  }, [raw?.allowedModules])
+  }, [isInternal, raw?.allowedModules])
 
   return {
     allowedByProduct: allowedByProduct ?? null,
