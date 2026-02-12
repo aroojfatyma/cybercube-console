@@ -96,3 +96,18 @@ export function isModuleAllowed(
   if (!set) return false
   return set.has(moduleKey)
 }
+
+/** Platform key for route protection: CubeSight = EASM, CubeX = DRP, CubeIntel = CUBEINTEL */
+export type PlatformKey = "EASM" | "DRP" | "CUBEINTEL"
+
+/**
+ * Returns whether the user has access to the given platform (product).
+ * When allowedByProduct is null (no subscription binding), treat as has access. Otherwise require the product key to be present.
+ */
+export function hasPlatformAccess(
+  allowedByProduct: AllowedByProduct | null,
+  platform: PlatformKey
+): boolean {
+  if (allowedByProduct == null) return true
+  return allowedByProduct.has(platform)
+}

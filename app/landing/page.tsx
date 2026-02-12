@@ -47,9 +47,11 @@ export default function LandingPage() {
               <div className="h-6 w-6 rounded-lg border border-white/60" />
             </div>
             <p className="text-xs uppercase tracking-[0.4em] text-muted-foreground">CyberCube</p>
-            <h1 className="text-4xl font-semibold md:text-5xl">Security Operations Hub</h1>
+            <h1 className="text-4xl font-semibold md:text-5xl">Cybersecurity Operations Hub</h1>
             <p className="mx-auto max-w-2xl text-sm text-muted-foreground md:text-base">
-              One platform, three products. Launch CubeSight today and monitor every external risk surface with clarity.
+              Turning noise into tailored{" "}
+              <span className="text-primary font-medium">AI-driven intelligence</span>
+              {" "}— to predict, detect, and eliminate digital threats that impact your brand.
             </p>
           </div>
 
@@ -104,8 +106,7 @@ export default function LandingPage() {
           </div>
 
           <footer className="w-full border-t border-white/10 pt-6 text-xs text-muted-foreground">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <span>© 2025 CyberCube Security Platform</span>
+            <div className="flex flex-wrap items-center justify-end gap-3">
               <div className="flex items-center gap-3">
                 <Link href="/documentation" className="hover:text-foreground">
                   Documentation

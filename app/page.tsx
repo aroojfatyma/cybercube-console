@@ -230,8 +230,8 @@ export default function LandingPage() {
           <div className="radar-blips" />
         </div>
         <HomePageHeader />
-        <main className="relative z-10 mx-auto flex min-h-screen w-full max-w-6xl flex-col items-center gap-6 sm:gap-8 lg:gap-10 px-4 sm:px-6 py-8 sm:py-12 lg:py-14 pt-20 sm:pt-24 text-center text-foreground">
-          <div className="space-y-3 sm:space-y-4 pt-4 sm:pt-6">
+        <main className="relative z-10 mx-auto flex min-h-screen w-full max-w-7xl flex-col items-center gap-6 sm:gap-8 lg:gap-10 px-4 sm:px-6 py-8 sm:py-12 lg:py-14 pt-16 sm:pt-20 text-center text-foreground">
+          <div className="space-y-3 sm:space-y-4 pt-0 sm:pt-2">
             <div className="flex justify-center">
               <Image
                 src="/cybercube-logo-console.svg"
@@ -245,9 +245,11 @@ export default function LandingPage() {
                 priority
               />
             </div>
-            <h1 className="text-2xl sm:text-3xl md:text-4xl lg:text-5xl font-semibold">Security Operations Hub</h1>
+            <h1 className="text-2xl sm:text-3xl md:text-4xl lg:text-5xl font-semibold">Cybersecurity Operations Hub</h1>
             <p className="mx-auto max-w-2xl text-xs sm:text-sm text-muted-foreground md:text-base px-4">
-              One platform, three products. Launch CubeSight today and monitor every external risk surface with clarity.
+              Turning noise into tailored{" "}
+              <span className="text-primary font-medium">AI-driven intelligence</span>
+              {" "}— to predict, detect, and eliminate digital threats that impact your brand.
             </p>
           </div>
 
@@ -330,8 +332,7 @@ export default function LandingPage() {
           </div>
 
           <footer className="w-full border-t border-white/10 pt-4 sm:pt-6 text-[10px] sm:text-xs text-muted-foreground">
-            <div className="flex flex-col sm:flex-row items-center justify-between gap-2 sm:gap-3">
-              <span>© 2025 CyberCube Security Platform</span>
+            <div className="flex flex-col sm:flex-row items-center justify-end gap-2 sm:gap-3">
               <div className="flex flex-wrap items-center justify-center gap-2 sm:gap-3">
                 <Link href="/documentation" className="hover:text-foreground">
                   Documentation
