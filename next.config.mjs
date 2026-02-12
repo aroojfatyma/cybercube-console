@@ -6,6 +6,8 @@ const nextConfig = {
   images: {
     unoptimized: true,
   },
+  // Don't bundle Puppeteer/Chromium — they're server-only and break Turbopack resolution
+  serverExternalPackages: ['puppeteer-core', '@sparticuz/chromium', 'puppeteer'],
   // Configure for AWS Amplify deployment
   trailingSlash: true,
   // Remove assetPrefix to let AWS Amplify handle asset serving automatically
