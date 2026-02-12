@@ -45,6 +45,8 @@ interface User {
   phone?: string
   linkedin?: string
   subscription?: string
+  /** Subscription ID from API (used to resolve subscription name from subscriptions list) */
+  scopeId?: number
   scopeSummary?: string
   scopes?: string[]
   organization?: any
@@ -141,6 +143,7 @@ export default function GlobalUsersPage() {
           userType: user.userType ?? user.type ?? listType(user),
           status: user.status ?? (user.isTotpEnabled ? 'Active' : 'Inactive'),
           mfa: user.isTotpEnabled ?? false,
+          scopeId: user.scopeId != null ? Number(user.scopeId) : undefined,
           subscription: user.subscription ?? 'N/A',
           scopeSummary: user.scopeSummary ?? 'N/A',
           scopes: user.scopes ?? [],
@@ -299,6 +302,15 @@ export default function GlobalUsersPage() {
   const selectedSubscription = subscriptions.find((sub) => sub.name === clientSubscription)
   // Check seat availability from credit balance (user_seats) instead of subscription fields
   const seatAvailable = userSeatsBalance !== null && userSeatsBalance > 0
+
+  /** Resolve subscription name for the user list (API returns scopeId; we map to subscription name from subscriptions list). */
+  const getSubscriptionDisplayName = useCallback((u: User): string => {
+    if (u.scopeId != null) {
+      const sub = subscriptions.find((s) => String(s.id) === String(u.scopeId))
+      if (sub?.name) return sub.name
+    }
+    return u.subscription ?? 'N/A'
+  }, [subscriptions])
 
   // For client users: show all users (backend already returns subscription-scoped list). No internal/client tab filter.
   const users = useMemo(() => {
@@ -855,8 +867,10 @@ export default function GlobalUsersPage() {
                             </TableCell>
                             <TableCell className="text-muted-foreground">
                               <div className="space-y-1">
-                                <p>{user.subscription || 'N/A'}</p>
-                                <p className="text-xs text-muted-foreground">{user.scopeSummary || 'N/A'}</p>
+                                <p>{getSubscriptionDisplayName(user)}</p>
+                                {user.scopeSummary && user.scopeSummary.trim() && user.scopeSummary !== 'N/A' && (
+                                  <p className="text-xs text-muted-foreground">{user.scopeSummary}</p>
+                                )}
                                 {user.scopes && user.scopes.length > 0 && (
                                   <Popover>
                                     <PopoverTrigger asChild>
@@ -1028,8 +1042,10 @@ export default function GlobalUsersPage() {
                             </TableCell>
                             <TableCell className="text-muted-foreground">
                               <div className="space-y-1">
-                                <p>{user.subscription || 'N/A'}</p>
-                                <p className="text-xs text-muted-foreground">{user.scopeSummary || 'N/A'}</p>
+                                <p>{getSubscriptionDisplayName(user)}</p>
+                                {user.scopeSummary && user.scopeSummary.trim() && user.scopeSummary !== 'N/A' && (
+                                  <p className="text-xs text-muted-foreground">{user.scopeSummary}</p>
+                                )}
                                 {user.scopes && user.scopes.length > 0 && (
                                   <Popover>
                                     <PopoverTrigger asChild>
@@ -2228,7 +2244,7 @@ export default function GlobalUsersPage() {
                 </div>
                 <div className="space-y-2">
                   <Label>Subscription</Label>
-                  <p className="text-sm font-medium">{viewingUser.subscription || 'N/A'}</p>
+                  <p className="text-sm font-medium">{getSubscriptionDisplayName(viewingUser)}</p>
                 </div>
               </div>
               {viewingUser.scopes && viewingUser.scopes.length > 0 && (
