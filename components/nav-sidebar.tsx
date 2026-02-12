@@ -214,7 +214,15 @@ const SidebarContent = memo(function SidebarContent({
 
       {/* Navigation */}
       <nav className="flex-1 space-y-6 overflow-y-auto p-4">
-        {navGroups.map((group) => (
+        {navGroups
+          .filter((group) =>
+            group.items.some((item) => isInternal || isModuleAllowed(allowedByProduct, EASM_PRODUCT, item.moduleKey ?? "")),
+          )
+          .map((group) => {
+            const allowedItems = group.items.filter(
+              (item) => isInternal || isModuleAllowed(allowedByProduct, EASM_PRODUCT, item.moduleKey ?? ""),
+            )
+            return (
           <div key={group.title} className="space-y-2">
             <p
               className={cn(
@@ -225,8 +233,7 @@ const SidebarContent = memo(function SidebarContent({
               {group.title}
             </p>
             <div className="space-y-1">
-              {group.items
-                .filter((item) => isInternal || isModuleAllowed(allowedByProduct, EASM_PRODUCT, item.moduleKey ?? ""))
+              {allowedItems
                 .map((item) => {
                 const Icon = item.icon
                 // Active = this item is the most specific match (longest href that matches pathname).
@@ -287,7 +294,8 @@ const SidebarContent = memo(function SidebarContent({
               })}
             </div>
           </div>
-        ))}
+            )
+          })}
       </nav>
 
       {/* Footer */}
