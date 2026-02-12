@@ -300,20 +300,20 @@ export default function GlobalUsersPage() {
   // Check seat availability from credit balance (user_seats) instead of subscription fields
   const seatAvailable = userSeatsBalance !== null && userSeatsBalance > 0
 
-  // Filter users by type (internal vs client)
+  // For client users: show all users (backend already returns subscription-scoped list). No internal/client tab filter.
   const users = useMemo(() => {
+    if (isClientByRole) return allUsers
     if (activeTab === "internal") {
       return allUsers.filter(user => {
-        const userType = user.userType || user.type || ''
-        return userType.toLowerCase() === 'internal' || userType.toLowerCase().includes('internal')
-      })
-    } else {
-      return allUsers.filter(user => {
-        const userType = user.userType || user.type || ''
-        return userType.toLowerCase() === 'client' || (!userType.toLowerCase().includes('internal') && userType !== '')
+        const ut = user.userType || user.type || ''
+        return ut.toLowerCase() === 'internal' || ut.toLowerCase().includes('internal')
       })
     }
-  }, [allUsers, activeTab])
+    return allUsers.filter(user => {
+      const ut = user.userType || user.type || ''
+      return ut.toLowerCase() === 'client' || (!ut.toLowerCase().includes('internal') && ut !== '')
+    })
+  }, [allUsers, activeTab, isClientByRole])
 
   const filteredUsers = useMemo(() => {
     const query = searchQuery.trim().toLowerCase()
@@ -735,18 +735,20 @@ export default function GlobalUsersPage() {
                 ))}
               </SelectContent>
             </Select>
-            <Select value={typeFilter} onValueChange={setTypeFilter}>
-              <SelectTrigger className="h-9 sm:h-10 w-full sm:w-[120px] md:w-[160px] text-sm">
-                <SelectValue placeholder="User Type" />
-              </SelectTrigger>
-              <SelectContent>
-                {["All", "Internal", "Client"].map((type) => (
-                  <SelectItem key={type} value={type}>
-                    {type}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+            {!isClientByRole && (
+              <Select value={typeFilter} onValueChange={setTypeFilter}>
+                <SelectTrigger className="h-9 sm:h-10 w-full sm:w-[120px] md:w-[160px] text-sm">
+                  <SelectValue placeholder="User Type" />
+                </SelectTrigger>
+                <SelectContent>
+                  {["All", "Internal", "Client"].map((type) => (
+                    <SelectItem key={type} value={type}>
+                      {type}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            )}
             <Select value={statusFilter} onValueChange={setStatusFilter}>
               <SelectTrigger className="h-9 sm:h-10 w-full sm:w-[120px] md:w-[160px] text-sm">
                 <SelectValue placeholder="Status" />
@@ -763,10 +765,10 @@ export default function GlobalUsersPage() {
           <Button
             onClick={() => {
               setIsCreateOpen(true)
-              setUserType(activeTab === "internal" ? "internal" : "client")
+              setUserType(isClientByRole ? "client" : (activeTab === "internal" ? "internal" : "client"))
               setStepIndex(0)
               // Set initial subscription for client users
-              if (activeTab === "client") {
+              if (isClientByRole || activeTab === "client") {
                 const firstActiveSub = subscriptions.find(sub => 
                   (sub.status || '').toLowerCase() === 'active'
                 )
@@ -781,11 +783,13 @@ export default function GlobalUsersPage() {
         </CardContent>
       </Card>
 
-      <Tabs value={activeTab} onValueChange={setActiveTab}>
-        <TabsList className="flex flex-wrap">
-          <TabsTrigger value="internal">Internal Users</TabsTrigger>
-          <TabsTrigger value="client">Client Users</TabsTrigger>
-        </TabsList>
+      <Tabs value={isClientByRole ? "client" : activeTab} onValueChange={isClientByRole ? () => {} : setActiveTab}>
+        {!isClientByRole && (
+          <TabsList className="flex flex-wrap">
+            <TabsTrigger value="internal">Internal Users</TabsTrigger>
+            <TabsTrigger value="client">Client Users</TabsTrigger>
+          </TabsList>
+        )}
 
         <TabsContent value="internal" className="mt-4 space-y-4">
           <Card>
@@ -962,8 +966,10 @@ export default function GlobalUsersPage() {
           <Card>
             <CardHeader className="flex flex-col gap-2 sm:gap-3 sm:flex-row sm:items-center sm:justify-between">
               <div className="min-w-0 flex-1">
-                <CardTitle className="text-base sm:text-lg">Client Users</CardTitle>
-                <p className="text-xs sm:text-sm text-muted-foreground">Client users are scoped by subscription.</p>
+                <CardTitle className="text-base sm:text-lg">{isClientByRole ? "Users" : "Client Users"}</CardTitle>
+                <p className="text-xs sm:text-sm text-muted-foreground">
+                  {isClientByRole ? "Users associated with your subscription(s)." : "Client users are scoped by subscription."}
+                </p>
               </div>
             </CardHeader>
             <CardContent className="space-y-3 sm:space-y-4">
