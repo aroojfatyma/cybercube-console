@@ -238,6 +238,7 @@ export default function EditSubscriptionPage() {
       initialNumberOfUsersRef.current = loadedUserCount
       setInitialData({
         subscriptionName: sub.subscriptionName || sub.name || "",
+        subscriptionStatus: (sub.status || "draft").toLowerCase(),
         notes: "",
         orgs: orgsWithDomains,
         productState,
@@ -268,6 +269,7 @@ export default function EditSubscriptionPage() {
     if (!id) return
     const {
       subscriptionName: name,
+      subscriptionStatus: statusValue,
       orgs: stateOrgs,
       productState: prodState,
       creditAllocations: credits,
@@ -305,6 +307,7 @@ export default function EditSubscriptionPage() {
       startDate: termStart,
       endDate: termEnd,
       platformAccess: platformAccess.length ? platformAccess : undefined,
+      status: statusValue || "draft",
     }
     if (initialCount === null || numberOfUsers !== initialCount) {
       patchPayload.numberOfUsers = numberOfUsers
@@ -342,7 +345,7 @@ export default function EditSubscriptionPage() {
         }
       }
 
-      const isDraft = (status || "").toLowerCase() === "draft"
+      const isDraft = (statusValue || status || "").toLowerCase() === "draft"
       // Policy changes only when subscription is in DRAFT status
       if (isDraft) {
         try {

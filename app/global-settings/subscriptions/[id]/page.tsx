@@ -1,7 +1,6 @@
 "use client"
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
-import Link from "next/link"
 import { useParams, useRouter } from "next/navigation"
 import { AuditLogTimeline } from "@/components/audit-log-timeline"
 import { Badge } from "@/components/ui/badge"
@@ -22,6 +21,8 @@ import { useCurrentUserProfile } from "@/hooks/use-current-user-profile"
 import { apiClient } from "@/lib/api-client"
 import { extractDomainsFromRawData } from "@/lib/api-utils"
 import { subscriptionProductCatalog } from "@/lib/subscription-product-catalog"
+import { getCreditTypeLabel } from "@/lib/credit-constants"
+import { isValidPhone } from "@/lib/phone-utils"
 import { toast } from "sonner"
 
 interface Subscription {
@@ -63,12 +64,6 @@ interface Subscription {
   }>
   platformAccess?: string[]
 }
-
-const ledger = [
-  { id: "L-102", type: "Allocation", product: "CubeX", credit: "takedown", amount: "+500", time: "2025-09-01" },
-  { id: "L-103", type: "Debit", product: "CubeX", credit: "takedown", amount: "-34", time: "2025-09-04" },
-  { id: "L-104", type: "Adjustment", product: "CubeSight", credit: "issues_rescan", amount: "+120", time: "2025-09-10" },
-]
 
 const auditEntries = [
   {
@@ -142,6 +137,7 @@ export default function SubscriptionDetailPage({ params }: { params: Promise<{ i
   const [invitePhone, setInvitePhone] = useState("")
   const [inviteRole, setInviteRole] = useState("client_admin")
   const [isInviting, setIsInviting] = useState(false)
+  const [inviteError, setInviteError] = useState<string | null>(null)
   const [isAttachOrgDialogOpen, setIsAttachOrgDialogOpen] = useState(false)
   const [availableOrganizations, setAvailableOrganizations] = useState<any[]>([])
   const [attachOrgSearch, setAttachOrgSearch] = useState("")
@@ -233,7 +229,7 @@ export default function SubscriptionDetailPage({ params }: { params: Promise<{ i
           setSubscription({
             id: sub.id?.toString() || id,
             name: sub.subscriptionName || sub.name || 'Unnamed Subscription',
-            status: sub.status || 'Active',
+            status: sub.status ? (String(sub.status).toLowerCase() === 'poc' ? 'PoC' : String(sub.status).charAt(0).toUpperCase() + String(sub.status).slice(1).toLowerCase()) : 'Active',
             termStart: sub.startDate || sub.termStart || '',
             termEnd: sub.endDate || sub.termEnd || '',
             sla: sub.slaTier || sub.sla || 'Gold',
@@ -334,7 +330,25 @@ export default function SubscriptionDetailPage({ params }: { params: Promise<{ i
     try {
       const response = await apiClient.get(`/subscriptions/${id}/credits/balances`)
       if (!response.error && response.data) {
-        setCreditBalances(Array.isArray(response.data) ? response.data : [])
+        // Support both direct array and wrapped { data: [...] }
+        const raw = Array.isArray(response.data)
+          ? response.data
+          : Array.isArray((response.data as any)?.data)
+            ? (response.data as any).data
+            : []
+        const byType = new Map<string, any>()
+        for (const b of raw) {
+          const key = b?.creditType ?? ''
+          if (!key || byType.has(key)) continue
+          // Normalize so remaining/allocated/consumed are always numbers (API sends these)
+          byType.set(key, {
+            creditType: key,
+            allocated: Number(b?.allocated) || 0,
+            consumed: Number(b?.consumed) || 0,
+            remaining: Number(b?.remaining ?? b?.balance) ?? 0,
+          })
+        }
+        setCreditBalances(Array.from(byType.values()))
       }
     } catch (err: any) {
       console.error('Failed to fetch credit balances:', err)
@@ -497,6 +511,10 @@ export default function SubscriptionDetailPage({ params }: { params: Promise<{ i
       toast.error('Email and phone are required')
       return
     }
+    if (!isValidPhone(invitePhone.trim())) {
+      toast.error('Please enter a valid phone number (e.g. +1 234567890)')
+      return
+    }
     setIsInviting(true)
     try {
       const response = await apiClient.post(`/subscriptions/${subscriptionId}/users/invite`, {
@@ -511,8 +529,10 @@ export default function SubscriptionDetailPage({ params }: { params: Promise<{ i
         ],
       })
       if (response.error) {
+        setInviteError(response.error)
         toast.error(response.error)
       } else {
+        setInviteError(null)
         toast.success('User invited successfully')
         setIsInviteDialogOpen(false)
         setInviteEmail("")
@@ -521,7 +541,9 @@ export default function SubscriptionDetailPage({ params }: { params: Promise<{ i
         fetchSubscriptionUsers(subscriptionId)
       }
     } catch (err: any) {
-      toast.error(err.message || 'Failed to invite user')
+      const msg = err?.message || 'Failed to invite user'
+      setInviteError(msg)
+      toast.error(msg)
     } finally {
       setIsInviting(false)
     }
@@ -695,13 +717,13 @@ export default function SubscriptionDetailPage({ params }: { params: Promise<{ i
               Edit
             </Button>
           )}
-          {canEditSubscription && subscription?.status === 'Draft' && (
+          {canEditSubscription && (subscription?.status || '').toLowerCase() === 'draft' && (
             <Button size="sm" onClick={handleActivate} disabled={isActivating}>
               {isActivating ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
               Activate
             </Button>
           )}
-          {canEditSubscription && subscription?.status === 'Active' && (
+          {canEditSubscription && (subscription?.status || '').toLowerCase() === 'active' && (
             <>
               <Button size="sm" onClick={() => setIsRenewDialogOpen(true)}>Renew</Button>
               <Button size="sm" variant="destructive" onClick={() => setIsCloseDialogOpen(true)}>Close</Button>
@@ -735,9 +757,9 @@ export default function SubscriptionDetailPage({ params }: { params: Promise<{ i
                 <div className="mt-2">
                   <Badge
                     variant={
-                      subscription.status === "Active"
+                      (subscription.status || "").toLowerCase() === "active"
                         ? "default"
-                        : subscription.status === "Draft"
+                        : (subscription.status || "").toLowerCase() === "draft"
                           ? "secondary"
                           : "outline"
                     }
@@ -980,127 +1002,61 @@ export default function SubscriptionDetailPage({ params }: { params: Promise<{ i
 
         <TabsContent value="credits" className="mt-4 space-y-4">
           <Card>
-            <CardHeader className="flex flex-row items-center justify-between">
+            <CardHeader className="space-y-0 pb-2">
               <CardTitle>Credits & Usage</CardTitle>
-              {canEditSubscription && subscriptionId && (
-                <Button variant="outline" size="sm" asChild>
-                  <Link href={`/global-settings/subscriptions/${subscriptionId}/edit`}>Edit limits</Link>
-                </Button>
-              )}
+              <p className="text-sm text-muted-foreground mt-1">
+                Total credits are defined per subscription per type. Consumed = actions performed; Remaining = Total − Consumed. Actions are blocked when no credits remain.
+              </p>
             </CardHeader>
-            <CardContent className="grid gap-3 md:grid-cols-3">
+            <CardContent className="space-y-4">
               {creditBalances.length > 0 ? (
-                creditBalances.map((balance: any) => (
-                  <div key={balance.creditType} className="rounded-lg border border-border bg-muted/20 p-3">
-                    <p className="text-xs text-muted-foreground">{balance.creditType?.replace(/_/g, ' ') ?? '—'}</p>
-                    <p className="mt-2 text-lg font-semibold text-foreground">
-                      {typeof balance.remaining === 'number' ? balance.remaining : balance.balance ?? 0} remaining
-                    </p>
-                    <p className="text-xs text-muted-foreground">
-                      {typeof balance.consumed === 'number' && typeof balance.allocated === 'number'
-                        ? `${balance.consumed} / ${balance.allocated} used`
-                        : balance.unit ? `Unit: ${balance.unit}` : '—'}
-                    </p>
+                <>
+                  <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+                  {creditBalances.map((balance: any, index: number) => {
+                    const remaining = Number(balance?.remaining ?? balance?.balance ?? 0)
+                    const consumed = Number(balance?.consumed ?? 0)
+                    const allocated = Number(balance?.allocated ?? 0)
+                    const typeLabel = getCreditTypeLabel(balance?.creditType ?? '')
+                    const nameLabel = (balance.creditType ?? '—').replace(/_/g, ' ')
+                    const pct = allocated > 0 ? Math.round((consumed / allocated) * 100) : 0
+                    const uniqueKey = [balance?.product, balance?.creditType, index].filter(Boolean).join('-') || `credit-${index}`
+                    return (
+                      <div
+                        key={uniqueKey}
+                        className="rounded-xl border border-border bg-card p-4 shadow-sm transition-colors hover:bg-muted/30"
+                      >
+                        <p className="text-sm font-medium text-foreground capitalize">{nameLabel}</p>
+                        <p className="mt-3 text-2xl font-bold tabular-nums text-foreground">
+                          {remaining}
+                          <span className="text-sm font-normal text-muted-foreground ml-1">remaining</span>
+                        </p>
+                        <div className="mt-2 flex items-center justify-between text-xs text-muted-foreground">
+                          <span>{consumed} / {allocated} {typeLabel} used</span>
+                          {allocated > 0 && (
+                            <span className={pct >= 90 ? 'text-amber-600' : ''}>{pct}%</span>
+                          )}
+                        </div>
+                        {allocated > 0 && (
+                          <div className="mt-2 h-1.5 w-full rounded-full bg-muted overflow-hidden">
+                            <div
+                              className="h-full rounded-full bg-primary/70"
+                              style={{ width: `${Math.min(pct, 100)}%` }}
+                            />
+                          </div>
+                        )}
+                      </div>
+                    )
+                  })}
                   </div>
-                ))
+                </>
               ) : (
-                [
-                  { label: "CubeX takedown", value: 320, threshold: "80%" },
-                  { label: "CubeSight rescan", value: 1400, threshold: "50%" },
-                  { label: "CubeX user seats", value: 28, threshold: "100%" },
-                  { label: "CubeSight monitoring", value: 90, threshold: "60%" },
-                  { label: "CubeSight VVIP", value: 45, threshold: "70%" },
-                ].map((item) => (
-                  <div key={item.label} className="rounded-lg border border-border bg-muted/20 p-3">
-                    <p className="text-xs text-muted-foreground">{item.label}</p>
-                    <p className="mt-2 text-lg font-semibold text-foreground">{item.value}</p>
-                    <p className="text-xs text-amber-300">Threshold alert {item.threshold}</p>
-                  </div>
-                ))
+                <div className="rounded-lg border border-dashed border-border bg-muted/20 py-12 text-center">
+                  <p className="text-sm text-muted-foreground">No credit allocations yet.</p>
+                  <p className="mt-1 text-xs text-muted-foreground">Edit this subscription to set credit limits.</p>
+                </div>
               )}
             </CardContent>
           </Card>
-
-          <div className="grid gap-4 lg:grid-cols-[1.1fr_0.9fr]">
-            <Card>
-              <CardHeader className="flex flex-col gap-2 md:flex-row md:items-center md:justify-between">
-                <CardTitle>Usage Ledger</CardTitle>
-                <div className="flex gap-2">
-                  <Select defaultValue="All">
-                    <SelectTrigger className="h-8 w-[140px]">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {["All", "CubeSight", "CubeX", "CubeIntel"].map((value) => (
-                        <SelectItem key={value} value={value}>
-                          {value}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                  <Select defaultValue="All">
-                    <SelectTrigger className="h-8 w-[140px]">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {["All", "takedown", "issues_rescan", "user_seats"].map((value) => (
-                        <SelectItem key={value} value={value}>
-                          {value}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
-              </CardHeader>
-              <CardContent>
-                <div className="rounded-lg border border-border bg-card/60">
-                  <Table>
-                    <TableHeader>
-                      <TableRow>
-                        <TableHead>ID</TableHead>
-                        <TableHead>Type</TableHead>
-                        <TableHead>Product</TableHead>
-                        <TableHead>Credit</TableHead>
-                        <TableHead>Amount</TableHead>
-                        <TableHead>Date</TableHead>
-                      </TableRow>
-                    </TableHeader>
-                    <TableBody>
-                      {ledger.map((entry) => (
-                        <TableRow key={entry.id} className="text-sm">
-                          <TableCell className="font-semibold text-foreground">{entry.id}</TableCell>
-                          <TableCell>{entry.type}</TableCell>
-                          <TableCell>{entry.product}</TableCell>
-                          <TableCell>{entry.credit}</TableCell>
-                          <TableCell>{entry.amount}</TableCell>
-                          <TableCell className="text-muted-foreground">{entry.time}</TableCell>
-                        </TableRow>
-                      ))}
-                    </TableBody>
-                  </Table>
-                </div>
-              </CardContent>
-            </Card>
-            <AuditLogTimeline
-              title="Credit Adjustments"
-              entries={[
-                {
-                  id: "audit-credit-1",
-                  actor: "Billing Ops",
-                  action: "credits.adjustment",
-                  time: "2025-09-10 11:04",
-                  requiresReason: true,
-                },
-                {
-                  id: "audit-credit-2",
-                  actor: "System",
-                  action: "credits.usage.logged",
-                  time: "2025-09-12 15:20",
-                  status: "confirmed",
-                },
-              ]}
-            />
-          </div>
         </TabsContent>
 
         <TabsContent value="policy" className="mt-4 space-y-4">
@@ -1306,7 +1262,13 @@ export default function SubscriptionDetailPage({ params }: { params: Promise<{ i
       </Dialog>
 
       {/* Invite User Dialog */}
-      <Dialog open={isInviteDialogOpen} onOpenChange={setIsInviteDialogOpen}>
+      <Dialog
+        open={isInviteDialogOpen}
+        onOpenChange={(open) => {
+          setIsInviteDialogOpen(open)
+          if (!open) setInviteError(null)
+        }}
+      >
         <DialogContent>
           <DialogHeader>
             <DialogTitle>Invite User to Subscription</DialogTitle>
@@ -1314,6 +1276,11 @@ export default function SubscriptionDetailPage({ params }: { params: Promise<{ i
               Invite a client user to this subscription. They will receive an email invitation.
             </DialogDescription>
           </DialogHeader>
+          {inviteError && (
+            <div className="rounded-md border border-destructive/50 bg-destructive/10 px-3 py-2 text-sm text-destructive">
+              {inviteError}
+            </div>
+          )}
           <div className="space-y-4 py-4">
             <div className="space-y-2">
               <Label htmlFor="inviteEmail">Email *</Label>
