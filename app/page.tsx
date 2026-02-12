@@ -16,6 +16,7 @@ import {
 } from "@/components/ui/tooltip"
 import { Eye, Shield, SignalHigh, Sparkles, Lock } from "lucide-react"
 import { useAuth } from "@/contexts/auth-context"
+import { usePermissions } from "@/hooks/use-permissions"
 import { Loader2 } from "lucide-react"
 import { cn } from "@/lib/utils"
 import { apiClient } from "@/lib/api-client"
@@ -171,6 +172,7 @@ export default function LandingPage() {
   const router = useRouter()
   const [mounted, setMounted] = useState(false)
   const { theme } = useTheme()
+  const { isInternal } = usePermissions()
   const [subscribedPlatforms, setSubscribedPlatforms] = useState<Set<string>>(new Set())
   useEffect(() => {
     if (!isAuthenticated) return
@@ -258,7 +260,7 @@ export default function LandingPage() {
             {products.map((product) => {
               const Icon = product.icon
               const platformKey = PRODUCT_TO_PLATFORM[product.name]
-              const isSubscribed = !platformKey || subscribedPlatforms.has(platformKey)
+              const isSubscribed = isInternal || !platformKey || subscribedPlatforms.has(platformKey)
               const showLock = product.cta && !product.comingSoon && !isSubscribed
               return (
                 <div
