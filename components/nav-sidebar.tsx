@@ -65,6 +65,21 @@ function getUserInitials(user: any | null): string {
 
 const EASM_PRODUCT = "EASM" as const
 
+/** Module keys that show " (Soon)" for client users only */
+const SOON_MODULE_KEYS = new Set([
+  "technologies",
+  "risk_profile",
+  "remediation",
+  "uptime_monitoring",
+  "dns_monitoring",
+  "defacement_monitoring",
+  "emerging_risks",
+  "vendor_risk",
+  "compliance",
+  "risk_reports",
+  "reporting",
+])
+
 type NavItem = {
   icon: ComponentType<{ className?: string }>
   label: string
@@ -203,7 +218,7 @@ const SidebarContent = memo(function SidebarContent({
           <div key={group.title} className="space-y-2">
             <p
               className={cn(
-                "px-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground transition-opacity",
+                "px-2 text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground transition-opacity",
                 open ? "opacity-100" : "sr-only",
               )}
             >
@@ -237,13 +252,20 @@ const SidebarContent = memo(function SidebarContent({
                     <Button
                       variant={isActive ? "secondary" : "ghost"}
                       className={cn(
-                        "w-full gap-3 text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground",
+                        "w-full gap-3 text-left text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground",
                         open ? "justify-start" : "justify-center",
                         isActive && "bg-sidebar-accent text-sidebar-accent-foreground",
                       )}
                     >
-                      <Icon className="h-4 w-4" />
-                      <span className={cn("transition-opacity", open ? "opacity-100" : "sr-only")}>{item.label}</span>
+                      <Icon className="h-4 w-4 shrink-0" />
+                      <span className={cn("min-w-0 flex-1 truncate text-left transition-opacity", open ? "opacity-100" : "sr-only")}>
+                        {item.label}
+                      </span>
+                      {!isInternal && SOON_MODULE_KEYS.has(item.moduleKey) && open && (
+                        <span className="shrink-0 rounded-full border border-border/60 bg-muted/40 px-1.5 py-0 text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
+                          Soon
+                        </span>
+                      )}
                       {item.badge && open && (
                         <Badge variant="destructive" className="ml-auto h-5 min-w-5 rounded-full px-1 text-xs">
                           {item.badge}
