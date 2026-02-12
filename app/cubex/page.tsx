@@ -600,23 +600,6 @@ export default function CubeXDashboardPage() {
                 </div>
               </div>
             )}
-            <Button
-              size="sm"
-              onClick={generateAISummary}
-              disabled={isGeneratingSummary || filteredIncidents.length === 0}
-            >
-              {isGeneratingSummary ? (
-                <>
-                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                  Generating...
-                </>
-              ) : (
-                <>
-                  <Sparkles className="mr-2 h-4 w-4" />
-                  AI Summary
-                </>
-              )}
-            </Button>
           </div>
         </div>
 

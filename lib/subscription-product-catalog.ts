@@ -46,6 +46,7 @@ const CUBEX_MODULES: SubscriptionModule[] = [
 
 /** CubeIntel – matches cubeintel-sidebar.tsx */
 const CUBEINTEL_MODULES: SubscriptionModule[] = [
+  { key: "dashboard", label: "Dashboard" },
   { key: "threat_landscape", label: "Threat Landscape" },
   { key: "adversary_profiles", label: "Adversary Profiles" },
   { key: "adversary_claims", label: "Adversary Claims" },

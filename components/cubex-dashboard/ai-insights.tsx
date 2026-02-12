@@ -2,8 +2,7 @@
 
 import { useEffect, useRef } from "react"
 import { Card } from "@/components/ui/card"
-import { Badge } from "@/components/ui/badge"
-import { Sparkles, TrendingUp, Zap } from "lucide-react"
+import { Sparkles, Zap } from "lucide-react"
 
 type AIInsightsProps = {
   /** Main insight text (e.g. from AI summary or static fallback) */
@@ -95,13 +94,26 @@ export function AIInsights({
       </div>
 
       <div className="absolute top-4 right-4 z-20">
-        <Badge
-          variant="secondary"
-          className="bg-primary/20 text-primary-foreground border-primary/40 hover:bg-primary/30 transition-all duration-[350ms] shadow-[0_0_10px_rgba(168,85,247,0.2)]"
-        >
-          <TrendingUp className="h-3 w-3 mr-1" />
-          High confidence
-        </Badge>
+        {onGenerateSummary && (
+          <button
+            type="button"
+            onClick={onGenerateSummary}
+            disabled={isGenerating}
+            className="inline-flex items-center gap-1.5 rounded-md border border-primary/40 bg-primary/20 px-2.5 py-1 text-xs font-medium text-primary-foreground shadow-[0_0_10px_rgba(168,85,247,0.2)] transition-all duration-[350ms] hover:bg-primary/30 disabled:opacity-60 disabled:pointer-events-none"
+          >
+            {isGenerating ? (
+              <>
+                <span className="h-3 w-3 animate-spin rounded-full border-2 border-current border-t-transparent" />
+                Generating...
+              </>
+            ) : (
+              <>
+                <Sparkles className="h-3 w-3" />
+                AI Summary
+              </>
+            )}
+          </button>
+        )}
       </div>
 
       <div className="relative z-10 flex-1 min-h-0 flex flex-col">
@@ -127,17 +139,6 @@ export function AIInsights({
               {insightText}
             </p>
           </div>
-
-          {onGenerateSummary && (
-            <button
-              type="button"
-              onClick={onGenerateSummary}
-              disabled={isGenerating}
-              className="text-sm text-primary hover:underline font-medium"
-            >
-              {isGenerating ? "Generating..." : "Generate full AI summary"}
-            </button>
-          )}
         </div>
       </div>
     </Card>

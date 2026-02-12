@@ -59,7 +59,7 @@ const navGroups = [
   {
     title: "Intelligence",
     items: [
-      { icon: BarChart3, label: "Threat Landscape", href: "/cubeintel", moduleKey: "threat_landscape" },
+      { icon: BarChart3, label: "Threat Landscape", href: "/cubeintel/threat-landscape", moduleKey: "threat_landscape" },
       { icon: Users, label: "Adversary Profiles", href: "/cubeintel/adversaries", moduleKey: "adversary_profiles" },
       { icon: Target, label: "Adversary Claims", href: "/cubeintel/adversary-claims", moduleKey: "adversary_claims" },
       { icon: Shield, label: "IOCs", href: "/cubeintel/iocs", moduleKey: "iocs" },

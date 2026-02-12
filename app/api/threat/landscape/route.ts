@@ -211,6 +211,29 @@ export async function GET(request: NextRequest) {
       count: parseInt(row.count)
     }))
 
+    // Claims by country (all countries) – for world map coloring
+    const claimsByCountryResult = await pool.query(
+      `SELECT 
+        country,
+        COUNT(DISTINCT claim_id) as count
+      FROM (
+        SELECT 
+          c.id as claim_id,
+          unnest(c.country) as country
+        FROM tip_claims c
+        ${whereClause}
+        AND c.country IS NOT NULL
+        AND array_length(c.country, 1) > 0
+      ) AS expanded
+      GROUP BY country
+      ORDER BY count DESC`,
+      queryParams
+    )
+    const claimsByCountry = claimsByCountryResult.rows.map(row => ({
+      country: row.country,
+      count: parseInt(row.count)
+    }))
+
     // SECTION C: Top Targeted Industries (Top 5 for radial chart)
     const topIndustriesResult = await pool.query(
       `SELECT 
@@ -410,6 +433,7 @@ export async function GET(request: NextRequest) {
       topRansomwareGroups,
       attacksOverTime,
       latestClaims,
+      claimsByCountry,
     })
   } catch (error: any) {
     console.error("[Threat Landscape] Error:", {
