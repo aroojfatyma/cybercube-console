@@ -7,19 +7,21 @@ import { apiClient } from "@/lib/api-client"
 import { extractArrayData } from "@/lib/api-utils"
 import { useAuth } from "@/contexts/auth-context"
 import { useSubscriptionModuleAccess, hasPlatformAccess } from "@/hooks/use-subscription-module-access"
+import { usePermissions } from "@/hooks/use-permissions"
 
 export default function CubeSightLayout({ children }: { children: React.ReactNode }) {
   const router = useRouter()
   const { isAuthenticated, isLoading: authLoading } = useAuth()
+  const { isInternal } = usePermissions()
   const { allowedByProduct, isLoading: accessLoading } = useSubscriptionModuleAccess()
 
-  // Redirect to home if user does not have CubeSight (EASM) access
+  // Redirect to home only for client users who do not have CubeSight (EASM) access; internal users can access all
   useEffect(() => {
-    if (authLoading || accessLoading || !isAuthenticated) return
+    if (authLoading || accessLoading || !isAuthenticated || isInternal) return
     if (!hasPlatformAccess(allowedByProduct, "EASM")) {
       router.replace("/")
     }
-  }, [isAuthenticated, authLoading, accessLoading, allowedByProduct, router])
+  }, [isAuthenticated, authLoading, accessLoading, isInternal, allowedByProduct, router])
 
   // Fetch organizations when navigating to cubesight route if not already present
   useEffect(() => {
@@ -65,7 +67,7 @@ export default function CubeSightLayout({ children }: { children: React.ReactNod
     fetchOrganizationsIfNeeded()
   }, [isAuthenticated, authLoading])
 
-  if (accessLoading || (isAuthenticated && !hasPlatformAccess(allowedByProduct, "EASM"))) {
+  if (!isInternal && (accessLoading || (isAuthenticated && !hasPlatformAccess(allowedByProduct, "EASM")))) {
     return null
   }
 
