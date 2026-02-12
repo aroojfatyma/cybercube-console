@@ -325,6 +325,8 @@ frontend:
         - echo "=== End Environment Variables Summary ==="
         
         - npm run build
+        # Remove build cache to stay under Amplify 220MB deploy limit (cache not needed at runtime)
+        - rm -rf .next/cache
         - echo "Build completed successfully"
   artifacts:
     baseDirectory: .next
