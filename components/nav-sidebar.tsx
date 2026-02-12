@@ -1,6 +1,6 @@
 "use client"
 
-import { memo, useEffect, useState, useMemo } from "react"
+import { memo, useEffect, useState, useMemo, type ComponentType } from "react"
 import Image from "next/image"
 import Link from "next/link"
 import { usePathname } from "next/navigation"
@@ -9,14 +9,18 @@ import { cn } from "@/lib/utils"
 import {
   LayoutDashboard,
   Server,
+  Cpu,
   AlertTriangle,
+  LineChart,
   ClipboardCheck,
+  Activity,
+  Globe2,
+  Eye,
+  TrendingUp,
   ShieldCheck,
   ShieldAlert,
-  Activity,
   FileBarChart,
-  Building2,
-  Globe,
+  FileText,
   PanelLeft,
   Menu,
 } from "lucide-react"
@@ -26,6 +30,7 @@ import { useSidebarState } from "@/hooks/use-sidebar-state"
 import { useIsMobile } from "@/components/ui/use-mobile"
 import { Sheet, SheetContent, SheetTrigger } from "@/components/ui/sheet"
 import { useAuth } from "@/contexts/auth-context"
+import { usePermissions } from "@/hooks/use-permissions"
 import { useSubscriptionModuleAccess, isModuleAllowed } from "@/hooks/use-subscription-module-access"
 
 // Utility function to calculate user initials
@@ -60,19 +65,47 @@ function getUserInitials(user: any | null): string {
 
 const EASM_PRODUCT = "EASM" as const
 
-const navGroups = [
+type NavItem = {
+  icon: ComponentType<{ className?: string }>
+  label: string
+  href: string
+  moduleKey: string
+  badge?: number
+}
+
+const navGroups: { title: string; items: NavItem[] }[] = [
   {
-    title: "Operations",
+    title: "Dashboard",
     items: [
       { icon: LayoutDashboard, label: "Dashboard", href: "/cubesight", moduleKey: "dashboard" },
-      { icon: Server, label: "Assets", href: "/assets", moduleKey: "assets" },
-      { icon: AlertTriangle, label: "Issues", href: "/issues", badge: 12, moduleKey: "issues" },
-      { icon: ClipboardCheck, label: "Remediation", href: "/remediation", moduleKey: "remediation" },
-      { icon: Activity, label: "Monitoring", href: "/monitoring", moduleKey: "monitoring" },
     ],
   },
   {
-    title: "Risk & Governance",
+    title: "Attack Surface",
+    items: [
+      { icon: Server, label: "Assets", href: "/assets", moduleKey: "assets" },
+      { icon: Cpu, label: "Technologies", href: "/technologies", moduleKey: "technologies" },
+    ],
+  },
+  {
+    title: "Risk & Exposure",
+    items: [
+      { icon: AlertTriangle, label: "Findings", href: "/issues", badge: 12, moduleKey: "issues" },
+      { icon: LineChart, label: "Risk Profile", href: "/risk-profile", moduleKey: "risk_profile" },
+      { icon: ClipboardCheck, label: "Remediation", href: "/remediation", moduleKey: "remediation" },
+    ],
+  },
+  {
+    title: "Exposure Monitoring",
+    items: [
+      { icon: Activity, label: "Uptime Monitoring", href: "/monitoring", moduleKey: "uptime_monitoring" },
+      { icon: Globe2, label: "DNS Monitoring", href: "/monitoring/dns", moduleKey: "dns_monitoring" },
+      { icon: Eye, label: "Defacement Monitoring", href: "/monitoring/defacement", moduleKey: "defacement_monitoring" },
+      { icon: TrendingUp, label: "Emerging Risks", href: "/monitoring/emerging-risks", moduleKey: "emerging_risks" },
+    ],
+  },
+  {
+    title: "Governance",
     items: [
       { icon: ShieldAlert, label: "Vendor Risk", href: "/vendor-risk", moduleKey: "vendor_risk" },
       { icon: ShieldCheck, label: "Compliance", href: "/compliance", moduleKey: "compliance" },
@@ -80,10 +113,9 @@ const navGroups = [
     ],
   },
   {
-    title: "Admin",
+    title: "Reporting",
     items: [
-      { icon: Building2, label: "Organizations", href: "/organizations", moduleKey: "organizations" },
-      { icon: Globe, label: "Env & Tech Map", href: "/environment-map", moduleKey: "environment_map" },
+      { icon: FileText, label: "Reporting", href: "/reporting", moduleKey: "reporting" },
     ],
   },
 ]
@@ -103,6 +135,7 @@ const SidebarContent = memo(function SidebarContent({
 }) {
   const { user } = useAuth()
   const { theme } = useTheme()
+  const { isInternal } = usePermissions()
   const { allowedByProduct } = useSubscriptionModuleAccess()
   
   const userInitials = useMemo(() => getUserInitials(user), [user])
@@ -178,7 +211,7 @@ const SidebarContent = memo(function SidebarContent({
             </p>
             <div className="space-y-1">
               {group.items
-                .filter((item) => isModuleAllowed(allowedByProduct, EASM_PRODUCT, item.moduleKey ?? ""))
+                .filter((item) => isInternal || isModuleAllowed(allowedByProduct, EASM_PRODUCT, item.moduleKey ?? ""))
                 .map((item) => {
                 const Icon = item.icon
                 // Check if pathname matches exactly or starts with the href (for sub-routes)

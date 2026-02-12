@@ -19,18 +19,22 @@ export interface SubscriptionProduct {
   modules: SubscriptionModule[]
 }
 
-/** CubeSight (EASM) – matches nav-sidebar.tsx */
+/** CubeSight (EASM) – matches nav-sidebar.tsx (Admin items excluded from main menu) */
 const CUBESIGHT_MODULES: SubscriptionModule[] = [
   { key: "dashboard", label: "Dashboard" },
   { key: "assets", label: "Assets" },
-  { key: "issues", label: "Issues" },
+  { key: "technologies", label: "Technologies" },
+  { key: "issues", label: "Findings" },
+  { key: "risk_profile", label: "Risk Profile" },
   { key: "remediation", label: "Remediation" },
-  { key: "monitoring", label: "Monitoring" },
+  { key: "uptime_monitoring", label: "Uptime Monitoring" },
+  { key: "dns_monitoring", label: "DNS Monitoring" },
+  { key: "defacement_monitoring", label: "Defacement Monitoring" },
+  { key: "emerging_risks", label: "Emerging Risks" },
   { key: "vendor_risk", label: "Vendor Risk" },
   { key: "compliance", label: "Compliance" },
   { key: "risk_reports", label: "Risk Reports" },
-  { key: "organizations", label: "Organizations" },
-  { key: "environment_map", label: "Env & Tech Map" },
+  { key: "reporting", label: "Reporting" },
 ]
 
 /** CubeX (DRP) – matches cubex-sidebar.tsx */
