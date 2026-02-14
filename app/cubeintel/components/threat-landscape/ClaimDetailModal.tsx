@@ -90,18 +90,17 @@ export default function ClaimDetailModal({
   claim,
   onClose,
   onDeleted,
-  showToast,
 }: {
   claim: ClaimListItem | null
   onClose: () => void
   onDeleted?: () => void
-  showToast: (msg: string) => void
 }) {
   const [selectedClaimImages, setSelectedClaimImages] = useState<string[]>([])
   const [loadingImages, setLoadingImages] = useState(false)
   const [imageLoadError, setImageLoadError] = useState<string | null>(null)
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false)
   const [claimToDelete, setClaimToDelete] = useState<ClaimListItem | null>(null)
+  const [deleteError, setDeleteError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
   const [showAIReport, setShowAIReport] = useState(false)
   const [aiReportData, setAiReportData] = useState<{
@@ -160,14 +159,15 @@ export default function ClaimDetailModal({
       if (response.ok) {
         setShowDeleteConfirm(false)
         setClaimToDelete(null)
+        setDeleteError(null)
         onClose()
         onDeleted?.()
       } else {
         const errorData = await response.json()
-        showToast(errorData.error || "Failed to delete claim")
+        setDeleteError(errorData.error || "Failed to delete claim")
       }
     } catch (err: unknown) {
-      showToast(err instanceof Error ? err.message : "Failed to delete claim")
+      setDeleteError(err instanceof Error ? err.message : "Failed to delete claim")
     } finally {
       setSaving(false)
     }
@@ -375,7 +375,7 @@ export default function ClaimDetailModal({
             <div className="flex gap-2 pt-4 border-t border-border">
               <Button
                 variant="outline"
-                onClick={() => showToast("Edit functionality coming soon")}
+                onClick={() => {}}
                 disabled={!claim.isManual || saving}
               >
                 <Edit className="w-4 h-4 mr-2" />
@@ -386,6 +386,7 @@ export default function ClaimDetailModal({
                 className="border-destructive text-destructive hover:bg-destructive/10 hover:text-destructive"
                 onClick={() => {
                   setClaimToDelete(claim)
+                  setDeleteError(null)
                   setShowDeleteConfirm(true)
                 }}
                 disabled={!claim.isManual || saving}
@@ -423,6 +424,9 @@ export default function ClaimDetailModal({
                 Are you sure you want to delete the claim &quot;{claimToDelete.title}&quot;? This
                 action cannot be undone.
               </p>
+              {deleteError && (
+                <p className="text-sm text-destructive">{deleteError}</p>
+              )}
               <div className="flex gap-2 pt-4">
                 <Button
                   variant="outline"
@@ -430,6 +434,7 @@ export default function ClaimDetailModal({
                   onClick={() => {
                     setShowDeleteConfirm(false)
                     setClaimToDelete(null)
+                    setDeleteError(null)
                   }}
                   disabled={saving}
                 >

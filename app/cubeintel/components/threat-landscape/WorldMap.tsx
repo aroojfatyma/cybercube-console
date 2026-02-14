@@ -2,7 +2,16 @@
 
 import { useEffect, useRef, useState, useMemo } from "react"
 import { COUNTRIES } from "@/lib/organization-data"
-import { regionData as defaultRegionData, countryData as defaultCountryData } from "./mockData"
+
+const REGION_META: Record<string, { name: string; latLng: [number, number] }> = {
+  north_america: { name: "North America", latLng: [40, -100] },
+  south_america: { name: "South America", latLng: [-15, -55] },
+  europe: { name: "Europe", latLng: [50, 10] },
+  africa: { name: "Africa", latLng: [5, 20] },
+  middle_east: { name: "Middle East", latLng: [30, 45] },
+  asia: { name: "Asia", latLng: [35, 100] },
+  oceania: { name: "Oceania", latLng: [-25, 135] },
+}
 
 declare global {
   interface Window {
@@ -133,8 +142,7 @@ type MarkerItem = { name: string; latLng: [number, number]; attacks: number; key
 
 function createCustomMarkers(
   mapObject: { latLngToPoint: (lat: number, lng: number) => { x: number; y: number } },
-  markers: MarkerItem[],
-  showToast: (msg: string) => void
+  markers: MarkerItem[]
 ) {
   const container = document.getElementById("threat-landscape-region-markers")
   if (!container) return
@@ -154,9 +162,6 @@ function createCustomMarkers(
       </div>
       <div class="marker-label">${marker.name}</div>
     `
-    markerEl.addEventListener("click", () => {
-      showToast(`${marker.name}: ${marker.attacks.toLocaleString()} total attacks`)
-    })
     markerEl.addEventListener("mouseenter", () => {
       const rect = container.getBoundingClientRect()
       showRegionTooltip(marker, {
@@ -201,17 +206,8 @@ function buildMapData(claimsByCountry: Array<{ country: string; count: number }>
   const regionKeyToSum = new Map<string, number>()
 
   if (claimsByCountry.length === 0) {
-    tooltipCountryDataRef.current = Object.fromEntries(
-      Object.entries(defaultCountryData).map(([code, d]) => [code, { name: d.name, attacks: d.attacks }])
-    )
-    const regionData: Record<string, RegionInfo> = {}
-    Object.entries(defaultRegionData).forEach(([k, v]) => {
-      regionData[k] = { name: v.name, attacks: v.attacks, latLng: v.latLng }
-    })
-    return {
-      countryData: defaultCountryData as Record<string, { name: string; attacks: number; region: string }>,
-      regionData,
-    }
+    tooltipCountryDataRef.current = {}
+    return { countryData: {}, regionData: {} }
   }
 
   const codeToRegion = new Map<string, string>()
@@ -257,11 +253,11 @@ function buildMapData(claimsByCountry: Array<{ country: string; count: number }>
   const OTHER_KEY = "other"
   regionKeyToSum.forEach((attacks, key) => {
     if (key === OTHER_KEY) return
-    const latLng = latLngByKey[key] ?? defaultRegionData[key]?.latLng ?? [0, 0]
+    const latLng = latLngByKey[key] ?? REGION_META[key]?.latLng ?? [0, 0]
     const name = key.split("_").map((s) => s.charAt(0).toUpperCase() + s.slice(1)).join(" ")
     regionData[key] = { name, attacks, latLng }
   })
-  Object.entries(defaultRegionData).forEach(([k, v]) => {
+  Object.entries(REGION_META).forEach(([k, v]) => {
     if (k === OTHER_KEY || regionData[k]) return
     regionData[k] = { name: v.name, attacks: 0, latLng: v.latLng }
   })
@@ -269,17 +265,22 @@ function buildMapData(claimsByCountry: Array<{ country: string; count: number }>
   return { countryData, regionData }
 }
 
+/** Ref type for jVectorMap map instance (used for programmatic control: highlight region, zoom, etc.) */
+type MapInstance = {
+  container: { on: (e: string, fn: () => void) => void }
+  latLngToPoint: (lat: number, lng: number) => { x: number; y: number }
+}
+
 export default function WorldMap({
-  showToast,
   claimsByCountry = [],
   loading,
 }: {
-  showToast: (msg: string) => void
   claimsByCountry?: Array<{ country: string; count: number }>
   loading?: boolean
 }) {
   const mapRef = useRef<HTMLDivElement>(null)
-  const mapInstance = useRef<unknown>(null)
+  /** Kept for future use: e.g. highlight/zoom to a country when filter changes from outside */
+  const mapInstanceRef = useRef<MapInstance | null>(null)
   const [ready, setReady] = useState(false)
 
   const { countryData, regionData } = useMemo(
@@ -289,13 +290,15 @@ export default function WorldMap({
 
   useEffect(() => {
     let cancelled = false
-    Promise.all([loadScript("https://code.jquery.com/jquery-3.6.0.min.js")])
-      .then(() => loadCss("https://cdn.jsdelivr.net/npm/jvectormap@2.0.4/jquery-jvectormap.min.css"))
-      .then(() => loadScript("https://cdn.jsdelivr.net/npm/jvectormap@2.0.4/jquery-jvectormap.min.js"))
+    loadScript("https://code.jquery.com/jquery-3.6.0.min.js")
       .then(() =>
-        loadScript(
-          "https://cdn.jsdelivr.net/npm/jvectormap@2.0.4/tests/assets/jquery-jvectormap-world-mill-en.js"
-        )
+        Promise.all([
+          loadCss("https://cdn.jsdelivr.net/npm/jvectormap@2.0.4/jquery-jvectormap.min.css"),
+          loadScript("https://cdn.jsdelivr.net/npm/jvectormap@2.0.4/jquery-jvectormap.min.js"),
+          loadScript(
+            "https://cdn.jsdelivr.net/npm/jvectormap@2.0.4/tests/assets/jquery-jvectormap-world-mill-en.js"
+          ),
+        ])
       )
       .then(() => {
         if (!cancelled) setReady(true)
@@ -375,23 +378,22 @@ export default function WorldMap({
       onMarkerTipShow: function () {
         return false
       },
-      onRegionOver: function (_e: Event, code: string) {
-        showCountryTooltip(code, { pageX: window.mouseX ?? 0, pageY: window.mouseY ?? 0 })
+      onRegionOver: function (e: Event, code: string) {
+        const ev = e as unknown as { pageX?: number; pageY?: number; originalEvent?: { pageX?: number; pageY?: number } }
+        const pageX = ev?.originalEvent?.pageX ?? ev?.pageX ?? window.mouseX ?? 0
+        const pageY = ev?.originalEvent?.pageY ?? ev?.pageY ?? window.mouseY ?? 0
+        showCountryTooltip(code, { pageX, pageY })
       },
       onRegionOut: () => hideTooltip(),
-      onRegionClick: function (_e: Event, code: string) {
-        const country = countryData[code]
-        if (country) showToast(`${country.name}: ${country.attacks.toLocaleString()} attacks`)
+      onRegionClick: function (_e: Event, _code: string) {
+        // No toast; tooltip shows on hover
       },
     })
 
-    const mapObject = container.vectorMap("get", "mapObject") as {
-      container: { on: (e: string, fn: () => void) => void }
-      latLngToPoint: (lat: number, lng: number) => { x: number; y: number }
-    }
-    mapInstance.current = mapObject
+    const mapObject = container.vectorMap("get", "mapObject") as MapInstance
+    mapInstanceRef.current = mapObject
 
-    createCustomMarkers(mapObject, markers, showToast)
+    createCustomMarkers(mapObject, markers)
 
     const updateMarkers = () => updateMarkerPositions(mapObject, markers)
     mapObject.container.on("viewportChange", updateMarkers)
@@ -405,6 +407,7 @@ export default function WorldMap({
     document.addEventListener("mousemove", handleMouseMove)
 
     return () => {
+      mapInstanceRef.current = null
       document.removeEventListener("mousemove", handleMouseMove)
       try {
         container.empty()

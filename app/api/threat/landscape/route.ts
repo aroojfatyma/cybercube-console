@@ -4,8 +4,13 @@ import { NextRequest, NextResponse } from "next/server"
 import pool from "@/lib/db/connection"
 import { isAuthenticated } from "@/lib/auth-utils"
 
+/** In-memory cache for landscape responses. TTL 60s to reduce DB load without stale data. */
+const LANDSCAPE_CACHE_TTL_MS = 60_000
+const landscapeCache = new Map<string, { body: object; expires: number }>()
+
 /**
  * GET /api/threat/landscape - Get aggregated threat landscape statistics
+ * Uses same filter semantics as /api/threat/feed (adversary claims). Queries run in parallel for speed.
  */
 export async function GET(request: NextRequest) {
   // Check authentication
@@ -43,8 +48,18 @@ export async function GET(request: NextRequest) {
   }
 
   const searchParams = request.nextUrl.searchParams
+  const cacheKey = searchParams.toString()
+  const now = Date.now()
+  const cached = landscapeCache.get(cacheKey)
+  if (cached && cached.expires > now) {
+    return NextResponse.json(cached.body)
+  }
+  // Prune expired entries so cache does not grow unbounded
+  for (const [key, entry] of Array.from(landscapeCache.entries())) {
+    if (entry.expires <= now) landscapeCache.delete(key)
+  }
   
-  // Extract filter parameters
+  // Extract filter parameters (same as threat feed for consistency)
   const publishedSince = searchParams.get("publishedSince") // timestamp in milliseconds
   const publishedUntil = searchParams.get("publishedUntil") // timestamp in milliseconds (for custom range)
   const victimRegion = searchParams.get("victimRegion")
@@ -80,8 +95,6 @@ export async function GET(request: NextRequest) {
 
     // Region filter
     if (victimRegion && victimRegion !== "all") {
-      // Use array operator to check if value exists in array
-      // Handle NULL arrays properly
       whereConditions.push(`c.victim_region IS NOT NULL AND $${paramIndex} = ANY(c.victim_region)`)
       queryParams.push(victimRegion)
       paramIndex++
@@ -89,8 +102,6 @@ export async function GET(request: NextRequest) {
 
     // Country filter
     if (country && country !== "all") {
-      // Use array operator to check if value exists in array
-      // Handle NULL arrays properly
       whereConditions.push(`c.country IS NOT NULL AND $${paramIndex} = ANY(c.country)`)
       queryParams.push(country)
       paramIndex++
@@ -112,248 +123,105 @@ export async function GET(request: NextRequest) {
 
     const whereClause = whereConditions.length > 0 ? `WHERE ${whereConditions.join(' AND ')}` : "WHERE c.is_active = TRUE"
 
-    // SECTION A: High-Level Statistics
-    
-    // 1. Total Threat Claims
-    const totalClaimsResult = await pool.query(
-      `SELECT COUNT(*) as total FROM tip_claims c ${whereClause}`,
-      queryParams
-    )
-    const totalClaims = parseInt(totalClaimsResult.rows[0].total) || 0
-
-    // 2. Total Ransomware Attacks
     const ransomwareParamIndex = paramIndex
     const ransomwareWhereClause = whereConditions.length > 0 
       ? `${whereClause} AND LOWER(c.category) LIKE $${ransomwareParamIndex}`
       : `WHERE c.is_active = TRUE AND LOWER(c.category) LIKE $${ransomwareParamIndex}`
     const ransomwareParams = [...queryParams, '%ransomware%']
-    const ransomwareResult = await pool.query(
-      `SELECT COUNT(*) as total FROM tip_claims c ${ransomwareWhereClause}`,
-      ransomwareParams
-    )
-    const totalRansomware = parseInt(ransomwareResult.rows[0].total) || 0
 
-    // 3. Total DDoS Attacks
     const ddosParamIndex = paramIndex
     const ddosWhereClause = whereConditions.length > 0 
       ? `${whereClause} AND c.category = $${ddosParamIndex}`
       : `WHERE c.is_active = TRUE AND c.category = $${ddosParamIndex}`
     const ddosParams = [...queryParams, "DDoS Attack"]
-    const ddosResult = await pool.query(
-      `SELECT COUNT(*) as total FROM tip_claims c ${ddosWhereClause}`,
-      ddosParams
-    )
-    const totalDDoS = parseInt(ddosResult.rows[0].total) || 0
 
-    // 4. Most Targeted Country
-    // Use unnest to expand array and count distinct claims per country
-    const countryResult = await pool.query(
-      `SELECT 
-        country,
-        COUNT(DISTINCT claim_id) as count
-      FROM (
-        SELECT 
-          c.id as claim_id,
-          unnest(c.country) as country
-        FROM tip_claims c
-        ${whereClause}
-        AND c.country IS NOT NULL
-        AND array_length(c.country, 1) > 0
-      ) AS expanded
-      GROUP BY country
-      ORDER BY count DESC
-      LIMIT 1`,
-      queryParams
-    )
+    const timeRangeMs = publishedSince ? Date.now() - parseInt(publishedSince) : null
+    const groupBy = timeRangeMs && timeRangeMs > 90 * 24 * 60 * 60 * 1000 ? 'week' : 'day'
+
+    // Run all independent queries in parallel (same data as adversary claims, aggregated)
+    const [
+      totalClaimsResult,
+      ransomwareResult,
+      ddosResult,
+      countryResult,
+      industryResult,
+      topCountriesResult,
+      claimsByCountryResult,
+      topIndustriesResult,
+      attackTypeResult,
+      timeSeriesResult,
+      latestClaimsResult,
+    ] = await Promise.all([
+      pool.query(`SELECT COUNT(*) as total FROM tip_claims c ${whereClause}`, queryParams),
+      pool.query(`SELECT COUNT(*) as total FROM tip_claims c ${ransomwareWhereClause}`, ransomwareParams),
+      pool.query(`SELECT COUNT(*) as total FROM tip_claims c ${ddosWhereClause}`, ddosParams),
+      pool.query(
+        `SELECT country, COUNT(DISTINCT claim_id) as count
+         FROM (SELECT c.id as claim_id, unnest(c.country) as country FROM tip_claims c ${whereClause} AND c.country IS NOT NULL AND array_length(c.country, 1) > 0) AS expanded
+         GROUP BY country ORDER BY count DESC LIMIT 1`,
+        queryParams
+      ),
+      pool.query(
+        `SELECT c.victim_industry, COUNT(*) as count FROM tip_claims c ${whereClause} AND c.victim_industry IS NOT NULL GROUP BY c.victim_industry ORDER BY count DESC LIMIT 1`,
+        queryParams
+      ),
+      pool.query(
+        `SELECT country, COUNT(DISTINCT claim_id) as count FROM (SELECT c.id as claim_id, unnest(c.country) as country FROM tip_claims c ${whereClause} AND c.country IS NOT NULL AND array_length(c.country, 1) > 0) AS expanded GROUP BY country ORDER BY count DESC LIMIT 7`,
+        queryParams
+      ),
+      pool.query(
+        `SELECT country, COUNT(DISTINCT claim_id) as count FROM (SELECT c.id as claim_id, unnest(c.country) as country FROM tip_claims c ${whereClause} AND c.country IS NOT NULL AND array_length(c.country, 1) > 0) AS expanded GROUP BY country ORDER BY count DESC`,
+        queryParams
+      ),
+      pool.query(
+        `SELECT c.victim_industry, COUNT(*) as count FROM tip_claims c ${whereClause} AND c.victim_industry IS NOT NULL GROUP BY c.victim_industry ORDER BY count DESC LIMIT 5`,
+        queryParams
+      ),
+      pool.query(
+        `SELECT c.category, COUNT(*) as count FROM tip_claims c ${whereClause} AND c.category IS NOT NULL GROUP BY c.category ORDER BY count DESC LIMIT 5`,
+        queryParams
+      ),
+      pool.query(
+        `SELECT DATE_TRUNC('${groupBy}', c.published_date) as period, COUNT(*) as count FROM tip_claims c ${whereClause} GROUP BY period ORDER BY period ASC`,
+        queryParams
+      ),
+      pool.query(
+        `SELECT c.id, c.title, c.category, c.content, c.published_date, c.victim_region, c.victim_industry, c.victim_name, c.victim_domain, c.country, c.subregion, c.image_uuids, c.tags, c.source, c.claim_url, c.is_manual,
+         COALESCE(c.threat_actor, (SELECT ta.name FROM tip_claim_threat_actors cta JOIN tip_threat_actors ta ON cta.threat_actor_id = ta.id WHERE cta.claim_id = c.id LIMIT 1)) as threat_actor_name
+         FROM tip_claims c ${whereClause} ORDER BY COALESCE(c.published_date, c.ingested_at) DESC NULLS LAST LIMIT 10`,
+        queryParams
+      ),
+    ])
+
+    const totalClaims = parseInt(totalClaimsResult.rows[0].total) || 0
+    const totalRansomware = parseInt(ransomwareResult.rows[0].total) || 0
+    const totalDDoS = parseInt(ddosResult.rows[0].total) || 0
     const mostTargetedCountry = countryResult.rows.length > 0 
       ? { name: countryResult.rows[0].country, count: parseInt(countryResult.rows[0].count) }
       : null
-
-    // 5. Most Targeted Industry
-    const industryResult = await pool.query(
-      `SELECT 
-        c.victim_industry,
-        COUNT(*) as count
-      FROM tip_claims c
-      ${whereClause}
-      AND c.victim_industry IS NOT NULL
-      GROUP BY c.victim_industry
-      ORDER BY count DESC
-      LIMIT 1`,
-      queryParams
-    )
     const mostTargetedIndustry = industryResult.rows.length > 0
       ? { name: industryResult.rows[0].victim_industry, count: parseInt(industryResult.rows[0].count) }
       : null
+    const topCountries = topCountriesResult.rows.map((row: any) => ({ name: row.country, count: parseInt(row.count) }))
+    const claimsByCountry = claimsByCountryResult.rows.map((row: any) => ({ country: row.country, count: parseInt(row.count) }))
+    const topIndustries = topIndustriesResult.rows.map((row: any) => ({ name: row.victim_industry, count: parseInt(row.count) }))
+    const attackTypeDistribution = attackTypeResult.rows.map((row: any) => ({ category: row.category, count: parseInt(row.count) }))
+    const attacksOverTime = timeSeriesResult.rows.map((row: any) => ({ period: row.period, count: parseInt(row.count) }))
 
-    // SECTION B: Top Targeted Countries (Top 7)
-    // Use unnest to expand array and count distinct claims per country
-    const topCountriesResult = await pool.query(
-      `SELECT 
-        country,
-        COUNT(DISTINCT claim_id) as count
-      FROM (
-        SELECT 
-          c.id as claim_id,
-          unnest(c.country) as country
-        FROM tip_claims c
-        ${whereClause}
-        AND c.country IS NOT NULL
-        AND array_length(c.country, 1) > 0
-      ) AS expanded
-      GROUP BY country
-      ORDER BY count DESC
-      LIMIT 7`,
-      queryParams
-    )
-    const topCountries = topCountriesResult.rows.map(row => ({
-      name: row.country,
-      count: parseInt(row.count)
-    }))
-
-    // Claims by country (all countries) – for world map coloring
-    const claimsByCountryResult = await pool.query(
-      `SELECT 
-        country,
-        COUNT(DISTINCT claim_id) as count
-      FROM (
-        SELECT 
-          c.id as claim_id,
-          unnest(c.country) as country
-        FROM tip_claims c
-        ${whereClause}
-        AND c.country IS NOT NULL
-        AND array_length(c.country, 1) > 0
-      ) AS expanded
-      GROUP BY country
-      ORDER BY count DESC`,
-      queryParams
-    )
-    const claimsByCountry = claimsByCountryResult.rows.map(row => ({
-      country: row.country,
-      count: parseInt(row.count)
-    }))
-
-    // SECTION C: Top Targeted Industries (Top 5 for radial chart)
-    const topIndustriesResult = await pool.query(
-      `SELECT 
-        c.victim_industry,
-        COUNT(*) as count
-      FROM tip_claims c
-      ${whereClause}
-      AND c.victim_industry IS NOT NULL
-      GROUP BY c.victim_industry
-      ORDER BY count DESC
-      LIMIT 5`,
-      queryParams
-    )
-    const topIndustries = topIndustriesResult.rows.map(row => ({
-      name: row.victim_industry,
-      count: parseInt(row.count)
-    }))
-
-    // Attack Type Distribution (Top 5)
-    const attackTypeResult = await pool.query(
-      `SELECT 
-        c.category,
-        COUNT(*) as count
-      FROM tip_claims c
-      ${whereClause}
-      AND c.category IS NOT NULL
-      GROUP BY c.category
-      ORDER BY count DESC
-      LIMIT 5`,
-      queryParams
-    )
-    const attackTypeDistribution = attackTypeResult.rows.map(row => ({
-      category: row.category,
-      count: parseInt(row.count)
-    }))
-
-    // SECTION D: Top Active Ransomware Groups (only if Ransomware exists)
     let topRansomwareGroups: any[] = []
-    
-    // Check if there are any ransomware attacks (not just if it's in top 5)
     if (totalRansomware > 0) {
-      const ransomwareWhereClause = whereConditions.length > 0
+      const ransomwareGroupsWhere = whereConditions.length > 0
         ? `${whereClause} AND LOWER(c.category) LIKE $${paramIndex}`
         : `WHERE c.is_active = TRUE AND LOWER(c.category) LIKE $${paramIndex}`
-      const ransomwareParams = [...queryParams, '%ransomware%']
-      
       const ransomwareGroupsResult = await pool.query(
-        `SELECT 
-          COALESCE(c.threat_actor, 'Unknown') as threat_actor,
-          COUNT(*) as count
-        FROM tip_claims c
-        ${ransomwareWhereClause}
-        AND c.threat_actor IS NOT NULL
-        GROUP BY c.threat_actor
-        ORDER BY count DESC
-        LIMIT 10`,
-        ransomwareParams
+        `SELECT COALESCE(c.threat_actor, 'Unknown') as threat_actor, COUNT(*) as count FROM tip_claims c ${ransomwareGroupsWhere} AND c.threat_actor IS NOT NULL GROUP BY c.threat_actor ORDER BY count DESC LIMIT 10`,
+        [...queryParams, '%ransomware%']
       )
-      topRansomwareGroups = ransomwareGroupsResult.rows.map(row => ({
-        name: row.threat_actor,
-        count: parseInt(row.count)
-      }))
+      topRansomwareGroups = ransomwareGroupsResult.rows.map((row: any) => ({ name: row.threat_actor, count: parseInt(row.count) }))
     }
-
-    // SECTION E: Attacks Over Time (Temporal Trends)
-    // Determine if we should group by day or week based on time range
-    const timeRangeMs = publishedSince ? Date.now() - parseInt(publishedSince) : null
-    const groupBy = timeRangeMs && timeRangeMs > 90 * 24 * 60 * 60 * 1000 ? 'week' : 'day' // > 90 days = weekly
-    // Safe to use template literal here as groupBy is controlled (either 'day' or 'week')
-    const timeSeriesResult = await pool.query(
-      `SELECT 
-        DATE_TRUNC('${groupBy}', c.published_date) as period,
-        COUNT(*) as count
-      FROM tip_claims c
-      ${whereClause}
-      GROUP BY period
-      ORDER BY period ASC`,
-      queryParams
-    )
-    const attacksOverTime = timeSeriesResult.rows.map(row => ({
-      period: row.period,
-      count: parseInt(row.count)
-    }))
-
-    // Latest Claims (for snapshot) - Return full claim objects
-    const latestClaimsResult = await pool.query(
-      `SELECT 
-        c.id,
-        c.title,
-        c.category,
-        c.content,
-        c.published_date,
-        c.victim_region,
-        c.victim_industry,
-        c.victim_name,
-        c.victim_domain,
-        c.country,
-        c.subregion,
-        c.image_uuids,
-        c.tags,
-        c.source,
-        c.claim_url,
-        c.is_manual,
-        COALESCE(
-          c.threat_actor,
-          (SELECT ta.name 
-           FROM tip_claim_threat_actors cta 
-           JOIN tip_threat_actors ta ON cta.threat_actor_id = ta.id 
-           WHERE cta.claim_id = c.id 
-           LIMIT 1)
-        ) as threat_actor_name
-      FROM tip_claims c
-      ${whereClause}
-      ORDER BY COALESCE(c.published_date, c.ingested_at) DESC NULLS LAST
-      LIMIT 10`,
-      queryParams
-    )
     
     // Transform to frontend format (same as feed route)
-    const latestClaims = latestClaimsResult.rows.map(row => {
+    const latestClaims = latestClaimsResult.rows.map((row: any) => {
       // Parse JSONB fields
       let imageUuids: string[] = []
       if (row.image_uuids) {
@@ -419,7 +287,7 @@ export async function GET(request: NextRequest) {
       }
     })
 
-    return NextResponse.json({
+    const body = {
       stats: {
         totalClaims,
         totalRansomware,
@@ -434,7 +302,9 @@ export async function GET(request: NextRequest) {
       attacksOverTime,
       latestClaims,
       claimsByCountry,
-    })
+    }
+    landscapeCache.set(cacheKey, { body, expires: now + LANDSCAPE_CACHE_TTL_MS })
+    return NextResponse.json(body)
   } catch (error: any) {
     console.error("[Threat Landscape] Error:", {
       message: error.message,

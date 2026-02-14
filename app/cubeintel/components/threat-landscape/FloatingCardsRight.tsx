@@ -77,7 +77,7 @@ function AttacksOverTimeTooltip({
   )
 }
 
-function RansomwareGroup({ rank, name, width }: { rank: number; name: string; width: string }) {
+function RansomwareGroup({ name, width, count }: { name: string; width: string; count: number }) {
   const barRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
@@ -92,11 +92,11 @@ function RansomwareGroup({ rank, name, width }: { rank: number; name: string; wi
 
   return (
     <div className="group-item">
-      <span className="rank">{rank}</span>
       <span className="name">{name}</span>
       <div className="activity-bar">
         <div ref={barRef} style={{ width }} />
       </div>
+      <span className="group-count">{count > 0 ? count.toLocaleString() : "—"}</span>
     </div>
   )
 }
@@ -124,9 +124,8 @@ export default function FloatingCardsRight({
   const maxRansomware = topRansomwareGroups?.length
     ? Math.max(1, ...topRansomwareGroups.slice(0, 5).map((r) => r.count))
     : 1
-  const ransomware = (topRansomwareGroups?.length ? topRansomwareGroups.slice(0, 5) : []).map((r, i) => ({
+  const ransomware = (topRansomwareGroups?.length ? topRansomwareGroups.slice(0, 5) : []).map((r) => ({
     ...r,
-    rank: i + 1,
     width: `${Math.round((r.count / maxRansomware) * 100)}%`,
   }))
 
@@ -208,10 +207,10 @@ export default function FloatingCardsRight({
         <div className="group-list">
           {ransomware.length > 0 && !loading
             ? ransomware.map((r) => (
-                <RansomwareGroup key={r.name} rank={r.rank} name={r.name} width={r.width} />
+                <RansomwareGroup key={r.name} name={r.name} width={r.width} count={r.count} />
               ))
-            : [1, 2, 3, 4, 5].map((rank) => (
-                <RansomwareGroup key={rank} rank={rank} name="—" width="0%" />
+            : [1, 2, 3, 4, 5].map((i) => (
+                <RansomwareGroup key={i} name="—" width="0%" count={0} />
               ))}
         </div>
       </div>

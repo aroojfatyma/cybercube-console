@@ -22,7 +22,6 @@ const DEFAULT_FILTERS = {
 } as const
 
 export default function ThreatLandscapeDashboard() {
-  const [toast, setToast] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [data, setData] = useState<LandscapeData | null>(null)
@@ -64,6 +63,7 @@ export default function ThreatLandscapeDashboard() {
     fetchLandscape()
   }, [fetchLandscape])
 
+  // Same filter options as Adversary Claims page (feed API)
   useEffect(() => {
     let cancelled = false
     fetchWithAuth("/api/threat/feed?page=1&limit=1&includeFilterOptions=true")
@@ -80,19 +80,13 @@ export default function ThreatLandscapeDashboard() {
     return () => { cancelled = true }
   }, [])
 
-  const showToast = (message: string) => {
-    setToast(message)
-    setTimeout(() => setToast(null), 3000)
-  }
-
   const handleFilterChange = useCallback((key: keyof typeof filters, value: string) => {
     setFilters((prev) => ({ ...prev, [key]: value }))
-    showToast(`Filter applied: ${value}`)
   }, [])
 
   if (error) {
     return (
-      <div className="threat-landscape-dashboard dashboard">
+      <div className="threat-landscape-dashboard">
         <div className="p-6 text-center text-destructive">
           <p>{error}</p>
         </div>
@@ -101,7 +95,7 @@ export default function ThreatLandscapeDashboard() {
   }
 
   return (
-    <div className="threat-landscape-dashboard dashboard">
+    <div className="threat-landscape-dashboard">
       <div className="bg-particles">
         <div className="particle" />
         <div className="particle" />
@@ -112,7 +106,6 @@ export default function ThreatLandscapeDashboard() {
       <div className="grid-overlay" />
 
       <Header
-        showToast={showToast}
         filters={filters}
         filterOptions={filterOptions}
         onFilterChange={handleFilterChange}
@@ -125,7 +118,7 @@ export default function ThreatLandscapeDashboard() {
           topIndustries={data?.topIndustries}
           loading={loading}
         />
-        <WorldMap showToast={showToast} claimsByCountry={data?.claimsByCountry ?? []} loading={loading} />
+        <WorldMap claimsByCountry={data?.claimsByCountry ?? []} loading={loading} />
         <FloatingCardsRight
           attackTypeDistribution={data?.attackTypeDistribution}
           topRansomwareGroups={data?.topRansomwareGroups}
@@ -134,7 +127,6 @@ export default function ThreatLandscapeDashboard() {
         />
       </div>
       <TableSection
-        showToast={showToast}
         latestClaims={data?.latestClaims}
         loading={loading}
         onViewClaim={(claim) => setSelectedClaim(claim)}
@@ -144,34 +136,7 @@ export default function ThreatLandscapeDashboard() {
         claim={selectedClaim}
         onClose={() => setSelectedClaim(null)}
         onDeleted={fetchLandscape}
-        showToast={showToast}
       />
-
-      {toast != null && (
-        <div
-          className="toast"
-          style={{
-            position: "fixed",
-            bottom: "30px",
-            left: "50%",
-            transform: "translateX(-50%)",
-            background: "var(--card)",
-            border: "1px solid var(--border)",
-            color: "var(--foreground)",
-            padding: "14px 28px",
-            borderRadius: "12px",
-            fontSize: "14px",
-            fontWeight: 500,
-            backdropFilter: "blur(20px)",
-            boxShadow: "0 10px 40px rgba(0, 0, 0, 0.4)",
-            zIndex: 99999,
-            fontFamily: "'Inter', sans-serif",
-            animation: "fadeInOut 0.3s ease",
-          }}
-        >
-          {toast}
-        </div>
-      )}
     </div>
   )
 }

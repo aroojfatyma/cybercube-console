@@ -16,7 +16,6 @@ import {
 import { Filter, Calendar, Globe, Loader2, RefreshCw, Search } from "lucide-react"
 import ArticlePanel from "@/components/news/article-panel"
 import { CubeIntelPageHeader } from "@/components/cubeintel-page-header"
-import { fetchWithAuth } from "@/lib/utils"
 import { format } from "date-fns"
 
 interface NewsItem {
@@ -77,7 +76,7 @@ export default function NewsIntelligencePage() {
 
     setLoading(true)
     try {
-      const response = await fetchWithAuth("/api/news/feed")
+      const response = await fetch("/api/news/feed")
       if (!response.ok) {
         throw new Error(`Failed to fetch news: ${response.status}`)
       }

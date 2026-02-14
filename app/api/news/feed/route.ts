@@ -1,8 +1,10 @@
-export const runtime = 'nodejs';
+export const runtime = "nodejs"
 
 import { NextRequest, NextResponse } from "next/server"
 import Parser from "rss-parser"
-import { isAuthenticated } from "@/lib/auth-utils"
+
+const FEED_CACHE_TTL_MS = 5 * 60 * 1000 // 5 minutes
+const feedCache = new Map<string, { body: { news: NewsItem[]; errors?: unknown[]; stats?: unknown }; expires: number }>()
 
 const parser = new Parser({
   customFields: {
@@ -202,12 +204,14 @@ async function processFeed(feedUrl: string): Promise<{ items: NewsItem[]; source
 }
 
 export async function GET(request: NextRequest) {
-  // Check authentication
-  if (!isAuthenticated(request)) {
-    return NextResponse.json(
-      { error: "Unauthorized. Please authenticate first." },
-      { status: 401 }
-    )
+  const cacheKey = "feed"
+  const now = Date.now()
+  const cached = feedCache.get(cacheKey)
+  if (cached && cached.expires > now) {
+    return NextResponse.json(cached.body)
+  }
+  for (const [key, entry] of Array.from(feedCache.entries())) {
+    if (entry.expires <= now) feedCache.delete(key)
   }
 
   try {
@@ -256,16 +260,17 @@ export async function GET(request: NextRequest) {
       return dateB - dateA
     })
 
-    // Return news with error information if any feeds failed
-    return NextResponse.json({ 
+    const body = {
       news: allNews,
       errors: feedErrors.length > 0 ? feedErrors : undefined,
       stats: {
         total: allNews.length,
         sources: RSS_FEEDS.length,
-        failed: feedErrors.length
-      }
-    })
+        failed: feedErrors.length,
+      },
+    }
+    feedCache.set(cacheKey, { body, expires: now + FEED_CACHE_TTL_MS })
+    return NextResponse.json(body)
   } catch (error) {
     console.error("Error fetching news:", error)
     return NextResponse.json({ error: "Failed to fetch news" }, { status: 500 })

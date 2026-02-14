@@ -127,6 +127,38 @@
   box-shadow: 0 0 20px color-mix(in oklch, var(--primary) 25%, transparent);
 }
 
+/* Searchable filter trigger (button) – no native select chevron, we use icon */
+.threat-landscape-dashboard .filter-select-trigger {
+  background-image: none;
+}
+
+/* Popover for searchable filters – uses global theme vars so it works when portaled */
+.threat-landscape-filter-popover {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  box-shadow: 0 10px 40px rgba(0, 0, 0, 0.25);
+}
+.threat-landscape-filter-popover [data-slot="command-input-wrapper"] {
+  border-color: var(--border);
+}
+.threat-landscape-filter-popover [data-slot="command-input"] {
+  color: var(--foreground);
+}
+.threat-landscape-filter-popover [data-slot="command-input"]::placeholder {
+  color: var(--muted-foreground);
+}
+.threat-landscape-filter-popover [data-slot="command-item"][data-selected="true"] {
+  background: color-mix(in oklch, var(--primary) 18%, transparent);
+  color: var(--foreground);
+}
+.threat-landscape-filter-popover [data-slot="command-item"] {
+  color: var(--muted-foreground);
+}
+.threat-landscape-filter-popover [data-slot="command-item"]:hover {
+  color: var(--foreground);
+}
+
 .threat-landscape-dashboard .kpi-row {
   display: grid;
   grid-template-columns: repeat(5, 1fr);
@@ -385,18 +417,23 @@
 
 .threat-landscape-dashboard .group-item {
   display: grid;
-  grid-template-columns: 20px 70px 1fr;
+  grid-template-columns: 70px 1fr 36px;
   align-items: center;
   gap: 8px;
   font-size: 11px;
 }
 
-.threat-landscape-dashboard .group-item .rank { color: var(--tl-accent-orange); font-weight: 700; }
 .threat-landscape-dashboard .group-item .name {
   color: var(--tl-text-secondary);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.threat-landscape-dashboard .group-item .group-count {
+  color: var(--tl-text-primary);
+  font-weight: 600;
+  text-align: right;
 }
 
 .threat-landscape-dashboard .activity-bar {
@@ -789,7 +826,7 @@
   .threat-landscape-dashboard .header { flex-direction: column; align-items: flex-start; }
   .threat-landscape-dashboard .filters-bar { width: 100%; }
   .threat-landscape-dashboard .filter-select { flex: 1; min-width: 140px; }
-  .threat-landscape-dashboard .group-item { grid-template-columns: 20px 82px 1fr; }
+  .threat-landscape-dashboard .group-item { grid-template-columns: 82px 1fr 36px; }
 }
 
 @media (max-width: 480px) {
@@ -797,5 +834,5 @@
   .threat-landscape-dashboard .kpi-card { padding: 16px; gap: 12px; }
   .threat-landscape-dashboard .kpi-value { font-size: 20px; }
   .threat-landscape-dashboard .kpi-label { font-size: 11px; }
-  .threat-landscape-dashboard .group-item { grid-template-columns: 20px 78px 1fr; }
+  .threat-landscape-dashboard .group-item { grid-template-columns: 78px 1fr 36px; }
 }

@@ -26,12 +26,10 @@ function formatClaimDate(dateStr: string): string {
 const DEFAULT_ROWS: ClaimListItem[] = []
 
 export default function TableSection({
-  showToast,
   latestClaims,
   loading,
   onViewClaim,
 }: {
-  showToast: (msg: string) => void
   latestClaims?: ClaimListItem[]
   loading?: boolean
   onViewClaim?: (claim: ClaimListItem) => void
@@ -42,7 +40,7 @@ export default function TableSection({
     <div className="table-section">
       <div className="table-header">
         <h3>Latest Adversary Claims</h3>
-        <Link href="/cubeintel/threat-landscape" className="view-all-btn">
+        <Link href="/cubeintel/adversary-claims" className="view-all-btn">
           View All Claims →
         </Link>
       </div>
