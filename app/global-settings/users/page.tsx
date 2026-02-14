@@ -19,15 +19,25 @@ import { Switch } from "@/components/ui/switch"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { cn } from "@/lib/utils"
-import { ShieldCheck, Users, Loader2 } from "lucide-react"
+import { ShieldCheck, Users, Loader2, ExternalLink } from "lucide-react"
 import { apiClient } from "@/lib/api-client"
 import { extractArrayData, extractDomainsFromRawData } from "@/lib/api-utils"
 import { subscriptionProductCatalog } from "@/lib/subscription-product-catalog"
+import { getPhoneCountryOptions } from "@/lib/phone-utils"
 import { toast } from "sonner"
 import { useAuth } from "@/contexts/auth-context"
 import { usePermissions } from "@/hooks/use-permissions"
 import { useCurrentUserProfile } from "@/hooks/use-current-user-profile"
 import { DeleteConfirmationModal } from "@/components/shared/delete-confirmation-modal"
+
+export type SocialProfile = { type: string; url: string }
+
+function socialProfileLabel(type: string): string {
+  const t = (type || '').toLowerCase()
+  if (t === 'linkedin') return 'LinkedIn'
+  if (t === 'twitter') return 'X / Twitter'
+  return type ? type.charAt(0).toUpperCase() + type.slice(1) : type
+}
 
 interface User {
   id?: number
@@ -43,14 +53,17 @@ interface User {
   isTotpEnabled?: boolean
   mfa?: boolean
   phone?: string
+  phoneCountryCode?: string
+  phoneNumber?: string
+  position?: string
+  socialProfiles?: SocialProfile[]
   linkedin?: string
   subscription?: string
-  /** Subscription ID from API (used to resolve subscription name from subscriptions list) */
   scopeId?: number
   scopeSummary?: string
   scopes?: string[]
   organization?: any
-  name?: string // Added for mapped display name
+  name?: string
 }
 
 interface Subscription {
@@ -255,6 +268,9 @@ export default function GlobalUsersPage() {
 
   const [clientEmail, setClientEmail] = useState("")
   const [clientPhone, setClientPhone] = useState("")
+  const [clientPhoneCountryCode, setClientPhoneCountryCode] = useState("+1")
+  const [clientPhoneNumber, setClientPhoneNumber] = useState("")
+  const phoneCountryOptions = useMemo(() => getPhoneCountryOptions(), [])
   const [clientFullName, setClientFullName] = useState("")
   const [clientRole, setClientRole] = useState("View-Only")
   const [clientDesignation, setClientDesignation] = useState("")
@@ -672,6 +688,44 @@ export default function GlobalUsersPage() {
     }
   }, [isCreateOpen, editingUser?.id, subscriptions])
 
+  const openViewUserModal = useCallback(async (user: User) => {
+    const rawId = user?.id
+    if (rawId == null) {
+      setViewingUser(user)
+      setIsViewDialogOpen(true)
+      return
+    }
+    const uid = typeof rawId === 'number' ? rawId : Number(rawId)
+    if (Number.isNaN(uid) || uid <= 0) {
+      setViewingUser(user)
+      setIsViewDialogOpen(true)
+      return
+    }
+    setViewingUser(user)
+    setIsViewDialogOpen(true)
+    try {
+      const res = await apiClient.get<Record<string, unknown>>(`/users/${uid}`)
+      if (!res.error && res.data) {
+        const full = res.data as any
+        setViewingUser((prev) =>
+          prev
+            ? {
+                ...prev,
+                ...full,
+                socialProfiles: full.socialProfiles ?? prev.socialProfiles,
+                phone: full.phone ?? prev.phone,
+                phoneCountryCode: full.phoneCountryCode ?? prev.phoneCountryCode,
+                phoneNumber: full.phoneNumber ?? prev.phoneNumber,
+                position: full.position ?? prev.position,
+              }
+            : prev
+        )
+      }
+    } catch {
+      // Keep showing row data if full fetch fails
+    }
+  }, [])
+
   const openDeleteUserModal = (user: User) => {
     setUserToDelete(user)
     setDeleteUserModalOpen(true)
@@ -918,10 +972,7 @@ export default function GlobalUsersPage() {
                                   size="sm" 
                                   variant="outline" 
                                   className="bg-transparent"
-                                  onClick={() => {
-                                    setViewingUser(user)
-                                    setIsViewDialogOpen(true)
-                                  }}
+                                  onClick={() => openViewUserModal(user)}
                                 >
                                   View
                                 </Button>
@@ -1093,10 +1144,7 @@ export default function GlobalUsersPage() {
                                   size="sm" 
                                   variant="outline" 
                                   className="bg-transparent"
-                                  onClick={() => {
-                                    setViewingUser(user)
-                                    setIsViewDialogOpen(true)
-                                  }}
+                                  onClick={() => openViewUserModal(user)}
                                 >
                                   View
                                 </Button>
@@ -1481,12 +1529,27 @@ export default function GlobalUsersPage() {
                       <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                         Phone Number <span className="text-destructive">*</span>
                       </p>
-                      <Input
-                        value={clientPhone}
-                        onChange={(event) => setClientPhone(event.target.value)}
-                        placeholder="+1 555 012 1000"
-                      />
-                      <p className="text-xs text-muted-foreground">Include country code.</p>
+                      <div className="flex gap-2">
+                        <Select value={clientPhoneCountryCode} onValueChange={setClientPhoneCountryCode}>
+                          <SelectTrigger className="w-[140px]">
+                            <SelectValue placeholder="Code" />
+                          </SelectTrigger>
+                          <SelectContent className="max-h-[280px]">
+                            {phoneCountryOptions.map((opt) => (
+                              <SelectItem key={opt.countryCode} value={opt.value}>
+                                {opt.label}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                        <Input
+                          className="flex-1"
+                          value={clientPhoneNumber}
+                          onChange={(e) => setClientPhoneNumber(e.target.value)}
+                          placeholder="555 012 1000"
+                        />
+                      </div>
+                      <p className="text-xs text-muted-foreground">Country code and number stored separately; display with code in profile.</p>
                     </div>
                   </div>
                   <div className="rounded-lg border border-border bg-muted/20 p-4">
@@ -1819,7 +1882,7 @@ export default function GlobalUsersPage() {
                   <CardContent className="space-y-2 pb-4 text-sm text-muted-foreground">
                     <p>Name: <span className="text-foreground">{clientFullName || "Full name"}</span></p>
                     <p>Email: <span className="text-foreground">{clientEmail || "user@client.com"}</span></p>
-                    <p>Phone: <span className="text-foreground">{clientPhone || "+1 555 012 1000"}</span></p>
+                    <p>Phone: <span className="text-foreground">{clientPhone || (clientPhoneCountryCode && clientPhoneNumber ? `${clientPhoneCountryCode} ${clientPhoneNumber}`.trim() : null) || "—"}</span></p>
                     <p>Subscription: <span className="text-foreground">{clientSubscription}</span></p>
                     <p>Role: <span className="text-foreground">{clientRole}</span></p>
                     <p>Seat consumption: <span className="text-foreground">On accept invite</span></p>
@@ -1850,7 +1913,7 @@ export default function GlobalUsersPage() {
                         disabled={
                           isEditMode
                             ? isSavingEdit || !clientSubscriptionId
-                            : !seatAvailable || !clientEmail || !clientFullName || !clientPhone || !clientSubscriptionId
+                            : !seatAvailable || !clientEmail || !clientFullName || (!clientPhone && !(clientPhoneCountryCode && clientPhoneNumber)) || !clientSubscriptionId
                         }
                         onClick={async () => {
                           const roleMap: Record<string, string> = {
@@ -1953,7 +2016,8 @@ export default function GlobalUsersPage() {
                             toast.error('Email and full name are required')
                             return
                           }
-                          if (!clientPhone) {
+                          const hasPhone = clientPhone || (clientPhoneCountryCode && clientPhoneNumber)
+                          if (!hasPhone) {
                             toast.error('Phone number is required')
                             return
                           }
@@ -1991,10 +2055,21 @@ export default function GlobalUsersPage() {
                               if (!isNaN(n) && n > 0) scopeBindings.push({ scopeType: 'domain', scopeId: n })
                             })
                             
-                            // Invite user via subscription invite endpoint
+                            const [firstname = "", lastname = ""] = clientFullName.trim().split(/\s+/).filter(Boolean).length >= 2
+                              ? [clientFullName.trim().split(/\s+/)[0], clientFullName.trim().split(/\s+/).slice(1).join(" ")]
+                              : [clientFullName.trim(), ""]
+                            const socialProfiles = clientSocials
+                              .filter((s) => s.value && s.value.startsWith("http"))
+                              .map((s) => ({ type: s.id === "linkedin" ? "linkedin" : s.id === "twitter" ? "twitter" : s.label.toLowerCase(), url: s.value }))
                             const response = await apiClient.post(`/subscriptions/${clientSubscriptionId}/users/invite`, {
                               email: clientEmail,
-                              phone: clientPhone,
+                              phone: (clientPhoneCountryCode && clientPhoneNumber ? `${clientPhoneCountryCode} ${clientPhoneNumber}` : undefined) || clientPhone,
+                              phoneCountryCode: clientPhoneCountryCode || undefined,
+                              phoneNumber: clientPhoneNumber || undefined,
+                              firstname: firstname || undefined,
+                              lastname: lastname || undefined,
+                              position: clientDesignation || undefined,
+                              socialProfiles: socialProfiles.length ? socialProfiles : undefined,
                               role: role,
                               scopeBindings: scopeBindings,
                             })
@@ -2008,6 +2083,8 @@ export default function GlobalUsersPage() {
                               setClientEmail("")
                               setClientFullName("")
                               setClientPhone("")
+                              setClientPhoneCountryCode("+1")
+                              setClientPhoneNumber("")
                               setClientSubscription("")
                               setClientSubscriptionId("")
                               setClientRole("View-Only")
@@ -2177,7 +2254,7 @@ export default function GlobalUsersPage() {
                       toast.error('Please select a subscription')
                       return
                     }
-                    if (!clientEmail || !clientFullName || !clientPhone) {
+                    if (!clientEmail || !clientFullName || (!clientPhone && !(clientPhoneCountryCode && clientPhoneNumber))) {
                       toast.error('Please fill in all required fields')
                       return
                     }
@@ -2220,11 +2297,24 @@ export default function GlobalUsersPage() {
                 <div className="space-y-2">
                   <Label>Name</Label>
                   <p className="text-sm font-medium">{viewingUser.name || 'N/A'}</p>
+                  {viewingUser.position ? (
+                    <p className="text-xs text-muted-foreground">{viewingUser.position}</p>
+                  ) : null}
                 </div>
                 <div className="space-y-2">
                   <Label>Email</Label>
                   <p className="text-sm font-medium">{viewingUser.email || 'N/A'}</p>
                 </div>
+                {(viewingUser.phoneCountryCode || viewingUser.phoneNumber || viewingUser.phone) ? (
+                  <div className="space-y-2">
+                    <Label>Phone</Label>
+                    <p className="text-sm font-medium">
+                      {viewingUser.phoneCountryCode && viewingUser.phoneNumber
+                        ? `${viewingUser.phoneCountryCode} ${viewingUser.phoneNumber}`
+                        : viewingUser.phone || 'N/A'}
+                    </p>
+                  </div>
+                ) : null}
                 <div className="space-y-2">
                   <Label>Username</Label>
                   <p className="text-sm font-medium">{viewingUser.username || 'N/A'}</p>
@@ -2264,6 +2354,25 @@ export default function GlobalUsersPage() {
                   </div>
                 </div>
               )}
+              {(viewingUser.socialProfiles && viewingUser.socialProfiles.length > 0) ? (
+                <div className="space-y-2 md:col-span-2">
+                  <Label>Social Profiles</Label>
+                  <div className="flex flex-wrap gap-3">
+                    {viewingUser.socialProfiles.map((profile, idx) => (
+                      <a
+                        key={idx}
+                        href={profile.url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1.5 rounded-md border border-border bg-muted/30 px-3 py-2 text-sm text-primary hover:bg-muted/50 hover:underline"
+                      >
+                        <span>{socialProfileLabel(profile.type)}</span>
+                        <ExternalLink className="h-3.5 w-3.5 shrink-0 opacity-70" />
+                      </a>
+                    ))}
+                  </div>
+                </div>
+              ) : null}
             </div>
           )}
           <DialogFooter>

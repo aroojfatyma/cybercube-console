@@ -10,7 +10,6 @@ import { SearchableOrganizationSelect } from "@/components/searchable-organizati
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Separator } from "@/components/ui/separator"
 import { Switch } from "@/components/ui/switch"
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { Textarea } from "@/components/ui/textarea"
 import { cn } from "@/lib/utils"
 import { subscriptionProductCatalog } from "@/lib/subscription-product-catalog"
@@ -62,8 +61,17 @@ export type ProductStateValue = {
   modules: Record<string, boolean>
 }
 
+/** Subscription status options for create/edit (Active, PoC, Expired, Draft) */
+export const SUBSCRIPTION_STATUS_OPTIONS = [
+  { value: "draft", label: "Draft" },
+  { value: "active", label: "Active" },
+  { value: "poc", label: "PoC" },
+  { value: "expired", label: "Expired" },
+] as const
+
 export type SubscriptionWizardState = {
   subscriptionName: string
+  subscriptionStatus: string
   notes: string
   orgs: OrgEntry[]
   productState: Record<string, ProductStateValue>
@@ -122,6 +130,7 @@ export function SubscriptionWizard({
 }: SubscriptionWizardProps) {
   const [stepIndex, setStepIndex] = useState(0)
   const [subscriptionName, setSubscriptionName] = useState("")
+  const [subscriptionStatus, setSubscriptionStatus] = useState("draft")
   const [notes, setNotes] = useState("")
   const [availableOrganizations, setAvailableOrganizations] = useState<any[]>([])
   const [isLoadingOrgs, setIsLoadingOrgs] = useState(false)
@@ -143,6 +152,7 @@ export function SubscriptionWizard({
   useEffect(() => {
     if (mode !== "edit" || !initialData || prefillApplied) return
     if (initialData.subscriptionName != null) setSubscriptionName(initialData.subscriptionName)
+    if (initialData.subscriptionStatus != null) setSubscriptionStatus(String(initialData.subscriptionStatus).toLowerCase())
     if (initialData.notes != null) setNotes(initialData.notes)
     if (initialData.orgs != null && initialData.orgs.length > 0) setOrgs(initialData.orgs)
     if (initialData.productState != null) setProductState(initialData.productState)
@@ -230,6 +240,7 @@ export function SubscriptionWizard({
   const getState = useCallback(
     (): SubscriptionWizardState => ({
       subscriptionName,
+      subscriptionStatus,
       notes,
       orgs,
       productState,
@@ -245,6 +256,7 @@ export function SubscriptionWizard({
     }),
     [
       subscriptionName,
+      subscriptionStatus,
       notes,
       orgs,
       productState,
@@ -345,7 +357,7 @@ export function SubscriptionWizard({
           <h1 className="text-3xl font-bold">{title}</h1>
           <p className="text-sm text-muted-foreground">{subtitle}</p>
         </div>
-        <Badge variant={isActivated ? "default" : "secondary"}>{mode === "edit" ? status : isActivated ? "ACTIVE" : "DRAFT"}</Badge>
+        <Badge variant={isActivated ? "default" : "secondary"}>{mode === "edit" ? (subscriptionStatus || status || "draft").toUpperCase() : (subscriptionStatus || (isActivated ? "active" : "draft")).toUpperCase()}</Badge>
       </div>
 
       <Card>
@@ -398,7 +410,21 @@ export function SubscriptionWizard({
                   </div>
                   <div className="space-y-2">
                     <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Status</p>
-                    <Input value={mode === "edit" ? status : "Draft"} disabled />
+                    <Select
+                      value={subscriptionStatus}
+                      onValueChange={(v) => setSubscriptionStatus(v)}
+                    >
+                      <SelectTrigger>
+                        <SelectValue placeholder="Select status" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {SUBSCRIPTION_STATUS_OPTIONS.map((opt) => (
+                          <SelectItem key={opt.value} value={opt.value}>
+                            {opt.label}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
                   </div>
                   <div className="space-y-2">
                     <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Notes</p>
@@ -630,7 +656,7 @@ export function SubscriptionWizard({
                 <div>
                   <p className="text-lg font-semibold text-foreground">Credits Allocation</p>
                   <p className="text-sm text-muted-foreground">
-                    Allocate credits and preview the ledger entry that will be created.
+                    Allocate credits per type for this subscription.
                   </p>
                 </div>
                 <div className="flex items-center gap-2 text-sm">
@@ -682,50 +708,19 @@ export function SubscriptionWizard({
                   Client users are enabled. Allocate at least 1 seat to proceed.
                 </div>
               ) : null}
-              <div className="grid gap-4 lg:grid-cols-[1.1fr_0.9fr]">
-                <Card>
-                  <CardHeader>
-                    <CardTitle>Ledger Preview</CardTitle>
-                  </CardHeader>
-                  <CardContent>
-                    <div className="rounded-lg border border-border bg-card/60">
-                      <Table>
-                        <TableHeader>
-                          <TableRow>
-                            <TableHead>credit_type</TableHead>
-                            <TableHead>+delta</TableHead>
-                            <TableHead>reason</TableHead>
-                            <TableHead>timestamp</TableHead>
-                          </TableRow>
-                        </TableHeader>
-                        <TableBody>
-                          {Object.entries(creditAllocations).map(([key, entry]) => (
-                            <TableRow key={key} className="text-sm">
-                              <TableCell className="font-semibold text-foreground">{key}</TableCell>
-                              <TableCell>+{entry.value}</TableCell>
-                              <TableCell>{entry.reason}</TableCell>
-                              <TableCell className="text-muted-foreground">2025-10-01 09:00</TableCell>
-                            </TableRow>
-                          ))}
-                        </TableBody>
-                      </Table>
-                    </div>
-                  </CardContent>
-                </Card>
-                <AuditLogTimeline
-                  title="Audit Preview"
-                  entries={[
-                    {
-                      id: "audit-credits",
-                      actor: "You",
-                      action: "credits.adjustment (pending)",
-                      time: "Just now",
-                      requiresReason: true,
-                      status: "pending",
-                    },
-                  ]}
-                />
-              </div>
+              <AuditLogTimeline
+                title="Audit Preview"
+                entries={[
+                  {
+                    id: "audit-credits",
+                    actor: "You",
+                    action: "credits.adjustment (pending)",
+                    time: "Just now",
+                    requiresReason: true,
+                    status: "pending",
+                  },
+                ]}
+              />
             </div>
           )}
 

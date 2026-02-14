@@ -27,6 +27,7 @@ export default function NewSubscriptionPage() {
   const handleSaveCreate = async (state: SubscriptionWizardState, activate: boolean) => {
     const {
       subscriptionName: name,
+      subscriptionStatus: statusValue,
       orgs: stateOrgs,
       productState: prodState,
       creditAllocations: credits,
@@ -92,6 +93,7 @@ export default function NewSubscriptionPage() {
         platformAccess,
         numberOfUsers,
         createdBy,
+        status: statusValue || "draft",
       })
       if (response.error) {
         toast.error(response.error)

@@ -38,6 +38,7 @@ import { exportIncidentsToXlsx } from "@/app/cubex/threats-hub/utils/exportIncid
 import { getIncidentTypeDescription } from "@/lib/incident-type-descriptions"
 import { apiClient } from "@/lib/api-client"
 import { extractArrayData } from "@/lib/api-utils"
+import { isCreditLimitError } from "@/lib/credit-constants"
 import { getAuthToken } from "@/lib/utils"
 import { useAppSelector } from "@/store/hooks"
 import {
@@ -859,7 +860,7 @@ export default function ThreatsHubPage() {
       }
       if (takedownBalance !== null && takedownBalance <= 0) {
         toast({
-          title: "Takedown request limit reached",
+          title: "Limit reached",
           description: "Takedown request limit reached.",
           variant: "destructive",
         })
@@ -896,9 +897,10 @@ export default function ThreatsHubPage() {
       setTakedownRequestId(null)
     } catch (err: any) {
       console.error("Error requesting takedown:", err)
+      const msg = err?.message || "Failed to request takedown"
       toast({
-        title: "Error",
-        description: err?.message || "Failed to request takedown",
+        title: isCreditLimitError(msg) ? "Limit reached" : "Error",
+        description: msg,
         variant: "destructive",
       })
     } finally {
