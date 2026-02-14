@@ -323,38 +323,24 @@ export default function CVEIntelligencePage() {
         description="Prioritized vulnerabilities with exploitability scoring."
       />
 
-      {/* Search */}
-      <Card>
-        <CardContent className="pt-6">
-          <div className="relative">
-            <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 w-4 h-4 text-muted-foreground" />
+      {/* Search and Filters - full column width */}
+      <Card className="border-border">
+        <CardContent className="p-4 space-y-4">
+          <div className="relative w-full">
+            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground pointer-events-none" />
             <Input
               placeholder="Search by CVE ID, vendor, product, or description..."
               value={filters.keyword}
               onChange={(e) => setFilters({ ...filters, keyword: e.target.value })}
-              className="pl-10"
+              className="pl-10 w-full"
             />
           </div>
-        </CardContent>
-      </Card>
-
-      {/* Active Filters */}
-      {activeFilters.length > 0 && (
-        <ActiveFilters filters={activeFilters} onClearAll={handleClearAllFilters} />
-      )}
-
-      {/* Filters */}
-      <Card>
-        <CardHeader>
-          <CardTitle className="text-base">Filters</CardTitle>
-        </CardHeader>
-        <CardContent>
-          <div className="grid grid-cols-1 md:grid-cols-4 gap-4 mb-4">
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 w-full">
             <Select
               value={filters.severity}
               onValueChange={(value) => setFilters({ ...filters, severity: value })}
             >
-              <SelectTrigger>
+              <SelectTrigger className="w-full">
                 <SelectValue placeholder="Severity" />
               </SelectTrigger>
               <SelectContent>
@@ -376,7 +362,7 @@ export default function CVEIntelligencePage() {
                 }
               }}
             >
-              <SelectTrigger>
+              <SelectTrigger className="w-full">
                 <SelectValue placeholder="Year" />
               </SelectTrigger>
               <SelectContent>
@@ -394,7 +380,7 @@ export default function CVEIntelligencePage() {
               value={filters.vendor}
               onValueChange={(value) => setFilters({ ...filters, vendor: value })}
             >
-              <SelectTrigger>
+              <SelectTrigger className="w-full">
                 <SelectValue placeholder="Vendor" />
               </SelectTrigger>
               <SelectContent>
@@ -411,7 +397,7 @@ export default function CVEIntelligencePage() {
               value={filters.product}
               onValueChange={(value) => setFilters({ ...filters, product: value })}
             >
-              <SelectTrigger>
+              <SelectTrigger className="w-full">
                 <SelectValue placeholder="Product" />
               </SelectTrigger>
               <SelectContent>
@@ -427,13 +413,14 @@ export default function CVEIntelligencePage() {
 
           {/* Date Range Filter */}
           {filters.year === "select-date" && (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-4 border-t border-border">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-4 border-t border-border w-full">
               <div>
                 <label className="text-xs text-muted-foreground tracking-wider mb-2 block">Start Date</label>
                 <Input
                   type="date"
                   value={filters.startDate}
                   onChange={(e) => setFilters({ ...filters, startDate: e.target.value })}
+                  className="w-full"
                 />
               </div>
               <div>
@@ -442,9 +429,13 @@ export default function CVEIntelligencePage() {
                   type="date"
                   value={filters.endDate}
                   onChange={(e) => setFilters({ ...filters, endDate: e.target.value })}
+                  className="w-full"
                 />
               </div>
             </div>
+          )}
+          {activeFilters.length > 0 && (
+            <ActiveFilters filters={activeFilters} onClearAll={handleClearAllFilters} />
           )}
         </CardContent>
       </Card>

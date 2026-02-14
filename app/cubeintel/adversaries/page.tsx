@@ -440,128 +440,119 @@ export default function AdversaryProfilesPage() {
         description="Threat actor groups and their activity."
       />
 
-      {/* Search and Filters */}
-      <div className="space-y-4">
-        {/* Search Bar */}
-        <Card>
-          <CardContent className="p-4">
-            <div className="relative">
-              <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 w-4 h-4 text-muted-foreground" />
-              <Input
-                placeholder="Search by actor name or description..."
-                value={searchTerm}
-                onChange={(e) => setSearchTerm(e.target.value)}
-                className="pl-10"
-              />
-            </div>
-          </CardContent>
-        </Card>
+      {/* Search and Filters - full column width like Rules Lab / Adversary Claims */}
+      <Card className="border-border">
+        <CardContent className="p-4 space-y-4">
+          <div className="relative w-full">
+            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground pointer-events-none" />
+            <Input
+              placeholder="Search by actor name or description..."
+              value={searchTerm}
+              onChange={(e) => setSearchTerm(e.target.value)}
+              className="pl-10 w-full"
+            />
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-4 w-full">
+            <Select
+              value={filters.category}
+              onValueChange={(value) => setFilters({ ...filters, category: value })}
+            >
+              <SelectTrigger className="w-full">
+                <SelectValue placeholder="Category" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All Categories</SelectItem>
+                {uniqueCategories
+                  .filter((cat) => cat && cat.trim() !== "")
+                  .map((category) => (
+                    <SelectItem key={category} value={category}>
+                      {category}
+                    </SelectItem>
+                  ))}
+              </SelectContent>
+            </Select>
 
-        {/* Active Filters */}
-        <ActiveFilters filters={activeFilters} onClearAll={handleClearAllFilters} />
+            <Select
+              value={filters.region}
+              onValueChange={(value) => setFilters({ ...filters, region: value })}
+            >
+              <SelectTrigger className="w-full">
+                <SelectValue placeholder="Region" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All Regions</SelectItem>
+                {uniqueRegions
+                  .filter((region) => region && region.trim() !== "")
+                  .map((region) => (
+                    <SelectItem key={region} value={region}>
+                      {region}
+                    </SelectItem>
+                  ))}
+              </SelectContent>
+            </Select>
 
-        {/* Filter Dropdowns */}
-        <Card>
-          <CardContent className="p-4">
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-4">
-              <Select
-                value={filters.category}
-                onValueChange={(value) => setFilters({ ...filters, category: value })}
-              >
-                <SelectTrigger>
-                  <SelectValue placeholder="Category" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="all">All Categories</SelectItem>
-                  {uniqueCategories
-                    .filter((cat) => cat && cat.trim() !== "")
-                    .map((category) => (
-                      <SelectItem key={category} value={category}>
-                        {category}
-                      </SelectItem>
-                    ))}
-                </SelectContent>
-              </Select>
+            <Select
+              value={filters.country}
+              onValueChange={(value) => setFilters({ ...filters, country: value })}
+            >
+              <SelectTrigger className="w-full">
+                <SelectValue placeholder="Country" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All Countries</SelectItem>
+                {uniqueCountries
+                  .filter((country) => country && country.trim() !== "")
+                  .map((country) => (
+                    <SelectItem key={country} value={country}>
+                      {country}
+                    </SelectItem>
+                  ))}
+              </SelectContent>
+            </Select>
 
-              <Select
-                value={filters.region}
-                onValueChange={(value) => setFilters({ ...filters, region: value })}
-              >
-                <SelectTrigger>
-                  <SelectValue placeholder="Region" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="all">All Regions</SelectItem>
-                  {uniqueRegions
-                    .filter((region) => region && region.trim() !== "")
-                    .map((region) => (
-                      <SelectItem key={region} value={region}>
-                        {region}
-                      </SelectItem>
-                    ))}
-                </SelectContent>
-              </Select>
+            <Select
+              value={filters.industry}
+              onValueChange={(value) => setFilters({ ...filters, industry: value })}
+            >
+              <SelectTrigger className="w-full">
+                <SelectValue placeholder="Industry" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All Industries</SelectItem>
+                {uniqueIndustries
+                  .filter((industry) => industry && industry.trim() !== "")
+                  .map((industry) => (
+                    <SelectItem key={industry} value={industry}>
+                      {industry}
+                    </SelectItem>
+                  ))}
+              </SelectContent>
+            </Select>
 
-              <Select
-                value={filters.country}
-                onValueChange={(value) => setFilters({ ...filters, country: value })}
-              >
-                <SelectTrigger>
-                  <SelectValue placeholder="Country" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="all">All Countries</SelectItem>
-                  {uniqueCountries
-                    .filter((country) => country && country.trim() !== "")
-                    .map((country) => (
-                      <SelectItem key={country} value={country}>
-                        {country}
-                      </SelectItem>
-                    ))}
-                </SelectContent>
-              </Select>
-
-              <Select
-                value={filters.industry}
-                onValueChange={(value) => setFilters({ ...filters, industry: value })}
-              >
-                <SelectTrigger>
-                  <SelectValue placeholder="Industry" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="all">All Industries</SelectItem>
-                  {uniqueIndustries
-                    .filter((industry) => industry && industry.trim() !== "")
-                    .map((industry) => (
-                      <SelectItem key={industry} value={industry}>
-                        {industry}
-                      </SelectItem>
-                    ))}
-                </SelectContent>
-              </Select>
-
-              <Select
-                value={filters.actorName}
-                onValueChange={(value) => setFilters({ ...filters, actorName: value })}
-              >
-                <SelectTrigger>
-                  <SelectValue placeholder="Actor Name" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="all">All Actors</SelectItem>
-                  {uniqueActorNames
-                    .filter((name) => name && name.trim() !== "")
-                    .map((name) => (
-                      <SelectItem key={name} value={name}>
-                        {name}
-                      </SelectItem>
-                    ))}
-                </SelectContent>
-              </Select>
-            </div>
-          </CardContent>
-        </Card>
-      </div>
+            <Select
+              value={filters.actorName}
+              onValueChange={(value) => setFilters({ ...filters, actorName: value })}
+            >
+              <SelectTrigger className="w-full">
+                <SelectValue placeholder="Actor Name" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All Actors</SelectItem>
+                {uniqueActorNames
+                  .filter((name) => name && name.trim() !== "")
+                  .map((name) => (
+                    <SelectItem key={name} value={name}>
+                      {name}
+                    </SelectItem>
+                  ))}
+              </SelectContent>
+            </Select>
+          </div>
+          {activeFilters.length > 0 && (
+            <ActiveFilters filters={activeFilters} onClearAll={handleClearAllFilters} />
+          )}
+        </CardContent>
+      </Card>
 
       {/* Error Message */}
       {error && (

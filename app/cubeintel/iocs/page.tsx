@@ -260,35 +260,21 @@ export default function IOCsPage() {
         description="Curated indicators with context, confidence, and attribution."
       />
 
-      {/* Search */}
-      <Card>
-        <CardContent className="pt-6">
-          <div className="relative">
-            <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 w-4 h-4 text-muted-foreground" />
+      {/* Search and Filters - full column width */}
+      <Card className="border-border">
+        <CardContent className="p-4 space-y-4">
+          <div className="relative w-full">
+            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground pointer-events-none" />
             <Input
               placeholder="Search IOCs by indicator, tag, actor, or malware..."
               value={filters.keyword}
               onChange={(e) => setFilters({ ...filters, keyword: e.target.value })}
-              className="pl-10"
+              className="pl-10 w-full"
             />
           </div>
-        </CardContent>
-      </Card>
-
-      {/* Active Filters */}
-      {activeFilters.length > 0 && (
-        <ActiveFilters filters={activeFilters} onClearAll={handleClearAllFilters} />
-      )}
-
-      {/* Filters */}
-      <Card>
-        <CardHeader>
-          <CardTitle className="text-base">Filters</CardTitle>
-        </CardHeader>
-        <CardContent>
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4 w-full">
             <Select value={filters.type} onValueChange={(value) => setFilters({ ...filters, type: value })}>
-              <SelectTrigger>
+              <SelectTrigger className="w-full">
                 <SelectValue placeholder="Type" />
               </SelectTrigger>
               <SelectContent>
@@ -302,7 +288,7 @@ export default function IOCsPage() {
             </Select>
 
             <Select value={filters.threatType} onValueChange={(value) => setFilters({ ...filters, threatType: value })}>
-              <SelectTrigger>
+              <SelectTrigger className="w-full">
                 <SelectValue placeholder="Threat Type" />
               </SelectTrigger>
               <SelectContent>
@@ -316,7 +302,7 @@ export default function IOCsPage() {
             </Select>
 
             <Select value={filters.confidence} onValueChange={(value) => setFilters({ ...filters, confidence: value })}>
-              <SelectTrigger>
+              <SelectTrigger className="w-full">
                 <SelectValue placeholder="Confidence" />
               </SelectTrigger>
               <SelectContent>
@@ -329,6 +315,9 @@ export default function IOCsPage() {
               </SelectContent>
             </Select>
           </div>
+          {activeFilters.length > 0 && (
+            <ActiveFilters filters={activeFilters} onClearAll={handleClearAllFilters} />
+          )}
         </CardContent>
       </Card>
 
