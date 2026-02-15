@@ -7,6 +7,7 @@ import { queueMockScan } from "@/src/services/mockClient"
 import { apiClient } from "@/lib/api-client"
 import { extractArrayData } from "@/lib/api-utils"
 import { useAuth } from "@/contexts/auth-context"
+import { useCurrentUserProfile } from "@/hooks/use-current-user-profile"
 import { usePathname } from "next/navigation"
 import { useAppDispatch, useAppSelector } from "@/store/hooks"
 import {
@@ -167,7 +168,7 @@ function useProvideOrganizations(): OrganizationsContextValue {
       return
     }
 
-    // Fetch from API
+    // Fetch from API (backend returns user-scoped list: all for internal, subscription-scoped for client)
     const fetchOrganizations = async () => {
       dispatch(setReduxLoading(true))
       try {

@@ -1,3 +1,8 @@
+"use client"
+
+import { useEffect } from "react"
+import { useRouter } from "next/navigation"
+import { usePermissions } from "@/hooks/use-permissions"
 import { Badge } from "@/components/ui/badge"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
@@ -20,7 +25,7 @@ const auditLogs = [
   },
   {
     id: "AUD-1198",
-    action: "TOTP enabled globally",
+    action: "TOTP enabled",
     actor: "Admin",
     scope: "Global",
     time: "2025-09-22 10:05",
@@ -28,6 +33,19 @@ const auditLogs = [
 ]
 
 export default function GlobalAuditPage() {
+  const router = useRouter()
+  const { canSeeAuditLogs } = usePermissions()
+
+  useEffect(() => {
+    if (!canSeeAuditLogs) {
+      router.replace("/global-settings")
+    }
+  }, [canSeeAuditLogs, router])
+
+  if (!canSeeAuditLogs) {
+    return null
+  }
+
   return (
     <div className="space-y-6">
       <div className="flex items-center gap-2">

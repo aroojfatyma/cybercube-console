@@ -70,7 +70,6 @@ export default function GlobalIntegrationsPage() {
               <Textarea placeholder="Optional notes or configuration details" rows={2} />
               <div className="flex flex-wrap items-center gap-2">
                 <Button size="sm">Test Connection</Button>
-                <Badge variant="outline">Applies globally</Badge>
               </div>
             </CardContent>
           </Card>

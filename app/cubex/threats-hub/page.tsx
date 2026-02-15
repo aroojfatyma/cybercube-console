@@ -21,6 +21,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Textarea } from "@/components/ui/textarea"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { useToast } from "@/components/ui/use-toast"
+import { SearchableOrganizationSelect } from "@/components/searchable-organization-select"
 import {
   Select,
   SelectContent,
@@ -37,6 +38,7 @@ import { exportIncidentsToXlsx } from "@/app/cubex/threats-hub/utils/exportIncid
 import { getIncidentTypeDescription } from "@/lib/incident-type-descriptions"
 import { apiClient } from "@/lib/api-client"
 import { extractArrayData } from "@/lib/api-utils"
+import { isCreditLimitError } from "@/lib/credit-constants"
 import { getAuthToken } from "@/lib/utils"
 import { useAppSelector } from "@/store/hooks"
 import {
@@ -358,6 +360,7 @@ export default function ThreatsHubPage() {
   const [isRequestingTakedown, setIsRequestingTakedown] = useState(false)
   const [isBulkRequestingTakedown, setIsBulkRequestingTakedown] = useState(false)
   const [sidePanelStatusLoading, setSidePanelStatusLoading] = useState<'close' | 'reopen' | null>(null)
+  const [isGeneratingIncidentReport, setIsGeneratingIncidentReport] = useState(false)
   const [notes, setNotes] = useState<any[]>([])
   const [isLoadingNotes, setIsLoadingNotes] = useState(false)
   const [newCommentText, setNewCommentText] = useState("")
@@ -371,7 +374,21 @@ export default function ThreatsHubPage() {
   const [isLoadingChangeLogs, setIsLoadingChangeLogs] = useState(false)
   const commentsEndRef = useRef<HTMLDivElement | null>(null)
   const currentUser = useAppSelector((state) => state.auth?.user ?? null)
-  const canEditPreAuthRules = true
+  const [profileUserType, setProfileUserType] = useState<string | null>(null)
+  useEffect(() => {
+    let cancelled = false
+    apiClient.get<{ userType?: string }>("/auth/profile").then((res) => {
+      if (cancelled || res.error) return
+      setProfileUserType((res.data as { userType?: string })?.userType ?? null)
+    })
+    return () => { cancelled = true }
+  }, [])
+  const isInternalUser = profileUserType != null && String(profileUserType).toLowerCase() === "internal"
+  const canEditPreAuthRules = isInternalUser
+  const canEditIncident = isInternalUser
+  const canChangeStatusOrSeverity = isInternalUser
+  const canDeleteIncident = isInternalUser
+  const canShowActionButton = isInternalUser
   const preAuthIncidentTypes = useMemo(
     () => Array.from(new Set(incidentTypeOptions)),
     [],
@@ -441,6 +458,13 @@ export default function ThreatsHubPage() {
     [organizationNameById, selectedOrganizations],
   )
 
+  /** Org to show in Pre-Auth: current selection, or first selected when multiple are selected. */
+  const effectivePreAuthOrgId = useMemo(() => {
+    if (selectedOrganizations.length > 0) return selectedOrganizations[0]
+    if (selectedOrganizationId) return selectedOrganizationId
+    return organizationOptions[0]?.id ?? ""
+  }, [selectedOrganizations, selectedOrganizationId, organizationOptions])
+
   const stats = useMemo(
     () => ({
       critical: incidentRows.filter((incident) => incident.severity === "Critical").length,
@@ -457,9 +481,15 @@ export default function ThreatsHubPage() {
   useEffect(() => {
     if (!enablePreAuthorizationRules) return
     if (!preAuthOrgId && organizationOptions.length > 0) {
-      setPreAuthOrgId(selectedOrganizationId ?? organizationOptions[0].id)
+      setPreAuthOrgId(effectivePreAuthOrgId)
     }
-  }, [organizationOptions, preAuthOrgId, selectedOrganizationId])
+  }, [organizationOptions, preAuthOrgId, effectivePreAuthOrgId])
+
+  // When Pre-Auth drawer opens, show the currently selected org (or first of multiple).
+  useEffect(() => {
+    if (!enablePreAuthorizationRules || !preAuthDrawerOpen || !effectivePreAuthOrgId) return
+    setPreAuthOrgId(effectivePreAuthOrgId)
+  }, [enablePreAuthorizationRules, preAuthDrawerOpen, effectivePreAuthOrgId])
 
   useEffect(() => {
     if (!enablePreAuthorizationRules || !preAuthOrgId) return
@@ -619,7 +649,7 @@ export default function ThreatsHubPage() {
       )
     })
 
-    return [...filtered].sort((a, b) => new Date(b.modified).getTime() - new Date(a.modified).getTime())
+    return [...filtered].sort((a, b) => new Date(b.added).getTime() - new Date(a.added).getTime())
   }, [
     incidentRows,
     debouncedGlobalSearchQuery,
@@ -812,6 +842,32 @@ export default function ThreatsHubPage() {
     if (isRequestingTakedown) return
     setIsRequestingTakedown(true)
     try {
+      // Enforce takedown credits: block when 0 remaining
+      const subRes = await apiClient.get<Array<{ id?: number | string }>>("/auth/me/subscriptions")
+      const subList = Array.isArray((subRes as { data?: unknown }).data) ? (subRes as { data: Array<{ id?: number | string }> }).data : []
+      let takedownBalance: number | null = null
+      for (const sub of subList) {
+        const subId = sub.id != null ? String(sub.id) : null
+        if (!subId) continue
+        const balRes = await apiClient.get<Array<{ creditType?: string; balance?: number; remaining?: number }>>(`/subscriptions/${subId}/credits/balances`)
+        const balances = Array.isArray((balRes as { data?: unknown }).data) ? (balRes as { data: Array<{ creditType?: string; balance?: number; remaining?: number }> }).data : []
+        const takedown = balances.find((b) => (b.creditType ?? "").toLowerCase() === "takedown")
+        if (takedown != null) {
+          const rem = takedown.remaining ?? takedown.balance
+          takedownBalance = typeof rem === "number" ? rem : 0
+          break
+        }
+      }
+      if (takedownBalance !== null && takedownBalance <= 0) {
+        toast({
+          title: "No takedown credits",
+          description: "You have no takedown credits remaining. Contact your administrator to request more.",
+          variant: "destructive",
+        })
+        setIsRequestingTakedown(false)
+        return
+      }
+
       const response = await apiClient.patch(
         `/organizations/threat/${encodeURIComponent(incidentId)}`,
         { threatStatus: "work in progress" },
@@ -820,9 +876,13 @@ export default function ThreatsHubPage() {
       )
 
       if (response.error) {
+        const errMsg = response.error || "Failed to request takedown"
+        const isCreditLimit = isCreditLimitError(errMsg)
         toast({
-          title: "Error",
-          description: response.error || "Failed to request takedown",
+          title: isCreditLimit ? "No takedown credits" : "Error",
+          description: isCreditLimit
+            ? "You have no takedown credits remaining. Contact your administrator to request more."
+            : errMsg,
           variant: "destructive",
         })
         setIsRequestingTakedown(false)
@@ -841,9 +901,13 @@ export default function ThreatsHubPage() {
       setTakedownRequestId(null)
     } catch (err: any) {
       console.error("Error requesting takedown:", err)
+      const msg = err?.message || "Failed to request takedown"
+      const isCreditLimit = isCreditLimitError(msg)
       toast({
-        title: "Error",
-        description: err?.message || "Failed to request takedown",
+        title: isCreditLimit ? "No takedown credits" : "Error",
+        description: isCreditLimit
+          ? "You have no takedown credits remaining. Contact your administrator to request more."
+          : msg,
         variant: "destructive",
       })
     } finally {
@@ -900,6 +964,51 @@ export default function ThreatsHubPage() {
       toast({ title: "Error", description: err?.message || "Failed to set status", variant: "destructive" })
     } finally {
       setSidePanelStatusLoading(null)
+    }
+  }
+
+  const generateIncidentReport = async () => {
+    if (!selectedIncident?.id || isGeneratingIncidentReport) return
+    setIsGeneratingIncidentReport(true)
+    try {
+      const screenshotUrl = selectedIncident.screenshots?.[0]
+        ? selectedIncident.screenshots[0].startsWith("http")
+          ? selectedIncident.screenshots[0]
+          : `${typeof window !== "undefined" ? window.location.origin : ""}${selectedIncident.screenshots[0].startsWith("/") ? "" : "/"}${selectedIncident.screenshots[0]}`
+        : undefined
+      const res = await fetch("/api/cubex/reports/incident-report", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          organizationName: selectedIncident.organizationName || "Organization",
+          incidentUrl: selectedIncident.url || "",
+          incidentType: selectedIncident.type || "",
+          incidentStatus: selectedIncident.status || "",
+          incidentDate: selectedIncident.added || "",
+          severity: selectedIncident.severity || "",
+          screenshotUrl,
+        }),
+      })
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}))
+        throw new Error((err as { error?: string }).error || "Failed to generate report")
+      }
+      const blob = await res.blob()
+      const url = URL.createObjectURL(blob)
+      const link = document.createElement("a")
+      link.href = url
+      link.download =
+        res.headers.get("Content-Disposition")?.match(/filename="?([^";]+)"?/)?.[1] ?? "cubex-incident-report.pdf"
+      document.body.appendChild(link)
+      link.click()
+      document.body.removeChild(link)
+      URL.revokeObjectURL(url)
+      toast({ title: "Report ready", description: "Incident report PDF has been downloaded." })
+    } catch (e) {
+      const message = e instanceof Error ? e.message : "Failed to generate incident report"
+      toast({ title: "Error", description: message, variant: "destructive" })
+    } finally {
+      setIsGeneratingIncidentReport(false)
     }
   }
 
@@ -1187,6 +1296,32 @@ export default function ThreatsHubPage() {
     if (isBulkRequestingTakedown) return
     setIsBulkRequestingTakedown(true)
     try {
+      // Pre-check: no takedown credits
+      const subRes = await apiClient.get<Array<{ id?: number | string }>>("/auth/me/subscriptions")
+      const subList = Array.isArray((subRes as { data?: unknown }).data) ? (subRes as { data: Array<{ id?: number | string }> }).data : []
+      let takedownBalance: number | null = null
+      for (const sub of subList) {
+        const subId = sub.id != null ? String(sub.id) : null
+        if (!subId) continue
+        const balRes = await apiClient.get<Array<{ creditType?: string; balance?: number; remaining?: number }>>(`/subscriptions/${subId}/credits/balances`)
+        const balances = Array.isArray((balRes as { data?: unknown }).data) ? (balRes as { data: Array<{ creditType?: string; balance?: number; remaining?: number }> }).data : []
+        const takedown = balances.find((b) => (b.creditType ?? "").toLowerCase() === "takedown")
+        if (takedown != null) {
+          const rem = takedown.remaining ?? takedown.balance
+          takedownBalance = typeof rem === "number" ? rem : 0
+          break
+        }
+      }
+      if (takedownBalance !== null && takedownBalance <= 0) {
+        toast({
+          title: "No takedown credits",
+          description: "You have no takedown credits remaining. Contact your administrator to request more.",
+          variant: "destructive",
+        })
+        setIsBulkRequestingTakedown(false)
+        return
+      }
+
       const results = await Promise.allSettled(
         incidentIds.map((incidentId) =>
           apiClient.patch(
@@ -1202,13 +1337,20 @@ export default function ThreatsHubPage() {
         (r) => r.status === "fulfilled" && !r.value.error,
       ).length
       const failCount = incidentIds.length - successCount
+      const anyCreditLimitFailure = results.some(
+        (r) => r.status === "fulfilled" && r.value?.error && isCreditLimitError(r.value.error),
+      )
+
+      const description =
+        failCount === 0
+          ? `Takedown requested for ${successCount} incident(s). Status updated to "work in progress".`
+          : anyCreditLimitFailure
+            ? `Takedown requested for ${successCount} incident(s), ${failCount} failed. You have no takedown credits remaining—contact your administrator to request more.`
+            : `Takedown requested for ${successCount} incident(s), ${failCount} failed.`
 
       toast({
-        title: failCount === 0 ? "Success" : "Partial success",
-        description:
-          failCount === 0
-            ? `Takedown requested for ${successCount} incident(s). Status updated to "work in progress".`
-            : `Takedown requested for ${successCount} incident(s), ${failCount} failed.`,
+        title: failCount === 0 ? "Success" : failCount === incidentIds.length && anyCreditLimitFailure ? "No takedown credits" : "Partial success",
+        description,
         variant: failCount === incidentIds.length ? "destructive" : "default",
       })
     } finally {
@@ -1403,23 +1545,23 @@ export default function ThreatsHubPage() {
               size="sm"
               className={
                 statusFilter !== "Awaiting Feedback" && awaitingFeedbackCount > 0
-                  ? "h-8 px-2.5 text-xs bg-amber-400 text-amber-950 hover:bg-amber-500 focus-visible:ring-amber-500/50 dark:bg-amber-500 dark:text-amber-950 dark:hover:bg-amber-600"
+                  ? "h-7 min-w-0 rounded-sm border border-sky-500/50 px-2.5 py-1.5 text-[11px] font-medium shadow-sm bg-sky-500/25 text-sky-100 hover:bg-sky-500/40 hover:border-sky-400/60 focus-visible:ring-sky-500/50 dark:bg-sky-500/30 dark:text-sky-100 dark:hover:bg-sky-500/45"
                   : statusFilter === "Awaiting Feedback"
-                    ? "h-8 px-2.5 text-xs"
-                    : "h-8 px-2.5 text-xs bg-amber-500/80 text-amber-950 hover:bg-amber-500 dark:bg-amber-600/80 dark:text-amber-950"
+                    ? "h-7 min-w-0 rounded-sm px-2.5 py-1.5 text-[11px] font-medium shadow-sm"
+                    : "h-7 min-w-0 rounded-sm border border-sky-500/50 px-2.5 py-1.5 text-[11px] font-medium shadow-sm bg-sky-500/25 text-sky-100 hover:bg-sky-500/40 hover:border-sky-400/60 dark:bg-sky-500/30 dark:text-sky-100 dark:hover:bg-sky-500/45"
               }
               onClick={() =>
                 setStatusFilter(statusFilter === "Awaiting Feedback" ? "all" : "Awaiting Feedback")
               }
             >
-              <Clock className="mr-1.5 h-3.5 w-3.5" />
+              <Clock className="mr-1.5 h-3 w-3 shrink-0" />
               Awaiting Feedback
               {awaitingFeedbackCount > 0 && (
                 <Badge
                   variant="secondary"
                   className={
                     statusFilter !== "Awaiting Feedback"
-                      ? "ml-1.5 border-0 bg-amber-900/25 text-amber-950 text-[10px] dark:bg-amber-950/30 dark:text-amber-100"
+                      ? "ml-1.5 border-0 bg-sky-900/40 text-sky-100 text-[10px] dark:bg-sky-950/50 dark:text-sky-100"
                       : "ml-1.5 text-[10px]"
                   }
                 >
@@ -1458,11 +1600,11 @@ export default function ThreatsHubPage() {
         </div>
       </div>
 
-      <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
-        <Badge variant="destructive">Critical: {stats.critical}</Badge>
-        <Badge variant="default">High: {stats.high}</Badge>
-        <Badge variant="secondary">Medium: {stats.medium}</Badge>
-        <Badge variant="outline">Low: {stats.low}</Badge>
+      <div className="flex flex-wrap items-center gap-2 text-sm">
+        <Badge className={severityChipStyles.Critical}>Critical: {stats.critical}</Badge>
+        <Badge className={severityChipStyles.High}>High: {stats.high}</Badge>
+        <Badge className={severityChipStyles.Medium}>Medium: {stats.medium}</Badge>
+        <Badge className={severityChipStyles.Low}>Low: {stats.low}</Badge>
       </div>
 
       <Card>
@@ -1486,7 +1628,10 @@ export default function ThreatsHubPage() {
                 variant="outline"
                 size="sm"
                 className="bg-transparent"
-                onClick={() => setPreAuthDrawerOpen(true)}
+                onClick={() => {
+                  setPreAuthOrgId(effectivePreAuthOrgId)
+                  setPreAuthDrawerOpen(true)
+                }}
               >
                 <Settings className="mr-2 h-4 w-4" />
                 Pre-Authorization Rules
@@ -1531,39 +1676,43 @@ export default function ThreatsHubPage() {
                 </Button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end">
-                <DropdownMenuItem
-                  onSelect={() => handleBulkAction("reopen")}
-                  disabled={selectedClosedIncidentIds.length === 0}
-                >
-                  <RefreshCw className="mr-2 h-4 w-4" />
-                  Reopen Incidents
-                </DropdownMenuItem>
-                <DropdownMenuItem onSelect={() => handleBulkAction("bulkTag")}>
-                  <Tag className="mr-2 h-4 w-4" />
-                  Bulk Tag
-                </DropdownMenuItem>
-                <DropdownMenuItem onSelect={() => handleBulkAction("uploadAttachment")}>
-                  <Upload className="mr-2 h-4 w-4" />
-                  Upload Attachment
-                </DropdownMenuItem>
-                <DropdownMenuItem onSelect={() => handleBulkAction("uploadScreenshot")}>
-                  <Upload className="mr-2 h-4 w-4" />
-                  Upload Screenshot
-                </DropdownMenuItem>
-                <DropdownMenuSeparator />
-                <DropdownMenuItem onSelect={() => handleBulkAction("changeSource")}>
-                  <ShieldAlert className="mr-2 h-4 w-4" />
-                  Change Detection Source
-                </DropdownMenuItem>
-                <DropdownMenuItem onSelect={() => handleBulkAction("changeStatus")}>
-                  <ShieldAlert className="mr-2 h-4 w-4" />
-                  Change Status
-                </DropdownMenuItem>
-                <DropdownMenuItem onSelect={() => handleBulkAction("changeSeverity")}>
-                  <ShieldAlert className="mr-2 h-4 w-4" />
-                  Change Severity
-                </DropdownMenuItem>
-                <DropdownMenuSeparator />
+                {canEditIncident && (
+                  <>
+                    <DropdownMenuItem
+                      onSelect={() => handleBulkAction("reopen")}
+                      disabled={selectedClosedIncidentIds.length === 0}
+                    >
+                      <RefreshCw className="mr-2 h-4 w-4" />
+                      Reopen Incidents
+                    </DropdownMenuItem>
+                    <DropdownMenuItem onSelect={() => handleBulkAction("bulkTag")}>
+                      <Tag className="mr-2 h-4 w-4" />
+                      Bulk Tag
+                    </DropdownMenuItem>
+                    <DropdownMenuItem onSelect={() => handleBulkAction("uploadAttachment")}>
+                      <Upload className="mr-2 h-4 w-4" />
+                      Upload Attachment
+                    </DropdownMenuItem>
+                    <DropdownMenuItem onSelect={() => handleBulkAction("uploadScreenshot")}>
+                      <Upload className="mr-2 h-4 w-4" />
+                      Upload Screenshot
+                    </DropdownMenuItem>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuItem onSelect={() => handleBulkAction("changeSource")}>
+                      <ShieldAlert className="mr-2 h-4 w-4" />
+                      Change Detection Source
+                    </DropdownMenuItem>
+                    <DropdownMenuItem onSelect={() => handleBulkAction("changeStatus")}>
+                      <ShieldAlert className="mr-2 h-4 w-4" />
+                      Change Status
+                    </DropdownMenuItem>
+                    <DropdownMenuItem onSelect={() => handleBulkAction("changeSeverity")}>
+                      <ShieldAlert className="mr-2 h-4 w-4" />
+                      Change Severity
+                    </DropdownMenuItem>
+                    <DropdownMenuSeparator />
+                  </>
+                )}
                 <DropdownMenuItem
                   onSelect={() => handleBulkAction("requestTakedown")}
                   disabled={hasAnySelectedClosed || hasAnySelectedTakedownCompleted}
@@ -1571,14 +1720,18 @@ export default function ThreatsHubPage() {
                   <FileDown className="mr-2 h-4 w-4" />
                   Request Takedown
                 </DropdownMenuItem>
-                <DropdownMenuSeparator />
-                <DropdownMenuItem
-                  onSelect={() => handleBulkAction("delete")}
-                  className="text-destructive focus:text-destructive"
-                >
-                  <Trash2 className="mr-2 h-4 w-4" />
-                  Delete Threat
-                </DropdownMenuItem>
+                {canDeleteIncident && (
+                  <>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuItem
+                      onSelect={() => handleBulkAction("delete")}
+                      className="text-destructive focus:text-destructive"
+                    >
+                      <Trash2 className="mr-2 h-4 w-4" />
+                      Delete Threat
+                    </DropdownMenuItem>
+                  </>
+                )}
               </DropdownMenuContent>
             </DropdownMenu>
           </div>
@@ -2394,24 +2547,26 @@ export default function ThreatsHubPage() {
                         : "Request Takedown"}
                   </Button>
                   {selectedIncident.status?.toLowerCase() === "closed" ? (
-                    <Button
-                      variant="outline"
-                      className="border-emerald-500/60 bg-emerald-500/10 text-emerald-700 hover:bg-emerald-500/20 hover:text-emerald-800 dark:text-emerald-300 dark:hover:bg-emerald-500/20 dark:hover:text-emerald-200"
-                      disabled={!!sidePanelStatusLoading}
-                      onClick={() => setToAwaitingFeedback(selectedIncident.id)}
-                    >
-                      {sidePanelStatusLoading === "reopen" ? (
-                        <>
-                          <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                          Reopen...
-                        </>
-                      ) : (
-                        <>
-                          <RefreshCw className="mr-2 h-4 w-4" />
-                          Reopen
-                        </>
-                      )}
-                    </Button>
+                    canChangeStatusOrSeverity && (
+                      <Button
+                        variant="outline"
+                        className="border-emerald-500/60 bg-emerald-500/10 text-emerald-700 hover:bg-emerald-500/20 hover:text-emerald-800 dark:text-emerald-300 dark:hover:bg-emerald-500/20 dark:hover:text-emerald-200"
+                        disabled={!!sidePanelStatusLoading}
+                        onClick={() => setToAwaitingFeedback(selectedIncident.id)}
+                      >
+                        {sidePanelStatusLoading === "reopen" ? (
+                          <>
+                            <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                            Reopen...
+                          </>
+                        ) : (
+                          <>
+                            <RefreshCw className="mr-2 h-4 w-4" />
+                            Reopen
+                          </>
+                        )}
+                      </Button>
+                    )
                   ) : (
                     <Button
                       variant="outline"
@@ -2429,9 +2584,23 @@ export default function ThreatsHubPage() {
                       )}
                     </Button>
                   )}
-                  <Button variant="outline" className="bg-transparent">
-                    <Sparkles className="mr-2 h-4 w-4" />
-                    AI Report
+                  <Button
+                    variant="outline"
+                    className="bg-transparent"
+                    disabled={isGeneratingIncidentReport}
+                    onClick={generateIncidentReport}
+                  >
+                    {isGeneratingIncidentReport ? (
+                      <>
+                        <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                        Generating...
+                      </>
+                    ) : (
+                      <>
+                        <Sparkles className="mr-2 h-4 w-4" />
+                        AI Report
+                      </>
+                    )}
                   </Button>
                 </div>
               </TabsContent>
@@ -3182,22 +3351,14 @@ export default function ThreatsHubPage() {
             <div className="flex-1 space-y-4 overflow-y-auto p-4">
               <div className="space-y-2">
                 <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Organization</p>
-                <Select
+                <SearchableOrganizationSelect
                   value={preAuthOrgId}
                   onValueChange={(value) => setPreAuthOrgId(value)}
-                  disabled={organizationOptions.length === 0}
-                >
-                  <SelectTrigger className="h-9 w-full">
-                    <SelectValue placeholder="Select organization" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {organizationOptions.map((org) => (
-                      <SelectItem key={org.id} value={org.id}>
-                        {org.name}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+                  organizations={organizationOptions}
+                  placeholder="Select organization"
+                  valueBy="id"
+                  triggerClassName="h-9 w-full"
+                />
               </div>
 
               <div className="rounded-lg border border-border/70 bg-muted/10 p-3 text-xs text-muted-foreground">

@@ -21,7 +21,7 @@ export default function OrganizationSettingsPage() {
             </CardHeader>
             <CardContent className="space-y-3 text-sm text-muted-foreground">
               <p>
-                Organization management is now centralized in Global Settings. Whitelists, exclusions, and policy
+                Organization management is now centralized in Settings. Whitelists, exclusions, and policy
                 controls are applied across all platforms.
               </p>
               <Badge variant="secondary">Global enforcement enabled</Badge>

@@ -1,0 +1,18 @@
+# Manual workflow to trigger an AWS Amplify build from GitHub.
+# Run from: Actions tab → "Trigger Amplify build" → Run workflow.
+
+name: Trigger Amplify build
+
+on:
+  workflow_dispatch:  # Manual run only
+
+jobs:
+  trigger:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Trigger Amplify build
+        run: |
+          curl -sS -X POST \
+            -H "Content-Type: application/json" \
+            -d '{}' \
+            "${{ secrets.AMPLIFY_BUILD_WEBHOOK_URL }}"

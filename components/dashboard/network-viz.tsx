@@ -48,7 +48,7 @@ export function NetworkViz() {
     return (
         <div className="relative flex w-full min-w-0 min-h-0 flex-col items-center justify-start pb-3 sm:pb-6 md:pb-6 lg:pb-8 pt-0 h-full overflow-hidden">
             {/* Flow row at top – Total Issues, Critical, High, etc. */}
-            <div className="relative z-20 w-full max-w-full min-w-0 px-1 sm:px-2 shrink-0 overflow-x-auto overflow-y-hidden" ref={flowRef}>
+            <div className="relative z-20 w-full max-w-full min-w-0 px-1 sm:px-2 shrink-0 overflow-x-auto overflow-y-hidden custom-scrollbar" ref={flowRef}>
                 <div className="relative flex items-center min-w-0 w-full" style={{ ["--connector-stroke" as string]: `${connectorStroke}` }}>
                     {flowNodes.map((node, index) => (
                         <Fragment key={node.label}>

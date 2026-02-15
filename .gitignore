@@ -5,6 +5,7 @@
 /.pnp
 .pnp.js
 .yarn/install-state.gz
+/.pnpm-store/
 
 # testing
 /coverage
@@ -69,3 +70,6 @@ cybercube-drp-dashboard/
 
 # Backend codebase (for reference only, don't push)
 cybercube-drp-be/
+
+# Samples (local only, never push)
+samples/

@@ -1,6 +1,6 @@
 "use client"
 
-import { useState } from "react"
+import { useState, useEffect } from "react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { Badge } from "@/components/ui/badge"
@@ -9,10 +9,11 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Input } from "@/components/ui/input"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
-import { Building2, FileCheck2, Loader2 } from "lucide-react"
+import { Building2, Loader2 } from "lucide-react"
 import { apiClient } from "@/lib/api-client"
 import { toast } from "sonner"
 import { useAuth } from "@/contexts/auth-context"
+import { usePermissions } from "@/hooks/use-permissions"
 import { Label } from "@/components/ui/label"
 import { CountryMultiSelect } from "@/components/organization/country-multi-select"
 import { RegionMultiSelect } from "@/components/organization/region-multi-select"
@@ -22,7 +23,14 @@ import { IndustryMultiSelect } from "@/components/organization/industry-multi-se
 export default function NewOrganizationPage() {
   const router = useRouter()
   const { user } = useAuth()
+  const { canCreateOrganization } = usePermissions()
   const [isLoading, setIsLoading] = useState(false)
+
+  useEffect(() => {
+    if (!canCreateOrganization) {
+      router.replace("/global-settings/organizations")
+    }
+  }, [canCreateOrganization, router])
   const [formData, setFormData] = useState({
     brandName: "",
     domain: "",
@@ -31,6 +39,10 @@ export default function NewOrganizationPage() {
     regions: [] as string[],
     subRegions: [] as string[],
   })
+
+  if (!canCreateOrganization) {
+    return null
+  }
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -48,10 +60,9 @@ export default function NewOrganizationPage() {
       const orgData = {
         brandName: formData.brandName,
         domain: formData.domain,
-        countries: formData.countries.length > 0 ? formData.countries : undefined,
-        industries: formData.industries.length > 0 ? formData.industries : undefined,
-        regions: formData.regions.length > 0 ? formData.regions : undefined,
-        subRegions: formData.subRegions.length > 0 ? formData.subRegions : undefined,
+        country: Array.isArray(formData.countries) ? formData.countries.map(String) : [],
+        region: Array.isArray(formData.regions) ? formData.regions.map(String) : [],
+        industry: Array.isArray(formData.industries) ? formData.industries.map(String) : [],
         createdBy: createdBy
       }
       
@@ -61,7 +72,12 @@ export default function NewOrganizationPage() {
         toast.error(response.error || 'Failed to create organization')
       } else {
         toast.success('Organization created successfully')
-        router.push('/global-settings/organizations')
+        const newId = response.data?.id ?? response.data?.data?.id
+        if (newId != null) {
+          router.push(`/global-settings/organizations/${newId}`)
+        } else {
+          router.push('/global-settings/organizations')
+        }
       }
     } catch (err: any) {
       toast.error(err.message || 'Failed to create organization')
@@ -76,9 +92,8 @@ export default function NewOrganizationPage() {
         <Building2 className="h-5 w-5" />
         <div>
           <h1 className="text-3xl font-bold">Create Organization</h1>
-          <p className="text-sm text-muted-foreground">Profiles apply globally across all products.</p>
+          <p className="text-sm text-muted-foreground">Create and manage organization profiles.</p>
         </div>
-        <Badge variant="secondary">Applies globally</Badge>
       </div>
 
       <div className="grid gap-6 xl:grid-cols-[1.1fr_0.9fr]">
@@ -172,13 +187,6 @@ export default function NewOrganizationPage() {
               <Input placeholder={`Official ${platform} URL`} />
             </div>
           ))}
-        </CardContent>
-      </Card>
-
-      <Card className="border border-border bg-muted/20">
-        <CardContent className="flex items-center gap-3 p-4 text-sm text-muted-foreground">
-          <FileCheck2 className="h-4 w-4" />
-          Changes apply across CubeSight + CubeX + CubeIntel immediately.
         </CardContent>
       </Card>
 

@@ -1,6 +1,8 @@
 "use client"
 
-import { useMemo, useState } from "react"
+import { useMemo, useState, useEffect } from "react"
+import { useRouter } from "next/navigation"
+import { usePermissions } from "@/hooks/use-permissions"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
@@ -87,8 +89,16 @@ const scopeTone = (scope: TagRow["scope"]) =>
   scope === "Both" ? "bg-emerald-500/10 text-emerald-300 border-emerald-500/40" : "bg-muted/30"
 
 export default function TagInventoryPage() {
+  const router = useRouter()
+  const { canSeeTagInventory } = usePermissions()
   const [search, setSearch] = useState("")
   const [selectedColor, setSelectedColor] = useState(colorPalette[0]?.value ?? "#ef4444")
+
+  useEffect(() => {
+    if (!canSeeTagInventory) {
+      router.replace("/global-settings")
+    }
+  }, [canSeeTagInventory, router])
 
   const filteredTags = useMemo(() => {
     const query = search.trim().toLowerCase()
@@ -101,6 +111,10 @@ export default function TagInventoryPage() {
       )
     })
   }, [search])
+
+  if (!canSeeTagInventory) {
+    return null
+  }
 
   return (
     <div className="mx-auto w-full max-w-[1400px] space-y-6">

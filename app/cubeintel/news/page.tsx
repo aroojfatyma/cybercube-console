@@ -16,7 +16,6 @@ import {
 import { Filter, Calendar, Globe, Loader2, RefreshCw, Search } from "lucide-react"
 import ArticlePanel from "@/components/news/article-panel"
 import { CubeIntelPageHeader } from "@/components/cubeintel-page-header"
-import { fetchWithAuth } from "@/lib/utils"
 import { format } from "date-fns"
 
 interface NewsItem {
@@ -77,7 +76,7 @@ export default function NewsIntelligencePage() {
 
     setLoading(true)
     try {
-      const response = await fetchWithAuth("/api/news/feed")
+      const response = await fetch("/api/news/feed")
       if (!response.ok) {
         throw new Error(`Failed to fetch news: ${response.status}`)
       }
@@ -248,13 +247,13 @@ export default function NewsIntelligencePage() {
 
       {/* Search and Refresh */}
       <div className="flex items-center justify-between gap-4">
-        <div className="flex-1 relative">
-          <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 w-4 h-4 text-muted-foreground" />
+        <div className="flex-1 relative w-full">
+          <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground pointer-events-none" />
           <Input
             placeholder="Search news..."
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            className="pl-10"
+            className="pl-10 w-full"
           />
         </div>
         <Button
@@ -272,123 +271,121 @@ export default function NewsIntelligencePage() {
         </Button>
       </div>
 
-      {/* Filter Bar */}
-      <Card>
-        <CardContent className="pt-6">
-          <div className="space-y-4">
-            <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-8 gap-3">
-              <Select value={selectedThreatActor} onValueChange={setSelectedThreatActor}>
-                <SelectTrigger className="text-xs">
-                  <SelectValue placeholder="Threat Actor" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="all">All Threat Actors</SelectItem>
-                  {uniqueThreatActors.map((actor) => (
-                    <SelectItem key={actor} value={actor}>
-                      {actor}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+      {/* Filter Bar - full column width */}
+      <Card className="border-border">
+        <CardContent className="p-4 space-y-4">
+          <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-8 gap-4 w-full">
+            <Select value={selectedThreatActor} onValueChange={setSelectedThreatActor}>
+              <SelectTrigger className="w-full text-xs">
+                <SelectValue placeholder="Threat Actor" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All Threat Actors</SelectItem>
+                {uniqueThreatActors.map((actor) => (
+                  <SelectItem key={actor} value={actor}>
+                    {actor}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
 
-              <Select value={selectedCategory} onValueChange={setSelectedCategory}>
-                <SelectTrigger className="text-xs">
-                  <SelectValue placeholder="Category" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="all">All Categories</SelectItem>
-                  {uniqueCategories.map((cat) => (
-                    <SelectItem key={cat} value={cat}>
-                      {cat}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+            <Select value={selectedCategory} onValueChange={setSelectedCategory}>
+              <SelectTrigger className="w-full text-xs">
+                <SelectValue placeholder="Category" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All Categories</SelectItem>
+                {uniqueCategories.map((cat) => (
+                  <SelectItem key={cat} value={cat}>
+                    {cat}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
 
-              <Select value={selectedVendor} onValueChange={setSelectedVendor}>
-                <SelectTrigger className="text-xs">
-                  <SelectValue placeholder="Vendor" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="all">All Vendors</SelectItem>
-                  {uniqueVendors.map((vendor) => (
-                    <SelectItem key={vendor} value={vendor}>
-                      {vendor}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+            <Select value={selectedVendor} onValueChange={setSelectedVendor}>
+              <SelectTrigger className="w-full text-xs">
+                <SelectValue placeholder="Vendor" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All Vendors</SelectItem>
+                {uniqueVendors.map((vendor) => (
+                  <SelectItem key={vendor} value={vendor}>
+                    {vendor}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
 
-              <Select value={selectedTechnology} onValueChange={setSelectedTechnology}>
-                <SelectTrigger className="text-xs">
-                  <SelectValue placeholder="Technology" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="all">All Technologies</SelectItem>
-                  {uniqueTechnologies.map((tech) => (
-                    <SelectItem key={tech} value={tech}>
-                      {tech}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+            <Select value={selectedTechnology} onValueChange={setSelectedTechnology}>
+              <SelectTrigger className="w-full text-xs">
+                <SelectValue placeholder="Technology" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All Technologies</SelectItem>
+                {uniqueTechnologies.map((tech) => (
+                  <SelectItem key={tech} value={tech}>
+                    {tech}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
 
-              <Select value={selectedCountry} onValueChange={setSelectedCountry}>
-                <SelectTrigger className="text-xs">
-                  <SelectValue placeholder="Country" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="all">All Countries</SelectItem>
-                  {uniqueCountries.map((country) => (
-                    <SelectItem key={country} value={country}>
-                      {country}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+            <Select value={selectedCountry} onValueChange={setSelectedCountry}>
+              <SelectTrigger className="w-full text-xs">
+                <SelectValue placeholder="Country" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All Countries</SelectItem>
+                {uniqueCountries.map((country) => (
+                  <SelectItem key={country} value={country}>
+                    {country}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
 
-              <Select value={selectedSector} onValueChange={setSelectedSector}>
-                <SelectTrigger className="text-xs">
-                  <SelectValue placeholder="Sector" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="all">All Sectors</SelectItem>
-                  {uniqueSectors.map((sector) => (
-                    <SelectItem key={sector} value={sector}>
-                      {sector}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+            <Select value={selectedSector} onValueChange={setSelectedSector}>
+              <SelectTrigger className="w-full text-xs">
+                <SelectValue placeholder="Sector" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All Sectors</SelectItem>
+                {uniqueSectors.map((sector) => (
+                  <SelectItem key={sector} value={sector}>
+                    {sector}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
 
-              <Select value={selectedSource} onValueChange={setSelectedSource}>
-                <SelectTrigger className="text-xs">
-                  <SelectValue placeholder="Source" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="all">All Sources</SelectItem>
-                  {uniqueSources.map((source) => (
-                    <SelectItem key={source} value={source}>
-                      {source}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+            <Select value={selectedSource} onValueChange={setSelectedSource}>
+              <SelectTrigger className="w-full text-xs">
+                <SelectValue placeholder="Source" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All Sources</SelectItem>
+                {uniqueSources.map((source) => (
+                  <SelectItem key={source} value={source}>
+                    {source}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
 
-              <Select value={selectedTTPs} onValueChange={setSelectedTTPs}>
-                <SelectTrigger className="text-xs">
-                  <SelectValue placeholder="TTPs" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="all">All TTPs</SelectItem>
-                  {uniqueTTPs.map((ttp) => (
-                    <SelectItem key={ttp} value={ttp}>
-                      {ttp}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
+            <Select value={selectedTTPs} onValueChange={setSelectedTTPs}>
+              <SelectTrigger className="w-full text-xs">
+                <SelectValue placeholder="TTPs" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All TTPs</SelectItem>
+                {uniqueTTPs.map((ttp) => (
+                  <SelectItem key={ttp} value={ttp}>
+                    {ttp}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
           </div>
         </CardContent>
       </Card>

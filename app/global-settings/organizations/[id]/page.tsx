@@ -1,7 +1,8 @@
 "use client"
 
 import { useMemo, useState, useEffect, useCallback } from "react"
-import { useRouter } from "next/navigation"
+import Link from "next/link"
+import { useParams, useRouter } from "next/navigation"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
@@ -10,10 +11,13 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Textarea } from "@/components/ui/textarea"
-import { Building2, ShieldCheck, Loader2, Scan } from "lucide-react"
+import { Building2, Loader2, Scan } from "lucide-react"
+import { usePermissions } from "@/hooks/use-permissions"
+import { useCurrentUserProfile } from "@/hooks/use-current-user-profile"
 import { apiClient } from "@/lib/api-client"
 import { toast } from "sonner"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
+import { DeleteConfirmationModal } from "@/components/shared/delete-confirmation-modal"
 import { Label } from "@/components/ui/label"
 import { CountryMultiSelect } from "@/components/organization/country-multi-select"
 import { RegionMultiSelect } from "@/components/organization/region-multi-select"
@@ -54,6 +58,11 @@ interface Organization {
 
 export default function OrganizationDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const router = useRouter()
+  const urlParams = useParams()
+  const { canEditOrganization } = usePermissions()
+  const { isClient: isClientUser } = usePermissions()
+  const { profile, isLoading: profileLoading } = useCurrentUserProfile()
+  const idFromRoute = (urlParams?.id as string) ?? null
   const [activeTab, setActiveTab] = useState("overview")
   const [organization, setOrganization] = useState<Organization | null>(null)
   const [isLoading, setIsLoading] = useState(true)
@@ -63,14 +72,6 @@ export default function OrganizationDetailPage({ params }: { params: Promise<{ i
   const [isAddDomainDialogOpen, setIsAddDomainDialogOpen] = useState(false)
   const [newDomains, setNewDomains] = useState("")
   const [isAddingDomains, setIsAddingDomains] = useState(false)
-  const [isEditDialogOpen, setIsEditDialogOpen] = useState(false)
-  const [editBrandName, setEditBrandName] = useState("")
-  const [editDomain, setEditDomain] = useState("")
-  const [editCountries, setEditCountries] = useState<string[]>([])
-  const [editRegions, setEditRegions] = useState<string[]>([])
-  const [editSubRegions, setEditSubRegions] = useState<string[]>([])
-  const [editIndustries, setEditIndustries] = useState<string[]>([])
-  const [isSavingEdit, setIsSavingEdit] = useState(false)
   const [scanFrequency, setScanFrequency] = useState("daily")
   const [isScanning, setIsScanning] = useState(false)
   const [scanAssets, setScanAssets] = useState<{
@@ -79,10 +80,39 @@ export default function OrganizationDetailPage({ params }: { params: Promise<{ i
     hostnames: any[]
     ips: any[]
   } | null>(null)
+  const [domainToRemove, setDomainToRemove] = useState<{ id: number; name: string } | null>(null)
+  const [isRemovingDomain, setIsRemovingDomain] = useState(false)
+  const [assignedSubscriptions, setAssignedSubscriptions] = useState<Array<{ id: number; subscriptionName?: string; name?: string; status?: string }>>([])
 
   useEffect(() => {
     params.then(setResolvedParams)
   }, [params])
+
+  // Client users: only allow viewing organizations in their accessible list
+  useEffect(() => {
+    if (!resolvedParams?.id || !isClientUser || profileLoading || !profile?.id) return
+    const checkAccess = async () => {
+      try {
+        const res = await apiClient.get<Array<{ id?: number; org_id?: number | string; organization_id?: number | string }>>(
+          `/organizations/user/${profile.id}/accessible`
+        )
+        const list = Array.isArray(res?.data) ? res.data : []
+        const idStr = resolvedParams.id
+        const isAccessible = list.some(
+          (org) =>
+            String(org.id) === idStr ||
+            String(org.org_id) === idStr ||
+            String(org.organization_id) === idStr
+        )
+        if (!isAccessible) {
+          router.replace('/global-settings/organizations')
+        }
+      } catch {
+        router.replace('/global-settings/organizations')
+      }
+    }
+    checkAccess()
+  }, [resolvedParams?.id, isClientUser, profileLoading, profile?.id, router])
 
   // Helper function to get org_id from organization response (prioritize org_id field)
   const getOrgIdFromOrganization = useCallback((org: Organization | null): string | number | null => {
@@ -104,6 +134,19 @@ export default function OrganizationDetailPage({ params }: { params: Promise<{ i
           router.push('/global-settings/organizations')
         } else if (response.data) {
           setOrganization(response.data)
+          const orgId = response.data.id ?? resolvedParams.id
+          if (orgId != null) {
+            try {
+              const subRes = await apiClient.get<Array<{ id: number; subscriptionName?: string; name?: string; status?: string }>>(
+                `/subscriptions/by-organization/${orgId}`,
+              )
+              if (!subRes.error && Array.isArray(subRes.data)) {
+                setAssignedSubscriptions(subRes.data)
+              }
+            } catch {
+              setAssignedSubscriptions([])
+            }
+          }
         }
       } catch (err: any) {
         toast.error(err.message || 'Failed to fetch organization')
@@ -348,19 +391,31 @@ export default function OrganizationDetailPage({ params }: { params: Promise<{ i
     }
   }
 
-  const handleRemoveDomain = async (domainId: number) => {
-    if (!confirm('Are you sure you want to remove this domain?')) return
+  const openRemoveDomainModal = (domain: { id: number; domain?: string; name?: string }) => {
+    setDomainToRemove({
+      id: domain.id,
+      name: domain.domain || domain.name || String(domain.id),
+    })
+  }
+
+  const confirmRemoveDomain = async () => {
+    if (!domainToRemove) return
+    const domainId = domainToRemove.id
+    setIsRemovingDomain(true)
     try {
       const response = await apiClient.delete(`/organizations/domains/${domainId}`)
       if (response.error) {
         toast.error(response.error)
       } else {
         toast.success('Domain removed successfully')
+        setDomainToRemove(null)
         const orgId = getOrgIdFromOrganization(organization) || resolvedParams?.id
         if (orgId) fetchDomains(orgId as string)
       }
     } catch (err: any) {
-      toast.error(err.message || 'Failed to remove domain')
+      toast.error(err?.message || 'Failed to remove domain')
+    } finally {
+      setIsRemovingDomain(false)
     }
   }
 
@@ -395,26 +450,20 @@ export default function OrganizationDetailPage({ params }: { params: Promise<{ i
         {organization.subscription && (
           <Badge variant="outline">{organization.subscription}</Badge>
         )}
-        <div className="ml-auto">
-          <Button 
-            size="sm" 
-            variant="outline" 
-            className="bg-transparent"
-            onClick={() => {
-              if (organization) {
-                setEditBrandName(organization.brandName || organization.brand_name || organization.name || "")
-                setEditDomain(organization.domain || "")
-                setEditCountries(countries)
-                setEditRegions(regions)
-                setEditSubRegions(subRegions)
-                setEditIndustries(industries)
-                setIsEditDialogOpen(true)
-              }
-            }}
-          >
-            Edit Organization
-          </Button>
-        </div>
+        {canEditOrganization && (
+          <div className="ml-auto">
+            <Button 
+              size="sm" 
+              variant="outline" 
+              className="bg-transparent"
+              asChild
+            >
+              <Link href={`/global-settings/organizations/${idFromRoute ?? resolvedParams?.id ?? organization?.id ?? orgId}/edit`}>
+                Edit Organization
+              </Link>
+            </Button>
+          </div>
+        )}
       </div>
 
       <Tabs value={activeTab} onValueChange={setActiveTab}>
@@ -489,10 +538,21 @@ export default function OrganizationDetailPage({ params }: { params: Promise<{ i
                   )}
                 </div>
               </div>
-              <div className="rounded-lg border border-border bg-muted/20 p-3 md:col-span-2">
-                <p className="text-xs text-muted-foreground">Scope Hierarchy</p>
-                <p className="text-sm text-muted-foreground">Subscription → Organization → Domain → Module</p>
-              </div>
+              {assignedSubscriptions.length > 0 && (
+                <div className="rounded-lg border border-border bg-muted/20 p-3 md:col-span-2">
+                  <p className="text-xs text-muted-foreground">Assigned subscriptions</p>
+                  <div className="mt-2 flex flex-wrap gap-2">
+                    {assignedSubscriptions.map((sub) => (
+                      <Link key={sub.id} href={`/global-settings/subscriptions/${sub.id}`}>
+                        <Badge variant="secondary" className="cursor-pointer hover:bg-muted">
+                          {sub.subscriptionName ?? sub.name ?? `Subscription ${sub.id}`}
+                          {sub.status ? ` (${sub.status})` : ""}
+                        </Badge>
+                      </Link>
+                    ))}
+                  </div>
+                </div>
+              )}
             </CardContent>
           </Card>
         </TabsContent>
@@ -501,7 +561,9 @@ export default function OrganizationDetailPage({ params }: { params: Promise<{ i
           <Card>
             <CardHeader className="flex flex-col gap-2 md:flex-row md:items-center md:justify-between">
               <CardTitle>Domains & Brand Names</CardTitle>
-              <Button size="sm" onClick={() => setIsAddDomainDialogOpen(true)}>Add Domain</Button>
+              {canEditOrganization && (
+                <Button size="sm" onClick={() => setIsAddDomainDialogOpen(true)}>Add Domain</Button>
+              )}
             </CardHeader>
             <CardContent>
               <div className="rounded-lg border border-border bg-card/60">
@@ -535,14 +597,16 @@ export default function OrganizationDetailPage({ params }: { params: Promise<{ i
                             <TableCell>
                               {domain.fromRawData ? (
                                 <span className="text-xs text-muted-foreground">From Organization Data</span>
-                              ) : (
+                              ) : canEditOrganization ? (
                                 <Button 
                                   size="sm" 
                                   variant="ghost"
-                                  onClick={() => handleRemoveDomain(domain.id)}
+                                  onClick={() => openRemoveDomainModal(domain)}
                                 >
                                   Remove
                                 </Button>
+                              ) : (
+                                <span className="text-xs text-muted-foreground">—</span>
                               )}
                             </TableCell>
                           </TableRow>
@@ -566,7 +630,7 @@ export default function OrganizationDetailPage({ params }: { params: Promise<{ i
           <Card>
             <CardHeader className="flex flex-col gap-2 md:flex-row md:items-center md:justify-between">
               <CardTitle>Whitelisted Social Profiles</CardTitle>
-              <Button size="sm">Add Profile</Button>
+              {canEditOrganization && <Button size="sm">Add Profile</Button>}
             </CardHeader>
             <CardContent className="space-y-3">
               <p className="text-sm text-muted-foreground">Whitelist functionality coming soon</p>
@@ -582,30 +646,30 @@ export default function OrganizationDetailPage({ params }: { params: Promise<{ i
             <CardContent className="grid gap-4 md:grid-cols-2">
               <div className="space-y-2">
                 <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">SLA Tier</p>
-                <Select defaultValue="Gold">
-                  <SelectTrigger>
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {["Bronze", "Silver", "Gold", "Platinum"].map((tier) => (
-                      <SelectItem key={tier} value={tier}>
-                        {tier}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+                {canEditOrganization ? (
+                  <Select defaultValue="Gold">
+                    <SelectTrigger>
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {["Bronze", "Silver", "Gold", "Platinum"].map((tier) => (
+                        <SelectItem key={tier} value={tier}>
+                          {tier}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                ) : (
+                  <p className="text-sm text-muted-foreground">Gold</p>
+                )}
               </div>
               <div className="space-y-2">
                 <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Grace Days</p>
-                <Input defaultValue="14" />
+                {canEditOrganization ? <Input defaultValue="14" /> : <p className="text-sm text-muted-foreground">14</p>}
               </div>
               <div className="space-y-2 md:col-span-2">
                 <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Notes</p>
-                <Textarea rows={3} placeholder="Policy notes or SLA exceptions" />
-              </div>
-              <div className="flex items-center gap-2 text-xs text-muted-foreground">
-                <ShieldCheck className="h-4 w-4" />
-                Changes apply across CubeSight + CubeX + CubeIntel.
+                {canEditOrganization ? <Textarea rows={3} placeholder="Policy notes or SLA exceptions" /> : <p className="text-sm text-muted-foreground">—</p>}
               </div>
             </CardContent>
           </Card>
@@ -619,21 +683,26 @@ export default function OrganizationDetailPage({ params }: { params: Promise<{ i
             <CardContent className="space-y-4">
               <div className="space-y-2">
                 <Label htmlFor="scanFrequency">Frequency</Label>
-                <Select value={scanFrequency} onValueChange={setScanFrequency}>
-                  <SelectTrigger id="scanFrequency" className="w-full md:w-[300px]">
-                    <SelectValue placeholder="Select frequency" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="hourly">Hourly</SelectItem>
-                    <SelectItem value="daily">Daily</SelectItem>
-                    <SelectItem value="weekly">Weekly</SelectItem>
-                    <SelectItem value="monthly">Monthly</SelectItem>
-                  </SelectContent>
-                </Select>
+                {canEditOrganization ? (
+                  <Select value={scanFrequency} onValueChange={setScanFrequency}>
+                    <SelectTrigger id="scanFrequency" className="w-full md:w-[300px]">
+                      <SelectValue placeholder="Select frequency" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="hourly">Hourly</SelectItem>
+                      <SelectItem value="daily">Daily</SelectItem>
+                      <SelectItem value="weekly">Weekly</SelectItem>
+                      <SelectItem value="monthly">Monthly</SelectItem>
+                    </SelectContent>
+                  </Select>
+                ) : (
+                  <p className="text-sm text-muted-foreground capitalize">{scanFrequency}</p>
+                )}
                 <p className="text-xs text-muted-foreground">
                   Set how often the initial scan should run for this organization.
                 </p>
               </div>
+              {canEditOrganization && (
               <div className="pt-4">
                 <Button
                   onClick={async () => {
@@ -921,6 +990,7 @@ export default function OrganizationDetailPage({ params }: { params: Promise<{ i
                   )}
                 </Button>
               </div>
+              )}
             </CardContent>
           </Card>
         </TabsContent>
@@ -954,123 +1024,6 @@ export default function OrganizationDetailPage({ params }: { params: Promise<{ i
           </Card>
         </TabsContent>
       </Tabs>
-
-      {/* Edit Organization Dialog */}
-      <Dialog open={isEditDialogOpen} onOpenChange={setIsEditDialogOpen}>
-        <DialogContent className="max-w-2xl">
-          <DialogHeader>
-            <DialogTitle>Edit Organization</DialogTitle>
-            <DialogDescription>
-              Update organization details.
-            </DialogDescription>
-          </DialogHeader>
-          <div className="space-y-4 py-4">
-            <div className="space-y-2">
-              <Label htmlFor="editBrandName">Brand Name *</Label>
-              <Input
-                id="editBrandName"
-                value={editBrandName}
-                onChange={(e) => setEditBrandName(e.target.value)}
-                placeholder="Enter brand name"
-              />
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="editDomain">Domain *</Label>
-              <Input
-                id="editDomain"
-                value={editDomain}
-                onChange={(e) => setEditDomain(e.target.value)}
-                placeholder="example.com"
-              />
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="editCountries">Countries</Label>
-              <CountryMultiSelect
-                selectedCountries={editCountries}
-                onChange={setEditCountries}
-                placeholder="Select countries..."
-              />
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="editRegions">Regions</Label>
-              <RegionMultiSelect
-                selectedRegions={editRegions}
-                onChange={setEditRegions}
-                placeholder="Select regions..."
-              />
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="editSubRegions">Sub-Regions</Label>
-              <SubRegionMultiSelect
-                selectedSubRegions={editSubRegions}
-                onChange={setEditSubRegions}
-                placeholder="Select sub-regions..."
-              />
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="editIndustries">Industries</Label>
-              <IndustryMultiSelect
-                selectedIndustries={editIndustries}
-                onChange={setEditIndustries}
-                placeholder="Select industries..."
-              />
-            </div>
-          </div>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setIsEditDialogOpen(false)}>
-              Cancel
-            </Button>
-            <Button
-              onClick={async () => {
-                if (!editBrandName.trim() || !editDomain.trim()) {
-                  toast.error('Brand name and domain are required')
-                  return
-                }
-                setIsSavingEdit(true)
-                try {
-                  const orgId = resolvedParams?.id
-                  if (!orgId) {
-                    toast.error('Organization ID not found')
-                    setIsSavingEdit(false)
-                    return
-                  }
-                  const response = await apiClient.patch(`/organizations/${orgId}`, {
-                    brandName: editBrandName.trim(),
-                    domain: editDomain.trim(),
-                    countries: editCountries.length > 0 ? editCountries : undefined,
-                    regions: editRegions.length > 0 ? editRegions : undefined,
-                    subRegions: editSubRegions.length > 0 ? editSubRegions : undefined,
-                    industries: editIndustries.length > 0 ? editIndustries : undefined,
-                  })
-                  if (response.error) {
-                    toast.error(response.error)
-                  } else {
-                    toast.success('Organization updated successfully')
-                    setIsEditDialogOpen(false)
-                    // Refresh organization data
-                    if (resolvedParams) {
-                      const fetchResponse = await apiClient.get<Organization>(`/organizations/${resolvedParams.id}`)
-                      if (!fetchResponse.error && fetchResponse.data) {
-                        setOrganization(fetchResponse.data)
-                      }
-                    }
-                  }
-                } catch (err: any) {
-                  const errorMsg = err?.response?.data?.message || err?.message || 'Failed to update organization'
-                  const errorText = Array.isArray(errorMsg) ? errorMsg.join('. ') : errorMsg
-                  toast.error(errorText)
-                } finally {
-                  setIsSavingEdit(false)
-                }
-              }}
-              disabled={isSavingEdit}
-            >
-              {isSavingEdit ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
-              Save Changes
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
 
       {/* Add Domain Dialog */}
       <Dialog open={isAddDomainDialogOpen} onOpenChange={setIsAddDomainDialogOpen}>
@@ -1107,6 +1060,20 @@ export default function OrganizationDetailPage({ params }: { params: Promise<{ i
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      <DeleteConfirmationModal
+        isOpen={domainToRemove !== null}
+        onClose={() => setDomainToRemove(null)}
+        onConfirm={confirmRemoveDomain}
+        title="Remove domain"
+        description={
+          domainToRemove
+            ? `Are you sure you want to remove "${domainToRemove.name}" from this organization? This action cannot be undone.`
+            : ""
+        }
+        itemName={domainToRemove?.name}
+        isLoading={isRemovingDomain}
+      />
     </div>
   )
 }

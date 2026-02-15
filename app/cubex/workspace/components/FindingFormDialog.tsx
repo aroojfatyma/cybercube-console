@@ -6,6 +6,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+import { SearchableOrganizationSelect } from "@/components/searchable-organization-select"
 import { getFindingConfig } from "../config/finding-config"
 import { severityMap, statusOptions, apiToStatusMap } from "../utils/finding-helpers"
 import { extractDomainFromUrl, normalizeUrl } from "../utils/finding-transformers"
@@ -857,22 +858,15 @@ export function FindingFormDialog({
           </div>
           <div className="space-y-2">
             <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Organization</p>
-            <Select
+            <SearchableOrganizationSelect
               value={formOrganizationId || ""}
               onValueChange={onOrganizationChange}
+              organizations={availableOrganizations}
+              valueBy="id"
               disabled={isEditing}
-            >
-              <SelectTrigger className={`w-full ${isEditing ? "opacity-50 cursor-not-allowed" : ""}`}>
-                <SelectValue placeholder="Select organization" />
-              </SelectTrigger>
-              <SelectContent>
-                {availableOrganizations.map((org) => (
-                  <SelectItem key={org.id} value={org.id}>
-                    {org.name}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+              placeholder="Select organization"
+              triggerClassName={isEditing ? "opacity-50 cursor-not-allowed" : undefined}
+            />
           </div>
           {/* Row 2: URL/Asset (full width) - Special handling for Exposed Emails */}
           {formSubsection === "Exposed Emails" ? (

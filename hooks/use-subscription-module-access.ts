@@ -1,0 +1,118 @@
+"use client"
+
+import { useState, useEffect, useMemo } from "react"
+import { apiClient } from "@/lib/api-client"
+import { useAuth } from "@/contexts/auth-context"
+import { usePermissions } from "@/hooks/use-permissions"
+
+export type AllowedByProduct = Map<string, Set<string>>
+
+/**
+ * Response from GET /auth/me/module-access.
+ * allowedModules is null when user has no subscription binding (no restriction; show all).
+ */
+interface ModuleAccessResponse {
+  allowedModules: { product: string; subModules: string[] }[] | null
+}
+
+/**
+ * Returns the current user's subscription-based module access for sidebar visibility.
+ * - Internal users: always get allowedByProduct = null (no restriction; access all platforms and modules).
+ * - When allowedByProduct is null: user has no subscription binding or is internal → show all.
+ * - When allowedByProduct is a Map: only show items whose (product, moduleKey) is in the map.
+ */
+export function useSubscriptionModuleAccess(): {
+  allowedByProduct: AllowedByProduct | null
+  isLoading: boolean
+  error: Error | null
+} {
+  const { isAuthenticated } = useAuth()
+  const { isInternal } = usePermissions()
+  const [raw, setRaw] = useState<ModuleAccessResponse | null>(null)
+  const [loading, setLoading] = useState(true)
+  const [err, setErr] = useState<Error | null>(null)
+
+  useEffect(() => {
+    if (!isAuthenticated) {
+      setRaw(null)
+      setLoading(false)
+      setErr(null)
+      return
+    }
+    let cancelled = false
+    setLoading(true)
+    setErr(null)
+    apiClient
+      .get<ModuleAccessResponse>("/auth/me/module-access")
+      .then((res) => {
+        if (cancelled) return
+        if (res.error) {
+          setErr(new Error(res.error))
+          return
+        }
+        const body = (res as { data?: ModuleAccessResponse }).data
+        if (!body || typeof body !== "object") {
+          setRaw({ allowedModules: null })
+          return
+        }
+        setRaw({ allowedModules: (body as ModuleAccessResponse).allowedModules ?? null })
+      })
+      .catch((e) => {
+        if (!cancelled) setErr(e instanceof Error ? e : new Error(String(e)))
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [isAuthenticated])
+
+  const allowedByProduct = useMemo((): AllowedByProduct | null => {
+    // Internal users have no restriction: treat as full access to all platforms and modules
+    if (isInternal) return null
+    const list = raw?.allowedModules
+    if (list == null) return null
+    const map = new Map<string, Set<string>>()
+    for (const { product, subModules } of list) {
+      map.set(product, new Set(subModules ?? []))
+    }
+    return map
+  }, [isInternal, raw?.allowedModules])
+
+  return {
+    allowedByProduct: allowedByProduct ?? null,
+    isLoading: loading,
+    error: err,
+  }
+}
+
+/**
+ * Helper: should the sidebar item be visible for the given product and moduleKey?
+ * When allowedByProduct is null (no subscription), show all. Otherwise show only if allowed.
+ */
+export function isModuleAllowed(
+  allowedByProduct: AllowedByProduct | null,
+  product: "EASM" | "DRP" | "CUBEINTEL",
+  moduleKey: string
+): boolean {
+  if (allowedByProduct == null) return true
+  const set = allowedByProduct.get(product)
+  if (!set) return false
+  return set.has(moduleKey)
+}
+
+/** Platform key for route protection: CubeSight = EASM, CubeX = DRP, CubeIntel = CUBEINTEL */
+export type PlatformKey = "EASM" | "DRP" | "CUBEINTEL"
+
+/**
+ * Returns whether the user has access to the given platform (product).
+ * When allowedByProduct is null (no subscription binding), treat as has access. Otherwise require the product key to be present.
+ */
+export function hasPlatformAccess(
+  allowedByProduct: AllowedByProduct | null,
+  platform: PlatformKey
+): boolean {
+  if (allowedByProduct == null) return true
+  return allowedByProduct.has(platform)
+}

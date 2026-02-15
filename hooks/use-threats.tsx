@@ -115,10 +115,9 @@ export function useThreats() {
   const [isLoading, setIsLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const fetchingRef = useRef(false)
-  const hasInitializedFromStorage = useRef(false)
 
-  // Fetch threats from API
-  const fetchThreats = useCallback(async () => {
+  // Fetch threats from API. Pass { bustCache: true } to skip cache (e.g. after user clicks Refresh).
+  const fetchThreats = useCallback(async (options?: { bustCache?: boolean }) => {
     if (fetchingRef.current || organizations.length === 0) {
       if (process.env.NODE_ENV === 'development') {
         console.log("[useThreats] fetchThreats skipped:", { fetchingRef: fetchingRef.current, orgsLength: organizations.length })
@@ -152,13 +151,13 @@ export function useThreats() {
     
     try {
       // Fetch threats for all selected organizations
+      const cacheBust = options?.bustCache ? `&_=${Date.now()}` : ""
       const allThreatsPromises = orgsToFetch.map(async (orgId) => {
         // Set current org ID for API client
         apiClient.setCurrentOrgId(orgId)
         
-        // Construct endpoint with org_id as path parameter
-        // Bust client cache so actions reflect immediately
-        const endpoint = `/organizations/threats/${orgId}?status=APPROVED&_=${Date.now()}`
+        // Stable URL for normal load (allows client cache); add cacheBust only on explicit refetch
+        const endpoint = `/organizations/threats/${orgId}?status=APPROVED${cacheBust}`
         if (process.env.NODE_ENV === 'development') {
           console.log("[useThreats] Fetching from endpoint:", endpoint)
         }
@@ -306,21 +305,13 @@ export function useThreats() {
     }
   }, [])
 
-  // Fetch threats when organization is selected or organizations are loaded
+  // Fetch threats when organization is selected or organizations are loaded.
+  // No delay: selectedOrganizations is already synced from localStorage in useThreatHubUI.
   useEffect(() => {
     if (process.env.NODE_ENV === 'development') {
       console.log("[useThreats] useEffect triggered:", { orgsLength: organizations.length, selectedOrgs: selectedOrganizations, selectedOrgId: selectedOrganizationId })
     }
     if (organizations.length > 0) {
-      // Wait for initial state to be set from localStorage before first fetch
-      // This prevents showing "all organizations" briefly on page reload
-      if (!hasInitializedFromStorage.current) {
-        hasInitializedFromStorage.current = true
-        const timeoutId = setTimeout(() => {
-          fetchThreats()
-        }, 50) // Small delay to let localStorage state initialize
-        return () => clearTimeout(timeoutId)
-      }
       fetchThreats()
     } else {
       if (process.env.NODE_ENV === 'development') {
@@ -329,10 +320,12 @@ export function useThreats() {
     }
   }, [selectedOrganizations, selectedOrganizationId, organizations.length, fetchThreats])
 
+  const refetch = useCallback(() => fetchThreats({ bustCache: true }), [fetchThreats])
+
   return {
     incidents,
     isLoading,
     error,
-    refetch: fetchThreats,
+    refetch,
   }
 }

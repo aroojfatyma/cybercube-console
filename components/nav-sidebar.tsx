@@ -1,6 +1,6 @@
 "use client"
 
-import { memo, useEffect, useState, useMemo } from "react"
+import { memo, useEffect, useState, useMemo, type ComponentType } from "react"
 import Image from "next/image"
 import Link from "next/link"
 import { usePathname } from "next/navigation"
@@ -9,13 +9,18 @@ import { cn } from "@/lib/utils"
 import {
   LayoutDashboard,
   Server,
+  Cpu,
   AlertTriangle,
+  LineChart,
   ClipboardCheck,
-  ShieldCheck,
   Activity,
+  Globe2,
+  Eye,
+  TrendingUp,
+  ShieldCheck,
+  ShieldAlert,
   FileBarChart,
-  Building2,
-  Globe,
+  FileText,
   PanelLeft,
   Menu,
 } from "lucide-react"
@@ -25,6 +30,8 @@ import { useSidebarState } from "@/hooks/use-sidebar-state"
 import { useIsMobile } from "@/components/ui/use-mobile"
 import { Sheet, SheetContent, SheetTrigger } from "@/components/ui/sheet"
 import { useAuth } from "@/contexts/auth-context"
+import { usePermissions } from "@/hooks/use-permissions"
+import { useSubscriptionModuleAccess, isModuleAllowed } from "@/hooks/use-subscription-module-access"
 
 // Utility function to calculate user initials
 function getUserInitials(user: any | null): string {
@@ -56,29 +63,74 @@ function getUserInitials(user: any | null): string {
   return name.toUpperCase() || "U"
 }
 
-const navGroups = [
+const EASM_PRODUCT = "EASM" as const
+
+/** Module keys that show " (Soon)" for client users only */
+const SOON_MODULE_KEYS = new Set([
+  "technologies",
+  "risk_profile",
+  "remediation",
+  "uptime_monitoring",
+  "dns_monitoring",
+  "defacement_monitoring",
+  "emerging_risks",
+  "vendor_risk",
+  "compliance",
+  "risk_reports",
+  "reporting",
+])
+
+type NavItem = {
+  icon: ComponentType<{ className?: string }>
+  label: string
+  href: string
+  moduleKey: string
+  badge?: number
+}
+
+const navGroups: { title: string; items: NavItem[] }[] = [
   {
-    title: "Operations",
+    title: "Dashboard",
     items: [
-      { icon: LayoutDashboard, label: "Dashboard", href: "/cubesight" },
-      { icon: Server, label: "Assets", href: "/assets" },
-      { icon: AlertTriangle, label: "Issues", href: "/issues", badge: 12 },
-      { icon: ClipboardCheck, label: "Remediation", href: "/remediation" },
-      { icon: Activity, label: "Monitoring", href: "/monitoring" },
+      { icon: LayoutDashboard, label: "Dashboard", href: "/cubesight", moduleKey: "dashboard" },
     ],
   },
   {
-    title: "Risk & Governance",
+    title: "Attack Surface",
     items: [
-      { icon: ShieldCheck, label: "TPRM", href: "/tprm" },
-      { icon: FileBarChart, label: "Reports", href: "/reports" },
+      { icon: Server, label: "Assets", href: "/assets", moduleKey: "assets" },
+      { icon: Cpu, label: "Technologies", href: "/technologies", moduleKey: "technologies" },
     ],
   },
   {
-    title: "Admin",
+    title: "Risk & Exposure",
     items: [
-      { icon: Building2, label: "Organizations", href: "/organizations" },
-      { icon: Globe, label: "Env & Tech Map", href: "/environment-map" },
+      { icon: AlertTriangle, label: "Findings", href: "/issues", badge: 12, moduleKey: "issues" },
+      { icon: LineChart, label: "Risk Profile", href: "/risk-profile", moduleKey: "risk_profile" },
+      { icon: ClipboardCheck, label: "Remediation", href: "/remediation", moduleKey: "remediation" },
+    ],
+  },
+  {
+    title: "Exposure Monitoring",
+    items: [
+      { icon: Activity, label: "Uptime Monitoring", href: "/monitoring", moduleKey: "uptime_monitoring" },
+      { icon: Globe2, label: "DNS Monitoring", href: "/dns", moduleKey: "dns_monitoring" },
+      { icon: Eye, label: "Defacement Monitoring", href: "/defacement", moduleKey: "defacement_monitoring" },
+      { icon: TrendingUp, label: "Emerging Risks", href: "/emerging-risks", moduleKey: "emerging_risks" },
+    ],
+  },
+  {
+    title: "Governance",
+    items: [
+      { icon: ShieldAlert, label: "Vendor Risk", href: "/vendor-risk", moduleKey: "vendor_risk" },
+      { icon: ShieldCheck, label: "Compliance", href: "/compliance", moduleKey: "compliance" },
+      { icon: FileBarChart, label: "Risk Reports", href: "/reports", moduleKey: "risk_reports" },
+    ],
+  },
+  {
+    title: "Reporting",
+    items: [
+      { icon: FileText, label: "Reporting", href: "/reporting", moduleKey: "reporting" },
     ],
   },
 ]
@@ -98,6 +150,8 @@ const SidebarContent = memo(function SidebarContent({
 }) {
   const { user } = useAuth()
   const { theme } = useTheme()
+  const { isInternal } = usePermissions()
+  const { allowedByProduct } = useSubscriptionModuleAccess()
   
   const userInitials = useMemo(() => getUserInitials(user), [user])
   const userDisplayName = useMemo(() => {
@@ -160,50 +214,88 @@ const SidebarContent = memo(function SidebarContent({
 
       {/* Navigation */}
       <nav className="flex-1 space-y-6 overflow-y-auto p-4">
-        {navGroups.map((group) => (
+        {navGroups
+          .filter((group) =>
+            group.items.some((item) => isInternal || isModuleAllowed(allowedByProduct, EASM_PRODUCT, item.moduleKey ?? "")),
+          )
+          .map((group) => {
+            const allowedItems = group.items.filter(
+              (item) => isInternal || isModuleAllowed(allowedByProduct, EASM_PRODUCT, item.moduleKey ?? ""),
+            )
+            return (
           <div key={group.title} className="space-y-2">
             <p
               className={cn(
-                "px-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground transition-opacity",
+                "px-2 text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground transition-opacity",
                 open ? "opacity-100" : "sr-only",
               )}
             >
               {group.title}
             </p>
             <div className="space-y-1">
-              {group.items.map((item) => {
+              {allowedItems
+                .map((item) => {
                 const Icon = item.icon
-                // Check if pathname matches exactly or starts with the href (for sub-routes)
-                const isActive = pathname === item.href || (item.href !== "/" && pathname?.startsWith(item.href + "/"))
+                // Active = this item is the most specific match (longest href that matches pathname).
+                // Prevents e.g. /monitoring and /monitoring/emerging-risks both being active under Exposure Monitoring.
+                const visibleItems = navGroups.flatMap((g) => g.items).filter(
+                  (i) => isInternal || isModuleAllowed(allowedByProduct, EASM_PRODUCT, i.moduleKey ?? ""),
+                )
+                const matchingItem = pathname
+                  ? visibleItems
+                      .filter(
+                        (i) => pathname === i.href || (i.href !== "/" && pathname.startsWith(i.href + "/")),
+                      )
+                      .sort((a, b) => b.href.length - a.href.length)[0]
+                  : undefined
+                const isActive = matchingItem != null && item.href === matchingItem.href
+                const isLocked = !isInternal && SOON_MODULE_KEYS.has(item.moduleKey)
+                const buttonContent = (
+                  <>
+                    <Icon className="h-4 w-4 shrink-0" />
+                    <span className={cn("min-w-0 flex-1 truncate text-left transition-opacity", open ? "opacity-100" : "sr-only")}>
+                      {item.label}
+                    </span>
+                    {isLocked && open && (
+                      <span className="shrink-0 rounded-full border border-border/60 bg-muted/40 px-1.5 py-0 text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
+                        Soon
+                      </span>
+                    )}
+                    {item.badge && open && (
+                      <Badge variant="destructive" className="ml-auto h-5 min-w-5 rounded-full px-1 text-xs">
+                        {item.badge}
+                      </Badge>
+                    )}
+                  </>
+                )
+                const buttonClass = cn(
+                  "w-full gap-3 text-left text-sidebar-foreground",
+                  open ? "justify-start" : "justify-center",
+                  isActive && "bg-sidebar-accent text-sidebar-accent-foreground",
+                  isLocked && "opacity-70 hover:opacity-70 hover:bg-transparent",
+                  !isLocked && "hover:bg-sidebar-accent hover:text-sidebar-accent-foreground",
+                )
+                if (isLocked) {
+                  return (
+                    <div key={item.href} title="Coming soon">
+                      <Button variant={isActive ? "secondary" : "ghost"} className={buttonClass} disabled asChild={false}>
+                        {buttonContent}
+                      </Button>
+                    </div>
+                  )
+                }
                 return (
-                  <Link 
-                    key={item.href} 
-                    href={item.href} 
-                    onClick={onItemClick}
-                    prefetch={true}
-                  >
-                    <Button
-                      variant={isActive ? "secondary" : "ghost"}
-                      className={cn(
-                        "w-full gap-3 text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground",
-                        open ? "justify-start" : "justify-center",
-                        isActive && "bg-sidebar-accent text-sidebar-accent-foreground",
-                      )}
-                    >
-                      <Icon className="h-4 w-4" />
-                      <span className={cn("transition-opacity", open ? "opacity-100" : "sr-only")}>{item.label}</span>
-                      {item.badge && open && (
-                        <Badge variant="destructive" className="ml-auto h-5 min-w-5 rounded-full px-1 text-xs">
-                          {item.badge}
-                        </Badge>
-                      )}
+                  <Link key={item.href} href={item.href} onClick={onItemClick} prefetch={true}>
+                    <Button variant={isActive ? "secondary" : "ghost"} className={buttonClass}>
+                      {buttonContent}
                     </Button>
                   </Link>
                 )
               })}
             </div>
           </div>
-        ))}
+            )
+          })}
       </nav>
 
       {/* Footer */}

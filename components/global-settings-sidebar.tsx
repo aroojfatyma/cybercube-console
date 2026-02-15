@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useState } from "react"
+import { useEffect, useState, useMemo } from "react"
 import Link from "next/link"
 import Image from "next/image"
 import { usePathname } from "next/navigation"
@@ -11,12 +11,13 @@ import { Button } from "@/components/ui/button"
 import { useSidebarState } from "@/hooks/use-sidebar-state"
 import { useIsMobile } from "@/components/ui/use-mobile"
 import { Sheet, SheetContent, SheetTrigger } from "@/components/ui/sheet"
+import { usePermissions } from "@/hooks/use-permissions"
 
-const navGroups = [
+const ALL_NAV_GROUPS: { label: string; items: { label: string; href: string; permissionKey?: "tag-inventory" | "audit-logs" }[] }[] = [
   {
     label: "General",
     items: [
-      { label: "Overview", href: "/global-settings" },
+      { label: "Profile", href: "/global-settings" },
       { label: "Organizations", href: "/global-settings/organizations" },
       { label: "Subscriptions", href: "/global-settings/subscriptions" },
     ],
@@ -25,16 +26,15 @@ const navGroups = [
     label: "Access Management",
     items: [
       { label: "Users", href: "/global-settings/users" },
-      { label: "Access Reviews", href: "/global-settings/access-reviews" },
     ],
   },
   {
     label: "Platform",
     items: [
       { label: "Notification Center", href: "/global-settings/notifications" },
-      { label: "Tag Inventory", href: "/global-settings/tags" },
+      { label: "Tag Inventory", href: "/global-settings/tags", permissionKey: "tag-inventory" },
       { label: "Integrations", href: "/global-settings/integrations" },
-      { label: "Audit Logs", href: "/global-settings/audit" },
+      { label: "Audit Logs", href: "/global-settings/audit", permissionKey: "audit-logs" },
     ],
   },
 ]
@@ -42,11 +42,13 @@ const navGroups = [
 const GlobalSettingsSidebarContent = ({ 
   pathname, 
   open, 
-  onItemClick 
+  onItemClick,
+  navGroups,
 }: { 
   pathname: string
   open: boolean
   onItemClick?: () => void
+  navGroups: { label: string; items: { label: string; href: string }[] }[]
 }) => {
   const { theme } = useTheme()
   return (
@@ -112,7 +114,6 @@ const GlobalSettingsSidebarContent = ({
         <div className={cn("flex items-center justify-between", open ? "" : "justify-center")}>
           <span className={cn("flex items-center gap-2", open ? "opacity-100" : "sr-only")}>
             <ShieldHalf className="h-4 w-4" />
-            Applies globally
           </span>
           <Globe2 className="h-4 w-4" />
         </div>
@@ -127,6 +128,18 @@ export function GlobalSettingsSidebar() {
   const isMobile = useIsMobile()
   const [mobileOpen, setMobileOpen] = useState(false)
   const { theme } = useTheme()
+  const { canSeeTagInventory, canSeeAuditLogs } = usePermissions()
+
+  const navGroups = useMemo(() => {
+    return ALL_NAV_GROUPS.map((group) => ({
+      ...group,
+      items: group.items.filter((item) => {
+        if (item.permissionKey === "tag-inventory") return canSeeTagInventory
+        if (item.permissionKey === "audit-logs") return canSeeAuditLogs
+        return true
+      }),
+    })).filter((group) => group.items.length > 0)
+  }, [canSeeTagInventory, canSeeAuditLogs])
 
   // Close mobile sidebar when route changes
   useEffect(() => {
@@ -150,7 +163,7 @@ export function GlobalSettingsSidebar() {
           </Button>
         </SheetTrigger>
         <SheetContent side="left" className="w-72 p-0 bg-sidebar border-sidebar-border">
-          <GlobalSettingsSidebarContent pathname={pathname} open={true} onItemClick={() => setMobileOpen(false)} />
+          <GlobalSettingsSidebarContent pathname={pathname} open={true} onItemClick={() => setMobileOpen(false)} navGroups={navGroups} />
         </SheetContent>
       </Sheet>
     )
@@ -234,7 +247,6 @@ export function GlobalSettingsSidebar() {
         <div className={cn("flex items-center justify-between", open ? "" : "justify-center")}>
           <span className={cn("flex items-center gap-2", open ? "opacity-100" : "sr-only")}>
             <ShieldHalf className="h-4 w-4" />
-            Applies globally
           </span>
           <Globe2 className="h-4 w-4" />
         </div>

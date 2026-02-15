@@ -32,7 +32,7 @@ export function GeoDistributionCard() {
                 </div>
             </div>
 
-            <div className="flex-1 min-h-0 space-y-2 sm:space-y-2.5 overflow-y-auto overflow-x-hidden pr-1.5 sm:pr-2 custom-scrollbar">
+            <div className="flex-1 min-h-0 space-y-2 sm:space-y-2.5 overflow-y-auto overflow-x-hidden pr-1.5 sm:pr-2 pb-1 custom-scrollbar">
                 {regions.map((region, i) => (
                     <div
                         key={region.name}

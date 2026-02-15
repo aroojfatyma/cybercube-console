@@ -4,7 +4,6 @@ import { NextRequest, NextResponse } from "next/server"
 import * as cheerio from "cheerio"
 import { JSDOM } from "jsdom"
 import { Readability } from "@mozilla/readability"
-import { isAuthenticated } from "@/lib/auth-utils"
 
 // Mark this route as dynamic since it uses request.url
 export const dynamic = 'force-dynamic'
@@ -164,14 +163,6 @@ function extractReadableContent($: cheerio.CheerioAPI, url: string): string {
 }
 
 export async function GET(request: NextRequest) {
-  // Check authentication
-  if (!isAuthenticated(request)) {
-    return NextResponse.json(
-      { error: "Unauthorized. Please authenticate first." },
-      { status: 401 }
-    )
-  }
-
   try {
     const { searchParams } = new URL(request.url)
     const articleUrl = searchParams.get("url")

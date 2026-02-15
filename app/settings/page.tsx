@@ -21,13 +21,12 @@ export default function SettingsPage() {
             </CardHeader>
             <CardContent className="space-y-3 text-sm text-muted-foreground">
               <p>
-                Platform-specific settings have been deprecated. Use Global Settings for all organization, user,
+                Platform-specific settings have been deprecated. Use Settings for all organization, user,
                 subscription, and notification configuration.
               </p>
-              <Badge variant="secondary">Applies across CubeSight + CubeX + CubeIntel</Badge>
               <Button asChild className="mt-2 w-fit">
                 <Link href="/global-settings">
-                  Open Global Settings
+                  Open Settings
                   <ArrowRight className="ml-2 h-4 w-4" />
                 </Link>
               </Button>

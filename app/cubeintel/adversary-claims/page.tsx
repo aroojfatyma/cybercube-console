@@ -139,7 +139,10 @@ export default function AdversaryClaimsPage() {
     threatActor: "all",
     victimKey: "all",
     victimValue: "all",
+    claimType: "all" as "all" | "manual" | "api",
   })
+  const [zoomedImage, setZoomedImage] = useState<string | null>(null)
+  const [zoomLevel, setZoomLevel] = useState(1)
 
   const fetchThreatFeed = useCallback(
     async (pageNum: number = 1) => {
@@ -182,6 +185,9 @@ export default function AdversaryClaimsPage() {
         }
         if (filters.keyword) {
           params.append("keyword", filters.keyword)
+        }
+        if (filters.claimType !== "all") {
+          params.append("isManual", filters.claimType === "manual" ? "true" : "false")
         }
 
         if (filterOptions.categories.length === 0) {
@@ -241,53 +247,60 @@ export default function AdversaryClaimsPage() {
 
   useEffect(() => {
     setPage(1)
-  }, [filters.category, filters.threatActor, filters.victimKey, filters.victimValue, filters.keyword])
+  }, [filters.category, filters.threatActor, filters.victimKey, filters.victimValue, filters.keyword, filters.claimType])
 
   useEffect(() => {
     fetchThreatFeed(page)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [page, filters.category, filters.threatActor, filters.victimKey, filters.victimValue, filters.keyword, itemsPerPage])
+  }, [page, filters.category, filters.threatActor, filters.victimKey, filters.victimValue, filters.keyword, filters.claimType, itemsPerPage])
 
-  // Load screenshots for selected claim
+  // Load screenshots when user clicks "Load Screenshot" (same API as sample)
   const handleLoadScreenshots = async () => {
     if (!selectedClaim || !selectedClaim.imageUuids || selectedClaim.imageUuids.length === 0) {
       return
     }
 
     setLoadingImages(true)
+    setSelectedClaimImages([])
     setImageLoadError(null)
 
     try {
       const imagePromises = selectedClaim.imageUuids.map(async (uuid) => {
         try {
           const response = await fetchWithAuth(`/api/threat/image?uuid=${uuid}`)
-          if (response.ok) {
-            const data = await response.json()
-            if (data.image) {
-              let imageData = data.image
-              if (!imageData.startsWith("data:")) {
-                imageData = `data:image/png;base64,${imageData}`
-              }
-              return imageData
-            }
+
+          if (!response.ok) {
+            return null
           }
+
+          const data = await response.json()
+
+          if (data.image) {
+            let imageData = data.image
+            if (!imageData.startsWith("data:")) {
+              imageData = `data:image/png;base64,${imageData}`
+            }
+            return imageData
+          }
+
+          return null
         } catch (err) {
-          console.error("Error loading image:", err)
+          return null
         }
-        return null
       })
 
-      const results = await Promise.all(imagePromises)
-      const validImages = results.filter((img): img is string => img !== null)
-      
-      if (validImages.length === 0) {
-        setImageLoadError("Failed to load images")
-      } else {
-        setSelectedClaimImages(validImages)
+      const images = await Promise.all(imagePromises)
+      const validImages = images.filter((img): img is string => img !== null)
+
+      if (validImages.length === 0 && selectedClaim.imageUuids.length > 0) {
+        setImageLoadError("Failed to load screenshots. They may not be available.")
+      } else if (validImages.length < selectedClaim.imageUuids.length) {
+        setImageLoadError(`Loaded ${validImages.length} of ${selectedClaim.imageUuids.length} screenshots.`)
       }
+
+      setSelectedClaimImages(validImages)
     } catch (err) {
-      console.error("Error fetching images:", err)
-      setImageLoadError("Failed to fetch images")
+      setImageLoadError("An error occurred while loading screenshots. Please try again.")
     } finally {
       setLoadingImages(false)
     }
@@ -298,14 +311,23 @@ export default function AdversaryClaimsPage() {
       setSelectedClaimImages([])
       setLoadingImages(false)
       setImageLoadError(null)
+      setZoomedImage(null)
+      setZoomLevel(1)
       return
     }
-
-    // Auto-load images if available
-    if (selectedClaim.imageUuids && selectedClaim.imageUuids.length > 0) {
-      handleLoadScreenshots()
-    }
   }, [selectedClaim])
+
+  // Escape key closes zoom modal
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && zoomedImage) {
+        setZoomedImage(null)
+        setZoomLevel(1)
+      }
+    }
+    window.addEventListener("keydown", handleKeyDown)
+    return () => window.removeEventListener("keydown", handleKeyDown)
+  }, [zoomedImage])
 
   const getVictimKeyPlural = (key: string) => {
     switch (key) {
@@ -377,6 +399,14 @@ export default function AdversaryClaimsPage() {
       onRemove: () => setFilters({ ...filters, keyword: "" }),
     })
   }
+  if (filters.claimType !== "all") {
+    activeFilters.push({
+      key: "claimType",
+      label: "Claim Type",
+      value: filters.claimType === "manual" ? "Manual" : "API Fetched",
+      onRemove: () => setFilters({ ...filters, claimType: "all" }),
+    })
+  }
 
   const handleClearAllFilters = () => {
     setFilters({
@@ -385,6 +415,7 @@ export default function AdversaryClaimsPage() {
       threatActor: "all",
       victimKey: "all",
       victimValue: "all",
+      claimType: "all",
     })
   }
 
@@ -508,36 +539,24 @@ export default function AdversaryClaimsPage() {
         description="Threat intelligence feed of actor breach claims."
       />
 
-      {/* Search and Filters */}
-      <Card>
-        <CardHeader>
-          <CardTitle className="text-base">Filters</CardTitle>
-          <CardDescription>Filter claims by category, threat actor, or victim information.</CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          {/* Search Bar */}
-          <div className="relative">
-            <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 w-4 h-4 text-muted-foreground" />
+      {/* Search and Filters - full column width like Rules Lab */}
+      <Card className="border-border">
+        <CardContent className="p-4 space-y-4">
+          <div className="relative w-full">
+            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground pointer-events-none" />
             <Input
               placeholder="Search claims by title, content, threat actor, or victim..."
               value={filters.keyword}
               onChange={(e) => setFilters({ ...filters, keyword: e.target.value })}
-              className="pl-10"
+              className="pl-10 w-full"
             />
           </div>
-
-          {/* Active Filters */}
-          {activeFilters.length > 0 && (
-            <ActiveFilters filters={activeFilters} onClearAll={handleClearAllFilters} />
-          )}
-
-          {/* Filter Dropdowns */}
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-4">
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-4 w-full">
             <Select
               value={filters.category}
               onValueChange={(value) => setFilters({ ...filters, category: value })}
             >
-              <SelectTrigger>
+              <SelectTrigger className="w-full">
                 <SelectValue placeholder="Category" />
               </SelectTrigger>
               <SelectContent>
@@ -551,12 +570,11 @@ export default function AdversaryClaimsPage() {
                   ))}
               </SelectContent>
             </Select>
-
             <Select
               value={filters.threatActor}
               onValueChange={(value) => setFilters({ ...filters, threatActor: value })}
             >
-              <SelectTrigger>
+              <SelectTrigger className="w-full">
                 <SelectValue placeholder="Threat Actor" />
               </SelectTrigger>
               <SelectContent>
@@ -570,12 +588,24 @@ export default function AdversaryClaimsPage() {
                   ))}
               </SelectContent>
             </Select>
-
+            <Select
+              value={filters.claimType}
+              onValueChange={(value: "all" | "manual" | "api") => setFilters({ ...filters, claimType: value })}
+            >
+              <SelectTrigger className="w-full">
+                <SelectValue placeholder="Claim Type" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All</SelectItem>
+                <SelectItem value="manual">Manual</SelectItem>
+                <SelectItem value="api">API Fetched</SelectItem>
+              </SelectContent>
+            </Select>
             <Select
               value={filters.victimKey}
               onValueChange={(value) => setFilters({ ...filters, victimKey: value, victimValue: "all" })}
             >
-              <SelectTrigger>
+              <SelectTrigger className="w-full">
                 <SelectValue placeholder="Victim Filter" />
               </SelectTrigger>
               <SelectContent>
@@ -587,13 +617,12 @@ export default function AdversaryClaimsPage() {
                 <SelectItem value="Country">Country</SelectItem>
               </SelectContent>
             </Select>
-
             {filters.victimKey !== "all" && (
               <Select
                 value={filters.victimValue}
                 onValueChange={(value) => setFilters({ ...filters, victimValue: value })}
               >
-                <SelectTrigger>
+                <SelectTrigger className="w-full">
                   <SelectValue placeholder={`Select ${filters.victimKey}`} />
                 </SelectTrigger>
                 <SelectContent>
@@ -609,6 +638,9 @@ export default function AdversaryClaimsPage() {
               </Select>
             )}
           </div>
+          {activeFilters.length > 0 && (
+            <ActiveFilters filters={activeFilters} onClearAll={handleClearAllFilters} />
+          )}
         </CardContent>
       </Card>
 
@@ -957,9 +989,13 @@ export default function AdversaryClaimsPage() {
                   ) : selectedClaimImages.length > 0 ? (
                     <div className="space-y-4">
                       {selectedClaimImages.map((imageData, index) => (
-                        <div 
-                          key={index} 
-                          className="w-full h-96 relative rounded-lg overflow-hidden bg-muted"
+                        <div
+                          key={index}
+                          className="w-full h-96 relative rounded-lg overflow-hidden bg-muted cursor-zoom-in"
+                          onClick={() => {
+                            setZoomedImage(imageData)
+                            setZoomLevel(1)
+                          }}
                         >
                           {/* eslint-disable-next-line @next/next/no-img-element */}
                           <img
@@ -968,7 +1004,7 @@ export default function AdversaryClaimsPage() {
                             className="w-full h-full object-contain"
                           />
                         </div>
-              ))}
+                      ))}
                     </div>
                   ) : (
                     <div className="w-full h-48 flex items-center justify-center bg-muted rounded-lg">
@@ -1027,6 +1063,69 @@ export default function AdversaryClaimsPage() {
               </div>
             </CardContent>
           </Card>
+        </div>
+      )}
+
+      {/* Image Zoom Modal */}
+      {zoomedImage && (
+        <div
+          className="fixed inset-0 bg-black/90 flex items-center justify-center z-[60]"
+          onClick={() => {
+            setZoomedImage(null)
+            setZoomLevel(1)
+          }}
+        >
+          <div
+            className="relative w-full h-full flex items-center justify-center p-8"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="absolute top-4 right-4 flex items-center gap-2 z-10">
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setZoomLevel(Math.max(0.5, zoomLevel - 0.25))}
+                disabled={zoomLevel <= 0.5}
+              >
+                -
+              </Button>
+              <span className="text-white text-sm px-2">{Math.round(zoomLevel * 100)}%</span>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setZoomLevel(Math.min(3, zoomLevel + 0.25))}
+                disabled={zoomLevel >= 3}
+              >
+                +
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  setZoomedImage(null)
+                  setZoomLevel(1)
+                }}
+              >
+                <X className="w-4 h-4" />
+              </Button>
+            </div>
+            <div
+              className="relative max-w-full max-h-full overflow-auto"
+              style={{ transform: `scale(${zoomLevel})`, transformOrigin: "center" }}
+              onWheel={(e) => {
+                e.preventDefault()
+                const delta = e.deltaY > 0 ? -0.1 : 0.1
+                setZoomLevel((prev) => Math.max(0.5, Math.min(3, prev + delta)))
+              }}
+            >
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={zoomedImage}
+                alt="Zoomed screenshot"
+                className="max-w-none"
+                style={{ maxHeight: "90vh" }}
+              />
+            </div>
+          </div>
         </div>
       )}
 

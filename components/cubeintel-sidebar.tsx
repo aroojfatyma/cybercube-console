@@ -21,6 +21,8 @@ import {
 import { Button } from "@/components/ui/button"
 import { useSidebarState } from "@/hooks/use-sidebar-state"
 import { useAuth } from "@/contexts/auth-context"
+import { usePermissions } from "@/hooks/use-permissions"
+import { useSubscriptionModuleAccess, isModuleAllowed } from "@/hooks/use-subscription-module-access"
 
 // Utility function to calculate user initials
 function getUserInitials(user: any | null): string {
@@ -52,29 +54,31 @@ function getUserInitials(user: any | null): string {
   return name.toUpperCase() || "U"
 }
 
+const CUBEINTEL_PRODUCT = "CUBEINTEL" as const
+
 const navGroups = [
   {
     title: "Intelligence",
     items: [
-      { icon: BarChart3, label: "Threat Landscape", href: "/cubeintel" },
-      { icon: Users, label: "Adversary Profiles", href: "/cubeintel/adversaries" },
-      { icon: Target, label: "Adversary Claims", href: "/cubeintel/adversary-claims" },
-      { icon: Shield, label: "IOCs", href: "/cubeintel/iocs" },
+      { icon: BarChart3, label: "Threat Landscape", href: "/cubeintel/threat-landscape", moduleKey: "threat_landscape" },
+      { icon: Users, label: "Adversary Profiles", href: "/cubeintel/adversaries", moduleKey: "adversary_profiles" },
+      { icon: Target, label: "Adversary Claims", href: "/cubeintel/adversary-claims", moduleKey: "adversary_claims" },
+      { icon: Shield, label: "IOCs", href: "/cubeintel/iocs", moduleKey: "iocs" },
     ],
   },
   {
     title: "Resources",
     items: [
-      { icon: AlertTriangle, label: "CVE Intelligence", href: "/cubeintel/cve" },
-      { icon: Newspaper, label: "News Intelligence", href: "/cubeintel/news" },
-      { icon: FlaskConical, label: "Rules Lab", href: "/cubeintel/rules-lab" },
+      { icon: AlertTriangle, label: "CVE Intelligence", href: "/cubeintel/cve", moduleKey: "cve_intelligence" },
+      { icon: Newspaper, label: "News Intelligence", href: "/cubeintel/news", moduleKey: "news_intelligence" },
+      { icon: FlaskConical, label: "Rules Lab", href: "/cubeintel/rules-lab", moduleKey: "rules_lab" },
     ],
   },
   {
     title: "Settings",
     items: [
-      { icon: Bell, label: "Notifications", href: "/cubeintel/notifications" },
-      { icon: Plug, label: "Integrations", href: "/cubeintel/integrations" },
+      { icon: Bell, label: "Notifications", href: "/cubeintel/notifications", moduleKey: "notifications" },
+      { icon: Plug, label: "Integrations", href: "/cubeintel/integrations", moduleKey: "integrations" },
     ],
   },
 ]
@@ -84,6 +88,8 @@ export function CubeIntelSidebar() {
   const { open, toggle } = useSidebarState()
   const { user } = useAuth()
   const { theme } = useTheme()
+  const { isInternal } = usePermissions()
+  const { allowedByProduct } = useSubscriptionModuleAccess()
   
   const userInitials = useMemo(() => getUserInitials(user), [user])
   const userDisplayName = useMemo(() => {
@@ -157,7 +163,9 @@ export function CubeIntelSidebar() {
               {group.title}
             </p>
             <div className="space-y-1">
-              {group.items.map((item) => {
+              {group.items
+                .filter((item) => isInternal || isModuleAllowed(allowedByProduct, CUBEINTEL_PRODUCT, item.moduleKey ?? ""))
+                .map((item) => {
                 const Icon = item.icon
                 const isActive = pathname === item.href || (pathname === "/cubeintel" && item.href === "/cubeintel") || (item.href !== "/cubeintel" && pathname.startsWith(item.href + "/"))
                 return (

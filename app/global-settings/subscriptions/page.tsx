@@ -2,6 +2,7 @@
 
 import Link from "next/link"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { usePermissions } from "@/hooks/use-permissions"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
@@ -13,6 +14,8 @@ import { Search, ShieldCheck } from "lucide-react"
 import { apiClient } from "@/lib/api-client"
 import { extractArrayData, extractDomainsFromRawData } from "@/lib/api-utils"
 import { toast } from "sonner"
+import { useCurrentUserProfile } from "@/hooks/use-current-user-profile"
+import { DeleteConfirmationModal } from "@/components/shared/delete-confirmation-modal"
 
 interface Subscription {
   id?: string | number
@@ -23,13 +26,16 @@ interface Subscription {
   termEnd?: string
   startDate?: string
   endDate?: string
-  orgs?: number
+  orgs?: number | unknown[]
+  orgCount?: number
   domains?: number
   products?: string[]
   platformAccess?: string[]
   platforms?: string[]
   seatUsed?: number
   seatTotal?: number
+  seatsUsed?: number
+  seatsTotal?: number
   numberOfUsers?: number
   creditsHealth?: number
   orgNames?: string[]
@@ -64,11 +70,17 @@ const healthClass = (value: number) => {
 }
 
 export default function GlobalSubscriptionsPage() {
+  const { canCreateSubscription, canDeleteSubscription, canEditSubscription, isClient: isClientByRole } = usePermissions()
+  const { isLoading: profileLoading } = useCurrentUserProfile()
   const [searchQuery, setSearchQuery] = useState("")
   const [statusFilter, setStatusFilter] = useState("All")
   const [subscriptions, setSubscriptions] = useState<Subscription[]>([])
   const [isLoading, setIsLoading] = useState(false)
   const fetchingSubscriptionsRef = useRef(false)
+  const [deleteModalOpen, setDeleteModalOpen] = useState(false)
+  const [subscriptionToDelete, setSubscriptionToDelete] = useState<Subscription | null>(null)
+  const [deleteError, setDeleteError] = useState<string | null>(null)
+  const [isDeleting, setIsDeleting] = useState(false)
 
   const fetchSubscriptions = useCallback(async () => {
     // Prevent duplicate calls
@@ -80,7 +92,8 @@ export default function GlobalSubscriptionsPage() {
     setIsLoading(true)
     
     try {
-      const response = await apiClient.get<Subscription[]>('/subscriptions')
+      const url = isClientByRole ? '/auth/me/subscriptions' : '/subscriptions'
+      const response = await apiClient.get<Subscription[]>(url)
       
       if (response.error) {
         toast.error(response.error)
@@ -109,8 +122,16 @@ export default function GlobalSubscriptionsPage() {
             }
           }
           
-          // Handle organization data from API
-          const orgCount = sub.orgs || (sub.organization ? 1 : 0)
+          // Handle organization data from API: prefer orgCount (real count from backend), then orgs array length, then single org
+          const rawOrgs = sub.orgs
+          const orgCountFromApi =
+            typeof (sub as { orgCount?: number }).orgCount === 'number'
+              ? (sub as { orgCount?: number }).orgCount
+              : undefined
+          const orgCount =
+            orgCountFromApi ??
+            (Array.isArray(rawOrgs) ? rawOrgs.length : typeof rawOrgs === 'number' ? rawOrgs : undefined) ??
+            (sub.organization ? 1 : 0)
           const orgNames = sub.orgNames || (sub.organization ? [sub.organization.brandName || sub.organization.brand_name || sub.organization.name || 'Unnamed Organization'] : [])
           
           // Extract domains from organization rawData
@@ -136,14 +157,21 @@ export default function GlobalSubscriptionsPage() {
             products: sub.platformAccess || sub.platforms || sub.products || [],
             orgs: orgCount,
             domains: domainCount,
-            seatUsed: sub.seatUsed || sub.numberOfUsers || 0,
-            seatTotal: sub.seatTotal || sub.numberOfUsers || 0,
+            seatUsed: sub.seatUsed ?? sub.seatsUsed ?? 0,
+            seatTotal: sub.seatTotal ?? sub.numberOfUsers ?? 0,
             creditsHealth: sub.creditsHealth || 0,
             orgNames: orgNames,
             domainList: domainList,
           }
         })
-        setSubscriptions(subList)
+        // Deduplicate by id so React keys are unique (API may return same subscription twice, e.g. multiple bindings)
+        const byId = new Map<string | number, Subscription>()
+        for (const s of subList) {
+          const id = s.id ?? 'N/A'
+          if (id !== 'N/A' && !byId.has(id)) byId.set(id, s)
+          else if (id === 'N/A') byId.set(`no-id-${byId.size}`, s)
+        }
+        setSubscriptions(Array.from(byId.values()))
       }
     } catch (err: any) {
       toast.error(err.message || 'Failed to fetch subscriptions')
@@ -152,11 +180,12 @@ export default function GlobalSubscriptionsPage() {
       setIsLoading(false)
       fetchingSubscriptionsRef.current = false
     }
-  }, [])
+  }, [isClientByRole])
 
   useEffect(() => {
+    if (isClientByRole && profileLoading) return
     fetchSubscriptions()
-  }, [fetchSubscriptions])
+  }, [fetchSubscriptions, isClientByRole, profileLoading])
 
   const filtered = useMemo(() => {
     const query = searchQuery.trim().toLowerCase()
@@ -172,6 +201,43 @@ export default function GlobalSubscriptionsPage() {
     })
   }, [searchQuery, statusFilter, subscriptions])
 
+  const openDeleteModal = (sub: Subscription) => {
+    setSubscriptionToDelete(sub)
+    setDeleteModalOpen(true)
+    setDeleteError(null)
+  }
+
+  const confirmDeleteSubscription = async () => {
+    const rawId = subscriptionToDelete?.id
+    if (!subscriptionToDelete || rawId == null) return
+    const subId = typeof rawId === "number" ? rawId : Number(rawId)
+    if (Number.isNaN(subId) || subId <= 0) {
+      toast.error("Invalid subscription")
+      return
+    }
+    setIsDeleting(true)
+    setDeleteError(null)
+    try {
+      const response = await apiClient.delete(`/subscriptions/${subId}`)
+      if (response.error) {
+        toast.error(response.error)
+        setDeleteError(response.error)
+      } else {
+        toast.success('Subscription deleted successfully')
+        setDeleteModalOpen(false)
+        setSubscriptionToDelete(null)
+        setDeleteError(null)
+        await fetchSubscriptions()
+      }
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : 'Failed to delete subscription'
+      toast.error(message)
+      setDeleteError(message)
+    } finally {
+      setIsDeleting(false)
+    }
+  }
+
   return (
     <div className="space-y-4 sm:space-y-6 min-w-0">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 sm:gap-4">
@@ -182,11 +248,13 @@ export default function GlobalSubscriptionsPage() {
             <p className="text-xs sm:text-sm text-muted-foreground">Commercial scope, entitlements, and credit coverage.</p>
           </div>
         </div>
-        <Button asChild size="sm" className="w-full sm:w-auto flex-shrink-0">
-          <Link href="/global-settings/subscriptions/new">
-            <span className="text-xs sm:text-sm">Create Subscription</span>
-          </Link>
-        </Button>
+        {canCreateSubscription && (
+          <Button asChild size="sm" className="w-full sm:w-auto flex-shrink-0">
+            <Link href="/global-settings/subscriptions/new">
+              <span className="text-xs sm:text-sm">Create Subscription</span>
+            </Link>
+          </Button>
+        )}
       </div>
 
       <Card>
@@ -226,11 +294,11 @@ export default function GlobalSubscriptionsPage() {
             <Table>
               <TableHeader>
                 <TableRow>
+                  <TableHead>Subscription ID</TableHead>
                   <TableHead>Subscription Name</TableHead>
                   <TableHead>Status</TableHead>
                   <TableHead>Term</TableHead>
                   <TableHead>Orgs</TableHead>
-                  <TableHead>Domains</TableHead>
                   <TableHead>Enabled Products</TableHead>
                   <TableHead>Seat Usage</TableHead>
                   <TableHead>Credits Health</TableHead>
@@ -251,8 +319,11 @@ export default function GlobalSubscriptionsPage() {
                     </TableCell>
                   </TableRow>
                 ) : (
-                  filtered.map((sub) => (
-                    <TableRow key={sub.id} className="text-xs sm:text-sm">
+                  filtered.map((sub, index) => (
+                    <TableRow key={sub.id !== undefined && sub.id !== 'N/A' ? String(sub.id) : `sub-${index}`} className="text-xs sm:text-sm">
+                      <TableCell className="text-muted-foreground font-mono text-[10px] sm:text-xs">
+                        {sub.id ?? '—'}
+                      </TableCell>
                       <TableCell>
                         <p className="font-semibold text-foreground break-words">{sub.name || 'Unnamed Subscription'}</p>
                       </TableCell>
@@ -262,8 +333,9 @@ export default function GlobalSubscriptionsPage() {
                     <TableCell className="text-[10px] sm:text-xs text-muted-foreground break-words">
                       {sub.termStart} → {sub.termEnd}
                     </TableCell>
-                    <TableCell className="text-xs sm:text-sm">{sub.orgs}</TableCell>
-                    <TableCell className="text-xs sm:text-sm">{sub.domains}</TableCell>
+                    <TableCell className="text-xs sm:text-sm">
+                      {typeof sub.orgs === 'number' ? sub.orgs : Array.isArray(sub.orgs) ? sub.orgs.length : 0}
+                    </TableCell>
                     <TableCell>
                       <div className="flex flex-wrap gap-1">
                         {(sub.products || []).length > 0 ? (
@@ -278,7 +350,7 @@ export default function GlobalSubscriptionsPage() {
                       </div>
                     </TableCell>
                     <TableCell className="text-[10px] sm:text-xs text-muted-foreground">
-                      {sub.seatUsed || 0} / {sub.seatTotal || 0}
+                      {sub.seatUsed ?? 0} / {sub.seatTotal ?? 0}
                     </TableCell>
                     <TableCell>
                       <div className="space-y-1 sm:space-y-2">
@@ -294,10 +366,7 @@ export default function GlobalSubscriptionsPage() {
                         <Button asChild size="sm" variant="outline" className="bg-transparent text-xs sm:text-sm h-7 sm:h-8">
                           <Link href={`/global-settings/subscriptions/${sub.id}`}>View</Link>
                         </Button>
-                        <Button size="sm" variant="ghost" className="text-xs sm:text-sm h-7 sm:h-8">
-                          Edit
-                        </Button>
-                        {sub.status === 'Active' && (
+                        {canEditSubscription && sub.status === 'Active' && (
                           <Button 
                             size="sm" 
                             variant="ghost"
@@ -319,6 +388,16 @@ export default function GlobalSubscriptionsPage() {
                             Close
                           </Button>
                         )}
+                        {canDeleteSubscription && sub.id != null && sub.id !== "N/A" && !Number.isNaN(Number(sub.id)) && (
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            className="text-destructive hover:text-destructive hover:bg-destructive/10"
+                            onClick={() => openDeleteModal(sub)}
+                          >
+                            Delete
+                          </Button>
+                        )}
                       </div>
                     </TableCell>
                   </TableRow>
@@ -329,6 +408,21 @@ export default function GlobalSubscriptionsPage() {
           </div>
         </CardContent>
       </Card>
+
+      <DeleteConfirmationModal
+        isOpen={deleteModalOpen}
+        onClose={() => {
+          setDeleteModalOpen(false)
+          setSubscriptionToDelete(null)
+          setDeleteError(null)
+        }}
+        onConfirm={confirmDeleteSubscription}
+        title="Delete subscription"
+        description={`Are you sure you want to permanently delete "${subscriptionToDelete?.name || subscriptionToDelete?.subscriptionName || 'this subscription'}"? This action cannot be undone and will remove all associated data.`}
+        itemName={subscriptionToDelete?.name || subscriptionToDelete?.subscriptionName || undefined}
+        isLoading={isDeleting}
+        error={deleteError}
+      />
     </div>
   )
 }

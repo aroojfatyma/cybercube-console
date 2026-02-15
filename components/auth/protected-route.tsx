@@ -14,12 +14,13 @@ export function ProtectedRoute({ children }: ProtectedRouteProps) {
   const router = useRouter()
   const pathname = usePathname()
 
-  // Allow login page to render without authentication check
+  // Allow login and complete-invite (authenticator setup) to render without authentication
   const isLoginPage = pathname?.startsWith('/login')
+  const isCompleteInvitePage = pathname?.startsWith('/complete-invite')
+  const isPublicRoute = isLoginPage || isCompleteInvitePage
 
   useEffect(() => {
-    // Don't redirect if we're already on the login page
-    if (isLoginPage) {
+    if (isPublicRoute) {
       return
     }
 
@@ -28,10 +29,10 @@ export function ProtectedRoute({ children }: ProtectedRouteProps) {
       const currentPath = window.location.pathname + window.location.search
       router.push(`/login?redirect=${encodeURIComponent(currentPath)}`)
     }
-  }, [isAuthenticated, isLoading, router, pathname, isLoginPage])
+  }, [isAuthenticated, isLoading, router, pathname, isPublicRoute])
 
-  // Allow login page to render immediately
-  if (isLoginPage) {
+  // Allow login and complete-invite to render immediately (no auth required)
+  if (isPublicRoute) {
     return <>{children}</>
   }
 

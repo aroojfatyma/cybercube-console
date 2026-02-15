@@ -16,6 +16,9 @@ import { toast } from "sonner"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
+import { useAuth } from "@/contexts/auth-context"
+import { usePermissions } from "@/hooks/use-permissions"
+import { useCurrentUserProfile } from "@/hooks/use-current-user-profile"
 import { DeleteConfirmationModal } from "@/components/shared/delete-confirmation-modal"
 import { CountryMultiSelect } from "@/components/organization/country-multi-select"
 import { RegionMultiSelect } from "@/components/organization/region-multi-select"
@@ -47,6 +50,10 @@ interface Organization {
 
 export default function GlobalOrganizationsPage() {
   const router = useRouter()
+  const { user: authUser } = useAuth()
+  const { canCreateOrganization, canDeleteOrganization, isClient: isClientByRole } = usePermissions()
+  const { profile: currentUserProfile, isLoading: profileLoading } = useCurrentUserProfile()
+  const clientUserId = currentUserProfile?.id ?? (authUser?.id != null ? Number(authUser.id) : undefined)
   const [searchQuery, setSearchQuery] = useState("")
   const [statusFilter, setStatusFilter] = useState("All")
   const [countryFilter, setCountryFilter] = useState<string[]>([])
@@ -64,6 +71,7 @@ export default function GlobalOrganizationsPage() {
   const [deleteModalOpen, setDeleteModalOpen] = useState(false)
   const [orgToDelete, setOrgToDelete] = useState<Organization | null>(null)
   const [deleteError, setDeleteError] = useState<string | null>(null)
+  const [isDeleting, setIsDeleting] = useState(false)
 
   const fetchOrganizations = useCallback(async () => {
     // Prevent duplicate calls
@@ -75,7 +83,10 @@ export default function GlobalOrganizationsPage() {
     setIsLoading(true)
     
     try {
-      const response = await apiClient.get<Organization[]>('/organizations')
+      const url = isClientByRole && clientUserId != null
+        ? `/organizations/user/${clientUserId}/accessible`
+        : '/organizations'
+      const response = await apiClient.get<Organization[]>(url)
       
       if (response.error) {
         toast.error(response.error || 'Failed to fetch organizations')
@@ -91,7 +102,7 @@ export default function GlobalOrganizationsPage() {
       setIsLoading(false)
       fetchingOrganizationsRef.current = false
     }
-  }, [])
+  }, [isClientByRole, clientUserId])
 
   const fetchPendingSharedDomains = useCallback(async () => {
     try {
@@ -134,9 +145,10 @@ export default function GlobalOrganizationsPage() {
   }
 
   useEffect(() => {
+    if (isClientByRole && (profileLoading || clientUserId == null)) return
     fetchOrganizations()
     fetchPendingSharedDomains()
-  }, [fetchOrganizations, fetchPendingSharedDomains])
+  }, [fetchOrganizations, fetchPendingSharedDomains, isClientByRole, profileLoading, clientUserId])
 
   const filteredOrganizations = useMemo(() => {
     let filtered = organizations
@@ -242,31 +254,32 @@ export default function GlobalOrganizationsPage() {
   }
 
   const confirmDeleteOrganization = async () => {
-    const orgId = orgToDelete?.id || orgToDelete?.org_id || orgToDelete?.organization_id
-    if (!orgToDelete || !orgId) return
-    
-    setIsLoading(true)
+    const rawId = orgToDelete?.id ?? orgToDelete?.org_id ?? orgToDelete?.organization_id
+    if (!orgToDelete || rawId == null) return
+    const orgId = typeof rawId === "number" ? rawId : Number(rawId)
+    if (Number.isNaN(orgId) || orgId <= 0) {
+      toast.error("Invalid organization")
+      return
+    }
+    setIsDeleting(true)
     setDeleteError(null)
     try {
       const response = await apiClient.delete(`/organizations/${orgId}`)
-      
       if (response.error) {
         toast.error(response.error)
         setDeleteError(response.error)
-        setIsLoading(false)
       } else {
         toast.success("Organization deleted successfully")
-        setDeleteError(null)
-        setIsLoading(false)
         setDeleteModalOpen(false)
         setOrgToDelete(null)
-        // Refresh organizations list after deletion
+        setDeleteError(null)
         await fetchOrganizations()
       }
     } catch (err: any) {
-      toast.error(err.message || 'Failed to delete organization')
-      setDeleteError(err.message || 'Failed to delete organization')
-      setIsLoading(false)
+      toast.error(err?.message || "Failed to delete organization")
+      setDeleteError(err?.message || "Failed to delete organization")
+    } finally {
+      setIsDeleting(false)
     }
   }
 
@@ -293,7 +306,6 @@ export default function GlobalOrganizationsPage() {
               </span>
             </Button>
           )}
-          <Badge variant="secondary" className="text-[10px] sm:text-xs md:text-sm whitespace-normal sm:whitespace-nowrap">Applies across DRP + EASM immediately</Badge>
         </div>
       </div>
 
@@ -301,14 +313,16 @@ export default function GlobalOrganizationsPage() {
         <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div className="min-w-0 flex-1">
             <CardTitle className="text-base sm:text-lg">Organizations</CardTitle>
-            <p className="text-xs sm:text-sm text-muted-foreground">Central registry of organizations across all platforms.</p>
+            <p className="text-xs sm:text-sm text-muted-foreground">Central registry of organizations.</p>
           </div>
-          <Button asChild size="sm" className="w-full sm:w-auto flex-shrink-0">
-            <Link href="/global-settings/organizations/new">
-              <Plus className="mr-2 h-4 w-4" />
-              <span className="text-xs sm:text-sm">Create Organization</span>
-            </Link>
-          </Button>
+          {canCreateOrganization && (
+            <Button asChild size="sm" className="w-full sm:w-auto flex-shrink-0">
+              <Link href="/global-settings/organizations/new">
+                <Plus className="mr-2 h-4 w-4" />
+                <span className="text-xs sm:text-sm">Create Organization</span>
+              </Link>
+            </Button>
+          )}
         </CardHeader>
         <CardContent className="space-y-4">
           <div className="flex flex-wrap items-center gap-3">
@@ -514,16 +528,20 @@ export default function GlobalOrganizationsPage() {
                             ) : (
                               <span className="text-xs text-muted-foreground">N/A</span>
                             )}
-                            {orgIdForUrl && (
-                              <Button 
-                                size="sm" 
-                                variant="outline" 
-                                className="bg-transparent whitespace-nowrap text-xs sm:text-sm h-7 sm:h-8 text-destructive hover:text-destructive hover:bg-destructive/10"
-                                onClick={() => handleDeleteOrganization(org)}
-                              >
-                                <Trash2 className="h-3 w-3 sm:h-4 sm:w-4" />
-                              </Button>
-                            )}
+                            {orgIdForUrl && canDeleteOrganization && (() => {
+                              const n = Number(org.id ?? org.org_id ?? org.organization_id)
+                              if (Number.isNaN(n) || n <= 0) return null
+                              return (
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  className="bg-transparent whitespace-nowrap text-xs sm:text-sm h-7 sm:h-8 text-destructive hover:text-destructive hover:bg-destructive/10"
+                                  onClick={() => handleDeleteOrganization(org)}
+                                >
+                                  <Trash2 className="h-3 w-3 sm:h-4 sm:w-4" />
+                                </Button>
+                              )
+                            })()}
                           </div>
                         </TableCell>
                         </TableRow>
@@ -615,7 +633,7 @@ export default function GlobalOrganizationsPage() {
         title="Delete Organization"
         description={`Are you sure you want to delete "${orgToDelete?.brandName || orgToDelete?.brand_name || orgToDelete?.name || orgToDelete?.domain || 'this organization'}"? This action cannot be undone and will remove all associated data.`}
         itemName={orgToDelete?.brandName || orgToDelete?.brand_name || orgToDelete?.name || orgToDelete?.domain || undefined}
-        isLoading={isLoading}
+        isLoading={isDeleting}
         error={deleteError}
       />
     </div>

@@ -1,6 +1,6 @@
 "use client"
 
-import { useMemo, useState } from "react"
+import { useEffect, useMemo, useState } from "react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
@@ -8,15 +8,22 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/u
 import { Input } from "@/components/ui/input"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Switch } from "@/components/ui/switch"
+import { useOrganizations } from "@/hooks/use-organizations"
 import { useThreatHubUI } from "@/hooks/use-threat-hub-ui"
-import { CalendarClock, FileText, Globe, Mail, TimerReset } from "lucide-react"
+import { useThreats, type Incident } from "@/hooks/use-threats"
+import { useToast } from "@/components/ui/use-toast"
+import { Building2, CalendarClock, FileText, Globe, Mail, TimerReset } from "lucide-react"
 
 export default function CubeXReportsPage() {
   const { selectedOrganizations } = useThreatHubUI()
+  const { organizations } = useOrganizations()
+  const { incidents, isLoading: threatsLoading } = useThreats()
+  const { toast } = useToast()
   const [language, setLanguage] = useState("English")
   const [format, setFormat] = useState("PDF Document")
   const [timeRange, setTimeRange] = useState("Last 30 days")
   const [customRange, setCustomRange] = useState({ from: "", to: "" })
+  const [selectedReportOrgId, setSelectedReportOrgId] = useState<string>("")
   const [isGenerating, setIsGenerating] = useState(false)
   const [scheduledEnabled, setScheduledEnabled] = useState(false)
   const [scheduleFrequency, setScheduleFrequency] = useState("Weekly")
@@ -28,6 +35,26 @@ export default function CubeXReportsPage() {
   const [includePdf, setIncludePdf] = useState(true)
   const [includeLink, setIncludeLink] = useState(true)
   const [confirmScheduleOpen, setConfirmScheduleOpen] = useState(false)
+
+  const reportOrgs = useMemo(
+    () => organizations.filter((org) => selectedOrganizations.includes(org.id)),
+    [organizations, selectedOrganizations],
+  )
+
+  useEffect(() => {
+    if (reportOrgs.length === 1 && !selectedReportOrgId) {
+      setSelectedReportOrgId(reportOrgs[0].id)
+    } else if (reportOrgs.length > 1 && selectedReportOrgId && !reportOrgs.some((o) => o.id === selectedReportOrgId)) {
+      setSelectedReportOrgId(reportOrgs[0].id)
+    } else if (reportOrgs.length === 0) {
+      setSelectedReportOrgId("")
+    }
+  }, [reportOrgs, selectedReportOrgId])
+
+  const selectedReportOrg = useMemo(
+    () => reportOrgs.find((o) => o.id === selectedReportOrgId),
+    [reportOrgs, selectedReportOrgId],
+  )
 
   const dateRange = useMemo(() => {
     if (timeRange === "Custom Range") {
@@ -45,34 +72,110 @@ export default function CubeXReportsPage() {
     return { from: formatDate(from), to: formatDate(to) }
   }, [customRange.from, customRange.to, timeRange])
 
-  const handleGenerateReport = () => {
-    setIsGenerating(true)
-    const payload = {
-      language,
-      format,
-      timeRange,
-      dateRange,
-      orgIds: selectedOrganizations,
-    }
-    void payload
+  const reportIncidents = useMemo(() => {
+    if (!selectedReportOrgId) return []
+    const fromStr = dateRange.from !== "--" ? dateRange.from : null
+    const toStr = dateRange.to !== "--" ? dateRange.to : null
+    return incidents.filter((inc: Incident) => {
+      if (inc.organizationId !== selectedReportOrgId) return false
+      if (!fromStr || !toStr) return true
+      const incDate = (inc.added || inc.modified || "").slice(0, 10)
+      return incDate >= fromStr && incDate <= toStr
+    })
+  }, [incidents, selectedReportOrgId, dateRange.from, dateRange.to])
 
-    window.setTimeout(() => {
-      const blob = new Blob(
-        [
-          `CubeX Report\nLanguage: ${language}\nFormat: ${format}\nTime Range: ${timeRange}\nFrom: ${dateRange.from}\nTo: ${dateRange.to}\nOrganizations: ${selectedOrganizations.join(", ") || "All"}`,
-        ],
-        { type: "application/pdf" },
-      )
+  const reportDashboardData = useMemo(() => {
+    const statusCards = [
+      { label: "Takedown Completed", value: reportIncidents.filter((i) => i.status === "Takedown Completed").length },
+      { label: "Work In Progress", value: reportIncidents.filter((i) => i.status === "Work In Progress").length },
+      { label: "Awaiting Feedback", value: reportIncidents.filter((i) => i.status === "Awaiting Feedback").length },
+      { label: "Closed", value: reportIncidents.filter((i) => i.status === "Closed").length },
+    ]
+    const typeCounts: Record<string, number> = {}
+    reportIncidents.forEach((i) => {
+      const t = i.type || "Other"
+      typeCounts[t] = (typeCounts[t] || 0) + 1
+    })
+    const categorized: Record<string, number> = {
+      "Social Media": 0,
+      "Data Exposure": 0,
+      "Malicious Sites": 0,
+      "Other Incidents": 0,
+    }
+    Object.entries(typeCounts).forEach(([type, count]) => {
+      const lower = type.toLowerCase()
+      if (lower.includes("social") || lower.includes("brand") || lower.includes("google-ad") || lower.includes("social-media")) categorized["Social Media"] += count
+      else if (lower.includes("exposed") || lower.includes("exposure") || lower.includes("leak") || lower.includes("data")) categorized["Data Exposure"] += count
+      else if (lower.includes("phishing") || lower.includes("malicious") || lower.includes("clone") || lower.includes("redirect") || lower.includes("fraud")) categorized["Malicious Sites"] += count
+      else categorized["Other Incidents"] += count
+    })
+    const awaiting = reportIncidents.filter((i) => i.status === "Awaiting Feedback")
+    const monitoredBreakdown = [
+      { label: "Phishing", value: awaiting.filter((i) => (i.type || "").toLowerCase().includes("phishing")).length },
+      { label: "Impersonation", value: awaiting.filter((i) => (i.type || "").toLowerCase().includes("impersonation") || (i.type || "").includes("Brand")).length },
+      { label: "Fake Apps", value: awaiting.filter((i) => (i.type || "").toLowerCase().includes("fake")).length },
+      { label: "Rogue Ads", value: awaiting.filter((i) => (i.type || "").toLowerCase().includes("rogue")).length },
+      { label: "Fraud Pages", value: awaiting.filter((i) => (i.type || "").toLowerCase().includes("fraud")).length },
+      { label: "Leaked Docs", value: awaiting.filter((i) => (i.type || "").toLowerCase().includes("leak")).length },
+    ]
+    return {
+      totalIncidents: reportIncidents.length,
+      statusBreakdown: Object.fromEntries(statusCards.map((s) => [s.label, s.value])),
+      platformDistribution: categorized,
+      monitoredIncidents: {
+        total: awaiting.length,
+        breakdown: Object.fromEntries(monitoredBreakdown.map((m) => [m.label, m.value])),
+      },
+      severityDistribution: {
+        critical: reportIncidents.filter((i) => i.severity === "Critical").length,
+        high: reportIncidents.filter((i) => i.severity === "High").length,
+        medium: reportIncidents.filter((i) => i.severity === "Medium").length,
+        low: reportIncidents.filter((i) => i.severity === "Low").length,
+      },
+    }
+  }, [reportIncidents])
+
+  const handleGenerateReport = async () => {
+    if (!selectedReportOrgId || !selectedReportOrg) {
+      toast({ title: "Select organization", description: "Please select an organization for the report.", variant: "destructive" })
+      return
+    }
+    setIsGenerating(true)
+    try {
+      const periodStart = dateRange.from !== "--" ? dateRange.from : new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10)
+      const periodEnd = dateRange.to !== "--" ? dateRange.to : new Date().toISOString().slice(0, 10)
+      const res = await fetch("/api/cubex/reports/executive-summary", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          dashboardData: reportDashboardData,
+          orgName: selectedReportOrg.name,
+          periodStart,
+          periodEnd,
+          timeRangeLabel: timeRange,
+          format: "pdf",
+        }),
+      })
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}))
+        throw new Error(err.error || "Failed to generate report")
+      }
+      const blob = await res.blob()
       const url = URL.createObjectURL(blob)
       const link = document.createElement("a")
       link.href = url
-      link.download = "cubex-report.pdf"
+      link.download = res.headers.get("Content-Disposition")?.match(/filename="?([^";]+)"?/)?.[1] ?? "cubex-executive-summary.pdf"
       document.body.appendChild(link)
       link.click()
       document.body.removeChild(link)
       URL.revokeObjectURL(url)
+      toast({ title: "Report ready", description: "Your PDF has been downloaded." })
+    } catch (e) {
+      const message = e instanceof Error ? e.message : "Failed to generate report"
+      toast({ title: "Error", description: message, variant: "destructive" })
+    } finally {
       setIsGenerating(false)
-    }, 800)
+    }
   }
 
   return (
@@ -111,7 +214,9 @@ export default function CubeXReportsPage() {
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value="PDF Document">PDF Document</SelectItem>
-                  <SelectItem value="PPTX Slide Deck">PPTX Slide Deck</SelectItem>
+                  <SelectItem value="PPTX Slide Deck" disabled>
+                    PPTX Slide Deck
+                  </SelectItem>
                 </SelectContent>
               </Select>
             </div>
@@ -154,7 +259,30 @@ export default function CubeXReportsPage() {
                 </div>
               </div>
             )}
-            <Button className="w-full" onClick={handleGenerateReport} disabled={isGenerating}>
+            <div className="space-y-2">
+              <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Organization</p>
+              <Select
+                value={selectedReportOrgId || (reportOrgs.length === 1 ? reportOrgs[0].id : "")}
+                onValueChange={setSelectedReportOrgId}
+                disabled={reportOrgs.length === 0}
+              >
+                <SelectTrigger className="h-9 w-full">
+                  <SelectValue placeholder={reportOrgs.length === 0 ? "Select organizations from the header" : "Select organization"} />
+                </SelectTrigger>
+                <SelectContent>
+                  {reportOrgs.map((org) => (
+                    <SelectItem key={org.id} value={org.id}>
+                      {org.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <Button
+              className="w-full"
+              onClick={handleGenerateReport}
+              disabled={isGenerating || threatsLoading || !selectedReportOrgId}
+            >
               {isGenerating ? "Generating..." : "Generate Report"}
             </Button>
           </CardContent>
@@ -276,6 +404,13 @@ export default function CubeXReportsPage() {
                 <span className="text-xs uppercase tracking-wide text-muted-foreground">Format</span>
               </div>
               <span className="font-semibold text-foreground">{format}</span>
+            </div>
+            <div className="flex items-center justify-between rounded-lg border border-border/70 bg-muted/10 px-3 py-2">
+              <div className="flex items-center gap-2">
+                <Building2 className="h-4 w-4 text-muted-foreground" />
+                <span className="text-xs uppercase tracking-wide text-muted-foreground">Organization</span>
+              </div>
+              <span className="font-semibold text-foreground">{selectedReportOrg?.name ?? "—"}</span>
             </div>
             <div className="flex items-center justify-between rounded-lg border border-border/70 bg-muted/10 px-3 py-2">
               <div className="flex items-center gap-2">

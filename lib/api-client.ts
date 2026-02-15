@@ -142,13 +142,9 @@ class ApiClient {
       
       // Special handling for users endpoint - route to specific API route
       if (path.startsWith('/users')) {
-        // Route /users/{id} to /api/users/[id], otherwise route to /api/users
-        const userIdMatch = path.match(/^\/users\/([^\/]+)$/)
-        if (userIdMatch) {
-          return `/api/users/${userIdMatch[1]}${query}`
-        }
-        // Route users endpoint to specific API route, preserving query parameters
-        return `/api/users${query}`
+        // Route /users, /users/{id}, /users/{id}/bindings, etc. - preserve full path
+        const userPath = path.replace(/^\/users/, '') || ''
+        return `/api/users${userPath}${query}`
       }
       
       // Special handling for organizations endpoint - route to specific API route
@@ -161,7 +157,7 @@ class ApiClient {
       
       // Special handling for subscriptions endpoint - route to specific API route
       if (path.startsWith('/subscriptions')) {
-        // Handle nested subscription routes like /subscriptions/{id}/organizations, /subscriptions/{id}/credits/allocate, etc.
+        // Handle nested subscription routes like /subscriptions/{id}/organizations, /subscriptions/{id}/credits, etc.
         // Route these through Next.js API routes (they will be handled by dynamic routes)
         // Extract the path after /subscriptions and route it
         const subPath = path.replace(/^\/subscriptions/, '')
@@ -638,6 +634,37 @@ class ApiClient {
     if (orgId) qs.append('org_id', orgId)
     // POST with empty body; skipOrgId=true to avoid auto-injecting org_id into body
     return this.post(`/cs-domains/websites/discover?${qs.toString()}`, {}, undefined, true)
+  }
+
+  // Asset requests (CubeSight: request add / request removal with review flow)
+  async createAssetRequest(body: {
+    type: 'add' | 'remove'
+    assetType: string
+    payload?: Record<string, unknown>
+    assetId?: number
+    org_id?: string
+  }): Promise<ApiResponse<any>> {
+    return this.post('/asset-requests', body)
+  }
+
+  async getAssetRequests(params?: { status?: string; org_id?: string }): Promise<ApiResponse<any[]>> {
+    const qs = new URLSearchParams()
+    if (params?.status) qs.append('status', params.status)
+    if (params?.org_id) qs.append('org_id', params.org_id)
+    const query = qs.toString() ? `?${qs.toString()}` : ''
+    return this.get(`/asset-requests${query}`)
+  }
+
+  async getAssetRequest(id: number): Promise<ApiResponse<any>> {
+    return this.get(`/asset-requests/${id}`)
+  }
+
+  async approveAssetRequest(id: number, body?: { reviewNotes?: string }): Promise<ApiResponse<any>> {
+    return this.patch(`/asset-requests/${id}/approve`, body ?? {})
+  }
+
+  async rejectAssetRequest(id: number, body: { reviewNotes?: string }): Promise<ApiResponse<any>> {
+    return this.patch(`/asset-requests/${id}/reject`, body)
   }
 
   // Hostnames

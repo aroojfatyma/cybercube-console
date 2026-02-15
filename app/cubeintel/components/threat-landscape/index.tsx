@@ -1,0 +1,142 @@
+"use client"
+
+import { useState, useEffect, useCallback } from "react"
+import { fetchWithAuth } from "@/lib/utils"
+import { getPublishedSince } from "./utils"
+import type { LandscapeData, FilterOptions, ClaimListItem } from "./types"
+import "./threat-landscape-dashboard.css"
+import Header from "./Header"
+import KPISection from "./KPISection"
+import WorldMap from "./WorldMap"
+import TableSection from "./TableSection"
+import FloatingCardsLeft from "./FloatingCardsLeft"
+import FloatingCardsRight from "./FloatingCardsRight"
+import ClaimDetailModal from "./ClaimDetailModal"
+
+const DEFAULT_FILTERS = {
+  timeRange: "7d",
+  region: "all",
+  country: "all",
+  industry: "all",
+  category: "all",
+} as const
+
+export default function ThreatLandscapeDashboard() {
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState<string | null>(null)
+  const [data, setData] = useState<LandscapeData | null>(null)
+  const [filterOptions, setFilterOptions] = useState<FilterOptions>({
+    regions: [],
+    countries: [],
+    industries: [],
+  })
+  const [filters, setFilters] = useState(DEFAULT_FILTERS)
+  const [selectedClaim, setSelectedClaim] = useState<ClaimListItem | null>(null)
+
+  const fetchLandscape = useCallback(async () => {
+    setLoading(true)
+    setError(null)
+    try {
+      const params = new URLSearchParams({
+        publishedSince: getPublishedSince(filters.timeRange).toString(),
+      })
+      if (filters.region !== "all") params.append("victimRegion", filters.region)
+      if (filters.country !== "all") params.append("country", filters.country)
+      if (filters.industry !== "all") params.append("victimIndustry", filters.industry)
+      if (filters.category !== "all") params.append("category", filters.category)
+
+      const response = await fetchWithAuth(`/api/threat/landscape?${params.toString()}`)
+      if (!response.ok) {
+        const err = await response.json()
+        throw new Error(err.error || "Failed to fetch landscape data")
+      }
+      const json = await response.json()
+      setData(json)
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "Failed to load dashboard")
+    } finally {
+      setLoading(false)
+    }
+  }, [filters.timeRange, filters.region, filters.country, filters.industry, filters.category])
+
+  useEffect(() => {
+    fetchLandscape()
+  }, [fetchLandscape])
+
+  // Same filter options as Adversary Claims page (feed API)
+  useEffect(() => {
+    let cancelled = false
+    fetchWithAuth("/api/threat/feed?page=1&limit=1&includeFilterOptions=true")
+      .then((r) => r.ok ? r.json() : null)
+      .then((json) => {
+        if (cancelled || !json?.filterOptions) return
+        setFilterOptions({
+          regions: json.filterOptions.victimRegions || [],
+          countries: json.filterOptions.countries || [],
+          industries: json.filterOptions.victimIndustries || [],
+        })
+      })
+      .catch(() => {})
+    return () => { cancelled = true }
+  }, [])
+
+  const handleFilterChange = useCallback((key: keyof typeof filters, value: string) => {
+    setFilters((prev) => ({ ...prev, [key]: value }))
+  }, [])
+
+  if (error) {
+    return (
+      <div className="threat-landscape-dashboard">
+        <div className="p-6 text-center text-destructive">
+          <p>{error}</p>
+        </div>
+      </div>
+    )
+  }
+
+  return (
+    <div className="threat-landscape-dashboard">
+      <div className="bg-particles">
+        <div className="particle" />
+        <div className="particle" />
+        <div className="particle" />
+        <div className="particle" />
+        <div className="particle" />
+      </div>
+      <div className="grid-overlay" />
+
+      <Header
+        filters={filters}
+        filterOptions={filterOptions}
+        onFilterChange={handleFilterChange}
+        loading={loading}
+      />
+      <KPISection data={data?.stats} loading={loading} />
+      <div className="main-content">
+        <FloatingCardsLeft
+          topCountries={data?.topCountries}
+          topIndustries={data?.topIndustries}
+          loading={loading}
+        />
+        <WorldMap claimsByCountry={data?.claimsByCountry ?? []} loading={loading} />
+        <FloatingCardsRight
+          attackTypeDistribution={data?.attackTypeDistribution}
+          topRansomwareGroups={data?.topRansomwareGroups}
+          attacksOverTime={data?.attacksOverTime}
+          loading={loading}
+        />
+      </div>
+      <TableSection
+        latestClaims={data?.latestClaims}
+        loading={loading}
+        onViewClaim={(claim) => setSelectedClaim(claim)}
+      />
+
+      <ClaimDetailModal
+        claim={selectedClaim}
+        onClose={() => setSelectedClaim(null)}
+        onDeleted={fetchLandscape}
+      />
+    </div>
+  )
+}

@@ -1,8 +1,9 @@
 "use client"
 
 import { useState, useEffect, useRef } from "react"
+import { useRouter } from "next/navigation"
 import Image from "next/image"
-import { X, Sparkles, Languages, Loader2, Share2, ExternalLink } from "lucide-react"
+import { X, Sparkles, Languages, Loader2, Share2, ExternalLink, FileText } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import {
   Select,
@@ -52,6 +53,7 @@ function getTextDirection(language: string): { dir: "ltr" | "rtl"; align: string
 }
 
 export default function ArticlePanel({ article: initialArticle, onClose }: ArticlePanelProps) {
+  const router = useRouter()
   const [article, setArticle] = useState(initialArticle)
   const [showSummary, setShowSummary] = useState(false)
   const [summary, setSummary] = useState("")
@@ -76,7 +78,7 @@ export default function ArticlePanel({ article: initialArticle, onClose }: Artic
       
       setLoadingContent(true)
       try {
-        const contentResponse = await fetchWithAuth(`/api/news/article?url=${encodeURIComponent(article.link)}`)
+        const contentResponse = await fetch(`/api/news/article?url=${encodeURIComponent(article.link)}`)
         
         if (contentResponse.ok) {
           const contentData = await contentResponse.json()
@@ -343,10 +345,12 @@ export default function ArticlePanel({ article: initialArticle, onClose }: Artic
               <Button
                 variant="outline"
                 onClick={() => {
-                  window.open(article.link, '_blank')
+                  onClose()
+                  router.push(`/cubeintel/news/${article.id}`)
                 }}
               >
-                View Full Article
+                <FileText className="w-4 h-4 mr-2" />
+                Open full page
               </Button>
               {!showOriginal && (
                 <Button

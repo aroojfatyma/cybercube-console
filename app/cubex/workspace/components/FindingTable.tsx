@@ -37,6 +37,8 @@ type FindingTableProps = {
   sortColumn: "Finding" | "Severity" | "Status" | "Created" | "Last Modified"
   sortDirection: "asc" | "desc"
   onSortChange: (column: "Finding" | "Severity" | "Status" | "Created" | "Last Modified", direction: "asc" | "desc") => void
+  /** When false (e.g. client read-only), hide Add/Edit/Delete/status change and bulk actions */
+  canEdit?: boolean
 }
 
 export function FindingTable({
@@ -61,6 +63,7 @@ export function FindingTable({
   sortColumn,
   sortDirection,
   onSortChange,
+  canEdit = true,
 }: FindingTableProps) {
   const [selectedFindingIds, setSelectedFindingIds] = useState<Set<string>>(new Set())
   const [bulkSeverity, setBulkSeverity] = useState<string>("")
@@ -213,7 +216,7 @@ export function FindingTable({
   return (
     <div className="space-y-4">
 
-      {selectedFindingIds.size > 0 && (
+      {canEdit && selectedFindingIds.size > 0 && (
         <div className="flex flex-wrap items-center gap-2 rounded-lg border border-border bg-card/60 p-3">
           <span className="text-sm font-medium text-foreground">
             {selectedFindingIds.size} selected
@@ -276,13 +279,15 @@ export function FindingTable({
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead className="w-[5%] min-w-[50px] max-w-[80px]">
-                    <Checkbox
-                      checked={allSelected ? true : someSelected ? "indeterminate" : false}
-                      onCheckedChange={handleSelectAll}
-                      onClick={(e) => e.stopPropagation()}
-                    />
-                  </TableHead>
+                  {canEdit && (
+                    <TableHead className="w-[5%] min-w-[50px] max-w-[80px]">
+                      <Checkbox
+                        checked={allSelected ? true : someSelected ? "indeterminate" : false}
+                        onCheckedChange={handleSelectAll}
+                        onClick={(e) => e.stopPropagation()}
+                      />
+                    </TableHead>
+                  )}
                   <TableHead 
                     className="w-[28%] min-w-[200px] max-w-[400px] cursor-pointer hover:bg-muted/50 select-none"
                     onClick={() => handleSort("Finding")}
@@ -368,7 +373,7 @@ export function FindingTable({
                       )}
                     </div>
                   </TableHead>
-                  <TableHead className="w-[13%] min-w-[120px] max-w-[180px] text-center">Actions</TableHead>
+                    {canEdit && <TableHead className="w-[13%] min-w-[120px] max-w-[180px] text-center">Actions</TableHead>}
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -398,12 +403,14 @@ export function FindingTable({
                       )}
                       onClick={() => onFindingSelect(finding.id)}
                     >
-                      <TableCell className="w-[5%] min-w-[50px] max-w-[80px]" onClick={(e) => e.stopPropagation()}>
-                        <Checkbox
-                          checked={selectedFindingIds.has(finding.id)}
-                          onCheckedChange={(checked) => handleCheckboxChange(finding.id, checked)}
-                        />
-                      </TableCell>
+                      {canEdit && (
+                        <TableCell className="w-[5%] min-w-[50px] max-w-[80px]" onClick={(e) => e.stopPropagation()}>
+                          <Checkbox
+                            checked={selectedFindingIds.has(finding.id)}
+                            onCheckedChange={(checked) => handleCheckboxChange(finding.id, checked)}
+                          />
+                        </TableCell>
+                      )}
                       <TableCell className="w-[28%] min-w-[200px] max-w-[400px]">
                         <div className="space-y-1">
                           <div className="flex items-center gap-2 flex-wrap">
@@ -511,7 +518,7 @@ export function FindingTable({
                           >
                             Approved
                           </Badge>
-                        ) : (
+                        ) : canEdit ? (
                           <Select
                             value={currentStatus}
                             onValueChange={(value) => onStatusChange(finding.id, value)}
@@ -530,60 +537,64 @@ export function FindingTable({
                               ))}
                             </SelectContent>
                           </Select>
+                        ) : (
+                          <Badge variant="secondary">{currentStatus}</Badge>
                         )}
                       </TableCell>
                       <TableCell className="w-[15%] min-w-[140px] max-w-[200px]">{finding.created}</TableCell>
                       <TableCell className="w-[15%] min-w-[140px] max-w-[200px]">{finding.modified}</TableCell>
-                      <TableCell className="w-[13%] min-w-[120px] max-w-[180px] text-center">
-                        <div className="flex flex-wrap justify-center gap-2">
-                          <Button
-                            size="sm"
-                            variant="default"
-                            className="shadow-md hover:shadow-lg hover:!bg-primary/80 transition-shadow"
-                            disabled={
-                              isUpdatingStatus === finding.id || currentStatus === "Approved"
-                            }
-                            onClick={(e) => {
-                              e.stopPropagation()
-                              onStatusChange(finding.id, "Approved")
-                            }}
-                          >
-                            Escalate
-                          </Button>
-                          {isEditable && (
-                            <div className="flex gap-2">
-                              <Button
-                                size="sm"
-                                variant="ghost"
-                                onClick={(e) => {
-                                  e.stopPropagation()
-                                  onEdit(finding)
-                                }}
-                                disabled={isDeletingFinding === finding.id}
-                                className="text-blue-600 hover:text-blue-700 hover:bg-blue-50"
-                              >
-                                <Edit className="h-4 w-4" />
-                              </Button>
-                              <Button
-                                size="sm"
-                                variant="ghost"
-                                onClick={(e) => {
-                                  e.stopPropagation()
-                                  onDelete(finding)
-                                }}
-                                disabled={isDeletingFinding === finding.id}
-                                className="text-red-600 hover:text-red-700 hover:bg-red-50"
-                              >
-                                {isDeletingFinding === finding.id ? (
-                                  <X className="h-4 w-4 animate-spin" />
-                                ) : (
-                                  <Trash2 className="h-4 w-4" />
-                                )}
-                              </Button>
-                            </div>
-                          )}
-                        </div>
-                      </TableCell>
+                      {canEdit && (
+                        <TableCell className="w-[13%] min-w-[120px] max-w-[180px] text-center">
+                          <div className="flex flex-wrap justify-center gap-2">
+                            <Button
+                              size="sm"
+                              variant="default"
+                              className="shadow-md hover:shadow-lg hover:!bg-primary/80 transition-shadow"
+                              disabled={
+                                isUpdatingStatus === finding.id || currentStatus === "Approved"
+                              }
+                              onClick={(e) => {
+                                e.stopPropagation()
+                                onStatusChange(finding.id, "Approved")
+                              }}
+                            >
+                              Escalate
+                            </Button>
+                            {isEditable && (
+                              <div className="flex gap-2">
+                                <Button
+                                  size="sm"
+                                  variant="ghost"
+                                  onClick={(e) => {
+                                    e.stopPropagation()
+                                    onEdit(finding)
+                                  }}
+                                  disabled={isDeletingFinding === finding.id}
+                                  className="text-blue-600 hover:text-blue-700 hover:bg-blue-50"
+                                >
+                                  <Edit className="h-4 w-4" />
+                                </Button>
+                                <Button
+                                  size="sm"
+                                  variant="ghost"
+                                  onClick={(e) => {
+                                    e.stopPropagation()
+                                    onDelete(finding)
+                                  }}
+                                  disabled={isDeletingFinding === finding.id}
+                                  className="text-red-600 hover:text-red-700 hover:bg-red-50"
+                                >
+                                  {isDeletingFinding === finding.id ? (
+                                    <X className="h-4 w-4 animate-spin" />
+                                  ) : (
+                                    <Trash2 className="h-4 w-4" />
+                                  )}
+                                </Button>
+                              </div>
+                            )}
+                          </div>
+                        </TableCell>
+                      )}
                     </TableRow>
                   )
                 })}

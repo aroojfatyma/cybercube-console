@@ -1,9 +1,9 @@
 "use client"
 
-import { useEffect, useState, useMemo } from "react"
+import { useEffect, useState } from "react"
 import { useTheme } from "next-themes"
 import Link from "next/link"
-import { LogOut, Settings, SlidersHorizontal, SunMoon } from "lucide-react"
+import { ChevronDown, LogOut, Settings, SunMoon } from "lucide-react"
 import { useAuth } from "@/contexts/auth-context"
 import { Avatar, AvatarFallback } from "@/components/ui/avatar"
 import {
@@ -53,11 +53,37 @@ function getUserInitials(user: any | null): string {
   return name.toUpperCase() || "U"
 }
 
-type ProfileMenuProps = {
-  initials?: string
+// Display name for header (first + last name, or username, or email)
+function getDisplayName(user: any | null): string {
+  if (!user) return "User"
+  const firstName = user.first_name
+  const lastName = user.last_name
+  if (firstName && lastName) return `${firstName} ${lastName}`
+  if (firstName) return firstName
+  if (lastName) return lastName
+  if (user.username) return user.username
+  if (user.email) return user.email.split("@")[0] || user.email
+  return "User"
 }
 
-export function ProfileMenu({ initials: propInitials }: ProfileMenuProps) {
+// Human-readable role label
+function getRoleLabel(role: string | undefined): string {
+  if (!role) return "User"
+  const normalized = role.toLowerCase()
+  if (normalized.includes("admin")) return "Security Admin"
+  if (normalized.includes("user")) return "User"
+  return role
+}
+
+type ProfileMenuProps = {
+  initials?: string
+  /** Show avatar + name + role in trigger (for home page header) */
+  triggerVariant?: "avatar" | "full"
+  /** Hide Settings link (e.g. on home page where it's in the header) */
+  hideGlobalSettings?: boolean
+}
+
+export function ProfileMenu({ initials: propInitials, triggerVariant = "avatar", hideGlobalSettings = false }: ProfileMenuProps) {
   const { theme, setTheme } = useTheme()
   const { logout, user } = useAuth()
   const [mounted, setMounted] = useState(false)
@@ -91,17 +117,36 @@ export function ProfileMenu({ initials: propInitials }: ProfileMenuProps) {
     }
   }, [propInitials, user])
 
+  const displayName = getDisplayName(user)
+  const roleLabel = getRoleLabel(user?.role)
+
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
         <button
           type="button"
-          className="rounded-full ring-1 ring-border/60 transition hover:ring-border"
+          className={
+            triggerVariant === "full"
+              ? "flex min-w-[132px] sm:min-w-[160px] items-center justify-between gap-2.5 rounded-full border border-border/50 bg-secondary py-0.5 pl-4 pr-2.5 sm:pr-3.5 transition-colors hover:bg-accent/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              : "rounded-full border border-border bg-card/90 ring-1 ring-border/60 transition-colors hover:bg-accent/50 hover:ring-primary/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          }
           aria-label="Open profile menu"
         >
-          <Avatar className="size-8">
-            <AvatarFallback className="text-xs font-semibold" suppressHydrationWarning>{userInitials}</AvatarFallback>
+          <Avatar className={triggerVariant === "full" ? "size-7 shrink-0" : "size-8"}>
+            <AvatarFallback
+              className={triggerVariant === "full" ? "bg-primary text-primary-foreground text-xs font-bold" : "bg-primary/20 text-primary text-xs font-semibold"}
+              suppressHydrationWarning
+            >
+              {userInitials}
+            </AvatarFallback>
           </Avatar>
+          {triggerVariant === "full" && (
+            <div className="hidden min-w-0 flex-1 flex flex-col justify-center text-left sm:flex">
+              <p className="truncate w-full text-sm font-semibold text-foreground">{displayName}</p>
+              <p className="truncate w-full text-xs text-muted-foreground">{roleLabel}</p>
+            </div>
+          )}
+          {triggerVariant === "full" && <ChevronDown className="h-4 w-4 shrink-0 text-foreground/80" />}
         </button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-52">
@@ -126,12 +171,14 @@ export function ProfileMenu({ initials: propInitials }: ProfileMenuProps) {
           <Settings className="h-4 w-4" />
           Account settings
         </DropdownMenuItem>
-        <DropdownMenuItem asChild>
-          <Link href="/global-settings" className="flex items-center gap-2">
-            <SlidersHorizontal className="h-4 w-4" />
-            Global Settings
-          </Link>
-        </DropdownMenuItem>
+        {!hideGlobalSettings && (
+          <DropdownMenuItem asChild>
+            <Link href="/global-settings" className="flex items-center gap-2">
+              <Settings className="h-4 w-4" />
+              Settings
+            </Link>
+          </DropdownMenuItem>
+        )}
         <DropdownMenuItem onClick={logout}>
           <LogOut className="h-4 w-4" />
           Logout
