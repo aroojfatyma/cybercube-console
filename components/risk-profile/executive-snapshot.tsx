@@ -2,10 +2,11 @@
 
 import { AlertTriangle, CheckCircle, ShieldAlert, ArrowRight } from "lucide-react"
 
+/** Severity colors: Critical=Red, High=Orange, Medium=Yellow, Low=Green, Info=Cyan */
 const topRisks = [
   { label: "Subdomain Takeover", severity: "Critical", color: "text-destructive", bg: "bg-destructive/10 border-destructive/20" },
   { label: "Exposed RDP Port", severity: "High", color: "text-orange-500", bg: "bg-orange-500/10 border-orange-500/20" },
-  { label: "Weak DMARC Policy", severity: "Medium", color: "text-chart-4", bg: "bg-chart-4/10 border-chart-4/20" },
+  { label: "Weak DMARC Policy", severity: "Medium", color: "text-yellow-500", bg: "bg-yellow-500/10 border-yellow-500/20" },
 ]
 
 const criticalCount = 0
@@ -34,12 +35,12 @@ export function ExecutiveSnapshot() {
             <AlertTriangle className="h-5 w-5 text-destructive animate-pulse" />
           </div>
         ) : (
-          <div className="rounded-lg border border-chart-3/20 bg-chart-3/10 p-4 flex items-center justify-between">
+          <div className="rounded-lg border border-green-500/20 bg-green-500/10 p-4 flex items-center justify-between">
             <div>
-              <div className="text-base font-semibold text-chart-3">No Critical Issues</div>
-              <div className="text-xs font-medium uppercase tracking-wider text-chart-3/80">System Secure</div>
+              <div className="text-base font-semibold text-green-500">No Critical Issues</div>
+              <div className="text-xs font-medium uppercase tracking-wider text-green-500/80">System Secure</div>
             </div>
-            <CheckCircle className="h-5 w-5 text-chart-3" />
+            <CheckCircle className="h-5 w-5 text-green-500" />
           </div>
         )}
 

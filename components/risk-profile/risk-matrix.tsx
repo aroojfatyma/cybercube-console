@@ -1,11 +1,12 @@
 "use client"
 
 const categories = ["Network", "Web & App", "Encryption", "Email"]
+/** Severity semantics: Critical=Red, High=Orange, Medium=Yellow, Low=Green, Info=Cyan */
 const issueTypes = [
   { label: "Vulnerability", color: "text-destructive", bg: "bg-destructive/10" },
   { label: "Exposure", color: "text-orange-500", bg: "bg-orange-500/10" },
-  { label: "Misconfig", color: "text-chart-4", bg: "bg-chart-4/10" },
-  { label: "Hygiene", color: "text-chart-2", bg: "bg-chart-2/10" },
+  { label: "Misconfig", color: "text-yellow-500", bg: "bg-yellow-500/10" },
+  { label: "Hygiene", color: "text-green-500", bg: "bg-green-500/10" },
 ]
 
 function getCount(row: number, col: number) {

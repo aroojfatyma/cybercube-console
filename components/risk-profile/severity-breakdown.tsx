@@ -1,11 +1,12 @@
 "use client"
 
+/** Standard security semantics: Critical=Red, High=Orange, Medium=Yellow, Low=Green, Info=Cyan */
 const data = [
   { label: "Critical", value: 0, color: "bg-destructive", glow: "shadow-[0_0_10px_var(--destructive)]" },
   { label: "High", value: 3, color: "bg-orange-500", glow: "shadow-[0_0_8px_#f97316]" },
-  { label: "Medium", value: 5, color: "bg-chart-4", glow: "shadow-[0_0_6px_var(--chart-4)]" },
-  { label: "Low", value: 4, color: "bg-chart-3", glow: "shadow-[0_0_5px_var(--chart-3)]" },
-  { label: "Info", value: 0, color: "bg-chart-2", glow: "shadow-[0_0_5px_var(--chart-2)]" },
+  { label: "Medium", value: 5, color: "bg-yellow-500", glow: "shadow-[0_0_6px_#eab308]" },
+  { label: "Low", value: 4, color: "bg-green-500", glow: "shadow-[0_0_5px_#22c55e]" },
+  { label: "Info", value: 0, color: "bg-cyan-500", glow: "shadow-[0_0_5px_#06b6d4]" },
 ]
 
 const total = data.reduce((acc, curr) => acc + curr.value, 0)

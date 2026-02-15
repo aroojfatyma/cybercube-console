@@ -1,10 +1,11 @@
 "use client"
 
+/** Severity colors: Critical=Red, High=Orange, Medium=Yellow, Low=Green */
 const categories = [
   { label: "Network & Infrastructure", count: 156, severity: "critical", color: "bg-destructive", width: "70%" },
   { label: "Web & Application", count: 82, severity: "high", color: "bg-orange-500", width: "45%" },
-  { label: "Encryption & Trust", count: 43, severity: "medium", color: "bg-chart-4", width: "25%" },
-  { label: "Email Communication", count: 12, severity: "low", color: "bg-chart-3", width: "10%" },
+  { label: "Encryption & Trust", count: 43, severity: "medium", color: "bg-yellow-500", width: "25%" },
+  { label: "Email Communication", count: 12, severity: "low", color: "bg-green-500", width: "10%" },
 ]
 
 export function CategoryDistribution() {

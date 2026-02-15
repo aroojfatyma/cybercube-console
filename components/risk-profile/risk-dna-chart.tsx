@@ -1,10 +1,11 @@
 "use client"
 
+/** Security-first score scale: 0-30 Red, 31-60 Orange, 61-80 Yellow, 81-100 Green */
 const getScoreColor = (s: number) => {
-  if (s <= 30) return "var(--destructive)"
-  if (s <= 60) return "#f97316"
-  if (s <= 80) return "var(--chart-4)"
-  return "var(--chart-3)"
+  if (s <= 30) return "var(--destructive)" // Red
+  if (s <= 60) return "#f97316" // Orange
+  if (s <= 80) return "#eab308" // Yellow
+  return "#22c55e" // Green
 }
 
 const getScoreLabel = (s: number) => {
@@ -17,8 +18,8 @@ const getScoreLabel = (s: number) => {
 const getScoreBadgeClass = (s: number) => {
   if (s <= 30) return "bg-destructive/10 border-destructive/20 text-destructive"
   if (s <= 60) return "bg-orange-500/10 border-orange-500/20 text-orange-500"
-  if (s <= 80) return "bg-chart-4/10 border-chart-4/20 text-chart-4"
-  return "bg-chart-3/10 border-chart-3/20 text-chart-3"
+  if (s <= 80) return "bg-yellow-500/10 border-yellow-500/20 text-yellow-500"
+  return "bg-green-500/10 border-green-500/20 text-green-500"
 }
 
 export function RiskDNAChart() {
@@ -39,7 +40,7 @@ export function RiskDNAChart() {
           </span>
           <span className="text-[10px] text-muted-foreground mt-1.5 uppercase tracking-wider">Posture</span>
           <span className="text-xs text-muted-foreground mt-1.5 flex items-center gap-1">
-            <span className="text-chart-3">▲</span> 4% from last week
+            <span className="text-green-500">▲</span> 4% from last week
           </span>
         </div>
 
