@@ -9,9 +9,13 @@ const topRisks = [
   { label: "Weak DMARC Policy", severity: "Medium", color: "text-yellow-500", bg: "bg-yellow-500/10 border-yellow-500/20" },
 ]
 
-const criticalCount = 0
+export interface ExecutiveSnapshotProps {
+  /** When > 0, shows red Critical Issues block; when 0, shows green No Critical Issues */
+  criticalCount?: number
+}
 
-export function ExecutiveSnapshot() {
+export function ExecutiveSnapshot({ criticalCount = 0 }: ExecutiveSnapshotProps) {
+  const hasCritical = criticalCount > 0
   return (
     <div className="dashboard-card h-full flex flex-col min-w-0">
       <h3 className="mb-4 text-lg font-semibold text-foreground">Executive Snapshot</h3>
@@ -26,7 +30,7 @@ export function ExecutiveSnapshot() {
           </div>
         </div>
 
-        {criticalCount > 0 ? (
+        {hasCritical ? (
           <div className="rounded-lg border border-destructive/20 bg-destructive/10 p-4 flex items-center justify-between">
             <div>
               <div className="text-2xl font-semibold tabular-nums text-destructive">{criticalCount}</div>

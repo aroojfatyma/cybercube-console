@@ -1,4 +1,4 @@
-export { ExecutiveSnapshot } from "./executive-snapshot"
+export { ExecutiveSnapshot, type ExecutiveSnapshotProps } from "./executive-snapshot"
 export { RiskDNAChart } from "./risk-dna-chart"
 export { SeverityBreakdown } from "./severity-breakdown"
 export { CategoryDistribution } from "./category-distribution"
