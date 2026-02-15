@@ -25,6 +25,7 @@ export const CREDIT_LIMIT_MESSAGES: Record<string, string> = {
   'No rescan credits remaining.': 'issues_rescan',
   'Vendor limit reached for this subscription.': 'third_party_watchlist',
   'Takedown request limit reached.': 'takedown',
+  'You have no takedown credits remaining. Contact your administrator to request more.': 'takedown',
   'VVIP monitoring limit reached.': 'vvip_profile',
   'Custom analysis request limit reached.': 'custom_analysis',
 }
