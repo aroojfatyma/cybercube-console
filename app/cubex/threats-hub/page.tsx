@@ -860,8 +860,8 @@ export default function ThreatsHubPage() {
       }
       if (takedownBalance !== null && takedownBalance <= 0) {
         toast({
-          title: "Limit reached",
-          description: "Takedown request limit reached.",
+          title: "No takedown credits",
+          description: "You have no takedown credits remaining. Contact your administrator to request more.",
           variant: "destructive",
         })
         setIsRequestingTakedown(false)
@@ -876,9 +876,13 @@ export default function ThreatsHubPage() {
       )
 
       if (response.error) {
+        const errMsg = response.error || "Failed to request takedown"
+        const isCreditLimit = isCreditLimitError(errMsg)
         toast({
-          title: "Error",
-          description: response.error || "Failed to request takedown",
+          title: isCreditLimit ? "No takedown credits" : "Error",
+          description: isCreditLimit
+            ? "You have no takedown credits remaining. Contact your administrator to request more."
+            : errMsg,
           variant: "destructive",
         })
         setIsRequestingTakedown(false)
@@ -898,9 +902,12 @@ export default function ThreatsHubPage() {
     } catch (err: any) {
       console.error("Error requesting takedown:", err)
       const msg = err?.message || "Failed to request takedown"
+      const isCreditLimit = isCreditLimitError(msg)
       toast({
-        title: isCreditLimitError(msg) ? "Limit reached" : "Error",
-        description: msg,
+        title: isCreditLimit ? "No takedown credits" : "Error",
+        description: isCreditLimit
+          ? "You have no takedown credits remaining. Contact your administrator to request more."
+          : msg,
         variant: "destructive",
       })
     } finally {
@@ -1289,6 +1296,32 @@ export default function ThreatsHubPage() {
     if (isBulkRequestingTakedown) return
     setIsBulkRequestingTakedown(true)
     try {
+      // Pre-check: no takedown credits
+      const subRes = await apiClient.get<Array<{ id?: number | string }>>("/auth/me/subscriptions")
+      const subList = Array.isArray((subRes as { data?: unknown }).data) ? (subRes as { data: Array<{ id?: number | string }> }).data : []
+      let takedownBalance: number | null = null
+      for (const sub of subList) {
+        const subId = sub.id != null ? String(sub.id) : null
+        if (!subId) continue
+        const balRes = await apiClient.get<Array<{ creditType?: string; balance?: number; remaining?: number }>>(`/subscriptions/${subId}/credits/balances`)
+        const balances = Array.isArray((balRes as { data?: unknown }).data) ? (balRes as { data: Array<{ creditType?: string; balance?: number; remaining?: number }> }).data : []
+        const takedown = balances.find((b) => (b.creditType ?? "").toLowerCase() === "takedown")
+        if (takedown != null) {
+          const rem = takedown.remaining ?? takedown.balance
+          takedownBalance = typeof rem === "number" ? rem : 0
+          break
+        }
+      }
+      if (takedownBalance !== null && takedownBalance <= 0) {
+        toast({
+          title: "No takedown credits",
+          description: "You have no takedown credits remaining. Contact your administrator to request more.",
+          variant: "destructive",
+        })
+        setIsBulkRequestingTakedown(false)
+        return
+      }
+
       const results = await Promise.allSettled(
         incidentIds.map((incidentId) =>
           apiClient.patch(
@@ -1304,13 +1337,20 @@ export default function ThreatsHubPage() {
         (r) => r.status === "fulfilled" && !r.value.error,
       ).length
       const failCount = incidentIds.length - successCount
+      const anyCreditLimitFailure = results.some(
+        (r) => r.status === "fulfilled" && r.value?.error && isCreditLimitError(r.value.error),
+      )
+
+      const description =
+        failCount === 0
+          ? `Takedown requested for ${successCount} incident(s). Status updated to "work in progress".`
+          : anyCreditLimitFailure
+            ? `Takedown requested for ${successCount} incident(s), ${failCount} failed. You have no takedown credits remaining—contact your administrator to request more.`
+            : `Takedown requested for ${successCount} incident(s), ${failCount} failed.`
 
       toast({
-        title: failCount === 0 ? "Success" : "Partial success",
-        description:
-          failCount === 0
-            ? `Takedown requested for ${successCount} incident(s). Status updated to "work in progress".`
-            : `Takedown requested for ${successCount} incident(s), ${failCount} failed.`,
+        title: failCount === 0 ? "Success" : failCount === incidentIds.length && anyCreditLimitFailure ? "No takedown credits" : "Partial success",
+        description,
         variant: failCount === incidentIds.length ? "destructive" : "default",
       })
     } finally {

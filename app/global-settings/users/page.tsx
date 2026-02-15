@@ -999,9 +999,6 @@ export default function GlobalUsersPage() {
                                     Delete
                                   </Button>
                                 )}
-                                <Button size="sm" variant="ghost">
-                                  Suspend
-                                </Button>
                               </div>
                             </TableCell>
                           </TableRow>
@@ -1171,9 +1168,6 @@ export default function GlobalUsersPage() {
                                     Delete
                                   </Button>
                                 )}
-                                <Button size="sm" variant="ghost">
-                                  Suspend
-                                </Button>
                               </div>
                             </TableCell>
                           </TableRow>
