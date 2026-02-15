@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useCallback } from "react"
 import { fetchWithAuth } from "@/lib/utils"
-import { getPublishedSince } from "./utils"
+import { getTimeRangeParams } from "./utils"
 import type { LandscapeData, FilterOptions, ClaimListItem } from "./types"
 import "./threat-landscape-dashboard.css"
 import Header from "./Header"
@@ -13,8 +13,20 @@ import FloatingCardsLeft from "./FloatingCardsLeft"
 import FloatingCardsRight from "./FloatingCardsRight"
 import ClaimDetailModal from "./ClaimDetailModal"
 
+function defaultCustomDates(): { customDateStart: string; customDateEnd: string } {
+  const end = new Date()
+  const start = new Date()
+  start.setDate(start.getDate() - 30)
+  return {
+    customDateStart: start.toISOString().slice(0, 10),
+    customDateEnd: end.toISOString().slice(0, 10),
+  }
+}
+
 const DEFAULT_FILTERS = {
   timeRange: "7d",
+  customDateStart: "",
+  customDateEnd: "",
   region: "all",
   country: "all",
   industry: "all",
@@ -30,16 +42,31 @@ export default function ThreatLandscapeDashboard() {
     countries: [],
     industries: [],
   })
-  const [filters, setFilters] = useState(DEFAULT_FILTERS)
+  const [filters, setFilters] = useState(() => ({
+    ...DEFAULT_FILTERS,
+    ...defaultCustomDates(),
+  }))
   const [selectedClaim, setSelectedClaim] = useState<ClaimListItem | null>(null)
 
   const fetchLandscape = useCallback(async () => {
     setLoading(true)
     setError(null)
     try {
+      const timeParams =
+        filters.timeRange === "custom" && filters.customDateStart && filters.customDateEnd
+          ? getTimeRangeParams(
+              filters.timeRange,
+              filters.customDateStart,
+              filters.customDateEnd
+            )
+          : getTimeRangeParams(filters.timeRange)
+
       const params = new URLSearchParams({
-        publishedSince: getPublishedSince(filters.timeRange).toString(),
+        publishedSince: timeParams.publishedSince.toString(),
       })
+      if (timeParams.publishedUntil != null) {
+        params.set("publishedUntil", timeParams.publishedUntil.toString())
+      }
       if (filters.region !== "all") params.append("victimRegion", filters.region)
       if (filters.country !== "all") params.append("country", filters.country)
       if (filters.industry !== "all") params.append("victimIndustry", filters.industry)
@@ -57,7 +84,15 @@ export default function ThreatLandscapeDashboard() {
     } finally {
       setLoading(false)
     }
-  }, [filters.timeRange, filters.region, filters.country, filters.industry, filters.category])
+  }, [
+    filters.timeRange,
+    filters.customDateStart,
+    filters.customDateEnd,
+    filters.region,
+    filters.country,
+    filters.industry,
+    filters.category,
+  ])
 
   useEffect(() => {
     fetchLandscape()
@@ -81,7 +116,13 @@ export default function ThreatLandscapeDashboard() {
   }, [])
 
   const handleFilterChange = useCallback((key: keyof typeof filters, value: string) => {
-    setFilters((prev) => ({ ...prev, [key]: value }))
+    setFilters((prev) => {
+      const next = { ...prev, [key]: value }
+      if (key === "timeRange" && value === "custom" && (!prev.customDateStart || !prev.customDateEnd)) {
+        return { ...next, ...defaultCustomDates() }
+      }
+      return next
+    })
   }, [])
 
   if (error) {
