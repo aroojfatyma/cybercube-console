@@ -841,14 +841,6 @@ export default function LeaksPage() {
               )}
             >
               <div className="flex flex-col gap-4">
-                <div className="flex items-baseline gap-2">
-                  <span className={cn("text-4xl font-bold tabular-nums tracking-tight", colors.metric)}>
-                    {count}
-                  </span>
-                  <span className={cn("text-sm font-medium", colors.textMuted)}>
-                    {count === 1 ? "record" : "records"}
-                  </span>
-                </div>
                 <div className="flex items-center gap-3">
                   <div className={cn(
                     "flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border",
@@ -860,6 +852,14 @@ export default function LeaksPage() {
                     <p className={cn("text-sm font-semibold", colors.text)}>{category.name}</p>
                     <p className={cn("text-xs", colors.textMuted)}>{category.description}</p>
                   </div>
+                </div>
+                <div className="flex items-baseline gap-2">
+                  <span className={cn("text-4xl font-bold tabular-nums tracking-tight", colors.metric)}>
+                    {count}
+                  </span>
+                  <span className={cn("text-sm font-medium", colors.textMuted)}>
+                    {count === 1 ? "record" : "records"}
+                  </span>
                 </div>
               </div>
             </button>
