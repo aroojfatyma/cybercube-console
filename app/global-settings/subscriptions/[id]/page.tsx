@@ -23,6 +23,7 @@ import { extractDomainsFromRawData } from "@/lib/api-utils"
 import { subscriptionProductCatalog } from "@/lib/subscription-product-catalog"
 import { getCreditTypeLabel } from "@/lib/credit-constants"
 import { isValidPhone } from "@/lib/phone-utils"
+import { getFrontendBaseUrl } from "@/lib/app-url"
 import { toast } from "sonner"
 
 interface Subscription {
@@ -517,6 +518,7 @@ export default function SubscriptionDetailPage({ params }: { params: Promise<{ i
     }
     setIsInviting(true)
     try {
+      const frontendBaseUrl = getFrontendBaseUrl()
       const response = await apiClient.post(`/subscriptions/${subscriptionId}/users/invite`, {
         email: inviteEmail,
         phone: invitePhone,
@@ -527,6 +529,7 @@ export default function SubscriptionDetailPage({ params }: { params: Promise<{ i
             scopeId: Number(subscriptionId),
           },
         ],
+        ...(frontendBaseUrl && { frontendBaseUrl }),
       })
       if (response.error) {
         setInviteError(response.error)
@@ -696,7 +699,16 @@ export default function SubscriptionDetailPage({ params }: { params: Promise<{ i
           <h1 className="text-3xl font-bold">{subscription.name || 'Unnamed Subscription'}</h1>
           <p className="text-sm text-muted-foreground">Subscription ID {subscription.id || subscriptionId || 'N/A'}</p>
         </div>
-        <Badge variant={subscription.status === 'Active' ? 'default' : subscription.status === 'Draft' ? 'secondary' : 'destructive'}>
+        <Badge
+          variant={
+            (() => {
+              const s = (subscription.status || "").toLowerCase()
+              if (s === "active" || s === "poc") return "default"
+              if (s === "draft") return "secondary"
+              return "destructive"
+            })()
+          }
+        >
           {subscription.status || 'Active'}
         </Badge>
         <div className="ml-auto flex flex-wrap items-center gap-2">
@@ -757,11 +769,12 @@ export default function SubscriptionDetailPage({ params }: { params: Promise<{ i
                 <div className="mt-2">
                   <Badge
                     variant={
-                      (subscription.status || "").toLowerCase() === "active"
-                        ? "default"
-                        : (subscription.status || "").toLowerCase() === "draft"
-                          ? "secondary"
-                          : "outline"
+                      (() => {
+                        const s = (subscription.status || "").toLowerCase()
+                        if (s === "active" || s === "poc") return "default"
+                        if (s === "draft") return "secondary"
+                        return "outline"
+                      })()
                     }
                     className="text-sm"
                   >
@@ -1120,8 +1133,17 @@ export default function SubscriptionDetailPage({ params }: { params: Promise<{ i
 
         <TabsContent value="users" className="mt-4 space-y-4">
           <Card>
-            <CardHeader>
+            <CardHeader className="flex flex-row items-center justify-between space-y-0">
               <CardTitle>Subscription Users</CardTitle>
+              {canEditSubscription && (() => {
+                const s = (subscription?.status || '').toLowerCase()
+                if (s !== 'active' && s !== 'poc') return null
+                return (
+                  <Button size="sm" onClick={() => setIsInviteDialogOpen(true)}>
+                    Invite User
+                  </Button>
+                )
+              })()}
             </CardHeader>
             <CardContent>
               <div className="rounded-lg border border-border bg-card/60">

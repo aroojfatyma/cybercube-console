@@ -24,6 +24,7 @@ import { apiClient } from "@/lib/api-client"
 import { extractArrayData, extractDomainsFromRawData } from "@/lib/api-utils"
 import { subscriptionProductCatalog } from "@/lib/subscription-product-catalog"
 import { getPhoneCountryOptions } from "@/lib/phone-utils"
+import { getFrontendBaseUrl } from "@/lib/app-url"
 import { toast } from "sonner"
 import { useAuth } from "@/contexts/auth-context"
 import { usePermissions } from "@/hooks/use-permissions"
@@ -243,14 +244,14 @@ export default function GlobalUsersPage() {
     fetchSubscriptions()
   }, [fetchUsers, fetchSubscriptions])
 
-  // Set initial subscription when subscriptions are loaded
+  // Set initial subscription when subscriptions are loaded (active or POC so invite is allowed)
   useEffect(() => {
     if (subscriptions.length > 0 && !clientSubscription) {
-      // Try to find an Active subscription first, then any subscription
-      const firstActiveSub = subscriptions.find(sub => 
-        (sub.status || '').toLowerCase() === 'active'
+      const statusLower = (s: { status?: string }) => (s.status || '').toLowerCase()
+      const firstInviteableSub = subscriptions.find(sub =>
+        statusLower(sub) === 'active' || statusLower(sub) === 'poc'
       )
-      const firstSub = firstActiveSub || subscriptions[0]
+      const firstSub = firstInviteableSub || subscriptions[0]
       if (firstSub) {
         setClientSubscription(firstSub.name || "")
         setClientSubscriptionId(firstSub.id || "")
@@ -368,11 +369,12 @@ export default function GlobalUsersPage() {
   const resetWizard = () => {
     setUserType("")
     setStepIndex(0)
-    // Reset client subscription to first available active subscription, or any subscription
-    const firstActiveSub = subscriptions.find(sub => 
-      (sub.status || '').toLowerCase() === 'active'
+    // Reset client subscription to first active or POC (both allow invite), or any subscription
+    const statusLower = (s: { status?: string }) => (s.status || '').toLowerCase()
+    const firstInviteableSub = subscriptions.find(sub =>
+      statusLower(sub) === 'active' || statusLower(sub) === 'poc'
     )
-    const firstSub = firstActiveSub || subscriptions[0]
+    const firstSub = firstInviteableSub || subscriptions[0]
     setClientSubscription(firstSub?.name || "")
     setClientSubscriptionId(firstSub?.id || "")
     setInternalSubscription("")
@@ -840,12 +842,13 @@ export default function GlobalUsersPage() {
               setIsCreateOpen(true)
               setUserType(isClientByRole ? "client" : (activeTab === "internal" ? "internal" : "client"))
               setStepIndex(0)
-              // Set initial subscription for client users
+              // Set initial subscription for client users (active or POC both allow invite)
               if (isClientByRole || activeTab === "client") {
-                const firstActiveSub = subscriptions.find(sub => 
-                  (sub.status || '').toLowerCase() === 'active'
+                const statusLower = (s: { status?: string }) => (s.status || '').toLowerCase()
+                const firstInviteableSub = subscriptions.find(sub =>
+                  statusLower(sub) === 'active' || statusLower(sub) === 'poc'
                 )
-                const firstSub = firstActiveSub || subscriptions[0]
+                const firstSub = firstInviteableSub || subscriptions[0]
                 setClientSubscription(firstSub?.name || "")
                 setClientSubscriptionId(firstSub?.id || "")
               }
@@ -2055,6 +2058,7 @@ export default function GlobalUsersPage() {
                             const socialProfiles = clientSocials
                               .filter((s) => s.value && s.value.startsWith("http"))
                               .map((s) => ({ type: s.id === "linkedin" ? "linkedin" : s.id === "twitter" ? "twitter" : s.label.toLowerCase(), url: s.value }))
+                            const frontendBaseUrl = getFrontendBaseUrl()
                             const response = await apiClient.post(`/subscriptions/${clientSubscriptionId}/users/invite`, {
                               email: clientEmail,
                               phone: (clientPhoneCountryCode && clientPhoneNumber ? `${clientPhoneCountryCode} ${clientPhoneNumber}` : undefined) || clientPhone,
@@ -2066,6 +2070,7 @@ export default function GlobalUsersPage() {
                               socialProfiles: socialProfiles.length ? socialProfiles : undefined,
                               role: role,
                               scopeBindings: scopeBindings,
+                              ...(frontendBaseUrl && { frontendBaseUrl }),
                             })
                             
                             if (response.error) {

@@ -265,11 +265,13 @@ export default function LoginPage() {
                 {/* Centered Logo + Text */}
                 <div className="flex flex-col items-center justify-center">
                   <Image
-                    src="/cyber-cube-logo.png"
-                    alt="CyberCube Logo"
-                    width={140}
-                    height={120}
-                    className="object-contain block mb-0 w-[140px] h-[120px]"
+                    src="/cybercube-logo-console.svg"
+                    alt="CyberCube"
+                    width={199}
+                    height={84}
+                    className="object-contain block mb-0 w-full max-w-[180px] h-auto"
+                    priority
+                    unoptimized
                   />
                   <p className="text-xs uppercase tracking-[0.4em] text-muted-foreground mt-4">
                     CyberCube

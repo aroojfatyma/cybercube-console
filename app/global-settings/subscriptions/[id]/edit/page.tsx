@@ -114,7 +114,7 @@ function buildProductStateFromModuleAccesses(moduleAccesses: Array<{ product?: s
       product.name,
       {
         enabled: false,
-        expanded: product.name === "CubeX",
+        expanded: false,
         modules: product.modules.reduce<Record<string, boolean>>((acc, m) => {
           acc[m.key] = false
           return acc
@@ -128,6 +128,7 @@ function buildProductStateFromModuleAccesses(moduleAccesses: Array<{ product?: s
       ma.product === "EASM" ? "CubeSight" : ma.product === "DRP" ? "CubeX" : ma.product === "CUBEINTEL" ? "CubeIntel" : ma.product ?? ""
     if (base[productName]) {
       base[productName].enabled = true
+      base[productName].expanded = true
       if (ma.subModules && Array.isArray(ma.subModules)) {
         ma.subModules.forEach((subModule: string) => {
           if (Object.prototype.hasOwnProperty.call(base[productName].modules, subModule)) {

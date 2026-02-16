@@ -86,15 +86,16 @@ export type SubscriptionWizardState = {
   availableOrganizations: any[]
 }
 
+/** All products disabled, sections collapsed, no modules enabled (subscription creation default). */
 const defaultProductState = () =>
   Object.fromEntries(
     subscriptionProductCatalog.map((product) => [
       product.name,
       {
-        enabled: product.name === "CubeX",
-        expanded: product.name === "CubeX",
+        enabled: false,
+        expanded: false,
         modules: product.modules.reduce<Record<string, boolean>>((acc, m) => {
-          acc[m.key] = product.name === "CubeX"
+          acc[m.key] = false
           return acc
         }, {}),
       },
@@ -573,12 +574,23 @@ export function SubscriptionWizard({
                         <CardTitle className="text-base">{product.label}</CardTitle>
                         <Switch
                           checked={current?.enabled ?? false}
-                          onCheckedChange={(checked) =>
-                            setProductState((prev) => ({
-                              ...prev,
-                              [product.name]: { ...prev[product.name], enabled: checked },
-                            }))
-                          }
+                          onCheckedChange={(checked) => {
+                            setProductState((prev) => {
+                              const allModulesOn = product.modules.reduce<Record<string, boolean>>((acc, m) => {
+                                acc[m.key] = checked
+                                return acc
+                              }, {})
+                              return {
+                                ...prev,
+                                [product.name]: {
+                                  ...prev[product.name],
+                                  enabled: checked,
+                                  expanded: checked,
+                                  modules: allModulesOn,
+                                },
+                              }
+                            })
+                          }}
                         />
                       </CardHeader>
                       <CardContent className="space-y-3">

@@ -832,8 +832,8 @@ function CompleteInviteContent() {
 
   if (step === 'loading') {
     return (
-      <div className="h-screen overflow-hidden login-page-bg">
-        <div className="relative h-full login-page-gradient">
+      <div className="min-h-screen overflow-y-auto overflow-x-hidden login-page-bg">
+        <div className="relative min-h-full login-page-gradient">
           <div className="radar-scan-bg">
             <div className="radar-blips" />
           </div>
@@ -849,23 +849,25 @@ function CompleteInviteContent() {
   }
 
   return (
-    <div className="h-screen overflow-hidden login-page-bg">
-      <div className="relative h-full login-page-gradient">
+    <div className="min-h-screen overflow-y-auto overflow-x-hidden login-page-bg">
+      <div className="relative min-h-full login-page-gradient">
         <div className="radar-scan-bg">
           <div className="radar-blips" />
         </div>
 
-        <main className="relative z-10 flex min-h-screen items-center justify-center px-6 py-14">
-          <div className="w-full max-w-md space-y-8">
+        <main className="relative z-10 flex min-h-full flex-col items-center justify-start px-4 sm:px-6 py-8 pb-16">
+          <div className="w-full max-w-md flex flex-col space-y-8">
             {/* Logo and Title */}
             <div className="text-center space-y-4">
-              <div className="flex justify-center">
+              <div className="flex justify-center items-center min-h-12">
                 <Image
-                  src="/cyber-cube-logo.png"
-                  alt="CyberCube Logo"
-                  width={140}
-                  height={120}
-                  className="object-contain block w-[140px] h-[120px]"
+                  src="/cybercube-logo-console.svg"
+                  alt="CyberCube"
+                  width={199}
+                  height={84}
+                  className="object-contain w-full max-w-[180px] h-auto"
+                  priority
+                  unoptimized
                 />
               </div>
               <div className="space-y-2">
@@ -1070,25 +1072,68 @@ function CompleteInviteContent() {
                     </div>
                   </form>
                 ) : step === 'totp' ? (
-                  <div className="space-y-4">
+                  <div className="space-y-5">
+                    {/* What this is & steps */}
+                    <div className="rounded-lg border border-border/60 bg-muted/30 p-4 space-y-3 text-left">
+                      <p className="text-sm font-medium text-foreground">
+                        What is this QR code?
+                      </p>
+                      <p className="text-sm text-muted-foreground leading-relaxed">
+                        This QR code links your account to a two-factor authentication (2FA) app. After scanning, the app will generate temporary 6-digit codes that you’ll enter when signing in to keep your account secure.
+                      </p>
+                      <p className="text-sm font-medium text-foreground pt-1">
+                        Steps to complete setup
+                      </p>
+                      <ol className="text-sm text-muted-foreground space-y-1.5 list-decimal list-inside leading-relaxed">
+                        <li>Open one of the supported authenticator apps on your phone (see below).</li>
+                        <li>Scan this QR code with the app, or enter the secret key manually.</li>
+                        <li>Tap &quot;I&apos;ve Scanned the QR Code&quot; below, then enter the 6-digit code the app shows you.</li>
+                      </ol>
+                    </div>
+
+                    {/* Supported authenticator apps */}
+                    <div className="space-y-2">
+                      <p className="text-sm font-medium text-foreground text-center sm:text-left">
+                        Works with these apps
+                      </p>
+                      <div className="flex flex-wrap justify-center sm:justify-start gap-3">
+                        {[
+                          { name: 'Google Authenticator', initial: 'G', color: 'bg-[#4285F4]/15 text-[#4285F4] border-[#4285F4]/40' },
+                          { name: 'Microsoft Authenticator', initial: 'M', color: 'bg-[#00A4EF]/15 text-[#00A4EF] border-[#00A4EF]/40' },
+                          { name: 'Authy', initial: 'A', color: 'bg-emerald-500/15 text-emerald-600 border-emerald-500/40' },
+                        ].map((app) => (
+                          <div
+                            key={app.name}
+                            className={`inline-flex items-center gap-2 rounded-lg border px-3 py-2 text-sm font-medium ${app.color}`}
+                            title={app.name}
+                          >
+                            <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-background/80 text-base font-bold shadow-sm">
+                              {app.initial}
+                            </span>
+                            <span>{app.name}</span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+
                     <div className="space-y-4">
                       {/* QR Code */}
                       <div className="flex flex-col items-center">
-                        <div className="bg-white p-4 rounded-lg border-2 border-border">
+                        <div className="bg-white p-4 rounded-lg border-2 border-border shrink-0">
                           {qrCode ? (
                             <img
                               src={qrCode}
                               alt="TOTP QR Code"
-                              className="w-64 h-64"
+                              className="w-64 h-64 max-w-[min(16rem,100%)] max-h-64 object-contain"
                             />
                           ) : (
-                            <div className="w-64 h-64 flex items-center justify-center bg-muted">
+                            <div className="w-64 h-64 max-w-[min(16rem,100%)] flex items-center justify-center bg-muted">
                               <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
                             </div>
                           )}
                         </div>
                         <p className="text-sm text-muted-foreground text-center mt-2 max-w-sm">
-                          Scan this QR code with your authenticator app (Google Authenticator, Authy, or Microsoft Authenticator)
+                          Scan the QR code with your authenticator app, or use the secret key below for manual entry.
                         </p>
                       </div>
 
@@ -1119,13 +1164,13 @@ function CompleteInviteContent() {
                         </div>
                       )}
 
-                      <div className="space-y-2">
+                      <div className="space-y-2 pt-2">
                         <Button
                           type="button"
-                          className="w-full h-11 font-semibold bg-primary hover:bg-primary/90"
+                          className="w-full min-h-11 py-3 font-semibold bg-primary hover:bg-primary/90"
                           onClick={() => setStep('verify-totp')}
                         >
-                          <ShieldCheck className="mr-2 h-4 w-4" />
+                          <ShieldCheck className="mr-2 h-4 w-4 shrink-0" />
                           I've Scanned the QR Code
                         </Button>
                       </div>
@@ -1136,7 +1181,7 @@ function CompleteInviteContent() {
             </Card>
 
             {/* Copyright */}
-            <div className="text-center">
+            <div className="text-center shrink-0">
               <p className="text-muted-foreground text-sm">© {new Date().getFullYear()} CyberCube. All rights reserved.</p>
             </div>
           </div>
