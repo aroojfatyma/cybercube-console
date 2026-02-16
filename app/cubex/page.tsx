@@ -36,6 +36,7 @@ import {
   MTTRGauge,
 } from "@/components/cubex-dashboard"
 import { useLeakCounts } from "@/hooks/use-leak-counts"
+import { useWorkspaceMonitoringCount } from "@/hooks/use-workspace-monitoring-count"
 // Type distribution chart colors (categories mapped from incident.type)
 const typeDistributionColors: Record<string, string> = {
   "Social Media": "#8b5cf6",
@@ -302,6 +303,8 @@ export default function CubeXDashboardPage() {
     }
   }, [mounted, dateFilterMode, customStartDate, customEndDate])
 
+  const { count: workspaceMonitoringCount } = useWorkspaceMonitoringCount(fromDate, toDate)
+
   const baseLinkParams = useMemo(
     () => ({
       // Only include orgIds after mount to prevent hydration mismatch
@@ -373,21 +376,21 @@ export default function CubeXDashboardPage() {
       },
       {
         label: "Active Monitoring",
-        value: monitoredIncidents,
+        value: workspaceMonitoringCount,
         angle: 315,
         glowColor: "oklch(0.85 0.2 85)",
-        href: threatHubBaseLink,
+        href: buildDashboardLink({ page: "workspace", ...baseLinkParams, status: "Monitoring" }),
       },
     ],
     [
       baseLinkParams,
       criticalSeverityCount,
       highSeverityCount,
-      monitoredIncidents,
       statusCards,
       takedownCompletedCount,
       threatHubBaseLink,
       totalIncidents,
+      workspaceMonitoringCount,
     ],
   )
 

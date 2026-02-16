@@ -236,11 +236,18 @@ export default function GlobalOrganizationsPage() {
   }
 
   const getOrgIdForUrl = (org: Organization): string | null => {
-    // Get the numeric ID for URL usage (must be numeric)
-    const id = org.id || org.organization_id || org.org_id
-    if (id == null) return null
-    // Convert to string - backend ParseIntPipe will validate it's numeric
-    return String(id)
+    // Use only numeric id for GET /organizations/:id (backend accepts id or org_id, but numeric is reliable)
+    let numericId: number | null =
+      org.id != null && typeof org.id === 'number'
+        ? org.id
+        : typeof org.organization_id === 'number'
+          ? org.organization_id
+          : null
+    if (numericId == null && typeof org.organization_id === 'string' && /^\d+$/.test(org.organization_id)) {
+      numericId = parseInt(org.organization_id, 10)
+    }
+    if (numericId == null || !Number.isInteger(numericId) || numericId <= 0) return null
+    return String(numericId)
   }
 
   const getOrgName = (org: Organization) => {

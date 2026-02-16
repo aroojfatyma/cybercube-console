@@ -20,6 +20,8 @@ import type { FilterOptions } from "./types"
 
 type Filters = {
   timeRange: string
+  customDateStart: string
+  customDateEnd: string
   region: string
   country: string
   industry: string
@@ -30,6 +32,7 @@ const TIME_OPTIONS = [
   { value: "7d", label: "Last 7 days" },
   { value: "30d", label: "Last 30 days" },
   { value: "90d", label: "Last 90 days" },
+  { value: "custom", label: "Custom range" },
 ]
 
 const CATEGORY_OPTIONS = [
@@ -162,11 +165,35 @@ function Header({
           value={filters.timeRange}
           onChange={(e) => onFilterChange("timeRange", e.target.value)}
           disabled={loading}
+          aria-label="Time range"
         >
           {TIME_OPTIONS.map((o) => (
             <option key={o.value} value={o.value}>{o.label}</option>
           ))}
         </select>
+        {filters.timeRange === "custom" && (
+          <div className="custom-range-inputs">
+            <input
+              type="date"
+              className="filter-select"
+              value={filters.customDateStart}
+              onChange={(e) => onFilterChange("customDateStart", e.target.value)}
+              disabled={loading}
+              aria-label="From date"
+              max={filters.customDateEnd || undefined}
+            />
+            <span className="custom-range-sep" aria-hidden>→</span>
+            <input
+              type="date"
+              className="filter-select"
+              value={filters.customDateEnd}
+              onChange={(e) => onFilterChange("customDateEnd", e.target.value)}
+              disabled={loading}
+              aria-label="To date"
+              min={filters.customDateStart || undefined}
+            />
+          </div>
+        )}
         <SearchableFilter
           filterKey="region"
           label="All Regions"

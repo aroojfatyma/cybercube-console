@@ -2,7 +2,6 @@
 
 import { useEffect, useMemo, useState, useCallback, useRef } from "react"
 import { useTheme } from "next-themes"
-import { Badge } from "@/components/ui/badge"
 import { apiClient } from "@/lib/api-client"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
@@ -565,7 +564,9 @@ export default function LeaksPage() {
   // Get theme-aware colors for each card category
   const getCardColors = (categoryId: InfostealerType, isActive: boolean) => {
     const isLight = theme === "cyber-light"
-    
+    // Single prominent color for the metric number across all cards (key result at a glance)
+    const metric = isLight ? "text-[#6B21A8]" : "text-[#C084FC]"
+
     if (categoryId === "EMPLOYEE") {
       // Employees: dark purplish-blue background, magenta icon
       return {
@@ -574,8 +575,7 @@ export default function LeaksPage() {
         border: isActive 
           ? (isLight ? "border-[#C084FC]/40" : "border-[#C084FC]/60")
           : (isLight ? "border-[#D4C5E8]/50" : "border-[#3A3A5A]/70"),
-        badgeBg: isLight ? "bg-[#C084FC]/30" : "bg-[#3A3A5A]",
-        badgeText: isLight ? "text-[#6B21A8]" : "text-white",
+        metric,
         text: isLight ? "text-[#1E1B4B]" : "text-white",
         textMuted: isLight ? "text-[#6B21A8]/70" : "text-white/70"
       }
@@ -587,8 +587,7 @@ export default function LeaksPage() {
         border: isActive
           ? (isLight ? "border-[#C084FC]/40" : "border-[#C084FC]/60")
           : (isLight ? "border-[#E8D4C0]/50" : "border-[#6B4A3A]/70"),
-        badgeBg: isLight ? "bg-[#C084FC]/30" : "bg-[#6B4A3A]",
-        badgeText: isLight ? "text-[#6B21A8]" : "text-white",
+        metric,
         text: isLight ? "text-[#78350F]" : "text-white",
         textMuted: isLight ? "text-[#78350F]/70" : "text-white/70"
       }
@@ -600,12 +599,7 @@ export default function LeaksPage() {
         border: isActive
           ? (isLight ? "border-[#4A9B6E]/60" : "border-[#8A9AFF]/60") // Light blue/purple border when active
           : (isLight ? "border-[#C8E6D4]/50" : "border-[#3A5A4A]/70"),
-        badgeBg: isActive 
-          ? (isLight ? "bg-[#6C7DD7]/40" : "bg-[#6C7DD7]") // Muted light purple/blue when active
-          : (isLight ? "bg-[#4A9B6E]/30" : "bg-[#3A5A4A]"),
-        badgeText: isActive 
-          ? (isLight ? "text-[#4C1D95]" : "text-white")
-          : (isLight ? "text-[#065F46]" : "text-white"),
+        metric,
         text: isLight ? "text-[#065F46]" : "text-white",
         textMuted: isLight ? "text-[#065F46]/70" : "text-white/70"
       }
@@ -840,35 +834,33 @@ export default function LeaksPage() {
               type="button"
               onClick={() => handleCategorySelect(category.id)}
               className={cn(
-                "relative rounded-xl p-4 text-left transition-all",
+                "relative rounded-xl p-5 text-left transition-all",
                 colors.bg,
                 isActive ? "border-2 shadow-sm" : "border",
                 colors.border
               )}
             >
-              <div className="flex items-center justify-between">
+              <div className="flex flex-col gap-4">
                 <div className="flex items-center gap-3">
                   <div className={cn(
-                    "flex h-10 w-10 items-center justify-center rounded-lg border",
+                    "flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border",
                     theme === "cyber-light" ? "border-black/10 bg-white/20" : "border-white/10 bg-white/5"
                   )}>
                     <Icon className={cn("h-5 w-5", colors.icon)} />
                   </div>
-                  <div>
+                  <div className="min-w-0">
                     <p className={cn("text-sm font-semibold", colors.text)}>{category.name}</p>
                     <p className={cn("text-xs", colors.textMuted)}>{category.description}</p>
                   </div>
                 </div>
-                <Badge className={cn(
-                  colors.badgeBg, 
-                  colors.badgeText, 
-                  "border-0 font-semibold min-w-[2rem] h-8 px-3 text-sm flex items-center justify-center rounded-md"
-                )}>
-                  {count}
-                </Badge>
-              </div>
-              <div className={cn("mt-4 text-xs", colors.textMuted)}>
-                {count} {count === 1 ? "record" : "records"} found
+                <div className="flex items-baseline gap-2">
+                  <span className={cn("text-4xl font-bold tabular-nums tracking-tight", colors.metric)}>
+                    {count}
+                  </span>
+                  <span className={cn("text-sm font-medium", colors.textMuted)}>
+                    {count === 1 ? "record" : "records"}
+                  </span>
+                </div>
               </div>
             </button>
           )

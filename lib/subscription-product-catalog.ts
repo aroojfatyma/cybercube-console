@@ -40,6 +40,7 @@ const CUBESIGHT_MODULES: SubscriptionModule[] = [
 /** CubeX (DRP) – matches cubex-sidebar.tsx */
 const CUBEX_MODULES: SubscriptionModule[] = [
   { key: "dashboard", label: "Dashboard" },
+  { key: "workspace", label: "Workspace" },
   { key: "threats_hub", label: "Threats Hub" },
   { key: "leaks", label: "Leaks" },
   { key: "on_demand_analysis", label: "On-Demand Analysis" },

@@ -59,8 +59,7 @@ interface Organization {
 export default function OrganizationDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const router = useRouter()
   const urlParams = useParams()
-  const { canEditOrganization } = usePermissions()
-  const { isClient: isClientUser } = usePermissions()
+  const { canEditOrganization, isClient: isClientUser } = usePermissions()
   const { profile, isLoading: profileLoading } = useCurrentUserProfile()
   const idFromRoute = (urlParams?.id as string) ?? null
   const [activeTab, setActiveTab] = useState("overview")
@@ -130,7 +129,11 @@ export default function OrganizationDetailPage({ params }: { params: Promise<{ i
         const response = await apiClient.get<Organization>(`/organizations/${resolvedParams.id}`)
         
         if (response.error) {
-          toast.error(response.error || 'Failed to fetch organization')
+          const isForbidden = response.status === 403 || /access|forbidden/i.test(response.error)
+          const msg = isForbidden
+            ? 'You do not have access to this organization.'
+            : (response.error || 'Failed to fetch organization')
+          toast.error(msg)
           router.push('/global-settings/organizations')
         } else if (response.data) {
           setOrganization(response.data)

@@ -43,7 +43,8 @@ function getSubscriptionName(sub: SubscriptionOption): string {
 function getSubscriptionLabel(sub: SubscriptionOption): string {
   const name = getSubscriptionName(sub)
   const status = (sub.status || "").toLowerCase()
-  if (status && status !== "active") {
+  // Show status suffix for non-active (active and POC are "inviteable" and don't need suffix for clarity)
+  if (status && status !== "active" && status !== "poc") {
     return `${name} (${sub.status})`
   }
   return name
@@ -71,17 +72,26 @@ export function SearchableSubscriptionSelect({
     })
   }, [subscriptions])
 
-  const activeSubs = React.useMemo(
-    () => uniqueSubscriptions.filter((sub) => (sub.status || "").toLowerCase() === "active"),
+  // Active and POC subscriptions first (both allow inviting users), then others
+  const inviteableSubs = React.useMemo(
+    () =>
+      uniqueSubscriptions.filter((sub) => {
+        const s = (sub.status || "").toLowerCase()
+        return s === "active" || s === "poc"
+      }),
     [uniqueSubscriptions]
   )
   const otherSubs = React.useMemo(
-    () => uniqueSubscriptions.filter((sub) => (sub.status || "").toLowerCase() !== "active"),
+    () =>
+      uniqueSubscriptions.filter((sub) => {
+        const s = (sub.status || "").toLowerCase()
+        return s !== "active" && s !== "poc"
+      }),
     [uniqueSubscriptions]
   )
   const sortedSubscriptions = React.useMemo(
-    () => [...activeSubs, ...otherSubs],
-    [activeSubs, otherSubs]
+    () => [...inviteableSubs, ...otherSubs],
+    [inviteableSubs, otherSubs]
   )
 
   const displayValue = value
