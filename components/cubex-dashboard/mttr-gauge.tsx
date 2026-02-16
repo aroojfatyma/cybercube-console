@@ -1,10 +1,7 @@
 "use client"
 
 import { Card } from "@/components/ui/card"
-
-const MOCK_MTTR_HOURS = 6.2
-const MOCK_TREND_PERCENT = -12
-const MOCK_FILL_PERCENT = 0.65
+import { Badge } from "@/components/ui/badge"
 
 export type MTTRGaugeData = {
   mttrHours?: number
@@ -14,14 +11,15 @@ export type MTTRGaugeData = {
 }
 
 type MTTRGaugeProps = {
-  /** When provided, uses live data; otherwise mock */
+  /** When provided, uses live data; otherwise shows placeholder (no mock numbers) */
   data?: MTTRGaugeData | null
 }
 
 export function MTTRGauge({ data = null }: MTTRGaugeProps) {
-  const mttrHours = data?.mttrHours ?? MOCK_MTTR_HOURS
-  const trendPercent = data?.trendPercent ?? MOCK_TREND_PERCENT
-  const fillPercent = data?.fillPercent ?? MOCK_FILL_PERCENT
+  const hasData = data != null && typeof data.mttrHours === "number"
+  const mttrHours = hasData ? data.mttrHours! : null
+  const trendPercent = hasData && typeof data.trendPercent === "number" ? data.trendPercent : null
+  const fillPercent = hasData && typeof data.fillPercent === "number" ? data.fillPercent : 0
 
   const size = 280
   const center = size / 2
@@ -48,8 +46,13 @@ export function MTTRGauge({ data = null }: MTTRGaugeProps) {
       />
 
       <div className="relative flex flex-col h-full">
-        <div className="mb-2">
+        <div className="mb-2 flex items-center justify-between gap-2">
           <h3 className="text-lg font-semibold tracking-tight">Mean Time To Resolution</h3>
+          {!hasData && (
+            <Badge variant="secondary" className="shrink-0 text-xs font-medium text-muted-foreground">
+              Coming soon
+            </Badge>
+          )}
         </div>
 
         <div className="relative flex-1 flex items-center justify-center">
@@ -118,15 +121,19 @@ export function MTTRGauge({ data = null }: MTTRGaugeProps) {
               filter="url(#mttr-glow-dash)"
             />
 
-            <line
-              x1={markerX1}
-              y1={markerY1}
-              x2={markerX2}
-              y2={markerY2}
-              stroke="var(--foreground)"
-              strokeWidth="3"
-              strokeLinecap="round"
-            />
+            {hasData && (
+              <>
+                <line
+                  x1={markerX1}
+                  y1={markerY1}
+                  x2={markerX2}
+                  y2={markerY2}
+                  stroke="var(--foreground)"
+                  strokeWidth="3"
+                  strokeLinecap="round"
+                />
+              </>
+            )}
             <circle
               cx={center}
               cy={center}
@@ -141,27 +148,38 @@ export function MTTRGauge({ data = null }: MTTRGaugeProps) {
             <div className="text-xs text-muted-foreground font-medium uppercase tracking-widest mb-1">
               Current MTTR
             </div>
-            <div className="text-5xl font-bold text-foreground tracking-tighter flex items-baseline gap-1">
-              {mttrHours}
-              <span className="text-lg font-medium text-muted-foreground">hrs</span>
-            </div>
-            <div
-              className={`flex items-center gap-1.5 mt-2 px-2.5 py-1 rounded-full border ${
-                trendPercent <= 0
-                  ? "bg-emerald-500/10 border-emerald-500/20"
-                  : "bg-amber-500/10 border-amber-500/20"
-              }`}
-            >
-              <span
-                className={`w-1.5 h-1.5 rounded-full ${trendPercent <= 0 ? "bg-emerald-500" : "bg-amber-500"}`}
-              />
-              <span
-                className={`text-xs font-medium ${trendPercent <= 0 ? "text-emerald-400" : "text-amber-400"}`}
-              >
-                {trendPercent <= 0 ? "" : "+"}
-                {trendPercent}% vs last week
-              </span>
-            </div>
+            {hasData ? (
+              <>
+                <div className="text-5xl font-bold text-foreground tracking-tighter flex items-baseline gap-1">
+                  {mttrHours}
+                  <span className="text-lg font-medium text-muted-foreground">hrs</span>
+                </div>
+                {trendPercent != null && (
+                  <div
+                    className={`flex items-center gap-1.5 mt-2 px-2.5 py-1 rounded-full border ${
+                      trendPercent <= 0
+                        ? "bg-emerald-500/10 border-emerald-500/20"
+                        : "bg-amber-500/10 border-amber-500/20"
+                    }`}
+                  >
+                    <span
+                      className={`w-1.5 h-1.5 rounded-full ${trendPercent <= 0 ? "bg-emerald-500" : "bg-amber-500"}`}
+                    />
+                    <span
+                      className={`text-xs font-medium ${trendPercent <= 0 ? "text-emerald-400" : "text-amber-400"}`}
+                    >
+                      {trendPercent <= 0 ? "" : "+"}
+                      {trendPercent}% vs last week
+                    </span>
+                  </div>
+                )}
+              </>
+            ) : (
+              <>
+                <div className="text-2xl font-medium text-muted-foreground">No data yet</div>
+                <div className="text-xs text-muted-foreground/80 mt-1">Live MTTR coming soon</div>
+              </>
+            )}
           </div>
         </div>
       </div>

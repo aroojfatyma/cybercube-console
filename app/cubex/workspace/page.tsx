@@ -193,6 +193,9 @@ export default function WorkspacePage() {
   const [findingIdsToDelete, setFindingIdsToDelete] = useState<string[]>([])
   const [sortColumn, setSortColumn] = useState<"Finding" | "Severity" | "Status" | "Created" | "Last Modified">("Created")
   const [sortDirection, setSortDirection] = useState<"asc" | "desc">("desc")
+  const [appliedOrgIds, setAppliedOrgIds] = useState<string[]>([])
+  const [appliedDateRange, setAppliedDateRange] = useState<{ from?: string; to?: string }>({})
+  const [appliedCategory, setAppliedCategory] = useState<string>("")
 
   const currentSection = useMemo(
     () => workspaceSections.find((section) => section.label === activeSection) ?? workspaceSections[0],
@@ -358,6 +361,14 @@ export default function WorkspacePage() {
   ])
 
   const dateRange = useMemo(() => {
+    // When coming from dashboard (or other link) with from/to in URL, use applied date range
+    if (appliedDateRange.from || appliedDateRange.to) {
+      const today = new Date().toISOString().slice(0, 10)
+      return {
+        from: appliedDateRange.from || "1970-01-01",
+        to: appliedDateRange.to || today,
+      }
+    }
     if (dateRangePreset === "Custom") {
       return {
         from: customDateRange.from || "1970-01-01",
@@ -370,7 +381,7 @@ export default function WorkspacePage() {
     start.setDate(today.getDate() - days)
     const format = (date: Date) => date.toISOString().slice(0, 10)
     return { from: format(start), to: format(today) }
-  }, [customDateRange.from, customDateRange.to, dateRangePreset])
+  }, [appliedDateRange.from, appliedDateRange.to, customDateRange.from, customDateRange.to, dateRangePreset])
 
   const baseFilteredFindings = useMemo(() => {
     const normalized = searchQuery.trim().toLowerCase()
@@ -554,9 +565,6 @@ export default function WorkspacePage() {
     sortedFindings.find((finding) => finding.id === selectedFindingId) ??
     (sortedFindings.length > 0 ? sortedFindings[0] : null)
 
-  const [appliedOrgIds, setAppliedOrgIds] = useState<string[]>([])
-  const [appliedDateRange, setAppliedDateRange] = useState<{ from?: string; to?: string }>({})
-  const [appliedCategory, setAppliedCategory] = useState<string>("")
   const activeOrgId = appliedOrgIds[0] ?? organizations[0]?.id ?? "org-cybercube"
   const activeOrgName =
     organizations.find((org) => org.id === activeOrgId)?.name ?? "CyberCube"
@@ -596,6 +604,10 @@ export default function WorkspacePage() {
     if (findingIdParam) {
       setSelectedFindingId(findingIdParam)
       setIsDetailsOpen(true)
+    }
+    const statusParam = searchParams.get("status")
+    if (statusParam && statusOptions.includes(statusParam)) {
+      setStatusFilter(statusParam)
     }
   }, [searchParams])
 

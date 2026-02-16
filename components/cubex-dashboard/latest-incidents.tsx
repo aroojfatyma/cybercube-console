@@ -64,9 +64,12 @@ export function LatestIncidents({ incidents, viewAllHref, baseLinkParams }: Late
                   <div
                     className={`w-1.5 h-10 rounded-full ${severityColor[incident.severity] || "bg-muted"} shadow-[0_0_8px_rgba(0,0,0,0.3)] shrink-0`}
                   />
-                  <div className="flex-1 min-w-0">
+                  <div className="flex-1 min-w-0 overflow-hidden">
                     <div className="font-medium text-sm mb-1 break-all">INC {incident.id}</div>
-                    <div className="text-xs text-muted-foreground break-all font-regular">
+                    <div
+                      className="text-xs text-muted-foreground font-regular truncate"
+                      title={incident.url}
+                    >
                       {incident.url}
                     </div>
                   </div>

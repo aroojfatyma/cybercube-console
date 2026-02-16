@@ -166,11 +166,17 @@ export function CubeXSidebar() {
                 .filter((item) => isInternal || isModuleAllowed(allowedByProduct, DRP_PRODUCT, item.moduleKey ?? ""))
                 .map((item) => {
                 const Icon = item.icon
-                const isActive = pathname === item.href
+                // Normalize pathname (no trailing slash) so Dashboard and others match reliably
+                const normalizedPath =
+                  pathname.endsWith("/") && pathname.length > 1 ? pathname.slice(0, -1) : pathname
+                // Exact match for Dashboard (/cubex); for others, also active on sub-routes
+                const isActive =
+                  normalizedPath === item.href ||
+                  (item.href !== "/cubex" && normalizedPath.startsWith(item.href + "/"))
                 return (
                   <Link key={item.href} href={item.href}>
                     <Button
-                      variant={isActive ? "secondary" : "ghost"}
+                      variant="ghost"
                       className={cn(
                         "w-full gap-3 text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground",
                         open ? "justify-start" : "justify-center",

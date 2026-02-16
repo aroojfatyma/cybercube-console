@@ -356,6 +356,7 @@ export default function ThreatsHubPage() {
   const [bulkStatus, setBulkStatus] = useState("")
   const [bulkSeverity, setBulkSeverity] = useState("")
   const [imagePreviewSrc, setImagePreviewSrc] = useState<string | null>(null)
+  const [imagePreviewZoom, setImagePreviewZoom] = useState(1)
   const [takedownRequestId, setTakedownRequestId] = useState<string | null>(null)
   const [isRequestingTakedown, setIsRequestingTakedown] = useState(false)
   const [isBulkRequestingTakedown, setIsBulkRequestingTakedown] = useState(false)
@@ -760,6 +761,18 @@ export default function ThreatsHubPage() {
     setActiveScreenshot(selectedIncident.screenshots[0])
     setIsDescriptionExpanded(false)
   }, [selectedIncident])
+
+  // Escape key closes screenshot zoom modal (same as adversary-claims)
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && imagePreviewSrc) {
+        setImagePreviewSrc(null)
+        setImagePreviewZoom(1)
+      }
+    }
+    window.addEventListener("keydown", handleKeyDown)
+    return () => window.removeEventListener("keydown", handleKeyDown)
+  }, [imagePreviewSrc])
 
   useEffect(() => {
     commentsEndRef.current?.scrollIntoView({ behavior: "smooth" })
@@ -2869,26 +2882,68 @@ export default function ThreatsHubPage() {
         </>
       )}
 
-      <Dialog
-        open={Boolean(imagePreviewSrc)}
-        onOpenChange={(open) => {
-          if (!open) {
+      {/* Image Zoom Modal - same as cubeintel adversary-claims */}
+      {imagePreviewSrc && (
+        <div
+          className="fixed inset-0 bg-black/90 flex items-center justify-center z-[60]"
+          onClick={() => {
             setImagePreviewSrc(null)
-          }
-        }}
-      >
-        <DialogContent className="max-w-4xl">
-          <DialogHeader>
-            <DialogTitle>Incident Screenshot</DialogTitle>
-            <DialogDescription>Preview the captured evidence for this incident.</DialogDescription>
-          </DialogHeader>
-          <div className="overflow-hidden rounded-xl border border-border bg-muted/20">
-            {imagePreviewSrc && (
-              <img src={imagePreviewSrc} alt="Incident screenshot preview" className="w-full object-contain" />
-            )}
+            setImagePreviewZoom(1)
+          }}
+        >
+          <div
+            className="relative w-full h-full flex items-center justify-center p-8"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="absolute top-4 right-4 flex items-center gap-2 z-10">
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setImagePreviewZoom((z) => Math.max(0.5, z - 0.25))}
+                disabled={imagePreviewZoom <= 0.5}
+              >
+                -
+              </Button>
+              <span className="text-white text-sm px-2">{Math.round(imagePreviewZoom * 100)}%</span>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setImagePreviewZoom((z) => Math.min(3, z + 0.25))}
+                disabled={imagePreviewZoom >= 3}
+              >
+                +
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  setImagePreviewSrc(null)
+                  setImagePreviewZoom(1)
+                }}
+              >
+                <X className="w-4 h-4" />
+              </Button>
+            </div>
+            <div
+              className="relative max-w-full max-h-full overflow-auto"
+              style={{ transform: `scale(${imagePreviewZoom})`, transformOrigin: "center" }}
+              onWheel={(e) => {
+                e.preventDefault()
+                const delta = e.deltaY > 0 ? -0.1 : 0.1
+                setImagePreviewZoom((prev) => Math.max(0.5, Math.min(3, prev + delta)))
+              }}
+            >
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={imagePreviewSrc}
+                alt="Incident screenshot preview"
+                className="max-w-none"
+                style={{ maxHeight: "90vh" }}
+              />
+            </div>
           </div>
-        </DialogContent>
-      </Dialog>
+        </div>
+      )}
 
       <AlertDialog
         open={Boolean(takedownRequestId)}

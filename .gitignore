@@ -73,3 +73,6 @@ cybercube-drp-be/
 
 # Samples (local only, never push)
 samples/
+
+# Internal/design docs (local only, never push)
+docs-internal/
