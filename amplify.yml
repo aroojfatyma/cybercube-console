@@ -104,13 +104,16 @@ frontend:
         # ============================================
         # OpenAI Configuration Environment Variables
         # ============================================
-        # Server-side OpenAI API key (used in API routes)
+        # Server-side OpenAI API key (used in API routes). Accept OPENAI_API_KEY or OPENAI_API_KEY_CUBEX.
         - |
           if [ -n "$OPENAI_API_KEY" ]; then
             export OPENAI_API_KEY="$OPENAI_API_KEY"
             echo "OPENAI_API_KEY is set (length: ${#OPENAI_API_KEY})"
+          elif [ -n "$OPENAI_API_KEY_CUBEX" ]; then
+            export OPENAI_API_KEY="$OPENAI_API_KEY_CUBEX"
+            echo "OPENAI_API_KEY set from OPENAI_API_KEY_CUBEX (length: ${#OPENAI_API_KEY_CUBEX})"
           else
-            echo "WARNING: OPENAI_API_KEY not found in environment variables"
+            echo "WARNING: OPENAI_API_KEY and OPENAI_API_KEY_CUBEX not found in environment variables"
           fi
         # Client-side OpenAI API key (used in client components)
         - |
@@ -241,10 +244,12 @@ frontend:
         # Write environment variables into .env.production for Next.js SSR
         - printf "DEMO_ACCESS_PASSWORD=%s\n" "$DEMO_ACCESS_PASSWORD" >> .env.production
         - printf "FALCON_API_KEY=%s\n" "$FALCON_API_KEY" >> .env.production
-        # OpenAI for dashboard AI summary and other AI routes (/api/dashboard/ai-summary, /api/ai/*)
+        # OpenAI for dashboard AI summary and other AI routes (/api/dashboard/ai-summary, /api/ai/*). Use OPENAI_API_KEY or OPENAI_API_KEY_CUBEX.
         - |
           if [ -n "$OPENAI_API_KEY" ]; then
             printf "OPENAI_API_KEY=%s\n" "$OPENAI_API_KEY" >> .env.production
+          elif [ -n "$OPENAI_API_KEY_CUBEX" ]; then
+            printf "OPENAI_API_KEY=%s\n" "$OPENAI_API_KEY_CUBEX" >> .env.production
           fi
         - |
           if [ -n "$OPENAI_MODEL" ]; then
