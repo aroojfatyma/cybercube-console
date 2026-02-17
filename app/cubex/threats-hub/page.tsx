@@ -2884,48 +2884,48 @@ export default function ThreatsHubPage() {
 
       {/* Image Zoom Modal - same as cubeintel adversary-claims */}
       {imagePreviewSrc && (
-        <div
-          className="fixed inset-0 bg-black/90 flex items-center justify-center z-[60]"
-          onClick={() => {
-            setImagePreviewSrc(null)
-            setImagePreviewZoom(1)
-          }}
-        >
+        <div className="fixed inset-0 z-[60] flex items-center justify-center p-8">
           <div
-            className="relative w-full h-full flex items-center justify-center p-8"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="absolute top-4 right-4 flex items-center gap-2 z-10">
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => setImagePreviewZoom((z) => Math.max(0.5, z - 0.25))}
-                disabled={imagePreviewZoom <= 0.5}
-              >
-                -
-              </Button>
-              <span className="text-white text-sm px-2">{Math.round(imagePreviewZoom * 100)}%</span>
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => setImagePreviewZoom((z) => Math.min(3, z + 0.25))}
-                disabled={imagePreviewZoom >= 3}
-              >
-                +
-              </Button>
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => {
-                  setImagePreviewSrc(null)
-                  setImagePreviewZoom(1)
-                }}
-              >
-                <X className="w-4 h-4" />
-              </Button>
-            </div>
-            <div
-              className="relative max-w-full max-h-full overflow-auto"
+            className="absolute inset-0 bg-black/90"
+            onClick={() => {
+              setImagePreviewSrc(null)
+              setImagePreviewZoom(1)
+            }}
+            aria-hidden
+          />
+          <div className="absolute top-4 right-4 flex items-center gap-2 z-10">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setImagePreviewZoom((z) => Math.max(0.5, z - 0.25))}
+              disabled={imagePreviewZoom <= 0.5}
+            >
+              -
+            </Button>
+            <span className="text-white text-sm px-2">{Math.round(imagePreviewZoom * 100)}%</span>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setImagePreviewZoom((z) => Math.min(3, z + 0.25))}
+              disabled={imagePreviewZoom >= 3}
+            >
+              +
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                setImagePreviewSrc(null)
+                setImagePreviewZoom(1)
+              }}
+            >
+              <X className="w-4 h-4" />
+            </Button>
+          </div>
+          <div className="relative w-full h-full flex items-center justify-center pointer-events-none">
+            <div className="relative inline-block max-h-full pointer-events-auto">
+              <div
+                className="relative max-w-full max-h-full overflow-auto"
               style={{ transform: `scale(${imagePreviewZoom})`, transformOrigin: "center" }}
               onWheel={(e) => {
                 e.preventDefault()
@@ -2941,6 +2941,7 @@ export default function ThreatsHubPage() {
                 style={{ maxHeight: "90vh" }}
               />
             </div>
+          </div>
           </div>
         </div>
       )}

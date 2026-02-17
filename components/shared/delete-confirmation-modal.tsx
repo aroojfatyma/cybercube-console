@@ -2,7 +2,6 @@
 
 import {
   AlertDialog,
-  AlertDialogAction,
   AlertDialogCancel,
   AlertDialogContent,
   AlertDialogDescription,
@@ -10,6 +9,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog"
+import { Button } from "@/components/ui/button"
 import { Loader2, AlertTriangle } from "lucide-react"
 
 interface DeleteConfirmationModalProps {
@@ -70,10 +70,11 @@ export function DeleteConfirmationModal({
           <AlertDialogCancel disabled={isLoading} onClick={onClose}>
             Cancel
           </AlertDialogCancel>
-          <AlertDialogAction
+          <Button
+            type="button"
             onClick={handleConfirm}
             disabled={isLoading}
-            className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+            variant="destructive"
           >
             {isLoading ? (
               <>
@@ -83,7 +84,7 @@ export function DeleteConfirmationModal({
             ) : (
               "Delete"
             )}
-          </AlertDialogAction>
+          </Button>
         </AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>

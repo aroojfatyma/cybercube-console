@@ -1,0 +1,114 @@
+/**
+ * GET /api/cubex/vvip-profiles – list VVIP profiles for an org.
+ * POST /api/cubex/vvip-profiles – create VVIP profile (requires organizationId in body).
+ * Only reads/writes hz_cubex_vvip_profiles.
+ */
+
+export const runtime = "nodejs"
+
+import { NextRequest, NextResponse } from "next/server"
+import { isAuthenticated } from "@/lib/auth-utils"
+import {
+  listHzCubexVvipProfiles,
+  mapVvipRowToUi,
+  createHzCubexVvipProfile,
+} from "@/lib/db/queries/hz-cubex-vvip-profiles"
+
+function uiStatusToDb(v: string): string {
+  const u = (v || "").toLowerCase()
+  if (u === "active") return "ACTIVE"
+  if (u === "inactive") return "INACTIVE"
+  if (u === "under review") return "UNDER_REVIEW"
+  return "UNDER_REVIEW"
+}
+
+function uiAddedByToDb(v: string): string {
+  const u = (v || "").toLowerCase()
+  if (u === "system") return "INTERNAL"
+  return "MEMBER"
+}
+
+export async function GET(request: NextRequest) {
+  if (!isAuthenticated(request)) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
+  }
+
+  const searchParams = request.nextUrl.searchParams
+  const organizationId = searchParams.get("organizationId")?.trim()
+  if (!organizationId) {
+    return NextResponse.json(
+      { error: "organizationId is required" },
+      { status: 400 }
+    )
+  }
+
+  try {
+    const filters = {
+      organizationId,
+      status: searchParams.get("status") || undefined,
+      search: searchParams.get("search") || undefined,
+    }
+    const rows = await listHzCubexVvipProfiles(filters)
+    const profiles = rows.map((r) => mapVvipRowToUi(r))
+    return NextResponse.json({ profiles })
+  } catch (err) {
+    console.error("[cubex/vvip-profiles] GET error:", err)
+    return NextResponse.json(
+      { error: "Failed to list VVIP profiles" },
+      { status: 500 }
+    )
+  }
+}
+
+export async function POST(request: NextRequest) {
+  if (!isAuthenticated(request)) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
+  }
+
+  let body: Record<string, unknown>
+  try {
+    body = await request.json()
+  } catch {
+    return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 })
+  }
+
+  const organizationId = typeof body.organizationId === "string" ? body.organizationId.trim() : null
+  if (!organizationId) {
+    return NextResponse.json(
+      { error: "organizationId is required" },
+      { status: 400 }
+    )
+  }
+
+  const name = typeof body.name === "string" ? body.name.trim() : ""
+  if (!name) {
+    return NextResponse.json({ error: "name is required" }, { status: 400 })
+  }
+
+  try {
+    const row = await createHzCubexVvipProfile({
+      organization_id: organizationId,
+      name,
+      title: (body.title as string) || null,
+      email: (body.email as string) || null,
+      added_by_type: uiAddedByToDb((body.addedByType as string) ?? "Member"),
+      added_by_id: (body.addedById as string) ?? null,
+      status: uiStatusToDb((body.status as string) ?? "Under Review"),
+      social_profiles: body.socialProfiles ?? [],
+      name_variants: body.nameVariants ?? [],
+      nicknames: body.nicknames ?? [],
+      aliases: body.aliases ?? [],
+      images: body.images ?? [],
+      platforms: body.platforms ?? [],
+      platform_config: body.platformConfig ?? {},
+    })
+    const profile = mapVvipRowToUi(row)
+    return NextResponse.json({ profile })
+  } catch (err) {
+    console.error("[cubex/vvip-profiles] POST error:", err)
+    return NextResponse.json(
+      { error: "Failed to create VVIP profile" },
+      { status: 500 }
+    )
+  }
+}

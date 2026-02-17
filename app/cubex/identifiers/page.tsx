@@ -17,7 +17,9 @@ import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Textarea } from "@/components/ui/textarea"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { useToast } from "@/components/ui/use-toast"
-import { cn } from "@/lib/utils"
+import { store } from "@/store"
+import { clearCacheByPattern } from "@/store/slices/apiCacheSlice"
+import { cn, getAuthToken } from "@/lib/utils"
 import {
   AlertTriangle,
   Bug,
@@ -29,6 +31,7 @@ import {
   Flame,
   Globe,
   Image,
+  Loader2,
   MailWarning,
   Megaphone,
   ShieldAlert,
@@ -39,7 +42,11 @@ import {
   Network,
   Settings2,
   TriangleAlert,
+  ChevronLeft,
+  ChevronRight,
+  X,
 } from "lucide-react"
+import { DeleteConfirmationModal } from "@/components/shared/delete-confirmation-modal"
 import { IdentifiersSidebar, type IdentifierSection } from "./components/IdentifiersSidebar"
 
 type ScanFrequency = "Every Hour" | "Daily" | "Weekly" | "Monthly" | "Custom"
@@ -82,7 +89,7 @@ type ResultsBreakdown = {
 type KeywordEntry = {
   id: string
   value: string
-  matchType: "Exact" | "Fuzzy" | "Regex"
+  matchType: "Exact" | "Fuzzy"
   frequency: ScanFrequency
   customTime?: string
   status: KeywordStatus
@@ -90,6 +97,7 @@ type KeywordEntry = {
   ruleType?: "Keyword" | "Regex"
   sensitive?: boolean
   updatedAt?: string
+  organizationId?: string
   organization?: string
   addedBy?: AddedBy
   resultsBreakdown?: ResultsBreakdown
@@ -116,6 +124,7 @@ type SocialProfileEntry = {
 
 type VvipProfile = {
   id: string
+  organizationId?: string
   name: string
   title: string
   email: string
@@ -442,6 +451,44 @@ const sectionToIncidentTypeMap: Record<string, Record<string, string>> = {
   },
 }
 
+/** Map UI section label + subsection to DB section enum and identifier_type for API. */
+function toDbSectionAndType(
+  sectionLabel: string,
+  subsection: string
+): { section: string; identifierType: string } {
+  const sub = (subsection || "").trim()
+  switch (sectionLabel) {
+    case "Domain Watch":
+      return { section: "DOMAIN_WATCH", identifierType: sub === "Regex Patterns" ? "REGEX" : "KEYWORD" }
+    case "Brand Impersonation":
+      return { section: "BRAND_IMPERSONATION", identifierType: "KEYWORD" }
+    case "Data Exposure":
+      if (sub === "Tokens") return { section: "DATA_EXPOSURE", identifierType: "TOKEN" }
+      if (sub === "Dev Profiles") return { section: "DATA_EXPOSURE", identifierType: "PROFILE_URL" }
+      if (sub === "Repos") return { section: "DATA_EXPOSURE", identifierType: "REPO" }
+      if (sub === "Pastes") return { section: "DATA_EXPOSURE", identifierType: "PASTE" }
+      return { section: "DATA_EXPOSURE", identifierType: "KEYWORD" }
+    case "Malicious Sites":
+      if (sub === "Phrases") return { section: "MALICIOUS_SITES", identifierType: "PHRASE" }
+      if (sub === "Favicons") return { section: "MALICIOUS_SITES", identifierType: "FAVICON_HASH" }
+      return { section: "MALICIOUS_SITES", identifierType: "TITLE" }
+    case "Fake Ads":
+    case "Fake Hiring":
+    case "Rogue Apps":
+    case "Lead Generation":
+    case "Fake Location":
+    case "Malware":
+    case "Leaks":
+    case "Logos":
+      return {
+        section: sectionLabel.toUpperCase().replace(/\s+/g, "_"),
+        identifierType: "KEYWORD",
+      }
+    default:
+      return { section: "BRAND_IMPERSONATION", identifierType: "KEYWORD" }
+  }
+}
+
 const identifierSections: IdentifierSection[] = [
   {
     label: "Domain Watch",
@@ -523,168 +570,56 @@ const identifierSections: IdentifierSection[] = [
   },
 ]
 
-const initialKeywords: Record<string, KeywordEntry[]> = {
-  "brand-impersonation": [
-    {
-      id: "kw-101",
-      value: "brand support live",
-      matchType: "Exact",
-      frequency: "Every Hour",
-      status: "Active",
-      updatedAt: "2025-09-20",
-      organization: "Acme Corp",
-      addedBy: "Member",
-      resultsBreakdown: { threats: 12, noise: 3 },
-    },
-    {
-      id: "kw-102",
-      value: "brand verification center",
-      matchType: "Fuzzy",
-      frequency: "Daily",
-      status: "Under Review",
-      updatedAt: "2025-09-19",
-      organization: "Acme Corp",
-      addedBy: "System",
-      resultsBreakdown: { threats: 5, noise: 8 },
-    },
-  ],
-  phishing: [
-    {
-      id: "kw-201",
-      value: "account verification required",
-      matchType: "Fuzzy",
-      frequency: "Every Hour",
-      status: "Active",
-      keywordType: "Phrase",
-      updatedAt: "2025-09-18",
-      organization: "Acme Corp",
-      addedBy: "Member",
-      resultsBreakdown: { threats: 24, noise: 6 },
-    },
-  ],
-  "cloned-sites": [
-    {
-      id: "kw-301",
-      value: "secure brand login",
-      matchType: "Exact",
-      frequency: "Daily",
-      status: "Active",
-      keywordType: "Phrase",
-      updatedAt: "2025-09-17",
-      organization: "Acme Corp",
-      addedBy: "Member",
-      resultsBreakdown: { threats: 2, noise: 1 },
-    },
-  ],
-  "impersonated-domains": [
-    {
-      id: "kw-501",
-      value: "securebrand",
-      matchType: "Exact",
-      frequency: "Every Hour",
-      status: "Active",
-      ruleType: "Keyword",
-      sensitive: true,
-      updatedAt: "2025-09-19",
-      organization: "Acme Corp",
-      addedBy: "Member",
-      resultsBreakdown: { threats: 8, noise: 2 },
-    },
-    {
-      id: "kw-502",
-      value: "brand-(login|verify)",
-      matchType: "Exact",
-      frequency: "Daily",
-      status: "Active",
-      ruleType: "Regex",
-      updatedAt: "2025-09-18",
-      organization: "Acme Corp",
-      addedBy: "System",
-      resultsBreakdown: { threats: 4, noise: 5 },
-    },
-  ],
-  leaks: [
-    {
-      id: "kw-401",
-      value: "brand employee credentials",
-      matchType: "Regex",
-      frequency: "Weekly",
-      status: "Inactive",
-      updatedAt: "2025-09-16",
-      organization: "Acme Corp",
-      addedBy: "Member",
-      resultsBreakdown: { threats: 1, noise: 0 },
-    },
-  ],
-  "rogue-apps": [
-    {
-      id: "kw-ra-1",
-      value: "com.brand.official.app",
-      matchType: "Exact",
-      frequency: "Daily",
-      status: "Active",
-      updatedAt: "2025-09-15",
-      organization: "Acme Corp",
-      addedBy: "Member",
-      legitAppUrl: "https://play.google.com/store/apps/details?id=com.brand.official",
-    },
-  ],
-  logos: [
-    {
-      id: "kw-logo-1",
-      value: "primary-logo-variant",
-      matchType: "Exact",
-      frequency: "Weekly",
-      status: "Active",
-      updatedAt: "2025-09-14",
-      organization: "Acme Corp",
-      addedBy: "Member",
-      hash: "sha256:a1b2c3d4e5f6...",
-    },
-  ],
-  "malicious-sites-titles": [],
-  "malicious-sites-phrases": [],
-  "malicious-sites-favicons": [],
-  "exposed-dev-profiles": [],
-}
+const IDENTIFIER_INCIDENT_TYPE_KEYS = [
+  "impersonated-domains",
+  "brand-impersonation",
+  "exposed-docs",
+  "exposed-tokens",
+  "exposed-dev-profiles",
+  "exposed-repositories",
+  "exposed-pastes",
+  "malicious-sites-titles",
+  "malicious-sites-phrases",
+  "malicious-sites-favicons",
+  "social-media-ads",
+  "google-ads",
+  "fake-hiring",
+  "rogue-apps",
+  "lead-generation",
+  "fake-location",
+  "malware",
+  "leaks",
+  "logos",
+] as const
 
-const initialVvipProfiles: VvipProfile[] = [
-  {
-    id: "vvip-101",
-    name: "Rania Salman",
-    title: "Chief Executive Officer",
-    email: "rania.salman@example.com",
-    organization: "Acme Corp",
-    addedBy: "Member",
-    nameVariants: [
-      { id: "nv-1", value: "Rania Salman", frequency: "Hourly" },
-      { id: "nv-2", value: "R. Salman", frequency: "Daily" },
-    ],
-    nicknames: [{ id: "nn-1", value: "Rania S.", frequency: "Daily" }],
-    aliases: [{ id: "al-1", value: "Rania CEO", frequency: "Weekly" }],
-    platforms: ["LinkedIn", "X", "Instagram"],
-    socialProfiles: [
-      { id: "sp-1", platform: "LinkedIn", url: "https://linkedin.com/in/raniasalman" },
-      { id: "sp-2", platform: "X", url: "https://x.com/raniasalman" },
-    ],
-    images: ["ceo-profile-1.png", "ceo-profile-2.png"],
-    status: "Active",
-    updatedAt: "2025-09-18",
-  },
-]
+const emptyKeywordStore = (): Record<string, KeywordEntry[]> =>
+  Object.fromEntries(IDENTIFIER_INCIDENT_TYPE_KEYS.map((k) => [k, [] as KeywordEntry[]])) as Record<string, KeywordEntry[]>
 
 const formatFrequency = (frequency: ScanFrequency, customTime?: string) => {
   if (frequency !== "Custom") return frequency
   return customTime ? `Custom @ ${customTime}` : "Custom"
 }
 
-const isRegexPatternValid = (value: string) => {
-  if (!value.trim()) return false
+const MAX_REGEX_LENGTH = 500
+
+/** True if string looks like an image URL (for display). */
+function isImageUrl(s: string): boolean {
+  return typeof s === "string" && (s.startsWith("http://") || s.startsWith("https://"))
+}
+
+/** Returns { valid: true } or { valid: false, error: string } for regex subsection. */
+function validateRegexPattern(value: string): { valid: boolean; error?: string } {
+  const trimmed = value.trim()
+  if (!trimmed) return { valid: false, error: "Enter a regex pattern." }
+  if (trimmed.length > MAX_REGEX_LENGTH) {
+    return { valid: false, error: `Pattern must be at most ${MAX_REGEX_LENGTH} characters.` }
+  }
   try {
-    new RegExp(value)
-    return true
-  } catch {
-    return false
+    new RegExp(trimmed)
+    return { valid: true }
+  } catch (e) {
+    const message = e instanceof Error ? e.message : "Invalid regex syntax."
+    return { valid: false, error: message }
   }
 }
 
@@ -728,6 +663,42 @@ const signalConfig: Record<
   },
 }
 
+/** Normalize org ID for comparison (API may return with or without hyphens; DB returns canonical UUID). */
+function normalizeOrgId(id: string | undefined): string {
+  if (!id || typeof id !== "string") return ""
+  return id.replace(/-/g, "").toLowerCase()
+}
+
+/** Merge identifiersByType from API into accumulator (used by initial load and refetch). */
+function mergeByIdentifiers(
+  acc: Record<string, KeywordEntry[]>,
+  byType: Record<string, KeywordEntry[]>
+): Record<string, KeywordEntry[]> {
+  for (const key of IDENTIFIER_INCIDENT_TYPE_KEYS) {
+    const list = byType[key]
+    if (Array.isArray(list)) acc[key] = [...(acc[key] ?? []), ...list]
+  }
+  return acc
+}
+
+/** Resolve organization name from id; prefers existingName, then availableOrgs, then allOrgs. */
+function resolveOrgName(
+  orgId: string | undefined,
+  existingName: string | undefined,
+  availableOrgs: { id: string; name: string }[],
+  allOrgs: { id: string; name: string }[]
+): string {
+  if (existingName && existingName.trim()) return existingName.trim()
+  if (!orgId) return ""
+  const norm = normalizeOrgId(orgId)
+  return availableOrgs.find((o) => normalizeOrgId(o.id) === norm)?.name ?? allOrgs.find((o) => normalizeOrgId(o.id) === norm)?.name ?? ""
+}
+
+/** Extract error message from API response for toasts. */
+function getApiError(res: { error?: string }): string {
+  return (res as { error?: string }).error ?? "Something went wrong"
+}
+
 export default function IdentifiersPage() {
   const { toast } = useToast()
   const { organizations, selectedOrganizationId } = useOrganizations()
@@ -748,8 +719,8 @@ export default function IdentifiersPage() {
     ? identifierSections[0].subsections[0] 
     : ""
   const [activeSubsection, setActiveSubsection] = useState(initialSubsection)
-  const [keywordStore, setKeywordStore] = useState(initialKeywords)
-  const [vvipProfiles, setVvipProfiles] = useState(initialVvipProfiles)
+  const [keywordStore, setKeywordStore] = useState<Record<string, KeywordEntry[]>>(emptyKeywordStore)
+  const [vvipProfiles, setVvipProfiles] = useState<VvipProfile[]>([])
   const [keywordSearch, setKeywordSearch] = useState("")
   const [statusFilter, setStatusFilter] = useState<KeywordStatus | "all">("all")
   const [addedByFilter, setAddedByFilter] = useState<AddedBy | "all">("all")
@@ -770,29 +741,61 @@ export default function IdentifiersPage() {
     sensitive: false,
   })
   const [keywordBulkInput, setKeywordBulkInput] = useState("")
+  const [isSavingKeyword, setIsSavingKeyword] = useState(false)
   const [logoFile, setLogoFile] = useState<File | null>(null)
   const [logoPreviewUrl, setLogoPreviewUrl] = useState<string | null>(null)
   const [vvipModalOpen, setVvipModalOpen] = useState(false)
   const [editingVvipId, setEditingVvipId] = useState<string | null>(null)
-  const [vvipForm, setVvipForm] = useState({
+  const [isSavingVvipProfile, setIsSavingVvipProfile] = useState(false)
+  const [vvipForm, setVvipForm] = useState<{
+    name: string
+    title: string
+    email: string
+    organization: string
+    addedBy: AddedBy
+    nameVariants: VvipKeyword[]
+    nicknames: VvipKeyword[]
+    aliases: VvipKeyword[]
+    platforms: string[]
+    socialProfiles: SocialProfileEntry[]
+    images: (string | File)[]
+    status: KeywordStatus
+  }>({
     name: "",
     title: "",
     email: "",
     organization: "",
-    addedBy: "Member" as AddedBy,
-    nameVariants: [] as VvipKeyword[],
-    nicknames: [] as VvipKeyword[],
-    aliases: [] as VvipKeyword[],
-    platforms: [] as string[],
-    socialProfiles: [] as SocialProfileEntry[],
-    images: [] as string[],
-    status: "Active" as KeywordStatus,
+    addedBy: "Member",
+    nameVariants: [],
+    nicknames: [],
+    aliases: [],
+    platforms: [],
+    socialProfiles: [],
+    images: [],
+    status: "Active",
   })
+  /** VVIP image viewer modal: list of URLs and current index. */
+  const [imageViewer, setImageViewer] = useState<{ urls: string[]; index: number } | null>(null)
   const [scanConfigModalOpen, setScanConfigModalOpen] = useState(false)
   const [scanConfigTarget, setScanConfigTarget] = useState<{ type: "keyword" | "vvip"; id: string } | null>(null)
   const [scanConfigForm, setScanConfigForm] = useState<Record<string, string>>({})
   /** Per-section (incident type) active/paused override; used by the top-right toggle. */
   const [sectionStatusOverrides, setSectionStatusOverrides] = useState<Record<string, "Active" | "Paused">>({})
+  /** Pending delete for confirmation modal: keyword (identifier) or VVIP profile. */
+  const [deleteTarget, setDeleteTarget] = useState<
+    | { type: "keyword"; id: string; label?: string }
+    | { type: "vvip"; id: string; name: string }
+    | null
+  >(null)
+  const [isDeleting, setIsDeleting] = useState(false)
+  const [deleteError, setDeleteError] = useState<string | null>(null)
+  /** Inline validation errors for the keyword/identifier form (value, organization, customTime). */
+  const [keywordFormErrors, setKeywordFormErrors] = useState<Record<string, string>>({})
+  /** Inline validation errors for the VVIP form (name, title, organization, etc.). */
+  const [vvipFormErrors, setVvipFormErrors] = useState<Record<string, string>>({})
+  /** Regex subsection: sample text for "Test this pattern" and last result. */
+  const [regexTestSample, setRegexTestSample] = useState("")
+  const [regexTestResult, setRegexTestResult] = useState<"matches" | "no-match" | "invalid" | null>(null)
 
   const [profileUserType, setProfileUserType] = useState<string | null>(null)
   const [subscriptionId, setSubscriptionId] = useState<number | null>(null)
@@ -823,6 +826,67 @@ export default function IdentifiersPage() {
     })
     return () => { cancelled = true }
   }, [profileUserType, subscriptionId])
+
+  const orgIdsToFetch = useMemo(() => {
+    if (selectedOrganizations.length > 0) {
+      return availableOrganizations
+        .filter((org) => selectedOrganizations.includes(org.id))
+        .map((org) => org.id)
+    }
+    const single = selectedOrganizationId || availableOrganizations[0]?.id
+    return single ? [single] : []
+  }, [availableOrganizations, selectedOrganizations, selectedOrganizationId])
+
+  useEffect(() => {
+    if (orgIdsToFetch.length === 0) {
+      setKeywordStore(emptyKeywordStore())
+      setVvipProfiles([])
+      return
+    }
+    let cancelled = false
+    const baseEmpty = emptyKeywordStore()
+    Promise.all(
+      orgIdsToFetch.map((orgId) =>
+        apiClient.get<{ identifiersByType?: Record<string, KeywordEntry[]> }>(
+          `/cubex/identifiers?${new URLSearchParams({ organizationId: orgId })}`
+        )
+      )
+    )
+      .then((responses) => {
+        if (cancelled) return
+        const merged = responses.reduce<Record<string, KeywordEntry[]>>(
+          (acc, res) => {
+            if (res.error || !res.data) return acc
+            const byType = (res.data as { identifiersByType?: Record<string, KeywordEntry[]> }).identifiersByType
+            if (byType && typeof byType === "object") return mergeByIdentifiers(acc, byType)
+            return acc
+          },
+          { ...baseEmpty }
+        )
+        setKeywordStore(merged)
+      })
+      .catch(() => setKeywordStore(baseEmpty))
+
+    Promise.all(
+      orgIdsToFetch.map((orgId) =>
+        apiClient.get<{ profiles?: VvipProfile[] }>(
+          `/cubex/vvip-profiles?${new URLSearchParams({ organizationId: orgId })}`
+        )
+      )
+    )
+      .then((responses) => {
+        if (cancelled) return
+        const allProfiles = responses.flatMap((res) => {
+          if (res.error || !res.data) return []
+          const profiles = (res.data as { profiles?: VvipProfile[] }).profiles
+          return Array.isArray(profiles) ? profiles : []
+        })
+        setVvipProfiles(allProfiles)
+      })
+      .catch(() => setVvipProfiles([]))
+
+    return () => { cancelled = true }
+  }, [orgIdsToFetch.join(",")])
 
   const isInternalUser = profileUserType != null && String(profileUserType).toLowerCase() === "internal"
   const canEditIdentifiers = isInternalUser
@@ -965,9 +1029,17 @@ export default function IdentifiersPage() {
   }, [dateRange.from, dateRange.to, isVvip, keywordSearch, statusFilter, vvipProfiles])
 
   const openKeywordModal = (entry?: KeywordEntry) => {
+    setKeywordFormErrors({})
+    setRegexTestSample("")
+    setRegexTestResult(null)
     if (entry) {
       setEditingKeywordId(entry.id)
-      setKeywordForm(entry)
+      const orgName = resolveOrgName(entry.organizationId, entry.organization, availableOrganizations, organizations)
+      setKeywordForm({
+        ...entry,
+        organization: orgName,
+        matchType: entry.matchType === "Regex" ? "Exact" : entry.matchType,
+      })
     } else {
       setEditingKeywordId(null)
       const defaultRuleType = isDomainWatchRegexTab ? "Regex" : "Keyword"
@@ -978,12 +1050,12 @@ export default function IdentifiersPage() {
         matchType: "Exact",
         frequency: "Daily",
         customTime: "",
-        status: "Active",
+        status: isInternalUser ? "Active" : "Under Review",
         keywordType: "Keyword",
         ruleType: defaultRuleType,
         sensitive: false,
         organization: defaultOrg,
-        addedBy: "Member",
+        addedBy: isInternalUser ? "System" : "Member",
         resultsBreakdown: undefined,
         legitAppUrl: "",
         hash: "",
@@ -999,35 +1071,62 @@ export default function IdentifiersPage() {
     setKeywordModalOpen(true)
   }
 
-  const saveKeyword = () => {
+  const refetchIdentifiers = async (extraOrgId?: string, skipCache?: boolean) => {
+    const idsToFetch =
+      extraOrgId && !orgIdsToFetch.includes(extraOrgId)
+        ? [...orgIdsToFetch, extraOrgId]
+        : orgIdsToFetch
+    if (idsToFetch.length === 0) return
+    const baseEmpty = emptyKeywordStore()
+    const params = (orgId: string) => {
+      const p: Record<string, string> = { organizationId: orgId }
+      if (skipCache) p._t = String(Date.now())
+      return new URLSearchParams(p).toString()
+    }
+    const responses = await Promise.all(
+      idsToFetch.map((orgId) =>
+        apiClient.get<{ identifiersByType?: Record<string, KeywordEntry[]> }>(
+          `/cubex/identifiers?${params(orgId)}`
+        )
+      )
+    )
+    const merged = responses.reduce<Record<string, KeywordEntry[]>>(
+      (acc, res) => {
+        if (res.error || !res.data) return acc
+        const byType = (res.data as { identifiersByType?: Record<string, KeywordEntry[]> }).identifiersByType
+        if (byType && typeof byType === "object") return mergeByIdentifiers(acc, byType)
+        return acc
+      },
+      { ...baseEmpty }
+    )
+    setKeywordStore(merged)
+  }
+
+  const refetchVvipProfiles = async () => {
+    if (orgIdsToFetch.length === 0) return
+    const responses = await Promise.all(
+      orgIdsToFetch.map((orgId) =>
+        apiClient.get<{ profiles?: VvipProfile[] }>(
+          `/cubex/vvip-profiles?${new URLSearchParams({ organizationId: orgId })}`
+        )
+      )
+    )
+    const allProfiles = responses.flatMap((res) => {
+      if (res.error || !res.data) return []
+      const profiles = (res.data as { profiles?: VvipProfile[] }).profiles
+      return Array.isArray(profiles) ? profiles : []
+    })
+    setVvipProfiles(allProfiles)
+  }
+
+  const saveKeyword = async () => {
+    setKeywordFormErrors({})
     const bulkValues = keywordBulkInput
       .split(/[\n,]+/)
       .map((value) => value.trim())
       .filter(Boolean)
     const values = editingKeywordId ? [keywordForm.value.trim()] : bulkValues.length ? bulkValues : [keywordForm.value.trim()]
     if (!values[0]) {
-      const requiredLabel =
-        activeSection === "Data Exposure"
-          ? isDataExposureDevProfiles
-            ? "Profile URL required"
-            : "Keyword required"
-          : isMaliciousSitesTitles
-            ? "Title required"
-            : isMaliciousSitesPhrases
-              ? "Phrase required"
-              : isMaliciousSitesFavicons
-                ? "Hash required"
-                : isRogueApps
-                  ? "Package required"
-                  : isLeaksHostnames
-                    ? "Hostname required"
-                    : isLeaksBins
-                      ? "Bin required"
-                      : isLogos
-                        ? "Variant name required"
-                        : isDomainWatchRegexTab
-                          ? "Regex required"
-                          : "Keyword required"
       const requiredDesc =
         activeSection === "Data Exposure"
           ? isDataExposureDevProfiles
@@ -1050,30 +1149,42 @@ export default function IdentifiersPage() {
                         : isDomainWatchRegexTab
                           ? "Enter a regex pattern."
                           : "Enter a keyword value."
-      toast({ title: requiredLabel, description: requiredDesc })
+      setKeywordFormErrors((prev) => ({ ...prev, value: requiredDesc }))
+      toast({ title: "Required field", description: requiredDesc, variant: "destructive" })
       return
     }
     if (keywordForm.frequency === "Custom" && !keywordForm.customTime) {
-      toast({ title: "Custom time required", description: "Set a time for custom frequency." })
+      setKeywordFormErrors((prev) => ({ ...prev, customTime: "Set a time for custom frequency." }))
+      toast({ title: "Custom time required", description: "Set a time for custom frequency.", variant: "destructive" })
       return
     }
-    const now = new Date().toISOString().slice(0, 10)
-    const baseEntry = {
-      ...keywordForm,
-      keywordType: supportsKeywordTypes ? keywordForm.keywordType : "Keyword",
-      ruleType: isDomainImpersonation ? keywordForm.ruleType : undefined,
-      sensitive: isDomainImpersonation ? keywordForm.sensitive : undefined,
-      matchType: isDomainImpersonation && keywordForm.ruleType === "Regex" ? "Regex" : keywordForm.matchType,
-      updatedAt: now,
-      addedBy: (editingKeywordId ? keywordForm.addedBy : "Member") as AddedBy,
-      organization: keywordForm.organization || undefined,
-      resultsBreakdown: keywordForm.resultsBreakdown,
-      legitAppUrl: isRogueApps ? keywordForm.legitAppUrl : undefined,
-      hash: isLogos ? keywordForm.hash : undefined,
-      location: showsLocationColumn ? keywordForm.location : undefined,
-      imageUrl: isLogos ? keywordForm.imageUrl : undefined,
-      scanConfig: isBrandImpersonation ? keywordForm.scanConfig : undefined,
+    const organizationId = keywordForm.organization
+      ? availableOrganizations.find((o) => o.name === keywordForm.organization)?.id
+      : availableOrganizations[0]?.id
+    if (!organizationId) {
+      setKeywordFormErrors((prev) => ({ ...prev, organization: "Select an organization for this entry." }))
+      toast({ title: "Organization required", description: "Select an organization for this entry.", variant: "destructive" })
+      return
     }
+    if (isDomainWatchRegexTab) {
+      const regexValidation = validateRegexPattern(values[0])
+      if (!regexValidation.valid) {
+        setKeywordFormErrors((prev) => ({ ...prev, value: regexValidation.error }))
+        toast({ title: "Invalid regex", description: regexValidation.error, variant: "destructive" })
+        return
+      }
+      const regexEntries = (keywordStore["impersonated-domains"] ?? []).filter(
+        (e) => e.ruleType === "Regex" && e.id !== editingKeywordId
+      )
+      const normalizedNew = values[0].trim()
+      if (regexEntries.some((e) => e.value.trim() === normalizedNew)) {
+        const dupError = "This pattern already exists."
+        setKeywordFormErrors((prev) => ({ ...prev, value: dupError }))
+        toast({ title: "Duplicate pattern", description: dupError, variant: "destructive" })
+        return
+      }
+    }
+    const { section, identifierType } = toDbSectionAndType(activeSection, resolvedActiveSubsection)
     const savedLabel =
       activeSection === "Data Exposure"
         ? isDataExposureDevProfiles
@@ -1118,86 +1229,217 @@ export default function IdentifiersPage() {
                       : isDomainImpersonation && keywordForm.ruleType === "Regex"
                         ? "Regex pattern updated."
                         : "Keyword updated for this incident type."
-    const applySave = (logoDataUrl?: string) => {
-      const entryWithImage = logoDataUrl
-        ? { ...baseEntry, imageUrl: logoDataUrl }
-        : baseEntry
-      const nextEntries = values.map((value, index) => ({
-        ...entryWithImage,
-        id: editingKeywordId ?? `kw-${Date.now()}-${index}`,
-        value,
-      }))
-      setKeywordStore((prev) => ({
-        ...prev,
-        [activeType]: editingKeywordId
-          ? prev[activeType].map((item) => (item.id === editingKeywordId ? nextEntries[0] : item))
-          : [...nextEntries, ...(prev[activeType] ?? [])],
-      }))
-      setKeywordModalOpen(false)
-      setLogoFile(null)
-      if (logoPreviewUrl) {
-        URL.revokeObjectURL(logoPreviewUrl)
-        setLogoPreviewUrl(null)
+
+    const doSave = async (logoDataUrl?: string) => {
+      setIsSavingKeyword(true)
+      try {
+        const payload = {
+          organizationId,
+          section,
+          identifierType,
+          identifierValue: values[0],
+          matchType: keywordForm.matchType,
+          status: isInternalUser ? keywordForm.status : "Under Review",
+          addedByType: (isInternalUser ? keywordForm.addedBy : "Member") as AddedBy,
+          frequency: keywordForm.frequency,
+          customTime: keywordForm.customTime || undefined,
+          location: showsLocationColumn ? keywordForm.location : undefined,
+          legitAppUrl: isRogueApps ? keywordForm.legitAppUrl : undefined,
+          hash: isLogos ? keywordForm.hash : undefined,
+          ruleType: isDomainImpersonation ? keywordForm.ruleType : undefined,
+          sensitive: isDomainImpersonation ? keywordForm.sensitive : undefined,
+          logoImageUrl: isLogos ? (logoDataUrl ?? keywordForm.imageUrl) : undefined,
+          platformConfig: isBrandImpersonation ? keywordForm.scanConfig : undefined,
+        }
+        let lastError: string | null = null
+        if (editingKeywordId) {
+          const res = await apiClient.patch<{ identifier?: KeywordEntry }>(
+            `/cubex/identifiers/${editingKeywordId}`,
+            { ...payload, identifierValue: values[0] }
+          )
+          if (res.error) lastError = getApiError(res)
+          else {
+            store.dispatch(clearCacheByPattern({ pattern: "cubex/identifiers" }))
+            await refetchIdentifiers(undefined, true)
+          }
+        } else {
+          for (let i = 0; i < values.length; i++) {
+            const res = await apiClient.post<{ identifier?: unknown }>("/cubex/identifiers", {
+              ...payload,
+              identifierValue: values[i],
+            })
+            if (res.error) lastError = getApiError(res)
+          }
+          if (!lastError) {
+            store.dispatch(clearCacheByPattern({ pattern: "cubex/identifiers" }))
+            await refetchIdentifiers(organizationId, true)
+          }
+        }
+        if (lastError) {
+          toast({ title: "Save failed", description: lastError, variant: "destructive" })
+          return
+        }
+        setLogoFile(null)
+        if (logoPreviewUrl) {
+          URL.revokeObjectURL(logoPreviewUrl)
+          setLogoPreviewUrl(null)
+        }
+        toast({ title: savedLabel, description: savedDesc })
+        setTimeout(() => {
+          setKeywordModalOpen(false)
+        }, 0)
+      } finally {
+        setIsSavingKeyword(false)
       }
-      toast({ title: savedLabel, description: savedDesc })
     }
+
     if (isLogos && logoFile) {
       const reader = new FileReader()
-      reader.onload = () => applySave(reader.result as string)
+      reader.onload = () => doSave(reader.result as string)
       reader.readAsDataURL(logoFile)
     } else {
-      applySave()
+      await doSave()
     }
   }
 
-  const removeKeyword = (entryId: string) => {
-    setKeywordStore((prev) => ({
-      ...prev,
-      [activeType]: prev[activeType].filter((entry) => entry.id !== entryId),
-    }))
-    toast({ title: "Keyword removed", description: "Keyword removed from this incident type." })
+  const requestKeywordDelete = (entry: KeywordEntry) => {
+    setDeleteError(null)
+    setDeleteTarget({ type: "keyword", id: entry.id, label: entry.value || entry.id })
   }
 
-  const updateKeywordStatus = (entryId: string, status: KeywordStatus) => {
+  const requestVvipDelete = (profile: VvipProfile) => {
+    setDeleteError(null)
+    setDeleteTarget({ type: "vvip", id: profile.id, name: profile.name })
+  }
+
+  const handleConfirmDelete = async () => {
+    if (!deleteTarget) return
+    setIsDeleting(true)
+    setDeleteError(null)
+    try {
+      const url =
+        deleteTarget.type === "keyword"
+          ? `/cubex/identifiers/${deleteTarget.id}`
+          : `/cubex/vvip-profiles/${deleteTarget.id}`
+      const res = await apiClient.delete<{ deleted?: boolean }>(url)
+      if (res.error) {
+        setDeleteError(getApiError(res))
+      } else {
+        if (deleteTarget.type === "keyword") {
+          store.dispatch(clearCacheByPattern({ pattern: "cubex/identifiers" }))
+          setKeywordStore((prev) => ({
+            ...prev,
+            [activeType]: (prev[activeType] ?? []).filter((e) => e.id !== deleteTarget.id),
+          }))
+          toast({ title: "Keyword removed", description: "Keyword permanently deleted." })
+        } else {
+          setVvipProfiles((prev) => prev.filter((p) => p.id !== deleteTarget.id))
+          toast({ title: "Profile removed", description: "VVIP profile permanently deleted." })
+        }
+        setDeleteTarget(null)
+      }
+    } catch (err) {
+      setDeleteError(err instanceof Error ? err.message : "Failed to delete")
+    } finally {
+      setIsDeleting(false)
+    }
+  }
+
+  const updateKeywordStatus = async (entryId: string, status: KeywordStatus) => {
+    const previous = keywordStore[activeType]?.find((e) => e.id === entryId)?.status
     setKeywordStore((prev) => ({
       ...prev,
-      [activeType]: prev[activeType].map((entry) =>
+      [activeType]: (prev[activeType] ?? []).map((entry) =>
         entry.id === entryId ? { ...entry, status } : entry,
       ),
     }))
+    const res = await apiClient.patch<{ identifier?: KeywordEntry }>(
+      `/cubex/identifiers/${entryId}`,
+      { status }
+    )
+    if (res.error) {
+      setKeywordStore((prev) => ({
+        ...prev,
+        [activeType]: (prev[activeType] ?? []).map((entry) =>
+          entry.id === entryId && previous !== undefined ? { ...entry, status: previous } : entry,
+        ),
+      }))
+      toast({ title: "Update failed", description: getApiError(res), variant: "destructive" })
+    }
   }
 
-  const approveKeyword = (entryId: string) => {
+  const approveKeyword = async (entryId: string) => {
+    const previous = keywordStore[activeType]?.find((e) => e.id === entryId)?.status
     setKeywordStore((prev) => ({
       ...prev,
-      [activeType]: prev[activeType].map((entry) =>
+      [activeType]: (prev[activeType] ?? []).map((entry) =>
         entry.id === entryId ? { ...entry, status: "Active" as KeywordStatus } : entry,
       ),
     }))
-    toast({ title: "Keyword approved", description: "Status set to Active." })
+    const res = await apiClient.patch<{ identifier?: KeywordEntry }>(
+      `/cubex/identifiers/${entryId}`,
+      { status: "Active" }
+    )
+    if (res.error) {
+      setKeywordStore((prev) => ({
+        ...prev,
+        [activeType]: (prev[activeType] ?? []).map((entry) =>
+          entry.id === entryId && previous !== undefined ? { ...entry, status: previous } : entry,
+        ),
+      }))
+      toast({ title: "Approve failed", description: getApiError(res), variant: "destructive" })
+    } else {
+      toast({ title: "Keyword approved", description: "Status set to Active." })
+    }
   }
 
-  const updateVvipProfileStatus = (profileId: string, status: KeywordStatus) => {
+  const updateVvipProfileStatus = async (profileId: string, status: KeywordStatus) => {
+    const previous = vvipProfiles.find((p) => p.id === profileId)?.status
     setVvipProfiles((prev) =>
       prev.map((p) => (p.id === profileId ? { ...p, status } : p)),
     )
+    const res = await apiClient.patch<{ profile?: VvipProfile }>(
+      `/cubex/vvip-profiles/${profileId}`,
+      { status }
+    )
+    if (res.error) {
+      setVvipProfiles((prev) =>
+        prev.map((p) => (p.id === profileId && previous !== undefined ? { ...p, status: previous } : p)),
+      )
+      toast({ title: "Update failed", description: getApiError(res), variant: "destructive" })
+    }
   }
 
-  const approveVvipProfile = (profileId: string) => {
+  const approveVvipProfile = async (profileId: string) => {
+    const previous = vvipProfiles.find((p) => p.id === profileId)?.status
     setVvipProfiles((prev) =>
       prev.map((p) => (p.id === profileId ? { ...p, status: "Active" as KeywordStatus } : p)),
     )
-    toast({ title: "Profile approved", description: "Status set to Active." })
+    const res = await apiClient.patch<{ profile?: VvipProfile }>(
+      `/cubex/vvip-profiles/${profileId}`,
+      { status: "Active" }
+    )
+    if (res.error) {
+      setVvipProfiles((prev) =>
+        prev.map((p) => (p.id === profileId && previous !== undefined ? { ...p, status: previous } : p)),
+      )
+      toast({ title: "Approve failed", description: getApiError(res), variant: "destructive" })
+    } else {
+      toast({ title: "Profile approved", description: "Status set to Active." })
+    }
   }
 
   const openVvipModal = (profile?: VvipProfile) => {
+    setVvipFormErrors({})
     if (profile) {
       setEditingVvipId(profile.id)
+      const orgId = profile.organizationId ?? (profile as { organization_id?: string }).organization_id
+      const resolvedOrg = resolveOrgName(orgId, profile.organization, availableOrganizations, organizations)
       setVvipForm({
         name: profile.name,
         title: profile.title,
         email: profile.email ?? "",
-        organization: profile.organization ?? "",
+        organization: resolvedOrg,
         addedBy: profile.addedBy ?? "Member",
         nameVariants: profile.nameVariants,
         nicknames: profile.nicknames,
@@ -1215,14 +1457,14 @@ export default function IdentifiersPage() {
         title: "",
         email: "",
         organization: defaultOrg,
-        addedBy: "Member",
+        addedBy: isInternalUser ? "System" : "Member",
         nameVariants: [],
         nicknames: [],
         aliases: [],
         platforms: [],
         socialProfiles: [],
         images: [],
-        status: "Active",
+        status: isInternalUser ? "Active" : "Under Review",
       })
     }
     setVvipModalOpen(true)
@@ -1308,41 +1550,110 @@ export default function IdentifiersPage() {
     toast({ title: "Scan configuration saved", description: "Platform scan frequencies updated for this record." })
   }
 
-  const saveVvipProfile = () => {
+  const saveVvipProfile = async () => {
+    setVvipFormErrors({})
+    setIsSavingVvipProfile(true)
     if (!vvipForm.name.trim() || !vvipForm.title.trim()) {
-      toast({ title: "Missing fields", description: "Name and position are required." })
+      const errs: Record<string, string> = {}
+      if (!vvipForm.name.trim()) errs.name = "Name is required."
+      if (!vvipForm.title.trim()) errs.title = "Position is required."
+      setVvipFormErrors(errs)
+      toast({ title: "Missing fields", description: "Name and position are required.", variant: "destructive" })
+      setIsSavingVvipProfile(false)
       return
     }
     const allKeywords = [...vvipForm.nameVariants, ...vvipForm.nicknames, ...vvipForm.aliases]
     if (allKeywords.some((keyword) => keyword.frequency === "Custom" && !keyword.customTime)) {
-      toast({ title: "Custom time required", description: "Set a time for each custom frequency." })
+      toast({ title: "Custom time required", description: "Set a time for each custom frequency.", variant: "destructive" })
+      setIsSavingVvipProfile(false)
       return
     }
     if (vvipForm.images.length === 0) {
-      toast({ title: "Picture required", description: "Add at least one profile image." })
+      toast({ title: "Picture required", description: "Add at least one profile image.", variant: "destructive" })
+      setIsSavingVvipProfile(false)
       return
     }
-    const existingProfile = editingVvipId ? vvipProfiles.find((p) => p.id === editingVvipId) : null
-    const nextProfile: VvipProfile = {
-      id: editingVvipId ?? `vvip-${Date.now()}`,
+    const organizationId = vvipForm.organization
+      ? availableOrganizations.find((o) => o.name === vvipForm.organization)?.id
+      : availableOrganizations[0]?.id
+    if (!organizationId) {
+      setVvipFormErrors((prev) => ({ ...prev, organization: "Select an organization for this profile." }))
+      toast({ title: "Organization required", description: "Select an organization for this profile.", variant: "destructive" })
+      setIsSavingVvipProfile(false)
+      return
+    }
+    const imageItems = vvipForm.images
+    const existingUrls = imageItems.filter((x): x is string => typeof x === "string" && isImageUrl(x))
+    const filesToUpload = imageItems.filter((x): x is File => x instanceof File)
+    let imageUrls: string[] = [...existingUrls]
+    if (filesToUpload.length > 0) {
+      const token = getAuthToken()
+      if (!token) {
+        toast({ title: "Error", description: "Not authenticated.", variant: "destructive" })
+        setIsSavingVvipProfile(false)
+        return
+      }
+      const formData = new FormData()
+      filesToUpload.forEach((f) => formData.append("files", f))
+      try {
+        const uploadRes = await fetch("/api/upload/screenshot", {
+          method: "POST",
+          headers: { Authorization: `Bearer ${token}` },
+          body: formData,
+        })
+        const uploadData = await uploadRes.json().catch(() => ({}))
+        if (!uploadRes.ok || !Array.isArray(uploadData?.urls)) {
+          const msg = uploadData?.error ?? "Failed to upload images."
+          toast({ title: "Upload failed", description: msg, variant: "destructive" })
+          setIsSavingVvipProfile(false)
+          return
+        }
+        imageUrls = [...existingUrls, ...uploadData.urls]
+      } catch (err) {
+        toast({ title: "Upload failed", description: err instanceof Error ? err.message : "Failed to upload images.", variant: "destructive" })
+        setIsSavingVvipProfile(false)
+        return
+      }
+    }
+
+    const payload = {
+      organizationId,
       name: vvipForm.name.trim(),
-      title: vvipForm.title.trim(),
-      email: vvipForm.email.trim(),
-      organization: vvipForm.organization?.trim() || undefined,
-      addedBy: vvipForm.addedBy,
+      title: vvipForm.title.trim() || null,
+      email: vvipForm.email.trim() || null,
+      addedByType: isInternalUser ? vvipForm.addedBy : "Member",
+      status: isInternalUser ? vvipForm.status : "Under Review",
       nameVariants: vvipForm.nameVariants.filter((item) => item.value.trim()),
       nicknames: vvipForm.nicknames.filter((item) => item.value.trim()),
       aliases: vvipForm.aliases.filter((item) => item.value.trim()),
       platforms: vvipForm.platforms,
       socialProfiles: vvipForm.socialProfiles.filter((item) => item.platform.trim() || item.url.trim()),
-      images: vvipForm.images,
-      status: vvipForm.status,
-      updatedAt: new Date().toISOString().slice(0, 10),
-      scanConfig: existingProfile?.scanConfig,
+      images: imageUrls,
+      platformConfig: vvipProfiles.find((p) => p.id === editingVvipId)?.scanConfig ?? {},
     }
-    setVvipProfiles((prev) =>
-      editingVvipId ? prev.map((item) => (item.id === editingVvipId ? nextProfile : item)) : [nextProfile, ...prev],
-    )
+    if (editingVvipId) {
+      const res = await apiClient.patch<{ profile?: VvipProfile }>(
+        `/cubex/vvip-profiles/${editingVvipId}`,
+        { ...payload, organizationId: undefined }
+      )
+      if (res.error) {
+        toast({ title: "Save failed", description: getApiError(res), variant: "destructive" })
+        setIsSavingVvipProfile(false)
+        return
+      }
+      store.dispatch(clearCacheByPattern({ pattern: "cubex/vvip-profiles" }))
+      await refetchVvipProfiles()
+    } else {
+      const res = await apiClient.post<{ profile?: VvipProfile }>("/cubex/vvip-profiles", payload)
+      if (res.error) {
+        toast({ title: "Save failed", description: getApiError(res), variant: "destructive" })
+        setIsSavingVvipProfile(false)
+        return
+      }
+      store.dispatch(clearCacheByPattern({ pattern: "cubex/vvip-profiles" }))
+      await refetchVvipProfiles()
+    }
+    setIsSavingVvipProfile(false)
     setVvipModalOpen(false)
     toast({ title: "VVIP profile saved", description: "Profile updated for VVIP monitoring." })
   }
@@ -1521,14 +1832,75 @@ export default function IdentifiersPage() {
                     <Card key={profile.id} className="border-2 border-border bg-muted/20 shadow-sm">
                       <CardContent className="p-4">
                         <div className="flex gap-6">
-                          <div className="flex h-36 w-36 shrink-0 items-center justify-center rounded-xl border-2 border-border bg-muted/30 overflow-hidden md:h-44 md:w-44">
-                            {profile.images.length > 0 ? (
-                              <span className="text-center text-sm font-medium text-muted-foreground px-2 truncate w-full" title={profile.images[0]}>
-                                {profile.images[0].replace(/\.[^.]+$/, "")}
-                              </span>
-                            ) : (
-                              <Image className="h-16 w-16 text-muted-foreground md:h-20 md:w-20" />
-                            )}
+                          <div className="flex shrink-0 flex-row items-start gap-1.5">
+                            {(() => {
+                              const urls = (profile.images ?? []).filter((s): s is string => isImageUrl(s))
+                              const rest = urls.slice(1)
+                              const maxSmall = 2
+                              const showUrls = rest.slice(0, maxSmall)
+                              const moreCount = rest.length - maxSmall
+                              if (rest.length === 0) {
+                                return null
+                              }
+                              const itemCount = showUrls.length + (moreCount > 0 ? 1 : 0)
+                              const fillHeight = itemCount === 3
+                              return (
+                                <div
+                                  className={
+                                    fillHeight
+                                      ? "flex h-32 w-9 flex-col gap-1 md:h-36 md:w-10"
+                                      : "flex w-9 flex-col gap-1 md:w-10"
+                                  }
+                                >
+                                  {showUrls.map((url, i) => (
+                                    <button
+                                      key={i}
+                                      type="button"
+                                      className={
+                                        fillHeight
+                                          ? "min-h-0 flex-1 shrink-0 overflow-hidden rounded border border-border bg-muted/30 focus:outline-none focus:ring-2 focus:ring-ring cursor-pointer"
+                                          : "h-9 w-9 shrink-0 overflow-hidden rounded border border-border bg-muted/30 focus:outline-none focus:ring-2 focus:ring-ring cursor-pointer md:h-10 md:w-10"
+                                      }
+                                      onClick={() => setImageViewer({ urls, index: i + 1 })}
+                                    >
+                                      <img src={url} alt="" className="h-full w-full object-cover" />
+                                    </button>
+                                  ))}
+                                  {moreCount > 0 && (
+                                    <button
+                                      type="button"
+                                      className={
+                                        fillHeight
+                                          ? "flex min-h-0 flex-1 shrink-0 items-center justify-center rounded border border-border bg-muted/50 text-[10px] font-medium text-muted-foreground hover:bg-muted focus:outline-none focus:ring-2 focus:ring-ring cursor-pointer"
+                                          : "flex h-9 w-9 shrink-0 items-center justify-center rounded border border-border bg-muted/50 text-[10px] font-medium text-muted-foreground hover:bg-muted focus:outline-none focus:ring-2 focus:ring-ring cursor-pointer md:h-10 md:w-10"
+                                      }
+                                      onClick={() => setImageViewer({ urls, index: 1 + maxSmall })}
+                                      title={`+${moreCount} more image${moreCount !== 1 ? "s" : ""}`}
+                                    >
+                                      +{moreCount}
+                                    </button>
+                                  )}
+                                </div>
+                              )
+                            })()}
+                            <button
+                              type="button"
+                              className="flex h-32 w-32 shrink-0 items-center justify-center rounded-xl border-2 border-border bg-muted/30 overflow-hidden md:h-36 md:w-36 focus:outline-none focus:ring-2 focus:ring-ring cursor-pointer"
+                              onClick={() => {
+                                const urls = (profile.images ?? []).filter((s): s is string => isImageUrl(s))
+                                if (urls.length > 0) setImageViewer({ urls, index: 0 })
+                              }}
+                            >
+                              {profile.images?.length > 0 && isImageUrl(profile.images[0]) ? (
+                                <img
+                                  src={profile.images[0]}
+                                  alt=""
+                                  className="h-full w-full object-cover"
+                                />
+                              ) : (
+                                <Image className="h-14 w-14 text-muted-foreground md:h-16 md:w-16" aria-hidden />
+                              )}
+                            </button>
                           </div>
                           <div className="min-w-0 flex-1 space-y-3">
                             <div className="flex flex-wrap items-start justify-between gap-3">
@@ -1564,7 +1936,14 @@ export default function IdentifiersPage() {
                             <div className="grid gap-x-6 gap-y-1 text-xs sm:grid-cols-2 lg:grid-cols-4">
                               <p className="text-muted-foreground">
                                 <span className="uppercase tracking-wide text-[10px]">Organization: </span>
-                                <span className="text-foreground">{profile.organization ?? "—"}</span>
+                                <span className="text-foreground">
+                                  {resolveOrgName(
+                                    profile.organizationId ?? (profile as { organization_id?: string }).organization_id,
+                                    profile.organization,
+                                    availableOrganizations,
+                                    organizations
+                                  ) || "—"}
+                                </span>
                               </p>
                               <p className="text-muted-foreground">
                                 <span className="uppercase tracking-wide text-[10px]">Added By: </span>
@@ -1636,10 +2015,7 @@ export default function IdentifiersPage() {
                                     size="icon"
                                     variant="ghost"
                                     className="h-8 w-8 text-red-600 hover:text-red-700 hover:bg-red-50 dark:text-red-400 dark:hover:text-red-300 dark:hover:bg-red-950/50"
-                                    onClick={() => {
-                                      setVvipProfiles((prev) => prev.filter((item) => item.id !== profile.id))
-                                      toast({ title: "Profile removed", description: "VVIP profile removed." })
-                                    }}
+                                    onClick={() => requestVvipDelete(profile)}
                                     aria-label="Remove"
                                   >
                                     <Trash2 className="h-4 w-4" />
@@ -1687,7 +2063,7 @@ export default function IdentifiersPage() {
                             </p>
                             <p className="text-muted-foreground">
                               <span className="uppercase tracking-wide text-[10px]">Organization: </span>
-                              <span className="text-foreground">{entry.organization ?? "—"}</span>
+                              <span className="text-foreground">{resolveOrgName(entry.organizationId, entry.organization, availableOrganizations, organizations) || "—"}</span>
                             </p>
                             <p className="text-muted-foreground">
                               <span className="uppercase tracking-wide text-[10px]">Added By: </span>
@@ -1700,9 +2076,9 @@ export default function IdentifiersPage() {
                             <div className="flex items-center gap-2">
                               <span className="text-muted-foreground uppercase tracking-wide text-[10px]">Status: </span>
                               <span className="text-xs text-muted-foreground whitespace-nowrap">
-                                {entry.status === "Active" ? "Active" : "Inactive"}
+                                {entry.status}
                               </span>
-                              {canEditIdentifiers && (
+                              {canEditIdentifiers && entry.status !== "Under Review" && (
                                 <Switch
                                   checked={entry.status === "Active"}
                                   onCheckedChange={(checked) =>
@@ -1734,7 +2110,7 @@ export default function IdentifiersPage() {
                               </Tooltip>
                               <Tooltip>
                                 <TooltipTrigger asChild>
-                                  <Button size="icon" variant="ghost" className="h-8 w-8 text-red-600 hover:text-red-700 hover:bg-red-50 dark:text-red-400 dark:hover:text-red-300 dark:hover:bg-red-950/50" onClick={() => removeKeyword(entry.id)} aria-label="Remove">
+                                  <Button size="icon" variant="ghost" className="h-8 w-8 text-red-600 hover:text-red-700 hover:bg-red-50 dark:text-red-400 dark:hover:text-red-300 dark:hover:bg-red-950/50" onClick={() => requestKeywordDelete(entry)} aria-label="Remove">
                                     <Trash2 className="h-4 w-4" />
                                   </Button>
                                 </TooltipTrigger>
@@ -1842,7 +2218,7 @@ export default function IdentifiersPage() {
                         )}
                         <TableHead>Status</TableHead>
                         <TableHead>Date</TableHead>
-                        <TableHead className="text-right">Actions</TableHead>
+                        {isInternalUser && <TableHead className="text-right">Actions</TableHead>}
                       </TableRow>
                     </TableHeader>
                     <TableBody>
@@ -1856,7 +2232,7 @@ export default function IdentifiersPage() {
                         >
                           <TableCell className="font-mono text-xs text-foreground">{entry.value}</TableCell>
                           <TableCell className="text-xs text-muted-foreground">
-                            {entry.organization ?? "—"}
+                            {resolveOrgName(entry.organizationId, entry.organization, availableOrganizations, organizations) || "—"}
                           </TableCell>
                           <TableCell className="text-xs text-muted-foreground">
                             {entry.addedBy ?? "—"}
@@ -1877,7 +2253,7 @@ export default function IdentifiersPage() {
                             </TableCell>
                           )}
                           {isDomainImpersonation && (
-                            <TableCell>{entry.matchType === "Regex" ? "Exact" : entry.matchType}</TableCell>
+                            <TableCell>{entry.matchType}</TableCell>
                           )}
                           {!supportsKeywordTypes && !isDomainImpersonation && !isFakeAds && !isFakeLocation && !isLeaks && !isRogueApps && <TableCell>{entry.matchType}</TableCell>}
                           <TableCell className="text-xs text-muted-foreground">
@@ -1928,9 +2304,9 @@ export default function IdentifiersPage() {
                           <TableCell>
                             <div className="flex items-center gap-2">
                               <span className="text-xs text-muted-foreground whitespace-nowrap">
-                                {entry.status === "Active" ? "Active" : "Inactive"}
+                                {entry.status}
                               </span>
-                              {canEditIdentifiers && (
+                              {canEditIdentifiers && entry.status !== "Under Review" && (
                                 <Switch
                                   checked={entry.status === "Active"}
                                   onCheckedChange={(checked) =>
@@ -1943,38 +2319,40 @@ export default function IdentifiersPage() {
                           <TableCell className="text-xs text-muted-foreground">
                             {entry.updatedAt ?? "—"}
                           </TableCell>
-                          <TableCell className="text-right">
-                            {canEditIdentifiers ? (
-                              <div className="flex justify-end gap-2">
-                                {entry.status === "Under Review" && (
+                          {isInternalUser && (
+                            <TableCell className="text-right">
+                              {canEditIdentifiers ? (
+                                <div className="flex justify-end gap-2">
+                                  {entry.status === "Under Review" && (
+                                    <Tooltip>
+                                      <TooltipTrigger asChild>
+                                        <Button size="icon" variant="ghost" className="h-8 w-8 text-emerald-600 hover:text-emerald-700 hover:bg-emerald-50 dark:text-emerald-400 dark:hover:text-emerald-300 dark:hover:bg-emerald-950/50" onClick={() => approveKeyword(entry.id)} aria-label="Approve">
+                                          <CheckCircle className="h-4 w-4" />
+                                        </Button>
+                                      </TooltipTrigger>
+                                      <TooltipContent>Approve</TooltipContent>
+                                    </Tooltip>
+                                  )}
                                   <Tooltip>
                                     <TooltipTrigger asChild>
-                                      <Button size="icon" variant="ghost" className="h-8 w-8 text-emerald-600 hover:text-emerald-700 hover:bg-emerald-50 dark:text-emerald-400 dark:hover:text-emerald-300 dark:hover:bg-emerald-950/50" onClick={() => approveKeyword(entry.id)} aria-label="Approve">
-                                        <CheckCircle className="h-4 w-4" />
+                                      <Button size="icon" variant="ghost" className="h-8 w-8 text-blue-600 hover:text-blue-700 hover:bg-blue-50 dark:text-blue-400 dark:hover:text-blue-300 dark:hover:bg-blue-950/50" onClick={() => openKeywordModal(entry)} aria-label="Edit">
+                                        <Edit className="h-4 w-4" />
                                       </Button>
                                     </TooltipTrigger>
-                                    <TooltipContent>Approve</TooltipContent>
+                                    <TooltipContent>Edit</TooltipContent>
                                   </Tooltip>
-                                )}
-                                <Tooltip>
-                                  <TooltipTrigger asChild>
-                                    <Button size="icon" variant="ghost" className="h-8 w-8 text-blue-600 hover:text-blue-700 hover:bg-blue-50 dark:text-blue-400 dark:hover:text-blue-300 dark:hover:bg-blue-950/50" onClick={() => openKeywordModal(entry)} aria-label="Edit">
-                                      <Edit className="h-4 w-4" />
-                                    </Button>
-                                  </TooltipTrigger>
-                                  <TooltipContent>Edit</TooltipContent>
-                                </Tooltip>
-                                <Tooltip>
-                                  <TooltipTrigger asChild>
-                                    <Button size="icon" variant="ghost" className="h-8 w-8 text-red-600 hover:text-red-700 hover:bg-red-50 dark:text-red-400 dark:hover:text-red-300 dark:hover:bg-red-950/50" onClick={() => removeKeyword(entry.id)} aria-label="Remove">
-                                      <Trash2 className="h-4 w-4" />
-                                    </Button>
-                                  </TooltipTrigger>
-                                  <TooltipContent>Remove</TooltipContent>
-                                </Tooltip>
-                              </div>
-                            ) : null}
-                          </TableCell>
+                                  <Tooltip>
+                                    <TooltipTrigger asChild>
+                                      <Button size="icon" variant="ghost" className="h-8 w-8 text-red-600 hover:text-red-700 hover:bg-red-50 dark:text-red-400 dark:hover:text-red-300 dark:hover:bg-red-950/50" onClick={() => requestKeywordDelete(entry)} aria-label="Remove">
+                                        <Trash2 className="h-4 w-4" />
+                                      </Button>
+                                    </TooltipTrigger>
+                                    <TooltipContent>Remove</TooltipContent>
+                                  </Tooltip>
+                                </div>
+                              ) : null}
+                            </TableCell>
+                          )}
                         </TableRow>
                       )})}
                       {filteredKeywords.length === 0 && (
@@ -1983,7 +2361,8 @@ export default function IdentifiersPage() {
                             colSpan={
                               10 +
                               (showsLocationColumn ? 1 : 0) +
-                              (isRogueApps ? 1 : 0)
+                              (isRogueApps ? 1 : 0) +
+                              (isInternalUser ? 1 : 0)
                             }
                             className="py-6 text-center text-xs text-muted-foreground"
                           >
@@ -2121,7 +2500,10 @@ export default function IdentifiersPage() {
               </p>
               <Input
                 value={keywordForm.value}
-                onChange={(event) => setKeywordForm((prev) => ({ ...prev, value: event.target.value }))}
+                onChange={(event) => {
+                  setKeywordForm((prev) => ({ ...prev, value: event.target.value }))
+                  if (keywordFormErrors.value) setKeywordFormErrors((prev) => ({ ...prev, value: "" }))
+                }}
                 placeholder={
                   activeSection === "Data Exposure"
                     ? isDataExposureDevProfiles
@@ -2146,33 +2528,104 @@ export default function IdentifiersPage() {
                                     : "e.g. brand support login"
                 }
               />
+              {keywordFormErrors.value && (
+                <p className="text-xs text-destructive" role="alert">{keywordFormErrors.value}</p>
+              )}
+              {isDomainWatchRegexTab && keywordForm.value.trim() && (
+                <>
+                  <p
+                    className={cn(
+                      "text-xs",
+                      validateRegexPattern(keywordForm.value).valid
+                        ? "text-emerald-600 dark:text-emerald-400"
+                        : "text-destructive"
+                    )}
+                    role="status"
+                  >
+                    {validateRegexPattern(keywordForm.value).valid
+                      ? "Valid pattern"
+                      : `Invalid: ${validateRegexPattern(keywordForm.value).error}`}
+                  </p>
+                  <div className="space-y-2 rounded-lg border border-border/70 bg-muted/30 p-3">
+                    <p className="text-xs font-medium text-foreground">Test this pattern</p>
+                    <div className="flex flex-wrap items-end gap-2">
+                      <Input
+                        placeholder="Sample text to test..."
+                        value={regexTestSample}
+                        onChange={(e) => {
+                          setRegexTestSample(e.target.value)
+                          setRegexTestResult(null)
+                        }}
+                        className="flex-1 min-w-[160px]"
+                      />
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        size="sm"
+                        onClick={() => {
+                          const v = validateRegexPattern(keywordForm.value)
+                          if (!v.valid) {
+                            setRegexTestResult("invalid")
+                            return
+                          }
+                          try {
+                            const matches = new RegExp(keywordForm.value.trim()).test(regexTestSample)
+                            setRegexTestResult(matches ? "matches" : "no-match")
+                          } catch {
+                            setRegexTestResult("invalid")
+                          }
+                        }}
+                      >
+                        Test
+                      </Button>
+                    </div>
+                    {regexTestResult === "matches" && (
+                      <p className="text-xs text-emerald-600 dark:text-emerald-400">Matches</p>
+                    )}
+                    {regexTestResult === "no-match" && (
+                      <p className="text-xs text-muted-foreground">No match</p>
+                    )}
+                    {regexTestResult === "invalid" && (
+                      <p className="text-xs text-destructive">Invalid pattern</p>
+                    )}
+                  </div>
+                </>
+              )}
               </div>
             <div className="grid gap-3 md:grid-cols-2">
               <div className="space-y-2">
                 <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Organization</p>
                 <SearchableOrganizationSelect
                   value={keywordForm.organization ?? ""}
-                  onValueChange={(value) => setKeywordForm((prev) => ({ ...prev, organization: value }))}
+                  onValueChange={(value) => {
+                    setKeywordForm((prev) => ({ ...prev, organization: value }))
+                    if (keywordFormErrors.organization) setKeywordFormErrors((prev) => ({ ...prev, organization: "" }))
+                  }}
                   organizations={availableOrganizations}
                   placeholder="Select organization"
                   valueBy="name"
                 />
+                {keywordFormErrors.organization && (
+                  <p className="text-xs text-destructive" role="alert">{keywordFormErrors.organization}</p>
+                )}
               </div>
-              <div className="space-y-2">
-                <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Added By</p>
-                <Select
-                  value={keywordForm.addedBy ?? "Member"}
-                  onValueChange={(value: AddedBy) => setKeywordForm((prev) => ({ ...prev, addedBy: value }))}
-                >
-                  <SelectTrigger>
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="System">System</SelectItem>
-                    <SelectItem value="Member">Member</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
+              {isInternalUser && (
+                <div className="space-y-2">
+                  <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Added By</p>
+                  <Select
+                    value={keywordForm.addedBy ?? "Member"}
+                    onValueChange={(value: AddedBy) => setKeywordForm((prev) => ({ ...prev, addedBy: value }))}
+                  >
+                    <SelectTrigger>
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="System">System</SelectItem>
+                      <SelectItem value="Member">Member</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+              )}
             </div>
             {showsLocationColumn && (
               <div className="space-y-2">
@@ -2242,7 +2695,7 @@ export default function IdentifiersPage() {
                 <div className="space-y-2">
                   <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Match Type</p>
                   <Select
-                    value={keywordForm.matchType === "Regex" ? "Exact" : keywordForm.matchType}
+                    value={keywordForm.matchType}
                     onValueChange={(value: KeywordEntry["matchType"]) =>
                       setKeywordForm((prev) => ({ ...prev, matchType: value }))
                     }
@@ -2253,7 +2706,6 @@ export default function IdentifiersPage() {
                     <SelectContent>
                       <SelectItem value="Exact">Exact</SelectItem>
                       <SelectItem value="Fuzzy">Fuzzy</SelectItem>
-                      {!isDomainImpersonation && <SelectItem value="Regex">Regex</SelectItem>}
                     </SelectContent>
                   </Select>
                 </div>
@@ -2286,39 +2738,115 @@ export default function IdentifiersPage() {
                       <Input
                         type="time"
                         value={keywordForm.customTime}
-                        onChange={(event) => setKeywordForm((prev) => ({ ...prev, customTime: event.target.value }))}
+                        onChange={(event) => {
+                          setKeywordForm((prev) => ({ ...prev, customTime: event.target.value }))
+                          if (keywordFormErrors.customTime) setKeywordFormErrors((prev) => ({ ...prev, customTime: "" }))
+                        }}
                         className="h-9"
                       />
+                      {keywordFormErrors.customTime && (
+                        <p className="text-xs text-destructive" role="alert">{keywordFormErrors.customTime}</p>
+                      )}
                     </div>
                   )}
                 </>
               )}
-              <div className="space-y-2">
-                <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Status</p>
-                <Select
-                  value={keywordForm.status}
-                  onValueChange={(value: KeywordStatus) =>
-                    setKeywordForm((prev) => ({ ...prev, status: value }))
-                  }
-                >
-                  <SelectTrigger>
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {statusOptions.map((s) => (
-                      <SelectItem key={s} value={s}>{s}</SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
+              {isInternalUser && (
+                <div className="space-y-2">
+                  <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Status</p>
+                  <Select
+                    value={keywordForm.status}
+                    onValueChange={(value: KeywordStatus) =>
+                      setKeywordForm((prev) => ({ ...prev, status: value }))
+                    }
+                  >
+                    <SelectTrigger>
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {statusOptions.map((s) => (
+                        <SelectItem key={s} value={s}>{s}</SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+              )}
             </div>
             <div className="flex justify-end gap-2">
               <Button variant="ghost" onClick={() => setKeywordModalOpen(false)}>
                 Cancel
               </Button>
-              <Button onClick={saveKeyword}>Save</Button>
+              <Button onClick={saveKeyword} disabled={isSavingKeyword}>
+                {isSavingKeyword ? (
+                  <>
+                    <Loader2 className="h-4 w-4 animate-spin mr-2" />
+                    Saving...
+                  </>
+                ) : (
+                  "Save"
+                )}
+              </Button>
             </div>
           </div>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={!!imageViewer} onOpenChange={(open) => !open && setImageViewer(null)}>
+        <DialogContent
+          className="max-w-4xl p-0 gap-0 overflow-hidden"
+          onPointerDownOutside={() => setImageViewer(null)}
+          onEscapeKeyDown={() => setImageViewer(null)}
+          aria-describedby={undefined}
+        >
+          <DialogTitle className="sr-only">View profile image</DialogTitle>
+          {imageViewer && imageViewer.urls.length > 0 && (
+            <div className="relative flex items-center justify-center bg-muted/30 min-h-[60vh]">
+              <img
+                src={imageViewer.urls[imageViewer.index]}
+                alt=""
+                className="max-h-[85vh] w-auto max-w-full object-contain"
+              />
+              {imageViewer.urls.length > 1 && (
+                <>
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="icon"
+                    className="absolute left-2 top-1/2 -translate-y-1/2 h-10 w-10 rounded-full"
+                    onClick={() =>
+                      setImageViewer((prev) =>
+                        prev
+                          ? { ...prev, index: (prev.index - 1 + prev.urls.length) % prev.urls.length }
+                          : null
+                      )
+                    }
+                    aria-label="Previous"
+                  >
+                    <ChevronLeft className="h-5 w-5" />
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="icon"
+                    className="absolute right-2 top-1/2 -translate-y-1/2 h-10 w-10 rounded-full"
+                    onClick={() =>
+                      setImageViewer((prev) =>
+                        prev
+                          ? { ...prev, index: (prev.index + 1) % prev.urls.length }
+                          : null
+                      )
+                    }
+                    aria-label="Next"
+                  >
+                    <ChevronRight className="h-5 w-5" />
+                  </Button>
+                  <span className="absolute bottom-2 left-1/2 -translate-x-1/2 text-xs text-muted-foreground bg-background/80 px-2 py-1 rounded">
+                    {imageViewer.index + 1} / {imageViewer.urls.length}
+                  </span>
+                </>
+              )}
+            </div>
+          )}
         </DialogContent>
       </Dialog>
 
@@ -2331,16 +2859,32 @@ export default function IdentifiersPage() {
             <div className="space-y-3">
               <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Executive Info</p>
               <div className="grid gap-3 md:grid-cols-2">
-                <Input
-                  value={vvipForm.name}
-                  onChange={(event) => setVvipForm((prev) => ({ ...prev, name: event.target.value }))}
-                  placeholder="Name"
-                />
-                <Input
-                  value={vvipForm.title}
-                  onChange={(event) => setVvipForm((prev) => ({ ...prev, title: event.target.value }))}
-                  placeholder="Position"
-                />
+                <div className="space-y-2">
+                  <Input
+                    value={vvipForm.name}
+                    onChange={(event) => {
+                      setVvipForm((prev) => ({ ...prev, name: event.target.value }))
+                      if (vvipFormErrors.name) setVvipFormErrors((prev) => ({ ...prev, name: "" }))
+                    }}
+                    placeholder="Name"
+                  />
+                  {vvipFormErrors.name && (
+                    <p className="text-xs text-destructive" role="alert">{vvipFormErrors.name}</p>
+                  )}
+                </div>
+                <div className="space-y-2">
+                  <Input
+                    value={vvipForm.title}
+                    onChange={(event) => {
+                      setVvipForm((prev) => ({ ...prev, title: event.target.value }))
+                      if (vvipFormErrors.title) setVvipFormErrors((prev) => ({ ...prev, title: "" }))
+                    }}
+                    placeholder="Position"
+                  />
+                  {vvipFormErrors.title && (
+                    <p className="text-xs text-destructive" role="alert">{vvipFormErrors.title}</p>
+                  )}
+                </div>
                 <Input
                   value={vvipForm.email}
                   onChange={(event) => setVvipForm((prev) => ({ ...prev, email: event.target.value }))}
@@ -2348,28 +2892,38 @@ export default function IdentifiersPage() {
                   type="email"
                   className="md:col-span-2"
                 />
-                <SearchableOrganizationSelect
-                  value={vvipForm.organization}
-                  onValueChange={(value) => setVvipForm((prev) => ({ ...prev, organization: value }))}
-                  organizations={availableOrganizations}
-                  placeholder="Select organization"
-                  valueBy="name"
-                />
-                <div className="space-y-2">
-                  <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Added By</p>
-                  <Select
-                    value={vvipForm.addedBy}
-                    onValueChange={(value: AddedBy) => setVvipForm((prev) => ({ ...prev, addedBy: value }))}
-                  >
-                    <SelectTrigger>
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="System">System</SelectItem>
-                      <SelectItem value="Member">Member</SelectItem>
-                    </SelectContent>
-                  </Select>
+                <div className="space-y-2 md:col-span-2">
+                  <SearchableOrganizationSelect
+                    value={vvipForm.organization}
+                    onValueChange={(value) => {
+                      setVvipForm((prev) => ({ ...prev, organization: value }))
+                      if (vvipFormErrors.organization) setVvipFormErrors((prev) => ({ ...prev, organization: "" }))
+                    }}
+                    organizations={availableOrganizations}
+                    placeholder="Select organization"
+                    valueBy="name"
+                  />
+                  {vvipFormErrors.organization && (
+                    <p className="text-xs text-destructive" role="alert">{vvipFormErrors.organization}</p>
+                  )}
                 </div>
+                {isInternalUser && (
+                  <div className="space-y-2">
+                    <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Added By</p>
+                    <Select
+                      value={vvipForm.addedBy}
+                      onValueChange={(value: AddedBy) => setVvipForm((prev) => ({ ...prev, addedBy: value }))}
+                    >
+                      <SelectTrigger>
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="System">System</SelectItem>
+                        <SelectItem value="Member">Member</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+                )}
               </div>
             </div>
 
@@ -2480,24 +3034,53 @@ export default function IdentifiersPage() {
 
             <div className="space-y-2">
               <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Picture</p>
-              <p className="text-xs text-muted-foreground">First image is used as the primary profile picture.</p>
+              <p className="text-xs text-muted-foreground">First image is used as the primary profile picture. Images are uploaded when you save.</p>
               <Input
                 type="file"
                 accept="image/*"
                 multiple
-                onChange={(event) =>
+                onChange={(event) => {
+                  const files = Array.from(event.target.files || [])
+                  if (files.length === 0) return
                   setVvipForm((prev) => ({
                     ...prev,
-                    images: Array.from(event.target.files || []).map((file) => file.name),
+                    images: [...prev.images, ...files],
                   }))
-                }
+                  event.target.value = ""
+                }}
               />
               <div className="flex flex-wrap gap-2">
-                {vvipForm.images.map((image, idx) => (
-                  <div key={image} className="flex items-center gap-2 rounded-lg border border-border/70 bg-muted/10 px-2 py-1 text-xs">
-                    <Image className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
-                    {image}
-                    {idx === 0 && <span className="text-muted-foreground">(primary)</span>}
+                {vvipForm.images.map((item, idx) => (
+                  <div
+                    key={item instanceof File ? `file-${idx}-${item.name}` : `url-${idx}-${item}`}
+                    className="relative flex items-center rounded-lg border border-border/70 bg-muted/10 overflow-hidden"
+                  >
+                    {item instanceof File ? (
+                      <span className="flex items-center gap-2 py-2 pl-3 pr-8 text-xs">
+                        <Image className="h-4 w-4 text-muted-foreground shrink-0" />
+                        <span className="truncate max-w-[120px]">{item.name}</span>
+                        {idx === 0 && <span className="text-muted-foreground">(primary)</span>}
+                      </span>
+                    ) : isImageUrl(item) ? (
+                      <img src={item} alt="" className="h-14 w-14 object-cover shrink-0 md:h-16 md:w-16" />
+                    ) : (
+                      <span className="py-2 pl-3 pr-8 text-xs truncate max-w-[120px]">{item}</span>
+                    )}
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      className="absolute top-0.5 right-0.5 h-5 w-5 min-w-0 rounded-full bg-background/80 text-muted-foreground hover:bg-destructive hover:text-destructive-foreground"
+                      onClick={() =>
+                        setVvipForm((prev) => ({
+                          ...prev,
+                          images: prev.images.filter((_, i) => i !== idx),
+                        }))
+                      }
+                      aria-label="Remove"
+                    >
+                      <X className="h-3 w-3" />
+                    </Button>
                   </div>
                 ))}
               </div>
@@ -2531,32 +3114,65 @@ export default function IdentifiersPage() {
               </div>
             </div>
 
-            <div className="space-y-2">
-              <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Status</p>
-              <Select
-                value={vvipForm.status}
-                onValueChange={(value: KeywordStatus) => setVvipForm((prev) => ({ ...prev, status: value }))}
-              >
-                <SelectTrigger>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {statusOptions.map((s) => (
-                    <SelectItem key={s} value={s}>{s}</SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
+            {isInternalUser && (
+              <div className="space-y-2">
+                <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Status</p>
+                <Select
+                  value={vvipForm.status}
+                  onValueChange={(value: KeywordStatus) => setVvipForm((prev) => ({ ...prev, status: value }))}
+                >
+                  <SelectTrigger>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {statusOptions.map((s) => (
+                      <SelectItem key={s} value={s}>{s}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            )}
 
             <div className="flex justify-end gap-2">
-              <Button variant="ghost" onClick={() => setVvipModalOpen(false)}>
+              <Button variant="ghost" onClick={() => setVvipModalOpen(false)} disabled={isSavingVvipProfile}>
                 Cancel
               </Button>
-              <Button onClick={saveVvipProfile}>Save Profile</Button>
+              <Button onClick={saveVvipProfile} disabled={isSavingVvipProfile}>
+                {isSavingVvipProfile ? (
+                  <>
+                    <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                    Saving...
+                  </>
+                ) : (
+                  "Save Profile"
+                )}
+              </Button>
             </div>
           </div>
         </DialogContent>
       </Dialog>
+
+      <DeleteConfirmationModal
+        isOpen={!!deleteTarget}
+        onClose={() => {
+          if (!isDeleting) {
+            setDeleteTarget(null)
+            setDeleteError(null)
+          }
+        }}
+        onConfirm={handleConfirmDelete}
+        title="Delete?"
+        description="This cannot be undone."
+        itemName={
+          deleteTarget?.type === "keyword"
+            ? deleteTarget.label
+            : deleteTarget?.type === "vvip"
+              ? deleteTarget.name
+              : undefined
+        }
+        isLoading={isDeleting}
+        error={deleteError}
+      />
 
       <Dialog open={scanConfigModalOpen} onOpenChange={setScanConfigModalOpen}>
         <DialogContent className="max-w-lg">

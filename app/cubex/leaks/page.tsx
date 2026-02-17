@@ -565,12 +565,14 @@ export default function LeaksPage() {
   const getCardColors = (categoryId: InfostealerType, isActive: boolean) => {
     const isLight = theme === "cyber-light"
     // Single prominent color for the metric number across all cards (key result at a glance)
-    const metric = isLight ? "text-[#6B21A8]" : "text-[#C084FC]"
+    const metric = "text-white"
 
     if (categoryId === "EMPLOYEE") {
-      // Employees: dark purplish-blue background, magenta icon
+      // Employees: purplish-blue gradient, horizontal, more prominent
       return {
-        bg: isLight ? "bg-[#E8E4F0]" : "bg-[#2A2A47]", // Light: lighter purple, Dark/Cube: dark purplish-blue
+        bg: isLight
+          ? "bg-gradient-to-r from-[#B8A8D0] to-[#E8E4F0]"
+          : "bg-gradient-to-r from-[#1A1A2E] to-[#35355A]",
         icon: "text-[#C084FC]", // Magenta icon for all themes
         border: isActive 
           ? (isLight ? "border-[#C084FC]/40" : "border-[#C084FC]/60")
@@ -580,9 +582,11 @@ export default function LeaksPage() {
         textMuted: isLight ? "text-[#6B21A8]/70" : "text-white/70"
       }
     } else if (categoryId === "THIRD_PARTY") {
-      // Third Party: dark brown/reddish-brown background, magenta icon
+      // Third Party: brown/taupe gradient, horizontal, more prominent
       return {
-        bg: isLight ? "bg-[#F5E6D9]" : "bg-[#5C3D2E]", // Light: lighter brown, Dark/Cube: dark brown
+        bg: isLight
+          ? "bg-gradient-to-r from-[#D4B8A0] to-[#F5E6D9]"
+          : "bg-gradient-to-r from-[#3D2820] to-[#6B4A3A]",
         icon: "text-[#C084FC]", // Magenta icon for all themes
         border: isActive
           ? (isLight ? "border-[#C084FC]/40" : "border-[#C084FC]/60")
@@ -592,9 +596,11 @@ export default function LeaksPage() {
         textMuted: isLight ? "text-[#78350F]/70" : "text-white/70"
       }
     } else {
-      // Customers: dark forest green background, light greenish-blue icon, border when active
+      // Customers: forest green gradient, horizontal, more prominent
       return {
-        bg: isLight ? "bg-[#E0F0E8]" : "bg-[#2E473D]", // Light: lighter green, Dark/Cube: dark forest green
+        bg: isLight
+          ? "bg-gradient-to-r from-[#9BC4B0] to-[#E0F0E8]"
+          : "bg-gradient-to-r from-[#1E3328] to-[#3A5A4A]",
         icon: isLight ? "text-[#4A9B6E]" : "text-[#87D0A2]", // Light greenish-blue icon
         border: isActive
           ? (isLight ? "border-[#4A9B6E]/60" : "border-[#8A9AFF]/60") // Light blue/purple border when active
