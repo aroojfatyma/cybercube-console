@@ -9,7 +9,8 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
-import { Loader2, ShieldCheck, Copy, Check } from 'lucide-react'
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
+import { Loader2, ShieldCheck, Copy, Check, QrCode, ChevronDown, Smartphone } from 'lucide-react'
 import { toast } from 'sonner'
 
 function CompleteInviteContent() {
@@ -849,17 +850,17 @@ function CompleteInviteContent() {
   }
 
   return (
-    <div className="min-h-screen overflow-y-auto overflow-x-hidden login-page-bg">
-      <div className="relative min-h-full login-page-gradient">
+    <div className="h-screen overflow-hidden login-page-bg">
+      <div className="relative h-full login-page-gradient">
         <div className="radar-scan-bg">
           <div className="radar-blips" />
         </div>
 
-        <main className="relative z-10 flex min-h-full flex-col items-center justify-start px-4 sm:px-6 py-8 pb-16">
-          <div className="w-full max-w-md flex flex-col space-y-8">
+        <main className="relative z-10 flex h-full min-h-0 flex-col items-center justify-center px-4 sm:px-6 py-6 sm:py-8">
+          <div className={`w-full flex flex-1 min-h-0 flex-col items-center justify-center gap-6 sm:gap-8 ${step === 'totp' ? 'max-w-2xl' : step === 'email-username' || step === 'verify-totp' ? 'max-w-sm' : 'max-w-md'}`}>
             {/* Logo and Title */}
-            <div className="text-center space-y-4">
-              <div className="flex justify-center items-center min-h-12">
+            <div className="text-center shrink-0 space-y-3 w-full">
+              <div className="flex justify-center items-center h-10 sm:h-12">
                 <Image
                   src="/cybercube-logo-console.svg"
                   alt="CyberCube"
@@ -874,7 +875,9 @@ function CompleteInviteContent() {
                 <p className="text-xs uppercase tracking-[0.4em] text-muted-foreground">
                   CyberCube
                 </p>
-                <h1 className="text-2xl font-bold text-foreground">Complete Your Account Setup</h1>
+                <h1 className="text-2xl font-bold text-foreground">
+                  Complete Your Account Setup
+                </h1>
                 <p className="text-muted-foreground text-sm font-medium">
                   {step === 'email-username'
                     ? 'Enter your email or username to continue'
@@ -887,15 +890,15 @@ function CompleteInviteContent() {
               </div>
             </div>
 
-            {/* Setup Card */}
+            {/* Setup Card — content-sized for step 1 & verify-totp, fills space for user-info & totp */}
             <Card 
-              className="w-full border-border/50 bg-card/80 backdrop-blur-md shadow-lg"
+              className={`w-full border-border/50 bg-card/80 backdrop-blur-md shadow-lg ${step === 'email-username' || step === 'verify-totp' ? 'shrink-0' : 'min-h-0 flex flex-1 flex-col'}`}
               style={{
                 borderRadius: '1rem',
               }}
             >
-              <CardHeader className="space-y-1 pb-6">
-                <CardTitle className="text-2xl text-center">
+              <CardHeader className={`shrink-0 space-y-1 ${step === 'email-username' || step === 'verify-totp' ? 'px-4 pb-3 pt-4 sm:px-5' : 'pb-4 pt-4 sm:pb-5'}`}>
+                <CardTitle className="text-xl sm:text-2xl text-center">
                   {step === 'email-username'
                     ? 'Enter Your Email or Username'
                     : step === 'user-info' 
@@ -915,7 +918,7 @@ function CompleteInviteContent() {
                   }
                 </CardDescription>
               </CardHeader>
-              <CardContent>
+              <CardContent className={step === 'email-username' || step === 'verify-totp' ? 'pt-0 px-4 sm:px-5 pb-4' : 'flex min-h-0 flex-1 flex-col pt-0 px-4 sm:px-6 pb-4 overflow-auto'}>
                 {step === 'email-username' ? (
                   <form onSubmit={handleSubmitEmailUsername} className="space-y-4">
                     <div className="space-y-2">
@@ -948,7 +951,7 @@ function CompleteInviteContent() {
                     </Button>
                   </form>
                 ) : step === 'user-info' ? (
-                  <form onSubmit={handleSubmitUserInfo} className="space-y-4">
+                  <form onSubmit={handleSubmitUserInfo} className="flex min-h-0 flex-1 flex-col space-y-4 overflow-auto">
                     <div className="space-y-2">
                       <Label htmlFor="firstname">First Name *</Label>
                       <Input
@@ -1072,108 +1075,110 @@ function CompleteInviteContent() {
                     </div>
                   </form>
                 ) : step === 'totp' ? (
-                  <div className="space-y-5">
-                    {/* What this is & steps */}
-                    <div className="rounded-lg border border-border/60 bg-muted/30 p-4 space-y-3 text-left">
-                      <p className="text-sm font-medium text-foreground">
-                        What is this QR code?
-                      </p>
-                      <p className="text-sm text-muted-foreground leading-relaxed">
-                        This QR code links your account to a two-factor authentication (2FA) app. After scanning, the app will generate temporary 6-digit codes that you’ll enter when signing in to keep your account secure.
-                      </p>
-                      <p className="text-sm font-medium text-foreground pt-1">
-                        Steps to complete setup
-                      </p>
-                      <ol className="text-sm text-muted-foreground space-y-1.5 list-decimal list-inside leading-relaxed">
-                        <li>Open one of the supported authenticator apps on your phone (see below).</li>
-                        <li>Scan this QR code with the app, or enter the secret key manually.</li>
-                        <li>Tap &quot;I&apos;ve Scanned the QR Code&quot; below, then enter the 6-digit code the app shows you.</li>
-                      </ol>
-                    </div>
-
-                    {/* Supported authenticator apps */}
-                    <div className="space-y-2">
-                      <p className="text-sm font-medium text-foreground text-center sm:text-left">
-                        Works with these apps
-                      </p>
-                      <div className="flex flex-wrap justify-center sm:justify-start gap-3">
-                        {[
-                          { name: 'Google Authenticator', initial: 'G', color: 'bg-[#4285F4]/15 text-[#4285F4] border-[#4285F4]/40' },
-                          { name: 'Microsoft Authenticator', initial: 'M', color: 'bg-[#00A4EF]/15 text-[#00A4EF] border-[#00A4EF]/40' },
-                          { name: 'Authy', initial: 'A', color: 'bg-emerald-500/15 text-emerald-600 border-emerald-500/40' },
-                        ].map((app) => (
-                          <div
-                            key={app.name}
-                            className={`inline-flex items-center gap-2 rounded-lg border px-3 py-2 text-sm font-medium ${app.color}`}
-                            title={app.name}
-                          >
-                            <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-background/80 text-base font-bold shadow-sm">
-                              {app.initial}
-                            </span>
-                            <span>{app.name}</span>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-
-                    <div className="space-y-4">
-                      {/* QR Code */}
-                      <div className="flex flex-col items-center">
-                        <div className="bg-white p-4 rounded-lg border-2 border-border shrink-0">
+                  <div className="grid grid-cols-1 sm:grid-cols-[auto_1fr] gap-4 sm:gap-6 items-start h-full min-h-0">
+                    {/* Left: QR code */}
+                    <div className="flex flex-col items-center shrink-0">
+                      <div
+                        className="rounded-xl border border-border bg-card p-1 shadow-lg ring-2 ring-primary/20"
+                        style={{ borderRadius: 'var(--radius)' }}
+                      >
+                        <div className="rounded-[calc(var(--radius)-4px)] overflow-hidden bg-white p-4">
                           {qrCode ? (
                             <img
                               src={qrCode}
-                              alt="TOTP QR Code"
-                              className="w-64 h-64 max-w-[min(16rem,100%)] max-h-64 object-contain"
+                              alt="TOTP QR Code — scan with your authenticator app"
+                              className="w-40 h-40 sm:w-48 sm:h-48 object-contain"
                             />
                           ) : (
-                            <div className="w-64 h-64 max-w-[min(16rem,100%)] flex items-center justify-center bg-muted">
-                              <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
+                            <div className="w-40 h-40 sm:w-48 sm:h-48 flex items-center justify-center bg-muted/50">
+                              <Loader2 className="h-10 w-10 animate-spin text-primary" />
                             </div>
                           )}
                         </div>
-                        <p className="text-sm text-muted-foreground text-center mt-2 max-w-sm">
-                          Scan the QR code with your authenticator app, or use the secret key below for manual entry.
-                        </p>
                       </div>
+                      <span className="inline-flex items-center gap-1.5 mt-2 rounded-full bg-primary/10 px-2.5 py-1 text-xs font-medium text-primary">
+                        <QrCode className="h-3 w-3" />
+                        Secure 2FA
+                      </span>
+                    </div>
 
-                      {/* Secret Key */}
+                    {/* Right: steps + actions */}
+                    <div className="flex flex-col min-h-0 gap-3 sm:gap-4">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
+                          Step 2 of 3
+                        </span>
+                        <span className="h-1.5 w-6 rounded-full bg-muted" aria-hidden />
+                        <span className="h-1.5 w-8 rounded-full bg-primary ring-2 ring-primary/30" aria-hidden />
+                        <span className="h-1.5 w-6 rounded-full bg-muted" aria-hidden />
+                      </div>
+                      <p className="text-sm text-muted-foreground">
+                        Scan with your authenticator app or use the secret key below.
+                      </p>
+                      <p className="text-sm text-muted-foreground flex items-center gap-1.5">
+                        <Smartphone className="h-4 w-4 shrink-0" />
+                        Works with Google Authenticator, Microsoft Authenticator, Authy
+                      </p>
+
                       {secret && (
-                        <div className="space-y-2">
-                          <Label className="text-sm font-medium">Secret Key (if you prefer manual entry)</Label>
-                          <div className="flex items-center gap-2 p-3 bg-muted rounded-md">
-                            <code className="flex-1 text-sm font-mono break-all">{secret}</code>
-                            <Button
-                              type="button"
-                              variant="ghost"
-                              size="sm"
-                              className="h-8 w-8 p-0 flex-shrink-0"
-                              onClick={async () => {
-                                await navigator.clipboard.writeText(secret)
-                                setCopiedSecret(true)
-                                setTimeout(() => setCopiedSecret(false), 2000)
-                              }}
-                            >
-                              {copiedSecret ? (
-                                <Check className="h-4 w-4 text-green-500" />
-                              ) : (
-                                <Copy className="h-4 w-4" />
-                              )}
-                            </Button>
-                          </div>
-                        </div>
+                        <Collapsible className="rounded-lg border border-border/60 bg-muted/20">
+                          <CollapsibleTrigger className="flex w-full items-center justify-between px-4 py-3 text-left text-sm font-medium text-foreground hover:bg-muted/30 transition-colors rounded-lg [&[data-state=open]>svg]:rotate-180">
+                            <span>Manual entry — use secret key</span>
+                            <ChevronDown className="h-4 w-4 shrink-0 text-muted-foreground transition-transform" />
+                          </CollapsibleTrigger>
+                          <CollapsibleContent>
+                            <div className="flex items-center gap-2 px-4 pb-4 pt-0">
+                              <code className="flex-1 min-w-0 text-sm font-mono break-all text-muted-foreground bg-background/60 border border-border rounded-md px-3 py-2">
+                                {secret}
+                              </code>
+                              <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                className="h-8 w-8 p-0 shrink-0 border-border"
+                                onClick={async () => {
+                                  await navigator.clipboard.writeText(secret)
+                                  setCopiedSecret(true)
+                                  setTimeout(() => setCopiedSecret(false), 2000)
+                                  toast.success('Secret key copied')
+                                }}
+                              >
+                                {copiedSecret ? (
+                                  <Check className="h-4 w-4 text-primary" />
+                                ) : (
+                                  <Copy className="h-4 w-4" />
+                                )}
+                              </Button>
+                            </div>
+                          </CollapsibleContent>
+                        </Collapsible>
                       )}
 
-                      <div className="space-y-2 pt-2">
-                        <Button
-                          type="button"
-                          className="w-full min-h-11 py-3 font-semibold bg-primary hover:bg-primary/90"
-                          onClick={() => setStep('verify-totp')}
-                        >
-                          <ShieldCheck className="mr-2 h-4 w-4 shrink-0" />
-                          I've Scanned the QR Code
-                        </Button>
-                      </div>
+                      <Collapsible className="rounded-lg border border-border/50 bg-muted/10">
+                        <CollapsibleTrigger className="flex w-full items-center justify-between px-4 py-2.5 text-left text-sm font-medium text-muted-foreground hover:text-foreground hover:bg-muted/20 transition-colors rounded-lg [&[data-state=open]>svg]:rotate-180">
+                          <span>What is this QR code?</span>
+                          <ChevronDown className="h-4 w-4 shrink-0 transition-transform" />
+                        </CollapsibleTrigger>
+                        <CollapsibleContent>
+                          <div className="px-4 pb-4 pt-0 text-sm text-muted-foreground leading-relaxed space-y-2">
+                            <p>This QR code links your account to a two-factor authentication (2FA) app. After scanning, the app will generate temporary 6-digit codes that you’ll enter when signing in.</p>
+                            <ol className="list-decimal list-inside space-y-1">
+                              <li>Open a supported app on your phone.</li>
+                              <li>Scan this QR code (or enter the secret key manually).</li>
+                              <li>Tap &quot;I&apos;ve Scanned the QR Code&quot; below and enter the 6-digit code from the app.</li>
+                            </ol>
+                          </div>
+                        </CollapsibleContent>
+                      </Collapsible>
+
+                      <Button
+                        type="button"
+                        className="w-full min-h-11 py-3 font-semibold bg-primary hover:bg-primary/90 text-primary-foreground shadow-md mt-auto shrink-0"
+                        onClick={() => setStep('verify-totp')}
+                      >
+                        <ShieldCheck className="mr-2 h-4 w-4 shrink-0" />
+                        I&apos;ve Scanned the QR Code
+                      </Button>
                     </div>
                   </div>
                 ) : null}
@@ -1181,7 +1186,7 @@ function CompleteInviteContent() {
             </Card>
 
             {/* Copyright */}
-            <div className="text-center shrink-0">
+            <div className="shrink-0 pt-2 sm:pt-4 text-center">
               <p className="text-muted-foreground text-sm">© {new Date().getFullYear()} CyberCube. All rights reserved.</p>
             </div>
           </div>
