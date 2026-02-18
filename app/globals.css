@@ -2,6 +2,7 @@
 @import "tw-animate-css";
 
 @custom-variant dark (&:is(.dark *));
+@custom-variant cube (&:is(.cyber-cube *));
 
 :root {
   --background: oklch(0.12 0 0);

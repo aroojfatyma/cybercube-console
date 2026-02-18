@@ -43,20 +43,25 @@ function dbToUiAddedBy(addedByType: string): string {
 }
 
 export interface ListVvipProfilesFilters {
-  organizationId: string
+  organizationId?: string
   status?: string
   search?: string
 }
 
 /**
- * List VVIP profiles for an org. Excludes REMOVED unless requested.
+ * List VVIP profiles for an org (or all orgs when organizationId omitted). Excludes REMOVED unless requested.
  */
 export async function listHzCubexVvipProfiles(
   filters: ListVvipProfilesFilters
 ): Promise<HzCubexVvipProfileRow[]> {
-  const conditions: string[] = ["organization_id = $1", "status <> 'REMOVED'"]
-  const params: unknown[] = [filters.organizationId]
-  let paramIndex = 2
+  const conditions: string[] = ["status <> 'REMOVED'"]
+  const params: unknown[] = []
+  let paramIndex = 1
+  if (filters.organizationId != null && filters.organizationId !== "") {
+    conditions.push("organization_id = $1")
+    params.push(filters.organizationId)
+    paramIndex = 2
+  }
 
   if (filters.status && filters.status !== "all") {
     conditions.push(`status = $${paramIndex}`)
@@ -128,6 +133,27 @@ export function mapVvipRowToUi(
       frequency: a.frequency ?? "Daily",
       customTime: a.customTime ?? a.custom_time ?? undefined,
     })),
+    /** Single merged list for UI: name variants + nicknames + aliases (Name and Keywords kept separate in output). */
+    keywords: [
+      ...nameVariants.map((nv: Record<string, unknown>) => ({
+        id: nv.id ?? `nv-${Math.random()}`,
+        value: nv.value ?? "",
+        frequency: nv.frequency ?? "Daily",
+        customTime: nv.customTime ?? nv.custom_time ?? undefined,
+      })),
+      ...nicknames.map((n: Record<string, unknown>) => ({
+        id: n.id ?? `nn-${Math.random()}`,
+        value: n.value ?? "",
+        frequency: n.frequency ?? "Daily",
+        customTime: n.customTime ?? n.custom_time ?? undefined,
+      })),
+      ...aliases.map((a: Record<string, unknown>) => ({
+        id: a.id ?? `al-${Math.random()}`,
+        value: a.value ?? "",
+        frequency: a.frequency ?? "Daily",
+        customTime: a.customTime ?? a.custom_time ?? undefined,
+      })),
+    ],
     images,
     platforms,
     scanConfig: (r.platform_config && typeof r.platform_config === "object" && Object.keys(r.platform_config as object).length > 0)

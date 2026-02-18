@@ -21,6 +21,13 @@ function uiStatusToDb(v: string): string {
   return "UNDER_REVIEW"
 }
 
+const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+function isValidEmail(email: string): boolean {
+  const trimmed = typeof email === "string" ? email.trim() : ""
+  if (!trimmed) return true
+  return EMAIL_REGEX.test(trimmed)
+}
+
 export async function PATCH(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
@@ -44,12 +51,32 @@ export async function PATCH(
   const input: Parameters<typeof updateHzCubexVvipProfile>[1] = {}
   if (body.name !== undefined) input.name = String(body.name).trim()
   if (body.title !== undefined) input.title = (body.title as string) || null
-  if (body.email !== undefined) input.email = (body.email as string) || null
+  if (body.email !== undefined) {
+    const emailVal = (body.email as string) ?? ""
+    const email = emailVal.trim() || null
+    if (email && !isValidEmail(email)) {
+      return NextResponse.json({ error: "Invalid email format" }, { status: 400 })
+    }
+    input.email = email
+  }
   if (body.status !== undefined) input.status = uiStatusToDb(body.status as string)
   if (body.socialProfiles !== undefined) input.social_profiles = body.socialProfiles
-  if (body.nameVariants !== undefined) input.name_variants = body.nameVariants
-  if (body.nicknames !== undefined) input.nicknames = body.nicknames
-  if (body.aliases !== undefined) input.aliases = body.aliases
+  if (body.keywords !== undefined && Array.isArray(body.keywords)) {
+    const raw = body.keywords as unknown[]
+    input.name_variants = raw.map((item: unknown, i: number) => {
+      if (item != null && typeof item === "object" && "value" in item) {
+        const o = item as Record<string, unknown>
+        return { id: o.id ?? `kw-${i}`, value: o.value ?? "", frequency: o.frequency ?? "Daily", customTime: o.customTime ?? o.custom_time ?? "" }
+      }
+      return { id: `kw-${i}`, value: String(item), frequency: "Daily", customTime: "" }
+    })
+    input.nicknames = []
+    input.aliases = []
+  } else {
+    if (body.nameVariants !== undefined) input.name_variants = body.nameVariants
+    if (body.nicknames !== undefined) input.nicknames = body.nicknames
+    if (body.aliases !== undefined) input.aliases = body.aliases
+  }
   if (body.images !== undefined) input.images = body.images
   if (body.platforms !== undefined) input.platforms = body.platforms
   if (body.platformConfig !== undefined) input.platform_config = body.platformConfig

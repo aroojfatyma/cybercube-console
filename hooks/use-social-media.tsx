@@ -5,6 +5,7 @@ import { useOrganizations } from "@/hooks/use-organizations"
 import { useThreatHubUI } from "@/hooks/use-threat-hub-ui"
 import { apiClient } from "@/lib/api-client"
 import { extractArrayData } from "@/lib/api-utils"
+import { getOrgIdsToFetch } from "@/lib/cubex-org-ids"
 import { getSafeDate, formatDate, normalizeStatus, normalizeSeverity } from "@/lib/finding-utils"
 
 export type SocialMediaFinding = {
@@ -56,7 +57,7 @@ const normalizePlatform = (platform: string): string => {
 
 
 export function useSocialMedia() {
-  const { organizations, selectedOrganizationId } = useOrganizations()
+  const { organizations } = useOrganizations()
   const { selectedOrganizations } = useThreatHubUI()
   const [findings, setFindings] = useState<SocialMediaFinding[]>([])
   const [isLoading, setIsLoading] = useState(false)
@@ -71,19 +72,9 @@ export function useSocialMedia() {
       return
     }
     
-    // Determine which organizations to fetch for
-    // Priority: selectedOrganizations > selectedOrganizationId > first org (default)
-    const orgsToFetch = selectedOrganizations.length > 0 
-      ? selectedOrganizations 
-      : selectedOrganizationId 
-        ? [selectedOrganizationId]
-        : organizations.length > 0 
-          ? [organizations[0].id]
-          : []
-
-    if (orgsToFetch.length === 0) {
-      return
-    }
+    // When none selected (header "All organizations"): fetch all orgs. Otherwise use selected.
+    const orgsToFetch = getOrgIdsToFetch(organizations, selectedOrganizations)
+    if (orgsToFetch.length === 0) return
 
     fetchingRef.current = true
     setIsLoading(true)
@@ -262,7 +253,7 @@ export function useSocialMedia() {
       setIsLoading(false)
       fetchingRef.current = false
     }
-  }, [organizations, selectedOrganizationId, selectedOrganizations])
+  }, [organizations, selectedOrganizations])
 
   // Fetch when organization is selected or organizations are loaded
   useEffect(() => {
@@ -277,7 +268,7 @@ export function useSocialMedia() {
       }
       fetchSocialMedia()
     }
-  }, [selectedOrganizations, selectedOrganizationId, organizations.length, fetchSocialMedia])
+  }, [selectedOrganizations, organizations.length, fetchSocialMedia])
 
   return {
     findings,

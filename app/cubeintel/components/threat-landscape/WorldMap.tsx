@@ -290,16 +290,16 @@ export default function WorldMap({
 
   useEffect(() => {
     let cancelled = false
+    const worldMapScript =
+      "https://cdn.jsdelivr.net/npm/jvectormap@2.0.4/tests/assets/jquery-jvectormap-world-mill-en.js"
     loadScript("https://code.jquery.com/jquery-3.6.0.min.js")
       .then(() =>
         Promise.all([
           loadCss("https://cdn.jsdelivr.net/npm/jvectormap@2.0.4/jquery-jvectormap.min.css"),
           loadScript("https://cdn.jsdelivr.net/npm/jvectormap@2.0.4/jquery-jvectormap.min.js"),
-          loadScript(
-            "https://cdn.jsdelivr.net/npm/jvectormap@2.0.4/tests/assets/jquery-jvectormap-world-mill-en.js"
-          ),
         ])
       )
+      .then(() => loadScript(worldMapScript))
       .then(() => {
         if (!cancelled) setReady(true)
       })

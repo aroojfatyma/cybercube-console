@@ -1,5 +1,5 @@
 /**
- * GET /api/cubex/vvip-profiles – list VVIP profiles for an org.
+ * GET /api/cubex/vvip-profiles – list VVIP profiles. Optional organizationId: when omitted, returns all orgs.
  * POST /api/cubex/vvip-profiles – create VVIP profile (requires organizationId in body).
  * Only reads/writes hz_cubex_vvip_profiles.
  */
@@ -28,23 +28,24 @@ function uiAddedByToDb(v: string): string {
   return "MEMBER"
 }
 
+const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+function isValidEmail(email: string): boolean {
+  const trimmed = typeof email === "string" ? email.trim() : ""
+  if (!trimmed) return true
+  return EMAIL_REGEX.test(trimmed)
+}
+
 export async function GET(request: NextRequest) {
   if (!isAuthenticated(request)) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
   }
 
   const searchParams = request.nextUrl.searchParams
-  const organizationId = searchParams.get("organizationId")?.trim()
-  if (!organizationId) {
-    return NextResponse.json(
-      { error: "organizationId is required" },
-      { status: 400 }
-    )
-  }
+  const organizationId = searchParams.get("organizationId")?.trim() || undefined
 
   try {
     const filters = {
-      organizationId,
+      organizationId: organizationId || undefined,
       status: searchParams.get("status") || undefined,
       search: searchParams.get("search") || undefined,
     }
@@ -85,19 +86,42 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "name is required" }, { status: 400 })
   }
 
+  const emailRaw = body.email != null ? String(body.email).trim() : ""
+  const email = emailRaw || null
+  if (email && !isValidEmail(email)) {
+    return NextResponse.json({ error: "Invalid email format" }, { status: 400 })
+  }
+
+  /** When keywords is sent, store in name_variants and set nicknames/aliases to []. Else use legacy nameVariants/nicknames/aliases. */
+  const rawKeywords = body.keywords
+  let name_variants: unknown[] = (body.nameVariants as unknown[]) ?? []
+  let nicknames: unknown[] = (body.nicknames as unknown[]) ?? []
+  let aliases: unknown[] = (body.aliases as unknown[]) ?? []
+  if (Array.isArray(rawKeywords) && rawKeywords.length >= 0) {
+    name_variants = rawKeywords.map((item: unknown, i: number) => {
+      if (item != null && typeof item === "object" && "value" in item) {
+        const o = item as Record<string, unknown>
+        return { id: o.id ?? `kw-${i}`, value: o.value ?? "", frequency: o.frequency ?? "Daily", customTime: o.customTime ?? o.custom_time ?? "" }
+      }
+      return { id: `kw-${i}`, value: String(item), frequency: "Daily", customTime: "" }
+    })
+    nicknames = []
+    aliases = []
+  }
+
   try {
     const row = await createHzCubexVvipProfile({
       organization_id: organizationId,
       name,
       title: (body.title as string) || null,
-      email: (body.email as string) || null,
+      email,
       added_by_type: uiAddedByToDb((body.addedByType as string) ?? "Member"),
       added_by_id: (body.addedById as string) ?? null,
       status: uiStatusToDb((body.status as string) ?? "Under Review"),
       social_profiles: body.socialProfiles ?? [],
-      name_variants: body.nameVariants ?? [],
-      nicknames: body.nicknames ?? [],
-      aliases: body.aliases ?? [],
+      name_variants,
+      nicknames,
+      aliases,
       images: body.images ?? [],
       platforms: body.platforms ?? [],
       platform_config: body.platformConfig ?? {},

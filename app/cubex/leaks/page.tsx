@@ -13,6 +13,7 @@ import { useToast } from "@/components/ui/use-toast"
 import { CubeXLeaksTabs } from "@/components/cubex-leaks-tabs"
 import { useThreatHubUI } from "@/hooks/use-threat-hub-ui"
 import { useOrganizations } from "@/hooks/use-organizations"
+import { getOrgIdsToFetch } from "@/lib/cubex-org-ids"
 import { cn } from "@/lib/utils"
 import { Copy, Eye, EyeOff, ShieldAlert, User, Users, X, RefreshCw, Loader2, ChevronLeft, ChevronRight, Download, ArrowUp, ArrowDown, ArrowUpDown } from "lucide-react"
 import { infostealerService } from "./services/infostealer-service"
@@ -37,7 +38,7 @@ export default function LeaksPage() {
   const { toast } = useToast()
   const { theme } = useTheme()
   const { selectedOrganizations } = useThreatHubUI()
-  const { organizations, selectedOrganizationId } = useOrganizations()
+  const { organizations } = useOrganizations()
   const [profileUserType, setProfileUserType] = useState<string | null>(null)
   useEffect(() => {
     let cancelled = false
@@ -50,18 +51,11 @@ export default function LeaksPage() {
   const isInternalUser = profileUserType != null && String(profileUserType).toLowerCase() === "internal"
   const canRescanLeaks = isInternalUser
 
-  // Determine which organizations to fetch for
-  // Priority: selectedOrganizations > selectedOrganizationId > first org (default)
-  const orgsToFetch = useMemo(() => {
-    if (selectedOrganizations.length > 0) {
-      return selectedOrganizations
-    } else if (selectedOrganizationId) {
-      return [selectedOrganizationId]
-    } else if (organizations.length > 0) {
-      return [organizations[0].id]
-    }
-    return []
-  }, [selectedOrganizations, selectedOrganizationId, organizations])
+  // When none selected (header "All organizations"): fetch all orgs. Otherwise use selected.
+  const orgsToFetch = useMemo(
+    () => getOrgIdsToFetch(organizations, selectedOrganizations),
+    [organizations, selectedOrganizations]
+  )
 
   // State for data
   const [logs, setLogs] = useState<InfostealerLog[]>([])

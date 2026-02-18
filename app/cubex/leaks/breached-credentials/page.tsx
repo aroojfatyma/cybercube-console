@@ -22,6 +22,7 @@ import { useToast } from "@/components/ui/use-toast"
 import { CubeXLeaksTabs } from "@/components/cubex-leaks-tabs"
 import { useThreatHubUI } from "@/hooks/use-threat-hub-ui"
 import { useOrganizations } from "@/hooks/use-organizations"
+import { getOrgIdsToFetch } from "@/lib/cubex-org-ids"
 import { cn } from "@/lib/utils"
 import { Copy, Download, Eye, EyeOff, FileJson, X, Loader2, ChevronLeft, ChevronRight, Check, ArrowUp, ArrowDown, ArrowUpDown } from "lucide-react"
 import { breachService } from "../services/breach-service"
@@ -102,20 +103,13 @@ const generateChartData = (records: BreachRecord[]) => {
 export default function BreachedCredentialsPage() {
   const { toast } = useToast()
   const { selectedOrganizations } = useThreatHubUI()
-  const { organizations, selectedOrganizationId } = useOrganizations()
+  const { organizations } = useOrganizations()
   
-  // Determine which organizations to fetch for
-  // Priority: selectedOrganizations > selectedOrganizationId > first org (default)
-  const orgsToFetch = useMemo(() => {
-    if (selectedOrganizations.length > 0) {
-      return selectedOrganizations
-    } else if (selectedOrganizationId) {
-      return [selectedOrganizationId]
-    } else if (organizations.length > 0) {
-      return [organizations[0].id]
-    }
-    return []
-  }, [selectedOrganizations, selectedOrganizationId, organizations])
+  // When none selected (header "All organizations"): fetch all orgs. Otherwise use selected.
+  const orgsToFetch = useMemo(
+    () => getOrgIdsToFetch(organizations, selectedOrganizations),
+    [organizations, selectedOrganizations]
+  )
 
   // State for data
   const [breachRecords, setBreachRecords] = useState<BreachRecord[]>([])

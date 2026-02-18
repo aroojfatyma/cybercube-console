@@ -58,13 +58,19 @@ function toIncidentType(section: string, identifierType: string): string {
     if (t === "PASTE") return "exposed-pastes"
     return "exposed-docs"
   }
-  if (s === "FAKE_ADS") return "social-media-ads"
+  if (s === "FAKE_ADS") {
+    if (t === "GOOGLE_ADS") return "google-ads"
+    return "social-media-ads"
+  }
   if (s === "FAKE_HIRING") return "fake-hiring"
   if (s === "ROGUE_APPS") return "rogue-apps"
   if (s === "LEAD_GENERATION") return "lead-generation"
   if (s === "FAKE_LOCATION") return "fake-location"
   if (s === "MALWARE") return "malware"
-  if (s === "LEAKS") return "leaks"
+  if (s === "LEAKS") {
+    if (t === "BIN") return "leaks-bins"
+    return "leaks-hostnames"
+  }
   if (s === "LOGOS") return "logos"
   return "brand-impersonation"
 }
@@ -105,7 +111,7 @@ function dbToUiFrequency(frequency: string): string {
 }
 
 export interface ListIdentifiersFilters {
-  organizationId: string
+  organizationId?: string
   section?: string
   status?: string
   addedBy?: string
@@ -113,15 +119,20 @@ export interface ListIdentifiersFilters {
 }
 
 /**
- * List identifiers for an org, optionally filtered. Returns rows from
+ * List identifiers for an org (or all orgs when organizationId omitted). Returns rows from
  * hz_cubex_identifiers only (left join stats for breakdown). Excludes REMOVED unless explicitly requested.
  */
 export async function listHzCubexIdentifiers(
   filters: ListIdentifiersFilters
 ): Promise<HzCubexIdentifierRow[]> {
-  const conditions: string[] = ["i.organization_id = $1", "i.status <> 'REMOVED'"]
-  const params: unknown[] = [filters.organizationId]
-  let paramIndex = 2
+  const conditions: string[] = ["i.status <> 'REMOVED'"]
+  const params: unknown[] = []
+  let paramIndex = 1
+  if (filters.organizationId != null && filters.organizationId !== "") {
+    conditions.push("i.organization_id = $1")
+    params.push(filters.organizationId)
+    paramIndex = 2
+  }
 
   if (filters.section) {
     conditions.push(`i.section = $${paramIndex}`)

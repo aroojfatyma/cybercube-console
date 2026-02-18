@@ -1,5 +1,5 @@
 /**
- * GET /api/cubex/identifiers – list identifiers for an org.
+ * GET /api/cubex/identifiers – list identifiers. Optional organizationId: when omitted, returns all orgs.
  * POST /api/cubex/identifiers – create identifier (requires organizationId in body).
  * Only reads/writes hz_cubex_identifiers and hz_cubex_identifier_stats.
  */
@@ -53,17 +53,11 @@ export async function GET(request: NextRequest) {
   }
 
   const searchParams = request.nextUrl.searchParams
-  const organizationId = searchParams.get("organizationId")?.trim()
-  if (!organizationId) {
-    return NextResponse.json(
-      { error: "organizationId is required" },
-      { status: 400 }
-    )
-  }
+  const organizationId = searchParams.get("organizationId")?.trim() || undefined
 
   try {
     const filters = {
-      organizationId,
+      organizationId: organizationId || undefined,
       section: searchParams.get("section") || undefined,
       status: searchParams.get("status") || undefined,
       addedBy: searchParams.get("addedBy") || undefined,
