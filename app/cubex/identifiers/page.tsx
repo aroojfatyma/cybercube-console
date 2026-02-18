@@ -669,6 +669,15 @@ function normalizeOrgId(id: string | undefined): string {
   return id.replace(/-/g, "").toLowerCase()
 }
 
+/** True if id is a valid UUID or 32-char hex (Cubex/Neon accept both; numeric ids cause 500). */
+function isUuidOrgId(id: string | undefined): boolean {
+  if (!id || typeof id !== "string") return false
+  return (
+    /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id) ||
+    /^[0-9a-f]{32}$/i.test(id)
+  )
+}
+
 /** Merge identifiersByType from API into accumulator (used by initial load and refetch). */
 function mergeByIdentifiers(
   acc: Record<string, KeywordEntry[]>,
@@ -708,11 +717,8 @@ export default function IdentifiersPage() {
     if (selectedOrganizations.length > 0) {
       return organizations.filter((org) => selectedOrganizations.includes(org.id))
     }
-    if (selectedOrganizationId) {
-      return organizations.filter((org) => org.id === selectedOrganizationId)
-    }
     return organizations
-  }, [organizations, selectedOrganizations, selectedOrganizationId])
+  }, [organizations, selectedOrganizations])
 
   const [activeSection, setActiveSection] = useState(identifierSections[0].label)
   const initialSubsection = identifierSections[0].subsections.length > 0 
@@ -833,9 +839,9 @@ export default function IdentifiersPage() {
         .filter((org) => selectedOrganizations.includes(org.id))
         .map((org) => org.id)
     }
-    const single = selectedOrganizationId || availableOrganizations[0]?.id
-    return single ? [single] : []
-  }, [availableOrganizations, selectedOrganizations, selectedOrganizationId])
+    // "All organizations": only fetch orgs with UUID id (Cubex/Neon expect UUID; numeric id → 500)
+    return organizations.filter((org) => isUuidOrgId(org.id)).map((org) => org.id)
+  }, [availableOrganizations, organizations, selectedOrganizations])
 
   useEffect(() => {
     if (orgIdsToFetch.length === 0) {
@@ -1073,7 +1079,7 @@ export default function IdentifiersPage() {
 
   const refetchIdentifiers = async (extraOrgId?: string, skipCache?: boolean) => {
     const idsToFetch =
-      extraOrgId && !orgIdsToFetch.includes(extraOrgId)
+      extraOrgId && isUuidOrgId(extraOrgId) && !orgIdsToFetch.includes(extraOrgId)
         ? [...orgIdsToFetch, extraOrgId]
         : orgIdsToFetch
     if (idsToFetch.length === 0) return
