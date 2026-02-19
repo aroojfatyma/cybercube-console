@@ -167,6 +167,7 @@ const columnsByType: Record<AssetTypeId, ColumnDef[]> = {
     { key: "organization", label: "Organization", className: "w-[200px] min-w-[180px]" },
     { key: "domain", label: "Parent Domain", className: "w-[220px] min-w-[180px]" },
     { key: "resolvedIp", label: "IP Address", className: "w-[140px] min-w-[120px]" },
+    { key: "asnOrg", label: "ASN Owner", className: "w-[180px] min-w-[160px]" },
     { key: "registrarOrg", label: "Registrar Org", className: "w-[160px] min-w-[140px]" },
     { key: "country", label: "Country", className: "w-[120px] min-w-[100px]" },
   ],
@@ -311,7 +312,7 @@ const getFilterDefinitions = (): Record<AssetTypeId, FilterDef[]> => {
 
 const searchFieldsByType: Record<AssetTypeId, string[]> = {
   domains: ["name", "registrar", "dnsProvider"],
-  hosts: ["name", "domain", "ip"],
+  hosts: ["name", "domain", "ip", "asnOrg", "country"],
   ips: ["name", "asn", "provider", "country"],
   portsServices: ["name", "host", "port"],
   certificates: ["name", "issuer", "expiry"],
@@ -484,7 +485,7 @@ const getAttributeGroups = (activeType: AssetTypeId, row: AssetRow): AttributeGr
       ? buildGroup("Lifecycle", [formatAttribute("Expiry", row.expiryStatus), formatAttribute("TLD", row.tld)])
       : null,
     activeType === "hosts"
-      ? buildGroup("Network", [formatAttribute("Domain", row.domain), formatAttribute("IP", row.ip)])
+      ? buildGroup("Network", [formatAttribute("Domain", row.domain), formatAttribute("IP", row.resolvedIp || (row as any).ip), formatAttribute("ASN Owner", (row as any).asnOrg || (row as any).asnOwner)])
       : null,
     activeType === "hosts"
       ? buildGroup("Environment", [
@@ -833,13 +834,12 @@ export default function AssetsPage() {
     setSelectedAsset(null)
   }, [])
   
-  // Transform API assets to UI format
+  // Transform assets to UI format; for hosts, merge IP data (ASN, country, etc.)
   const transformedApiAssets = useMemo(() => {
     if (!apiAssets || apiAssets.length === 0) {
       return []
     }
     
-    // Ensure apiAssets is an array
     const assetsArray = Array.isArray(apiAssets) ? apiAssets : []
     if (assetsArray.length === 0) {
       return []
@@ -847,12 +847,53 @@ export default function AssetsPage() {
     
     const orgName = selectedOrganization?.name || organizations[0]?.name || "Unknown"
     try {
-      const transformed = transformAssets(assetsArray, activeType, orgName) as AssetRow[]
+      let transformed = transformAssets(assetsArray, activeType, orgName) as AssetRow[]
+      if (activeType === "hosts" && transformed.length > 0) {
+        const ipList = Array.isArray(ipsRes?.data) ? ipsRes.data : []
+        transformed = transformed.map((row) => {
+          const matchingIps = ipList.filter((ip: any) => ip.hostname_id === row.name)
+          const ip = matchingIps.find((i: any) => i.ip_address === (row as any).resolvedIp) || matchingIps[0]
+          if (!ip) return row
+          const asnName = ip.completeWhoIsResponse?.network?.asn?.asn_name ?? ""
+          return {
+            ...row,
+            asn: ip.asn_number?.toString() || ip.asn || (row as any).asn,
+            asnOwner: ip.asn_org || (row as any).asnOwner,
+            asnOrg: ip.asn_org || (row as any).asnOrg,
+            asnName: asnName || (row as any).asnName,
+            country: ip.country || (row as any).country,
+            region: ip.region || (row as any).region,
+            cloudProvider: ip.cloud_provider || (row as any).cloudProvider,
+            hostingInfo: ip.cloud_provider || ip.isp_name || (row as any).hostingInfo,
+            isp: ip.isp_name || (row as any).isp,
+            ispName: ip.isp_name || (row as any).ispName,
+          }
+        })
+      }
+      if (activeType === "portsServices" && transformed.length > 0) {
+        const ipList = Array.isArray(ipsRes?.data) ? ipsRes.data : []
+        transformed = transformed.map((row) => {
+          const ipId = (row as any).ipId != null ? String((row as any).ipId) : ""
+          if (!ipId) return row
+          const ipIdNum = parseInt(ipId, 10)
+          if (Number.isNaN(ipIdNum)) return row
+          const ip = ipList.find((i: any) => i.id === ipIdNum || i.id === ipId)
+          if (!ip) return row
+          const hostnameId = ip.hostname_id ?? ""
+          const ipAddress = ip.ip_address ?? ""
+          return {
+            ...row,
+            host: hostnameId || (row as any).host,
+            asset: hostnameId || (row as any).asset,
+            assetIp: ipAddress || (row as any).assetIp,
+          }
+        })
+      }
       return transformed || []
     } catch (error) {
       return []
     }
-  }, [apiAssets, activeType, selectedOrganization, organizations])
+  }, [apiAssets, activeType, selectedOrganization, organizations, ipsRes?.data])
 
   // Initialize all asset types as empty arrays, only populate with API data
   const assetsByType: Record<AssetTypeId, AssetRow[]> = useMemo(
@@ -2865,8 +2906,24 @@ const AssetDetailDrawer = React.memo(({ asset, assetType, onClose }: { asset: As
                     <span className="text-sm font-medium font-mono">{getStringField((asset as any).asn) || getStringField((asset as any).asnNumber) || "—"}</span>
                   </div>
                   <div className="flex items-center justify-between gap-4 py-2.5 border-b border-border/50">
+                    <span className="text-sm text-muted-foreground shrink-0">ASN name</span>
+                    <span className="text-sm font-medium text-right min-w-0 break-words">{getStringField((asset as any).asnName) || "—"}</span>
+                  </div>
+                  <div className="flex items-center justify-between gap-4 py-2.5 border-b border-border/50">
                     <span className="text-sm text-muted-foreground shrink-0">ASN owner</span>
                     <span className="text-sm font-medium text-right min-w-0 break-words">{getStringField((asset as any).asnOwner) || getStringField((asset as any).asn_owner) || getStringField((asset as any).asnOrg) || "—"}</span>
+                  </div>
+                  <div className="flex items-center justify-between gap-4 py-2.5 border-b border-border/50">
+                    <span className="text-sm text-muted-foreground shrink-0">Cloud provider</span>
+                    <span className="text-sm font-medium text-right min-w-0 break-words">{getStringField((asset as any).cloudProvider) || "—"}</span>
+                  </div>
+                  <div className="flex items-center justify-between gap-4 py-2.5 border-b border-border/50">
+                    <span className="text-sm text-muted-foreground shrink-0">Region</span>
+                    <span className="text-sm font-medium text-right min-w-0 break-words">{getStringField((asset as any).region) || "—"}</span>
+                  </div>
+                  <div className="flex items-center justify-between gap-4 py-2.5 border-b border-border/50">
+                    <span className="text-sm text-muted-foreground shrink-0">Country</span>
+                    <span className="text-sm font-medium text-right min-w-0 break-words">{getStringField((asset as any).country) || "—"}</span>
                   </div>
                   <div className="flex items-center justify-between gap-4 py-2.5 border-b border-border/50 last:border-0">
                     <span className="text-sm text-muted-foreground shrink-0">Hosting info</span>
@@ -3169,7 +3226,7 @@ const AssetDetailDrawer = React.memo(({ asset, assetType, onClose }: { asset: As
             </>
           ) : isIp ? (
             <>
-              {/* IP details: basic info (from API ip_address, hostname_id), then ASN, ISP, hosting, PTR, security, geo */}
+              {/* IP details: basic info, then ASN, ISP, hosting, PTR, security, geo */}
               <Card className="border-border/70 shadow-sm">
                 <CardHeader className="pb-3">
                   <CardTitle className="text-sm font-semibold tracking-tight">IP details</CardTitle>
@@ -3849,7 +3906,6 @@ const AssetDetailDrawer = React.memo(({ asset, assetType, onClose }: { asset: As
                 const orgId = getStringField((asset as any).orgId)
                 const banner = getStringField((asset as any).banner)
                 const productName = getStringField((asset as any).productName)
-                const host = getStringField((asset as any).host)
                 const firstSeen = getStringField((asset as any).firstSeen)
                 const lastSeen = getStringField((asset as any).lastSeen)
                 
@@ -3907,12 +3963,6 @@ const AssetDetailDrawer = React.memo(({ asset, assetType, onClose }: { asset: As
                           <span className="font-medium">{productName}</span>
                         </div>
                       )}
-                      {host && (
-                        <div className="flex items-center justify-between">
-                          <span className="text-muted-foreground">Host</span>
-                          <span className="font-medium">{host}</span>
-                        </div>
-                      )}
                       <div className="flex items-center justify-between">
                         <span className="text-muted-foreground">First Seen</span>
                         <span className="font-medium">{formatDate(firstSeen || "")}</span>
@@ -3925,6 +3975,23 @@ const AssetDetailDrawer = React.memo(({ asset, assetType, onClose }: { asset: As
                   </Card>
                 )
               })()}
+
+              {/* IP and hostname */}
+              <Card>
+                <CardHeader>
+                  <CardTitle className="text-base">IP and hostname</CardTitle>
+                </CardHeader>
+                <CardContent className="space-y-3 text-sm">
+                  <div className="flex items-center justify-between">
+                    <span className="text-muted-foreground">IP</span>
+                    <span className="font-medium font-mono text-xs break-all text-right max-w-[60%]">{getStringField((asset as any).assetIp) || "-"}</span>
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <span className="text-muted-foreground">Hostname</span>
+                    <span className="font-medium break-all text-right max-w-[60%]">{getStringField((asset as any).host) || getStringField((asset as any).asset) || "-"}</span>
+                  </div>
+                </CardContent>
+              </Card>
             </>
           ) : (
             <>
