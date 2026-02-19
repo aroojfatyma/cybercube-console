@@ -167,9 +167,6 @@ const columnsByType: Record<AssetTypeId, ColumnDef[]> = {
     { key: "organization", label: "Organization", className: "w-[200px] min-w-[180px]" },
     { key: "domain", label: "Parent Domain", className: "w-[220px] min-w-[180px]" },
     { key: "resolvedIp", label: "IP Address", className: "w-[140px] min-w-[120px]" },
-    { key: "asnOrg", label: "ASN Owner", className: "w-[180px] min-w-[160px]" },
-    { key: "registrarOrg", label: "Registrar Org", className: "w-[160px] min-w-[140px]" },
-    { key: "country", label: "Country", className: "w-[120px] min-w-[100px]" },
   ],
   ips: [
     { key: "identity", label: "IP Address", className: "w-[200px]" },
@@ -312,7 +309,7 @@ const getFilterDefinitions = (): Record<AssetTypeId, FilterDef[]> => {
 
 const searchFieldsByType: Record<AssetTypeId, string[]> = {
   domains: ["name", "registrar", "dnsProvider"],
-  hosts: ["name", "domain", "ip", "asnOrg", "country"],
+  hosts: ["name", "domain", "ip"],
   ips: ["name", "asn", "provider", "country"],
   portsServices: ["name", "host", "port"],
   certificates: ["name", "issuer", "expiry"],
@@ -485,7 +482,7 @@ const getAttributeGroups = (activeType: AssetTypeId, row: AssetRow): AttributeGr
       ? buildGroup("Lifecycle", [formatAttribute("Expiry", row.expiryStatus), formatAttribute("TLD", row.tld)])
       : null,
     activeType === "hosts"
-      ? buildGroup("Network", [formatAttribute("Domain", row.domain), formatAttribute("IP", row.resolvedIp || (row as any).ip), formatAttribute("ASN Owner", (row as any).asnOrg || (row as any).asnOwner)])
+      ? buildGroup("Network", [formatAttribute("Domain", row.domain), formatAttribute("IP", row.resolvedIp || (row as any).ip)])
       : null,
     activeType === "hosts"
       ? buildGroup("Environment", [
@@ -2976,20 +2973,12 @@ const AssetDetailDrawer = React.memo(({ asset, assetType, onClose, ipsList, port
                     <span className="text-sm font-medium text-right min-w-0 break-words">{getStringField((asset as any).asnName) || "—"}</span>
                   </div>
                   <div className="flex items-center justify-between gap-4 py-2.5 border-b border-border/50">
-                    <span className="text-sm text-muted-foreground shrink-0">ASN owner</span>
-                    <span className="text-sm font-medium text-right min-w-0 break-words">{getStringField((asset as any).asnOwner) || getStringField((asset as any).asn_owner) || getStringField((asset as any).asnOrg) || "—"}</span>
-                  </div>
-                  <div className="flex items-center justify-between gap-4 py-2.5 border-b border-border/50">
                     <span className="text-sm text-muted-foreground shrink-0">Cloud provider</span>
                     <span className="text-sm font-medium text-right min-w-0 break-words">{getStringField((asset as any).cloudProvider) || "—"}</span>
                   </div>
                   <div className="flex items-center justify-between gap-4 py-2.5 border-b border-border/50">
                     <span className="text-sm text-muted-foreground shrink-0">Region</span>
                     <span className="text-sm font-medium text-right min-w-0 break-words">{getStringField((asset as any).region) || "—"}</span>
-                  </div>
-                  <div className="flex items-center justify-between gap-4 py-2.5 border-b border-border/50">
-                    <span className="text-sm text-muted-foreground shrink-0">Country</span>
-                    <span className="text-sm font-medium text-right min-w-0 break-words">{getStringField((asset as any).country) || "—"}</span>
                   </div>
                   <div className="flex items-center justify-between gap-4 py-2.5 border-b border-border/50 last:border-0">
                     <span className="text-sm text-muted-foreground shrink-0">Hosting info</span>
@@ -3589,13 +3578,29 @@ const AssetDetailDrawer = React.memo(({ asset, assetType, onClose, ipsList, port
             </>
           ) : isTechnology ? (
             <>
+              {/* Vendor, version & category */}
+              <section className="rounded-lg bg-muted/30 p-4">
+                <h3 className="text-sm font-medium text-foreground mb-3">Vendor, version & category</h3>
+                <div className="space-y-0">
+                  <div className="flex items-center justify-between gap-4 py-2.5 border-b border-border/50">
+                    <span className="text-sm text-muted-foreground shrink-0">Vendor</span>
+                    <span className="text-sm font-medium text-right min-w-0 break-words">{getStringField((asset as any).vendor) || "—"}</span>
+                  </div>
+                  <div className="flex items-center justify-between gap-4 py-2.5 border-b border-border/50">
+                    <span className="text-sm text-muted-foreground shrink-0">Version</span>
+                    <span className="text-sm font-medium font-mono text-right">{getStringField((asset as any).version) || getStringField((asset as any).productVersion) || "—"}</span>
+                  </div>
+                  <div className="flex items-center justify-between gap-4 py-2.5 border-b border-border/50 last:border-0">
+                    <span className="text-sm text-muted-foreground shrink-0">Category</span>
+                    <span className="text-sm font-medium text-right min-w-0 break-words">{getStringField((asset as any).category) || "—"}</span>
+                  </div>
+                </div>
+              </section>
+
               {/* Technology Information */}
               {(() => {
                 const productName = getStringField((asset as any).productName) || asset.name
                 const productVersion = getStringField((asset as any).productVersion)
-                const version = getStringField((asset as any).version) || productVersion
-                const vendor = getStringField((asset as any).vendor)
-                const category = getStringField((asset as any).category)
                 const cpe = getStringField((asset as any).cpe)
                 const assetId = getStringField((asset as any).assetId)
                 const coverage = getStringField((asset as any).coverage)
@@ -3614,18 +3619,6 @@ const AssetDetailDrawer = React.memo(({ asset, assetType, onClose, ipsList, port
                       <div className="flex items-center justify-between">
                         <span className="text-muted-foreground">Product Version</span>
                         <span className="font-medium font-mono">{productVersion || "-"}</span>
-                      </div>
-                      <div className="flex items-center justify-between">
-                        <span className="text-muted-foreground">Version</span>
-                        <span className="font-medium font-mono">{version || "-"}</span>
-                      </div>
-                      <div className="flex items-center justify-between">
-                        <span className="text-muted-foreground">Vendor</span>
-                        <span className="font-medium">{vendor || "-"}</span>
-                      </div>
-                      <div className="flex items-center justify-between">
-                        <span className="text-muted-foreground">Category</span>
-                        <span className="font-medium">{category || "-"}</span>
                       </div>
                       <div className="flex items-center justify-between">
                         <span className="text-muted-foreground">CPE</span>
