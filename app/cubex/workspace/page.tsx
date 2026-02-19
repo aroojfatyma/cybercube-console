@@ -208,12 +208,12 @@ export default function WorkspacePage() {
 
   const resolvedActiveSubsection = activeSubsection || availableSubsections[0]
 
-  // When none selected (header "All organizations"): show all orgs. Otherwise filter to selected.
+  // When none selected (header "All organizations"): show no orgs in dropdown. Otherwise filter to selected.
   const availableOrganizations = useMemo(() => {
     if (selectedOrganizations.length > 0) {
       return organizations.filter((org) => selectedOrganizations.includes(org.id))
     }
-    return organizations
+    return []
   }, [organizations, selectedOrganizations])
 
   // Set default organization when available organizations change
