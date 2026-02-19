@@ -206,8 +206,7 @@ const columnsByType: Record<AssetTypeId, ColumnDef[]> = {
   technologies: [
     { key: "identity", label: "Technology", className: "w-[260px]" },
     { key: "organization", label: "Organization", className: "w-[200px] min-w-[180px]" },
-    { key: "vendor", label: "Vendor", className: "w-[180px] min-w-[160px]" },
-    { key: "version", label: "Version", className: "w-[120px] min-w-[100px]" },
+    { key: "assetsIp", label: "Assets/IP", className: "w-[220px] min-w-[180px]" },
     { key: "category", label: "Category", className: "w-[140px] min-w-[120px]" },
     { key: "lastSeen", label: "Last Seen", className: "w-[120px] min-w-[110px]" },
   ],
@@ -317,7 +316,7 @@ const searchFieldsByType: Record<AssetTypeId, string[]> = {
   portsServices: ["name", "host", "port"],
   certificates: ["name", "issuer", "expiry"],
   webAssets: ["name", "hosting", "exposure"],
-  technologies: ["name", "version", "coverage"],
+  technologies: ["name", "coverage", "assetsIp"],
   dns: ["name", "type", "value"],
   bins: ["name", "issuer", "region"],
   executives: ["name", "role", "platform"],
@@ -332,7 +331,7 @@ const searchPlaceholdersByType: Record<AssetTypeId, string> = {
   portsServices: "Search service, port, protocol...",
   certificates: "Search certificate, issuer, expiry...",
   webAssets: "Search website, hosting, exposure...",
-  technologies: "Search technology, version, stack...",
+  technologies: "Search technology, assets, IP...",
   dns: "Search DNS record, type, value...",
   bins: "Search BIN, issuer, region...",
   executives: "Search executive, role, platform...",
@@ -506,7 +505,7 @@ const getAttributeGroups = (activeType: AssetTypeId, row: AssetRow): AttributeGr
       ? buildGroup("Host", [formatAttribute("Host", row.host), formatAttribute("Tier", row.serviceTier)])
       : null,
     activeType === "technologies"
-      ? buildGroup("Stack", [formatAttribute("Version", row.version), formatAttribute("Stack", row.stack)])
+      ? buildGroup("Assets", [formatAttribute("Assets/IP", row.assetsIp), formatAttribute("Stack", row.stack)])
       : null,
     activeType === "technologies"
       ? buildGroup("Coverage", [formatAttribute("Coverage", row.coverage), formatAttribute("Last Seen", row.lastSeen)])
@@ -2247,6 +2246,25 @@ function renderCell(row: AssetRow, key: string, activeType: AssetTypeId) {
     }
     const categoryStr = typeof category === "string" ? category : String(category)
     return <span className="text-sm text-foreground">{categoryStr}</span>
+  }
+  if (key === "assetsIp") {
+    const assetsIp = (row as any).assetsIp
+    if (assetsIp === undefined || assetsIp === null || (typeof assetsIp === "string" && assetsIp.trim() === "")) {
+      return <span className="text-sm text-muted-foreground">-</span>
+    }
+    const str = typeof assetsIp === "string" ? assetsIp : String(assetsIp)
+    return (
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <span className="text-sm text-foreground truncate block max-w-full font-mono">{str}</span>
+        </TooltipTrigger>
+        {str.length > 30 && (
+          <TooltipContent>
+            <p className="max-w-xs break-words font-mono text-xs">{str}</p>
+          </TooltipContent>
+        )}
+      </Tooltip>
+    )
   }
   if (key === "recordType") {
     const recordType = (row as any).recordType || (row as any).type ||
