@@ -149,19 +149,61 @@ function transformDomain(asset: ApiAsset, baseRow: AssetRow): AssetRow {
                        asset.domain_status || baseRow.status
 
   // Extract nameservers - handle both array and single value
-  const nameservers = Array.isArray(asset.nameservers) 
+  let nameservers = Array.isArray(asset.nameservers) 
     ? asset.nameservers 
     : asset.nameservers 
       ? [asset.nameservers] 
       : []
 
+  // Fallback: derive from completeDnsRecord.dnsRecords (NS type)
+  const dnsRecords = asset.completeDnsRecord?.dnsRecords
+  if (nameservers.length === 0 && Array.isArray(dnsRecords)) {
+    const nsRecords = dnsRecords.filter((r: any) => r.dnsType === "NS")
+    nameservers = nsRecords.map((r: any) => r.singleName?.replace(/\.$/, "") || r.rawText?.split(/\s+/).pop()?.replace(/\.$/, "") || "").filter(Boolean)
+  }
+
   const associatedIps = Array.isArray(asset.associated_ips) ? asset.associated_ips : []
-  const primaryIp = associatedIps.length > 0
+  let primaryIp = associatedIps.length > 0
     ? (typeof associatedIps[0] === "string" ? associatedIps[0] : (associatedIps[0] as any)?.ip_address || (associatedIps[0] as any)?.ip || "")
     : ""
+  // Fallback: A record from completeDnsRecord.dnsRecords
+  if (!primaryIp && Array.isArray(dnsRecords)) {
+    const aRecord = dnsRecords.find((r: any) => r.dnsType === "A")
+    primaryIp = aRecord?.address || ""
+  }
+
+  // DNS arrays: use direct fields when present, else derive from completeDnsRecord.dnsRecords
+  let dnsMxRecords: any[] = Array.isArray(asset.dns_mx_records) ? asset.dns_mx_records : []
+  let dnsTxtRecords: any[] = Array.isArray(asset.dns_txt_records) ? asset.dns_txt_records : []
+  let dnsCnameRecords: any[] = Array.isArray(asset.dns_cname_records) ? asset.dns_cname_records : []
+  if (Array.isArray(dnsRecords)) {
+    if (dnsMxRecords.length === 0) {
+      dnsMxRecords = dnsRecords
+        .filter((r: any) => r.dnsType === "MX")
+        .map((r: any) => r.target?.replace(/\.$/, "") || r.rawText || "")
+    }
+    if (dnsTxtRecords.length === 0) {
+      dnsTxtRecords = dnsRecords
+        .filter((r: any) => r.dnsType === "TXT" || r.dnsType === "SPF")
+        .flatMap((r: any) => (Array.isArray(r.strings) ? r.strings : [r.rawText].filter(Boolean)))
+    }
+    if (dnsCnameRecords.length === 0) {
+      dnsCnameRecords = dnsRecords
+        .filter((r: any) => r.dnsType === "CNAME")
+        .map((r: any) => r.target?.replace(/\.$/, "") || r.rawText || "")
+    }
+  }
+
   const firstSeenFormatted = asset.first_seen
     ? (typeof asset.first_seen === "string" && asset.first_seen.includes("T") ? asset.first_seen.split("T")[0] : String(asset.first_seen))
     : ""
+
+  // Normalize date strings for display (API may send ISO or "YYYY-MM-DD HH:mm:ss")
+  const normDate = (v: string | null | undefined) => {
+    if (v == null || v === "") return ""
+    const s = typeof v === "string" ? v : String(v)
+    return s.includes("T") ? s.split("T")[0] : s.split(" ")[0] || s
+  }
 
   return {
     ...baseRow,
@@ -171,8 +213,8 @@ function transformDomain(asset: ApiAsset, baseRow: AssetRow): AssetRow {
     dnsProvider: nameservers[0] || "",
     tld: asset.domain_name?.split(".").pop() || "",
     expiryStatus: expiryStatus,
-    expirationDate: asset.expiration_date || "",
-    creationDate: asset.creation_date || "",
+    expirationDate: normDate(asset.expiration_date) || asset.expiration_date || "",
+    creationDate: normDate(asset.creation_date) || asset.creation_date || "",
     firstSeen: firstSeenFormatted,
     ipAddress: primaryIp,
     domainStatus: asset.domain_status || "",
@@ -182,9 +224,9 @@ function transformDomain(asset: ApiAsset, baseRow: AssetRow): AssetRow {
     registrantOrg: asset.registrant_org || "",
     nameservers: nameservers,
     associatedIps: Array.isArray(asset.associated_ips) ? asset.associated_ips : [],
-    dnsMxRecords: Array.isArray(asset.dns_mx_records) ? asset.dns_mx_records : [],
-    dnsTxtRecords: Array.isArray(asset.dns_txt_records) ? asset.dns_txt_records : [],
-    dnsCnameRecords: Array.isArray(asset.dns_cname_records) ? asset.dns_cname_records : [],
+    dnsMxRecords,
+    dnsTxtRecords,
+    dnsCnameRecords,
     certificates: Array.isArray(asset.certificates) ? asset.certificates : [],
     subdomains: Array.isArray(asset.subdomains) ? asset.subdomains : [],
     scanStatus: asset.scan_status || "",
@@ -202,13 +244,13 @@ function transformDomain(asset: ApiAsset, baseRow: AssetRow): AssetRow {
       riskIndicators: isExpired || asset.domain_status === "expired" ? ["Domain expired"] : [],
       relationships: [
         { label: "Subdomains", items: asset.subdomains?.map((s: any) => s.hostname || s.domain_name || s) || [] },
-        { label: "Linked IPs", items: Array.isArray(asset.associated_ips) ? asset.associated_ips : [] },
+        { label: "Linked IPs", items: (Array.isArray(asset.associated_ips) && asset.associated_ips.length > 0) ? asset.associated_ips : (primaryIp ? [primaryIp] : []) },
       ],
       timeline: [
-        { label: "Discovered", value: asset.first_seen?.split("T")[0] || "-" },
-        { label: "Last Seen", value: asset.last_seen?.split("T")[0] || "-" },
+        { label: "Discovered", value: firstSeenFormatted || normDate(asset.first_seen) || "-" },
+        { label: "Last Seen", value: normDate(asset.last_seen) || "-" },
         ...(expiryDate ? [{ label: "Expiration", value: expiryDate.toISOString().split("T")[0] }] : []),
-        ...(asset.creation_date ? [{ label: "Created", value: asset.creation_date.split("T")[0] }] : []),
+        ...(asset.creation_date ? [{ label: "Created", value: normDate(asset.creation_date) }] : []),
       ],
     },
   }
@@ -754,6 +796,11 @@ function transformTechnology(asset: ApiAsset, baseRow: AssetRow): AssetRow {
       ? [asset.hostnames] 
       : []
 
+  // Assets/IP: hostnames and/or IP for display (hostname, ip_address, resolved_ip from API)
+  const hostPart = hostnames.map((h: any) => typeof h === "string" ? h : (h.hostname || h.hostname_id || "")).filter(Boolean).join(", ")
+  const ipPart = (asset as any).ip_address || (asset as any).resolved_ip || ""
+  const assetsIp = [hostPart, ipPart].filter(Boolean).join(hostPart && ipPart ? " / " : "") || ""
+
   // Ensure we extract values properly, handling null/undefined
   const productName = asset.product_name || asset.technology_name || asset.name || ""
   const productVersion = asset.product_version || asset.version || ""
@@ -768,6 +815,7 @@ function transformTechnology(asset: ApiAsset, baseRow: AssetRow): AssetRow {
     version: productVersion,
     vendor: vendor,
     category: category,
+    assetsIp: assetsIp,
     cpe: asset.cpe || "",
     tags: tags,
     hostnames: hostnames,
