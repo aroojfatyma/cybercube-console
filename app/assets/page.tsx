@@ -1518,7 +1518,15 @@ export default function AssetsPage() {
         </main>
       </div>
 
-      {selectedAsset && <AssetDetailDrawer asset={selectedAsset} assetType={activeType} onClose={handleCloseDrawer} />}
+      {selectedAsset && (
+        <AssetDetailDrawer
+          asset={selectedAsset}
+          assetType={activeType}
+          onClose={handleCloseDrawer}
+          ipsList={Array.isArray(ipsRes?.data) ? ipsRes.data : undefined}
+          portsList={Array.isArray(portsServicesRes?.data) ? portsServicesRes.data : undefined}
+        />
+      )}
       
       <DeleteConfirmationModal
         isOpen={deleteModalOpen}
@@ -2575,7 +2583,65 @@ function renderCell(row: AssetRow, key: string, activeType: AssetTypeId) {
   return <span>{typeof value === "string" ? value : String(value)}</span>
 }
 
-const AssetDetailDrawer = React.memo(({ asset, assetType, onClose }: { asset: AssetRow; assetType?: AssetTypeId; onClose: () => void }) => {
+function HostnamePortTabs({ tcpPorts, udpPorts }: { tcpPorts: string[]; udpPorts: string[] }) {
+  const [activeTab, setActiveTab] = useState<"tcp" | "udp">("tcp")
+  const ports = activeTab === "tcp" ? tcpPorts : udpPorts
+  const badgeVariants = [
+    "border-border bg-muted/50 text-foreground font-normal",
+    "border-violet-500/40 bg-violet-500/10 text-violet-700 dark:text-violet-300 font-normal",
+    "border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300 font-normal",
+    "border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 font-normal",
+    "border-cyan-500/40 bg-cyan-500/10 text-cyan-700 dark:text-cyan-300 font-normal",
+  ]
+  return (
+    <section className="rounded-lg bg-muted/30 p-4">
+      <h3 className="text-sm font-medium text-foreground mb-3">TCP / UDP ports</h3>
+      <div className="flex gap-0 border-b border-border/50">
+        <button
+          type="button"
+          onClick={() => setActiveTab("tcp")}
+          className={cn(
+            "px-3 py-2.5 text-sm font-medium transition-colors -mb-px",
+            activeTab === "tcp"
+              ? "text-foreground border-b-2 border-primary"
+              : "text-muted-foreground hover:text-foreground"
+          )}
+        >
+          TCP [{tcpPorts.length}]
+        </button>
+        <button
+          type="button"
+          onClick={() => setActiveTab("udp")}
+          className={cn(
+            "px-3 py-2.5 text-sm font-medium transition-colors -mb-px",
+            activeTab === "udp"
+              ? "text-foreground border-b-2 border-primary"
+              : "text-muted-foreground hover:text-foreground"
+          )}
+        >
+          UDP [{udpPorts.length}]
+        </button>
+      </div>
+      <div className="flex flex-wrap gap-2 mt-3">
+        {ports.length > 0 ? (
+          ports.map((port, idx) => (
+            <Badge
+              key={`${activeTab}-${port}-${idx}`}
+              variant="outline"
+              className={cn("font-mono text-sm", badgeVariants[idx % badgeVariants.length])}
+            >
+              {port}
+            </Badge>
+          ))
+        ) : (
+          <p className="text-sm text-muted-foreground py-2">—</p>
+        )}
+      </div>
+    </section>
+  )
+}
+
+const AssetDetailDrawer = React.memo(({ asset, assetType, onClose, ipsList, portsList }: { asset: AssetRow; assetType?: AssetTypeId; onClose: () => void; ipsList?: any[]; portsList?: any[] }) => {
   const inferredDomain = asset.detail?.metadata?.some((m: any) => m.label === "Domain") ||
     (asset as any).domainStatus !== undefined
   const inferredHostname = asset.detail?.metadata?.some((m: any) => m.label === "Hostname") ||
@@ -2976,6 +3042,23 @@ const AssetDetailDrawer = React.memo(({ asset, assetType, onClose }: { asset: As
                       <p className="text-sm text-muted-foreground py-2">—</p>
                     )}
                   </section>
+                )
+              })()}
+
+              {/* TCP / UDP ports associated with this hostname */}
+              {(() => {
+                const hostname = asset.name || ""
+                const ips = Array.isArray(ipsList) ? ipsList : []
+                const ports = Array.isArray(portsList) ? portsList : []
+                const ipIdsForHostname = new Set(ips.filter((ip: any) => ip.hostname_id === hostname).map((ip: any) => ip.id))
+                const portsForHostname = ports.filter((p: any) => ipIdsForHostname.has(p.ip_id))
+                const tcpPorts = portsForHostname.filter((p: any) => (String(p.protocol || "tcp").toLowerCase()) === "tcp")
+                const udpPorts = portsForHostname.filter((p: any) => String(p.protocol || "").toLowerCase() === "udp")
+                const getPortNumber = (p: any) => p.port != null ? String(p.port) : p.service_name || ""
+                const tcpPortNumbers = [...new Set(tcpPorts.map(getPortNumber).filter(Boolean))]
+                const udpPortNumbers = [...new Set(udpPorts.map(getPortNumber).filter(Boolean))]
+                return (
+                  <HostnamePortTabs tcpPorts={tcpPortNumbers} udpPorts={udpPortNumbers} />
                 )
               })()}
             </>
