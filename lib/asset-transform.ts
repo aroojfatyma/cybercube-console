@@ -414,69 +414,83 @@ function transformHostname(asset: ApiAsset, baseRow: AssetRow): AssetRow {
 
 function transformIp(asset: ApiAsset, baseRow: AssetRow): AssetRow {
   // Extract hostname - can be string or object
-  const hostname = typeof asset.hostname_id === 'string' 
-    ? asset.hostname_id 
-    : asset.hostname?.hostname || asset.hostname || ""
-  
-  // Extract open ports
-  const openPorts = Array.isArray(asset.open_ports) 
-    ? asset.open_ports 
-    : asset.open_ports 
-      ? [asset.open_ports] 
+  const hostname = typeof asset.hostname_id === "string"
+    ? asset.hostname_id
+    : (asset.hostname as any)?.hostname || asset.hostname || ""
+
+  // Normalize null/undefined to empty array
+  const openPorts = Array.isArray(asset.open_ports)
+    ? asset.open_ports
+    : asset.open_ports != null
+      ? [asset.open_ports]
       : []
-  
-  // Extract technologies
-  const technologies = Array.isArray(asset.technologies) 
-    ? asset.technologies 
-    : asset.technologies 
-      ? [asset.technologies] 
+
+  const technologies = Array.isArray(asset.technologies)
+    ? asset.technologies
+    : asset.technologies != null
+      ? [asset.technologies]
       : []
-  
-  // Extract hostnames (if array)
-  const hostnames = Array.isArray(asset.hostnames) 
-    ? asset.hostnames 
-    : asset.hostnames 
-      ? [asset.hostnames] 
-      : hostname ? [hostname] : []
+
+  const hostnames = Array.isArray(asset.hostnames)
+    ? asset.hostnames
+    : asset.hostnames != null
+      ? [asset.hostnames]
+      : hostname
+        ? [hostname]
+        : []
+
+  // From completeWhoIsResponse when present
+  const whois = (asset as any).completeWhoIsResponse
+  const whoisLocation = whois?.location
+  const whoisAsn = whois?.network?.asn
+  const city = whoisLocation?.city ?? (asset as any).city ?? ""
+  const asnName = whoisAsn?.asn_name ?? (asset as any).asn_name ?? ""
+  const countryName = whoisLocation?.country_name ?? ""
 
   return {
     ...baseRow,
-    name: asset.ip_address || asset.ip || "",
-    hostname: hostname,
-    asn: asset.asn_number?.toString() || asset.asn?.toString() || "",
-    asnOrg: asset.asn_org || "",
-    country: asset.country || "",
-    region: asset.region || "",
-    cloudProvider: asset.cloud_provider || asset.provider || "",
-    ispName: asset.isp_name || "",
-    ptrRecord: asset.ptr_record || "",
-    openPorts: openPorts,
-    technologies: technologies,
-    hostnames: hostnames,
-    csDomainId: asset.cs_domain_id?.toString() || "",
-    organizationId: asset.organizationId?.toString() || "",
-    exposure: asset.is_public ? "Public" : "Private",
+    name: asset.ip_address ?? asset.ip ?? "",
+    hostname: hostname ?? "",
+    asn: (asset.asn_number != null ? String(asset.asn_number) : asset.asn != null ? String(asset.asn) : "") ?? "",
+    asnOrg: asset.asn_org ?? "",
+    asnName: asnName ?? "",
+    country: asset.country ?? whoisLocation?.country_code2 ?? "",
+    countryName: countryName || undefined,
+    region: asset.region ?? whoisLocation?.state_prov ?? "",
+    city: city ?? "",
+    cloudProvider: asset.cloud_provider ?? (asset as any).provider ?? "",
+    ispName: asset.isp_name ?? "",
+    ptrRecord: asset.ptr_record != null ? String(asset.ptr_record) : "",
+    openPorts,
+    technologies,
+    hostnames,
+    csDomainId: asset.cs_domain_id != null ? String(asset.cs_domain_id) : "",
+    organizationId: asset.organizationId != null ? String(asset.organizationId) : "",
+    exposure: asset.is_public === true ? "Public" : "Private",
     detail: {
       ...baseRow.detail,
       metadata: [
-        { label: "IP Address", value: asset.ip_address || asset.ip || "" },
+        { label: "IP Address", value: asset.ip_address ?? asset.ip ?? "" },
         { label: "Hostname", value: hostname || "-" },
-        { label: "ASN", value: asset.asn_number?.toString() || asset.asn?.toString() || "-" },
+        { label: "ASN", value: (asset.asn_number != null ? String(asset.asn_number) : asset.asn ?? "") || "-" },
         { label: "ASN Org", value: asset.asn_org || "-" },
-        { label: "Country", value: asset.country || "-" },
-        { label: "Region", value: asset.region || "-" },
-        { label: "Cloud Provider", value: asset.cloud_provider || asset.provider || "-" },
+        { label: "ASN Name", value: asnName || "-" },
+        { label: "Country", value: asset.country || whoisLocation?.country_code2 || "-" },
+        { label: "Region", value: asset.region || whoisLocation?.state_prov || "-" },
+        { label: "City", value: city || "-" },
+        { label: "Cloud Provider", value: asset.cloud_provider || (asset as any).provider || "-" },
         { label: "ISP", value: asset.isp_name || "-" },
+        { label: "PTR Record", value: asset.ptr_record != null ? String(asset.ptr_record) : "-" },
       ],
-      riskIndicators: asset.is_public ? ["Public exposure"] : [],
+      riskIndicators: asset.is_public === true ? ["Public exposure"] : [],
       relationships: [
-        { label: "Hostnames", items: hostnames.map((h: any) => typeof h === 'string' ? h : h.hostname || h.hostname_id || JSON.stringify(h)) || [] },
-        { label: "Open Ports", items: openPorts.map((p: any) => p.port?.toString() || p.service_name || p.service || JSON.stringify(p)) || [] },
-        { label: "Technologies", items: technologies.map((t: any) => t.name || t.technology_name || t || JSON.stringify(t)) || [] },
+        { label: "Hostnames", items: hostnames.map((h: any) => (typeof h === "string" ? h : h.hostname || h.hostname_id || "")) },
+        { label: "Open Ports", items: openPorts.map((p: any) => p.port != null ? String(p.port) : p.service_name || p.service || "") },
+        { label: "Technologies", items: technologies.map((t: any) => (typeof t === "string" ? t : t.name || t.technology_name || "")) },
       ],
       timeline: [
-        { label: "Discovered", value: asset.first_seen?.split("T")[0] || "-" },
-        { label: "Last Seen", value: asset.last_seen?.split("T")[0] || "-" },
+        { label: "Discovered", value: asset.first_seen ? (typeof asset.first_seen === "string" ? asset.first_seen.split("T")[0] : "") : "-" },
+        { label: "Last Seen", value: asset.last_seen ? (typeof asset.last_seen === "string" ? asset.last_seen.split("T")[0] : "") : "-" },
       ],
     },
   }

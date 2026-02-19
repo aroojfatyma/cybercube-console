@@ -3252,6 +3252,10 @@ const AssetDetailDrawer = React.memo(({ asset, assetType, onClose }: { asset: As
                     <span className="text-sm text-muted-foreground shrink-0">ASN</span>
                     <span className="text-sm font-medium font-mono">{getStringField((asset as any).asn) || getStringField((asset as any).asnNumber) || "—"}</span>
                   </div>
+                  <div className="flex items-center justify-between gap-4 py-2 border-b border-border/50">
+                    <span className="text-sm text-muted-foreground shrink-0">ASN name</span>
+                    <span className="text-sm font-medium text-right break-words min-w-0">{getStringField((asset as any).asnName) || "—"}</span>
+                  </div>
                   <div className="flex items-center justify-between gap-4 py-2 border-b border-border/50 last:border-0">
                     <span className="text-sm text-muted-foreground shrink-0">ASN owner</span>
                     <span className="text-sm font-medium text-right break-words min-w-0">{getStringField((asset as any).asnOrg) || getStringField((asset as any).asn_owner) || getStringField((asset as any).asnOwner) || "—"}</span>
