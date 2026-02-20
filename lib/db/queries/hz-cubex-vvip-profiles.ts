@@ -44,6 +44,7 @@ function dbToUiAddedBy(addedByType: string): string {
 
 export interface ListVvipProfilesFilters {
   organizationId?: string
+  organizationIds?: string[]
   status?: string
   search?: string
 }
@@ -57,10 +58,18 @@ export async function listHzCubexVvipProfiles(
   const conditions: string[] = ["status <> 'REMOVED'"]
   const params: unknown[] = []
   let paramIndex = 1
-  if (filters.organizationId != null && filters.organizationId !== "") {
-    conditions.push("organization_id = $1")
-    params.push(filters.organizationId)
-    paramIndex = 2
+  if (Array.isArray(filters.organizationIds) && filters.organizationIds.length > 0) {
+    const normalizedOrgIds = filters.organizationIds
+      .map((id) => String(id).replace(/-/g, "").toLowerCase())
+      .filter(Boolean)
+    conditions.push(`replace(lower(organization_id::text), '-', '') = ANY($${paramIndex}::text[])`)
+    params.push(normalizedOrgIds)
+    paramIndex++
+  } else if (filters.organizationId != null && filters.organizationId !== "") {
+    const normalizedOrgId = String(filters.organizationId).replace(/-/g, "").toLowerCase()
+    conditions.push(`replace(lower(organization_id::text), '-', '') = $${paramIndex}`)
+    params.push(normalizedOrgId)
+    paramIndex++
   }
 
   if (filters.status && filters.status !== "all") {

@@ -842,16 +842,21 @@ export default function IdentifiersPage() {
   const [regexTestResult, setRegexTestResult] = useState<"matches" | "no-match" | "invalid" | null>(null)
 
   const [profileUserType, setProfileUserType] = useState<string | null>(null)
+  const [isProfileResolved, setIsProfileResolved] = useState(false)
   const [subscriptionId, setSubscriptionId] = useState<number | null>(null)
   const [vvipProfileBalance, setVvipProfileBalance] = useState<number | null>(null)
   useEffect(() => {
     let cancelled = false
-    apiClient.get<{ userType?: string; subscriptionId?: number }>("/auth/profile").then((res) => {
-      if (cancelled || res.error) return
-      const data = res.data as { userType?: string; subscriptionId?: number }
-      setProfileUserType(data?.userType ?? null)
-      setSubscriptionId(data?.subscriptionId ?? null)
-    })
+    apiClient.get<{ userType?: string; subscriptionId?: number }>("/auth/profile")
+      .then((res) => {
+        if (cancelled || res.error) return
+        const data = res.data as { userType?: string; subscriptionId?: number }
+        setProfileUserType(data?.userType ?? null)
+        setSubscriptionId(data?.subscriptionId ?? null)
+      })
+      .finally(() => {
+        if (!cancelled) setIsProfileResolved(true)
+      })
     return () => { cancelled = true }
   }, [])
   useEffect(() => {
@@ -871,20 +876,27 @@ export default function IdentifiersPage() {
     return () => { cancelled = true }
   }, [profileUserType, subscriptionId])
 
+  const normalizedUserType = String(profileUserType ?? "").toLowerCase()
+  const isInternalUser = normalizedUserType === "internal" || normalizedUserType === "system"
+
   const orgIdsToFetch = useMemo(() => {
     if (selectedOrganizations.length > 0) {
       return availableOrganizations
         .filter((org) => selectedOrganizations.includes(org.id))
         .map((org) => org.id)
     }
-    // "All organizations": backend returns all in one request when no org id sent
-    return []
-  }, [availableOrganizations, selectedOrganizations])
+    // "All organizations" behavior:
+    // - internal/system users: single all-org request (orgIdsToFetch = [])
+    // - client users: per-org requests only for organizations returned by /organizations (authorized orgs)
+    if (isInternalUser) return []
+    return availableOrganizations.map((org) => org.id)
+  }, [availableOrganizations, isInternalUser, selectedOrganizations])
 
-  /** When true, we request all orgs in one call (no organizationId). When false, we request per org in orgIdsToFetch. */
-  const fetchAllOrgs = selectedOrganizations.length === 0
+  /** When true, we request all orgs in one call (no organizationId). Limited to internal/system users. */
+  const fetchAllOrgs = selectedOrganizations.length === 0 && isInternalUser
 
   useEffect(() => {
+    if (!isProfileResolved) return
     if (fetchAllOrgs) {
       let cancelled = false
       const baseEmpty = emptyKeywordStore()
@@ -961,9 +973,8 @@ export default function IdentifiersPage() {
       .catch(() => setVvipProfiles([]))
 
     return () => { cancelled = true }
-  }, [fetchAllOrgs, orgIdsToFetch.join(",")])
+  }, [fetchAllOrgs, isProfileResolved, orgIdsToFetch.join(",")])
 
-  const isInternalUser = profileUserType != null && String(profileUserType).toLowerCase() === "internal"
   const canEditIdentifiers = isInternalUser
   const canAddVvipProfile = isInternalUser || (vvipProfileBalance != null && vvipProfileBalance > 0)
 
@@ -1804,7 +1815,7 @@ export default function IdentifiersPage() {
           sectionStatusByLabel={sectionStatusByLabel}
         />
 
-        <Card className="border-border/70 bg-card/70">
+        <Card className="border-border/70 bg-card/70 h-full flex flex-col">
           <CardHeader className="space-y-3">
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div>
@@ -1882,7 +1893,7 @@ export default function IdentifiersPage() {
               </Tooltip>
             </div>
           </CardHeader>
-          <CardContent className="space-y-6">
+          <CardContent className="space-y-6 flex-1 min-h-0 flex flex-col">
             {/* Filters */}
             <div className="flex flex-wrap items-center gap-3">
               <Input
@@ -2328,7 +2339,7 @@ export default function IdentifiersPage() {
                 </div>
               </div>
             ) : (
-              <div className="space-y-4">
+              <div className="flex min-h-0 flex-1 flex-col gap-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <p className="text-sm font-semibold text-foreground">
                     {activeSection === "Data Exposure"
@@ -2373,7 +2384,7 @@ export default function IdentifiersPage() {
                                       : "Add Keyword"}
                   </Button>
                 </div>
-                <div className="max-h-[420px] overflow-y-auto overflow-x-auto">
+                <div className="min-h-0 flex-1 overflow-y-auto overflow-x-auto">
                   <Table className="w-full min-w-[800px]">
                     <TableHeader>
                       <TableRow className="text-xs text-muted-foreground">

@@ -14,6 +14,7 @@ import {
   createHzCubexIdentifier,
 } from "@/lib/db/queries/hz-cubex-identifiers"
 import { validateRegexPattern } from "@/lib/regex-validation"
+import { normalizeOrgId, resolveCubexAccessScope } from "@/lib/cubex-access-scope"
 
 function uiMatchTypeToDb(v: string): string {
   const u = (v || "").toLowerCase()
@@ -56,8 +57,22 @@ export async function GET(request: NextRequest) {
   const organizationId = searchParams.get("organizationId")?.trim() || undefined
 
   try {
+    const scope = await resolveCubexAccessScope(request)
+    const normalizedRequestedOrgId = normalizeOrgId(organizationId)
+    if (!scope.isInternalOrSystem) {
+      if (organizationId && !scope.allowedOrgIds.includes(normalizedRequestedOrgId)) {
+        return NextResponse.json({ error: "Forbidden organization scope" }, { status: 403 })
+      }
+      if (!organizationId && scope.allowedOrgIds.length === 0) {
+        return NextResponse.json({ identifiersByType: {} })
+      }
+    }
+
     const filters = {
-      organizationId: organizationId || undefined,
+      organizationId: scope.isInternalOrSystem ? (organizationId || undefined) : undefined,
+      organizationIds: scope.isInternalOrSystem
+        ? undefined
+        : (organizationId ? [normalizedRequestedOrgId] : scope.allowedOrgIds),
       section: searchParams.get("section") || undefined,
       status: searchParams.get("status") || undefined,
       addedBy: searchParams.get("addedBy") || undefined,
@@ -93,6 +108,16 @@ export async function POST(request: NextRequest) {
       { error: "organizationId is required" },
       { status: 400 }
     )
+  }
+
+  try {
+    const scope = await resolveCubexAccessScope(request)
+    if (!scope.isInternalOrSystem && !scope.allowedOrgIds.includes(normalizeOrgId(organizationId))) {
+      return NextResponse.json({ error: "Forbidden organization scope" }, { status: 403 })
+    }
+  } catch (scopeErr) {
+    console.error("[cubex/identifiers] scope resolution error:", scopeErr)
+    return NextResponse.json({ error: "Failed to verify organization scope" }, { status: 500 })
   }
 
   const identifierValue = typeof body.identifierValue === "string" ? body.identifierValue.trim() : ""

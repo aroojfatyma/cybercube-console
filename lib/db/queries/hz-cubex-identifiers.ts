@@ -112,6 +112,7 @@ function dbToUiFrequency(frequency: string): string {
 
 export interface ListIdentifiersFilters {
   organizationId?: string
+  organizationIds?: string[]
   section?: string
   status?: string
   addedBy?: string
@@ -128,10 +129,18 @@ export async function listHzCubexIdentifiers(
   const conditions: string[] = ["i.status <> 'REMOVED'"]
   const params: unknown[] = []
   let paramIndex = 1
-  if (filters.organizationId != null && filters.organizationId !== "") {
-    conditions.push("i.organization_id = $1")
-    params.push(filters.organizationId)
-    paramIndex = 2
+  if (Array.isArray(filters.organizationIds) && filters.organizationIds.length > 0) {
+    const normalizedOrgIds = filters.organizationIds
+      .map((id) => String(id).replace(/-/g, "").toLowerCase())
+      .filter(Boolean)
+    conditions.push(`replace(lower(i.organization_id::text), '-', '') = ANY($${paramIndex}::text[])`)
+    params.push(normalizedOrgIds)
+    paramIndex++
+  } else if (filters.organizationId != null && filters.organizationId !== "") {
+    const normalizedOrgId = String(filters.organizationId).replace(/-/g, "").toLowerCase()
+    conditions.push(`replace(lower(i.organization_id::text), '-', '') = $${paramIndex}`)
+    params.push(normalizedOrgId)
+    paramIndex++
   }
 
   if (filters.section) {
