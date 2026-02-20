@@ -208,6 +208,8 @@ function transformDomain(asset: ApiAsset, baseRow: AssetRow): AssetRow {
   return {
     ...baseRow,
     name: asset.domain_name || asset.domain || "",
+    orgId: asset.org_id != null ? String(asset.org_id) : (asset.organization_id != null ? String(asset.organization_id) : (asset.organization?.id != null ? String(asset.organization.id) : "")),
+    organizationId: asset.organization_id != null ? String(asset.organization_id) : (asset.org_id != null ? String(asset.org_id) : ""),
     status: displayStatus,
     registrar: asset.registrar || "",
     dnsProvider: nameservers[0] || "",
@@ -362,6 +364,8 @@ function transformHostname(asset: ApiAsset, baseRow: AssetRow): AssetRow {
   return {
     ...baseRow,
     name: asset.hostname || "",
+    orgId: asset.org_id != null ? String(asset.org_id) : (asset.organization_id != null ? String(asset.organization_id) : (asset.organization?.id != null ? String(asset.organization.id) : "")),
+    organizationId: asset.organization_id != null ? String(asset.organization_id) : (asset.org_id != null ? String(asset.org_id) : ""),
     domain: domainName,
     resolvedIp: asset.resolved_ip || "",
     ip: asset.resolved_ip || "",
@@ -450,6 +454,7 @@ function transformIp(asset: ApiAsset, baseRow: AssetRow): AssetRow {
   return {
     ...baseRow,
     name: asset.ip_address ?? asset.ip ?? "",
+    orgId: asset.org_id != null ? String(asset.org_id) : (asset.organization_id != null ? String(asset.organization_id) : ""),
     hostname: hostname ?? "",
     asn: (asset.asn_number != null ? String(asset.asn_number) : asset.asn != null ? String(asset.asn) : "") ?? "",
     asnOrg: asset.asn_org ?? "",

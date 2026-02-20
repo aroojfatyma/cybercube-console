@@ -23,7 +23,7 @@ import {
 import { useOrganizations } from "@/hooks/use-organizations"
 import { useCubeSightUI } from "@/hooks/use-cubesight-ui"
 import { useAssets } from "@/hooks/use-assets"
-import { toast } from "@/hooks/use-toast"
+import { toast } from "sonner"
 import { transformAssets } from "@/lib/asset-transform"
 import { apiClient } from "@/lib/api-client"
 import { DeleteConfirmationModal } from "@/components/shared/delete-confirmation-modal"
@@ -582,7 +582,7 @@ const validTabIds: AssetTypeId[] = ["domains", "hosts", "ips", "portsServices", 
 export default function AssetsPage() {
   const router = useRouter()
   const searchParams = useSearchParams()
-  const { organizations, selectedOrganization } = useOrganizations()
+  const { organizations, selectedOrganization, selectedOrganizationId } = useOrganizations()
   const { selectedOrganizations: selectedOrgIds } = useCubeSightUI()
   const [activeType, setActiveType] = useState<AssetTypeId>("domains")
   const [profileUserType, setProfileUserType] = useState<string | null>(null)
@@ -727,10 +727,7 @@ export default function AssetsPage() {
     try {
       const success = await remove(parseInt(assetToDelete.id))
       if (success) {
-        toast({
-          title: "Success",
-          description: "Asset deleted successfully",
-        })
+        toast.success("Asset deleted successfully")
         setDeleteModalOpen(false)
         setAssetToDelete(null)
         refetchAssets()
@@ -781,7 +778,7 @@ export default function AssetsPage() {
         setRequestAdditionError(res.error)
         return
       }
-      toast({ title: "Request submitted", description: "Asset addition request is under review." })
+      toast.success("Request submitted", { description: "Asset addition request is under review." })
       setRequestAdditionOpen(false)
       refetchAssets()
     } catch (e: any) {
@@ -816,7 +813,7 @@ export default function AssetsPage() {
         setRequestRemovalError(res.error)
         return
       }
-      toast({ title: "Request submitted", description: "Asset removal request requires approval." })
+      toast.success("Request submitted", { description: "Asset removal request requires approval." })
       setRequestRemovalOpen(false)
       setAssetToRequestRemoval(null)
       refetchAssets()
@@ -1116,7 +1113,6 @@ export default function AssetsPage() {
         ]
     }
   }, [activeRows, activeType])
-
 
   return (
     <div className="flex min-h-screen bg-background text-foreground">
@@ -1636,6 +1632,7 @@ const AssetTableRow = React.memo(({
   canRequestRemoval: boolean
   router: ReturnType<typeof useRouter>
 }) => {
+
   const handleViewClick = useCallback((event: React.MouseEvent) => {
     event.stopPropagation()
     onRowClick(row)

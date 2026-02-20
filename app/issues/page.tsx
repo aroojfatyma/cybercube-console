@@ -11,28 +11,18 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Checkbox } from "@/components/ui/checkbox"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { Filter, MoreVertical, Download, UserPlus, AlertTriangle, Eye, Plus, Edit } from "lucide-react"
-import { useEffect, useMemo, useState } from "react"
+import { useEffect, useMemo, useState, useCallback } from "react"
 import Link from "next/link"
-import { useOrganizations } from "@/hooks/use-organizations"
+import { useRouter } from "next/navigation"
 import { apiClient } from "@/lib/api-client"
-
-type IssueRow = {
-  id: string
-  title: string
-  description?: string
-  asset: string
-  severity: "critical" | "high" | "medium" | "low"
-  riskScore: number
-  status: string
-  assignedTo: string
-  dueDate: string
-  organization: string
-}
+import type { ApiIssue } from "./types"
 
 export default function IssuesPage() {
-  const { organizations, selectedOrganization } = useOrganizations()
-  const scopedOrganizations = selectedOrganization ? [selectedOrganization] : organizations
+  const router = useRouter()
   const [profileUserType, setProfileUserType] = useState<string | null>(null)
+  const [apiIssues, setApiIssues] = useState<ApiIssue[]>([])
+  const [apiIssuesLoading, setApiIssuesLoading] = useState(true)
+  const [apiIssuesError, setApiIssuesError] = useState<string | null>(null)
 
   useEffect(() => {
     let cancelled = false
@@ -44,64 +34,60 @@ export default function IssuesPage() {
     return () => { cancelled = true }
   }, [])
 
+  const fetchIssues = useCallback(() => {
+    setApiIssuesLoading(true)
+    setApiIssuesError(null)
+    fetch("/api/issues", { method: "GET", headers: { Accept: "application/json" }, cache: "no-store" })
+      .then((res) => res.json().catch(() => ({})))
+      .then((data) => {
+        if (Array.isArray(data)) {
+          setApiIssues(data)
+        } else if (data?.error) {
+          setApiIssuesError(data.error)
+          setApiIssues([])
+        } else {
+          setApiIssues(Array.isArray(data?.data) ? data.data : Array.isArray(data?.issues) ? data.issues : [])
+        }
+      })
+      .catch((err) => {
+        setApiIssuesError(err?.message ?? "Failed to load issues")
+        setApiIssues([])
+      })
+      .finally(() => setApiIssuesLoading(false))
+  }, [])
+
+  useEffect(() => {
+    fetchIssues()
+  }, [fetchIssues])
+
   const isInternalUser = profileUserType !== null && String(profileUserType).toLowerCase() === "internal"
   const isClientUser = profileUserType !== null && String(profileUserType).toLowerCase() === "client"
   const canCreateIssue = isInternalUser
   const canEditIssue = isInternalUser
   const canChangeSeverityStatus = isInternalUser
 
-  const severityScores: Record<string, number> = {
-    critical: 95,
-    high: 80,
-    medium: 60,
-    low: 45,
-    info: 30,
-  }
-
-  const issues: IssueRow[] = useMemo(() => {
-    return scopedOrganizations.flatMap((org) => {
-      const report = org.lastIssueScanResult
-      if (!report) return []
-      const scanDate = new Date(report.scanTimestamp ?? report.completedAt)
-      return report.issues.map((issue, idx) => {
-        const severity = (issue.severity ?? "Medium").toLowerCase()
-        return {
-          id: issue.id || `${org.id}-issue-${idx}`,
-          title: issue.title,
-          description: issue.remediation,
-          asset: issue.asset ?? "Unknown",
-          severity: (["critical", "high", "medium", "low"].includes(severity) ? severity : "medium") as IssueRow["severity"],
-          riskScore: severityScores[severity] ?? 50,
-          status: "open",
-          assignedTo: org.primaryContact || "Security Team",
-          dueDate: scanDate.toISOString().split("T")[0],
-          organization: org.name,
-        }
-      })
-    })
-  }, [scopedOrganizations])
+  const issues: ApiIssue[] = useMemo(() => apiIssues, [apiIssues])
 
   const [selectedRows, setSelectedRows] = useState<string[]>([])
   const [filterSeverity, setFilterSeverity] = useState("all")
-  const [filterStatus, setFilterStatus] = useState("all")
 
   useEffect(() => {
     setSelectedRows((prev) => {
-      const filtered = prev.filter((id) => issues.some((issue) => issue.id === id))
+      const filtered = prev.filter((id) => issues.some((issue) => String(issue.id) === id))
       return filtered.length === prev.length ? prev : filtered
     })
   }, [issues])
 
   const visibleIssues = useMemo(() => {
     return issues.filter((issue) => {
-      const matchesSeverity = filterSeverity === "all" || issue.severity === filterSeverity
-      const matchesStatus = filterStatus === "all" || issue.status === filterStatus
-      return matchesSeverity && matchesStatus
+      const sev = (issue.severity ?? "").toLowerCase()
+      return filterSeverity === "all" || sev === filterSeverity
     })
-  }, [issues, filterSeverity, filterStatus])
+  }, [issues, filterSeverity])
 
   const getSeverityBadge = (severity: string) => {
-    switch (severity) {
+    const s = (severity ?? "").toLowerCase()
+    switch (s) {
       case "critical":
         return <Badge variant="destructive">Critical</Badge>
       case "high":
@@ -114,35 +100,11 @@ export default function IssuesPage() {
             Low
           </Badge>
         )
+      case "info":
+        return <Badge variant="secondary">Info</Badge>
       default:
-        return <Badge variant="outline">{severity}</Badge>
+        return <Badge variant="outline">{severity || "—"}</Badge>
     }
-  }
-
-  const getStatusBadge = (status: string) => {
-    switch (status) {
-      case "open":
-        return <Badge variant="outline">Open</Badge>
-      case "in-progress":
-        return <Badge className="bg-primary text-primary-foreground">In Progress</Badge>
-      case "resolved":
-        return (
-          <Badge variant="outline" className="border-chart-3 text-chart-3">
-            Resolved
-          </Badge>
-        )
-      case "ignored":
-        return <Badge variant="secondary">Ignored</Badge>
-      default:
-        return <Badge variant="outline">{status}</Badge>
-    }
-  }
-
-  const getRiskColor = (score: number) => {
-    if (score >= 80) return "text-destructive"
-    if (score >= 60) return "text-orange-500"
-    if (score >= 40) return "text-yellow-500"
-    return "text-chart-3"
   }
 
   const toggleRowSelection = (id: string) => {
@@ -150,14 +112,15 @@ export default function IssuesPage() {
   }
 
   const toggleAllRows = () => {
-    setSelectedRows((prev) => (prev.length === visibleIssues.length ? [] : visibleIssues.map((i) => i.id)))
+    setSelectedRows((prev) => (prev.length === visibleIssues.length ? [] : visibleIssues.map((i) => String(i.id))))
   }
 
-  // Count by severity
-  const criticalCount = issues.filter((i) => i.severity === "critical").length
-  const highCount = issues.filter((i) => i.severity === "high").length
-  const mediumCount = issues.filter((i) => i.severity === "medium").length
-  const lowCount = issues.filter((i) => i.severity === "low").length
+  const severityCount = (s: string) => issues.filter((i) => (i.severity ?? "").toLowerCase() === s).length
+  const criticalCount = severityCount("critical")
+  const highCount = severityCount("high")
+  const mediumCount = severityCount("medium")
+  const lowCount = severityCount("low")
+  const infoCount = severityCount("info")
 
   const allIssuesSelected = visibleIssues.length > 0 && selectedRows.length === visibleIssues.length
   const issuesIndeterminate = selectedRows.length > 0 && selectedRows.length < visibleIssues.length
@@ -174,6 +137,12 @@ export default function IssuesPage() {
             <div>
               <h1 className="text-3xl font-bold text-balance">Issues & Vulnerabilities</h1>
               <p className="mt-1 text-muted-foreground">Track and manage security findings</p>
+              {apiIssuesLoading && (
+                <p className="mt-1 text-sm text-muted-foreground">Loading issues…</p>
+              )}
+              {apiIssuesError && !apiIssuesLoading && (
+                <p className="mt-1 text-sm text-destructive">{apiIssuesError}</p>
+              )}
             </div>
             <div className="flex gap-2">
               <Button variant="outline">
@@ -192,7 +161,7 @@ export default function IssuesPage() {
           </div>
 
           {/* Severity Summary */}
-          <div className="mb-6 grid gap-4 md:grid-cols-4">
+          <div className="mb-6 grid gap-4 md:grid-cols-5">
             <Card className="border-destructive/50 bg-destructive/5">
               <CardContent className="flex items-center justify-between p-4">
                 <div>
@@ -229,6 +198,15 @@ export default function IssuesPage() {
                 <AlertTriangle className="h-8 w-8 text-chart-3" />
               </CardContent>
             </Card>
+            <Card className="border-muted bg-muted/30">
+              <CardContent className="flex items-center justify-between p-4">
+                <div>
+                  <p className="text-sm font-medium text-muted-foreground">Info</p>
+                  <p className="text-2xl font-bold text-muted-foreground">{infoCount}</p>
+                </div>
+                <AlertTriangle className="h-8 w-8 text-muted-foreground" />
+              </CardContent>
+            </Card>
           </div>
 
           {/* Filters Bar */}
@@ -247,29 +225,7 @@ export default function IssuesPage() {
                   <SelectItem value="high">High</SelectItem>
                   <SelectItem value="medium">Medium</SelectItem>
                   <SelectItem value="low">Low</SelectItem>
-                </SelectContent>
-              </Select>
-              <Select value={filterStatus} onValueChange={setFilterStatus}>
-                <SelectTrigger className="w-[160px]">
-                  <SelectValue placeholder="Status" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="all">All Status</SelectItem>
-                  <SelectItem value="open">Open</SelectItem>
-                  <SelectItem value="in-progress">In Progress</SelectItem>
-                  <SelectItem value="resolved">Resolved</SelectItem>
-                  <SelectItem value="ignored">Ignored</SelectItem>
-                </SelectContent>
-              </Select>
-              <Select defaultValue="all">
-                <SelectTrigger className="w-[160px]">
-                  <SelectValue placeholder="Asset Type" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="all">All Assets</SelectItem>
-                  <SelectItem value="api">APIs</SelectItem>
-                  <SelectItem value="webapp">Web Apps</SelectItem>
-                  <SelectItem value="domain">Domains</SelectItem>
+                  <SelectItem value="info">Info</SelectItem>
                 </SelectContent>
               </Select>
               <Button variant="outline" size="icon">
@@ -309,50 +265,59 @@ export default function IssuesPage() {
                     <TableHead className="w-12">
                       <Checkbox checked={issuesHeaderCheckbox} onCheckedChange={toggleAllRows} />
                     </TableHead>
-                    <TableHead>Issue ID</TableHead>
-                    <TableHead>Title</TableHead>
-                    <TableHead>Asset</TableHead>
+                    <TableHead className="w-14">ID</TableHead>
+                    <TableHead className="min-w-[140px]">Issue Key</TableHead>
+                    <TableHead className="min-w-[200px]">Name</TableHead>
                     <TableHead>Severity</TableHead>
-                    <TableHead>Risk Score</TableHead>
-                    <TableHead>Status</TableHead>
-                    <TableHead>Assigned To</TableHead>
-                    <TableHead>Due Date</TableHead>
+                    <TableHead>Type</TableHead>
+                    <TableHead>Exposure Vector</TableHead>
+                    <TableHead>Exposure Domain</TableHead>
+                    <TableHead>Asset Input</TableHead>
+                    <TableHead className="text-right">Updated</TableHead>
                     <TableHead className="w-12"></TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {visibleIssues.length === 0 && (
+                  {visibleIssues.length === 0 && !apiIssuesLoading && (
                     <TableRow>
                       <TableCell colSpan={10} className="py-10 text-center text-sm text-muted-foreground">
-                        No issues found. Run an Issue Scan on an organization to populate this view.
+                        {apiIssuesError ? apiIssuesError : "No issues found."}
                       </TableCell>
                     </TableRow>
                   )}
                   {visibleIssues.map((issue) => (
-                    <TableRow key={issue.id} className="cursor-pointer hover:bg-accent/50">
-                      <TableCell>
+                    <TableRow
+                      key={issue.id}
+                      className="cursor-pointer hover:bg-accent/50"
+                      onClick={() => router.push(`/issues/${issue.id}`)}
+                    >
+                      <TableCell onClick={(e) => e.stopPropagation()}>
                         <Checkbox
-                          checked={selectedRows.includes(issue.id)}
-                          onCheckedChange={() => toggleRowSelection(issue.id)}
+                          checked={selectedRows.includes(String(issue.id))}
+                          onCheckedChange={() => toggleRowSelection(String(issue.id))}
                           onClick={(e) => e.stopPropagation()}
                         />
                       </TableCell>
                       <TableCell className="font-mono text-sm">{issue.id}</TableCell>
+                      <TableCell className="font-mono text-xs">{issue.issue_key}</TableCell>
                       <TableCell>
-                        <div className="max-w-md">
-                          <p className="font-medium text-balance">{issue.title}</p>
-                          <p className="mt-1 text-sm text-muted-foreground text-pretty">{issue.description}</p>
-                        </div>
+                        <p className="font-medium text-balance max-w-md truncate" title={issue.issue_name}>
+                          {issue.issue_name}
+                        </p>
                       </TableCell>
-                      <TableCell className="font-mono text-sm">{issue.asset}</TableCell>
                       <TableCell>{getSeverityBadge(issue.severity)}</TableCell>
-                      <TableCell>
-                        <span className={`font-semibold ${getRiskColor(issue.riskScore)}`}>{issue.riskScore}</span>
+                      <TableCell className="text-sm">{issue.issue_type}</TableCell>
+                      <TableCell className="text-sm max-w-[140px] truncate" title={issue.exposure_vector}>
+                        {issue.exposure_vector}
                       </TableCell>
-                      <TableCell>{getStatusBadge(issue.status)}</TableCell>
-                      <TableCell>{issue.assignedTo}</TableCell>
-                      <TableCell className="text-sm">{issue.dueDate}</TableCell>
-                      <TableCell>
+                      <TableCell className="text-sm max-w-[140px] truncate" title={issue.exposure_domain}>
+                        {issue.exposure_domain}
+                      </TableCell>
+                      <TableCell className="text-sm">{issue.asset_input}</TableCell>
+                      <TableCell className="text-right text-sm text-muted-foreground">
+                        {issue.updatedAt ? new Date(issue.updatedAt).toLocaleDateString() : "—"}
+                      </TableCell>
+                      <TableCell onClick={(e) => e.stopPropagation()}>
                         <DropdownMenu>
                           <DropdownMenuTrigger asChild>
                             <Button variant="ghost" size="icon" onClick={(e) => e.stopPropagation()}>
@@ -373,14 +338,6 @@ export default function IssuesPage() {
                                   Edit Issue
                                 </DropdownMenuItem>
                               </Link>
-                            )}
-                            {canChangeSeverityStatus && (
-                              <>
-                                <DropdownMenuItem>Assign Team</DropdownMenuItem>
-                                <DropdownMenuItem>Create Ticket</DropdownMenuItem>
-                                <DropdownMenuItem>Mark as Resolved</DropdownMenuItem>
-                                <DropdownMenuItem className="text-muted-foreground">Mark as Ignored</DropdownMenuItem>
-                              </>
                             )}
                           </DropdownMenuContent>
                         </DropdownMenu>
