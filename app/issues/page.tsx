@@ -2,27 +2,41 @@
 
 import { NavSidebar } from "@/components/nav-sidebar"
 import { TopHeader } from "@/components/top-header"
-import { Card, CardContent } from "@/components/ui/card"
-import { Badge } from "@/components/ui/badge"
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
-import { Input } from "@/components/ui/input"
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
-import { Checkbox } from "@/components/ui/checkbox"
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
-import { Filter, MoreVertical, Download, UserPlus, AlertTriangle, Eye, Plus, Edit } from "lucide-react"
-import { useEffect, useMemo, useState, useCallback } from "react"
+import { Skeleton } from "@/components/ui/skeleton"
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip"
+import { AlertCircle, Download, Eye, FileSearch, Plus } from "lucide-react"
+import { useEffect, useState, useCallback } from "react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
+import { useCubeSightUI } from "@/hooks/use-cubesight-ui"
+import { useOrganizations } from "@/hooks/use-organizations"
 import { apiClient } from "@/lib/api-client"
-import type { ApiIssue } from "./types"
+import type { Scan } from "./types"
 
 export default function IssuesPage() {
   const router = useRouter()
+  const { selectedOrganizations } = useCubeSightUI()
+  const { organizations } = useOrganizations()
+  const getOrgName = (orgId: number | string): string => {
+    const scanNum = typeof orgId === "number" ? orgId : Number(orgId)
+    const scanStr = String(orgId).trim()
+    const org = organizations.find((o) => {
+      if (Number.isFinite(scanNum) && o.numericId != null && o.numericId === scanNum) return true
+      const oId = o.id != null ? String(o.id).trim() : ""
+      if (oId === scanStr) return true
+      if (Number.isFinite(scanNum) && Number(oId) === scanNum) return true
+      if (Number.isFinite(scanNum) && oId === String(scanNum)) return true
+      return false
+    })
+    return org?.name ?? "—"
+  }
   const [profileUserType, setProfileUserType] = useState<string | null>(null)
-  const [apiIssues, setApiIssues] = useState<ApiIssue[]>([])
-  const [apiIssuesLoading, setApiIssuesLoading] = useState(true)
-  const [apiIssuesError, setApiIssuesError] = useState<string | null>(null)
+  const [scans, setScans] = useState<Scan[]>([])
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState<string | null>(null)
 
   useEffect(() => {
     let cancelled = false
@@ -34,97 +48,50 @@ export default function IssuesPage() {
     return () => { cancelled = true }
   }, [])
 
-  const fetchIssues = useCallback(() => {
-    setApiIssuesLoading(true)
-    setApiIssuesError(null)
-    fetch("/api/issues", { method: "GET", headers: { Accept: "application/json" }, cache: "no-store" })
-      .then((res) => res.json().catch(() => ({})))
-      .then((data) => {
-        if (Array.isArray(data)) {
-          setApiIssues(data)
-        } else if (data?.error) {
-          setApiIssuesError(data.error)
-          setApiIssues([])
-        } else {
-          setApiIssues(Array.isArray(data?.data) ? data.data : Array.isArray(data?.issues) ? data.issues : [])
-        }
-      })
-      .catch((err) => {
-        setApiIssuesError(err?.message ?? "Failed to load issues")
-        setApiIssues([])
-      })
-      .finally(() => setApiIssuesLoading(false))
-  }, [])
-
-  useEffect(() => {
-    fetchIssues()
-  }, [fetchIssues])
-
   const isInternalUser = profileUserType !== null && String(profileUserType).toLowerCase() === "internal"
   const isClientUser = profileUserType !== null && String(profileUserType).toLowerCase() === "client"
   const canCreateIssue = isInternalUser
   const canEditIssue = isInternalUser
   const canChangeSeverityStatus = isInternalUser
 
-  const issues: ApiIssue[] = useMemo(() => apiIssues, [apiIssues])
-
-  const [selectedRows, setSelectedRows] = useState<string[]>([])
-  const [filterSeverity, setFilterSeverity] = useState("all")
+  const fetchScans = useCallback(() => {
+    setLoading(true)
+    setError(null)
+    // Use same org selection as header (OrganizationMultiSelect): empty = "All organizations"
+    const orgId =
+      selectedOrganizations.length === 0
+        ? ""
+        : selectedOrganizations.length === 1
+          ? selectedOrganizations[0]
+          : ""
+    const query = new URLSearchParams()
+    query.set("org_id", orgId)
+    fetch(`/api/scans?${query.toString()}`, {
+      method: "GET",
+      headers: { Accept: "application/json" },
+      cache: "no-store",
+    })
+      .then((res) => res.json().catch(() => ({})))
+      .then((data) => {
+        if (Array.isArray(data)) {
+          setScans(data)
+        } else if (data?.error) {
+          setError(data.error)
+          setScans([])
+        } else {
+          setScans(Array.isArray(data?.data) ? data.data : [])
+        }
+      })
+      .catch((err) => {
+        setError(err?.message ?? "Failed to load scans")
+        setScans([])
+      })
+      .finally(() => setLoading(false))
+  }, [selectedOrganizations])
 
   useEffect(() => {
-    setSelectedRows((prev) => {
-      const filtered = prev.filter((id) => issues.some((issue) => String(issue.id) === id))
-      return filtered.length === prev.length ? prev : filtered
-    })
-  }, [issues])
-
-  const visibleIssues = useMemo(() => {
-    return issues.filter((issue) => {
-      const sev = (issue.severity ?? "").toLowerCase()
-      return filterSeverity === "all" || sev === filterSeverity
-    })
-  }, [issues, filterSeverity])
-
-  const getSeverityBadge = (severity: string) => {
-    const s = (severity ?? "").toLowerCase()
-    switch (s) {
-      case "critical":
-        return <Badge variant="destructive">Critical</Badge>
-      case "high":
-        return <Badge className="bg-orange-500 text-white hover:bg-orange-600">High</Badge>
-      case "medium":
-        return <Badge className="bg-yellow-500 text-black hover:bg-yellow-600">Medium</Badge>
-      case "low":
-        return (
-          <Badge variant="outline" className="border-chart-3 text-chart-3">
-            Low
-          </Badge>
-        )
-      case "info":
-        return <Badge variant="secondary">Info</Badge>
-      default:
-        return <Badge variant="outline">{severity || "—"}</Badge>
-    }
-  }
-
-  const toggleRowSelection = (id: string) => {
-    setSelectedRows((prev) => (prev.includes(id) ? prev.filter((rowId) => rowId !== id) : [...prev, id]))
-  }
-
-  const toggleAllRows = () => {
-    setSelectedRows((prev) => (prev.length === visibleIssues.length ? [] : visibleIssues.map((i) => String(i.id))))
-  }
-
-  const severityCount = (s: string) => issues.filter((i) => (i.severity ?? "").toLowerCase() === s).length
-  const criticalCount = severityCount("critical")
-  const highCount = severityCount("high")
-  const mediumCount = severityCount("medium")
-  const lowCount = severityCount("low")
-  const infoCount = severityCount("info")
-
-  const allIssuesSelected = visibleIssues.length > 0 && selectedRows.length === visibleIssues.length
-  const issuesIndeterminate = selectedRows.length > 0 && selectedRows.length < visibleIssues.length
-  const issuesHeaderCheckbox = allIssuesSelected ? true : issuesIndeterminate ? "indeterminate" : false
+    fetchScans()
+  }, [fetchScans])
 
   return (
     <div className="flex min-h-screen">
@@ -132,220 +99,207 @@ export default function IssuesPage() {
       <div className="md:ml-64 flex-1 w-full">
         <TopHeader />
         <main className="p-4 sm:p-6">
-          {/* Page Header */}
           <div className="mb-6 flex items-center justify-between">
             <div>
-              <h1 className="text-3xl font-bold text-balance">Issues & Vulnerabilities</h1>
-              <p className="mt-1 text-muted-foreground">Track and manage security findings</p>
-              {apiIssuesLoading && (
-                <p className="mt-1 text-sm text-muted-foreground">Loading issues…</p>
-              )}
-              {apiIssuesError && !apiIssuesLoading && (
-                <p className="mt-1 text-sm text-destructive">{apiIssuesError}</p>
-              )}
+              <h1 className="text-3xl font-bold text-balance">Findings</h1>
+              <p className="mt-1 text-muted-foreground">Scans by organization</p>
+              {loading && <p className="mt-1 text-sm text-muted-foreground">Loading scans…</p>}
+              {error && !loading && <p className="mt-1 text-sm text-destructive">{error}</p>}
             </div>
             <div className="flex gap-2">
+              {canCreateIssue && (
+                <Button asChild>
+                  <Link href="/issues/create">
+                    <Plus className="mr-2 h-4 w-4" />
+                    Create Issue
+                  </Link>
+                </Button>
+              )}
               <Button variant="outline">
                 <Download className="mr-2 h-4 w-4" />
                 Export
               </Button>
-              {canCreateIssue && (
-                <Link href="/issues/new">
-                  <Button>
-                    <Plus className="mr-2 h-4 w-4" />
-                    Create Issue
-                  </Button>
-                </Link>
-              )}
             </div>
           </div>
 
-          {/* Severity Summary */}
-          <div className="mb-6 grid gap-4 md:grid-cols-5">
-            <Card className="border-destructive/50 bg-destructive/5">
-              <CardContent className="flex items-center justify-between p-4">
-                <div>
-                  <p className="text-sm font-medium text-muted-foreground">Critical</p>
-                  <p className="text-2xl font-bold text-destructive">{criticalCount}</p>
-                </div>
-                <AlertTriangle className="h-8 w-8 text-destructive" />
-              </CardContent>
-            </Card>
-            <Card className="border-orange-500/50 bg-orange-500/5">
-              <CardContent className="flex items-center justify-between p-4">
-                <div>
-                  <p className="text-sm font-medium text-muted-foreground">High</p>
-                  <p className="text-2xl font-bold text-orange-500">{highCount}</p>
-                </div>
-                <AlertTriangle className="h-8 w-8 text-orange-500" />
-              </CardContent>
-            </Card>
-            <Card className="border-yellow-500/50 bg-yellow-500/5">
-              <CardContent className="flex items-center justify-between p-4">
-                <div>
-                  <p className="text-sm font-medium text-muted-foreground">Medium</p>
-                  <p className="text-2xl font-bold text-yellow-500">{mediumCount}</p>
-                </div>
-                <AlertTriangle className="h-8 w-8 text-yellow-500" />
-              </CardContent>
-            </Card>
-            <Card className="border-chart-3/50 bg-chart-3/5">
-              <CardContent className="flex items-center justify-between p-4">
-                <div>
-                  <p className="text-sm font-medium text-muted-foreground">Low</p>
-                  <p className="text-2xl font-bold text-chart-3">{lowCount}</p>
-                </div>
-                <AlertTriangle className="h-8 w-8 text-chart-3" />
-              </CardContent>
-            </Card>
-            <Card className="border-muted bg-muted/30">
-              <CardContent className="flex items-center justify-between p-4">
-                <div>
-                  <p className="text-sm font-medium text-muted-foreground">Info</p>
-                  <p className="text-2xl font-bold text-muted-foreground">{infoCount}</p>
-                </div>
-                <AlertTriangle className="h-8 w-8 text-muted-foreground" />
-              </CardContent>
-            </Card>
-          </div>
-
-          {/* Filters Bar */}
-          <Card className="mb-4">
-            <CardContent className="flex flex-wrap items-center gap-4 p-4">
-              <div className="flex-1">
-                <Input placeholder="Search issues..." className="max-w-sm" />
+          <Card className="overflow-hidden border-border/70 bg-card/70 shadow-sm">
+            <CardHeader className="flex flex-wrap items-center justify-between gap-3 border-b border-border/70 py-4">
+              <div>
+                <CardTitle className="text-lg">Findings</CardTitle>
+                <p className="text-xs text-muted-foreground">
+                  {loading ? "Loading…" : `Showing ${scans.length.toLocaleString()} scan${scans.length === 1 ? "" : "s"}`}
+                </p>
               </div>
-              <Select value={filterSeverity} onValueChange={setFilterSeverity}>
-                <SelectTrigger className="w-[160px]">
-                  <SelectValue placeholder="Severity" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="all">All Severity</SelectItem>
-                  <SelectItem value="critical">Critical</SelectItem>
-                  <SelectItem value="high">High</SelectItem>
-                  <SelectItem value="medium">Medium</SelectItem>
-                  <SelectItem value="low">Low</SelectItem>
-                  <SelectItem value="info">Info</SelectItem>
-                </SelectContent>
-              </Select>
-              <Button variant="outline" size="icon">
-                <Filter className="h-4 w-4" />
-              </Button>
-            </CardContent>
-          </Card>
-
-          {/* Bulk Actions */}
-          {selectedRows.length > 0 && (
-            <Card className="mb-4 border-primary">
-              <CardContent className="flex items-center justify-between p-4">
-                <span className="text-sm text-muted-foreground">{selectedRows.length} issues selected</span>
-                <div className="flex gap-2">
-                  <Button variant="outline" size="sm">
-                    <UserPlus className="mr-2 h-4 w-4" />
-                    Assign
-                  </Button>
-                  <Button variant="outline" size="sm">
-                    Mark as Resolved
-                  </Button>
-                  <Button variant="outline" size="sm">
-                    <Download className="mr-2 h-4 w-4" />
-                    Export
-                  </Button>
+              {error && !loading && (
+                <p className="text-xs text-destructive">{error}</p>
+              )}
+            </CardHeader>
+            <CardContent className="p-0">
+              <div className="max-h-[620px] overflow-auto">
+                <TooltipProvider>
+                  <Table className="border-separate border-spacing-y-2 w-full">
+                    <TableHeader className="sticky top-0 z-10 bg-card/95 backdrop-blur">
+                      <TableRow>
+                        <TableHead className="min-w-[160px] text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                          Finding
+                        </TableHead>
+                        <TableHead className="min-w-[140px] text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                          Organization
+                        </TableHead>
+                        <TableHead className="min-w-[200px] text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                          Asset
+                        </TableHead>
+                        <TableHead className="text-right w-20 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                          Scoring
+                        </TableHead>
+                        <TableHead className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                          Asset type
+                        </TableHead>
+                        <TableHead className="min-w-[160px] text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                          Template
+                        </TableHead>
+                        <TableHead className="min-w-[120px] text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                          Date
+                        </TableHead>
+                        <TableHead className="w-16 text-right text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                          Actions
+                        </TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {loading &&
+                        Array.from({ length: 5 }).map((_, rowIndex) => (
+                          <TableRow key={`skeleton-${rowIndex}`} className="group">
+                            <TableCell className="bg-muted/20 px-3 sm:px-4 py-4 rounded-l-2xl group-hover:bg-muted/30">
+                              <Skeleton className="h-4 w-full max-w-[120px]" />
+                            </TableCell>
+                            <TableCell className="bg-muted/20 px-3 sm:px-4 py-4 group-hover:bg-muted/30">
+                              <Skeleton className="h-4 w-full max-w-[100px]" />
+                            </TableCell>
+                            <TableCell className="bg-muted/20 px-3 sm:px-4 py-4 group-hover:bg-muted/30">
+                              <Skeleton className="h-4 w-full max-w-[140px]" />
+                            </TableCell>
+                            <TableCell className="bg-muted/20 px-3 sm:px-4 py-4 text-right group-hover:bg-muted/30">
+                              <Skeleton className="ml-auto h-4 w-8" />
+                            </TableCell>
+                            <TableCell className="bg-muted/20 px-3 sm:px-4 py-4 group-hover:bg-muted/30">
+                              <Skeleton className="h-4 w-16" />
+                            </TableCell>
+                            <TableCell className="bg-muted/20 px-3 sm:px-4 py-4 group-hover:bg-muted/30">
+                              <Skeleton className="h-4 w-full max-w-[140px]" />
+                            </TableCell>
+                            <TableCell className="bg-muted/20 px-3 sm:px-4 py-4 group-hover:bg-muted/30">
+                              <Skeleton className="h-4 w-20" />
+                            </TableCell>
+                            <TableCell className="bg-muted/20 px-4 py-4 text-right rounded-r-2xl group-hover:bg-muted/30">
+                              <Skeleton className="ml-auto h-8 w-8 rounded-full" />
+                            </TableCell>
+                          </TableRow>
+                        ))}
+                      {!loading && error && scans.length === 0 && (
+                        <TableRow>
+                            <TableCell colSpan={8} className="py-16 text-center">
+                            <div className="flex flex-col items-center gap-3 text-muted-foreground">
+                              <div className="flex h-12 w-12 items-center justify-center rounded-full bg-destructive/10">
+                                <AlertCircle className="h-5 w-5 text-destructive" />
+                              </div>
+                              <div>
+                                <p className="text-sm font-medium text-foreground">Error loading scans</p>
+                                <p className="text-xs text-muted-foreground">{error}</p>
+                              </div>
+                            </div>
+                          </TableCell>
+                        </TableRow>
+                      )}
+                      {!loading && !error && scans.length === 0 && (
+                        <TableRow>
+                          <TableCell colSpan={7} className="py-16 text-center">
+                            <div className="flex flex-col items-center gap-3 text-muted-foreground">
+                              <div className="flex h-12 w-12 items-center justify-center rounded-full bg-muted/40">
+                                <FileSearch className="h-5 w-5" />
+                              </div>
+                              <div>
+                                <p className="text-sm font-medium text-foreground">No scans found</p>
+                                <p className="text-xs text-muted-foreground">
+                                  Run an initial scan from Global Settings → Organization to see findings here.
+                                </p>
+                              </div>
+                            </div>
+                          </TableCell>
+                        </TableRow>
+                      )}
+                      {!loading &&
+                        scans.map((scan) => (
+                          <TableRow
+                            key={scan.id}
+                            className="group cursor-pointer transition"
+                            onClick={() => router.push(`/issues/${scan.id}`)}
+                          >
+                            <TableCell className="bg-muted/20 px-3 sm:px-4 py-4 align-top text-sm transition group-hover:bg-muted/40 overflow-hidden rounded-l-2xl">
+                              <div className="min-w-0 overflow-hidden font-medium truncate" title={scan.issue_key}>
+                                {scan.issue_key.replace(/-/g, " ")}
+                              </div>
+                            </TableCell>
+                            <TableCell className="bg-muted/20 px-3 sm:px-4 py-4 align-top text-sm transition group-hover:bg-muted/40 overflow-hidden">
+                              <div className="min-w-0 overflow-hidden truncate" title={getOrgName(scan.orgId)}>
+                                {getOrgName(scan.orgId)}
+                              </div>
+                            </TableCell>
+                            <TableCell className="bg-muted/20 px-3 sm:px-4 py-4 align-top text-sm transition group-hover:bg-muted/40 overflow-hidden">
+                              <div className="min-w-0 overflow-hidden text-sm text-muted-foreground truncate max-w-[180px]" title={scan.asset_value}>
+                                {scan.asset_value}
+                              </div>
+                            </TableCell>
+                            <TableCell className="bg-muted/20 px-3 sm:px-4 py-4 align-top text-right font-mono text-sm tabular-nums transition group-hover:bg-muted/40">
+                              {scan.finding_score != null ? scan.finding_score : "—"}
+                            </TableCell>
+                            <TableCell className="bg-muted/20 px-3 sm:px-4 py-4 align-top text-sm transition group-hover:bg-muted/40">
+                              {scan.asset_type}
+                            </TableCell>
+                            <TableCell className="bg-muted/20 px-3 sm:px-4 py-4 align-top text-sm transition group-hover:bg-muted/40 overflow-hidden">
+                              <Tooltip>
+                                <TooltipTrigger asChild>
+                                  <div className="min-w-0 overflow-hidden text-sm text-muted-foreground truncate max-w-[180px] cursor-default">
+                                    {scan.template || "—"}
+                                  </div>
+                                </TooltipTrigger>
+                                <TooltipContent side="top" className="max-w-md wrap-break-word whitespace-pre-wrap">
+                                  {scan.template || "—"}
+                                </TooltipContent>
+                              </Tooltip>
+                            </TableCell>
+                            <TableCell className="bg-muted/20 px-3 sm:px-4 py-4 align-top text-sm text-muted-foreground whitespace-nowrap transition group-hover:bg-muted/40">
+                              {scan.completedAt
+                                ? new Date(scan.completedAt).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" })
+                                : scan.startedAt
+                                  ? new Date(scan.startedAt).toLocaleDateString(undefined, { month: "short", day: "numeric" })
+                                  : "—"}
+                            </TableCell>
+                            <TableCell className="bg-muted/20 px-4 py-4 text-right rounded-r-2xl transition group-hover:bg-muted/40">
+                              <div className="flex justify-end gap-1 opacity-0 transition group-hover:opacity-100">
+                                <Tooltip>
+                                  <TooltipTrigger asChild>
+                                    <Button variant="ghost" size="icon" className="h-8 w-8" asChild>
+                                      <Link href={`/issues/${scan.id}`} onClick={(e) => e.stopPropagation()}>
+                                        <Eye className="h-4 w-4" />
+                                      </Link>
+                                    </Button>
+                                  </TooltipTrigger>
+                                  <TooltipContent>View details</TooltipContent>
+                                </Tooltip>
+                              </div>
+                            </TableCell>
+                          </TableRow>
+                        ))}
+                    </TableBody>
+                  </Table>
+                </TooltipProvider>
+              </div>
+              <div className="flex items-center justify-between border-t border-border/70 px-4 py-3">
+                <div className="text-xs text-muted-foreground">
+                  {loading ? "Loading…" : `Showing ${scans.length} result${scans.length === 1 ? "" : "s"}`}
                 </div>
-              </CardContent>
-            </Card>
-          )}
-
-          {/* Issues Table */}
-          <Card>
-            <CardContent className="p-0 overflow-x-auto">
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead className="w-12">
-                      <Checkbox checked={issuesHeaderCheckbox} onCheckedChange={toggleAllRows} />
-                    </TableHead>
-                    <TableHead className="w-14">ID</TableHead>
-                    <TableHead className="min-w-[140px]">Issue Key</TableHead>
-                    <TableHead className="min-w-[200px]">Name</TableHead>
-                    <TableHead>Severity</TableHead>
-                    <TableHead>Type</TableHead>
-                    <TableHead>Exposure Vector</TableHead>
-                    <TableHead>Exposure Domain</TableHead>
-                    <TableHead>Asset Input</TableHead>
-                    <TableHead className="text-right">Updated</TableHead>
-                    <TableHead className="w-12"></TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {visibleIssues.length === 0 && !apiIssuesLoading && (
-                    <TableRow>
-                      <TableCell colSpan={10} className="py-10 text-center text-sm text-muted-foreground">
-                        {apiIssuesError ? apiIssuesError : "No issues found."}
-                      </TableCell>
-                    </TableRow>
-                  )}
-                  {visibleIssues.map((issue) => (
-                    <TableRow
-                      key={issue.id}
-                      className="cursor-pointer hover:bg-accent/50"
-                      onClick={() => router.push(`/issues/${issue.id}`)}
-                    >
-                      <TableCell onClick={(e) => e.stopPropagation()}>
-                        <Checkbox
-                          checked={selectedRows.includes(String(issue.id))}
-                          onCheckedChange={() => toggleRowSelection(String(issue.id))}
-                          onClick={(e) => e.stopPropagation()}
-                        />
-                      </TableCell>
-                      <TableCell className="font-mono text-sm">{issue.id}</TableCell>
-                      <TableCell className="font-mono text-xs">{issue.issue_key}</TableCell>
-                      <TableCell>
-                        <p className="font-medium text-balance max-w-md truncate" title={issue.issue_name}>
-                          {issue.issue_name}
-                        </p>
-                      </TableCell>
-                      <TableCell>{getSeverityBadge(issue.severity)}</TableCell>
-                      <TableCell className="text-sm">{issue.issue_type}</TableCell>
-                      <TableCell className="text-sm max-w-[140px] truncate" title={issue.exposure_vector}>
-                        {issue.exposure_vector}
-                      </TableCell>
-                      <TableCell className="text-sm max-w-[140px] truncate" title={issue.exposure_domain}>
-                        {issue.exposure_domain}
-                      </TableCell>
-                      <TableCell className="text-sm">{issue.asset_input}</TableCell>
-                      <TableCell className="text-right text-sm text-muted-foreground">
-                        {issue.updatedAt ? new Date(issue.updatedAt).toLocaleDateString() : "—"}
-                      </TableCell>
-                      <TableCell onClick={(e) => e.stopPropagation()}>
-                        <DropdownMenu>
-                          <DropdownMenuTrigger asChild>
-                            <Button variant="ghost" size="icon" onClick={(e) => e.stopPropagation()}>
-                              <MoreVertical className="h-4 w-4" />
-                            </Button>
-                          </DropdownMenuTrigger>
-                          <DropdownMenuContent align="end">
-                            <Link href={`/issues/${issue.id}`}>
-                              <DropdownMenuItem>
-                                <Eye className="mr-2 h-4 w-4" />
-                                View Details
-                              </DropdownMenuItem>
-                            </Link>
-                            {canEditIssue && (
-                              <Link href={`/issues/${issue.id}/edit`}>
-                                <DropdownMenuItem>
-                                  <Edit className="mr-2 h-4 w-4" />
-                                  Edit Issue
-                                </DropdownMenuItem>
-                              </Link>
-                            )}
-                          </DropdownMenuContent>
-                        </DropdownMenu>
-                      </TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
+              </div>
             </CardContent>
           </Card>
         </main>

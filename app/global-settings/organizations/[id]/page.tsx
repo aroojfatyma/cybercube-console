@@ -1165,7 +1165,25 @@ export default function OrganizationDetailPage({ params }: { params: Promise<{ i
                             }
                             atLeastOneStarted = true
                             setFindingsScanStatus(`${assetInput}: starting...`)
-                            toast.info(`Findings scan started for ${assetInput}. Polling until complete...`)
+                            const scanToastId = toast.loading(
+                              `${assetInput} scan running…`,
+                              {
+                                duration: Number.POSITIVE_INFINITY,
+                                description: (
+                                  <div className="mt-2 w-full">
+                                    <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted">
+                                      <div
+                                        className="h-full rounded-full bg-primary"
+                                        style={{
+                                          width: '40%',
+                                          animation: 'scan-running-bar 1.5s ease-in-out infinite',
+                                        }}
+                                      />
+                                    </div>
+                                  </div>
+                                ),
+                              }
+                            )
                             let pollAttempts = 0
                             const maxPollAttempts = 180
                             let jobFailed = false
@@ -1183,10 +1201,12 @@ export default function OrganizationDetailPage({ params }: { params: Promise<{ i
                                 const normalized = String(raw).toLowerCase()
                                 if (normalized === 'completed' || normalized === 'complete' || normalized === 'success') {
                                   setFindingsScanStatus(`${assetInput}: complete`)
+                                  toast.dismiss(scanToastId)
                                   toast.success(`${assetInput} scan completed.`)
                                   break
                                 }
                                 if (normalized === 'failed' || normalized === 'error') {
+                                  toast.dismiss(scanToastId)
                                   toast.error(jobData?.message ?? jobData?.error ?? `${assetInput} scan failed: ${raw}`)
                                   jobFailed = true
                                   break
@@ -1198,6 +1218,7 @@ export default function OrganizationDetailPage({ params }: { params: Promise<{ i
                               pollAttempts++
                             }
                             if (pollAttempts >= maxPollAttempts && !jobFailed) {
+                              toast.dismiss(scanToastId)
                               toast.warning(`${assetInput} scan still in progress. Moving to next type.`)
                             }
                           }
@@ -1217,10 +1238,7 @@ export default function OrganizationDetailPage({ params }: { params: Promise<{ i
                       className="w-full sm:w-auto"
                     >
                       {isFindingsScanning ? (
-                        <>
-                          <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                          {findingsScanStatus ?? 'Initiating...'}
-                        </>
+                        'Scanning…'
                       ) : (
                         <>
                           <Scan className="mr-2 h-4 w-4" />
@@ -1228,9 +1246,6 @@ export default function OrganizationDetailPage({ params }: { params: Promise<{ i
                         </>
                       )}
                     </Button>
-                    {isFindingsScanning && findingsScanStatus && (
-                      <span className="text-sm text-muted-foreground">Status: {findingsScanStatus}</span>
-                    )}
                   </div>
                 </div>
               )}
