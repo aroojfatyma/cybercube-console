@@ -167,8 +167,6 @@ const columnsByType: Record<AssetTypeId, ColumnDef[]> = {
     { key: "organization", label: "Organization", className: "w-[200px] min-w-[180px]" },
     { key: "domain", label: "Parent Domain", className: "w-[220px] min-w-[180px]" },
     { key: "resolvedIp", label: "IP Address", className: "w-[140px] min-w-[120px]" },
-    { key: "registrarOrg", label: "Registrar Org", className: "w-[160px] min-w-[140px]" },
-    { key: "country", label: "Country", className: "w-[120px] min-w-[100px]" },
   ],
   ips: [
     { key: "identity", label: "IP Address", className: "w-[200px]" },
@@ -484,7 +482,7 @@ const getAttributeGroups = (activeType: AssetTypeId, row: AssetRow): AttributeGr
       ? buildGroup("Lifecycle", [formatAttribute("Expiry", row.expiryStatus), formatAttribute("TLD", row.tld)])
       : null,
     activeType === "hosts"
-      ? buildGroup("Network", [formatAttribute("Domain", row.domain), formatAttribute("IP", row.ip)])
+      ? buildGroup("Network", [formatAttribute("Domain", row.domain), formatAttribute("IP", row.resolvedIp || (row as any).ip)])
       : null,
     activeType === "hosts"
       ? buildGroup("Environment", [
@@ -833,13 +831,12 @@ export default function AssetsPage() {
     setSelectedAsset(null)
   }, [])
   
-  // Transform API assets to UI format
+  // Transform assets to UI format; for hosts, merge IP data (ASN, country, etc.)
   const transformedApiAssets = useMemo(() => {
     if (!apiAssets || apiAssets.length === 0) {
       return []
     }
     
-    // Ensure apiAssets is an array
     const assetsArray = Array.isArray(apiAssets) ? apiAssets : []
     if (assetsArray.length === 0) {
       return []
@@ -847,12 +844,53 @@ export default function AssetsPage() {
     
     const orgName = selectedOrganization?.name || organizations[0]?.name || "Unknown"
     try {
-      const transformed = transformAssets(assetsArray, activeType, orgName) as AssetRow[]
+      let transformed = transformAssets(assetsArray, activeType, orgName) as AssetRow[]
+      if (activeType === "hosts" && transformed.length > 0) {
+        const ipList = Array.isArray(ipsRes?.data) ? ipsRes.data : []
+        transformed = transformed.map((row) => {
+          const matchingIps = ipList.filter((ip: any) => ip.hostname_id === row.name)
+          const ip = matchingIps.find((i: any) => i.ip_address === (row as any).resolvedIp) || matchingIps[0]
+          if (!ip) return row
+          const asnName = ip.completeWhoIsResponse?.network?.asn?.asn_name ?? ""
+          return {
+            ...row,
+            asn: ip.asn_number?.toString() || ip.asn || (row as any).asn,
+            asnOwner: ip.asn_org || (row as any).asnOwner,
+            asnOrg: ip.asn_org || (row as any).asnOrg,
+            asnName: asnName || (row as any).asnName,
+            country: ip.country || (row as any).country,
+            region: ip.region || (row as any).region,
+            cloudProvider: ip.cloud_provider || (row as any).cloudProvider,
+            hostingInfo: ip.cloud_provider || ip.isp_name || (row as any).hostingInfo,
+            isp: ip.isp_name || (row as any).isp,
+            ispName: ip.isp_name || (row as any).ispName,
+          }
+        })
+      }
+      if (activeType === "portsServices" && transformed.length > 0) {
+        const ipList = Array.isArray(ipsRes?.data) ? ipsRes.data : []
+        transformed = transformed.map((row) => {
+          const ipId = (row as any).ipId != null ? String((row as any).ipId) : ""
+          if (!ipId) return row
+          const ipIdNum = parseInt(ipId, 10)
+          if (Number.isNaN(ipIdNum)) return row
+          const ip = ipList.find((i: any) => i.id === ipIdNum || i.id === ipId)
+          if (!ip) return row
+          const hostnameId = ip.hostname_id ?? ""
+          const ipAddress = ip.ip_address ?? ""
+          return {
+            ...row,
+            host: hostnameId || (row as any).host,
+            asset: hostnameId || (row as any).asset,
+            assetIp: ipAddress || (row as any).assetIp,
+          }
+        })
+      }
       return transformed || []
     } catch (error) {
       return []
     }
-  }, [apiAssets, activeType, selectedOrganization, organizations])
+  }, [apiAssets, activeType, selectedOrganization, organizations, ipsRes?.data])
 
   // Initialize all asset types as empty arrays, only populate with API data
   const assetsByType: Record<AssetTypeId, AssetRow[]> = useMemo(
@@ -1477,7 +1515,15 @@ export default function AssetsPage() {
         </main>
       </div>
 
-      {selectedAsset && <AssetDetailDrawer asset={selectedAsset} assetType={activeType} onClose={handleCloseDrawer} />}
+      {selectedAsset && (
+        <AssetDetailDrawer
+          asset={selectedAsset}
+          assetType={activeType}
+          onClose={handleCloseDrawer}
+          ipsList={Array.isArray(ipsRes?.data) ? ipsRes.data : undefined}
+          portsList={Array.isArray(portsServicesRes?.data) ? portsServicesRes.data : undefined}
+        />
+      )}
       
       <DeleteConfirmationModal
         isOpen={deleteModalOpen}
@@ -2534,7 +2580,65 @@ function renderCell(row: AssetRow, key: string, activeType: AssetTypeId) {
   return <span>{typeof value === "string" ? value : String(value)}</span>
 }
 
-const AssetDetailDrawer = React.memo(({ asset, assetType, onClose }: { asset: AssetRow; assetType?: AssetTypeId; onClose: () => void }) => {
+function HostnamePortTabs({ tcpPorts, udpPorts }: { tcpPorts: string[]; udpPorts: string[] }) {
+  const [activeTab, setActiveTab] = useState<"tcp" | "udp">("tcp")
+  const ports = activeTab === "tcp" ? tcpPorts : udpPorts
+  const badgeVariants = [
+    "border-border bg-muted/50 text-foreground font-normal",
+    "border-violet-500/40 bg-violet-500/10 text-violet-700 dark:text-violet-300 font-normal",
+    "border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300 font-normal",
+    "border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 font-normal",
+    "border-cyan-500/40 bg-cyan-500/10 text-cyan-700 dark:text-cyan-300 font-normal",
+  ]
+  return (
+    <section className="rounded-lg bg-muted/30 p-4">
+      <h3 className="text-sm font-medium text-foreground mb-3">TCP / UDP ports</h3>
+      <div className="flex gap-0 border-b border-border/50">
+        <button
+          type="button"
+          onClick={() => setActiveTab("tcp")}
+          className={cn(
+            "px-3 py-2.5 text-sm font-medium transition-colors -mb-px",
+            activeTab === "tcp"
+              ? "text-foreground border-b-2 border-primary"
+              : "text-muted-foreground hover:text-foreground"
+          )}
+        >
+          TCP [{tcpPorts.length}]
+        </button>
+        <button
+          type="button"
+          onClick={() => setActiveTab("udp")}
+          className={cn(
+            "px-3 py-2.5 text-sm font-medium transition-colors -mb-px",
+            activeTab === "udp"
+              ? "text-foreground border-b-2 border-primary"
+              : "text-muted-foreground hover:text-foreground"
+          )}
+        >
+          UDP [{udpPorts.length}]
+        </button>
+      </div>
+      <div className="flex flex-wrap gap-2 mt-3">
+        {ports.length > 0 ? (
+          ports.map((port, idx) => (
+            <Badge
+              key={`${activeTab}-${port}-${idx}`}
+              variant="outline"
+              className={cn("font-mono text-sm", badgeVariants[idx % badgeVariants.length])}
+            >
+              {port}
+            </Badge>
+          ))
+        ) : (
+          <p className="text-sm text-muted-foreground py-2">—</p>
+        )}
+      </div>
+    </section>
+  )
+}
+
+const AssetDetailDrawer = React.memo(({ asset, assetType, onClose, ipsList, portsList }: { asset: AssetRow; assetType?: AssetTypeId; onClose: () => void; ipsList?: any[]; portsList?: any[] }) => {
   const inferredDomain = asset.detail?.metadata?.some((m: any) => m.label === "Domain") ||
     (asset as any).domainStatus !== undefined
   const inferredHostname = asset.detail?.metadata?.some((m: any) => m.label === "Hostname") ||
@@ -2865,8 +2969,16 @@ const AssetDetailDrawer = React.memo(({ asset, assetType, onClose }: { asset: As
                     <span className="text-sm font-medium font-mono">{getStringField((asset as any).asn) || getStringField((asset as any).asnNumber) || "—"}</span>
                   </div>
                   <div className="flex items-center justify-between gap-4 py-2.5 border-b border-border/50">
-                    <span className="text-sm text-muted-foreground shrink-0">ASN owner</span>
-                    <span className="text-sm font-medium text-right min-w-0 break-words">{getStringField((asset as any).asnOwner) || getStringField((asset as any).asn_owner) || getStringField((asset as any).asnOrg) || "—"}</span>
+                    <span className="text-sm text-muted-foreground shrink-0">ASN name</span>
+                    <span className="text-sm font-medium text-right min-w-0 break-words">{getStringField((asset as any).asnName) || "—"}</span>
+                  </div>
+                  <div className="flex items-center justify-between gap-4 py-2.5 border-b border-border/50">
+                    <span className="text-sm text-muted-foreground shrink-0">Cloud provider</span>
+                    <span className="text-sm font-medium text-right min-w-0 break-words">{getStringField((asset as any).cloudProvider) || "—"}</span>
+                  </div>
+                  <div className="flex items-center justify-between gap-4 py-2.5 border-b border-border/50">
+                    <span className="text-sm text-muted-foreground shrink-0">Region</span>
+                    <span className="text-sm font-medium text-right min-w-0 break-words">{getStringField((asset as any).region) || "—"}</span>
                   </div>
                   <div className="flex items-center justify-between gap-4 py-2.5 border-b border-border/50 last:border-0">
                     <span className="text-sm text-muted-foreground shrink-0">Hosting info</span>
@@ -2919,6 +3031,23 @@ const AssetDetailDrawer = React.memo(({ asset, assetType, onClose }: { asset: As
                       <p className="text-sm text-muted-foreground py-2">—</p>
                     )}
                   </section>
+                )
+              })()}
+
+              {/* TCP / UDP ports associated with this hostname */}
+              {(() => {
+                const hostname = asset.name || ""
+                const ips = Array.isArray(ipsList) ? ipsList : []
+                const ports = Array.isArray(portsList) ? portsList : []
+                const ipIdsForHostname = new Set(ips.filter((ip: any) => ip.hostname_id === hostname).map((ip: any) => ip.id))
+                const portsForHostname = ports.filter((p: any) => ipIdsForHostname.has(p.ip_id))
+                const tcpPorts = portsForHostname.filter((p: any) => (String(p.protocol || "tcp").toLowerCase()) === "tcp")
+                const udpPorts = portsForHostname.filter((p: any) => String(p.protocol || "").toLowerCase() === "udp")
+                const getPortNumber = (p: any) => p.port != null ? String(p.port) : p.service_name || ""
+                const tcpPortNumbers = [...new Set(tcpPorts.map(getPortNumber).filter(Boolean))]
+                const udpPortNumbers = [...new Set(udpPorts.map(getPortNumber).filter(Boolean))]
+                return (
+                  <HostnamePortTabs tcpPorts={tcpPortNumbers} udpPorts={udpPortNumbers} />
                 )
               })()}
             </>
@@ -3169,7 +3298,7 @@ const AssetDetailDrawer = React.memo(({ asset, assetType, onClose }: { asset: As
             </>
           ) : isIp ? (
             <>
-              {/* IP details: basic info (from API ip_address, hostname_id), then ASN, ISP, hosting, PTR, security, geo */}
+              {/* IP details: basic info, then ASN, ISP, hosting, PTR, security, geo */}
               <Card className="border-border/70 shadow-sm">
                 <CardHeader className="pb-3">
                   <CardTitle className="text-sm font-semibold tracking-tight">IP details</CardTitle>
@@ -3194,6 +3323,10 @@ const AssetDetailDrawer = React.memo(({ asset, assetType, onClose }: { asset: As
                   <div className="flex items-center justify-between gap-4 py-2 border-b border-border/50">
                     <span className="text-sm text-muted-foreground shrink-0">ASN</span>
                     <span className="text-sm font-medium font-mono">{getStringField((asset as any).asn) || getStringField((asset as any).asnNumber) || "—"}</span>
+                  </div>
+                  <div className="flex items-center justify-between gap-4 py-2 border-b border-border/50">
+                    <span className="text-sm text-muted-foreground shrink-0">ASN name</span>
+                    <span className="text-sm font-medium text-right break-words min-w-0">{getStringField((asset as any).asnName) || "—"}</span>
                   </div>
                   <div className="flex items-center justify-between gap-4 py-2 border-b border-border/50 last:border-0">
                     <span className="text-sm text-muted-foreground shrink-0">ASN owner</span>
@@ -3445,13 +3578,29 @@ const AssetDetailDrawer = React.memo(({ asset, assetType, onClose }: { asset: As
             </>
           ) : isTechnology ? (
             <>
+              {/* Vendor, version & category */}
+              <section className="rounded-lg bg-muted/30 p-4">
+                <h3 className="text-sm font-medium text-foreground mb-3">Vendor, version & category</h3>
+                <div className="space-y-0">
+                  <div className="flex items-center justify-between gap-4 py-2.5 border-b border-border/50">
+                    <span className="text-sm text-muted-foreground shrink-0">Vendor</span>
+                    <span className="text-sm font-medium text-right min-w-0 break-words">{getStringField((asset as any).vendor) || "—"}</span>
+                  </div>
+                  <div className="flex items-center justify-between gap-4 py-2.5 border-b border-border/50">
+                    <span className="text-sm text-muted-foreground shrink-0">Version</span>
+                    <span className="text-sm font-medium font-mono text-right">{getStringField((asset as any).version) || getStringField((asset as any).productVersion) || "—"}</span>
+                  </div>
+                  <div className="flex items-center justify-between gap-4 py-2.5 border-b border-border/50 last:border-0">
+                    <span className="text-sm text-muted-foreground shrink-0">Category</span>
+                    <span className="text-sm font-medium text-right min-w-0 break-words">{getStringField((asset as any).category) || "—"}</span>
+                  </div>
+                </div>
+              </section>
+
               {/* Technology Information */}
               {(() => {
                 const productName = getStringField((asset as any).productName) || asset.name
                 const productVersion = getStringField((asset as any).productVersion)
-                const version = getStringField((asset as any).version) || productVersion
-                const vendor = getStringField((asset as any).vendor)
-                const category = getStringField((asset as any).category)
                 const cpe = getStringField((asset as any).cpe)
                 const assetId = getStringField((asset as any).assetId)
                 const coverage = getStringField((asset as any).coverage)
@@ -3470,18 +3619,6 @@ const AssetDetailDrawer = React.memo(({ asset, assetType, onClose }: { asset: As
                       <div className="flex items-center justify-between">
                         <span className="text-muted-foreground">Product Version</span>
                         <span className="font-medium font-mono">{productVersion || "-"}</span>
-                      </div>
-                      <div className="flex items-center justify-between">
-                        <span className="text-muted-foreground">Version</span>
-                        <span className="font-medium font-mono">{version || "-"}</span>
-                      </div>
-                      <div className="flex items-center justify-between">
-                        <span className="text-muted-foreground">Vendor</span>
-                        <span className="font-medium">{vendor || "-"}</span>
-                      </div>
-                      <div className="flex items-center justify-between">
-                        <span className="text-muted-foreground">Category</span>
-                        <span className="font-medium">{category || "-"}</span>
                       </div>
                       <div className="flex items-center justify-between">
                         <span className="text-muted-foreground">CPE</span>
@@ -3849,7 +3986,6 @@ const AssetDetailDrawer = React.memo(({ asset, assetType, onClose }: { asset: As
                 const orgId = getStringField((asset as any).orgId)
                 const banner = getStringField((asset as any).banner)
                 const productName = getStringField((asset as any).productName)
-                const host = getStringField((asset as any).host)
                 const firstSeen = getStringField((asset as any).firstSeen)
                 const lastSeen = getStringField((asset as any).lastSeen)
                 
@@ -3907,12 +4043,6 @@ const AssetDetailDrawer = React.memo(({ asset, assetType, onClose }: { asset: As
                           <span className="font-medium">{productName}</span>
                         </div>
                       )}
-                      {host && (
-                        <div className="flex items-center justify-between">
-                          <span className="text-muted-foreground">Host</span>
-                          <span className="font-medium">{host}</span>
-                        </div>
-                      )}
                       <div className="flex items-center justify-between">
                         <span className="text-muted-foreground">First Seen</span>
                         <span className="font-medium">{formatDate(firstSeen || "")}</span>
@@ -3925,6 +4055,23 @@ const AssetDetailDrawer = React.memo(({ asset, assetType, onClose }: { asset: As
                   </Card>
                 )
               })()}
+
+              {/* IP and hostname */}
+              <Card>
+                <CardHeader>
+                  <CardTitle className="text-base">IP and hostname</CardTitle>
+                </CardHeader>
+                <CardContent className="space-y-3 text-sm">
+                  <div className="flex items-center justify-between">
+                    <span className="text-muted-foreground">IP</span>
+                    <span className="font-medium font-mono text-xs break-all text-right max-w-[60%]">{getStringField((asset as any).assetIp) || "-"}</span>
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <span className="text-muted-foreground">Hostname</span>
+                    <span className="font-medium break-all text-right max-w-[60%]">{getStringField((asset as any).host) || getStringField((asset as any).asset) || "-"}</span>
+                  </div>
+                </CardContent>
+              </Card>
             </>
           ) : (
             <>
