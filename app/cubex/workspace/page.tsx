@@ -184,7 +184,7 @@ export default function WorkspacePage() {
   const [editingFinding, setEditingFinding] = useState<any>(null)
   const [statusOverrides, setStatusOverrides] = useState<Record<string, string>>({})
   const [statusFilter, setStatusFilter] = useState("All")
-  const [dateRangePreset, setDateRangePreset] = useState("Last 30 days")
+  const [dateRangePreset, setDateRangePreset] = useState("Last year")
   const [customDateRange, setCustomDateRange] = useState({ from: "", to: "" })
   const [searchQuery, setSearchQuery] = useState("")
   const [isBulkDeleting, setIsBulkDeleting] = useState(false)
@@ -374,10 +374,24 @@ export default function WorkspacePage() {
       }
     }
     const today = new Date()
-    const days = dateRangePreset === "Last 7 days" ? 7 : dateRangePreset === "Last 90 days" ? 90 : 30
+    const format = (date: Date) => date.toISOString().slice(0, 10)
+    if (dateRangePreset === "Last 24 hours") {
+      const from = new Date(today)
+      from.setHours(today.getHours() - 24)
+      return { from: format(from), to: format(today) }
+    }
+    const days =
+      dateRangePreset === "Last 7 days"
+        ? 7
+        : dateRangePreset === "Last 30 days"
+          ? 30
+          : dateRangePreset === "Last 90 days"
+            ? 90
+            : dateRangePreset === "Last year"
+              ? 365
+              : 365
     const start = new Date(today)
     start.setDate(today.getDate() - days)
-    const format = (date: Date) => date.toISOString().slice(0, 10)
     return { from: format(start), to: format(today) }
   }, [appliedDateRange.from, appliedDateRange.to, customDateRange.from, customDateRange.to, dateRangePreset])
 
@@ -1656,7 +1670,7 @@ export default function WorkspacePage() {
               baseFilteredFindingsLength={baseFilteredFindings.length}
               onClearFilters={() => {
                     setStatusFilter("All")
-                    setDateRangePreset("Last 30 days")
+                    setDateRangePreset("Last year")
                     setCustomDateRange({ from: "", to: "" })
                     setSearchQuery("")
                   }}

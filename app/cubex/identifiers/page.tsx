@@ -333,8 +333,8 @@ const incidentTypeConfigs: IncidentTypeConfig[] = [
   },
   {
     key: "leaks-hostnames",
-    label: "Hostnames",
-    description: "Hostnames used to detect leaked credentials and sensitive data.",
+    label: "Domains",
+    description: "Domains used to detect leaked credentials and sensitive data.",
     status: "Active",
     icon: Eye,
     group: "Exposure",
@@ -469,7 +469,7 @@ const sectionToIncidentTypeMap: Record<string, Record<string, string>> = {
   },
   "Leaks": {
     "": "leaks-hostnames",
-    Hostnames: "leaks-hostnames",
+    Domains: "leaks-hostnames",
     Bins: "leaks-bins",
   },
   "Logos": {
@@ -593,7 +593,7 @@ const identifierSections: IdentifierSection[] = [
     label: "Leaks",
     icon: Eye,
     description: "Keywords used to detect leaked credentials and sensitive data.",
-    subsections: ["Hostnames", "Bins"],
+    subsections: ["Domains", "Bins"],
   },
   {
     label: "Logos",
@@ -721,7 +721,7 @@ function mergeByIdentifiers(
     const list = byType[key]
     if (Array.isArray(list)) acc[key] = [...(acc[key] ?? []), ...list]
   }
-  // Backward compat: old backend may still return "leaks"; show under Hostnames
+  // Backward compat: old backend may still return "leaks"; show under Domains
   const legacyLeaks = byType["leaks"]
   if (Array.isArray(legacyLeaks) && legacyLeaks.length > 0) {
     acc["leaks-hostnames"] = [...(acc["leaks-hostnames"] ?? []), ...legacyLeaks]
@@ -770,7 +770,7 @@ export default function IdentifiersPage() {
   const [statusFilter, setStatusFilter] = useState<KeywordStatus | "all">("all")
   const [addedByFilter, setAddedByFilter] = useState<AddedBy | "all">("all")
   const [matchTypeFilter, setMatchTypeFilter] = useState<"all" | "Exact" | "Fuzzy">("all")
-  const [dateRangePreset, setDateRangePreset] = useState("Last 30 days")
+  const [dateRangePreset, setDateRangePreset] = useState("Last year")
   const [customDateRange, setCustomDateRange] = useState({ from: "", to: "" })
   const [keywordModalOpen, setKeywordModalOpen] = useState(false)
   const [editingKeywordId, setEditingKeywordId] = useState<string | null>(null)
@@ -997,20 +997,10 @@ export default function IdentifiersPage() {
   const sectionStatusByLabel = useMemo(() => {
     const out: Record<string, "Active" | "Paused"> = {}
     for (const section of identifierSections) {
-      const sectionMap = sectionToIncidentTypeMap[section.label]
-      if (!sectionMap) {
-        out[section.label] = "Active"
-        continue
-      }
-      const typeKeys = [...new Set(Object.values(sectionMap))]
-      const statuses = typeKeys.map((typeKey) => {
-        const config = incidentTypeConfigs.find((t) => t.key === typeKey)
-        return sectionStatusOverrides[typeKey] ?? config?.status ?? "Active"
-      })
-      out[section.label] = statuses.some((s) => s === "Active") ? "Active" : "Paused"
+      out[section.label] = "Active"
     }
     return out
-  }, [sectionStatusOverrides])
+  }, [])
 
   const isVvip = activeType === "vvip-impersonation"
   const isBrandImpersonation = activeType === "brand-impersonation"
@@ -1032,7 +1022,7 @@ export default function IdentifiersPage() {
   const isRogueApps = activeType === "rogue-apps"
   const isLogos = activeType === "logos"
   const isLeaks = activeType === "leaks-hostnames" || activeType === "leaks-bins"
-  const isLeaksHostnames = activeSection === "Leaks" && resolvedActiveSubsection === "Hostnames"
+  const isLeaksHostnames = activeSection === "Leaks" && resolvedActiveSubsection === "Domains"
   const isLeaksBins = activeSection === "Leaks" && resolvedActiveSubsection === "Bins"
   const showsLocationColumn = isFakeAds || isFakeLocation
 
@@ -1059,10 +1049,24 @@ export default function IdentifiersPage() {
       .filter((date): date is string => Boolean(date))
       .map((date) => new Date(date))
     const latest = sourceDates.length ? new Date(Math.max(...sourceDates.map((date) => date.getTime()))) : new Date()
-    const days = dateRangePreset === "Last 7 days" ? 7 : dateRangePreset === "Last 90 days" ? 90 : 30
+    const format = (date: Date) => date.toISOString().slice(0, 10)
+    if (dateRangePreset === "Last 24 hours") {
+      const from = new Date(latest)
+      from.setHours(latest.getHours() - 24)
+      return { from: format(from), to: format(latest) }
+    }
+    const days =
+      dateRangePreset === "Last 7 days"
+        ? 7
+        : dateRangePreset === "Last 30 days"
+          ? 30
+          : dateRangePreset === "Last 90 days"
+            ? 90
+            : dateRangePreset === "Last year"
+              ? 365
+              : 365
     const start = new Date(latest)
     start.setDate(latest.getDate() - days)
-    const format = (date: Date) => date.toISOString().slice(0, 10)
     return { from: format(start), to: format(latest) }
   }, [customDateRange.from, customDateRange.to, dateRangePreset, isVvip, keywords, vvipProfiles])
 
@@ -1113,7 +1117,7 @@ export default function IdentifiersPage() {
       setKeywordForm({
         ...entry,
         organization: orgName,
-        matchType: entry.matchType === "Regex" ? "Exact" : entry.matchType,
+        matchType: entry.ruleType === "Regex" ? "Exact" : (entry.matchType ?? "Exact"),
       })
     } else {
       setEditingKeywordId(null)
@@ -1245,7 +1249,7 @@ export default function IdentifiersPage() {
                 : isRogueApps
                   ? "Enter a package ID (e.g. com.brand.official.app)."
                   : isLeaksHostnames
-                    ? "Enter a hostname."
+                    ? "Enter a domain."
                     : isLeaksBins
                       ? "Enter a bin number."
                       : isLogos
@@ -1273,7 +1277,7 @@ export default function IdentifiersPage() {
     if (isDomainWatchRegexTab) {
       const regexValidation = validateRegexPattern(values[0])
       if (!regexValidation.valid) {
-        setKeywordFormErrors((prev) => ({ ...prev, value: regexValidation.error }))
+        setKeywordFormErrors((prev) => ({ ...prev, value: regexValidation.error ?? "" }))
         toast({ title: "Invalid regex", description: regexValidation.error, variant: "destructive" })
         return
       }
@@ -1303,7 +1307,7 @@ export default function IdentifiersPage() {
               : isRogueApps
                 ? "Package saved"
                 : isLeaksHostnames
-                  ? "Hostname saved"
+                  ? "Domain saved"
                   : isLeaksBins
                     ? "Bin saved"
                     : isLogos
@@ -1325,7 +1329,7 @@ export default function IdentifiersPage() {
               : isRogueApps
                 ? "Package updated."
                 : isLeaksHostnames
-                  ? "Hostname updated."
+                  ? "Domain updated."
                   : isLeaksBins
                     ? "Bin updated."
                     : isLogos
@@ -1829,13 +1833,11 @@ export default function IdentifiersPage() {
                 </Tooltip>
                 {canEditIdentifiers && (
                   <>
-                    <span className="text-xs text-muted-foreground">{resolvedSectionStatus === "Active" ? "Active" : "Inactive"}</span>
+                    <span className="text-xs text-muted-foreground">Active</span>
                     <Switch
-                      checked={resolvedSectionStatus === "Active"}
-                      onCheckedChange={(checked) => {
-                        const next = checked ? "Active" : "Paused"
-                        setSectionStatusOverrides((prev) => ({ ...prev, [activeType]: next }))
-                      }}
+                      checked
+                      disabled
+                      aria-label="Section active (backend not connected)"
                     />
                   </>
                 )}
@@ -1931,9 +1933,11 @@ export default function IdentifiersPage() {
                   <SelectValue placeholder="Date range" />
                 </SelectTrigger>
                 <SelectContent>
+                  <SelectItem value="Last 24 hours">Last 24 hours</SelectItem>
                   <SelectItem value="Last 7 days">Last 7 days</SelectItem>
                   <SelectItem value="Last 30 days">Last 30 days</SelectItem>
                   <SelectItem value="Last 90 days">Last 90 days</SelectItem>
+                  <SelectItem value="Last year">Last year</SelectItem>
                   <SelectItem value="Custom Range">Custom range</SelectItem>
                 </SelectContent>
               </Select>
@@ -2353,7 +2357,7 @@ export default function IdentifiersPage() {
                       : activeSection === "Fake Ads"
                         ? "Add Keyword"
                         : isLeaksHostnames
-                          ? "Add Hostname"
+                          ? "Add Domain"
                           : isLeaksBins
                             ? "Add Bin"
                             : isMaliciousSitesTitles
@@ -2385,7 +2389,7 @@ export default function IdentifiersPage() {
                                 : isMaliciousSitesFavicons
                                   ? "Hash"
                                   : isLeaksHostnames
-                                    ? "Hostname"
+                                    ? "Domain"
                                     : isLeaksBins
                                       ? "Bin number"
                                       : isDomainWatchRegexTab
@@ -2631,8 +2635,8 @@ export default function IdentifiersPage() {
                             : "Add Package"
                           : isLeaksHostnames
                             ? editingKeywordId
-                              ? "Edit Hostname"
-                              : "Add Hostname"
+                              ? "Edit Domain"
+                              : "Add Domain"
                             : isLeaksBins
                               ? editingKeywordId
                                 ? "Edit Bin"
@@ -2691,7 +2695,7 @@ export default function IdentifiersPage() {
                         : isRogueApps
                           ? "Package"
                           : isLeaksHostnames
-                            ? "Hostname"
+                            ? "Domain"
                             : isLeaksBins
                               ? "Bin number"
                               : isLogos
@@ -2879,9 +2883,9 @@ export default function IdentifiersPage() {
                 <div className="space-y-2">
                   <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Entry Type</p>
                   <Select
-                    value={keywordForm.keywordType}
-                    onValueChange={(value: KeywordEntry["keywordType"]) =>
-                      setKeywordForm((prev) => ({ ...prev, keywordType: value }))
+                    value={keywordForm.keywordType ?? "Keyword"}
+                    onValueChange={(value: string) =>
+                      setKeywordForm((prev) => ({ ...prev, keywordType: value as KeywordEntry["keywordType"] }))
                     }
                   >
                     <SelectTrigger>
@@ -2889,8 +2893,8 @@ export default function IdentifiersPage() {
                     </SelectTrigger>
                     <SelectContent>
                       {keywordTypeOptions.map((option) => (
-                        <SelectItem key={option} value={option}>
-                          {option}
+                        <SelectItem key={option ?? "Keyword"} value={option ?? "Keyword"}>
+                          {option ?? "Keyword"}
                         </SelectItem>
                       ))}
                     </SelectContent>
@@ -2901,9 +2905,9 @@ export default function IdentifiersPage() {
                 <div className="space-y-2">
                   <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Match Type</p>
                   <Select
-                    value={keywordForm.matchType}
-                    onValueChange={(value: KeywordEntry["matchType"]) =>
-                      setKeywordForm((prev) => ({ ...prev, matchType: value }))
+                    value={keywordForm.matchType ?? "Exact"}
+                    onValueChange={(value: string) =>
+                      setKeywordForm((prev) => ({ ...prev, matchType: value as KeywordEntry["matchType"] }))
                     }
                   >
                     <SelectTrigger>

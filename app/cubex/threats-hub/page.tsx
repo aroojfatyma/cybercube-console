@@ -117,7 +117,7 @@ import {
 
 type ViewMode = "cards" | "table"
 type ColumnKey = "type" | "tags" | "created" | "severity" | "status"
-type DateFilterMode = "all" | "last24" | "last7" | "last30" | "custom"
+type DateFilterMode = "last24" | "last7" | "last30" | "last90" | "last365" | "custom"
 type BulkAction =
   | "reopen"
   | "bulkTag"
@@ -320,7 +320,7 @@ export default function ThreatsHubPage() {
   const [severityFilter, setSeverityFilter] = useState("all")
   const [typeFilter, setTypeFilter] = useState("all")
   const [sourceFilter, setSourceFilter] = useState("all")
-  const [dateFilterMode, setDateFilterMode] = useState<DateFilterMode>("all")
+  const [dateFilterMode, setDateFilterMode] = useState<DateFilterMode>("last365")
   const [customStartDate, setCustomStartDate] = useState("")
   const [customEndDate, setCustomEndDate] = useState("")
   const [isSidePanelOpen, setIsSidePanelOpen] = useState(false)
@@ -593,6 +593,8 @@ export default function ThreatsHubPage() {
       if (dateFilterMode === "last24") return nowMs - 24 * 60 * 60 * 1000
       if (dateFilterMode === "last7") return nowMs - 7 * 24 * 60 * 60 * 1000
       if (dateFilterMode === "last30") return nowMs - 30 * 24 * 60 * 60 * 1000
+      if (dateFilterMode === "last90") return nowMs - 90 * 24 * 60 * 60 * 1000
+      if (dateFilterMode === "last365") return nowMs - 365 * 24 * 60 * 60 * 1000
       return null
     })()
 
@@ -629,15 +631,13 @@ export default function ThreatsHubPage() {
         selectedOrganizations.includes(incident.organizationId) ||
         selectedOrganizationNames.includes(incident.organizationName)
       const matchesDate =
-        dateFilterMode === "all"
-          ? true
-          : dateFilterMode === "custom"
-            ? hasValidIncidentDate &&
-              (!customStartMs || incidentDateMs >= customStartMs) &&
-              (!customEndMs || incidentDateMs <= customEndMs)
-            : rollingThresholdMs !== null
-              ? hasValidIncidentDate && incidentDateMs >= rollingThresholdMs
-              : true
+        dateFilterMode === "custom"
+          ? hasValidIncidentDate &&
+            (!customStartMs || incidentDateMs >= customStartMs) &&
+            (!customEndMs || incidentDateMs <= customEndMs)
+          : rollingThresholdMs !== null
+            ? hasValidIncidentDate && incidentDateMs >= rollingThresholdMs
+            : true
 
       return (
         matchesQuery &&
@@ -1808,11 +1808,12 @@ export default function ThreatsHubPage() {
                   <SelectValue placeholder="Date" />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="all">All Dates</SelectItem>
-                  <SelectItem value="last24">Last 24 Hours</SelectItem>
-                  <SelectItem value="last7">Last 7 Days</SelectItem>
-                  <SelectItem value="last30">Last 30 Days</SelectItem>
-                  <SelectItem value="custom">Custom Range</SelectItem>
+                  <SelectItem value="last24">Last 24 hours</SelectItem>
+                  <SelectItem value="last7">Last 7 days</SelectItem>
+                  <SelectItem value="last30">Last 30 days</SelectItem>
+                  <SelectItem value="last90">Last 90 days</SelectItem>
+                  <SelectItem value="last365">Last year</SelectItem>
+                  <SelectItem value="custom">Custom range</SelectItem>
                 </SelectContent>
               </Select>
               {viewMode === "table" && (
