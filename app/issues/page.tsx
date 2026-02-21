@@ -57,16 +57,17 @@ export default function IssuesPage() {
   const fetchScans = useCallback(() => {
     setLoading(true)
     setError(null)
-    // Use same org selection as header (OrganizationMultiSelect): empty = "All organizations"
-    const orgId =
-      selectedOrganizations.length === 0
-        ? ""
-        : selectedOrganizations.length === 1
-          ? selectedOrganizations[0]
-          : ""
+    // Scans API requires org_id to be an integer. Resolve selected org to numeric id.
+    let orgIdParam: string | null = null
+    if (selectedOrganizations.length === 1) {
+      const selectedId = selectedOrganizations[0]
+      const org = organizations.find((o) => o.id === selectedId || String(o.numericId) === selectedId)
+      const num = org?.numericId ?? (Number.isFinite(Number(selectedId)) ? Number(selectedId) : null)
+      if (num != null && Number.isFinite(num)) orgIdParam = String(num)
+    }
     const query = new URLSearchParams()
-    query.set("org_id", orgId)
-    fetch(`/api/scans?${query.toString()}`, {
+    if (orgIdParam != null) query.set("org_id", orgIdParam)
+    fetch(`/api/scans${query.toString() ? `?${query.toString()}` : ""}`, {
       method: "GET",
       headers: { Accept: "application/json" },
       cache: "no-store",
@@ -87,7 +88,7 @@ export default function IssuesPage() {
         setScans([])
       })
       .finally(() => setLoading(false))
-  }, [selectedOrganizations])
+  }, [selectedOrganizations, organizations])
 
   useEffect(() => {
     fetchScans()

@@ -3,12 +3,15 @@ import { API_CONFIG } from '@/lib/api-config'
 
 /**
  * Proxy GET /api/scans to the external scans API.
- * List scans, optionally by organization ID. Query param org_id: "" for all, or numeric org id.
+ * List scans. Query param org_id must be an integer when provided; omit for all orgs.
  */
 export async function GET(request: NextRequest) {
-  const orgId = request.nextUrl.searchParams.get('org_id') ?? ''
+  const orgIdRaw = request.nextUrl.searchParams.get('org_id') ?? ''
+  const orgIdNum = orgIdRaw === '' ? NaN : Number(orgIdRaw)
+  const orgIdValid = Number.isInteger(orgIdNum) ? String(orgIdNum) : null
   const base = (API_CONFIG as { scansApiBaseURL?: string }).scansApiBaseURL ?? 'http://13.49.137.39:3000'
-  const url = `${base.replace(/\/$/, '')}/scans?org_id=${encodeURIComponent(orgId)}`
+  const path = base.replace(/\/$/, '') + '/scans'
+  const url = orgIdValid != null ? `${path}?org_id=${orgIdValid}` : path
 
   try {
     const res = await fetch(url, {
