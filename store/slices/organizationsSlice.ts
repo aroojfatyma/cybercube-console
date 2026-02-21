@@ -2,6 +2,8 @@ import { createSlice, PayloadAction } from '@reduxjs/toolkit'
 
 export type Organization = {
   id: string
+  /** Numeric org id from API (e.g. scans API uses this); used for matching scan.orgId to org name */
+  numericId?: number
   name: string
   primaryDomain?: string
   industry: string

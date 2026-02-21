@@ -1,0 +1,40 @@
+import { NextRequest, NextResponse } from 'next/server'
+import { API_CONFIG } from '@/lib/api-config'
+
+/**
+ * Proxy GET /api/scans to the external scans API.
+ * List scans. Query param org_id must be an integer when provided; omit for all orgs.
+ */
+export async function GET(request: NextRequest) {
+  const orgIdRaw = request.nextUrl.searchParams.get('org_id') ?? ''
+  const orgIdNum = orgIdRaw === '' ? NaN : Number(orgIdRaw)
+  const orgIdValid = Number.isInteger(orgIdNum) ? String(orgIdNum) : null
+  const base = (API_CONFIG as { scansApiBaseURL?: string }).scansApiBaseURL ?? 'http://13.49.137.39:3000'
+  const path = base.replace(/\/$/, '') + '/scans'
+  const url = orgIdValid != null ? `${path}?org_id=${orgIdValid}` : path
+
+  try {
+    const res = await fetch(url, {
+      method: 'GET',
+      headers: {
+        Accept: 'application/json',
+        ...(request.headers.get('Authorization') ? { Authorization: request.headers.get('Authorization')! } : {}),
+      },
+      cache: 'no-store',
+    })
+    const data = await res.json().catch(() => ({}))
+    if (!res.ok) {
+      return NextResponse.json(
+        { error: data?.message ?? data?.error ?? `Scans API returned ${res.status}` },
+        { status: res.status }
+      )
+    }
+    return NextResponse.json(Array.isArray(data) ? data : data?.data ?? [], { status: res.status })
+  } catch (err: unknown) {
+    console.error('[api/scans] proxy error:', err)
+    return NextResponse.json(
+      { error: err instanceof Error ? err.message : 'Failed to call scans API' },
+      { status: 500 }
+    )
+  }
+}

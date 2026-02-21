@@ -31,6 +31,8 @@ type ScanStatus = "Idle" | "Running" | "Completed"
 
 export type Organization = {
   id: string
+  /** Numeric org id from API (e.g. scans use this); used for matching scan.orgId to org name */
+  numericId?: number
   name: string
   primaryDomain?: string
   industry: string
@@ -84,9 +86,19 @@ function mapApiOrganizationToOrganization(apiOrg: any): Organization {
   const orgId = String(apiOrg.org_id || apiOrg.organization_id || apiOrg.id || "")
   const orgName = apiOrg.name || apiOrg.brandName || apiOrg.brand_name || "Unknown Organization"
   const primaryDomain = apiOrg.domain || (Array.isArray(apiOrg.domains) && apiOrg.domains.length > 0 ? apiOrg.domains[0] : undefined)
-  
+  const numericId =
+    typeof apiOrg.id === "number" && Number.isFinite(apiOrg.id)
+      ? apiOrg.id
+      : typeof apiOrg.organization_id === "number" && Number.isFinite(apiOrg.organization_id)
+        ? apiOrg.organization_id
+        : (() => {
+            const n = Number(apiOrg.id ?? apiOrg.organization_id)
+            return Number.isFinite(n) ? n : undefined
+          })()
+
   return {
     id: orgId,
+    numericId,
     name: orgName,
     primaryDomain,
     industry: apiOrg.industry || "Unknown",

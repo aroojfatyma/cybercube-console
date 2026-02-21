@@ -563,6 +563,11 @@
   to { stroke-dasharray: 1000 0; }
 }
 
+@keyframes scan-running-bar {
+  0% { transform: translateX(-100%); }
+  100% { transform: translateX(350%); }
+}
+
 .animate-float {
   animation: float 6s ease-in-out infinite;
 }
