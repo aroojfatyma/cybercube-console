@@ -2696,7 +2696,24 @@ export default function ThreatsHubPage() {
                             : "—"
                       const isSystem = !fromUser && (note.isSystem || fromName === "—" || String(note.fromUserEmail ?? "").toLowerCase().includes("system"))
                       const displayName = isSystem ? "System" : fromName
-                      const roleOrSubtitle = note.role ?? (isSystem ? "System" : (fromUserEmail ? fromUserEmail.split("@")[0] : "User"))
+                      const isCurrentUser = !!currentUser?.email && fromUserEmail === currentUser.email
+                      const rawRole: string =
+                        isSystem
+                          ? "system"
+                          : isCurrentUser && profileUserType
+                            ? String(profileUserType)
+                            : (note.role ??
+                              (fromUser as { role?: string; userType?: string } | undefined)?.role ??
+                              (fromUser as { role?: string; userType?: string } | undefined)?.userType ??
+                              "user") as string
+                      const roleLabelMap: Record<string, string> = {
+                        system: "System",
+                        internal: "Internal",
+                        client: "Client",
+                        member: "Member",
+                      }
+                      const roleOrSubtitle =
+                        roleLabelMap[rawRole?.toLowerCase?.() ?? ""] ?? (rawRole ? String(rawRole).charAt(0).toUpperCase() + String(rawRole).slice(1).toLowerCase() : "User")
                       const noteDate = note.createdAt
                         ? (() => {
                             const d = new Date(note.createdAt)
@@ -2708,7 +2725,6 @@ export default function ThreatsHubPage() {
                             return `${y}-${m}-${day} ${h}:${min}`
                           })()
                         : ""
-                      const isCurrentUser = !!currentUser?.email && fromUserEmail === currentUser.email
                       const bubbleBg = isSystem
                         ? "bg-teal-500/20 border-teal-500/40 dark:bg-teal-500/25 dark:border-teal-500/50"
                         : "bg-primary/20 border-primary/40 dark:bg-primary/30 dark:border-primary/50"
