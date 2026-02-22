@@ -85,9 +85,13 @@ export default function IssuesPage() {
   const canChangeSeverityStatus = isInternalUser
 
   useEffect(() => {
-    let aborted = false
     const cached = getCachedScans(orgKey)
-    if (!cached) setScansState((prev) => ({ ...prev, loading: true, error: null }))
+    if (cached != null) {
+      setScansState({ loading: false, scans: cached, error: null })
+      return
+    }
+    let aborted = false
+    setScansState((prev) => ({ ...prev, loading: true, error: null }))
     const url = `/api/scans${orgKey ? `?org_id=${orgKey}` : ""}`
     fetch(url, { method: "GET", headers: { Accept: "application/json" }, cache: "default" })
       .then((res) => res.json().catch(() => ({})))
