@@ -2,8 +2,12 @@
 
 import { Fragment, useEffect, useMemo, useRef, useState } from "react"
 import { NetworkSphere } from "@/components/dashboard/network-sphere"
+import { useCubeSightUI } from "@/hooks/use-cubesight-ui"
+import { useOrganizations } from "@/hooks/use-organizations"
+import { getCachedScansOrDeriveFromAll, setCachedScans } from "@/app/issues/scans-cache"
+import type { Scan } from "@/app/issues/types"
 
-function aggregateBySeverity(scans: { issues_taxonomy?: { severity?: string } }[]) {
+function aggregateBySeverity(scans: Scan[]) {
   const out = { critical: 0, high: 0, medium: 0, low: 0, info: 0 }
   for (const s of scans) {
     const sev = (s.issues_taxonomy?.severity ?? "").toLowerCase().trim()
@@ -14,13 +18,31 @@ function aggregateBySeverity(scans: { issues_taxonomy?: { severity?: string } }[
 }
 
 export function NetworkViz() {
-    const [scans, setScans] = useState<{ issues_taxonomy?: { severity?: string } }[]>([])
+    const { selectedOrganizations } = useCubeSightUI()
+    const { organizations } = useOrganizations()
+    const orgKey = useMemo(() => {
+        if (selectedOrganizations.length !== 1) return ""
+        const selectedId = selectedOrganizations[0]
+        const org = organizations.find((o) => o.id === selectedId || String(o.numericId) === selectedId)
+        const num = org?.numericId ?? (Number.isFinite(Number(selectedId)) ? Number(selectedId) : null)
+        return num != null && Number.isFinite(num) ? String(num) : ""
+    }, [selectedOrganizations, organizations])
+
+    const [scans, setScans] = useState<Scan[]>([])
     const [loading, setLoading] = useState(true)
     const flowRef = useRef<HTMLDivElement | null>(null)
 
     useEffect(() => {
+        const cached = getCachedScansOrDeriveFromAll(orgKey)
+        if (cached != null) {
+            setScans(cached)
+            setLoading(false)
+            return
+        }
         let aborted = false
-        fetch("/api/scans", { method: "GET", headers: { Accept: "application/json" }, cache: "default" })
+        setLoading(true)
+        const url = `/api/scans${orgKey ? `?org_id=${orgKey}` : ""}`
+        fetch(url, { method: "GET", headers: { Accept: "application/json" }, cache: "default" })
             .then((res) => res.json().catch(() => ({})))
             .then((data) => {
                 if (aborted) return
@@ -31,11 +53,12 @@ export function NetworkViz() {
                         : Array.isArray(data?.scans)
                             ? data.scans
                             : []
+                setCachedScans(orgKey, list)
                 setScans(list)
             })
             .finally(() => { if (!aborted) setLoading(false) })
         return () => { aborted = true }
-    }, [])
+    }, [orgKey])
 
     const flowNodes = useMemo(() => {
         const counts = aggregateBySeverity(scans)

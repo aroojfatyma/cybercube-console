@@ -16,7 +16,7 @@ import { useCubeSightUI } from "@/hooks/use-cubesight-ui"
 import { useOrganizations } from "@/hooks/use-organizations"
 import { apiClient } from "@/lib/api-client"
 import type { Scan } from "./types"
-import { getCachedScans, setCachedScans } from "./scans-cache"
+import { getCachedScans, getCachedScansOrDeriveFromAll, setCachedScans } from "./scans-cache"
 
 export default function IssuesPage() {
   const router = useRouter()
@@ -53,7 +53,7 @@ export default function IssuesPage() {
   const getOrgName = (orgId: number | string): string =>
     orgNameMap.get(String(orgId).trim()) ?? orgNameMap.get(String(Number(orgId))) ?? "—"
 
-  const cachedForInit = getCachedScans(orgKey)
+  const cachedForInit = getCachedScansOrDeriveFromAll(orgKey)
   const [scansState, setScansState] = useState<{
     loading: boolean
     scans: Scan[]
@@ -99,7 +99,7 @@ export default function IssuesPage() {
   const canChangeSeverityStatus = isInternalUser
 
   useEffect(() => {
-    const cached = getCachedScans(orgKey)
+    const cached = getCachedScansOrDeriveFromAll(orgKey)
     if (cached != null) {
       setScansState({ loading: false, scans: cached, error: null })
       return
