@@ -16,6 +16,7 @@ import { useCubeSightUI } from "@/hooks/use-cubesight-ui"
 import { useOrganizations } from "@/hooks/use-organizations"
 import { apiClient } from "@/lib/api-client"
 import type { Scan } from "./types"
+import { getCachedScans, setCachedScans } from "./scans-cache"
 
 export default function IssuesPage() {
   const router = useRouter()
@@ -45,9 +46,12 @@ export default function IssuesPage() {
     return org?.name ?? "—"
   }
   const [profileUserType, setProfileUserType] = useState<string | null>(null)
-  const [scans, setScans] = useState<Scan[]>([])
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState<string | null>(null)
+  const [scansState, setScansState] = useState<{
+    loading: boolean
+    scans: Scan[]
+    error: string | null
+  }>({ loading: true, scans: [], error: null })
+  const { loading, scans, error } = scansState
   const organizationsRef = useRef(organizations)
   organizationsRef.current = organizations
 
@@ -69,8 +73,6 @@ export default function IssuesPage() {
 
   useEffect(() => {
     let aborted = false
-    setLoading(true)
-    setError(null)
     const orgs = organizationsRef.current
     let orgIdParam: string | null = null
     if (selectedOrganizations.length === 1) {
@@ -79,16 +81,21 @@ export default function IssuesPage() {
       const num = org?.numericId ?? (Number.isFinite(Number(selectedId)) ? Number(selectedId) : null)
       if (num != null && Number.isFinite(num)) orgIdParam = String(num)
     }
-    const query = new URLSearchParams()
-    if (orgIdParam != null) query.set("org_id", orgIdParam)
-    const url = `/api/scans${query.toString() ? `?${query.toString()}` : ""}`
+    const orgKey = orgIdParam ?? ""
+    const cached = getCachedScans(orgKey)
+    if (cached) {
+      setScansState({ loading: false, scans: cached, error: null })
+    } else {
+      setScansState((prev) => ({ ...prev, loading: true, error: null }))
+    }
+    const url = `/api/scans${orgKey ? `?org_id=${orgKey}` : ""}`
     fetch(url, { method: "GET", headers: { Accept: "application/json" }, cache: "default" })
       .then((res) => res.json().catch(() => ({})))
       .then((data) => {
         if (aborted) return
         if (data?.error) {
-          setError(Array.isArray(data.error) ? data.error.join(" ") : String(data.error))
-          setScans([])
+          const errMsg = Array.isArray(data.error) ? data.error.join(" ") : String(data.error)
+          setScansState({ loading: false, scans: [], error: errMsg })
           return
         }
         const list = Array.isArray(data)
@@ -98,16 +105,17 @@ export default function IssuesPage() {
             : Array.isArray(data?.scans)
               ? data.scans
               : []
-        setScans(list)
+        setCachedScans(orgKey, list)
+        setScansState({ loading: false, scans: list, error: null })
       })
       .catch((err) => {
         if (!aborted) {
-          setError(err?.message ?? "Failed to load scans")
-          setScans([])
+          setScansState({
+            loading: false,
+            scans: [],
+            error: err?.message ?? "Failed to load scans",
+          })
         }
-      })
-      .finally(() => {
-        if (!aborted) setLoading(false)
       })
     return () => { aborted = true }
   }, [selectedOrganizations])
