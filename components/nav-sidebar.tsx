@@ -105,7 +105,7 @@ const navGroups: { title: string; items: NavItem[] }[] = [
   {
     title: "Risk & Exposure",
     items: [
-      { icon: AlertTriangle, label: "Findings", href: "/issues", badge: 12, moduleKey: "issues" },
+      { icon: AlertTriangle, label: "Findings", href: "/issues", moduleKey: "issues" },
       { icon: LineChart, label: "Risk Profile", href: "/risk-profile", moduleKey: "risk_profile" },
       { icon: ClipboardCheck, label: "Remediation", href: "/remediation", moduleKey: "remediation" },
     ],
