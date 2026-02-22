@@ -9,7 +9,7 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip"
 import { Badge } from "@/components/ui/badge"
 import { AlertCircle, Download, Eye, FileSearch, Plus } from "lucide-react"
-import { useEffect, useState, useCallback, useRef } from "react"
+import { useEffect, useState, useRef, useMemo } from "react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { useCubeSightUI } from "@/hooks/use-cubesight-ui"
@@ -32,25 +32,38 @@ export default function IssuesPage() {
     if (s === "info") return <Badge variant="secondary">Info</Badge>
     return <Badge variant="outline">{severity}</Badge>
   }
-  const getOrgName = (orgId: number | string): string => {
-    const scanNum = typeof orgId === "number" ? orgId : Number(orgId)
-    const scanStr = String(orgId).trim()
-    const org = organizations.find((o) => {
-      if (Number.isFinite(scanNum) && o.numericId != null && o.numericId === scanNum) return true
-      const oId = o.id != null ? String(o.id).trim() : ""
-      if (oId === scanStr) return true
-      if (Number.isFinite(scanNum) && Number(oId) === scanNum) return true
-      if (Number.isFinite(scanNum) && oId === String(scanNum)) return true
-      return false
+  const orgKey = useMemo(() => {
+    if (selectedOrganizations.length !== 1) return ""
+    const selectedId = selectedOrganizations[0]
+    const org = organizations.find((o) => o.id === selectedId || String(o.numericId) === selectedId)
+    const num = org?.numericId ?? (Number.isFinite(Number(selectedId)) ? Number(selectedId) : null)
+    return num != null && Number.isFinite(num) ? String(num) : ""
+  }, [selectedOrganizations, organizations])
+
+  const orgNameMap = useMemo(() => {
+    const m = new Map<string, string>()
+    organizations.forEach((o) => {
+      const name = o.name ?? "—"
+      if (o.id != null) m.set(String(o.id).trim(), name)
+      if (o.numericId != null) m.set(String(o.numericId), name)
     })
-    return org?.name ?? "—"
-  }
-  const [profileUserType, setProfileUserType] = useState<string | null>(null)
+    return m
+  }, [organizations])
+
+  const getOrgName = (orgId: number | string): string =>
+    orgNameMap.get(String(orgId).trim()) ?? orgNameMap.get(String(Number(orgId))) ?? "—"
+
+  const cachedForInit = getCachedScans(orgKey)
   const [scansState, setScansState] = useState<{
     loading: boolean
     scans: Scan[]
     error: string | null
-  }>({ loading: true, scans: [], error: null })
+  }>(() => ({
+    loading: !cachedForInit,
+    scans: cachedForInit ?? [],
+    error: null,
+  }))
+  const [profileUserType, setProfileUserType] = useState<string | null>(null)
   const { loading, scans, error } = scansState
   const organizationsRef = useRef(organizations)
   organizationsRef.current = organizations
@@ -73,21 +86,8 @@ export default function IssuesPage() {
 
   useEffect(() => {
     let aborted = false
-    const orgs = organizationsRef.current
-    let orgIdParam: string | null = null
-    if (selectedOrganizations.length === 1) {
-      const selectedId = selectedOrganizations[0]
-      const org = orgs.find((o) => o.id === selectedId || String(o.numericId) === selectedId)
-      const num = org?.numericId ?? (Number.isFinite(Number(selectedId)) ? Number(selectedId) : null)
-      if (num != null && Number.isFinite(num)) orgIdParam = String(num)
-    }
-    const orgKey = orgIdParam ?? ""
     const cached = getCachedScans(orgKey)
-    if (cached) {
-      setScansState({ loading: false, scans: cached, error: null })
-    } else {
-      setScansState((prev) => ({ ...prev, loading: true, error: null }))
-    }
+    if (!cached) setScansState((prev) => ({ ...prev, loading: true, error: null }))
     const url = `/api/scans${orgKey ? `?org_id=${orgKey}` : ""}`
     fetch(url, { method: "GET", headers: { Accept: "application/json" }, cache: "default" })
       .then((res) => res.json().catch(() => ({})))
@@ -118,7 +118,7 @@ export default function IssuesPage() {
         }
       })
     return () => { aborted = true }
-  }, [selectedOrganizations])
+  }, [orgKey])
 
   return (
     <div className="flex min-h-screen">

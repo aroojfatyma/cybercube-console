@@ -38,17 +38,17 @@ function getSeverityBadge(severity: string) {
 export default function IssueDetailPage() {
   const params = useParams()
   const id = params?.id as string
-  const [scan, setScan] = useState<Scan | null>(null)
-  const [loading, setLoading] = useState(true)
+  const cachedScan = id ? getCachedScanById(id) : null
+  const [scan, setScan] = useState<Scan | null>(cachedScan)
+  const [loading, setLoading] = useState(!cachedScan)
   const [error, setError] = useState<string | null>(null)
 
   useEffect(() => {
     if (!id) return
-    const cached = getCachedScanById(id)
-    if (cached) {
-      setScan(cached)
+    const fromCache = getCachedScanById(id)
+    if (fromCache) {
+      setScan(fromCache)
       setLoading(false)
-      setError(null)
       return
     }
     setLoading(true)
