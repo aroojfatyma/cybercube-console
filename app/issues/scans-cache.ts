@@ -1,19 +1,20 @@
 import type { Scan } from "./types"
 
-let cachedScans: Scan[] = []
-let cachedOrgKey: string = ""
+const cache = new Map<string, Scan[]>()
 
 export function getCachedScans(orgKey: string): Scan[] | null {
-  if (cachedOrgKey === orgKey && cachedScans.length >= 0) return cachedScans
-  return null
+  return cache.has(orgKey) ? (cache.get(orgKey) ?? null) : null
 }
 
 export function setCachedScans(orgKey: string, scans: Scan[]): void {
-  cachedOrgKey = orgKey
-  cachedScans = scans
+  cache.set(orgKey, scans)
 }
 
 export function getCachedScanById(id: string | number): Scan | null {
   const num = Number(id)
-  return cachedScans.find((s) => s.id === num || String(s.id) === String(id)) ?? null
+  for (const list of cache.values()) {
+    const s = list.find((scan) => scan.id === num || String(scan.id) === String(id))
+    if (s) return s
+  }
+  return null
 }
