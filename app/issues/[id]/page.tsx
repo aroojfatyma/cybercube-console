@@ -45,9 +45,7 @@ export default function IssueDetailPage() {
     if (!id) return
     setLoading(true)
     setError(null)
-    const query = new URLSearchParams()
-    query.set("org_id", "")
-    fetch(`/api/scans?${query.toString()}`, { method: "GET", headers: { Accept: "application/json" }, cache: "no-store" })
+    fetch("/api/scans", { method: "GET", headers: { Accept: "application/json" }, cache: "no-store" })
       .then((res) => res.json().catch(() => ({})))
       .then((data) => {
         const list = Array.isArray(data) ? data : []
@@ -101,8 +99,9 @@ export default function IssueDetailPage() {
     )
   }
 
-  const severityFromFindings =
-    scan.findings?.[0]?.info?.severity ?? (scan.findings?.length ? "—" : null)
+  const taxonomy = scan.issues_taxonomy
+  const severity =
+    taxonomy?.severity ?? scan.findings?.[0]?.info?.severity ?? (scan.findings?.length ? "—" : null)
 
   return (
     <div className="flex min-h-screen">
@@ -121,7 +120,10 @@ export default function IssueDetailPage() {
           <div className="mb-6">
             <div className="flex flex-wrap items-center gap-2 mb-1">
               <span className="font-mono text-xs text-muted-foreground">#{scan.id}</span>
-              {severityFromFindings != null && getSeverityBadge(severityFromFindings)}
+              {severity != null && getSeverityBadge(severity)}
+              {taxonomy?.exposure_domain && (
+                <Badge variant="outline">{taxonomy.exposure_domain}</Badge>
+              )}
               <Badge variant="outline">{scan.asset_type}</Badge>
               <Badge
                 variant="outline"
@@ -139,11 +141,17 @@ export default function IssueDetailPage() {
               </Badge>
             </div>
             <h1 className="text-xl sm:text-2xl font-bold text-balance">
-              {scan.issue_key.replace(/-/g, " ")}
+              {taxonomy?.issue_name ?? scan.issue_key.replace(/-/g, " ")}
             </h1>
-            <p className="mt-1 text-sm text-muted-foreground font-mono break-all">
+            <p className="mt-1 text-sm text-muted-foreground break-all">
               {scan.asset_value}
             </p>
+            {taxonomy?.issue_type && (
+              <p className="mt-0.5 text-xs text-muted-foreground">
+                {taxonomy.issue_type}
+                {taxonomy.exposure_vector ? ` · ${taxonomy.exposure_vector}` : ""}
+              </p>
+            )}
           </div>
 
           {/* Summary row */}
@@ -196,7 +204,111 @@ export default function IssueDetailPage() {
 
           <div className="grid gap-6 lg:grid-cols-3">
             <div className="space-y-6 lg:col-span-2">
-              {/* Finding details (impact, remediation) – primary content */}
+              {/* Impact from taxonomy */}
+              {taxonomy?.impact && (taxonomy.impact.summary || taxonomy.impact.details) && (
+                <Card>
+                  <CardHeader>
+                    <CardTitle className="text-base">Impact</CardTitle>
+                  </CardHeader>
+                  <CardContent className="space-y-2 text-sm">
+                    {taxonomy.impact.summary && (
+                      <p className="font-medium">{taxonomy.impact.summary}</p>
+                    )}
+                    {taxonomy.impact.details && (
+                      <p className="text-muted-foreground">{taxonomy.impact.details}</p>
+                    )}
+                  </CardContent>
+                </Card>
+              )}
+
+              {/* Remediation from taxonomy */}
+              {taxonomy?.remediation && (
+                <Card>
+                  <CardHeader>
+                    <CardTitle className="text-base">Remediation</CardTitle>
+                  </CardHeader>
+                  <CardContent className="space-y-3 text-sm">
+                    {taxonomy.remediation.summary && (
+                      <p className="font-medium">{taxonomy.remediation.summary}</p>
+                    )}
+                    {taxonomy.remediation.steps && taxonomy.remediation.steps.length > 0 && (
+                      <ul className="list-disc list-inside space-y-1 text-muted-foreground">
+                        {taxonomy.remediation.steps.map((step, i) => (
+                          <li key={i}>{step}</li>
+                        ))}
+                      </ul>
+                    )}
+                    {taxonomy.remediation.validation_steps && taxonomy.remediation.validation_steps.length > 0 && (
+                      <div>
+                        <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide mb-1">Validation</p>
+                        <ul className="list-disc list-inside space-y-0.5 text-muted-foreground">
+                          {taxonomy.remediation.validation_steps.map((step, i) => (
+                            <li key={i}>{step}</li>
+                          ))}
+                        </ul>
+                      </div>
+                    )}
+                  </CardContent>
+                </Card>
+              )}
+
+              {/* Scan & mapping from taxonomy (detail-only) */}
+              {(taxonomy?.scan || taxonomy?.scan_mapping) && (
+                <Card>
+                  <CardHeader>
+                    <CardTitle className="text-base flex items-center gap-2">
+                      <FileText className="h-4 w-4" />
+                      Taxonomy scan
+                    </CardTitle>
+                  </CardHeader>
+                  <CardContent className="space-y-3 text-sm">
+                    {taxonomy.scan && (
+                      <div className="grid gap-2 sm:grid-cols-[120px_1fr]">
+                        {taxonomy.scan.template != null && (
+                          <>
+                            <span className="text-muted-foreground">Template</span>
+                            <span className="font-mono break-all">{taxonomy.scan.template}</span>
+                          </>
+                        )}
+                        {taxonomy.scan.repo_root != null && (
+                          <>
+                            <span className="text-muted-foreground">Repo</span>
+                            <span>{taxonomy.scan.repo_root}</span>
+                          </>
+                        )}
+                        {taxonomy.scan.scanmethod != null && (
+                          <>
+                            <span className="text-muted-foreground">Method</span>
+                            <span>{taxonomy.scan.scanmethod}</span>
+                          </>
+                        )}
+                        {taxonomy.scan.mapping_note != null && (
+                          <>
+                            <span className="text-muted-foreground">Note</span>
+                            <span className="text-muted-foreground">{taxonomy.scan.mapping_note}</span>
+                          </>
+                        )}
+                      </div>
+                    )}
+                    {taxonomy.scan_mapping && (
+                      <div className="pt-2 border-t">
+                        {taxonomy.scan_mapping.matched_by != null && (
+                          <p className="text-xs text-muted-foreground">
+                            Matched by: {taxonomy.scan_mapping.matched_by}
+                          </p>
+                        )}
+                        {taxonomy.scan_mapping.templates && taxonomy.scan_mapping.templates.length > 0 && (
+                          <p className="text-xs font-mono text-muted-foreground mt-1">
+                            {taxonomy.scan_mapping.templates.join(", ")}
+                          </p>
+                        )}
+                      </div>
+                    )}
+                  </CardContent>
+                </Card>
+              )}
+
+              {/* Finding details (from scan findings array) – primary content */}
               {scan.findings && scan.findings.length > 0 && (
                 <Card>
                   <CardHeader>

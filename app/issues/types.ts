@@ -16,6 +16,41 @@ export type ScanFinding = {
   [key: string]: unknown
 }
 
+/** Taxonomy payload embedded in scan API response (issues_taxonomy). */
+export type IssuesTaxonomy = {
+  id: number
+  issue_key: string
+  issue_name: string
+  exposure_vector?: string
+  asset_input?: string
+  issue_type?: string
+  severity?: string
+  source_sheet?: string
+  exposure_domain?: string
+  impact?: {
+    details?: string
+    summary?: string
+  }
+  remediation?: {
+    steps?: string[]
+    summary?: string
+    validation_steps?: string[]
+  }
+  scan?: {
+    template?: string | null
+    repo_root?: string
+    templates?: string[] | null
+    scanmethod?: string
+    mapping_note?: string | null
+  }
+  scan_mapping?: {
+    templates?: string[]
+    matched_by?: string | null
+  }
+  createdAt?: string
+  updatedAt?: string
+}
+
 export type Scan = {
   id: number
   orgId: number
@@ -32,6 +67,7 @@ export type Scan = {
   completedAt: string | null
   createdAt: string
   updatedAt: string
+  issues_taxonomy?: IssuesTaxonomy | null
 }
 
 /**

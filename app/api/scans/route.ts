@@ -20,7 +20,7 @@ export async function GET(request: NextRequest) {
         Accept: 'application/json',
         ...(request.headers.get('Authorization') ? { Authorization: request.headers.get('Authorization')! } : {}),
       },
-      cache: 'no-store',
+      next: { revalidate: 60 },
     })
     const data = await res.json().catch(() => ({}))
     if (!res.ok) {
@@ -29,7 +29,13 @@ export async function GET(request: NextRequest) {
         { status: res.status }
       )
     }
-    return NextResponse.json(Array.isArray(data) ? data : data?.data ?? [], { status: res.status })
+    const body = Array.isArray(data) ? data : data?.data ?? []
+    return NextResponse.json(body, {
+      status: res.status,
+      headers: {
+        'Cache-Control': 'public, s-maxage=60, stale-while-revalidate=120',
+      },
+    })
   } catch (err: unknown) {
     console.error('[api/scans] proxy error:', err)
     return NextResponse.json(

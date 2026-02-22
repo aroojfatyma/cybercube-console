@@ -7,8 +7,9 @@ import { Button } from "@/components/ui/button"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip"
+import { Badge } from "@/components/ui/badge"
 import { AlertCircle, Download, Eye, FileSearch, Plus } from "lucide-react"
-import { useEffect, useState, useCallback } from "react"
+import { useEffect, useState, useCallback, useRef } from "react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { useCubeSightUI } from "@/hooks/use-cubesight-ui"
@@ -20,6 +21,16 @@ export default function IssuesPage() {
   const router = useRouter()
   const { selectedOrganizations } = useCubeSightUI()
   const { organizations } = useOrganizations()
+  const getSeverityBadge = (severity: string | undefined) => {
+    if (!severity) return null
+    const s = severity.toLowerCase()
+    if (s === "critical") return <Badge variant="destructive">Critical</Badge>
+    if (s === "high") return <Badge className="bg-orange-500 text-white hover:bg-orange-600">High</Badge>
+    if (s === "medium") return <Badge className="bg-yellow-500 text-black hover:bg-yellow-600">Medium</Badge>
+    if (s === "low") return <Badge variant="outline" className="border-chart-3 text-chart-3">Low</Badge>
+    if (s === "info") return <Badge variant="secondary">Info</Badge>
+    return <Badge variant="outline">{severity}</Badge>
+  }
   const getOrgName = (orgId: number | string): string => {
     const scanNum = typeof orgId === "number" ? orgId : Number(orgId)
     const scanStr = String(orgId).trim()
@@ -37,6 +48,8 @@ export default function IssuesPage() {
   const [scans, setScans] = useState<Scan[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
+  const organizationsRef = useRef(organizations)
+  organizationsRef.current = organizations
 
   useEffect(() => {
     let cancelled = false
@@ -54,45 +67,50 @@ export default function IssuesPage() {
   const canEditIssue = isInternalUser
   const canChangeSeverityStatus = isInternalUser
 
-  const fetchScans = useCallback(() => {
+  useEffect(() => {
+    let aborted = false
     setLoading(true)
     setError(null)
-    // Scans API requires org_id to be an integer. Resolve selected org to numeric id.
+    const orgs = organizationsRef.current
     let orgIdParam: string | null = null
     if (selectedOrganizations.length === 1) {
       const selectedId = selectedOrganizations[0]
-      const org = organizations.find((o) => o.id === selectedId || String(o.numericId) === selectedId)
+      const org = orgs.find((o) => o.id === selectedId || String(o.numericId) === selectedId)
       const num = org?.numericId ?? (Number.isFinite(Number(selectedId)) ? Number(selectedId) : null)
       if (num != null && Number.isFinite(num)) orgIdParam = String(num)
     }
     const query = new URLSearchParams()
     if (orgIdParam != null) query.set("org_id", orgIdParam)
-    fetch(`/api/scans${query.toString() ? `?${query.toString()}` : ""}`, {
-      method: "GET",
-      headers: { Accept: "application/json" },
-      cache: "no-store",
-    })
+    const url = `/api/scans${query.toString() ? `?${query.toString()}` : ""}`
+    fetch(url, { method: "GET", headers: { Accept: "application/json" }, cache: "default" })
       .then((res) => res.json().catch(() => ({})))
       .then((data) => {
-        if (Array.isArray(data)) {
-          setScans(data)
-        } else if (data?.error) {
-          setError(data.error)
+        if (aborted) return
+        if (data?.error) {
+          setError(Array.isArray(data.error) ? data.error.join(" ") : String(data.error))
           setScans([])
-        } else {
-          setScans(Array.isArray(data?.data) ? data.data : [])
+          return
         }
+        const list = Array.isArray(data)
+          ? data
+          : Array.isArray(data?.data)
+            ? data.data
+            : Array.isArray(data?.scans)
+              ? data.scans
+              : []
+        setScans(list)
       })
       .catch((err) => {
-        setError(err?.message ?? "Failed to load scans")
-        setScans([])
+        if (!aborted) {
+          setError(err?.message ?? "Failed to load scans")
+          setScans([])
+        }
       })
-      .finally(() => setLoading(false))
-  }, [selectedOrganizations, organizations])
-
-  useEffect(() => {
-    fetchScans()
-  }, [fetchScans])
+      .finally(() => {
+        if (!aborted) setLoading(false)
+      })
+    return () => { aborted = true }
+  }, [selectedOrganizations])
 
   return (
     <div className="flex min-h-screen">
@@ -141,23 +159,29 @@ export default function IssuesPage() {
                   <Table className="border-separate border-spacing-y-2 w-full">
                     <TableHeader className="sticky top-0 z-10 bg-card/95 backdrop-blur">
                       <TableRow>
-                        <TableHead className="min-w-[160px] text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                          Finding
+                        <TableHead className="min-w-[180px] text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                          Name
+                        </TableHead>
+                        <TableHead className="w-24 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                          Severity
+                        </TableHead>
+                        <TableHead className="min-w-[100px] text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                          Type
+                        </TableHead>
+                        <TableHead className="min-w-[140px] text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                          Exposure vector
                         </TableHead>
                         <TableHead className="min-w-[140px] text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                           Organization
                         </TableHead>
-                        <TableHead className="min-w-[200px] text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                        <TableHead className="min-w-[180px] text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                           Asset
                         </TableHead>
                         <TableHead className="text-right w-20 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                          Scoring
+                          Score
                         </TableHead>
                         <TableHead className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                           Asset type
-                        </TableHead>
-                        <TableHead className="min-w-[160px] text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                          Template
                         </TableHead>
                         <TableHead className="min-w-[120px] text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                           Date
@@ -175,6 +199,15 @@ export default function IssuesPage() {
                               <Skeleton className="h-4 w-full max-w-[120px]" />
                             </TableCell>
                             <TableCell className="bg-muted/20 px-3 sm:px-4 py-4 group-hover:bg-muted/30">
+                              <Skeleton className="h-5 w-16 rounded" />
+                            </TableCell>
+                            <TableCell className="bg-muted/20 px-3 sm:px-4 py-4 group-hover:bg-muted/30">
+                              <Skeleton className="h-4 w-full max-w-[80px]" />
+                            </TableCell>
+                            <TableCell className="bg-muted/20 px-3 sm:px-4 py-4 group-hover:bg-muted/30">
+                              <Skeleton className="h-4 w-full max-w-[100px]" />
+                            </TableCell>
+                            <TableCell className="bg-muted/20 px-3 sm:px-4 py-4 group-hover:bg-muted/30">
                               <Skeleton className="h-4 w-full max-w-[100px]" />
                             </TableCell>
                             <TableCell className="bg-muted/20 px-3 sm:px-4 py-4 group-hover:bg-muted/30">
@@ -187,9 +220,6 @@ export default function IssuesPage() {
                               <Skeleton className="h-4 w-16" />
                             </TableCell>
                             <TableCell className="bg-muted/20 px-3 sm:px-4 py-4 group-hover:bg-muted/30">
-                              <Skeleton className="h-4 w-full max-w-[140px]" />
-                            </TableCell>
-                            <TableCell className="bg-muted/20 px-3 sm:px-4 py-4 group-hover:bg-muted/30">
                               <Skeleton className="h-4 w-20" />
                             </TableCell>
                             <TableCell className="bg-muted/20 px-4 py-4 text-right rounded-r-2xl group-hover:bg-muted/30">
@@ -199,7 +229,7 @@ export default function IssuesPage() {
                         ))}
                       {!loading && error && scans.length === 0 && (
                         <TableRow>
-                            <TableCell colSpan={8} className="py-16 text-center">
+                            <TableCell colSpan={10} className="py-16 text-center">
                             <div className="flex flex-col items-center gap-3 text-muted-foreground">
                               <div className="flex h-12 w-12 items-center justify-center rounded-full bg-destructive/10">
                                 <AlertCircle className="h-5 w-5 text-destructive" />
@@ -214,7 +244,7 @@ export default function IssuesPage() {
                       )}
                       {!loading && !error && scans.length === 0 && (
                         <TableRow>
-                          <TableCell colSpan={7} className="py-16 text-center">
+                          <TableCell colSpan={10} className="py-16 text-center">
                             <div className="flex flex-col items-center gap-3 text-muted-foreground">
                               <div className="flex h-12 w-12 items-center justify-center rounded-full bg-muted/40">
                                 <FileSearch className="h-5 w-5" />
@@ -237,8 +267,21 @@ export default function IssuesPage() {
                             onClick={() => router.push(`/issues/${scan.id}`)}
                           >
                             <TableCell className="bg-muted/20 px-3 sm:px-4 py-4 align-top text-sm transition group-hover:bg-muted/40 overflow-hidden rounded-l-2xl">
-                              <div className="min-w-0 overflow-hidden font-medium truncate" title={scan.issue_key}>
-                                {scan.issue_key.replace(/-/g, " ")}
+                              <div className="min-w-0 overflow-hidden font-medium truncate" title={scan.issues_taxonomy?.issue_name ?? scan.issue_key}>
+                                {scan.issues_taxonomy?.issue_name ?? scan.issue_key.replace(/-/g, " ")}
+                              </div>
+                            </TableCell>
+                            <TableCell className="bg-muted/20 px-3 sm:px-4 py-4 align-top text-sm transition group-hover:bg-muted/40">
+                              {getSeverityBadge(scan.issues_taxonomy?.severity)}
+                            </TableCell>
+                            <TableCell className="bg-muted/20 px-3 sm:px-4 py-4 align-top text-sm transition group-hover:bg-muted/40 overflow-hidden">
+                              <div className="min-w-0 overflow-hidden truncate max-w-[120px]" title={scan.issues_taxonomy?.issue_type}>
+                                {scan.issues_taxonomy?.issue_type ?? "—"}
+                              </div>
+                            </TableCell>
+                            <TableCell className="bg-muted/20 px-3 sm:px-4 py-4 align-top text-sm transition group-hover:bg-muted/40 overflow-hidden">
+                              <div className="min-w-0 overflow-hidden truncate max-w-[160px]" title={scan.issues_taxonomy?.exposure_vector ?? scan.issues_taxonomy?.exposure_domain}>
+                                {scan.issues_taxonomy?.exposure_vector ?? scan.issues_taxonomy?.exposure_domain ?? "—"}
                               </div>
                             </TableCell>
                             <TableCell className="bg-muted/20 px-3 sm:px-4 py-4 align-top text-sm transition group-hover:bg-muted/40 overflow-hidden">
@@ -256,18 +299,6 @@ export default function IssuesPage() {
                             </TableCell>
                             <TableCell className="bg-muted/20 px-3 sm:px-4 py-4 align-top text-sm transition group-hover:bg-muted/40">
                               {scan.asset_type}
-                            </TableCell>
-                            <TableCell className="bg-muted/20 px-3 sm:px-4 py-4 align-top text-sm transition group-hover:bg-muted/40 overflow-hidden">
-                              <Tooltip>
-                                <TooltipTrigger asChild>
-                                  <div className="min-w-0 overflow-hidden text-sm text-muted-foreground truncate max-w-[180px] cursor-default">
-                                    {scan.template || "—"}
-                                  </div>
-                                </TooltipTrigger>
-                                <TooltipContent side="top" className="max-w-md wrap-break-word whitespace-pre-wrap">
-                                  {scan.template || "—"}
-                                </TooltipContent>
-                              </Tooltip>
                             </TableCell>
                             <TableCell className="bg-muted/20 px-3 sm:px-4 py-4 align-top text-sm text-muted-foreground whitespace-nowrap transition group-hover:bg-muted/40">
                               {scan.completedAt
