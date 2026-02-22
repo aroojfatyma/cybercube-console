@@ -1,19 +1,55 @@
 "use client"
 
-import { Fragment, useEffect, useRef } from "react"
+import { Fragment, useEffect, useMemo, useRef, useState } from "react"
 import { NetworkSphere } from "@/components/dashboard/network-sphere"
 
+function aggregateBySeverity(scans: { issues_taxonomy?: { severity?: string } }[]) {
+  const out = { critical: 0, high: 0, medium: 0, low: 0, info: 0 }
+  for (const s of scans) {
+    const sev = (s.issues_taxonomy?.severity ?? "").toLowerCase().trim()
+    if (sev in out) (out as Record<string, number>)[sev]++
+    else if (sev) out.low++
+  }
+  return out
+}
+
 export function NetworkViz() {
-    /* Severity flow row uses project theme CSS variables */
-    const flowNodes = [
-        { label: "Total Issues", value: "88", colorVar: "var(--primary)" },
-        { label: "Critical", value: "2", colorVar: "var(--destructive)" },
-        { label: "High", value: "6", colorVar: "var(--chart-5)" },
-        { label: "Medium", value: "45", colorVar: "var(--chart-4)" },
-        { label: "Low", value: "10", colorVar: "var(--chart-2)" },
-        { label: "Information", value: "88", colorVar: "var(--muted-foreground)" },
-    ]
+    const [scans, setScans] = useState<{ issues_taxonomy?: { severity?: string } }[]>([])
+    const [loading, setLoading] = useState(true)
     const flowRef = useRef<HTMLDivElement | null>(null)
+
+    useEffect(() => {
+        let aborted = false
+        fetch("/api/scans", { method: "GET", headers: { Accept: "application/json" }, cache: "default" })
+            .then((res) => res.json().catch(() => ({})))
+            .then((data) => {
+                if (aborted) return
+                const list = Array.isArray(data)
+                    ? data
+                    : Array.isArray(data?.data)
+                        ? data.data
+                        : Array.isArray(data?.scans)
+                            ? data.scans
+                            : []
+                setScans(list)
+            })
+            .finally(() => { if (!aborted) setLoading(false) })
+        return () => { aborted = true }
+    }, [])
+
+    const flowNodes = useMemo(() => {
+        const counts = aggregateBySeverity(scans)
+        const total = scans.length
+        const format = (n: number) => (loading ? "—" : String(n))
+        return [
+            { label: "Total Issues", value: format(total), colorVar: "var(--primary)" },
+            { label: "Critical", value: format(counts.critical), colorVar: "var(--destructive)" },
+            { label: "High", value: format(counts.high), colorVar: "var(--chart-5)" },
+            { label: "Medium", value: format(counts.medium), colorVar: "var(--chart-4)" },
+            { label: "Low", value: format(counts.low), colorVar: "var(--chart-2)" },
+            { label: "Information", value: format(counts.info), colorVar: "var(--muted-foreground)" },
+        ]
+    }, [scans, loading])
     const connectorStroke = 0.6
 
     useEffect(() => {
