@@ -8,7 +8,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Skeleton } from "@/components/ui/skeleton"
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip"
 import { Badge } from "@/components/ui/badge"
-import { AlertCircle, Download, Eye, FileSearch, Plus } from "lucide-react"
+import { AlertCircle, ChevronLeft, ChevronRight, Download, Eye, FileSearch, Plus } from "lucide-react"
 import { useEffect, useState, useRef, useMemo } from "react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
@@ -64,9 +64,23 @@ export default function IssuesPage() {
     error: null,
   }))
   const [profileUserType, setProfileUserType] = useState<string | null>(null)
+  const [currentPage, setCurrentPage] = useState(1)
+  const itemsPerPage = 50
   const { loading, scans, error } = scansState
   const organizationsRef = useRef(organizations)
   organizationsRef.current = organizations
+
+  const totalPages = Math.ceil(scans.length / itemsPerPage)
+  const startIndex = (currentPage - 1) * itemsPerPage
+  const endIndex = startIndex + itemsPerPage
+  const paginatedScans = useMemo(
+    () => scans.slice(startIndex, endIndex),
+    [scans, startIndex, endIndex]
+  )
+
+  useEffect(() => {
+    setCurrentPage(1)
+  }, [orgKey])
 
   useEffect(() => {
     let cancelled = false
@@ -158,7 +172,11 @@ export default function IssuesPage() {
               <div>
                 <CardTitle className="text-lg">Findings</CardTitle>
                 <p className="text-xs text-muted-foreground">
-                  {loading ? "Loading…" : `Showing ${scans.length.toLocaleString()} scan${scans.length === 1 ? "" : "s"}`}
+                  {loading
+                    ? "Loading…"
+                    : scans.length === 0
+                      ? "No scans"
+                      : `Showing ${startIndex + 1} to ${Math.min(endIndex, scans.length)} of ${scans.length.toLocaleString()} scan${scans.length === 1 ? "" : "s"}`}
                 </p>
               </div>
               {error && !loading && (
@@ -272,7 +290,7 @@ export default function IssuesPage() {
                         </TableRow>
                       )}
                       {!loading &&
-                        scans.map((scan) => (
+                        paginatedScans.map((scan) => (
                           <TableRow
                             key={scan.id}
                             className="group cursor-pointer transition"
@@ -341,8 +359,63 @@ export default function IssuesPage() {
               </div>
               <div className="flex items-center justify-between border-t border-border/70 px-4 py-3">
                 <div className="text-xs text-muted-foreground">
-                  {loading ? "Loading…" : `Showing ${scans.length} result${scans.length === 1 ? "" : "s"}`}
+                  {loading
+                    ? "Loading…"
+                    : scans.length === 0
+                      ? "0 results"
+                      : `Showing ${startIndex + 1} to ${Math.min(endIndex, scans.length)} of ${scans.length.toLocaleString()} results`}
                 </div>
+                {scans.length > itemsPerPage && (
+                  <div className="flex items-center gap-2">
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => setCurrentPage((prev) => Math.max(1, prev - 1))}
+                      disabled={currentPage === 1 || totalPages === 0}
+                      className="h-8"
+                    >
+                      <ChevronLeft className="mr-1 h-4 w-4" />
+                      Previous
+                    </Button>
+                    <div className="flex items-center gap-1">
+                      {Array.from({ length: Math.min(5, Math.max(1, totalPages)) }, (_, i) => {
+                        const pagesToShow = Math.max(1, totalPages)
+                        let pageNum: number
+                        if (pagesToShow <= 5) {
+                          pageNum = i + 1
+                        } else if (currentPage <= 3) {
+                          pageNum = i + 1
+                        } else if (currentPage >= pagesToShow - 2) {
+                          pageNum = pagesToShow - 4 + i
+                        } else {
+                          pageNum = currentPage - 2 + i
+                        }
+                        return (
+                          <Button
+                            key={pageNum}
+                            variant={currentPage === pageNum ? "default" : "outline"}
+                            size="sm"
+                            onClick={() => setCurrentPage(pageNum)}
+                            disabled={totalPages === 0}
+                            className="h-8 w-8 p-0"
+                          >
+                            {pageNum}
+                          </Button>
+                        )
+                      })}
+                    </div>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => setCurrentPage((prev) => Math.min(Math.max(1, totalPages), prev + 1))}
+                      disabled={currentPage === totalPages || totalPages === 0}
+                      className="h-8"
+                    >
+                      Next
+                      <ChevronRight className="ml-1 h-4 w-4" />
+                    </Button>
+                  </div>
+                )}
               </div>
             </CardContent>
           </Card>
