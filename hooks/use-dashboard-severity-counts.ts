@@ -5,6 +5,7 @@ import { useCubeSightUI } from "@/hooks/use-cubesight-ui"
 import { useOrganizations } from "@/hooks/use-organizations"
 import { getCachedScansOrDeriveFromAll, getOrFetchScans, setCachedScans } from "@/app/issues/scans-cache"
 import type { Scan } from "@/app/issues/types"
+import { scanHasScore } from "@/app/issues/utils"
 
 export type SeverityCounts = {
   critical: number
@@ -72,8 +73,9 @@ export function useDashboardSeverityCounts(): {
     }
   }, [orgKey])
 
-  const counts = useMemo(() => aggregateBySeverity(scans), [scans])
-  const total = scans.length
+  const scansWithScore = useMemo(() => scans.filter(scanHasScore), [scans])
+  const counts = useMemo(() => aggregateBySeverity(scansWithScore), [scansWithScore])
+  const total = scansWithScore.length
 
   return { counts, total, loading }
 }

@@ -5,11 +5,12 @@ import { useCubeSightUI } from "@/hooks/use-cubesight-ui"
 import { useOrganizations } from "@/hooks/use-organizations"
 import { getCachedScansOrDeriveFromAll, getOrFetchScans, setCachedScans } from "@/app/issues/scans-cache"
 import type { Scan } from "@/app/issues/types"
+import { scanHasScore } from "@/app/issues/utils"
 
 export type KeyMetrics = {
   /** Total finding/scan count */
   totalIssues: number
-  /** Distinct assets that have at least one finding */
+  /** Count of issues with score (same as scansWithScore length) */
   assetsWithActiveIssues: number
   /** Distinct assets that have at least one critical finding */
   assetsWithCriticalIssues: number
@@ -63,8 +64,8 @@ export function useDashboardKeyMetrics(): { metrics: KeyMetrics; loading: boolea
     }
   }, [orgKey])
 
+  const scansWithScore = useMemo(() => scans.filter(scanHasScore), [scans])
   const metrics = useMemo((): KeyMetrics => {
-    const assetSet = new Set<string>()
     const criticalAssetSet = new Set<string>()
     let inProgress = 0
     const sevenDaysAgo = new Date()
@@ -73,9 +74,8 @@ export function useDashboardKeyMetrics(): { metrics: KeyMetrics; loading: boolea
     let completedLast7 = 0
     const dayCounts: Record<string, number> = {}
 
-    for (const s of scans) {
+    for (const s of scansWithScore) {
       const key = String(s.asset_value ?? s.asset_id ?? s.id)
-      if (key) assetSet.add(key)
       const sev = (s.issues_taxonomy?.severity ?? "").toLowerCase().trim()
       const isCritical = sev === "critical"
       if (isCritical && key) criticalAssetSet.add(key)
@@ -101,14 +101,14 @@ export function useDashboardKeyMetrics(): { metrics: KeyMetrics; loading: boolea
     }
 
     return {
-      totalIssues: scans.length,
-      assetsWithActiveIssues: assetSet.size,
+      totalIssues: scansWithScore.length,
+      assetsWithActiveIssues: scansWithScore.length,
       assetsWithCriticalIssues: criticalAssetSet.size,
       inProgressCount: inProgress,
       completedLast7Days: completedLast7,
       issueCountByDay,
     }
-  }, [scans])
+  }, [scansWithScore])
 
   return { metrics, loading }
 }

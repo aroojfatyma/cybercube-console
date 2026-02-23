@@ -5,6 +5,7 @@ import { useCubeSightUI } from "@/hooks/use-cubesight-ui"
 import { useOrganizations } from "@/hooks/use-organizations"
 import { getCachedScansOrDeriveFromAll, getOrFetchScans, setCachedScans } from "@/app/issues/scans-cache"
 import type { Scan } from "@/app/issues/types"
+import { scanHasScore } from "@/app/issues/utils"
 
 /**
  * Returns live issue (scan/finding) counts grouped by issue type for the dashboard.
@@ -52,15 +53,16 @@ export function useDashboardIssueTypeCounts(): {
     }
   }, [orgKey])
 
+  const scansWithScore = useMemo(() => scans.filter(scanHasScore), [scans])
   const typeCounts = useMemo(() => {
     const out: Record<string, number> = {}
-    for (const s of scans) {
+    for (const s of scansWithScore) {
       const type = (s.issues_taxonomy?.issue_type ?? "").trim() || "Other"
       out[type] = (out[type] ?? 0) + 1
     }
     return out
-  }, [scans])
-  const total = scans.length
+  }, [scansWithScore])
+  const total = scansWithScore.length
 
   return { typeCounts, total, loading }
 }

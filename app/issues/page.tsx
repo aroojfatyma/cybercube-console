@@ -23,6 +23,7 @@ import { apiClient } from "@/lib/api-client"
 import { cn } from "@/lib/utils"
 import type { Scan } from "./types"
 import { getCachedScans, getCachedScansOrDeriveFromAll, setCachedScans } from "./scans-cache"
+import { scanHasScore } from "./utils"
 
 const SEVERITY_OPTIONS = ["All", "Critical", "High", "Medium", "Low", "Informational"] as const
 const STATUS_OPTIONS = ["All", "Running", "Completed", "Failed"] as const
@@ -92,26 +93,28 @@ export default function IssuesPage() {
   const organizationsRef = useRef(organizations)
   organizationsRef.current = organizations
 
+  const scansWithScore = useMemo(() => scans.filter(scanHasScore), [scans])
+
   const uniqueIssueTypes = useMemo(() => {
     const set = new Set<string>()
-    scans.forEach((s) => {
+    scansWithScore.forEach((s) => {
       const t = s.issues_taxonomy?.issue_type
       if (t && String(t).trim()) set.add(String(t).trim())
     })
     return Array.from(set).sort()
-  }, [scans])
+  }, [scansWithScore])
 
   const uniqueExposureVectors = useMemo(() => {
     const set = new Set<string>()
-    scans.forEach((s) => {
+    scansWithScore.forEach((s) => {
       const v = s.issues_taxonomy?.exposure_vector ?? s.issues_taxonomy?.exposure_domain
       if (v && String(v).trim()) set.add(String(v).trim())
     })
     return Array.from(set).sort()
-  }, [scans])
+  }, [scansWithScore])
 
   const filteredScans = useMemo(() => {
-    return scans.filter((scan) => {
+    return scansWithScore.filter((scan) => {
       const q = assetSearch.trim().toLowerCase()
       if (q) {
         const asset = (scan.asset_value ?? "").toLowerCase()
@@ -155,7 +158,7 @@ export default function IssuesPage() {
       }
       return true
     })
-  }, [scans, assetSearch, issueTypeFilter, exposureVectorFilter, severityFilter, statusFilter, dateFrom, dateTo])
+  }, [scansWithScore, assetSearch, issueTypeFilter, exposureVectorFilter, severityFilter, statusFilter, dateFrom, dateTo])
 
   const totalPages = Math.ceil(filteredScans.length / itemsPerPage)
   const startIndex = (currentPage - 1) * itemsPerPage
