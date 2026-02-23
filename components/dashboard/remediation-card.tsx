@@ -29,7 +29,10 @@ export function RemediationCard() {
         </div>
 
         <div className="grid grid-cols-2 gap-4 border-b border-border/40 pb-4 mb-4">
-          <div className="min-w-0">
+          <Link
+            href="/issues?status=running"
+            className="min-w-0 rounded-lg p-1 -m-1 hover:bg-muted/50 transition-colors"
+          >
             <div className="flex items-center gap-2 text-muted-foreground text-xs mb-0.5">
               <Activity className="w-3.5 h-3.5 shrink-0" />
               <span>In progress</span>
@@ -37,8 +40,11 @@ export function RemediationCard() {
             <div className="text-xl sm:text-2xl font-semibold tabular-nums text-foreground">
               {inProgressDisplay.toLocaleString()}
             </div>
-          </div>
-          <div className="pl-4 border-l border-border/40 min-w-0">
+          </Link>
+          <Link
+            href="/issues"
+            className="pl-4 border-l border-border/40 min-w-0 rounded-lg p-1 -m-1 hover:bg-muted/50 transition-colors"
+          >
             <div className="text-muted-foreground text-xs mb-0.5 flex items-center gap-2">
               <ListTodo className="w-3.5 h-3.5 shrink-0" />
               <span>Total issues</span>
@@ -46,7 +52,7 @@ export function RemediationCard() {
             <div className="text-xl sm:text-2xl font-semibold tabular-nums text-foreground">
               {totalDisplay.toLocaleString()}
             </div>
-          </div>
+          </Link>
           <div className="min-w-0 col-span-2">
             <div className="flex items-center gap-2 text-muted-foreground text-xs mb-0.5">
               <CheckCircle2 className="w-3.5 h-3.5 shrink-0 text-emerald-500" />

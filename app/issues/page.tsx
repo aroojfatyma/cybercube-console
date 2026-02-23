@@ -16,7 +16,7 @@ import { Separator } from "@/components/ui/separator"
 import { AlertCircle, Calendar, ChevronDown, ChevronLeft, ChevronRight, Download, Eye, FileSearch, Filter, Plus, Search, SlidersHorizontal } from "lucide-react"
 import { useEffect, useState, useRef, useMemo } from "react"
 import Link from "next/link"
-import { useRouter } from "next/navigation"
+import { useRouter, useSearchParams } from "next/navigation"
 import { useCubeSightUI } from "@/hooks/use-cubesight-ui"
 import { useOrganizations } from "@/hooks/use-organizations"
 import { apiClient } from "@/lib/api-client"
@@ -25,9 +25,11 @@ import type { Scan } from "./types"
 import { getCachedScans, getCachedScansOrDeriveFromAll, setCachedScans } from "./scans-cache"
 
 const SEVERITY_OPTIONS = ["All", "Critical", "High", "Medium", "Low", "Informational"] as const
+const STATUS_OPTIONS = ["All", "Running", "Completed", "Failed"] as const
 
 export default function IssuesPage() {
   const router = useRouter()
+  const searchParams = useSearchParams()
   const { selectedOrganizations } = useCubeSightUI()
   const { organizations } = useOrganizations()
   const getSeverityBadge = (severity: string | undefined) => {
@@ -82,6 +84,7 @@ export default function IssuesPage() {
   const [issueTypeFilter, setIssueTypeFilter] = useState<string[]>([])
   const [exposureVectorFilter, setExposureVectorFilter] = useState<string>("All")
   const [severityFilter, setSeverityFilter] = useState<string>("All")
+  const [statusFilter, setStatusFilter] = useState<string>("All")
   const [dateFrom, setDateFrom] = useState<string>("")
   const [dateTo, setDateTo] = useState<string>("")
   const [showAdvancedFilters, setShowAdvancedFilters] = useState(false)
@@ -129,6 +132,11 @@ export default function IssuesPage() {
         const wantNorm = want === "info" ? "informational" : want
         if (norm !== wantNorm) return false
       }
+      if (statusFilter !== "All") {
+        const scanStatus = (scan.status ?? "").toLowerCase()
+        const wantStatus = statusFilter.toLowerCase()
+        if (scanStatus !== wantStatus) return false
+      }
       const scanDate = scan.completedAt ?? scan.startedAt ?? ""
       if (dateFrom || dateTo) {
         if (!scanDate) return false
@@ -147,7 +155,7 @@ export default function IssuesPage() {
       }
       return true
     })
-  }, [scans, assetSearch, issueTypeFilter, exposureVectorFilter, severityFilter, dateFrom, dateTo])
+  }, [scans, assetSearch, issueTypeFilter, exposureVectorFilter, severityFilter, statusFilter, dateFrom, dateTo])
 
   const totalPages = Math.ceil(filteredScans.length / itemsPerPage)
   const startIndex = (currentPage - 1) * itemsPerPage
@@ -163,6 +171,7 @@ export default function IssuesPage() {
     setIssueTypeFilter([])
     setExposureVectorFilter("All")
     setSeverityFilter("All")
+    setStatusFilter("All")
     setDateFrom("")
     setDateTo("")
     setShowAdvancedFilters(false)
@@ -170,7 +179,23 @@ export default function IssuesPage() {
 
   useEffect(() => {
     setCurrentPage(1)
-  }, [assetSearch, issueTypeFilter, exposureVectorFilter, severityFilter, dateFrom, dateTo])
+  }, [assetSearch, issueTypeFilter, exposureVectorFilter, severityFilter, statusFilter, dateFrom, dateTo])
+
+  // Sync initial filters from URL (e.g. /issues?severity=Critical or ?status=running)
+  useEffect(() => {
+    const severity = searchParams.get("severity")
+    if (severity && SEVERITY_OPTIONS.includes(severity as (typeof SEVERITY_OPTIONS)[number])) {
+      setSeverityFilter(severity)
+    }
+    const status = searchParams.get("status")
+    if (status) {
+      const normalized =
+        status.charAt(0).toUpperCase() + status.slice(1).toLowerCase()
+      if (STATUS_OPTIONS.includes(normalized as (typeof STATUS_OPTIONS)[number])) {
+        setStatusFilter(normalized)
+      }
+    }
+  }, [searchParams])
 
   useEffect(() => {
     let cancelled = false
@@ -333,6 +358,18 @@ export default function IssuesPage() {
                     ))}
                   </SelectContent>
                 </Select>
+                <Select value={statusFilter} onValueChange={setStatusFilter}>
+                  <SelectTrigger className="h-9 w-[150px]">
+                    <SelectValue placeholder="Status" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {STATUS_OPTIONS.map((opt) => (
+                      <SelectItem key={opt} value={opt}>
+                        {opt}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
                 <div className="flex items-center gap-1.5">
                   <Calendar className="h-4 w-4 shrink-0 text-muted-foreground" />
                   <Input
@@ -360,6 +397,7 @@ export default function IssuesPage() {
                     setIssueTypeFilter([])
                     setExposureVectorFilter("All")
                     setSeverityFilter("All")
+                    setStatusFilter("All")
                     setDateFrom("")
                     setDateTo("")
                   }}
