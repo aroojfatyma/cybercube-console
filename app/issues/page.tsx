@@ -316,9 +316,9 @@ export default function IssuesPage() {
             </div>
           </div>
 
-          <div className="rounded-2xl border border-border/70 bg-card/70 p-4 shadow-sm mb-4">
-            <div className="flex flex-col gap-4 lg:flex-row lg:items-center">
-              <div className="relative flex-1">
+          <div className="rounded-2xl border border-border/70 bg-card/70 p-4 shadow-sm mb-4 space-y-4">
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:gap-4">
+              <div className="relative flex-1 min-w-0">
                 <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
                 <Input
                   placeholder="Search by asset (domain, IP, hostname...)"
@@ -327,8 +327,7 @@ export default function IssuesPage() {
                   className="h-11 pl-9"
                 />
               </div>
-              <Separator className="hidden h-9 lg:block" orientation="vertical" />
-              <div className="flex flex-wrap items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2 sm:shrink-0">
                 <Popover>
                   <PopoverTrigger asChild>
                     <Button variant="outline" className="h-9 min-w-[160px] justify-between">
@@ -378,6 +377,9 @@ export default function IssuesPage() {
                     ))}
                   </SelectContent>
                 </Select>
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
                 <Select value={exposureVectorFilter} onValueChange={setExposureVectorFilter}>
                   <SelectTrigger className="h-9 w-[180px]">
                     <Filter className="mr-2 h-3.5 w-3.5 text-muted-foreground" />
@@ -451,7 +453,6 @@ export default function IssuesPage() {
                 >
                   Reset
                 </Button>
-              </div>
             </div>
           </div>
 
