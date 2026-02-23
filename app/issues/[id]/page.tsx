@@ -11,7 +11,7 @@ import Link from "next/link"
 import { useParams } from "next/navigation"
 import { useEffect, useState } from "react"
 import type { Scan, ScanFinding } from "../types"
-import { getCachedScanById, getCachedScans, setCachedScans } from "../scans-cache"
+import { getCachedScanById, setCachedScans } from "../scans-cache"
 import { toast } from "sonner"
 
 function getSeverityBadge(severity: string) {
@@ -97,15 +97,31 @@ export default function IssueDetailPage() {
           const normalized = String(raw).toLowerCase()
 
           if (normalized === "completed" || normalized === "complete" || normalized === "success") {
-            const resultList = Array.isArray(jobData?.result) ? jobData.result : []
-            const match =
-              resultList.find(
-                (s: Scan) =>
-                  s.asset_value === scan.asset_value &&
-                  (s.template === scan.template || !scan.template)
-              ) ?? resultList[0]
-            if (match && typeof match === "object" && (match.id != null || match.findings)) {
-              resultScan = match as Scan
+            const scanFromJob =
+              jobData?.scan ??
+              jobData?.result ??
+              jobData?.data ??
+              (Array.isArray(jobData?.scans) ? jobData.scans[0] : null)
+            if (scanFromJob && typeof scanFromJob === "object" && (scanFromJob.id != null || scanFromJob.findings)) {
+              resultScan = scanFromJob as Scan
+            }
+            if (!resultScan) {
+              const list = await fetch("/api/scans", {
+                method: "GET",
+                headers: { Accept: "application/json" },
+                cache: "no-store",
+              })
+                .then((r) => r.json().catch(() => ({})))
+                .then((d) => (Array.isArray(d) ? d : d?.data ?? d?.scans ?? []))
+              const scanId = jobData?.scanId ?? jobData?.scan_id ?? jobData?.id
+              const found = scanId
+                ? list.find((s: Scan) => s.id === Number(scanId) || String(s.id) === String(scanId))
+                : list.find(
+                    (s: Scan) =>
+                      s.asset_value === scan.asset_value &&
+                      (s.template === scan.template || !scan.template)
+                  )
+              resultScan = found ?? (list.length ? (list as Scan[]).slice(-1)[0] : null)
             }
             break
           }
@@ -132,14 +148,24 @@ export default function IssueDetailPage() {
 
       if (resultScan) {
         setScan(resultScan)
-        const list = getCachedScans("") ?? getCachedScans(String(scan.orgId)) ?? []
-        const idx = list.findIndex((s) => s.id === scan.id || (resultScan!.id != null && s.id === resultScan!.id))
-        const next = idx >= 0 ? list.map((s, i) => (i === idx ? resultScan! : s)) : [...list, resultScan]
+        const listRes = await fetch("/api/scans", { method: "GET", headers: { Accept: "application/json" }, cache: "no-store" })
+        const listData = await listRes.json().catch(() => ({}))
+        const list = Array.isArray(listData) ? listData : listData?.data ?? listData?.scans ?? []
+        const updated = list.find((s: Scan) => s.id === resultScan!.id) ?? resultScan
+        setScan(updated)
+        const next = list.some((s: Scan) => s.id === resultScan!.id) ? list : [...list, resultScan]
         setCachedScans("", next)
-        if (scan.orgId != null) setCachedScans(String(scan.orgId), next.filter((s) => s.orgId === scan.orgId))
+        if (scan.orgId != null) setCachedScans(String(scan.orgId), next.filter((s: Scan) => s.orgId === scan.orgId))
         toast.success("Rescan completed. Results updated.")
       } else {
-        toast.warning("Rescan completed but no result in job response.")
+        toast.warning("Rescan completed but result could not be loaded. Refreshing list.")
+        const listRes = await fetch("/api/scans", { method: "GET", headers: { Accept: "application/json" }, cache: "no-store" })
+        const listData = await listRes.json().catch(() => ({}))
+        const list = Array.isArray(listData) ? listData : listData?.data ?? listData?.scans ?? []
+        setCachedScans("", list)
+        const numId = Number(id)
+        const found = list.find((s: Scan) => s.id === numId || String(s.id) === id) ?? null
+        if (found) setScan(found)
       }
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : "Rescan failed"
