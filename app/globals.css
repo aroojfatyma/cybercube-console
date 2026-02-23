@@ -202,7 +202,7 @@
 }
 .dark .cubex-section-tabs [data-slot="tabs-trigger"][data-state="active"] {
   color: var(--primary);
-  background: var(--background);
+  background: #2b2e35;
   border-color: var(--border);
   box-shadow: 0 0 0 1px var(--primary);
 }
@@ -220,7 +220,7 @@
 }
 .cyber-cube .cubex-section-tabs [data-slot="tabs-trigger"][data-state="active"] {
   color: var(--primary);
-  background: rgba(111, 74, 177, 0.15);
+  background: #2b2e35;
   border-color: var(--border);
   box-shadow: 0 0 0 1px var(--primary);
 }
