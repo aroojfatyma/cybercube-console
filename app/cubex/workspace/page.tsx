@@ -1644,7 +1644,7 @@ export default function WorkspacePage() {
               {/* Subsection Tabs */}
               {availableSubsections.length > 0 && (
                 <div className="flex items-center gap-2">
-                  <Tabs value={resolvedActiveSubsection} onValueChange={setActiveSubsection}>
+                  <Tabs value={resolvedActiveSubsection} onValueChange={setActiveSubsection} className="cubex-section-tabs">
                     <TabsList className="flex flex-wrap">
                       {availableSubsections.map((subsection) => (
                         <TabsTrigger key={subsection} value={subsection}>

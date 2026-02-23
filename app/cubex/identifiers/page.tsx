@@ -1858,14 +1858,10 @@ export default function IdentifiersPage() {
             {/* Subsection Tabs */}
             {availableSubsections.length > 0 && (
               <div className="flex items-center gap-2">
-                <Tabs value={resolvedActiveSubsection} onValueChange={setActiveSubsection}>
-                  <TabsList className="flex flex-wrap dark:border dark:border-border dark:bg-muted/90 cube:border cube:border-border cube:bg-card/70">
+                <Tabs value={resolvedActiveSubsection} onValueChange={setActiveSubsection} className="cubex-section-tabs">
+                  <TabsList className="flex flex-wrap">
                     {availableSubsections.map((subsection) => (
-                      <TabsTrigger
-                        key={subsection}
-                        value={subsection}
-                        className="dark:data-[state=active]:bg-background dark:data-[state=active]:border dark:data-[state=active]:border-border dark:data-[state=active]:text-foreground dark:data-[state=active]:shadow-sm cube:data-[state=active]:bg-background cube:data-[state=active]:border cube:data-[state=active]:border-border cube:data-[state=active]:text-foreground cube:data-[state=active]:shadow-sm cube:data-[state=active]:ring-1 cube:data-[state=active]:ring-primary/30"
-                      >
+                      <TabsTrigger key={subsection} value={subsection}>
                         {subsection}
                       </TabsTrigger>
                     ))}

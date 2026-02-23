@@ -2411,7 +2411,7 @@ export default function ThreatsHubPage() {
               </div>
 
               <div className="flex-1 space-y-4 overflow-y-auto p-4">
-                <Tabs value={activeSidePanelTab} onValueChange={setActiveSidePanelTab}>
+                <Tabs value={activeSidePanelTab} onValueChange={setActiveSidePanelTab} className="cubex-section-tabs">
                   <TabsList className="grid w-full grid-cols-3">
                     <TabsTrigger value="details">
                       <ShieldAlert className="h-4 w-4" />

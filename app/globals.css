@@ -187,6 +187,44 @@
   --color-sidebar-ring: var(--sidebar-ring);
 }
 
+/* CubeX section tabs: dark and cube theme only (Workspace, Identifiers, Threats Hub, Leaks). Light theme left as-is. */
+.dark .cubex-section-tabs [data-slot="tabs-list"] {
+  background: var(--secondary);
+  border: 1px solid var(--border);
+  color: var(--muted-foreground);
+}
+.dark .cubex-section-tabs [data-slot="tabs-trigger"] {
+  color: var(--secondary-foreground);
+}
+.dark .cubex-section-tabs [data-slot="tabs-trigger"]:hover:not([data-state="active"]) {
+  color: var(--foreground);
+  background: var(--muted);
+}
+.dark .cubex-section-tabs [data-slot="tabs-trigger"][data-state="active"] {
+  color: var(--primary);
+  background: var(--background);
+  border-color: var(--border);
+  box-shadow: 0 0 0 1px var(--primary);
+}
+.cyber-cube .cubex-section-tabs [data-slot="tabs-list"] {
+  background: var(--muted);
+  border: 1px solid var(--border);
+  color: var(--muted-foreground);
+}
+.cyber-cube .cubex-section-tabs [data-slot="tabs-trigger"] {
+  color: var(--secondary-foreground);
+}
+.cyber-cube .cubex-section-tabs [data-slot="tabs-trigger"]:hover:not([data-state="active"]) {
+  color: var(--foreground);
+  background: var(--secondary);
+}
+.cyber-cube .cubex-section-tabs [data-slot="tabs-trigger"][data-state="active"] {
+  color: var(--primary);
+  background: rgba(111, 74, 177, 0.15);
+  border-color: var(--border);
+  box-shadow: 0 0 0 1px var(--primary);
+}
+
 /* Mobile-first: no sidebar offset on small screens */
 :root {
   --sidebar-offset: 0rem;
