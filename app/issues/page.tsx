@@ -142,7 +142,10 @@ export default function IssuesPage() {
       const q = assetSearch.trim().toLowerCase()
       if (q) {
         const asset = (scan.asset_value ?? "").toLowerCase()
-        if (!asset.includes(q)) return false
+        const issueName = (scan.issues_taxonomy?.issue_name ?? "").toLowerCase()
+        const matchesAsset = asset.includes(q)
+        const matchesIssueName = issueName.includes(q)
+        if (!matchesAsset && !matchesIssueName) return false
       }
       if (issueTypeFilter.length > 0) {
         const type = (scan.issues_taxonomy?.issue_type ?? "").trim()
