@@ -123,12 +123,7 @@ export default function IssueDetailPage() {
           {/* Hero: title + asset + badges */}
           <header className="mb-8">
             <div className="flex flex-wrap items-center gap-2 text-sm mb-3">
-              <span className="font-mono text-muted-foreground">#{scan.id}</span>
-              <span className="text-muted-foreground">·</span>
               {severity != null && getSeverityBadge(severity)}
-              <Badge variant="secondary" className="font-normal">
-                {scan.asset_type}
-              </Badge>
               <Badge
                 variant="outline"
                 className={
@@ -148,7 +143,7 @@ export default function IssueDetailPage() {
               )}
             </div>
             <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-balance">
-              {taxonomy?.issue_name ?? scan.issue_key.replace(/-/g, " ")}
+              {taxonomy?.issue_name ?? "Finding"}
             </h1>
             <p className="mt-2 text-muted-foreground break-all font-medium">
               {scan.asset_value}
@@ -217,53 +212,6 @@ export default function IssueDetailPage() {
                 </Card>
               )}
 
-              {/* Taxonomy scan */}
-              {(taxonomy?.scan || taxonomy?.scan_mapping) && (
-                <Card>
-                  <CardHeader className="pb-2">
-                    <CardTitle className="text-base flex items-center gap-2">
-                      <FileText className="h-4 w-4 text-muted-foreground" />
-                      Taxonomy scan
-                    </CardTitle>
-                  </CardHeader>
-                  <CardContent className="space-y-3 text-sm">
-                    {taxonomy.scan && (
-                      <dl className="grid gap-x-4 gap-y-1.5 sm:grid-cols-[auto_1fr]">
-                        {taxonomy.scan.template != null && (
-                          <>
-                            <dt className="text-muted-foreground">Template</dt>
-                            <dd className="font-mono break-all">{taxonomy.scan.template}</dd>
-                          </>
-                        )}
-                        {taxonomy.scan.repo_root != null && (
-                          <>
-                            <dt className="text-muted-foreground">Repo</dt>
-                            <dd>{taxonomy.scan.repo_root}</dd>
-                          </>
-                        )}
-                        {taxonomy.scan.scanmethod != null && (
-                          <>
-                            <dt className="text-muted-foreground">Method</dt>
-                            <dd>{taxonomy.scan.scanmethod}</dd>
-                          </>
-                        )}
-                        {taxonomy.scan.mapping_note != null && (
-                          <>
-                            <dt className="text-muted-foreground">Note</dt>
-                            <dd className="text-muted-foreground">{taxonomy.scan.mapping_note}</dd>
-                          </>
-                        )}
-                      </dl>
-                    )}
-                    {taxonomy.scan_mapping?.templates?.length ? (
-                      <p className="text-xs font-mono text-muted-foreground pt-1 border-t">
-                        {taxonomy.scan_mapping.templates.join(", ")}
-                      </p>
-                    ) : null}
-                  </CardContent>
-                </Card>
-              )}
-
               {/* Scan results (findings array) */}
               {scan.findings && scan.findings.length > 0 && (
                 <Card>
@@ -299,24 +247,18 @@ export default function IssueDetailPage() {
                 </Card>
               )}
 
-              {/* Technical details */}
+              {/* Asset & errors (client-relevant only) */}
               <Card>
                 <CardHeader className="pb-2">
                   <CardTitle className="text-base flex items-center gap-2">
                     <FileText className="h-4 w-4 text-muted-foreground" />
-                    Technical details
+                    Details
                   </CardTitle>
                 </CardHeader>
                 <CardContent className="space-y-3">
                   <dl className="grid gap-x-4 gap-y-1.5 sm:grid-cols-[120px_1fr] text-sm">
-                    <dt className="text-muted-foreground">Template</dt>
-                    <dd className="font-mono break-all">{scan.template || "—"}</dd>
-                    <dt className="text-muted-foreground">Issue key</dt>
-                    <dd className="font-mono">{scan.issue_key}</dd>
-                    <dt className="text-muted-foreground">Asset ID</dt>
-                    <dd className="font-mono">{scan.asset_id}</dd>
-                    <dt className="text-muted-foreground">Asset value</dt>
-                    <dd className="font-mono break-all">{scan.asset_value}</dd>
+                    <dt className="text-muted-foreground">Asset</dt>
+                    <dd className="font-mono break-all">{scan.asset_value || "—"}</dd>
                   </dl>
                   {scan.error && (
                     <div className="rounded-lg bg-destructive/10 border border-destructive/20 p-3 mt-2">
@@ -358,11 +300,6 @@ export default function IssueDetailPage() {
                   </div>
                   <Separator />
                   <div className="flex justify-between gap-2">
-                    <span className="text-muted-foreground">Organization</span>
-                    <span className="font-mono">{scan.orgId}</span>
-                  </div>
-                  <Separator />
-                  <div className="flex justify-between gap-2">
                     <span className="text-muted-foreground">Completed</span>
                     <span>
                       {scan.completedAt
@@ -384,23 +321,13 @@ export default function IssueDetailPage() {
                 </CardHeader>
                 <CardContent className="space-y-2 text-sm">
                   <div className="flex justify-between gap-2">
-                    <span className="text-muted-foreground">Started</span>
+                    <span className="text-muted-foreground">Detected</span>
                     <span>{scan.startedAt ? new Date(scan.startedAt).toLocaleString() : "—"}</span>
                   </div>
                   <Separator />
                   <div className="flex justify-between gap-2">
                     <span className="text-muted-foreground">Completed</span>
                     <span>{scan.completedAt ? new Date(scan.completedAt).toLocaleString() : "—"}</span>
-                  </div>
-                  <Separator />
-                  <div className="flex justify-between gap-2">
-                    <span className="text-muted-foreground">Created</span>
-                    <span>{scan.createdAt ? new Date(scan.createdAt).toLocaleString() : "—"}</span>
-                  </div>
-                  <Separator />
-                  <div className="flex justify-between gap-2">
-                    <span className="text-muted-foreground">Updated</span>
-                    <span>{scan.updatedAt ? new Date(scan.updatedAt).toLocaleString() : "—"}</span>
                   </div>
                 </CardContent>
               </Card>
