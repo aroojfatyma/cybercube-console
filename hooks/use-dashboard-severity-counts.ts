@@ -5,6 +5,7 @@ import { useCubeSightUI } from "@/hooks/use-cubesight-ui"
 import { useOrganizations } from "@/hooks/use-organizations"
 import { getCachedScansOrDeriveFromAll, getOrFetchScans, setCachedScans } from "@/app/issues/scans-cache"
 import type { Scan } from "@/app/issues/types"
+import { scanHasScore } from "@/app/issues/utils"
 
 export type SeverityCounts = {
   critical: number

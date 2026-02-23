@@ -23,9 +23,24 @@ import { apiClient } from "@/lib/api-client"
 import { cn } from "@/lib/utils"
 import type { Scan } from "./types"
 import { getCachedScans, getCachedScansOrDeriveFromAll, setCachedScans } from "./scans-cache"
+import { scanHasScore } from "./utils"
 
 const SEVERITY_OPTIONS = ["All", "Critical", "High", "Medium", "Low", "Informational"] as const
 const STATUS_OPTIONS = ["All", "Running", "Completed", "Failed"] as const
+
+/** Display label for asset_type in the filter dropdown (e.g. ip → IP, website → Website). */
+function assetTypeLabel(value: string): string {
+  const v = value.trim().toLowerCase()
+  const labels: Record<string, string> = {
+    domain: "Domain",
+    hostname: "Hostname",
+    ip: "IP",
+    website: "Website",
+    certificate: "Certificate",
+    web_asset: "Website",
+  }
+  return labels[v] ?? value.charAt(0).toUpperCase() + value.slice(1).toLowerCase()
+}
 
 export default function IssuesPage() {
   const router = useRouter()
@@ -85,6 +100,7 @@ export default function IssuesPage() {
   const [exposureVectorFilter, setExposureVectorFilter] = useState<string>("All")
   const [severityFilter, setSeverityFilter] = useState<string>("All")
   const [statusFilter, setStatusFilter] = useState<string>("All")
+  const [assetTypeFilter, setAssetTypeFilter] = useState<string>("All")
   const [dateFrom, setDateFrom] = useState<string>("")
   const [dateTo, setDateTo] = useState<string>("")
   const [showAdvancedFilters, setShowAdvancedFilters] = useState(false)
@@ -92,20 +108,31 @@ export default function IssuesPage() {
   const organizationsRef = useRef(organizations)
   organizationsRef.current = organizations
 
+  const scansWithScore = useMemo(() => scans.filter(scanHasScore), [scans])
+
   const uniqueIssueTypes = useMemo(() => {
     const set = new Set<string>()
-    scans.forEach((s) => {
+    scansWithScore.forEach((s) => {
       const t = s.issues_taxonomy?.issue_type
       if (t && String(t).trim()) set.add(String(t).trim())
     })
     return Array.from(set).sort()
-  }, [scans])
+  }, [scansWithScore])
 
   const uniqueExposureVectors = useMemo(() => {
     const set = new Set<string>()
-    scans.forEach((s) => {
+    scansWithScore.forEach((s) => {
       const v = s.issues_taxonomy?.exposure_vector ?? s.issues_taxonomy?.exposure_domain
       if (v && String(v).trim()) set.add(String(v).trim())
+    })
+    return Array.from(set).sort()
+  }, [scansWithScore])
+
+  const uniqueAssetTypes = useMemo(() => {
+    const set = new Set<string>()
+    scansWithScore.forEach((s) => {
+      const t = s.asset_type
+      if (t && String(t).trim()) set.add(String(t).trim())
     })
     return Array.from(set).sort()
   }, [scans])
@@ -115,7 +142,10 @@ export default function IssuesPage() {
       const q = assetSearch.trim().toLowerCase()
       if (q) {
         const asset = (scan.asset_value ?? "").toLowerCase()
-        if (!asset.includes(q)) return false
+        const issueName = (scan.issues_taxonomy?.issue_name ?? "").toLowerCase()
+        const matchesAsset = asset.includes(q)
+        const matchesIssueName = issueName.includes(q)
+        if (!matchesAsset && !matchesIssueName) return false
       }
       if (issueTypeFilter.length > 0) {
         const type = (scan.issues_taxonomy?.issue_type ?? "").trim()
@@ -137,6 +167,11 @@ export default function IssuesPage() {
         const wantStatus = statusFilter.toLowerCase()
         if (scanStatus !== wantStatus) return false
       }
+      if (assetTypeFilter !== "All") {
+        const at = (scan.asset_type ?? "").trim().toLowerCase()
+        const want = assetTypeFilter.trim().toLowerCase()
+        if (at !== want) return false
+      }
       const scanDate = scan.completedAt ?? scan.startedAt ?? ""
       if (dateFrom || dateTo) {
         if (!scanDate) return false
@@ -155,7 +190,7 @@ export default function IssuesPage() {
       }
       return true
     })
-  }, [scans, assetSearch, issueTypeFilter, exposureVectorFilter, severityFilter, statusFilter, dateFrom, dateTo])
+  }, [scansWithScore, assetSearch, issueTypeFilter, exposureVectorFilter, severityFilter, statusFilter, assetTypeFilter, dateFrom, dateTo])
 
   const totalPages = Math.ceil(filteredScans.length / itemsPerPage)
   const startIndex = (currentPage - 1) * itemsPerPage
@@ -172,6 +207,7 @@ export default function IssuesPage() {
     setExposureVectorFilter("All")
     setSeverityFilter("All")
     setStatusFilter("All")
+    setAssetTypeFilter("All")
     setDateFrom("")
     setDateTo("")
     setShowAdvancedFilters(false)
@@ -179,7 +215,7 @@ export default function IssuesPage() {
 
   useEffect(() => {
     setCurrentPage(1)
-  }, [assetSearch, issueTypeFilter, exposureVectorFilter, severityFilter, statusFilter, dateFrom, dateTo])
+  }, [assetSearch, issueTypeFilter, exposureVectorFilter, severityFilter, statusFilter, assetTypeFilter, dateFrom, dateTo])
 
   // Sync initial filters from URL (e.g. /issues?severity=Critical or ?status=running)
   useEffect(() => {
@@ -283,9 +319,9 @@ export default function IssuesPage() {
             </div>
           </div>
 
-          <div className="rounded-2xl border border-border/70 bg-card/70 p-4 shadow-sm mb-4">
-            <div className="flex flex-col gap-4 lg:flex-row lg:items-center">
-              <div className="relative flex-1">
+          <div className="rounded-2xl border border-border/70 bg-card/70 p-4 shadow-sm mb-4 space-y-4">
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:gap-4">
+              <div className="relative flex-1 min-w-0">
                 <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
                 <Input
                   placeholder="Search by asset (domain, IP, hostname...)"
@@ -294,8 +330,7 @@ export default function IssuesPage() {
                   className="h-11 pl-9"
                 />
               </div>
-              <Separator className="hidden h-9 lg:block" orientation="vertical" />
-              <div className="flex flex-wrap items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2 sm:shrink-0">
                 <Popover>
                   <PopoverTrigger asChild>
                     <Button variant="outline" className="h-9 min-w-[160px] justify-between">
@@ -332,6 +367,22 @@ export default function IssuesPage() {
                     </div>
                   </PopoverContent>
                 </Popover>
+                <Select value={assetTypeFilter} onValueChange={setAssetTypeFilter}>
+                  <SelectTrigger className="h-9 w-[160px]">
+                    <SelectValue placeholder="Asset type" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="All">All</SelectItem>
+                    {uniqueAssetTypes.map((t) => (
+                      <SelectItem key={t} value={t}>
+                        {assetTypeLabel(t)}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
                 <Select value={exposureVectorFilter} onValueChange={setExposureVectorFilter}>
                   <SelectTrigger className="h-9 w-[180px]">
                     <Filter className="mr-2 h-3.5 w-3.5 text-muted-foreground" />
@@ -398,13 +449,13 @@ export default function IssuesPage() {
                     setExposureVectorFilter("All")
                     setSeverityFilter("All")
                     setStatusFilter("All")
+                    setAssetTypeFilter("All")
                     setDateFrom("")
                     setDateTo("")
                   }}
                 >
                   Reset
                 </Button>
-              </div>
             </div>
           </div>
 

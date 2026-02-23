@@ -6,12 +6,13 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Separator } from "@/components/ui/separator"
-import { ArrowLeft, Calendar, FileText, ShieldAlert, Wrench, ListChecks } from "lucide-react"
+import { ArrowLeft, Calendar, FileText, ShieldAlert, Wrench, ListChecks, RefreshCw } from "lucide-react"
 import Link from "next/link"
 import { useParams } from "next/navigation"
 import { useEffect, useState } from "react"
 import type { Scan, ScanFinding } from "../types"
-import { getCachedScanById } from "../scans-cache"
+import { getCachedScanById, setCachedScans } from "../scans-cache"
+import { toast } from "sonner"
 
 function getSeverityBadge(severity: string) {
   const s = (severity ?? "").toLowerCase()
@@ -42,6 +43,137 @@ export default function IssueDetailPage() {
   const [scan, setScan] = useState<Scan | null>(cachedScan)
   const [loading, setLoading] = useState(!cachedScan)
   const [error, setError] = useState<string | null>(null)
+  const [rescanning, setRescanning] = useState(false)
+
+  async function handleRescan() {
+    if (!scan) return
+    setRescanning(true)
+    const toastId = toast.loading("Starting rescan…")
+    try {
+      const res = await fetch("/api/scans/run-by-targets", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          targets: [scan.asset_value],
+          asset_input: scan.asset_type,
+          org_id: scan.orgId,
+          ...(scan.template ? { templates: [scan.template] } : {}),
+        }),
+      })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) {
+        toast.dismiss(toastId)
+        toast.error(data?.error ?? data?.message ?? "Rescan failed to start")
+        return
+      }
+      const jobId = data?.jobId ?? data?.job_id ?? data?.id
+      if (!jobId) {
+        toast.dismiss(toastId)
+        toast.error("No job ID returned")
+        return
+      }
+      toast.dismiss(toastId)
+      toast.info("Rescan running…", { description: "Polling every 10 seconds." })
+
+      const maxPollAttempts = 180
+      let pollAttempts = 0
+      let jobFailed = false
+      let resultScan: Scan | null = null
+
+      while (pollAttempts < maxPollAttempts) {
+        await new Promise((r) => setTimeout(r, 10000))
+        try {
+          const jobRes = await fetch(
+            `/api/scans/jobs/${encodeURIComponent(String(jobId))}?t=${Date.now()}`,
+            {
+              method: "GET",
+              headers: { Accept: "application/json", "Cache-Control": "no-cache", Pragma: "no-cache" },
+              cache: "no-store",
+            }
+          )
+          if (!jobRes.ok) continue
+          const jobData = await jobRes.json()
+          const raw = jobData?.status ?? jobData?.state ?? jobData?.job?.status ?? "pending"
+          const normalized = String(raw).toLowerCase()
+
+          if (normalized === "completed" || normalized === "complete" || normalized === "success") {
+            const scanFromJob =
+              jobData?.scan ??
+              jobData?.result ??
+              jobData?.data ??
+              (Array.isArray(jobData?.scans) ? jobData.scans[0] : null)
+            if (scanFromJob && typeof scanFromJob === "object" && (scanFromJob.id != null || scanFromJob.findings)) {
+              resultScan = scanFromJob as Scan
+            }
+            if (!resultScan) {
+              const list = await fetch("/api/scans", {
+                method: "GET",
+                headers: { Accept: "application/json" },
+                cache: "no-store",
+              })
+                .then((r) => r.json().catch(() => ({})))
+                .then((d) => (Array.isArray(d) ? d : d?.data ?? d?.scans ?? []))
+              const scanId = jobData?.scanId ?? jobData?.scan_id ?? jobData?.id
+              const found = scanId
+                ? list.find((s: Scan) => s.id === Number(scanId) || String(s.id) === String(scanId))
+                : list.find(
+                    (s: Scan) =>
+                      s.asset_value === scan.asset_value &&
+                      (s.template === scan.template || !scan.template)
+                  )
+              resultScan = found ?? (list.length ? (list as Scan[]).slice(-1)[0] : null)
+            }
+            break
+          }
+          if (normalized === "failed" || normalized === "error") {
+            toast.error(jobData?.message ?? jobData?.error ?? "Rescan failed")
+            jobFailed = true
+            break
+          }
+        } catch {
+          // continue polling
+        }
+        pollAttempts++
+      }
+
+      if (jobFailed) {
+        setRescanning(false)
+        return
+      }
+      if (pollAttempts >= maxPollAttempts) {
+        toast.warning("Rescan still in progress. The page will not auto-update.")
+        setRescanning(false)
+        return
+      }
+
+      if (resultScan) {
+        setScan(resultScan)
+        const listRes = await fetch("/api/scans", { method: "GET", headers: { Accept: "application/json" }, cache: "no-store" })
+        const listData = await listRes.json().catch(() => ({}))
+        const list = Array.isArray(listData) ? listData : listData?.data ?? listData?.scans ?? []
+        const updated = list.find((s: Scan) => s.id === resultScan!.id) ?? resultScan
+        setScan(updated)
+        const next = list.some((s: Scan) => s.id === resultScan!.id) ? list : [...list, resultScan]
+        setCachedScans("", next)
+        if (scan.orgId != null) setCachedScans(String(scan.orgId), next.filter((s: Scan) => s.orgId === scan.orgId))
+        toast.success("Rescan completed. Results updated.")
+      } else {
+        toast.warning("Rescan completed but result could not be loaded. Refreshing list.")
+        const listRes = await fetch("/api/scans", { method: "GET", headers: { Accept: "application/json" }, cache: "no-store" })
+        const listData = await listRes.json().catch(() => ({}))
+        const list = Array.isArray(listData) ? listData : listData?.data ?? listData?.scans ?? []
+        setCachedScans("", list)
+        const numId = Number(id)
+        const found = list.find((s: Scan) => s.id === numId || String(s.id) === id) ?? null
+        if (found) setScan(found)
+      }
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : "Rescan failed"
+      toast.error(msg)
+    } finally {
+      setRescanning(false)
+    }
+  }
 
   useEffect(() => {
     if (!id) return
@@ -142,9 +274,21 @@ export default function IssueDetailPage() {
                 <Badge variant="outline" className="font-normal">{taxonomy.exposure_domain}</Badge>
               )}
             </div>
-            <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-balance">
-              {taxonomy?.issue_name ?? "Finding"}
-            </h1>
+            <div className="flex flex-wrap items-center justify-between gap-4">
+              <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-balance">
+                {taxonomy?.issue_name ?? "Finding"}
+              </h1>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={handleRescan}
+                disabled={rescanning}
+                className="shrink-0"
+              >
+                <RefreshCw className={`mr-2 h-4 w-4 ${rescanning ? "animate-spin" : ""}`} />
+                Rescan
+              </Button>
+            </div>
             <p className="mt-2 text-muted-foreground break-all font-medium">
               {scan.asset_value}
             </p>

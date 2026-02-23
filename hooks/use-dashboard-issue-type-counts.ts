@@ -5,6 +5,7 @@ import { useCubeSightUI } from "@/hooks/use-cubesight-ui"
 import { useOrganizations } from "@/hooks/use-organizations"
 import { getCachedScansOrDeriveFromAll, getOrFetchScans, setCachedScans } from "@/app/issues/scans-cache"
 import type { Scan } from "@/app/issues/types"
+import { scanHasScore } from "@/app/issues/utils"
 
 /**
  * Returns live issue (scan/finding) counts grouped by issue type for the dashboard.

@@ -168,8 +168,6 @@ const columnsByType: Record<AssetTypeId, ColumnDef[]> = {
     { key: "identity", label: "IP Address", className: "w-[200px]" },
     { key: "organization", label: "Organization", className: "w-[200px] min-w-[180px]" },
     { key: "resolvedHostnames", label: "Resolved Hostname(s)", className: "w-[240px] min-w-[200px]" },
-    { key: "country", label: "Country", className: "w-[120px] min-w-[100px]" },
-    { key: "asnOrg", label: "ASN Owner", className: "w-[180px] min-w-[160px]" },
     { key: "lastSeen", label: "Last Seen", className: "w-[120px] min-w-[110px]" },
   ],
   portsServices: [
@@ -1509,6 +1507,20 @@ export default function AssetsPage() {
           onClose={handleCloseDrawer}
           ipsList={Array.isArray(ipsRes?.data) ? ipsRes.data : undefined}
           portsList={Array.isArray(portsServicesRes?.data) ? portsServicesRes.data : undefined}
+          assetListsByType={{
+            domains: Array.isArray(domainsRes?.data) ? domainsRes.data : [],
+            hosts: Array.isArray(hostsRes?.data) ? hostsRes.data : [],
+            ips: Array.isArray(ipsRes?.data) ? ipsRes.data : [],
+            portsServices: Array.isArray(portsServicesRes?.data) ? portsServicesRes.data : [],
+            certificates: Array.isArray(certificatesRes?.data) ? certificatesRes.data : [],
+            webAssets: Array.isArray(webAssetsRes?.data) ? webAssetsRes.data : [],
+            technologies: Array.isArray(technologiesRes?.data) ? technologiesRes.data : [],
+            dns: Array.isArray(dnsRes?.data) ? dnsRes.data : [],
+            bins: Array.isArray(binsRes?.data) ? binsRes.data : [],
+            executives: Array.isArray(executivesRes?.data) ? executivesRes.data : [],
+            thirdPartyWebsites: Array.isArray(thirdPartyWebsitesRes?.data) ? thirdPartyWebsitesRes.data : [],
+            social: Array.isArray(socialRes?.data) ? socialRes.data : [],
+          }}
         />
       )}
       
@@ -2626,7 +2638,23 @@ function HostnamePortTabs({ tcpPorts, udpPorts }: { tcpPorts: string[]; udpPorts
   )
 }
 
-const AssetDetailDrawer = React.memo(({ asset, assetType, onClose, ipsList, portsList }: { asset: AssetRow; assetType?: AssetTypeId; onClose: () => void; ipsList?: any[]; portsList?: any[] }) => {
+const ASSET_TYPE_TO_TAB: Record<string, AssetTypeId> = {
+  website: "webAssets",
+  domain: "domains",
+  hostname: "hosts",
+  host: "hosts",
+  ip: "ips",
+  "ports-services": "portsServices",
+  certificate: "certificates",
+  technologies: "technologies",
+  dns: "dns",
+  bin: "bins",
+  executive: "executives",
+  "third-party-website": "thirdPartyWebsites",
+  social: "social",
+}
+
+const AssetDetailDrawer = React.memo(({ asset, assetType, onClose, ipsList, portsList, assetListsByType }: { asset: AssetRow; assetType?: AssetTypeId; onClose: () => void; ipsList?: any[]; portsList?: any[]; assetListsByType?: Partial<Record<AssetTypeId, any[]>> }) => {
   const inferredDomain = asset.detail?.metadata?.some((m: any) => m.label === "Domain") ||
     (asset as any).domainStatus !== undefined
   const inferredHostname = asset.detail?.metadata?.some((m: any) => m.label === "Hostname") ||
@@ -3628,45 +3656,29 @@ const AssetDetailDrawer = React.memo(({ asset, assetType, onClose, ipsList, port
                 )
               })()}
 
-              {/* Associated Assets */}
+              {/* Associated asset (matches asset_id + asset_type) */}
               {(() => {
-                const hostnames = getArrayField((asset as any).hostnames)
-                const tags = getArrayField((asset as any).tags)
-                
+                const techAssetId = (asset as any).assetId != null ? String((asset as any).assetId) : (asset as any).asset_id != null ? String((asset as any).asset_id) : ""
+                const techAssetType = getStringField((asset as any).assetType) || getStringField((asset as any).asset_type) || ""
+                const tabId = techAssetType ? (ASSET_TYPE_TO_TAB[techAssetType.toLowerCase()] ?? (techAssetType as AssetTypeId)) : null
+                const list: any[] = tabId && assetListsByType?.[tabId] ? (assetListsByType[tabId] ?? []) : []
+                const associatedAsset = techAssetId && list.length > 0
+                  ? list.find((a: any) => String(a?.id) === techAssetId || Number(a?.id) === Number(techAssetId))
+                  : null
+                const associatedName = associatedAsset
+                  ? (associatedAsset.website_url ?? associatedAsset.url ?? associatedAsset.hostname ?? associatedAsset.domain_name ?? associatedAsset.name ?? associatedAsset.ip_address ?? `ID ${associatedAsset.id}`)
+                  : null
+                if (!associatedName) return null
                 return (
                   <Card>
                     <CardHeader>
-                      <CardTitle className="text-base">Associated Assets</CardTitle>
+                      <CardTitle className="text-base">Associated asset</CardTitle>
                     </CardHeader>
-                    <CardContent className="space-y-4 text-sm">
-                      <div>
-                        <p className="text-xs uppercase text-muted-foreground mb-2">Hostnames</p>
-                        {hostnames.length > 0 ? (
-                          <div className="flex flex-wrap gap-2">
-                            {hostnames.map((host: any, idx: number) => (
-                              <Badge key={idx} variant="outline" className="font-mono text-xs">
-                                {typeof host === 'string' ? host : host.hostname || JSON.stringify(host)}
-                              </Badge>
-                            ))}
-                          </div>
-                        ) : (
-                          <span className="text-muted-foreground">-</span>
-                        )}
-                      </div>
-                      <div>
-                        <p className="text-xs uppercase text-muted-foreground mb-2">Tags</p>
-                        {tags.length > 0 ? (
-                          <div className="flex flex-wrap gap-2">
-                            {tags.map((tag: any, idx: number) => (
-                              <Badge key={idx} variant="outline">
-                                {typeof tag === 'string' ? tag : JSON.stringify(tag)}
-                              </Badge>
-                            ))}
-                          </div>
-                        ) : (
-                          <span className="text-muted-foreground">-</span>
-                        )}
-                      </div>
+                    <CardContent className="space-y-1">
+                      <p className="text-sm font-medium truncate" title={associatedName}>{associatedName}</p>
+                      {techAssetType && (
+                        <p className="text-xs text-muted-foreground">Type: {techAssetType}</p>
+                      )}
                     </CardContent>
                   </Card>
                 )
