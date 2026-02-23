@@ -8,6 +8,9 @@ export type DashboardAssetCounts = {
   hosts: number
   ips: number
   portsServices: number
+  /** Sum of domains + hosts + ips + portsServices (for Latest Assets card) */
+  totalFour: number
+  /** Sum of ALL asset tabs (all 12 types) for Total Assets Overview center bubble */
   total: number
 }
 
@@ -40,8 +43,8 @@ function filterByOrgIds<T extends Record<string, unknown>>(list: T[], orgIds: st
 }
 
 /**
- * Lightweight hook for dashboard only: fetches asset counts for 4 types in one batch.
- * Does not use Redux. Use when you only need counts (e.g. AssetsOverviewCard, LatestAssetsCard).
+ * Lightweight hook for dashboard only: fetches asset counts for all tabs in one batch.
+ * Total = sum of all 12 asset types (for Total Assets Overview). Latest Assets card uses the first 4.
  */
 export function useDashboardAssetCounts(orgIds: string[] | undefined): {
   counts: DashboardAssetCounts
@@ -53,6 +56,7 @@ export function useDashboardAssetCounts(orgIds: string[] | undefined): {
     hosts: 0,
     ips: 0,
     portsServices: 0,
+    totalFour: 0,
     total: 0,
   })
 
@@ -66,32 +70,68 @@ export function useDashboardAssetCounts(orgIds: string[] | undefined): {
       apiClient.getHostnames(),
       apiClient.getIps(),
       apiClient.getOpenPorts(),
+      apiClient.getCertificates(),
+      apiClient.getWebsites(),
+      apiClient.getTechnologies(),
+      apiClient.getDnsRecords(),
+      apiClient.getCardBins(),
+      apiClient.getExecutives(),
+      apiClient.getThirdPartyWebsites(),
+      apiClient.getSocialMediaProfiles(),
     ])
-      .then(([dRes, hRes, iRes, pRes]) => {
+      .then(([dRes, hRes, iRes, pRes, cRes, wRes, tRes, dnRes, bRes, eRes, tpRes, sRes]) => {
         if (aborted) return
-        const dList = filterByOrgIds(extractList(dRes) as Record<string, unknown>[], orgIds)
-        const hList = filterByOrgIds(extractList(hRes) as Record<string, unknown>[], orgIds)
-        const iList = filterByOrgIds(extractList(iRes) as Record<string, unknown>[], orgIds)
-        const pList = filterByOrgIds(extractList(pRes) as Record<string, unknown>[], orgIds)
-        const domains = dList.length
-        const hosts = hList.length
-        const ips = iList.length
-        const portsServices = pList.length
+        const toLen = (res: { data?: unknown }) =>
+          filterByOrgIds(extractList(res) as Record<string, unknown>[], orgIds).length
+        const domains = toLen(dRes)
+        const hosts = toLen(hRes)
+        const ips = toLen(iRes)
+        const portsServices = toLen(pRes)
+        const certificates = toLen(cRes)
+        const webAssets = toLen(wRes)
+        const technologies = toLen(tRes)
+        const dns = toLen(dnRes)
+        const bins = toLen(bRes)
+        const executives = toLen(eRes)
+        const thirdPartyWebsites = toLen(tpRes)
+        const social = toLen(sRes)
+        const totalFour = domains + hosts + ips + portsServices
+        const total =
+          totalFour +
+          certificates +
+          webAssets +
+          technologies +
+          dns +
+          bins +
+          executives +
+          thirdPartyWebsites +
+          social
         setCounts({
           domains,
           hosts,
           ips,
           portsServices,
-          total: domains + hosts + ips + portsServices,
+          totalFour,
+          total,
         })
       })
       .catch(() => {
-        if (!aborted) setCounts({ domains: 0, hosts: 0, ips: 0, portsServices: 0, total: 0 })
+        if (!aborted)
+          setCounts({
+            domains: 0,
+            hosts: 0,
+            ips: 0,
+            portsServices: 0,
+            totalFour: 0,
+            total: 0,
+          })
       })
       .finally(() => {
         if (!aborted) setLoading(false)
       })
-    return () => { aborted = true }
+    return () => {
+      aborted = true
+    }
   }, [orgIdsKey])
 
   return { counts, loading }

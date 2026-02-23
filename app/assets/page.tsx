@@ -3591,7 +3591,6 @@ const AssetDetailDrawer = React.memo(({ asset, assetType, onClose, ipsList, port
                 const productName = getStringField((asset as any).productName) || asset.name
                 const productVersion = getStringField((asset as any).productVersion)
                 const cpe = getStringField((asset as any).cpe)
-                const assetId = getStringField((asset as any).assetId)
                 const coverage = getStringField((asset as any).coverage)
                 const stack = getStringField((asset as any).stack)
                 
@@ -3623,12 +3622,6 @@ const AssetDetailDrawer = React.memo(({ asset, assetType, onClose, ipsList, port
                         <div className="flex items-center justify-between">
                           <span className="text-muted-foreground">Stack</span>
                           <span className="font-medium">{stack}</span>
-                        </div>
-                      )}
-                      {assetId && (
-                        <div className="flex items-center justify-between">
-                          <span className="text-muted-foreground">Asset ID</span>
-                          <span className="font-medium font-mono text-xs">{assetId}</span>
                         </div>
                       )}
                     </CardContent>
