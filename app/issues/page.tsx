@@ -28,6 +28,20 @@ import { scanHasScore } from "./utils"
 const SEVERITY_OPTIONS = ["All", "Critical", "High", "Medium", "Low", "Informational"] as const
 const STATUS_OPTIONS = ["All", "Running", "Completed", "Failed"] as const
 
+/** Display label for asset_type in the filter dropdown (e.g. ip → IP, website → Website). */
+function assetTypeLabel(value: string): string {
+  const v = value.trim().toLowerCase()
+  const labels: Record<string, string> = {
+    domain: "Domain",
+    hostname: "Hostname",
+    ip: "IP",
+    website: "Website",
+    certificate: "Certificate",
+    web_asset: "Website",
+  }
+  return labels[v] ?? value.charAt(0).toUpperCase() + value.slice(1).toLowerCase()
+}
+
 export default function IssuesPage() {
   const router = useRouter()
   const searchParams = useSearchParams()
@@ -86,6 +100,7 @@ export default function IssuesPage() {
   const [exposureVectorFilter, setExposureVectorFilter] = useState<string>("All")
   const [severityFilter, setSeverityFilter] = useState<string>("All")
   const [statusFilter, setStatusFilter] = useState<string>("All")
+  const [assetTypeFilter, setAssetTypeFilter] = useState<string>("All")
   const [dateFrom, setDateFrom] = useState<string>("")
   const [dateTo, setDateTo] = useState<string>("")
   const [showAdvancedFilters, setShowAdvancedFilters] = useState(false)
@@ -109,6 +124,15 @@ export default function IssuesPage() {
     scansWithScore.forEach((s) => {
       const v = s.issues_taxonomy?.exposure_vector ?? s.issues_taxonomy?.exposure_domain
       if (v && String(v).trim()) set.add(String(v).trim())
+    })
+    return Array.from(set).sort()
+  }, [scansWithScore])
+
+  const uniqueAssetTypes = useMemo(() => {
+    const set = new Set<string>()
+    scansWithScore.forEach((s) => {
+      const t = s.asset_type
+      if (t && String(t).trim()) set.add(String(t).trim())
     })
     return Array.from(set).sort()
   }, [scansWithScore])
@@ -140,6 +164,11 @@ export default function IssuesPage() {
         const wantStatus = statusFilter.toLowerCase()
         if (scanStatus !== wantStatus) return false
       }
+      if (assetTypeFilter !== "All") {
+        const at = (scan.asset_type ?? "").trim().toLowerCase()
+        const want = assetTypeFilter.trim().toLowerCase()
+        if (at !== want) return false
+      }
       const scanDate = scan.completedAt ?? scan.startedAt ?? ""
       if (dateFrom || dateTo) {
         if (!scanDate) return false
@@ -158,7 +187,7 @@ export default function IssuesPage() {
       }
       return true
     })
-  }, [scansWithScore, assetSearch, issueTypeFilter, exposureVectorFilter, severityFilter, statusFilter, dateFrom, dateTo])
+  }, [scansWithScore, assetSearch, issueTypeFilter, exposureVectorFilter, severityFilter, statusFilter, assetTypeFilter, dateFrom, dateTo])
 
   const totalPages = Math.ceil(filteredScans.length / itemsPerPage)
   const startIndex = (currentPage - 1) * itemsPerPage
@@ -175,6 +204,7 @@ export default function IssuesPage() {
     setExposureVectorFilter("All")
     setSeverityFilter("All")
     setStatusFilter("All")
+    setAssetTypeFilter("All")
     setDateFrom("")
     setDateTo("")
     setShowAdvancedFilters(false)
@@ -182,7 +212,7 @@ export default function IssuesPage() {
 
   useEffect(() => {
     setCurrentPage(1)
-  }, [assetSearch, issueTypeFilter, exposureVectorFilter, severityFilter, statusFilter, dateFrom, dateTo])
+  }, [assetSearch, issueTypeFilter, exposureVectorFilter, severityFilter, statusFilter, assetTypeFilter, dateFrom, dateTo])
 
   // Sync initial filters from URL (e.g. /issues?severity=Critical or ?status=running)
   useEffect(() => {
@@ -335,6 +365,19 @@ export default function IssuesPage() {
                     </div>
                   </PopoverContent>
                 </Popover>
+                <Select value={assetTypeFilter} onValueChange={setAssetTypeFilter}>
+                  <SelectTrigger className="h-9 w-[160px]">
+                    <SelectValue placeholder="Asset type" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="All">All</SelectItem>
+                    {uniqueAssetTypes.map((t) => (
+                      <SelectItem key={t} value={t}>
+                        {assetTypeLabel(t)}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
                 <Select value={exposureVectorFilter} onValueChange={setExposureVectorFilter}>
                   <SelectTrigger className="h-9 w-[180px]">
                     <Filter className="mr-2 h-3.5 w-3.5 text-muted-foreground" />
@@ -401,6 +444,7 @@ export default function IssuesPage() {
                     setExposureVectorFilter("All")
                     setSeverityFilter("All")
                     setStatusFilter("All")
+                    setAssetTypeFilter("All")
                     setDateFrom("")
                     setDateTo("")
                   }}
