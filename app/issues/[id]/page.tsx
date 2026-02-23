@@ -6,11 +6,12 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Separator } from "@/components/ui/separator"
-import { ArrowLeft, AlertTriangle, Calendar, FileText } from "lucide-react"
+import { ArrowLeft, Calendar, FileText, ShieldAlert, Wrench, ListChecks } from "lucide-react"
 import Link from "next/link"
 import { useParams } from "next/navigation"
-import { useCallback, useEffect, useState } from "react"
+import { useEffect, useState } from "react"
 import type { Scan, ScanFinding } from "../types"
+import { getCachedScanById } from "../scans-cache"
 
 function getSeverityBadge(severity: string) {
   const s = (severity ?? "").toLowerCase()
@@ -37,17 +38,22 @@ function getSeverityBadge(severity: string) {
 export default function IssueDetailPage() {
   const params = useParams()
   const id = params?.id as string
-  const [scan, setScan] = useState<Scan | null>(null)
-  const [loading, setLoading] = useState(true)
+  const cachedScan = id ? getCachedScanById(id) : null
+  const [scan, setScan] = useState<Scan | null>(cachedScan)
+  const [loading, setLoading] = useState(!cachedScan)
   const [error, setError] = useState<string | null>(null)
 
-  const fetchScan = useCallback(() => {
+  useEffect(() => {
     if (!id) return
+    const fromCache = getCachedScanById(id)
+    if (fromCache) {
+      setScan(fromCache)
+      setLoading(false)
+      return
+    }
     setLoading(true)
     setError(null)
-    const query = new URLSearchParams()
-    query.set("org_id", "")
-    fetch(`/api/scans?${query.toString()}`, { method: "GET", headers: { Accept: "application/json" }, cache: "no-store" })
+    fetch("/api/scans", { method: "GET", headers: { Accept: "application/json" }, cache: "default" })
       .then((res) => res.json().catch(() => ({})))
       .then((data) => {
         const list = Array.isArray(data) ? data : []
@@ -62,10 +68,6 @@ export default function IssueDetailPage() {
       })
       .finally(() => setLoading(false))
   }, [id])
-
-  useEffect(() => {
-    fetchScan()
-  }, [fetchScan])
 
   if (loading) {
     return (
@@ -101,133 +103,140 @@ export default function IssueDetailPage() {
     )
   }
 
-  const severityFromFindings =
-    scan.findings?.[0]?.info?.severity ?? (scan.findings?.length ? "—" : null)
+  const taxonomy = scan.issues_taxonomy
+  const severity =
+    taxonomy?.severity ?? scan.findings?.[0]?.info?.severity ?? (scan.findings?.length ? "—" : null)
 
   return (
     <div className="flex min-h-screen">
       <NavSidebar />
       <div className="md:ml-64 flex-1 w-full">
         <TopHeader />
-        <main className="p-4 sm:p-6">
+        <main className="p-4 sm:p-6 max-w-6xl mx-auto">
           <Link href="/issues">
-            <Button variant="ghost" className="mb-4">
+            <Button variant="ghost" size="sm" className="mb-4 -ml-2 text-muted-foreground hover:text-foreground">
               <ArrowLeft className="mr-2 h-4 w-4" />
               Back to Findings
             </Button>
           </Link>
 
-          {/* Header: main finding + asset */}
-          <div className="mb-6">
-            <div className="flex flex-wrap items-center gap-2 mb-1">
-              <span className="font-mono text-xs text-muted-foreground">#{scan.id}</span>
-              {severityFromFindings != null && getSeverityBadge(severityFromFindings)}
-              <Badge variant="outline">{scan.asset_type}</Badge>
+          {/* Hero: title + asset + badges */}
+          <header className="mb-8">
+            <div className="flex flex-wrap items-center gap-2 text-sm mb-3">
+              {severity != null && getSeverityBadge(severity)}
               <Badge
                 variant="outline"
                 className={
                   scan.status === "completed"
-                    ? "text-green-600"
+                    ? "text-green-600 border-green-600/50"
                     : scan.status === "failed"
-                      ? "text-destructive"
+                      ? "text-destructive border-destructive/50"
                       : scan.status === "running"
-                        ? "text-amber-600"
+                        ? "text-amber-600 border-amber-600/50"
                         : ""
                 }
               >
                 {scan.status}
               </Badge>
+              {taxonomy?.exposure_domain && (
+                <Badge variant="outline" className="font-normal">{taxonomy.exposure_domain}</Badge>
+              )}
             </div>
-            <h1 className="text-xl sm:text-2xl font-bold text-balance">
-              {scan.issue_key.replace(/-/g, " ")}
+            <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-balance">
+              {taxonomy?.issue_name ?? "Finding"}
             </h1>
-            <p className="mt-1 text-sm text-muted-foreground font-mono break-all">
+            <p className="mt-2 text-muted-foreground break-all font-medium">
               {scan.asset_value}
             </p>
-          </div>
-
-          {/* Summary row */}
-          <div className="mb-6 grid gap-3 grid-cols-2 sm:grid-cols-4">
-            <Card>
-              <CardContent className="p-4">
-                <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide">Status</p>
-                <p
-                  className={`mt-1 text-sm font-semibold ${
-                    scan.status === "completed"
-                      ? "text-green-600"
-                      : scan.status === "failed"
-                        ? "text-destructive"
-                        : scan.status === "running"
-                          ? "text-amber-600"
-                          : ""
-                  }`}
-                >
-                  {scan.status}
-                </p>
-              </CardContent>
-            </Card>
-            <Card>
-              <CardContent className="p-4">
-                <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide">Score</p>
-                <p className="mt-1 text-sm font-semibold font-mono tabular-nums">
-                  {scan.finding_score != null ? scan.finding_score : "—"}
-                </p>
-              </CardContent>
-            </Card>
-            <Card>
-              <CardContent className="p-4">
-                <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide">Org</p>
-                <p className="mt-1 text-sm font-mono">{scan.orgId}</p>
-              </CardContent>
-            </Card>
-            <Card>
-              <CardContent className="p-4">
-                <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide">Completed</p>
-                <p className="mt-1 text-sm">
-                  {scan.completedAt
-                    ? new Date(scan.completedAt).toLocaleString()
-                    : scan.startedAt
-                      ? "In progress"
-                      : "—"}
-                </p>
-              </CardContent>
-            </Card>
-          </div>
+            {taxonomy?.issue_type && (
+              <p className="mt-1 text-sm text-muted-foreground">
+                {taxonomy.issue_type}
+                {taxonomy.exposure_vector ? ` · ${taxonomy.exposure_vector}` : ""}
+              </p>
+            )}
+          </header>
 
           <div className="grid gap-6 lg:grid-cols-3">
             <div className="space-y-6 lg:col-span-2">
-              {/* Finding details (impact, remediation) – primary content */}
+              {/* Impact */}
+              {taxonomy?.impact && (taxonomy.impact.summary || taxonomy.impact.details) && (
+                <Card>
+                  <CardHeader className="pb-2">
+                    <CardTitle className="text-base flex items-center gap-2">
+                      <ShieldAlert className="h-4 w-4 text-amber-500" />
+                      Impact
+                    </CardTitle>
+                  </CardHeader>
+                  <CardContent className="space-y-2 text-sm">
+                    {taxonomy.impact.summary && (
+                      <p className="font-medium">{taxonomy.impact.summary}</p>
+                    )}
+                    {taxonomy.impact.details && (
+                      <p className="text-muted-foreground leading-relaxed">{taxonomy.impact.details}</p>
+                    )}
+                  </CardContent>
+                </Card>
+              )}
+
+              {/* Remediation */}
+              {taxonomy?.remediation && (
+                <Card>
+                  <CardHeader className="pb-2">
+                    <CardTitle className="text-base flex items-center gap-2">
+                      <Wrench className="h-4 w-4 text-green-600" />
+                      Remediation
+                    </CardTitle>
+                  </CardHeader>
+                  <CardContent className="space-y-3 text-sm">
+                    {taxonomy.remediation.summary && (
+                      <p className="font-medium">{taxonomy.remediation.summary}</p>
+                    )}
+                    {taxonomy.remediation.steps && taxonomy.remediation.steps.length > 0 && (
+                      <ol className="list-decimal list-inside space-y-1.5 text-muted-foreground">
+                        {taxonomy.remediation.steps.map((step, i) => (
+                          <li key={i} className="pl-1">{step}</li>
+                        ))}
+                      </ol>
+                    )}
+                    {taxonomy.remediation.validation_steps && taxonomy.remediation.validation_steps.length > 0 && (
+                      <div className="pt-2 border-t">
+                        <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide mb-1.5">Validation</p>
+                        <ul className="list-disc list-inside space-y-0.5 text-muted-foreground text-xs">
+                          {taxonomy.remediation.validation_steps.map((step, i) => (
+                            <li key={i}>{step}</li>
+                          ))}
+                        </ul>
+                      </div>
+                    )}
+                  </CardContent>
+                </Card>
+              )}
+
+              {/* Scan results (findings array) */}
               {scan.findings && scan.findings.length > 0 && (
                 <Card>
-                  <CardHeader>
-                    <CardTitle className="text-base">Finding details</CardTitle>
-                    <p className="text-sm text-muted-foreground">
-                      {scan.findings.length} result{scan.findings.length !== 1 ? "s" : ""} from this scan
-                    </p>
+                  <CardHeader className="pb-2">
+                    <CardTitle className="text-base flex items-center gap-2">
+                      <ListChecks className="h-4 w-4 text-muted-foreground" />
+                      Scan results
+                      <span className="text-sm font-normal text-muted-foreground">
+                        ({scan.findings.length})
+                      </span>
+                    </CardTitle>
                   </CardHeader>
                   <CardContent className="space-y-4">
                     {scan.findings.map((finding: ScanFinding, idx: number) => (
-                      <div key={idx} className="rounded-lg border bg-muted/30 p-4 space-y-3">
-                        {finding.info?.name && (
-                          <p className="font-medium">{finding.info.name}</p>
-                        )}
-                        {finding.info?.severity && (
-                          <div>{getSeverityBadge(finding.info.severity)}</div>
-                        )}
+                      <div key={idx} className="rounded-lg border bg-muted/20 p-4 space-y-2">
+                        {finding.info?.name && <p className="font-medium">{finding.info.name}</p>}
+                        {finding.info?.severity && getSeverityBadge(finding.info.severity)}
                         {finding.info?.description && (
                           <p className="text-sm text-muted-foreground">{finding.info.description}</p>
                         )}
                         {finding.info?.impact && (
-                          <div>
-                            <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide mb-1">Impact</p>
-                            <p className="text-sm">{finding.info.impact}</p>
-                          </div>
+                          <p className="text-sm"><span className="text-muted-foreground">Impact:</span> {finding.info.impact}</p>
                         )}
                         {finding.info?.remediation && (
-                          <div>
-                            <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide mb-1">Remediation</p>
-                            <p className="text-sm">{finding.info.remediation}</p>
-                          </div>
+                          <p className="text-sm"><span className="text-muted-foreground">Remediation:</span> {finding.info.remediation}</p>
                         )}
                         {finding.host && (
                           <p className="text-xs font-mono text-muted-foreground">Host: {finding.host}</p>
@@ -238,28 +247,22 @@ export default function IssueDetailPage() {
                 </Card>
               )}
 
-              {/* Scan / technical details */}
+              {/* Asset & errors (client-relevant only) */}
               <Card>
-                <CardHeader>
+                <CardHeader className="pb-2">
                   <CardTitle className="text-base flex items-center gap-2">
-                    <FileText className="h-4 w-4" />
-                    Scan info
+                    <FileText className="h-4 w-4 text-muted-foreground" />
+                    Details
                   </CardTitle>
                 </CardHeader>
                 <CardContent className="space-y-3">
-                  <div className="grid gap-2 sm:grid-cols-[120px_1fr] text-sm">
-                    <span className="text-muted-foreground">Template</span>
-                    <span className="font-mono break-all">{scan.template || "—"}</span>
-                    <span className="text-muted-foreground">Issue key</span>
-                    <span className="font-mono">{scan.issue_key}</span>
-                    <span className="text-muted-foreground">Asset ID</span>
-                    <span className="font-mono">{scan.asset_id}</span>
-                    <span className="text-muted-foreground">Asset value</span>
-                    <span className="font-mono break-all">{scan.asset_value}</span>
-                  </div>
+                  <dl className="grid gap-x-4 gap-y-1.5 sm:grid-cols-[120px_1fr] text-sm">
+                    <dt className="text-muted-foreground">Asset</dt>
+                    <dd className="font-mono break-all">{scan.asset_value || "—"}</dd>
+                  </dl>
                   {scan.error && (
-                    <div className="mt-3 rounded-md bg-destructive/10 border border-destructive/20 p-3">
-                      <p className="text-xs font-medium text-destructive uppercase tracking-wide mb-1">Error</p>
+                    <div className="rounded-lg bg-destructive/10 border border-destructive/20 p-3 mt-2">
+                      <p className="text-xs font-medium text-destructive mb-1">Error</p>
                       <p className="text-sm text-destructive">{scan.error}</p>
                     </div>
                   )}
@@ -267,34 +270,64 @@ export default function IssueDetailPage() {
               </Card>
             </div>
 
-            {/* Sidebar: timeline + ids */}
-            <div className="space-y-6">
+            {/* Sidebar */}
+            <div className="space-y-6 lg:sticky lg:top-6 lg:self-start">
               <Card>
-                <CardHeader>
+                <CardHeader className="pb-2">
+                  <CardTitle className="text-base">Overview</CardTitle>
+                </CardHeader>
+                <CardContent className="space-y-3 text-sm">
+                  <div className="flex justify-between gap-2">
+                    <span className="text-muted-foreground">Status</span>
+                    <span
+                      className={
+                        scan.status === "completed"
+                          ? "text-green-600 font-medium"
+                          : scan.status === "failed"
+                            ? "text-destructive font-medium"
+                            : scan.status === "running"
+                              ? "text-amber-600 font-medium"
+                              : "font-medium"
+                      }
+                    >
+                      {scan.status}
+                    </span>
+                  </div>
+                  <Separator />
+                  <div className="flex justify-between gap-2">
+                    <span className="text-muted-foreground">Score</span>
+                    <span className="font-mono tabular-nums">{scan.finding_score ?? "—"}</span>
+                  </div>
+                  <Separator />
+                  <div className="flex justify-between gap-2">
+                    <span className="text-muted-foreground">Completed</span>
+                    <span>
+                      {scan.completedAt
+                        ? new Date(scan.completedAt).toLocaleString()
+                        : scan.startedAt
+                          ? "In progress"
+                          : "—"}
+                    </span>
+                  </div>
+                </CardContent>
+              </Card>
+
+              <Card>
+                <CardHeader className="pb-2">
                   <CardTitle className="text-base flex items-center gap-2">
-                    <Calendar className="h-4 w-4" />
+                    <Calendar className="h-4 w-4 text-muted-foreground" />
                     Timeline
                   </CardTitle>
                 </CardHeader>
                 <CardContent className="space-y-2 text-sm">
                   <div className="flex justify-between gap-2">
-                    <span className="text-muted-foreground">Started</span>
+                    <span className="text-muted-foreground">Detected</span>
                     <span>{scan.startedAt ? new Date(scan.startedAt).toLocaleString() : "—"}</span>
                   </div>
                   <Separator />
                   <div className="flex justify-between gap-2">
                     <span className="text-muted-foreground">Completed</span>
                     <span>{scan.completedAt ? new Date(scan.completedAt).toLocaleString() : "—"}</span>
-                  </div>
-                  <Separator />
-                  <div className="flex justify-between gap-2">
-                    <span className="text-muted-foreground">Created</span>
-                    <span>{scan.createdAt ? new Date(scan.createdAt).toLocaleString() : "—"}</span>
-                  </div>
-                  <Separator />
-                  <div className="flex justify-between gap-2">
-                    <span className="text-muted-foreground">Updated</span>
-                    <span>{scan.updatedAt ? new Date(scan.updatedAt).toLocaleString() : "—"}</span>
                   </div>
                 </CardContent>
               </Card>

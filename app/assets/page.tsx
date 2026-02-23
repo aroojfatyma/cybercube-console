@@ -156,17 +156,13 @@ const columnsByType: Record<AssetTypeId, ColumnDef[]> = {
   domains: [
     { key: "identity", label: "Domain Name", className: "w-[280px]" },
     { key: "organization", label: "Organization", className: "w-[200px] min-w-[180px]" },
-    { key: "registrar", label: "Registrar", className: "w-[160px] min-w-[140px]" },
     { key: "ipAddress", label: "IP Address", className: "w-[140px] min-w-[120px]" },
-    { key: "creationDate", label: "Creation Date", className: "w-[120px] min-w-[110px]" },
     { key: "firstSeen", label: "First Seen", className: "w-[120px] min-w-[110px]" },
-    { key: "expirationDate", label: "Expiry Date", className: "w-[120px] min-w-[110px]" },
   ],
   hosts: [
     { key: "identity", label: "Hostname", className: "w-[280px]" },
     { key: "organization", label: "Organization", className: "w-[200px] min-w-[180px]" },
     { key: "domain", label: "Parent Domain", className: "w-[220px] min-w-[180px]" },
-    { key: "resolvedIp", label: "IP Address", className: "w-[140px] min-w-[120px]" },
   ],
   ips: [
     { key: "identity", label: "IP Address", className: "w-[200px]" },
@@ -196,7 +192,6 @@ const columnsByType: Record<AssetTypeId, ColumnDef[]> = {
   webAssets: [
     { key: "identity", label: "Website", className: "w-[300px]" },
     { key: "organization", label: "Organization", className: "w-[200px] min-w-[180px]" },
-    { key: "ipAddress", label: "IP Address", className: "w-[140px] min-w-[120px]" },
     { key: "hasHttps", label: "HTTPS", className: "w-[90px] min-w-[80px]" },
     { key: "status", label: "Status", className: "w-[100px] min-w-[90px]" },
     { key: "lastSeen", label: "Last Seen", className: "w-[120px] min-w-[110px]" },
@@ -204,8 +199,6 @@ const columnsByType: Record<AssetTypeId, ColumnDef[]> = {
   technologies: [
     { key: "identity", label: "Technology", className: "w-[260px]" },
     { key: "organization", label: "Organization", className: "w-[200px] min-w-[180px]" },
-    { key: "assetsIp", label: "Assets/IP", className: "w-[220px] min-w-[180px]" },
-    { key: "category", label: "Category", className: "w-[140px] min-w-[120px]" },
     { key: "lastSeen", label: "Last Seen", className: "w-[120px] min-w-[110px]" },
   ],
   dns: [
@@ -253,8 +246,6 @@ const getFilterDefinitions = (): Record<AssetTypeId, FilterDef[]> => {
   return {
     domains: [
       { key: "tld", label: "TLD", options: [] }, // Will be populated dynamically
-      { key: "registrar", label: "Registrar", options: [] },
-      { key: "expiryStatus", label: "Expiry Status", options: [] },
       { key: "dnsProvider", label: "DNS Provider", options: [] },
     ],
     hosts: [
@@ -476,10 +467,10 @@ const getSecondaryIdentifier = (activeType: AssetTypeId, row: AssetRow) => {
 const getAttributeGroups = (activeType: AssetTypeId, row: AssetRow): AttributeGroup[] => {
   const groups = [
     activeType === "domains"
-      ? buildGroup("Registry", [formatAttribute("Registrar", row.registrar), formatAttribute("DNS", row.dnsProvider)])
+      ? buildGroup("Registry", [formatAttribute("DNS", row.dnsProvider)])
       : null,
     activeType === "domains"
-      ? buildGroup("Lifecycle", [formatAttribute("Expiry", row.expiryStatus), formatAttribute("TLD", row.tld)])
+      ? buildGroup("Lifecycle", [formatAttribute("TLD", row.tld)])
       : null,
     activeType === "hosts"
       ? buildGroup("Network", [formatAttribute("Domain", row.domain), formatAttribute("IP", row.resolvedIp || (row as any).ip)])
@@ -3599,7 +3590,6 @@ const AssetDetailDrawer = React.memo(({ asset, assetType, onClose, ipsList, port
                 const productName = getStringField((asset as any).productName) || asset.name
                 const productVersion = getStringField((asset as any).productVersion)
                 const cpe = getStringField((asset as any).cpe)
-                const assetId = getStringField((asset as any).assetId)
                 const coverage = getStringField((asset as any).coverage)
                 const stack = getStringField((asset as any).stack)
                 
@@ -3631,12 +3621,6 @@ const AssetDetailDrawer = React.memo(({ asset, assetType, onClose, ipsList, port
                         <div className="flex items-center justify-between">
                           <span className="text-muted-foreground">Stack</span>
                           <span className="font-medium">{stack}</span>
-                        </div>
-                      )}
-                      {assetId && (
-                        <div className="flex items-center justify-between">
-                          <span className="text-muted-foreground">Asset ID</span>
-                          <span className="font-medium font-mono text-xs">{assetId}</span>
                         </div>
                       )}
                     </CardContent>

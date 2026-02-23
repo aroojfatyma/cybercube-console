@@ -4,39 +4,173 @@ import { NavSidebar } from "@/components/nav-sidebar"
 import { TopHeader } from "@/components/top-header"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
+import { Input } from "@/components/ui/input"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip"
-import { AlertCircle, Download, Eye, FileSearch, Plus } from "lucide-react"
-import { useEffect, useState, useCallback } from "react"
+import { Badge } from "@/components/ui/badge"
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
+import { Checkbox } from "@/components/ui/checkbox"
+import { Separator } from "@/components/ui/separator"
+import { AlertCircle, Calendar, ChevronDown, ChevronLeft, ChevronRight, Download, Eye, FileSearch, Filter, Plus, Search, SlidersHorizontal } from "lucide-react"
+import { useEffect, useState, useRef, useMemo } from "react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { useCubeSightUI } from "@/hooks/use-cubesight-ui"
 import { useOrganizations } from "@/hooks/use-organizations"
 import { apiClient } from "@/lib/api-client"
+import { cn } from "@/lib/utils"
 import type { Scan } from "./types"
+import { getCachedScans, getCachedScansOrDeriveFromAll, setCachedScans } from "./scans-cache"
+
+const SEVERITY_OPTIONS = ["All", "Critical", "High", "Medium", "Low", "Informational"] as const
 
 export default function IssuesPage() {
   const router = useRouter()
   const { selectedOrganizations } = useCubeSightUI()
   const { organizations } = useOrganizations()
-  const getOrgName = (orgId: number | string): string => {
-    const scanNum = typeof orgId === "number" ? orgId : Number(orgId)
-    const scanStr = String(orgId).trim()
-    const org = organizations.find((o) => {
-      if (Number.isFinite(scanNum) && o.numericId != null && o.numericId === scanNum) return true
-      const oId = o.id != null ? String(o.id).trim() : ""
-      if (oId === scanStr) return true
-      if (Number.isFinite(scanNum) && Number(oId) === scanNum) return true
-      if (Number.isFinite(scanNum) && oId === String(scanNum)) return true
-      return false
-    })
-    return org?.name ?? "—"
+  const getSeverityBadge = (severity: string | undefined) => {
+    if (!severity) return null
+    const s = severity.toLowerCase()
+    if (s === "critical") return <Badge variant="destructive">Critical</Badge>
+    if (s === "high") return <Badge className="bg-orange-500 text-white hover:bg-orange-600">High</Badge>
+    if (s === "medium") return <Badge className="bg-yellow-500 text-black hover:bg-yellow-600">Medium</Badge>
+    if (s === "low") return <Badge variant="outline" className="border-chart-3 text-chart-3">Low</Badge>
+    if (s === "info") return <Badge variant="secondary">Info</Badge>
+    return <Badge variant="outline">{severity}</Badge>
   }
+  const orgKey = useMemo(() => {
+    if (selectedOrganizations.length !== 1) return ""
+    const selectedId = selectedOrganizations[0]
+    const org = organizations.find((o) => o.id === selectedId || String(o.numericId) === selectedId)
+    const num = org?.numericId ?? (Number.isFinite(Number(selectedId)) ? Number(selectedId) : null)
+    return num != null && Number.isFinite(num) ? String(num) : ""
+  }, [selectedOrganizations, organizations])
+
+  const orgNameMap = useMemo(() => {
+    const m = new Map<string, string>()
+    organizations.forEach((o) => {
+      const name = o.name ?? "—"
+      if (o.id != null) m.set(String(o.id).trim(), name)
+      if (o.numericId != null) m.set(String(o.numericId), name)
+    })
+    return m
+  }, [organizations])
+
+  const getOrgName = (orgId: number | string): string =>
+    orgNameMap.get(String(orgId).trim()) ?? orgNameMap.get(String(Number(orgId))) ?? "—"
+
+  // Organization-based view: one org selected → show that org's name; otherwise "All organizations"
+  const selectedOrgName = orgKey ? getOrgName(orgKey) : null
+  const organizationContextLabel = selectedOrgName ? `Findings for ${selectedOrgName}` : "Findings · All organizations"
+
+  const cachedForInit = getCachedScansOrDeriveFromAll(orgKey)
+  const [scansState, setScansState] = useState<{
+    loading: boolean
+    scans: Scan[]
+    error: string | null
+  }>(() => ({
+    loading: !cachedForInit,
+    scans: cachedForInit ?? [],
+    error: null,
+  }))
   const [profileUserType, setProfileUserType] = useState<string | null>(null)
-  const [scans, setScans] = useState<Scan[]>([])
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState<string | null>(null)
+  const [currentPage, setCurrentPage] = useState(1)
+  const itemsPerPage = 50
+  const [assetSearch, setAssetSearch] = useState("")
+  const [issueTypeFilter, setIssueTypeFilter] = useState<string[]>([])
+  const [exposureVectorFilter, setExposureVectorFilter] = useState<string>("All")
+  const [severityFilter, setSeverityFilter] = useState<string>("All")
+  const [dateFrom, setDateFrom] = useState<string>("")
+  const [dateTo, setDateTo] = useState<string>("")
+  const [showAdvancedFilters, setShowAdvancedFilters] = useState(false)
+  const { loading, scans, error } = scansState
+  const organizationsRef = useRef(organizations)
+  organizationsRef.current = organizations
+
+  const uniqueIssueTypes = useMemo(() => {
+    const set = new Set<string>()
+    scans.forEach((s) => {
+      const t = s.issues_taxonomy?.issue_type
+      if (t && String(t).trim()) set.add(String(t).trim())
+    })
+    return Array.from(set).sort()
+  }, [scans])
+
+  const uniqueExposureVectors = useMemo(() => {
+    const set = new Set<string>()
+    scans.forEach((s) => {
+      const v = s.issues_taxonomy?.exposure_vector ?? s.issues_taxonomy?.exposure_domain
+      if (v && String(v).trim()) set.add(String(v).trim())
+    })
+    return Array.from(set).sort()
+  }, [scans])
+
+  const filteredScans = useMemo(() => {
+    return scans.filter((scan) => {
+      const q = assetSearch.trim().toLowerCase()
+      if (q) {
+        const asset = (scan.asset_value ?? "").toLowerCase()
+        if (!asset.includes(q)) return false
+      }
+      if (issueTypeFilter.length > 0) {
+        const type = (scan.issues_taxonomy?.issue_type ?? "").trim()
+        if (!type || !issueTypeFilter.includes(type)) return false
+      }
+      if (exposureVectorFilter !== "All") {
+        const v = scan.issues_taxonomy?.exposure_vector ?? scan.issues_taxonomy?.exposure_domain ?? ""
+        if (v !== exposureVectorFilter) return false
+      }
+      if (severityFilter !== "All") {
+        const s = (scan.issues_taxonomy?.severity ?? "").toLowerCase()
+        const want = severityFilter.toLowerCase()
+        const norm = s === "info" ? "informational" : s
+        const wantNorm = want === "info" ? "informational" : want
+        if (norm !== wantNorm) return false
+      }
+      const scanDate = scan.completedAt ?? scan.startedAt ?? ""
+      if (dateFrom || dateTo) {
+        if (!scanDate) return false
+        const d = new Date(scanDate)
+        if (isNaN(d.getTime())) return false
+        if (dateFrom) {
+          const from = new Date(dateFrom)
+          from.setHours(0, 0, 0, 0)
+          if (d < from) return false
+        }
+        if (dateTo) {
+          const to = new Date(dateTo)
+          to.setHours(23, 59, 59, 999)
+          if (d > to) return false
+        }
+      }
+      return true
+    })
+  }, [scans, assetSearch, issueTypeFilter, exposureVectorFilter, severityFilter, dateFrom, dateTo])
+
+  const totalPages = Math.ceil(filteredScans.length / itemsPerPage)
+  const startIndex = (currentPage - 1) * itemsPerPage
+  const endIndex = startIndex + itemsPerPage
+  const paginatedScans = useMemo(
+    () => filteredScans.slice(startIndex, endIndex),
+    [filteredScans, startIndex, endIndex]
+  )
+
+  useEffect(() => {
+    setCurrentPage(1)
+    setAssetSearch("")
+    setIssueTypeFilter([])
+    setExposureVectorFilter("All")
+    setSeverityFilter("All")
+    setDateFrom("")
+    setDateTo("")
+    setShowAdvancedFilters(false)
+  }, [orgKey])
+
+  useEffect(() => {
+    setCurrentPage(1)
+  }, [assetSearch, issueTypeFilter, exposureVectorFilter, severityFilter, dateFrom, dateTo])
 
   useEffect(() => {
     let cancelled = false
@@ -54,45 +188,46 @@ export default function IssuesPage() {
   const canEditIssue = isInternalUser
   const canChangeSeverityStatus = isInternalUser
 
-  const fetchScans = useCallback(() => {
-    setLoading(true)
-    setError(null)
-    // Scans API requires org_id to be an integer. Resolve selected org to numeric id.
-    let orgIdParam: string | null = null
-    if (selectedOrganizations.length === 1) {
-      const selectedId = selectedOrganizations[0]
-      const org = organizations.find((o) => o.id === selectedId || String(o.numericId) === selectedId)
-      const num = org?.numericId ?? (Number.isFinite(Number(selectedId)) ? Number(selectedId) : null)
-      if (num != null && Number.isFinite(num)) orgIdParam = String(num)
+  useEffect(() => {
+    const cached = getCachedScansOrDeriveFromAll(orgKey)
+    if (cached != null) {
+      setScansState({ loading: false, scans: cached, error: null })
+      return
     }
-    const query = new URLSearchParams()
-    if (orgIdParam != null) query.set("org_id", orgIdParam)
-    fetch(`/api/scans${query.toString() ? `?${query.toString()}` : ""}`, {
-      method: "GET",
-      headers: { Accept: "application/json" },
-      cache: "no-store",
-    })
+    let aborted = false
+    setScansState((prev) => ({ ...prev, loading: true, error: null }))
+    // Organization optional: when "all" selected (orgKey empty), call API without org_id
+    const url = orgKey ? `/api/scans?org_id=${orgKey}` : "/api/scans"
+    fetch(url, { method: "GET", headers: { Accept: "application/json" }, cache: "default" })
       .then((res) => res.json().catch(() => ({})))
       .then((data) => {
-        if (Array.isArray(data)) {
-          setScans(data)
-        } else if (data?.error) {
-          setError(data.error)
-          setScans([])
-        } else {
-          setScans(Array.isArray(data?.data) ? data.data : [])
+        if (aborted) return
+        if (data?.error) {
+          const errMsg = Array.isArray(data.error) ? data.error.join(" ") : String(data.error)
+          setScansState({ loading: false, scans: [], error: errMsg })
+          return
         }
+        const list = Array.isArray(data)
+          ? data
+          : Array.isArray(data?.data)
+            ? data.data
+            : Array.isArray(data?.scans)
+              ? data.scans
+              : []
+        setCachedScans(orgKey, list)
+        setScansState({ loading: false, scans: list, error: null })
       })
       .catch((err) => {
-        setError(err?.message ?? "Failed to load scans")
-        setScans([])
+        if (!aborted) {
+          setScansState({
+            loading: false,
+            scans: [],
+            error: err?.message ?? "Failed to load scans",
+          })
+        }
       })
-      .finally(() => setLoading(false))
-  }, [selectedOrganizations, organizations])
-
-  useEffect(() => {
-    fetchScans()
-  }, [fetchScans])
+    return () => { aborted = true }
+  }, [orgKey])
 
   return (
     <div className="flex min-h-screen">
@@ -103,7 +238,7 @@ export default function IssuesPage() {
           <div className="mb-6 flex items-center justify-between">
             <div>
               <h1 className="text-3xl font-bold text-balance">Findings</h1>
-              <p className="mt-1 text-muted-foreground">Scans by organization</p>
+              <p className="mt-1 text-muted-foreground">{organizationContextLabel}</p>
               {loading && <p className="mt-1 text-sm text-muted-foreground">Loading scans…</p>}
               {error && !loading && <p className="mt-1 text-sm text-destructive">{error}</p>}
             </div>
@@ -123,12 +258,128 @@ export default function IssuesPage() {
             </div>
           </div>
 
+          <div className="rounded-2xl border border-border/70 bg-card/70 p-4 shadow-sm mb-4">
+            <div className="flex flex-col gap-4 lg:flex-row lg:items-center">
+              <div className="relative flex-1">
+                <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+                <Input
+                  placeholder="Search by asset (domain, IP, hostname...)"
+                  value={assetSearch}
+                  onChange={(e) => setAssetSearch(e.target.value)}
+                  className="h-11 pl-9"
+                />
+              </div>
+              <Separator className="hidden h-9 lg:block" orientation="vertical" />
+              <div className="flex flex-wrap items-center gap-2">
+                <Popover>
+                  <PopoverTrigger asChild>
+                    <Button variant="outline" className="h-9 min-w-[160px] justify-between">
+                      <span className="truncate">
+                        {issueTypeFilter.length === 0
+                          ? "Issue type"
+                          : `${issueTypeFilter.length} selected`}
+                      </span>
+                      <ChevronDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
+                    </Button>
+                  </PopoverTrigger>
+                  <PopoverContent className="w-[240px] p-2" align="start">
+                    <div className="max-h-[280px] overflow-auto space-y-2">
+                      {uniqueIssueTypes.length === 0 ? (
+                        <p className="text-xs text-muted-foreground py-2">No types in data</p>
+                      ) : (
+                        uniqueIssueTypes.map((type) => (
+                          <label
+                            key={type}
+                            className="flex items-center gap-2 cursor-pointer rounded-md px-2 py-1.5 hover:bg-muted/60"
+                          >
+                            <Checkbox
+                              checked={issueTypeFilter.includes(type)}
+                              onCheckedChange={(checked) => {
+                                setIssueTypeFilter((prev) =>
+                                  checked ? [...prev, type] : prev.filter((t) => t !== type)
+                                )
+                              }}
+                            />
+                            <span className="text-sm truncate">{type}</span>
+                          </label>
+                        ))
+                      )}
+                    </div>
+                  </PopoverContent>
+                </Popover>
+                <Select value={exposureVectorFilter} onValueChange={setExposureVectorFilter}>
+                  <SelectTrigger className="h-9 w-[180px]">
+                    <Filter className="mr-2 h-3.5 w-3.5 text-muted-foreground" />
+                    <SelectValue placeholder="Exposure vector" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="All">All</SelectItem>
+                    {uniqueExposureVectors.map((v) => (
+                      <SelectItem key={v} value={v}>
+                        {v}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                <Select value={severityFilter} onValueChange={setSeverityFilter}>
+                  <SelectTrigger className="h-9 w-[160px]">
+                    <SelectValue placeholder="Severity" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {SEVERITY_OPTIONS.map((opt) => (
+                      <SelectItem key={opt} value={opt}>
+                        {opt}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                <div className="flex items-center gap-1.5">
+                  <Calendar className="h-4 w-4 shrink-0 text-muted-foreground" />
+                  <Input
+                    type="date"
+                    value={dateFrom}
+                    onChange={(e) => setDateFrom(e.target.value)}
+                    className="h-9 w-[140px]"
+                    placeholder="From"
+                  />
+                  <span className="text-muted-foreground text-xs">–</span>
+                  <Input
+                    type="date"
+                    value={dateTo}
+                    onChange={(e) => setDateTo(e.target.value)}
+                    className="h-9 w-[140px]"
+                    placeholder="To"
+                  />
+                </div>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="h-9 text-xs"
+                  onClick={() => {
+                    setAssetSearch("")
+                    setIssueTypeFilter([])
+                    setExposureVectorFilter("All")
+                    setSeverityFilter("All")
+                    setDateFrom("")
+                    setDateTo("")
+                  }}
+                >
+                  Reset
+                </Button>
+              </div>
+            </div>
+          </div>
+
           <Card className="overflow-hidden border-border/70 bg-card/70 shadow-sm">
             <CardHeader className="flex flex-wrap items-center justify-between gap-3 border-b border-border/70 py-4">
               <div>
                 <CardTitle className="text-lg">Findings</CardTitle>
                 <p className="text-xs text-muted-foreground">
-                  {loading ? "Loading…" : `Showing ${scans.length.toLocaleString()} scan${scans.length === 1 ? "" : "s"}`}
+                  {loading
+                    ? "Loading…"
+                    : scans.length === 0
+                      ? "No scans"
+                      : `Showing ${startIndex + 1} to ${Math.min(endIndex, filteredScans.length)} of ${filteredScans.length.toLocaleString()} finding${filteredScans.length === 1 ? "" : "s"}`}
                 </p>
               </div>
               {error && !loading && (
@@ -141,23 +392,26 @@ export default function IssuesPage() {
                   <Table className="border-separate border-spacing-y-2 w-full">
                     <TableHeader className="sticky top-0 z-10 bg-card/95 backdrop-blur">
                       <TableRow>
-                        <TableHead className="min-w-[160px] text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                          Finding
+                        <TableHead className="min-w-[180px] text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                          Name
+                        </TableHead>
+                        <TableHead className="w-24 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                          Severity
+                        </TableHead>
+                        <TableHead className="min-w-[100px] text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                          Type
+                        </TableHead>
+                        <TableHead className="min-w-[140px] text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                          Exposure vector
                         </TableHead>
                         <TableHead className="min-w-[140px] text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                           Organization
                         </TableHead>
-                        <TableHead className="min-w-[200px] text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                        <TableHead className="min-w-[180px] text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                           Asset
                         </TableHead>
                         <TableHead className="text-right w-20 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                          Scoring
-                        </TableHead>
-                        <TableHead className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                          Asset type
-                        </TableHead>
-                        <TableHead className="min-w-[160px] text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                          Template
+                          Score
                         </TableHead>
                         <TableHead className="min-w-[120px] text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                           Date
@@ -175,6 +429,15 @@ export default function IssuesPage() {
                               <Skeleton className="h-4 w-full max-w-[120px]" />
                             </TableCell>
                             <TableCell className="bg-muted/20 px-3 sm:px-4 py-4 group-hover:bg-muted/30">
+                              <Skeleton className="h-5 w-16 rounded" />
+                            </TableCell>
+                            <TableCell className="bg-muted/20 px-3 sm:px-4 py-4 group-hover:bg-muted/30">
+                              <Skeleton className="h-4 w-full max-w-[80px]" />
+                            </TableCell>
+                            <TableCell className="bg-muted/20 px-3 sm:px-4 py-4 group-hover:bg-muted/30">
+                              <Skeleton className="h-4 w-full max-w-[100px]" />
+                            </TableCell>
+                            <TableCell className="bg-muted/20 px-3 sm:px-4 py-4 group-hover:bg-muted/30">
                               <Skeleton className="h-4 w-full max-w-[100px]" />
                             </TableCell>
                             <TableCell className="bg-muted/20 px-3 sm:px-4 py-4 group-hover:bg-muted/30">
@@ -182,12 +445,6 @@ export default function IssuesPage() {
                             </TableCell>
                             <TableCell className="bg-muted/20 px-3 sm:px-4 py-4 text-right group-hover:bg-muted/30">
                               <Skeleton className="ml-auto h-4 w-8" />
-                            </TableCell>
-                            <TableCell className="bg-muted/20 px-3 sm:px-4 py-4 group-hover:bg-muted/30">
-                              <Skeleton className="h-4 w-16" />
-                            </TableCell>
-                            <TableCell className="bg-muted/20 px-3 sm:px-4 py-4 group-hover:bg-muted/30">
-                              <Skeleton className="h-4 w-full max-w-[140px]" />
                             </TableCell>
                             <TableCell className="bg-muted/20 px-3 sm:px-4 py-4 group-hover:bg-muted/30">
                               <Skeleton className="h-4 w-20" />
@@ -199,7 +456,7 @@ export default function IssuesPage() {
                         ))}
                       {!loading && error && scans.length === 0 && (
                         <TableRow>
-                            <TableCell colSpan={8} className="py-16 text-center">
+                            <TableCell colSpan={9} className="py-16 text-center">
                             <div className="flex flex-col items-center gap-3 text-muted-foreground">
                               <div className="flex h-12 w-12 items-center justify-center rounded-full bg-destructive/10">
                                 <AlertCircle className="h-5 w-5 text-destructive" />
@@ -214,7 +471,7 @@ export default function IssuesPage() {
                       )}
                       {!loading && !error && scans.length === 0 && (
                         <TableRow>
-                          <TableCell colSpan={7} className="py-16 text-center">
+                          <TableCell colSpan={9} className="py-16 text-center">
                             <div className="flex flex-col items-center gap-3 text-muted-foreground">
                               <div className="flex h-12 w-12 items-center justify-center rounded-full bg-muted/40">
                                 <FileSearch className="h-5 w-5" />
@@ -230,15 +487,28 @@ export default function IssuesPage() {
                         </TableRow>
                       )}
                       {!loading &&
-                        scans.map((scan) => (
+                        paginatedScans.map((scan) => (
                           <TableRow
                             key={scan.id}
                             className="group cursor-pointer transition"
                             onClick={() => router.push(`/issues/${scan.id}`)}
                           >
                             <TableCell className="bg-muted/20 px-3 sm:px-4 py-4 align-top text-sm transition group-hover:bg-muted/40 overflow-hidden rounded-l-2xl">
-                              <div className="min-w-0 overflow-hidden font-medium truncate" title={scan.issue_key}>
-                                {scan.issue_key.replace(/-/g, " ")}
+                              <div className="min-w-0 overflow-hidden font-medium truncate" title={scan.issues_taxonomy?.issue_name ?? scan.issue_key}>
+                                {scan.issues_taxonomy?.issue_name ?? scan.issue_key.replace(/-/g, " ")}
+                              </div>
+                            </TableCell>
+                            <TableCell className="bg-muted/20 px-3 sm:px-4 py-4 align-top text-sm transition group-hover:bg-muted/40">
+                              {getSeverityBadge(scan.issues_taxonomy?.severity)}
+                            </TableCell>
+                            <TableCell className="bg-muted/20 px-3 sm:px-4 py-4 align-top text-sm transition group-hover:bg-muted/40 overflow-hidden">
+                              <div className="min-w-0 overflow-hidden truncate max-w-[120px]" title={scan.issues_taxonomy?.issue_type}>
+                                {scan.issues_taxonomy?.issue_type ?? "—"}
+                              </div>
+                            </TableCell>
+                            <TableCell className="bg-muted/20 px-3 sm:px-4 py-4 align-top text-sm transition group-hover:bg-muted/40 overflow-hidden">
+                              <div className="min-w-0 overflow-hidden truncate max-w-[160px]" title={scan.issues_taxonomy?.exposure_vector ?? scan.issues_taxonomy?.exposure_domain}>
+                                {scan.issues_taxonomy?.exposure_vector ?? scan.issues_taxonomy?.exposure_domain ?? "—"}
                               </div>
                             </TableCell>
                             <TableCell className="bg-muted/20 px-3 sm:px-4 py-4 align-top text-sm transition group-hover:bg-muted/40 overflow-hidden">
@@ -253,21 +523,6 @@ export default function IssuesPage() {
                             </TableCell>
                             <TableCell className="bg-muted/20 px-3 sm:px-4 py-4 align-top text-right font-mono text-sm tabular-nums transition group-hover:bg-muted/40">
                               {scan.finding_score != null ? scan.finding_score : "—"}
-                            </TableCell>
-                            <TableCell className="bg-muted/20 px-3 sm:px-4 py-4 align-top text-sm transition group-hover:bg-muted/40">
-                              {scan.asset_type}
-                            </TableCell>
-                            <TableCell className="bg-muted/20 px-3 sm:px-4 py-4 align-top text-sm transition group-hover:bg-muted/40 overflow-hidden">
-                              <Tooltip>
-                                <TooltipTrigger asChild>
-                                  <div className="min-w-0 overflow-hidden text-sm text-muted-foreground truncate max-w-[180px] cursor-default">
-                                    {scan.template || "—"}
-                                  </div>
-                                </TooltipTrigger>
-                                <TooltipContent side="top" className="max-w-md wrap-break-word whitespace-pre-wrap">
-                                  {scan.template || "—"}
-                                </TooltipContent>
-                              </Tooltip>
                             </TableCell>
                             <TableCell className="bg-muted/20 px-3 sm:px-4 py-4 align-top text-sm text-muted-foreground whitespace-nowrap transition group-hover:bg-muted/40">
                               {scan.completedAt
@@ -298,8 +553,63 @@ export default function IssuesPage() {
               </div>
               <div className="flex items-center justify-between border-t border-border/70 px-4 py-3">
                 <div className="text-xs text-muted-foreground">
-                  {loading ? "Loading…" : `Showing ${scans.length} result${scans.length === 1 ? "" : "s"}`}
+                  {loading
+                    ? "Loading…"
+                    : scans.length === 0
+                      ? "0 results"
+                      : `Showing ${startIndex + 1} to ${Math.min(endIndex, filteredScans.length)} of ${filteredScans.length.toLocaleString()} results`}
                 </div>
+                {filteredScans.length > itemsPerPage && (
+                  <div className="flex items-center gap-2">
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => setCurrentPage((prev) => Math.max(1, prev - 1))}
+                      disabled={currentPage === 1 || totalPages === 0}
+                      className="h-8"
+                    >
+                      <ChevronLeft className="mr-1 h-4 w-4" />
+                      Previous
+                    </Button>
+                    <div className="flex items-center gap-1">
+                      {Array.from({ length: Math.min(5, Math.max(1, totalPages)) }, (_, i) => {
+                        const pagesToShow = Math.max(1, totalPages)
+                        let pageNum: number
+                        if (pagesToShow <= 5) {
+                          pageNum = i + 1
+                        } else if (currentPage <= 3) {
+                          pageNum = i + 1
+                        } else if (currentPage >= pagesToShow - 2) {
+                          pageNum = pagesToShow - 4 + i
+                        } else {
+                          pageNum = currentPage - 2 + i
+                        }
+                        return (
+                          <Button
+                            key={pageNum}
+                            variant={currentPage === pageNum ? "default" : "outline"}
+                            size="sm"
+                            onClick={() => setCurrentPage(pageNum)}
+                            disabled={totalPages === 0}
+                            className="h-8 w-8 p-0"
+                          >
+                            {pageNum}
+                          </Button>
+                        )
+                      })}
+                    </div>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => setCurrentPage((prev) => Math.min(Math.max(1, totalPages), prev + 1))}
+                      disabled={currentPage === totalPages || totalPages === 0}
+                      className="h-8"
+                    >
+                      Next
+                      <ChevronRight className="ml-1 h-4 w-4" />
+                    </Button>
+                  </div>
+                )}
               </div>
             </CardContent>
           </Card>
