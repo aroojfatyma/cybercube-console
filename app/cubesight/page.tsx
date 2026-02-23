@@ -9,7 +9,7 @@ import { RiskScoreCard } from "@/components/dashboard/risk-score-card"
 import { RemediationCard } from "@/components/dashboard/remediation-card"
 import { AssetsOverviewCard } from "@/components/dashboard/assets-overview-card"
 import { GeoDistributionCard } from "@/components/dashboard/geo-distribution-card"
-import { VulnerabilityCard } from "@/components/dashboard/vulnerability-card"
+import { IssueTypeBreakdownCard } from "@/components/dashboard/issue-type-breakdown-card"
 import { LatestAssetsCard } from "@/components/dashboard/latest-assets-card"
 import { LatestIssuesCard } from "@/components/dashboard/latest-issues-card"
 import { useCubeSightUI } from "@/hooks/use-cubesight-ui"
@@ -61,7 +61,7 @@ export default function CubesightDashboardPage() {
               </div>
 
               <div className="relative z-10 col-span-12 order-6 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 sm:gap-3 md:gap-3 lg:gap-4 min-w-0 min-h-[160px] sm:min-h-[180px] md:min-h-[200px] lg:min-h-[220px] xl:min-h-[260px]">
-                <VulnerabilityCard />
+                <IssueTypeBreakdownCard />
                 <LatestAssetsCard counts={assetCounts} loading={assetsLoading} />
                 <LatestIssuesCard />
               </div>

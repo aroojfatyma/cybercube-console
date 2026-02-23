@@ -217,14 +217,14 @@ export function NetworkSphere({ className }: NetworkSphereProps) {
     }
     document.addEventListener("visibilitychange", onVisibilityChange)
 
-    // Throttle to ~30fps when visible so main thread stays responsive for clicks/scroll
+    // Throttle to ~20fps when visible so main thread stays responsive (dashboard has many other updates)
     let frameCount = 0
     const animate = () => {
       frameRef.current = requestAnimationFrame(animate)
       if (!visible) return
       frameCount += 1
-      if (frameCount % 2 !== 0) return
-      group.rotation.y += 0.0008 * 2
+      if (frameCount % 3 !== 0) return
+      group.rotation.y += 0.0008 * 3
       renderer.render(scene, camera)
     }
 
