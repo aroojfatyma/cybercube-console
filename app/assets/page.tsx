@@ -163,7 +163,6 @@ const columnsByType: Record<AssetTypeId, ColumnDef[]> = {
     { key: "identity", label: "Hostname", className: "w-[280px]" },
     { key: "organization", label: "Organization", className: "w-[200px] min-w-[180px]" },
     { key: "domain", label: "Parent Domain", className: "w-[220px] min-w-[180px]" },
-    { key: "resolvedIp", label: "IP Address", className: "w-[140px] min-w-[120px]" },
   ],
   ips: [
     { key: "identity", label: "IP Address", className: "w-[200px]" },
