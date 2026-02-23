@@ -29,7 +29,7 @@ export function LatestAssetsCard({
     const value = counts?.[tab] ?? 0
     return {
       label,
-      value: loading ? "—" : String(value),
+      value: String(value),
       width: `${value ? Math.round((value / max) * 100) : 0}%`,
       color,
       tab,

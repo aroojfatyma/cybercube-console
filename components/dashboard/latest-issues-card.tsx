@@ -1,12 +1,10 @@
 "use client"
 
-import { useEffect, useState, useMemo } from "react"
+import { useMemo } from "react"
 import Link from "next/link"
 import { TrendingUp, ArrowUpRight } from "lucide-react"
-import { useCubeSightUI } from "@/hooks/use-cubesight-ui"
-import { useOrganizations } from "@/hooks/use-organizations"
-import { getCachedScansOrDeriveFromAll, setCachedScans } from "@/app/issues/scans-cache"
-import type { Scan } from "@/app/issues/types"
+import { useDashboardSeverityCounts } from "@/hooks/use-dashboard-severity-counts"
+import { useCountUp } from "@/hooks/use-count-up"
 
 const SEVERITY_ORDER = ["critical", "high", "medium", "low", "info"] as const
 const SEVERITY_COLORS: Record<string, string> = {
@@ -17,76 +15,36 @@ const SEVERITY_COLORS: Record<string, string> = {
   info: "bg-secondary",
 }
 
-type SeverityCounts = { critical: number; high: number; medium: number; low: number; info: number }
-
-function aggregateBySeverity(scans: Scan[]): SeverityCounts {
-  const out: SeverityCounts = { critical: 0, high: 0, medium: 0, low: 0, info: 0 }
-  for (const s of scans) {
-    const sev = (s.issues_taxonomy?.severity ?? "").toLowerCase().trim()
-    if (sev in out) (out as Record<string, number>)[sev]++
-    else if (sev) out.low++ // unknown severity as low
-  }
-  return out
-}
-
 export function LatestIssuesCard() {
-  const { selectedOrganizations } = useCubeSightUI()
-  const { organizations } = useOrganizations()
-  const orgKey = useMemo(() => {
-    if (selectedOrganizations.length !== 1) return ""
-    const selectedId = selectedOrganizations[0]
-    const org = organizations.find((o) => o.id === selectedId || String(o.numericId) === selectedId)
-    const num = org?.numericId ?? (Number.isFinite(Number(selectedId)) ? Number(selectedId) : null)
-    return num != null && Number.isFinite(num) ? String(num) : ""
-  }, [selectedOrganizations, organizations])
+  const { counts, total, loading } = useDashboardSeverityCounts()
+  const totalDisplay = useCountUp(total, { enabled: !loading })
+  const criticalDisplay = useCountUp(counts.critical, { enabled: !loading })
+  const highDisplay = useCountUp(counts.high, { enabled: !loading })
+  const mediumDisplay = useCountUp(counts.medium, { enabled: !loading })
+  const lowDisplay = useCountUp(counts.low, { enabled: !loading })
+  const infoDisplay = useCountUp(counts.info, { enabled: !loading })
 
-  const [scans, setScans] = useState<Scan[]>([])
-  const [loading, setLoading] = useState(true)
+  const displayByLabel: Record<string, number> = useMemo(
+    () => ({
+      critical: criticalDisplay,
+      high: highDisplay,
+      medium: mediumDisplay,
+      low: lowDisplay,
+      info: infoDisplay,
+    }),
+    [criticalDisplay, highDisplay, mediumDisplay, lowDisplay, infoDisplay]
+  )
 
-  useEffect(() => {
-    const cached = getCachedScansOrDeriveFromAll(orgKey)
-    if (cached != null) {
-      setScans(cached)
-      setLoading(false)
-      return
-    }
-    let aborted = false
-    setLoading(true)
-    // Always fetch all orgs so one response fills cache "" and every org can derive from it (no refetch on org change)
-    fetch("/api/scans", { method: "GET", headers: { Accept: "application/json" }, cache: "default" })
-      .then((res) => res.json().catch(() => ({})))
-      .then((data) => {
-        if (aborted) return
-        const list: Scan[] = Array.isArray(data)
-          ? data
-          : Array.isArray(data?.data)
-            ? data.data
-            : Array.isArray(data?.scans)
-              ? data.scans
-              : []
-        setCachedScans("", list)
-        const forOrg = orgKey ? list.filter((s) => s.orgId === Number(orgKey)) : list
-        if (orgKey) setCachedScans(orgKey, forOrg)
-        setScans(forOrg)
-      })
-      .finally(() => {
-        if (!aborted) setLoading(false)
-      })
-    return () => { aborted = true }
-  }, [orgKey])
-
-  const { items, total } = useMemo(() => {
-    const counts = aggregateBySeverity(scans)
+  const items = useMemo(() => {
     const max = Math.max(1, ...SEVERITY_ORDER.map((k) => counts[k]))
-    const items = SEVERITY_ORDER.map((label) => ({
-      label: label.charAt(0).toUpperCase() + label.slice(1),
-      value: String(counts[label]),
-      width: `${Math.round((counts[label] / max) * 100)}%`,
-      color: SEVERITY_COLORS[label] ?? "bg-secondary",
-    })).filter((i) => Number(i.value) > 0)
-    const total = scans.length
-    return { items, total }
-  }, [scans])
+    return SEVERITY_ORDER.map((key) => ({
+      key,
+      label: key === "info" ? "Info" : key.charAt(0).toUpperCase() + key.slice(1),
+      value: displayByLabel[key],
+      width: `${Math.round((counts[key] / max) * 100)}%`,
+      color: SEVERITY_COLORS[key] ?? "bg-secondary",
+    })).filter((i) => counts[i.key] > 0)
+  }, [counts, displayByLabel])
 
   return (
     <div className="dashboard-card h-full animate-fade-in-up delay-400 flex flex-col">
@@ -115,10 +73,10 @@ export function LatestIssuesCard() {
             <p className="text-xs text-muted-foreground">No findings yet. Run a scan from Global Settings → Organization.</p>
           ) : (
             items.map((item) => (
-              <Link key={item.label} href="/issues" className="block space-y-1.5 group hover:opacity-90 transition-opacity">
+              <Link key={item.key} href="/issues" className="block space-y-1.5 group hover:opacity-90 transition-opacity">
                 <div className="flex items-center justify-between text-xs">
                   <span className="text-muted-foreground group-hover:text-foreground transition-colors">{item.label}</span>
-                  <span className="font-semibold text-foreground">{item.value}</span>
+                  <span className="font-semibold text-foreground">{item.value.toLocaleString()}</span>
                 </div>
                 <div className="h-1.5 w-full rounded-full bg-secondary overflow-hidden">
                   <div
@@ -138,7 +96,7 @@ export function LatestIssuesCard() {
           href="/issues"
           className="flex items-center gap-1 text-primary font-medium hover:underline"
         >
-          <span>{loading ? "…" : `${total.toLocaleString()} scan${total === 1 ? "" : "s"}`}</span>
+          <span>{`${totalDisplay.toLocaleString()} scan${totalDisplay === 1 ? "" : "s"}`}</span>
           <ArrowUpRight className="h-3 w-3" />
         </Link>
       </div>

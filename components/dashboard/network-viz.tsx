@@ -1,80 +1,32 @@
 "use client"
 
-import { Fragment, useEffect, useMemo, useRef, useState } from "react"
+import { Fragment, useEffect, useMemo, useRef } from "react"
 import { NetworkSphere } from "@/components/dashboard/network-sphere"
-import { useCubeSightUI } from "@/hooks/use-cubesight-ui"
-import { useOrganizations } from "@/hooks/use-organizations"
-import { getCachedScansOrDeriveFromAll, setCachedScans } from "@/app/issues/scans-cache"
-import type { Scan } from "@/app/issues/types"
-
-function aggregateBySeverity(scans: Scan[]) {
-  const out = { critical: 0, high: 0, medium: 0, low: 0, info: 0 }
-  for (const s of scans) {
-    const sev = (s.issues_taxonomy?.severity ?? "").toLowerCase().trim()
-    if (sev in out) (out as Record<string, number>)[sev]++
-    else if (sev) out.low++
-  }
-  return out
-}
+import { useDashboardSeverityCounts } from "@/hooks/use-dashboard-severity-counts"
+import { useCountUp } from "@/hooks/use-count-up"
 
 export function NetworkViz() {
-    const { selectedOrganizations } = useCubeSightUI()
-    const { organizations } = useOrganizations()
-    const orgKey = useMemo(() => {
-        if (selectedOrganizations.length !== 1) return ""
-        const selectedId = selectedOrganizations[0]
-        const org = organizations.find((o) => o.id === selectedId || String(o.numericId) === selectedId)
-        const num = org?.numericId ?? (Number.isFinite(Number(selectedId)) ? Number(selectedId) : null)
-        return num != null && Number.isFinite(num) ? String(num) : ""
-    }, [selectedOrganizations, organizations])
-
-    const [scans, setScans] = useState<Scan[]>([])
-    const [loading, setLoading] = useState(true)
+    const { counts, total, loading } = useDashboardSeverityCounts()
     const flowRef = useRef<HTMLDivElement | null>(null)
 
-    useEffect(() => {
-        const cached = getCachedScansOrDeriveFromAll(orgKey)
-        if (cached != null) {
-            setScans(cached)
-            setLoading(false)
-            return
-        }
-        let aborted = false
-        setLoading(true)
-        // Always fetch all orgs so one response fills cache "" and every org can derive from it (no refetch on org change)
-        fetch("/api/scans", { method: "GET", headers: { Accept: "application/json" }, cache: "default" })
-            .then((res) => res.json().catch(() => ({})))
-            .then((data) => {
-                if (aborted) return
-                const list = Array.isArray(data)
-                    ? data
-                    : Array.isArray(data?.data)
-                        ? data.data
-                        : Array.isArray(data?.scans)
-                            ? data.scans
-                            : []
-                setCachedScans("", list)
-                const forOrg = orgKey ? list.filter((s) => s.orgId === Number(orgKey)) : list
-                if (orgKey) setCachedScans(orgKey, forOrg)
-                setScans(forOrg)
-            })
-            .finally(() => { if (!aborted) setLoading(false) })
-        return () => { aborted = true }
-    }, [orgKey])
+    const totalDisplay = useCountUp(total, { enabled: !loading })
+    const criticalDisplay = useCountUp(counts.critical, { enabled: !loading })
+    const highDisplay = useCountUp(counts.high, { enabled: !loading })
+    const mediumDisplay = useCountUp(counts.medium, { enabled: !loading })
+    const lowDisplay = useCountUp(counts.low, { enabled: !loading })
+    const infoDisplay = useCountUp(counts.info, { enabled: !loading })
 
     const flowNodes = useMemo(() => {
-        const counts = aggregateBySeverity(scans)
-        const total = scans.length
-        const format = (n: number) => (loading ? "—" : String(n))
+        const format = (n: number) => String(n)
         return [
-            { label: "Total Issues", value: format(total), colorVar: "var(--primary)" },
-            { label: "Critical", value: format(counts.critical), colorVar: "var(--destructive)" },
-            { label: "High", value: format(counts.high), colorVar: "var(--chart-5)" },
-            { label: "Medium", value: format(counts.medium), colorVar: "var(--chart-4)" },
-            { label: "Low", value: format(counts.low), colorVar: "var(--chart-2)" },
-            { label: "Information", value: format(counts.info), colorVar: "var(--muted-foreground)" },
+            { label: "Total Issues", value: format(totalDisplay), colorVar: "var(--primary)" },
+            { label: "Critical", value: format(criticalDisplay), colorVar: "var(--destructive)" },
+            { label: "High", value: format(highDisplay), colorVar: "var(--chart-5)" },
+            { label: "Medium", value: format(mediumDisplay), colorVar: "var(--chart-4)" },
+            { label: "Low", value: format(lowDisplay), colorVar: "var(--chart-2)" },
+            { label: "Info", value: format(infoDisplay), colorVar: "var(--muted-foreground)" },
         ]
-    }, [scans, loading])
+    }, [loading, totalDisplay, criticalDisplay, highDisplay, mediumDisplay, lowDisplay, infoDisplay])
     const connectorStroke = 0.6
 
     useEffect(() => {

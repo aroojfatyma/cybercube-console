@@ -12,10 +12,10 @@ export function AssetsOverviewCard({
   loading?: boolean
 } = {}) {
   const total = counts?.total ?? 0
-  const domains = loading ? "—" : (counts?.domains ?? 0).toLocaleString()
-  const hosts = loading ? "—" : (counts?.hosts ?? 0).toLocaleString()
-  const portsServices = loading ? "—" : (counts?.portsServices ?? 0).toLocaleString()
-  const ips = loading ? "—" : (counts?.ips ?? 0).toLocaleString()
+  const domains = (counts?.domains ?? 0).toLocaleString()
+  const hosts = (counts?.hosts ?? 0).toLocaleString()
+  const portsServices = (counts?.portsServices ?? 0).toLocaleString()
+  const ips = (counts?.ips ?? 0).toLocaleString()
 
   return (
     <div className="relative min-w-0">
@@ -44,7 +44,7 @@ export function AssetsOverviewCard({
 
                 <Link href="/assets" className="relative w-10 h-10 sm:w-14 sm:h-14 md:w-16 md:h-16 lg:w-20 lg:h-20 rounded-full bg-background/80 backdrop-blur-2xl border border-white/20 shadow-2xl flex flex-col items-center justify-center z-20 shrink-0 hover:opacity-90 transition-opacity">
                     <div className="absolute inset-0 rounded-full bg-gradient-to-br from-primary/10 to-transparent opacity-50" />
-                    <span className="text-[9px] sm:text-xs md:text-sm lg:text-base font-semibold tracking-tight text-foreground tabular-nums relative z-10 leading-none">{loading ? "—" : total.toLocaleString()}</span>
+                    <span className="text-[9px] sm:text-xs md:text-sm lg:text-base font-semibold tracking-tight text-foreground tabular-nums relative z-10 leading-none">{total.toLocaleString()}</span>
                     <span className="text-[7px] sm:text-[8px] md:text-[10px] lg:text-xs text-primary mt-0.5 relative z-10 leading-tight">Total Assets</span>
                 </Link>
 
