@@ -5,10 +5,10 @@ import { NavSidebar } from "@/components/nav-sidebar"
 import { TopHeader } from "@/components/top-header"
 import { ConnectionBeams } from "@/components/dashboard/connection-beams"
 import { NetworkViz } from "@/components/dashboard/network-viz"
-import { RiskScoreCard } from "@/components/dashboard/risk-score-card"
+import { KeyMetricsCard } from "@/components/dashboard/key-metrics-card"
 import { RemediationCard } from "@/components/dashboard/remediation-card"
 import { AssetsOverviewCard } from "@/components/dashboard/assets-overview-card"
-import { GeoDistributionCard } from "@/components/dashboard/geo-distribution-card"
+import { IssueTrendCard } from "@/components/dashboard/issue-trend-card"
 import { IssueTypeBreakdownCard } from "@/components/dashboard/issue-type-breakdown-card"
 import { LatestAssetsCard } from "@/components/dashboard/latest-assets-card"
 import { LatestIssuesCard } from "@/components/dashboard/latest-issues-card"
@@ -41,7 +41,7 @@ export default function CubesightDashboardPage() {
               <ConnectionBeams />
 
               <div className="relative z-10 col-span-12 order-2 md:col-span-6 md:order-2 lg:order-1 lg:col-span-3 min-w-0">
-                <RiskScoreCard />
+                <KeyMetricsCard totalAssets={assetCounts?.total ?? 0} assetsLoading={assetsLoading} />
               </div>
 
               <div className="relative z-10 col-span-12 order-1 md:col-span-6 md:order-1 lg:order-2 lg:col-span-6 lg:row-span-2 min-w-0">
@@ -57,7 +57,7 @@ export default function CubesightDashboardPage() {
               </div>
 
               <div className="relative z-10 col-span-12 order-5 md:col-span-6 md:order-5 lg:order-5 lg:col-span-3 lg:col-start-10 min-w-0">
-                <GeoDistributionCard />
+                <IssueTrendCard />
               </div>
 
               <div className="relative z-10 col-span-12 order-6 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 sm:gap-3 md:gap-3 lg:gap-4 min-w-0 min-h-[160px] sm:min-h-[180px] md:min-h-[200px] lg:min-h-[220px] xl:min-h-[260px]">
