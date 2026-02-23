@@ -3,7 +3,7 @@
 import { useEffect, useState, useMemo } from "react"
 import { useCubeSightUI } from "@/hooks/use-cubesight-ui"
 import { useOrganizations } from "@/hooks/use-organizations"
-import { getCachedScansOrDeriveFromAll, setCachedScans } from "@/app/issues/scans-cache"
+import { getCachedScansOrDeriveFromAll, getOrFetchScans, setCachedScans } from "@/app/issues/scans-cache"
 import type { Scan } from "@/app/issues/types"
 
 export type KeyMetrics = {
@@ -48,18 +48,9 @@ export function useDashboardKeyMetrics(): { metrics: KeyMetrics; loading: boolea
     }
     let aborted = false
     setLoading(true)
-    fetch("/api/scans", { method: "GET", headers: { Accept: "application/json" }, cache: "default" })
-      .then((res) => res.json().catch(() => ({})))
-      .then((data) => {
+    getOrFetchScans()
+      .then((list) => {
         if (aborted) return
-        const list: Scan[] = Array.isArray(data)
-          ? data
-          : Array.isArray(data?.data)
-            ? data.data
-            : Array.isArray(data?.scans)
-              ? data.scans
-              : []
-        setCachedScans("", list)
         const forOrg = orgKey ? list.filter((s) => s.orgId === Number(orgKey)) : list
         if (orgKey) setCachedScans(orgKey, forOrg)
         setScans(forOrg)
