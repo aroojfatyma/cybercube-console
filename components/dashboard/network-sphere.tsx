@@ -100,6 +100,7 @@ export function NetworkSphere({ className }: NetworkSphereProps) {
     renderer.domElement.style.background = "transparent"
     renderer.domElement.style.backgroundColor = "transparent"
     renderer.domElement.style.display = "block"
+    renderer.domElement.style.pointerEvents = "none"
     containerRef.current.appendChild(renderer.domElement)
 
     const camera = new THREE.PerspectiveCamera(45, 1, 0.1, 100)
@@ -216,10 +217,14 @@ export function NetworkSphere({ className }: NetworkSphereProps) {
     }
     document.addEventListener("visibilitychange", onVisibilityChange)
 
+    // Throttle to ~30fps when visible so main thread stays responsive for clicks/scroll
+    let frameCount = 0
     const animate = () => {
       frameRef.current = requestAnimationFrame(animate)
       if (!visible) return
-      group.rotation.y += 0.0008
+      frameCount += 1
+      if (frameCount % 2 !== 0) return
+      group.rotation.y += 0.0008 * 2
       renderer.render(scene, camera)
     }
 
@@ -245,6 +250,6 @@ export function NetworkSphere({ className }: NetworkSphereProps) {
     }
   }, [])
 
-  return <div ref={containerRef} className={`h-full w-full bg-transparent ${className ?? ""}`} />
+  return <div ref={containerRef} className={`h-full w-full bg-transparent pointer-events-none ${className ?? ""}`} />
 }
 

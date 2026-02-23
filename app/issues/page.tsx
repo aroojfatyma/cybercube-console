@@ -53,6 +53,10 @@ export default function IssuesPage() {
   const getOrgName = (orgId: number | string): string =>
     orgNameMap.get(String(orgId).trim()) ?? orgNameMap.get(String(Number(orgId))) ?? "—"
 
+  // Organization-based view: one org selected → show that org's name; otherwise "All organizations"
+  const selectedOrgName = orgKey ? getOrgName(orgKey) : null
+  const organizationContextLabel = selectedOrgName ? `Findings for ${selectedOrgName}` : "Findings · All organizations"
+
   const cachedForInit = getCachedScansOrDeriveFromAll(orgKey)
   const [scansState, setScansState] = useState<{
     loading: boolean
@@ -106,7 +110,8 @@ export default function IssuesPage() {
     }
     let aborted = false
     setScansState((prev) => ({ ...prev, loading: true, error: null }))
-    const url = `/api/scans${orgKey ? `?org_id=${orgKey}` : ""}`
+    // Organization optional: when "all" selected (orgKey empty), call API without org_id
+    const url = orgKey ? `/api/scans?org_id=${orgKey}` : "/api/scans"
     fetch(url, { method: "GET", headers: { Accept: "application/json" }, cache: "default" })
       .then((res) => res.json().catch(() => ({})))
       .then((data) => {
@@ -147,7 +152,7 @@ export default function IssuesPage() {
           <div className="mb-6 flex items-center justify-between">
             <div>
               <h1 className="text-3xl font-bold text-balance">Findings</h1>
-              <p className="mt-1 text-muted-foreground">Scans by organization</p>
+              <p className="mt-1 text-muted-foreground">{organizationContextLabel}</p>
               {loading && <p className="mt-1 text-sm text-muted-foreground">Loading scans…</p>}
               {error && !loading && <p className="mt-1 text-sm text-destructive">{error}</p>}
             </div>

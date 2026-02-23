@@ -41,8 +41,8 @@ export function NetworkViz() {
         }
         let aborted = false
         setLoading(true)
-        const url = `/api/scans${orgKey ? `?org_id=${orgKey}` : ""}`
-        fetch(url, { method: "GET", headers: { Accept: "application/json" }, cache: "default" })
+        // Always fetch all orgs so one response fills cache "" and every org can derive from it (no refetch on org change)
+        fetch("/api/scans", { method: "GET", headers: { Accept: "application/json" }, cache: "default" })
             .then((res) => res.json().catch(() => ({})))
             .then((data) => {
                 if (aborted) return
@@ -53,8 +53,10 @@ export function NetworkViz() {
                         : Array.isArray(data?.scans)
                             ? data.scans
                             : []
-                setCachedScans(orgKey, list)
-                setScans(list)
+                setCachedScans("", list)
+                const forOrg = orgKey ? list.filter((s) => s.orgId === Number(orgKey)) : list
+                if (orgKey) setCachedScans(orgKey, forOrg)
+                setScans(forOrg)
             })
             .finally(() => { if (!aborted) setLoading(false) })
         return () => { aborted = true }
@@ -142,8 +144,8 @@ export function NetworkViz() {
                 </div>
             </div>
 
-            {/* Circle only – centered; flexible width and height */}
-            <div className="relative flex-1 flex items-center justify-center w-full min-h-0 mt-3 sm:mt-4 md:mt-5 lg:mt-6">
+            {/* Circle only – centered; flexible width and height; pointer-events-none so clicks pass through */}
+            <div className="relative flex-1 flex items-center justify-center w-full min-h-0 mt-3 sm:mt-4 md:mt-5 lg:mt-6 pointer-events-none">
                 <div className="relative flex items-center justify-center w-full h-full max-w-[320px] sm:max-w-[380px] md:max-w-[400px] lg:max-w-[440px] xl:max-w-[480px] max-h-full min-w-0 min-h-0 mx-auto translate-x-0 sm:translate-x-2 md:translate-x-4">
                     <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[180px] h-[180px] sm:w-[240px] sm:h-[240px] md:w-[280px] md:h-[280px] lg:w-[320px] lg:h-[320px] xl:w-[360px] xl:h-[360px] bg-primary/20 blur-[30px] sm:blur-[50px] lg:blur-[70px] rounded-full opacity-50 pointer-events-none" />
                     <div className="relative z-10 h-full max-h-full aspect-square min-w-0 min-h-0 w-auto">

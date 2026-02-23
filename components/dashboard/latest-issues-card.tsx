@@ -52,20 +52,22 @@ export function LatestIssuesCard() {
     }
     let aborted = false
     setLoading(true)
-    const url = `/api/scans${orgKey ? `?org_id=${orgKey}` : ""}`
-    fetch(url, { method: "GET", headers: { Accept: "application/json" }, cache: "default" })
+    // Always fetch all orgs so one response fills cache "" and every org can derive from it (no refetch on org change)
+    fetch("/api/scans", { method: "GET", headers: { Accept: "application/json" }, cache: "default" })
       .then((res) => res.json().catch(() => ({})))
       .then((data) => {
         if (aborted) return
-        const list = Array.isArray(data)
+        const list: Scan[] = Array.isArray(data)
           ? data
           : Array.isArray(data?.data)
             ? data.data
             : Array.isArray(data?.scans)
               ? data.scans
               : []
-        setCachedScans(orgKey, list)
-        setScans(list)
+        setCachedScans("", list)
+        const forOrg = orgKey ? list.filter((s) => s.orgId === Number(orgKey)) : list
+        if (orgKey) setCachedScans(orgKey, forOrg)
+        setScans(forOrg)
       })
       .finally(() => {
         if (!aborted) setLoading(false)
