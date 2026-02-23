@@ -1,6 +1,7 @@
 "use client"
 
 import { Fragment, useEffect, useMemo, useRef } from "react"
+import Link from "next/link"
 import { NetworkSphere } from "@/components/dashboard/network-sphere"
 import { useDashboardSeverityCounts } from "@/hooks/use-dashboard-severity-counts"
 import { useCountUp } from "@/hooks/use-count-up"
@@ -21,7 +22,7 @@ function FlowNode({
   return (
     <div className="relative z-10 flex flex-col items-center shrink-0">
       <div
-        className="relative flex items-center justify-center rounded-full cursor-default w-9 h-9 sm:w-11 sm:h-11 md:w-12 md:h-12 lg:w-14 lg:h-14 xl:w-16 xl:h-16 2xl:w-[72px] 2xl:h-[72px] border-2 border-border bg-card"
+        className="relative flex items-center justify-center rounded-full w-9 h-9 sm:w-11 sm:h-11 md:w-12 md:h-12 lg:w-14 lg:h-14 xl:w-16 xl:h-16 2xl:w-[72px] 2xl:h-[72px] border-2 border-border bg-card cursor-pointer hover:opacity-90 transition-opacity"
         style={{
           ["--severity-color" as string]: colorVar,
           boxShadow: "0 0 16px color-mix(in srgb, var(--severity-color) 18%, transparent)",
@@ -42,12 +43,12 @@ function FlowNode({
 }
 
 const FLOW_NODE_CONFIG = [
-  { label: "Total Issues", colorVar: "var(--primary)", key: "total" as const },
-  { label: "Critical", colorVar: "var(--destructive)", key: "critical" as const },
-  { label: "High", colorVar: "var(--chart-5)", key: "high" as const },
-  { label: "Medium", colorVar: "var(--chart-4)", key: "medium" as const },
-  { label: "Low", colorVar: "var(--chart-2)", key: "low" as const },
-  { label: "Info", colorVar: "var(--muted-foreground)", key: "info" as const },
+  { label: "Total Issues", colorVar: "var(--primary)", key: "total" as const, href: "/issues" },
+  { label: "Critical", colorVar: "var(--destructive)", key: "critical" as const, href: "/issues?severity=Critical" },
+  { label: "High", colorVar: "var(--chart-5)", key: "high" as const, href: "/issues?severity=High" },
+  { label: "Medium", colorVar: "var(--chart-4)", key: "medium" as const, href: "/issues?severity=Medium" },
+  { label: "Low", colorVar: "var(--chart-2)", key: "low" as const, href: "/issues?severity=Low" },
+  { label: "Info", colorVar: "var(--muted-foreground)", key: "info" as const, href: "/issues?severity=Informational" },
 ]
 
 export function NetworkViz() {
@@ -104,12 +105,14 @@ export function NetworkViz() {
         <div className="relative flex items-center min-w-0 w-full" style={{ ["--connector-stroke" as string]: `${connectorStroke}` }}>
           {FLOW_NODE_CONFIG.map((node, index) => (
             <Fragment key={node.label}>
-              <FlowNode
-                label={node.label}
-                target={targets[node.key]}
-                colorVar={node.colorVar}
-                enabled={enabled}
-              />
+              <Link href={node.href} className="flex flex-col items-center shrink-0 rounded-full focus:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-card">
+                <FlowNode
+                  label={node.label}
+                  target={targets[node.key]}
+                  colorVar={node.colorVar}
+                  enabled={enabled}
+                />
+              </Link>
               {index < FLOW_NODE_CONFIG.length - 1 && (
                 <div key={`connector-${node.label}`} className="flex-1 min-w-[8px] sm:min-w-[12px] flex items-center justify-center shrink min-h-2 relative z-0">
                   <svg className="w-full h-2 pointer-events-none text-border" viewBox="0 0 100 2" preserveAspectRatio="none">
