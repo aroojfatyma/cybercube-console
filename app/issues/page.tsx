@@ -4,19 +4,27 @@ import { NavSidebar } from "@/components/nav-sidebar"
 import { TopHeader } from "@/components/top-header"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
+import { Input } from "@/components/ui/input"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip"
 import { Badge } from "@/components/ui/badge"
-import { AlertCircle, ChevronLeft, ChevronRight, Download, Eye, FileSearch, Plus } from "lucide-react"
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
+import { Checkbox } from "@/components/ui/checkbox"
+import { Separator } from "@/components/ui/separator"
+import { AlertCircle, Calendar, ChevronDown, ChevronLeft, ChevronRight, Download, Eye, FileSearch, Filter, Plus, Search, SlidersHorizontal } from "lucide-react"
 import { useEffect, useState, useRef, useMemo } from "react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { useCubeSightUI } from "@/hooks/use-cubesight-ui"
 import { useOrganizations } from "@/hooks/use-organizations"
 import { apiClient } from "@/lib/api-client"
+import { cn } from "@/lib/utils"
 import type { Scan } from "./types"
 import { getCachedScans, getCachedScansOrDeriveFromAll, setCachedScans } from "./scans-cache"
+
+const SEVERITY_OPTIONS = ["All", "Critical", "High", "Medium", "Low", "Informational"] as const
 
 export default function IssuesPage() {
   const router = useRouter()
@@ -70,21 +78,99 @@ export default function IssuesPage() {
   const [profileUserType, setProfileUserType] = useState<string | null>(null)
   const [currentPage, setCurrentPage] = useState(1)
   const itemsPerPage = 50
+  const [assetSearch, setAssetSearch] = useState("")
+  const [issueTypeFilter, setIssueTypeFilter] = useState<string[]>([])
+  const [exposureVectorFilter, setExposureVectorFilter] = useState<string>("All")
+  const [severityFilter, setSeverityFilter] = useState<string>("All")
+  const [dateFrom, setDateFrom] = useState<string>("")
+  const [dateTo, setDateTo] = useState<string>("")
+  const [showAdvancedFilters, setShowAdvancedFilters] = useState(false)
   const { loading, scans, error } = scansState
   const organizationsRef = useRef(organizations)
   organizationsRef.current = organizations
 
-  const totalPages = Math.ceil(scans.length / itemsPerPage)
+  const uniqueIssueTypes = useMemo(() => {
+    const set = new Set<string>()
+    scans.forEach((s) => {
+      const t = s.issues_taxonomy?.issue_type
+      if (t && String(t).trim()) set.add(String(t).trim())
+    })
+    return Array.from(set).sort()
+  }, [scans])
+
+  const uniqueExposureVectors = useMemo(() => {
+    const set = new Set<string>()
+    scans.forEach((s) => {
+      const v = s.issues_taxonomy?.exposure_vector ?? s.issues_taxonomy?.exposure_domain
+      if (v && String(v).trim()) set.add(String(v).trim())
+    })
+    return Array.from(set).sort()
+  }, [scans])
+
+  const filteredScans = useMemo(() => {
+    return scans.filter((scan) => {
+      const q = assetSearch.trim().toLowerCase()
+      if (q) {
+        const asset = (scan.asset_value ?? "").toLowerCase()
+        if (!asset.includes(q)) return false
+      }
+      if (issueTypeFilter.length > 0) {
+        const type = (scan.issues_taxonomy?.issue_type ?? "").trim()
+        if (!type || !issueTypeFilter.includes(type)) return false
+      }
+      if (exposureVectorFilter !== "All") {
+        const v = scan.issues_taxonomy?.exposure_vector ?? scan.issues_taxonomy?.exposure_domain ?? ""
+        if (v !== exposureVectorFilter) return false
+      }
+      if (severityFilter !== "All") {
+        const s = (scan.issues_taxonomy?.severity ?? "").toLowerCase()
+        const want = severityFilter.toLowerCase()
+        const norm = s === "info" ? "informational" : s
+        const wantNorm = want === "info" ? "informational" : want
+        if (norm !== wantNorm) return false
+      }
+      const scanDate = scan.completedAt ?? scan.startedAt ?? ""
+      if (dateFrom || dateTo) {
+        if (!scanDate) return false
+        const d = new Date(scanDate)
+        if (isNaN(d.getTime())) return false
+        if (dateFrom) {
+          const from = new Date(dateFrom)
+          from.setHours(0, 0, 0, 0)
+          if (d < from) return false
+        }
+        if (dateTo) {
+          const to = new Date(dateTo)
+          to.setHours(23, 59, 59, 999)
+          if (d > to) return false
+        }
+      }
+      return true
+    })
+  }, [scans, assetSearch, issueTypeFilter, exposureVectorFilter, severityFilter, dateFrom, dateTo])
+
+  const totalPages = Math.ceil(filteredScans.length / itemsPerPage)
   const startIndex = (currentPage - 1) * itemsPerPage
   const endIndex = startIndex + itemsPerPage
   const paginatedScans = useMemo(
-    () => scans.slice(startIndex, endIndex),
-    [scans, startIndex, endIndex]
+    () => filteredScans.slice(startIndex, endIndex),
+    [filteredScans, startIndex, endIndex]
   )
 
   useEffect(() => {
     setCurrentPage(1)
+    setAssetSearch("")
+    setIssueTypeFilter([])
+    setExposureVectorFilter("All")
+    setSeverityFilter("All")
+    setDateFrom("")
+    setDateTo("")
+    setShowAdvancedFilters(false)
   }, [orgKey])
+
+  useEffect(() => {
+    setCurrentPage(1)
+  }, [assetSearch, issueTypeFilter, exposureVectorFilter, severityFilter, dateFrom, dateTo])
 
   useEffect(() => {
     let cancelled = false
@@ -172,6 +258,118 @@ export default function IssuesPage() {
             </div>
           </div>
 
+          <div className="rounded-2xl border border-border/70 bg-card/70 p-4 shadow-sm mb-4">
+            <div className="flex flex-col gap-4 lg:flex-row lg:items-center">
+              <div className="relative flex-1">
+                <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+                <Input
+                  placeholder="Search by asset (domain, IP, hostname...)"
+                  value={assetSearch}
+                  onChange={(e) => setAssetSearch(e.target.value)}
+                  className="h-11 pl-9"
+                />
+              </div>
+              <Separator className="hidden h-9 lg:block" orientation="vertical" />
+              <div className="flex flex-wrap items-center gap-2">
+                <Popover>
+                  <PopoverTrigger asChild>
+                    <Button variant="outline" className="h-9 min-w-[160px] justify-between">
+                      <span className="truncate">
+                        {issueTypeFilter.length === 0
+                          ? "Issue type"
+                          : `${issueTypeFilter.length} selected`}
+                      </span>
+                      <ChevronDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
+                    </Button>
+                  </PopoverTrigger>
+                  <PopoverContent className="w-[240px] p-2" align="start">
+                    <div className="max-h-[280px] overflow-auto space-y-2">
+                      {uniqueIssueTypes.length === 0 ? (
+                        <p className="text-xs text-muted-foreground py-2">No types in data</p>
+                      ) : (
+                        uniqueIssueTypes.map((type) => (
+                          <label
+                            key={type}
+                            className="flex items-center gap-2 cursor-pointer rounded-md px-2 py-1.5 hover:bg-muted/60"
+                          >
+                            <Checkbox
+                              checked={issueTypeFilter.includes(type)}
+                              onCheckedChange={(checked) => {
+                                setIssueTypeFilter((prev) =>
+                                  checked ? [...prev, type] : prev.filter((t) => t !== type)
+                                )
+                              }}
+                            />
+                            <span className="text-sm truncate">{type}</span>
+                          </label>
+                        ))
+                      )}
+                    </div>
+                  </PopoverContent>
+                </Popover>
+                <Select value={exposureVectorFilter} onValueChange={setExposureVectorFilter}>
+                  <SelectTrigger className="h-9 w-[180px]">
+                    <Filter className="mr-2 h-3.5 w-3.5 text-muted-foreground" />
+                    <SelectValue placeholder="Exposure vector" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="All">All</SelectItem>
+                    {uniqueExposureVectors.map((v) => (
+                      <SelectItem key={v} value={v}>
+                        {v}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                <Select value={severityFilter} onValueChange={setSeverityFilter}>
+                  <SelectTrigger className="h-9 w-[160px]">
+                    <SelectValue placeholder="Severity" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {SEVERITY_OPTIONS.map((opt) => (
+                      <SelectItem key={opt} value={opt}>
+                        {opt}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                <div className="flex items-center gap-1.5">
+                  <Calendar className="h-4 w-4 shrink-0 text-muted-foreground" />
+                  <Input
+                    type="date"
+                    value={dateFrom}
+                    onChange={(e) => setDateFrom(e.target.value)}
+                    className="h-9 w-[140px]"
+                    placeholder="From"
+                  />
+                  <span className="text-muted-foreground text-xs">–</span>
+                  <Input
+                    type="date"
+                    value={dateTo}
+                    onChange={(e) => setDateTo(e.target.value)}
+                    className="h-9 w-[140px]"
+                    placeholder="To"
+                  />
+                </div>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="h-9 text-xs"
+                  onClick={() => {
+                    setAssetSearch("")
+                    setIssueTypeFilter([])
+                    setExposureVectorFilter("All")
+                    setSeverityFilter("All")
+                    setDateFrom("")
+                    setDateTo("")
+                  }}
+                >
+                  Reset
+                </Button>
+              </div>
+            </div>
+          </div>
+
           <Card className="overflow-hidden border-border/70 bg-card/70 shadow-sm">
             <CardHeader className="flex flex-wrap items-center justify-between gap-3 border-b border-border/70 py-4">
               <div>
@@ -181,7 +379,7 @@ export default function IssuesPage() {
                     ? "Loading…"
                     : scans.length === 0
                       ? "No scans"
-                      : `Showing ${startIndex + 1} to ${Math.min(endIndex, scans.length)} of ${scans.length.toLocaleString()} scan${scans.length === 1 ? "" : "s"}`}
+                      : `Showing ${startIndex + 1} to ${Math.min(endIndex, filteredScans.length)} of ${filteredScans.length.toLocaleString()} finding${filteredScans.length === 1 ? "" : "s"}`}
                 </p>
               </div>
               {error && !loading && (
@@ -214,9 +412,6 @@ export default function IssuesPage() {
                         </TableHead>
                         <TableHead className="text-right w-20 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                           Score
-                        </TableHead>
-                        <TableHead className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                          Asset type
                         </TableHead>
                         <TableHead className="min-w-[120px] text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                           Date
@@ -252,9 +447,6 @@ export default function IssuesPage() {
                               <Skeleton className="ml-auto h-4 w-8" />
                             </TableCell>
                             <TableCell className="bg-muted/20 px-3 sm:px-4 py-4 group-hover:bg-muted/30">
-                              <Skeleton className="h-4 w-16" />
-                            </TableCell>
-                            <TableCell className="bg-muted/20 px-3 sm:px-4 py-4 group-hover:bg-muted/30">
                               <Skeleton className="h-4 w-20" />
                             </TableCell>
                             <TableCell className="bg-muted/20 px-4 py-4 text-right rounded-r-2xl group-hover:bg-muted/30">
@@ -264,7 +456,7 @@ export default function IssuesPage() {
                         ))}
                       {!loading && error && scans.length === 0 && (
                         <TableRow>
-                            <TableCell colSpan={10} className="py-16 text-center">
+                            <TableCell colSpan={9} className="py-16 text-center">
                             <div className="flex flex-col items-center gap-3 text-muted-foreground">
                               <div className="flex h-12 w-12 items-center justify-center rounded-full bg-destructive/10">
                                 <AlertCircle className="h-5 w-5 text-destructive" />
@@ -279,7 +471,7 @@ export default function IssuesPage() {
                       )}
                       {!loading && !error && scans.length === 0 && (
                         <TableRow>
-                          <TableCell colSpan={10} className="py-16 text-center">
+                          <TableCell colSpan={9} className="py-16 text-center">
                             <div className="flex flex-col items-center gap-3 text-muted-foreground">
                               <div className="flex h-12 w-12 items-center justify-center rounded-full bg-muted/40">
                                 <FileSearch className="h-5 w-5" />
@@ -332,9 +524,6 @@ export default function IssuesPage() {
                             <TableCell className="bg-muted/20 px-3 sm:px-4 py-4 align-top text-right font-mono text-sm tabular-nums transition group-hover:bg-muted/40">
                               {scan.finding_score != null ? scan.finding_score : "—"}
                             </TableCell>
-                            <TableCell className="bg-muted/20 px-3 sm:px-4 py-4 align-top text-sm transition group-hover:bg-muted/40">
-                              {scan.asset_type}
-                            </TableCell>
                             <TableCell className="bg-muted/20 px-3 sm:px-4 py-4 align-top text-sm text-muted-foreground whitespace-nowrap transition group-hover:bg-muted/40">
                               {scan.completedAt
                                 ? new Date(scan.completedAt).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" })
@@ -368,9 +557,9 @@ export default function IssuesPage() {
                     ? "Loading…"
                     : scans.length === 0
                       ? "0 results"
-                      : `Showing ${startIndex + 1} to ${Math.min(endIndex, scans.length)} of ${scans.length.toLocaleString()} results`}
+                      : `Showing ${startIndex + 1} to ${Math.min(endIndex, filteredScans.length)} of ${filteredScans.length.toLocaleString()} results`}
                 </div>
-                {scans.length > itemsPerPage && (
+                {filteredScans.length > itemsPerPage && (
                   <div className="flex items-center gap-2">
                     <Button
                       variant="outline"
