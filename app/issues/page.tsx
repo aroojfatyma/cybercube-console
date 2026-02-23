@@ -135,10 +135,10 @@ export default function IssuesPage() {
       if (t && String(t).trim()) set.add(String(t).trim())
     })
     return Array.from(set).sort()
-  }, [scansWithScore])
+  }, [scans])
 
   const filteredScans = useMemo(() => {
-    return scansWithScore.filter((scan) => {
+    return scans.filter((scan) => {
       const q = assetSearch.trim().toLowerCase()
       if (q) {
         const asset = (scan.asset_value ?? "").toLowerCase()

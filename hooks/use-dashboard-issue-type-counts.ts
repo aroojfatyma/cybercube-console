@@ -53,16 +53,15 @@ export function useDashboardIssueTypeCounts(): {
     }
   }, [orgKey])
 
-  const scansWithScore = useMemo(() => scans.filter(scanHasScore), [scans])
   const typeCounts = useMemo(() => {
     const out: Record<string, number> = {}
-    for (const s of scansWithScore) {
+    for (const s of scans) {
       const type = (s.issues_taxonomy?.issue_type ?? "").trim() || "Other"
       out[type] = (out[type] ?? 0) + 1
     }
     return out
-  }, [scansWithScore])
-  const total = scansWithScore.length
+  }, [scans])
+  const total = scans.length
 
   return { typeCounts, total, loading }
 }

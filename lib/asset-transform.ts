@@ -839,6 +839,7 @@ function transformTechnology(asset: ApiAsset, baseRow: AssetRow): AssetRow {
     tags: tags,
     hostnames: hostnames,
     assetId: asset.asset_id?.toString() || "",
+    assetType: asset.asset_type || "",
     coverage: asset.coverage || "Widespread",
     stack: category || "Backend",
     detail: {

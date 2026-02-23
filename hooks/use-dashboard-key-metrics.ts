@@ -10,7 +10,7 @@ import { scanHasScore } from "@/app/issues/utils"
 export type KeyMetrics = {
   /** Total finding/scan count */
   totalIssues: number
-  /** Count of issues with score (same as scansWithScore length) */
+  /** Count of issues (same as totalIssues) */
   assetsWithActiveIssues: number
   /** Distinct assets that have at least one critical finding */
   assetsWithCriticalIssues: number
@@ -108,7 +108,7 @@ export function useDashboardKeyMetrics(): { metrics: KeyMetrics; loading: boolea
       completedLast7Days: completedLast7,
       issueCountByDay,
     }
-  }, [scansWithScore])
+  }, [scans])
 
   return { metrics, loading }
 }
