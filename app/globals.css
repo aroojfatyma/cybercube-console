@@ -243,11 +243,19 @@
     margin-left: var(--sidebar-offset) !important;
   }
 
+  :root .md\:ml-64 {
+    margin-left: var(--sidebar-offset) !important;
+  }
+
   :root .md\:left-64 {
     left: var(--sidebar-offset) !important;
   }
 
   :root .ml-72 {
+    margin-left: var(--sidebar-offset) !important;
+  }
+
+  :root .md\:ml-72 {
     margin-left: var(--sidebar-offset) !important;
   }
 

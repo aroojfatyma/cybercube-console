@@ -2,6 +2,39 @@ import type { Scan } from "./types"
 
 const cache = new Map<string, Scan[]>()
 
+/** In-flight request for full scans list; shared so multiple hooks don't each call /api/scans. */
+let scansPromise: Promise<Scan[]> | null = null
+
+function parseScansResponse(data: unknown): Scan[] {
+  if (Array.isArray(data)) return data as Scan[]
+  if (data && typeof data === "object" && "data" in (data as object) && Array.isArray((data as { data: unknown }).data))
+    return (data as { data: Scan[] }).data
+  if (data && typeof data === "object" && "scans" in (data as object) && Array.isArray((data as { scans: unknown }).scans))
+    return (data as { scans: Scan[] }).scans
+  return []
+}
+
+/**
+ * Fetch scans once; concurrent callers share the same promise so /api/scans is only called once.
+ * Fills cache when resolved. Call this from hooks instead of raw fetch to avoid duplicate requests.
+ */
+export function getOrFetchScans(): Promise<Scan[]> {
+  const cached = getCachedScans("")
+  if (cached != null) return Promise.resolve(cached)
+  if (scansPromise != null) return scansPromise
+  scansPromise = fetch("/api/scans", { method: "GET", headers: { Accept: "application/json" }, cache: "default" })
+    .then((res) => res.json().catch(() => ({})))
+    .then((data) => {
+      const list = parseScansResponse(data)
+      setCachedScans("", list)
+      return list
+    })
+    .finally(() => {
+      scansPromise = null
+    })
+  return scansPromise
+}
+
 export function getCachedScans(orgKey: string): Scan[] | null {
   return cache.has(orgKey) ? (cache.get(orgKey) ?? null) : null
 }
