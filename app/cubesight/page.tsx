@@ -1,5 +1,6 @@
 "use client"
 
+import { useMemo } from "react"
 import { NavSidebar } from "@/components/nav-sidebar"
 import { TopHeader } from "@/components/top-header"
 import { ConnectionBeams } from "@/components/dashboard/connection-beams"
@@ -11,8 +12,17 @@ import { GeoDistributionCard } from "@/components/dashboard/geo-distribution-car
 import { VulnerabilityCard } from "@/components/dashboard/vulnerability-card"
 import { LatestAssetsCard } from "@/components/dashboard/latest-assets-card"
 import { LatestIssuesCard } from "@/components/dashboard/latest-issues-card"
+import { useCubeSightUI } from "@/hooks/use-cubesight-ui"
+import { useDashboardAssetCounts } from "@/hooks/use-dashboard-asset-counts"
 
 export default function CubesightDashboardPage() {
+  const { selectedOrganizations } = useCubeSightUI()
+  const orgIds = useMemo(
+    () => (selectedOrganizations?.length ? [...selectedOrganizations] : undefined),
+    [selectedOrganizations]
+  )
+  const { counts: assetCounts, loading: assetsLoading } = useDashboardAssetCounts(orgIds)
+
   return (
     <div className="flex min-h-screen w-full min-w-0">
       <NavSidebar />
@@ -39,7 +49,7 @@ export default function CubesightDashboardPage() {
               </div>
 
               <div className="relative z-10 col-span-12 order-3 md:col-span-6 md:order-3 lg:order-3 lg:col-span-3 min-w-0">
-                <AssetsOverviewCard />
+                <AssetsOverviewCard counts={assetCounts} loading={assetsLoading} />
               </div>
 
               <div className="relative z-10 col-span-12 order-4 md:col-span-6 md:order-4 lg:order-4 lg:col-span-3 lg:col-start-1 min-w-0">
@@ -52,7 +62,7 @@ export default function CubesightDashboardPage() {
 
               <div className="relative z-10 col-span-12 order-6 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 sm:gap-3 md:gap-3 lg:gap-4 min-w-0 min-h-[160px] sm:min-h-[180px] md:min-h-[200px] lg:min-h-[220px] xl:min-h-[260px]">
                 <VulnerabilityCard />
-                <LatestAssetsCard />
+                <LatestAssetsCard counts={assetCounts} loading={assetsLoading} />
                 <LatestIssuesCard />
               </div>
             </div>
