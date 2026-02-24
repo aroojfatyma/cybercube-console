@@ -71,7 +71,11 @@ export default function RiskProfilePage() {
             </div>
 
             <div className="col-span-12 lg:col-span-6 flex flex-col items-center justify-center min-h-[400px]">
-              <RiskDNAChart score={postureScore} />
+              <RiskDNAChart
+                score={postureScore}
+                criticalCount={criticalCount}
+                highestSeverity={highestSeverity}
+              />
             </div>
 
             <div className="col-span-12 lg:col-span-3 flex flex-col gap-6 min-h-[450px] lg:min-h-0 lg:h-auto">
