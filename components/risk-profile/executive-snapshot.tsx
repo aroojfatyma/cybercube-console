@@ -1,20 +1,35 @@
 "use client"
 
 import { AlertTriangle, CheckCircle, ShieldAlert, ArrowRight } from "lucide-react"
-
-/** Severity colors: Critical=Red, High=Orange, Medium=Yellow, Low=Green, Info=Cyan */
-const topRisks = [
-  { label: "Subdomain Takeover", severity: "Critical", color: "text-destructive", bg: "bg-destructive/10 border-destructive/20" },
-  { label: "Exposed RDP Port", severity: "High", color: "text-orange-500", bg: "bg-orange-500/10 border-orange-500/20" },
-  { label: "Weak DMARC Policy", severity: "Medium", color: "text-yellow-500", bg: "bg-yellow-500/10 border-yellow-500/20" },
-]
+import Link from "next/link"
+import type { TopRisk } from "@/hooks/use-risk-profile-data"
 
 export interface ExecutiveSnapshotProps {
+  /** Total count of issues (scans with score). */
+  totalIssues?: number
   /** When > 0, shows red Critical Issues block; when 0, shows green No Critical Issues */
   criticalCount?: number
+  /** Highest severity present (e.g. "Critical", "High"). */
+  highestSeverity?: string | null
+  /** Top risks to display (e.g. top 3 by severity). */
+  topRisks?: TopRisk[]
 }
 
-export function ExecutiveSnapshot({ criticalCount = 0 }: ExecutiveSnapshotProps) {
+const severityColorClass = (s: string): string => {
+  const lower = s.toLowerCase()
+  if (lower === "critical") return "text-destructive"
+  if (lower === "high") return "text-orange-500"
+  if (lower === "medium") return "text-yellow-500"
+  if (lower === "low") return "text-green-500"
+  return "text-cyan-500"
+}
+
+export function ExecutiveSnapshot({
+  totalIssues = 0,
+  criticalCount = 0,
+  highestSeverity = null,
+  topRisks = [],
+}: ExecutiveSnapshotProps) {
   const hasCritical = criticalCount > 0
   return (
     <div className="dashboard-card h-full flex flex-col min-w-0">
@@ -22,7 +37,7 @@ export function ExecutiveSnapshot({ criticalCount = 0 }: ExecutiveSnapshotProps)
       <div className="flex flex-1 flex-col gap-4 min-h-0">
         <div className="rounded-lg border border-border bg-muted/50 p-4 flex items-center justify-between">
           <div>
-            <div className="text-2xl font-semibold tabular-nums text-foreground">12</div>
+            <div className="text-2xl font-semibold tabular-nums text-foreground">{totalIssues}</div>
             <div className="text-xs font-medium uppercase tracking-wider text-muted-foreground">Total Issues</div>
           </div>
           <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground">
@@ -50,28 +65,37 @@ export function ExecutiveSnapshot({ criticalCount = 0 }: ExecutiveSnapshotProps)
 
         <div className="rounded-lg border border-border bg-muted/50 p-4">
           <div className="text-xs font-medium uppercase tracking-wider text-muted-foreground mb-1">Highest Severity</div>
-          <div className="text-lg font-semibold text-orange-500">High</div>
+          <div className={`text-lg font-semibold ${highestSeverity ? severityColorClass(highestSeverity) : "text-muted-foreground"}`}>
+            {highestSeverity ?? "—"}
+          </div>
         </div>
 
         <div className="flex-1 min-h-0 flex flex-col">
           <div className="flex items-center justify-between mb-3">
             <h4 className="text-xs font-medium uppercase tracking-wider text-muted-foreground">Top 3 Risks Detected</h4>
-            <button type="button" className="text-xs font-medium text-primary hover:text-primary/90 flex items-center gap-1 transition-colors group/btn">
+            <Link
+              href="/issues"
+              className="text-xs font-medium text-primary hover:text-primary/90 flex items-center gap-1 transition-colors group/btn"
+            >
               View All <ArrowRight className="h-3 w-3 group-hover/btn:translate-x-0.5 transition-transform" />
-            </button>
+            </Link>
           </div>
           <div className="space-y-2">
-            {topRisks.map((risk, i) => (
-              <div
-                key={i}
-                className="flex items-center justify-between p-3 rounded-lg bg-muted/50 hover:bg-muted border border-border/50 transition-colors group cursor-pointer"
-              >
-                <span className="text-sm text-foreground group-hover:text-foreground truncate max-w-[180px]">{risk.label}</span>
-                <span className={`text-xs px-2 py-0.5 rounded-md border font-medium shrink-0 ${risk.bg} ${risk.color}`}>
-                  {risk.severity}
-                </span>
-              </div>
-            ))}
+            {topRisks.length > 0 ? (
+              topRisks.map((risk, i) => (
+                <div
+                  key={i}
+                  className="flex items-center justify-between p-3 rounded-lg bg-muted/50 hover:bg-muted border border-border/50 transition-colors group cursor-pointer"
+                >
+                  <span className="text-sm text-foreground group-hover:text-foreground truncate max-w-[180px]">{risk.label}</span>
+                  <span className={`text-xs px-2 py-0.5 rounded-md border font-medium shrink-0 ${risk.bg} ${risk.color}`}>
+                    {risk.severity}
+                  </span>
+                </div>
+              ))
+            ) : (
+              <p className="text-xs text-muted-foreground py-2">No issues with findings.</p>
+            )}
           </div>
         </div>
       </div>

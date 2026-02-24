@@ -22,8 +22,12 @@ const getScoreBadgeClass = (s: number) => {
   return "bg-green-500/10 border-green-500/20 text-green-500"
 }
 
-export function RiskDNAChart() {
-  const score = 85
+export interface RiskDNAChartProps {
+  /** Posture score 0–100 derived from scan severity counts */
+  score?: number
+}
+
+export function RiskDNAChart({ score = 100 }: RiskDNAChartProps) {
   const color = getScoreColor(score)
   const label = getScoreLabel(score)
   const badgeClass = getScoreBadgeClass(score)
@@ -39,9 +43,6 @@ export function RiskDNAChart() {
             {label}
           </span>
           <span className="text-[10px] text-muted-foreground mt-1.5 uppercase tracking-wider">Posture</span>
-          <span className="text-xs text-muted-foreground mt-1.5 flex items-center gap-1">
-            <span className="text-green-500">▲</span> 4% from last week
-          </span>
         </div>
 
         <div
