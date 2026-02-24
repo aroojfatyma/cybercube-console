@@ -1148,7 +1148,7 @@ export default function OrganizationDetailPage({ params }: { params: Promise<{ i
                               method: 'POST',
                               headers: { 'Content-Type': 'application/json' },
                               body: JSON.stringify({
-                                asset_input: assetInput,
+                                asset_input: assetInput === 'Website' ? 'Web' : assetInput,
                                 org_id: numericOrgId,
                                 ...(targets.length > 0 ? { targets } : {}),
                               }),
