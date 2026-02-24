@@ -1,4 +1,5 @@
 import type { Scan } from "./types"
+import { itemBelongsToOrgIds } from "@/lib/item-org-match"
 
 const cache = new Map<string, Scan[]>()
 
@@ -56,6 +57,8 @@ export function clearCachedScans(orgKey?: string): void {
 /**
  * Return cached scans for orgKey, or derive from "all" cache when we have it.
  * Avoids refetch when org changes and we already have all-orgs data.
+ * Uses all possible org id fields (orgId, org_id, organization_id, organization?.id, etc.) so
+ * a match on any non-null field counts.
  */
 export function getCachedScansOrDeriveFromAll(orgKey: string): Scan[] | null {
   const direct = getCachedScans(orgKey)
@@ -63,9 +66,7 @@ export function getCachedScansOrDeriveFromAll(orgKey: string): Scan[] | null {
   if (!orgKey) return null
   const all = getCachedScans("")
   if (all == null || all.length === 0) return null
-  const num = Number(orgKey)
-  if (!Number.isFinite(num)) return null
-  const filtered = all.filter((s) => s.orgId === num)
+  const filtered = all.filter((s) => itemBelongsToOrgIds(s as Record<string, unknown>, [orgKey]))
   setCachedScans(orgKey, filtered)
   return filtered
 }

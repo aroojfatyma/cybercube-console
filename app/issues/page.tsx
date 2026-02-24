@@ -14,7 +14,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { Checkbox } from "@/components/ui/checkbox"
 import { Separator } from "@/components/ui/separator"
 import { AlertCircle, Calendar, ChevronDown, ChevronLeft, ChevronRight, Download, Eye, FileSearch, Filter, Plus, Search, Trash2 } from "lucide-react"
-import { useEffect, useState, useRef, useMemo } from "react"
+import { useCallback, useEffect, useState, useRef, useMemo } from "react"
 import Link from "next/link"
 import { useRouter, useSearchParams } from "next/navigation"
 import { useCubeSightUI } from "@/hooks/use-cubesight-ui"
@@ -23,6 +23,7 @@ import { apiClient } from "@/lib/api-client"
 import { cn } from "@/lib/utils"
 import type { Scan } from "./types"
 import { getCachedScans, getCachedScansOrDeriveFromAll, setCachedScans } from "./scans-cache"
+import { itemBelongsToOrgIds } from "@/lib/item-org-match"
 import { DeleteConfirmationModal } from "@/components/shared/delete-confirmation-modal"
 import { toast } from "sonner"
 import { scanHasScore } from "./utils"
@@ -77,8 +78,39 @@ export default function IssuesPage() {
     return m
   }, [organizations])
 
+  // Allowed org IDs for filtering: selected orgs when one/many chosen, else all subscription orgs (id + numericId).
+  const allowedOrgIds = useMemo(() => {
+    if (selectedOrganizations.length > 0) return selectedOrganizations
+    return organizations.flatMap((o) =>
+      [o.id, o.numericId != null ? String(o.numericId) : null].filter(Boolean)
+    ) as string[]
+  }, [selectedOrganizations, organizations])
+
   const getOrgName = (orgId: number | string): string =>
     orgNameMap.get(String(orgId).trim()) ?? orgNameMap.get(String(Number(orgId))) ?? "—"
+
+  /** Resolve organization display name for a scan, trying all possible org id fields and falling back to "Org {id}". */
+  const getScanOrgDisplayName = useCallback(
+    (scan: Scan): string => {
+      const s = scan as Record<string, unknown>
+      const possibleIds: (string | number)[] = [
+        s.orgId,
+        s.org_id,
+        s.organization_id,
+        s.organizationId,
+        (s.organization as Record<string, unknown>)?.id,
+        (s.organization as Record<string, unknown>)?.org_id,
+        (s.organization as Record<string, unknown>)?.organization_id,
+      ].filter((v): v is string | number => v != null && v !== "")
+      for (const id of possibleIds) {
+        const name = getOrgName(id)
+        if (name !== "—") return name
+      }
+      const firstId = possibleIds[0]
+      return firstId != null ? `Org ${firstId}` : "—"
+    },
+    [orgNameMap]
+  )
 
   // Organization-based view: one org selected → show that org's name; otherwise "All organizations"
   const selectedOrgName = orgKey ? getOrgName(orgKey) : null
@@ -109,6 +141,8 @@ export default function IssuesPage() {
   const { loading, scans, error } = scansState
   const organizationsRef = useRef(organizations)
   organizationsRef.current = organizations
+  const allowedOrgIdsRef = useRef(allowedOrgIds)
+  allowedOrgIdsRef.current = allowedOrgIds
 
   const scansWithScore = useMemo(() => scans.filter(scanHasScore), [scans])
 
@@ -328,18 +362,23 @@ export default function IssuesPage() {
       .then((res) => res.json().catch(() => ({})))
       .then((data) => {
         if (aborted) return
+        const currentAllowedIds = allowedOrgIdsRef.current
         if (data?.error) {
           const errMsg = Array.isArray(data.error) ? data.error.join(" ") : String(data.error)
           setScansState({ loading: false, scans: [], error: errMsg })
           return
         }
-        const list = Array.isArray(data)
+        const rawList = Array.isArray(data)
           ? data
           : Array.isArray(data?.data)
             ? data.data
             : Array.isArray(data?.scans)
               ? data.scans
               : []
+        const list =
+          currentAllowedIds.length > 0
+            ? rawList.filter((s: Record<string, unknown>) => itemBelongsToOrgIds(s, currentAllowedIds))
+            : rawList
         setCachedScans(orgKey, list)
         setScansState({ loading: false, scans: list, error: null })
       })
@@ -721,8 +760,8 @@ export default function IssuesPage() {
                               </div>
                             </TableCell>
                             <TableCell className="bg-muted/20 px-3 sm:px-4 py-4 align-top text-sm transition group-hover:bg-muted/40 overflow-hidden">
-                              <div className="min-w-0 overflow-hidden truncate" title={getOrgName(scan.orgId)}>
-                                {getOrgName(scan.orgId)}
+                              <div className="min-w-0 overflow-hidden truncate" title={getScanOrgDisplayName(scan)}>
+                                {getScanOrgDisplayName(scan)}
                               </div>
                             </TableCell>
                             <TableCell className="bg-muted/20 px-3 sm:px-4 py-4 align-top text-sm transition group-hover:bg-muted/40 overflow-hidden">
