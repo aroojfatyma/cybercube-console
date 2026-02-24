@@ -68,7 +68,6 @@ const EASM_PRODUCT = "EASM" as const
 /** Module keys that show " (Soon)" for client users only */
 const SOON_MODULE_KEYS = new Set([
   "technologies",
-  "risk_profile",
   "remediation",
   "uptime_monitoring",
   "dns_monitoring",
