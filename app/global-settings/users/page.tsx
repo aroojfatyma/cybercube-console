@@ -952,7 +952,7 @@ export default function GlobalUsersPage() {
                             </TableCell>
                             {!isClientByRole && (
                               <TableCell className="text-muted-foreground text-xs">
-                                {user.lastLoginAt ? new Date(user.lastLoginAt).toLocaleString() : '—'}
+                                {user.lastLoginAt ? new Date(user.lastLoginAt).toLocaleString(undefined, { dateStyle: 'short', timeStyle: 'short' }) : '—'}
                               </TableCell>
                             )}
                             <TableCell>
@@ -1127,7 +1127,7 @@ export default function GlobalUsersPage() {
                             </TableCell>
                             {!isClientByRole && (
                               <TableCell className="text-muted-foreground text-xs">
-                                {user.lastLoginAt ? new Date(user.lastLoginAt).toLocaleString() : '—'}
+                                {user.lastLoginAt ? new Date(user.lastLoginAt).toLocaleString(undefined, { dateStyle: 'short', timeStyle: 'short' }) : '—'}
                               </TableCell>
                             )}
                             <TableCell>
