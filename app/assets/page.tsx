@@ -614,9 +614,15 @@ export default function AssetsPage() {
   const [requestRemovalError, setRequestRemovalError] = useState<string | null>(null)
 
   // Determine which organization IDs to use for filtering
-  // If selectedOrgIds is empty array, it means "All organizations" is selected - show all
-  // If selectedOrgIds has values, filter by those organizations
-  const orgIdsForFiltering = selectedOrgIds && selectedOrgIds.length > 0 ? selectedOrgIds : undefined
+  // If user selected specific orgs in the dropdown, use those; otherwise when "All organizations"
+  // is selected, restrict to subscription's organizations only so we never show data for orgs
+  // not in the dropdown (e.g. Sirar by stc when only CyberCube, CCtest, Demo are available).
+  const orgIdsForFiltering =
+    selectedOrgIds && selectedOrgIds.length > 0
+      ? selectedOrgIds
+      : organizations.length > 0
+        ? organizations.map((o) => o.id)
+        : undefined
 
   // Fetch assets for all types so we can show counts on every tab (based on selected organization)
   const domainsRes = useAssets({ assetType: "domains", enabled: true, orgIds: orgIdsForFiltering })

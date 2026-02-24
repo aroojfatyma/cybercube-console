@@ -16,7 +16,7 @@ export type KeyMetrics = {
   assetsWithCriticalIssues: number
   /** Scans currently in progress */
   inProgressCount: number
-  /** Scans completed in the last 7 days (proxy for "recently resolved/completed") */
+  /** Issues mitigated/remediated in the last 7 days (0 until remediation flow is implemented) */
   completedLast7Days: number
   /** Last 7 days: date string (YYYY-MM-DD) -> count for trend chart */
   issueCountByDay: { date: string; label: string; count: number }[]
@@ -71,7 +71,6 @@ export function useDashboardKeyMetrics(): { metrics: KeyMetrics; loading: boolea
     const sevenDaysAgo = new Date()
     sevenDaysAgo.setDate(sevenDaysAgo.getDate() - 7)
     sevenDaysAgo.setHours(0, 0, 0, 0)
-    let completedLast7 = 0
     const dayCounts: Record<string, number> = {}
 
     for (const s of scansWithScore) {
@@ -84,7 +83,6 @@ export function useDashboardKeyMetrics(): { metrics: KeyMetrics; loading: boolea
       if (completedAt) {
         const d = new Date(completedAt)
         if (d >= sevenDaysAgo) {
-          completedLast7++
           const dateKey = d.toISOString().slice(0, 10)
           dayCounts[dateKey] = (dayCounts[dateKey] ?? 0) + 1
         }
@@ -105,7 +103,7 @@ export function useDashboardKeyMetrics(): { metrics: KeyMetrics; loading: boolea
       assetsWithActiveIssues: scansWithScore.length,
       assetsWithCriticalIssues: criticalAssetSet.size,
       inProgressCount: inProgress,
-      completedLast7Days: completedLast7,
+      completedLast7Days: 0, // Remediation flow not implemented; show 0 until we track mitigated issues
       issueCountByDay,
     }
   }, [scans])
