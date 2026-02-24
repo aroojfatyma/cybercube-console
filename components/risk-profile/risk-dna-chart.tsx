@@ -22,26 +22,55 @@ const getScoreBadgeClass = (s: number) => {
   return "bg-green-500/10 border-green-500/20 text-green-500"
 }
 
-export function RiskDNAChart() {
-  const score = 85
-  const color = getScoreColor(score)
-  const label = getScoreLabel(score)
-  const badgeClass = getScoreBadgeClass(score)
+export interface RiskDNAChartProps {
+  /** Posture score 0–100 derived from scan severity counts */
+  score?: number
+  /** When 0, display reflects highest severity (e.g. High) instead of Critical */
+  criticalCount?: number
+  /** Highest severity present (e.g. "High", "Medium"). Used when criticalCount is 0. */
+  highestSeverity?: string | null
+}
+
+/** When critical is 0, show score and label for the actual highest severity (e.g. High Risk). */
+function getDisplayScoreAndLabel(
+  score: number,
+  criticalCount: number,
+  highestSeverity: string | null | undefined
+): { displayScore: number; label: string } {
+  if (criticalCount > 0 || !highestSeverity) {
+    return { displayScore: score, label: getScoreLabel(score) }
+  }
+  const h = highestSeverity.toLowerCase()
+  if (h === "high") return { displayScore: 45, label: "High Risk" }
+  if (h === "medium") return { displayScore: 70, label: "Moderate Security" }
+  if (h === "low" || h === "info") return { displayScore: 85, label: "Strong Security" }
+  return { displayScore: score, label: getScoreLabel(score) }
+}
+
+export function RiskDNAChart({
+  score = 100,
+  criticalCount = 0,
+  highestSeverity = null,
+}: RiskDNAChartProps) {
+  const { displayScore, label } = getDisplayScoreAndLabel(
+    score,
+    criticalCount,
+    highestSeverity
+  )
+  const color = getScoreColor(displayScore)
+  const badgeClass = getScoreBadgeClass(displayScore)
 
   return (
     <div className="dashboard-card flex flex-col items-center justify-center min-h-[400px] w-full max-w-[340px] mx-auto">
       <div className="relative flex items-center justify-center w-[280px] h-[280px] sm:w-[300px] sm:h-[300px]">
         <div className="absolute inset-0 flex flex-col items-center justify-center z-10">
           <span className="text-5xl sm:text-6xl md:text-7xl font-semibold tracking-tight tabular-nums text-foreground">
-            {score}
+            {displayScore}
           </span>
           <span className={`mt-2 inline-block rounded-full border px-2.5 py-1 text-xs font-medium ${badgeClass}`}>
             {label}
           </span>
           <span className="text-[10px] text-muted-foreground mt-1.5 uppercase tracking-wider">Posture</span>
-          <span className="text-xs text-muted-foreground mt-1.5 flex items-center gap-1">
-            <span className="text-green-500">▲</span> 4% from last week
-          </span>
         </div>
 
         <div

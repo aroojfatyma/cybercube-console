@@ -135,10 +135,10 @@ export default function IssuesPage() {
       if (t && String(t).trim()) set.add(String(t).trim())
     })
     return Array.from(set).sort()
-  }, [scans])
+  }, [scansWithScore])
 
   const filteredScans = useMemo(() => {
-    return scans.filter((scan) => {
+    return scansWithScore.filter((scan) => {
       const q = assetSearch.trim().toLowerCase()
       if (q) {
         const asset = (scan.asset_value ?? "").toLowerCase()
@@ -468,7 +468,9 @@ export default function IssuesPage() {
                     ? "Loading…"
                     : scans.length === 0
                       ? "No scans"
-                      : `Showing ${startIndex + 1} to ${Math.min(endIndex, filteredScans.length)} of ${filteredScans.length.toLocaleString()} finding${filteredScans.length === 1 ? "" : "s"}`}
+                      : scansWithScore.length === 0
+                        ? "No findings with scores"
+                        : `Showing ${startIndex + 1} to ${Math.min(endIndex, filteredScans.length)} of ${filteredScans.length.toLocaleString()} finding${filteredScans.length === 1 ? "" : "s"}`}
                 </p>
               </div>
               {error && !loading && (
@@ -575,6 +577,23 @@ export default function IssuesPage() {
                           </TableCell>
                         </TableRow>
                       )}
+                      {!loading && !error && scans.length > 0 && scansWithScore.length === 0 && (
+                        <TableRow>
+                          <TableCell colSpan={9} className="py-16 text-center">
+                            <div className="flex flex-col items-center gap-3 text-muted-foreground">
+                              <div className="flex h-12 w-12 items-center justify-center rounded-full bg-muted/40">
+                                <FileSearch className="h-5 w-5" />
+                              </div>
+                              <div>
+                                <p className="text-sm font-medium text-foreground">No findings with scores</p>
+                                <p className="text-xs text-muted-foreground">
+                                  Only items with a score are counted as issues. Current scans have no score.
+                                </p>
+                              </div>
+                            </div>
+                          </TableCell>
+                        </TableRow>
+                      )}
                       {!loading &&
                         paginatedScans.map((scan) => (
                           <TableRow
@@ -646,7 +665,9 @@ export default function IssuesPage() {
                     ? "Loading…"
                     : scans.length === 0
                       ? "0 results"
-                      : `Showing ${startIndex + 1} to ${Math.min(endIndex, filteredScans.length)} of ${filteredScans.length.toLocaleString()} results`}
+                      : scansWithScore.length === 0
+                        ? "0 findings with scores"
+                        : `Showing ${startIndex + 1} to ${Math.min(endIndex, filteredScans.length)} of ${filteredScans.length.toLocaleString()} results`}
                 </div>
                 {filteredScans.length > itemsPerPage && (
                   <div className="flex items-center gap-2">
