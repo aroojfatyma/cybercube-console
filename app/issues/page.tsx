@@ -24,6 +24,7 @@ import { cn } from "@/lib/utils"
 import type { Scan } from "./types"
 import { getCachedScans, getCachedScansOrDeriveFromAll, setCachedScans } from "./scans-cache"
 import { DeleteConfirmationModal } from "@/components/shared/delete-confirmation-modal"
+import { toast } from "sonner"
 import { scanHasScore } from "./utils"
 
 const SEVERITY_OPTIONS = ["All", "Critical", "High", "Medium", "Low", "Informational"] as const
@@ -292,6 +293,15 @@ export default function IssuesPage() {
         const errMsg = data?.error ?? data?.message ?? `Delete failed (${res.status})`
         setDeleteError(Array.isArray(errMsg) ? errMsg.join(" ") : String(errMsg))
         return
+      }
+      const message = data?.message ?? (data?.deleted != null ? `Deleted ${data.deleted} scan(s).` : "Deleted.")
+      const failed = typeof data?.failed === "number" ? data.failed : 0
+      if (failed > 0) {
+        toast.success(message, {
+          description: `${data?.deleted ?? 0} deleted, ${failed} failed.`,
+        })
+      } else {
+        toast.success(message)
       }
       const deletedSet = new Set(deleteTargetIds)
       const newScans = scansState.scans.filter((s) => !deletedSet.has(s.id))
