@@ -39,6 +39,28 @@ interface NewsItem {
 
 const PLACEHOLDER_IMAGE = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='400' height='250'%3E%3Crect fill='%23171717' width='400' height='250'/%3E%3Ctext x='50%25' y='50%25' dominant-baseline='middle' text-anchor='middle' fill='%236e6ad5' font-family='Arial' font-size='18'%3ENo Image Available%3C/text%3E%3C/svg%3E"
 
+const NEWS_FEED_STORAGE_KEY = "cubeintel-news-feed"
+const NEWS_FEED_STORAGE_TTL_MS = 5 * 60 * 1000 // 5 minutes
+
+function addMetadata(item: NewsItem): NewsItem {
+  return {
+    ...item,
+    threatActor: item.title.toLowerCase().includes("apt") ? "APT Group" : "N/A",
+    category: item.title.toLowerCase().includes("ransomware")
+      ? "Ransomware"
+      : item.title.toLowerCase().includes("breach")
+        ? "Breach"
+        : item.title.toLowerCase().includes("vulnerability")
+          ? "Vulnerability"
+          : "N/A",
+    vendor: "N/A",
+    technology: "N/A",
+    country: "N/A",
+    sector: "N/A",
+    ttps: "N/A",
+  }
+}
+
 export default function NewsIntelligencePage() {
   const [newsItems, setNewsItems] = useState<NewsItem[]>([])
   const [selectedArticle, setSelectedArticle] = useState<NewsItem | null>(null)
@@ -70,11 +92,11 @@ export default function NewsIntelligencePage() {
     return () => clearTimeout(timer)
   }, [searchQuery])
 
-  const fetchNews = useCallback(async () => {
+  const fetchNews = useCallback(async (backgroundRefresh = false) => {
     if (fetchingRef.current) return
     fetchingRef.current = true
 
-    setLoading(true)
+    if (!backgroundRefresh) setLoading(true)
     try {
       const response = await fetch("/api/news/feed")
       if (!response.ok) {
@@ -82,26 +104,16 @@ export default function NewsIntelligencePage() {
       }
       const data = await response.json()
       if (data.news) {
-        // Add mock metadata for filtering (in real app, this would come from analysis)
-        const newsWithMetadata = data.news.map((item: NewsItem) => ({
-          ...item,
-          threatActor: item.title.toLowerCase().includes("apt") ? "APT Group" : "N/A",
-          category: item.title.toLowerCase().includes("ransomware")
-            ? "Ransomware"
-            : item.title.toLowerCase().includes("breach")
-              ? "Breach"
-              : item.title.toLowerCase().includes("vulnerability")
-                ? "Vulnerability"
-                : "N/A",
-          vendor: "N/A",
-          technology: "N/A",
-          country: "N/A",
-          sector: "N/A",
-          ttps: "N/A",
-        }))
+        const newsWithMetadata = data.news.map((item: NewsItem) => addMetadata(item))
         setNewsItems(newsWithMetadata)
-        
-        // Log feed errors to console if any
+        try {
+          sessionStorage.setItem(
+            NEWS_FEED_STORAGE_KEY,
+            JSON.stringify({ data: { news: newsWithMetadata }, ts: Date.now() })
+          )
+        } catch {
+          // ignore storage quota / private mode
+        }
         if (data.errors && data.errors.length > 0) {
           console.warn("[News Feed] Some RSS feeds failed to load:", data.errors)
         }
@@ -115,11 +127,22 @@ export default function NewsIntelligencePage() {
   }, [])
 
   useEffect(() => {
-    fetchNews()
-    // Auto-refresh every 10 minutes
-    const interval = setInterval(() => {
-      fetchNews()
-    }, 10 * 60 * 1000)
+    let fromCache = false
+    try {
+      const raw = sessionStorage.getItem(NEWS_FEED_STORAGE_KEY)
+      if (raw) {
+        const parsed = JSON.parse(raw) as { data: { news: NewsItem[] }; ts: number }
+        if (parsed?.data?.news && Array.isArray(parsed.data.news) && Date.now() - (parsed.ts || 0) < NEWS_FEED_STORAGE_TTL_MS) {
+          setNewsItems(parsed.data.news.map((item: NewsItem) => addMetadata(item)))
+          setLoading(false)
+          fromCache = true
+        }
+      }
+    } catch {
+      // ignore
+    }
+    fetchNews(fromCache)
+    const interval = setInterval(() => fetchNews(true), 10 * 60 * 1000)
     return () => clearInterval(interval)
   }, [fetchNews])
 
@@ -237,6 +260,14 @@ export default function NewsIntelligencePage() {
   const loadMore = () => {
     setPage((prev) => prev + 1)
   }
+
+  const prefetchArticleContent = useCallback((link: string) => {
+    try {
+      fetch(`/api/news/article?url=${encodeURIComponent(link)}`).catch(() => {})
+    } catch {
+      // ignore
+    }
+  }, [])
 
   return (
     <div className="space-y-6">
@@ -402,6 +433,7 @@ export default function NewsIntelligencePage() {
               key={item.id}
               className="hover:border-primary/50 transition-colors cursor-pointer"
               onClick={() => setSelectedArticle(item)}
+              onMouseEnter={() => prefetchArticleContent(item.link)}
             >
               <CardContent className="p-4">
                 <div className="flex gap-4">
