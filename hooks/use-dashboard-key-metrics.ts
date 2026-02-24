@@ -16,7 +16,7 @@ export type KeyMetrics = {
   assetsWithCriticalIssues: number
   /** Scans currently in progress */
   inProgressCount: number
-  /** Scans completed in the last 7 days (proxy for "recently resolved/completed") */
+  /** Issues mitigated/remediated in the last 7 days (0 until remediation flow is implemented) */
   completedLast7Days: number
   /** Last 7 days: date string (YYYY-MM-DD) -> count for trend chart */
   issueCountByDay: { date: string; label: string; count: number }[]
@@ -68,11 +68,6 @@ export function useDashboardKeyMetrics(): { metrics: KeyMetrics; loading: boolea
   const metrics = useMemo((): KeyMetrics => {
     const criticalAssetSet = new Set<string>()
     let inProgress = 0
-    const sevenDaysAgo = new Date()
-    sevenDaysAgo.setDate(sevenDaysAgo.getDate() - 7)
-    sevenDaysAgo.setHours(0, 0, 0, 0)
-    let completedLast7 = 0
-    const dayCounts: Record<string, number> = {}
 
     for (const s of scansWithScore) {
       const key = String(s.asset_value ?? s.asset_id ?? s.id)
@@ -80,24 +75,16 @@ export function useDashboardKeyMetrics(): { metrics: KeyMetrics; loading: boolea
       const isCritical = sev === "critical"
       if (isCritical && key) criticalAssetSet.add(key)
       if (s.status === "running") inProgress++
-      const completedAt = s.completedAt ?? s.updatedAt ?? s.createdAt
-      if (completedAt) {
-        const d = new Date(completedAt)
-        if (d >= sevenDaysAgo) {
-          completedLast7++
-          const dateKey = d.toISOString().slice(0, 10)
-          dayCounts[dateKey] = (dayCounts[dateKey] ?? 0) + 1
-        }
-      }
     }
 
+    // Remediation not implemented yet — completed count and trend show 0 until we track mitigated issues
     const issueCountByDay: { date: string; label: string; count: number }[] = []
     for (let i = 6; i >= 0; i--) {
       const d = new Date()
       d.setDate(d.getDate() - i)
       const dateKey = d.toISOString().slice(0, 10)
       const label = i === 0 ? "Today" : i === 1 ? "Yesterday" : d.toLocaleDateString(undefined, { weekday: "short" })
-      issueCountByDay.push({ date: dateKey, label, count: dayCounts[dateKey] ?? 0 })
+      issueCountByDay.push({ date: dateKey, label, count: 0 })
     }
 
     return {
@@ -105,7 +92,7 @@ export function useDashboardKeyMetrics(): { metrics: KeyMetrics; loading: boolea
       assetsWithActiveIssues: scansWithScore.length,
       assetsWithCriticalIssues: criticalAssetSet.size,
       inProgressCount: inProgress,
-      completedLast7Days: completedLast7,
+      completedLast7Days: 0, // Remediation flow not implemented; show 0 until we track mitigated issues
       issueCountByDay,
     }
   }, [scans])
