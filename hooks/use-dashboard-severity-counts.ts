@@ -73,8 +73,9 @@ export function useDashboardSeverityCounts(): {
     }
   }, [orgKey])
 
-  const counts = useMemo(() => aggregateBySeverity(scans), [scans])
-  const total = scans.length
+  const scansWithScore = useMemo(() => scans.filter(scanHasScore), [scans])
+  const counts = useMemo(() => aggregateBySeverity(scansWithScore), [scansWithScore])
+  const total = scansWithScore.length
 
   return { counts, total, loading }
 }

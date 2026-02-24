@@ -10,7 +10,7 @@ import { scanHasScore } from "@/app/issues/utils"
 export type KeyMetrics = {
   /** Total finding/scan count */
   totalIssues: number
-  /** Count of issues (same as totalIssues) */
+  /** Same as total issues: count of scans with score (actual issues) */
   assetsWithActiveIssues: number
   /** Distinct assets that have at least one critical finding */
   assetsWithCriticalIssues: number
