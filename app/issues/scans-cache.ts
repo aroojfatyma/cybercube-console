@@ -43,6 +43,16 @@ export function setCachedScans(orgKey: string, scans: Scan[]): void {
   cache.set(orgKey, scans)
 }
 
+/** Clear cache for a given org key, or all keys if no argument. Use after delete to force refetch. */
+export function clearCachedScans(orgKey?: string): void {
+  if (orgKey !== undefined) {
+    cache.delete(orgKey)
+  } else {
+    cache.clear()
+  }
+  scansPromise = null
+}
+
 /**
  * Return cached scans for orgKey, or derive from "all" cache when we have it.
  * Avoids refetch when org changes and we already have all-orgs data.

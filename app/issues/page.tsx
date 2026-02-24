@@ -13,7 +13,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Separator } from "@/components/ui/separator"
-import { AlertCircle, Calendar, ChevronDown, ChevronLeft, ChevronRight, Download, Eye, FileSearch, Filter, Plus, Search, SlidersHorizontal } from "lucide-react"
+import { AlertCircle, Calendar, ChevronDown, ChevronLeft, ChevronRight, Download, Eye, FileSearch, Filter, Plus, Search, Trash2 } from "lucide-react"
 import { useEffect, useState, useRef, useMemo } from "react"
 import Link from "next/link"
 import { useRouter, useSearchParams } from "next/navigation"
@@ -23,6 +23,7 @@ import { apiClient } from "@/lib/api-client"
 import { cn } from "@/lib/utils"
 import type { Scan } from "./types"
 import { getCachedScans, getCachedScansOrDeriveFromAll, setCachedScans } from "./scans-cache"
+import { DeleteConfirmationModal } from "@/components/shared/delete-confirmation-modal"
 import { scanHasScore } from "./utils"
 
 const SEVERITY_OPTIONS = ["All", "Critical", "High", "Medium", "Low", "Informational"] as const
@@ -248,6 +249,60 @@ export default function IssuesPage() {
   const canCreateIssue = isInternalUser
   const canEditIssue = isInternalUser
   const canChangeSeverityStatus = isInternalUser
+  const canDeleteIssue = isInternalUser
+
+  const [selectedIds, setSelectedIds] = useState<number[]>([])
+  const [deleteModalOpen, setDeleteModalOpen] = useState(false)
+  const [deleteTargetIds, setDeleteTargetIds] = useState<number[]>([])
+  const [deleteLoading, setDeleteLoading] = useState(false)
+  const [deleteError, setDeleteError] = useState<string | null>(null)
+
+  const toggleSelectAll = () => {
+    if (selectedIds.length >= paginatedScans.length) {
+      setSelectedIds([])
+    } else {
+      setSelectedIds(paginatedScans.map((s) => s.id))
+    }
+  }
+
+  const toggleSelect = (id: number) => {
+    setSelectedIds((prev) =>
+      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
+    )
+  }
+
+  const openDeleteModal = (ids: number[]) => {
+    setDeleteTargetIds(ids)
+    setDeleteError(null)
+    setDeleteModalOpen(true)
+  }
+
+  const handleConfirmDelete = async () => {
+    if (deleteTargetIds.length === 0) return
+    setDeleteLoading(true)
+    setDeleteError(null)
+    try {
+      const res = await fetch("/api/scans", {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json", Accept: "application/json" },
+        body: JSON.stringify({ ids: deleteTargetIds }),
+      })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) {
+        const errMsg = data?.error ?? data?.message ?? `Delete failed (${res.status})`
+        setDeleteError(Array.isArray(errMsg) ? errMsg.join(" ") : String(errMsg))
+        return
+      }
+      const deletedSet = new Set(deleteTargetIds)
+      const newScans = scansState.scans.filter((s) => !deletedSet.has(s.id))
+      setScansState((prev) => ({ ...prev, scans: newScans }))
+      setCachedScans(orgKey, newScans)
+      setDeleteModalOpen(false)
+      setSelectedIds((prev) => prev.filter((id) => !deletedSet.has(id)))
+    } finally {
+      setDeleteLoading(false)
+    }
+  }
 
   useEffect(() => {
     const cached = getCachedScansOrDeriveFromAll(orgKey)
@@ -310,6 +365,15 @@ export default function IssuesPage() {
                     <Plus className="mr-2 h-4 w-4" />
                     Create Issue
                   </Link>
+                </Button>
+              )}
+              {canDeleteIssue && selectedIds.length > 0 && (
+                <Button
+                  variant="destructive"
+                  onClick={() => openDeleteModal(selectedIds)}
+                >
+                  <Trash2 className="mr-2 h-4 w-4" />
+                  Delete selected ({selectedIds.length})
                 </Button>
               )}
               <Button variant="outline">
@@ -483,6 +547,16 @@ export default function IssuesPage() {
                   <Table className="border-separate border-spacing-y-2 w-full">
                     <TableHeader className="sticky top-0 z-10 bg-card/95 backdrop-blur">
                       <TableRow>
+                        {canDeleteIssue && (
+                          <TableHead className="w-12 pl-4 pr-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                            <Checkbox
+                              checked={paginatedScans.length > 0 && selectedIds.length >= paginatedScans.length}
+                              onCheckedChange={toggleSelectAll}
+                              onClick={(e) => e.stopPropagation()}
+                              aria-label="Select all on page"
+                            />
+                          </TableHead>
+                        )}
                         <TableHead className="min-w-[180px] text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                           Name
                         </TableHead>
@@ -516,6 +590,11 @@ export default function IssuesPage() {
                       {loading &&
                         Array.from({ length: 5 }).map((_, rowIndex) => (
                           <TableRow key={`skeleton-${rowIndex}`} className="group">
+                            {canDeleteIssue && (
+                              <TableCell className="bg-muted/20 pl-4 pr-2 py-4 group-hover:bg-muted/30">
+                                <Skeleton className="h-4 w-4 rounded" />
+                              </TableCell>
+                            )}
                             <TableCell className="bg-muted/20 px-3 sm:px-4 py-4 rounded-l-2xl group-hover:bg-muted/30">
                               <Skeleton className="h-4 w-full max-w-[120px]" />
                             </TableCell>
@@ -547,7 +626,7 @@ export default function IssuesPage() {
                         ))}
                       {!loading && error && scans.length === 0 && (
                         <TableRow>
-                            <TableCell colSpan={9} className="py-16 text-center">
+                            <TableCell colSpan={canDeleteIssue ? 10 : 9} className="py-16 text-center">
                             <div className="flex flex-col items-center gap-3 text-muted-foreground">
                               <div className="flex h-12 w-12 items-center justify-center rounded-full bg-destructive/10">
                                 <AlertCircle className="h-5 w-5 text-destructive" />
@@ -562,7 +641,7 @@ export default function IssuesPage() {
                       )}
                       {!loading && !error && scans.length === 0 && (
                         <TableRow>
-                          <TableCell colSpan={9} className="py-16 text-center">
+                          <TableCell colSpan={canDeleteIssue ? 10 : 9} className="py-16 text-center">
                             <div className="flex flex-col items-center gap-3 text-muted-foreground">
                               <div className="flex h-12 w-12 items-center justify-center rounded-full bg-muted/40">
                                 <FileSearch className="h-5 w-5" />
@@ -579,7 +658,7 @@ export default function IssuesPage() {
                       )}
                       {!loading && !error && scans.length > 0 && scansWithScore.length === 0 && (
                         <TableRow>
-                          <TableCell colSpan={9} className="py-16 text-center">
+                          <TableCell colSpan={canDeleteIssue ? 10 : 9} className="py-16 text-center">
                             <div className="flex flex-col items-center gap-3 text-muted-foreground">
                               <div className="flex h-12 w-12 items-center justify-center rounded-full bg-muted/40">
                                 <FileSearch className="h-5 w-5" />
@@ -601,7 +680,19 @@ export default function IssuesPage() {
                             className="group cursor-pointer transition"
                             onClick={() => router.push(`/issues/${scan.id}`)}
                           >
-                            <TableCell className="bg-muted/20 px-3 sm:px-4 py-4 align-top text-sm transition group-hover:bg-muted/40 overflow-hidden rounded-l-2xl">
+                            {canDeleteIssue && (
+                              <TableCell
+                                className="bg-muted/20 pl-4 pr-2 py-4 align-top transition group-hover:bg-muted/40 rounded-l-2xl"
+                                onClick={(e) => e.stopPropagation()}
+                              >
+                                <Checkbox
+                                  checked={selectedIds.includes(scan.id)}
+                                  onCheckedChange={() => toggleSelect(scan.id)}
+                                  aria-label={`Select finding ${scan.id}`}
+                                />
+                              </TableCell>
+                            )}
+                            <TableCell className={cn("bg-muted/20 px-3 sm:px-4 py-4 align-top text-sm transition group-hover:bg-muted/40 overflow-hidden", canDeleteIssue ? "" : "rounded-l-2xl")}>
                               <div className="min-w-0 overflow-hidden font-medium truncate" title={scan.issues_taxonomy?.issue_name ?? scan.issue_key}>
                                 {scan.issues_taxonomy?.issue_name ?? scan.issue_key.replace(/-/g, " ")}
                               </div>
@@ -651,6 +742,24 @@ export default function IssuesPage() {
                                   </TooltipTrigger>
                                   <TooltipContent>View details</TooltipContent>
                                 </Tooltip>
+                                {canDeleteIssue && (
+                                  <Tooltip>
+                                    <TooltipTrigger asChild>
+                                      <Button
+                                        variant="ghost"
+                                        size="icon"
+                                        className="h-8 w-8 text-destructive hover:text-destructive hover:bg-destructive/10"
+                                        onClick={(e) => {
+                                          e.stopPropagation()
+                                          openDeleteModal([scan.id])
+                                        }}
+                                      >
+                                        <Trash2 className="h-4 w-4" />
+                                      </Button>
+                                    </TooltipTrigger>
+                                    <TooltipContent>Delete finding</TooltipContent>
+                                  </Tooltip>
+                                )}
                               </div>
                             </TableCell>
                           </TableRow>
@@ -723,6 +832,24 @@ export default function IssuesPage() {
               </div>
             </CardContent>
           </Card>
+
+          <DeleteConfirmationModal
+            isOpen={deleteModalOpen}
+            onClose={() => {
+              setDeleteModalOpen(false)
+              setDeleteTargetIds([])
+              setDeleteError(null)
+            }}
+            onConfirm={handleConfirmDelete}
+            title={deleteTargetIds.length === 1 ? "Delete finding?" : `Delete ${deleteTargetIds.length} findings?`}
+            description={
+              deleteTargetIds.length === 1
+                ? "This action cannot be undone. This will permanently delete this finding."
+                : `This action cannot be undone. This will permanently delete ${deleteTargetIds.length} selected findings.`
+            }
+            isLoading={deleteLoading}
+            error={deleteError}
+          />
         </main>
       </div>
     </div>
