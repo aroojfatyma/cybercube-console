@@ -74,32 +74,13 @@ export default function NewsArticlePage() {
       }
 
       try {
-        const response = await fetch("/api/news/feed")
+        const response = await fetch(`/api/news/item?id=${encodeURIComponent(id)}`)
         if (!response.ok) {
           setLoading(false)
           return
         }
 
-        const data = await response.json()
-        if (!data.news || !Array.isArray(data.news)) {
-          setLoading(false)
-          return
-        }
-
-        let foundArticle = data.news.find((item: NewsItem) => item.id === id)
-
-        if (!foundArticle) {
-          foundArticle = data.news.find((item: NewsItem) => {
-            if (!item.guid) return false
-            try {
-              const safeId = btoa(item.guid).replace(/\+/g, "-").replace(/\//g, "_").replace(/=/g, "")
-              return safeId === id
-            } catch {
-              return false
-            }
-          })
-        }
-
+        const foundArticle = (await response.json()) as NewsItem
         if (!foundArticle) {
           setLoading(false)
           return

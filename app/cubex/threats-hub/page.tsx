@@ -117,7 +117,7 @@ import {
 
 type ViewMode = "cards" | "table"
 type ColumnKey = "type" | "tags" | "created" | "severity" | "status"
-type DateFilterMode = "all" | "last24" | "last7" | "last30" | "custom"
+type DateFilterMode = "last24" | "last7" | "last30" | "last90" | "last365" | "custom"
 type BulkAction =
   | "reopen"
   | "bulkTag"
@@ -156,12 +156,12 @@ const statusChipStyles: Record<string, string> = {
   Open: "border-sky-500/40 bg-sky-500/15 text-sky-200",
   Investigating: "border-violet-500/40 bg-violet-500/15 text-violet-200",
   "In Progress": "border-amber-500/40 bg-amber-500/15 text-amber-200",
-  "Work In Progress": "border-amber-500/40 bg-amber-500/15 text-amber-200",
-  "Awaiting Feedback": "border-sky-500/40 bg-sky-500/15 text-sky-200",
+  "Work In Progress": "border-amber-500/40 bg-amber-500/15 text-amber-800 dark:text-amber-200 cube:text-amber-200",
+  "Awaiting Feedback": "border-sky-500/40 bg-sky-500/15 text-sky-700 dark:text-sky-200 cube:text-sky-200",
   "Takedown Requested": "border-cyan-500/40 bg-cyan-500/15 text-cyan-200",
   "Takedown Completed": "border-[#0F766E]/50 bg-[#0F766E]/20 text-[#0F766E] dark:border-[#0F766E]/60 dark:bg-[#0F766E]/25 dark:text-teal-200",
   Resolved: "border-emerald-500/40 bg-emerald-500/15 text-emerald-200",
-  Closed: "border-red-500/50 bg-red-500/20 text-red-200",
+  Closed: "border-red-500/50 bg-red-500/20 text-red-800 dark:text-red-200 cube:text-red-200",
   "To Check By Customer": "border-amber-500/40 bg-amber-500/15 text-amber-200",
   Approved: "border-emerald-500/40 bg-emerald-500/15 text-emerald-200",
   Monitoring: "border-sky-500/40 bg-sky-500/15 text-sky-200",
@@ -254,40 +254,98 @@ const columnOptions: Array<{ key: ColumnKey; label: string }> = [
   { key: "status", label: "Status" },
 ]
 
-const timelineStyles: Record<
-  string,
-  { icon: React.ReactNode; badge: string; ring: string; label: string }
-> = {
+type TimelineStyle = { icon: React.ReactNode; badge: string; ring: string; label: string }
+
+const timelineStyles: Record<string, TimelineStyle> = {
   created: {
-    icon: <CheckCircle2 className="h-4 w-4" />,
-    badge: "bg-emerald-500/15 text-emerald-300",
-    ring: "bg-emerald-500/20",
+    icon: <CheckCircle2 className="h-4 w-4 text-white" />,
+    badge: "bg-emerald-500/20 text-emerald-800 dark:bg-emerald-500/15 dark:text-emerald-300",
+    ring: "bg-emerald-500",
     label: "Created",
   },
   status: {
-    icon: <Info className="h-4 w-4" />,
-    badge: "bg-sky-500/15 text-sky-300",
-    ring: "bg-sky-500/20",
+    icon: <Info className="h-4 w-4 text-white" />,
+    badge: "bg-sky-500/20 text-sky-800 dark:bg-sky-500/15 dark:text-sky-300",
+    ring: "bg-sky-500",
     label: "Status",
   },
   action: {
-    icon: <ShieldAlert className="h-4 w-4" />,
-    badge: "bg-amber-500/15 text-amber-300",
-    ring: "bg-amber-500/20",
+    icon: <ShieldAlert className="h-4 w-4 text-white" />,
+    badge: "bg-amber-500/20 text-amber-800 dark:bg-amber-500/15 dark:text-amber-300",
+    ring: "bg-amber-500",
     label: "Action",
   },
+  severity: {
+    icon: <AlertTriangle className="h-4 w-4 text-white" />,
+    badge: "bg-amber-500/20 text-amber-800 dark:bg-amber-500/15 dark:text-amber-300",
+    ring: "bg-amber-500",
+    label: "Severity",
+  },
+  severityCritical: {
+    icon: <AlertTriangle className="h-4 w-4 text-white" />,
+    badge: "bg-rose-500/20 text-rose-800 dark:bg-rose-500/15 dark:text-rose-300",
+    ring: "bg-rose-500",
+    label: "Severity",
+  },
+  severityHigh: {
+    icon: <AlertTriangle className="h-4 w-4 text-white" />,
+    badge: "bg-orange-500/20 text-orange-800 dark:bg-orange-500/15 dark:text-orange-300",
+    ring: "bg-orange-500",
+    label: "Severity",
+  },
+  severityMedium: {
+    icon: <AlertTriangle className="h-4 w-4 text-white" />,
+    badge: "bg-amber-500/20 text-amber-800 dark:bg-amber-500/15 dark:text-amber-300",
+    ring: "bg-amber-500",
+    label: "Severity",
+  },
+  severityLow: {
+    icon: <AlertTriangle className="h-4 w-4 text-white" />,
+    badge: "bg-gray-500/20 text-gray-800 dark:bg-gray-500/15 dark:text-gray-300",
+    ring: "bg-gray-500",
+    label: "Severity",
+  },
   success: {
-    icon: <CheckCircle2 className="h-4 w-4" />,
-    badge: "bg-emerald-500/15 text-emerald-300",
-    ring: "bg-emerald-500/20",
+    icon: <CheckCircle2 className="h-4 w-4 text-white" />,
+    badge: "bg-emerald-500/20 text-emerald-800 dark:bg-emerald-500/15 dark:text-emerald-300",
+    ring: "bg-emerald-500",
     label: "Success",
   },
   warning: {
-    icon: <AlertTriangle className="h-4 w-4" />,
-    badge: "bg-rose-500/15 text-rose-300",
-    ring: "bg-rose-500/20",
+    icon: <AlertTriangle className="h-4 w-4 text-white" />,
+    badge: "bg-rose-500/20 text-rose-800 dark:bg-rose-500/15 dark:text-rose-300",
+    ring: "bg-rose-500",
     label: "Warning",
   },
+}
+
+function getTimelineEventType(log: { changeDescription?: string; fieldName?: string }): string {
+  const desc = String(log.changeDescription ?? "").toLowerCase()
+  const field = String(log.fieldName ?? "").toLowerCase()
+  if (desc.includes("created") || desc.includes("incident created") || desc.includes("approved")) return "created"
+  if (desc.includes("takedown") || field.includes("takedown")) return "action"
+  if (field.includes("severity") || desc.includes("severity")) return "severity"
+  if (desc.includes("severity")) return "status"
+  if (desc.includes("severity")) return "status"
+  if (field.includes("status") || field.includes("threatstatus") || desc.includes("status changed")) return "status"
+  return "status"
+}
+
+function getTimelineStyleForLog(log: {
+  changeDescription?: string
+  fieldName?: string
+  newValue?: string | number | null
+}): TimelineStyle {
+  const eventType = getTimelineEventType(log)
+  if (eventType === "severity" && log.newValue != null) {
+    const val = String(log.newValue).toUpperCase()
+    if (val === "CRITICAL") return timelineStyles.severityCritical
+    if (val === "HIGH") return timelineStyles.severityHigh
+    if (val === "MEDIUM") return timelineStyles.severityMedium
+    if (val === "LOW") return timelineStyles.severityLow
+    return timelineStyles.severityMedium
+  }
+  return timelineStyles[eventType] ?? timelineStyles.status
 }
 
 export default function ThreatsHubPage() {
@@ -320,7 +378,7 @@ export default function ThreatsHubPage() {
   const [severityFilter, setSeverityFilter] = useState("all")
   const [typeFilter, setTypeFilter] = useState("all")
   const [sourceFilter, setSourceFilter] = useState("all")
-  const [dateFilterMode, setDateFilterMode] = useState<DateFilterMode>("all")
+  const [dateFilterMode, setDateFilterMode] = useState<DateFilterMode>("last365")
   const [customStartDate, setCustomStartDate] = useState("")
   const [customEndDate, setCustomEndDate] = useState("")
   const [isSidePanelOpen, setIsSidePanelOpen] = useState(false)
@@ -593,6 +651,8 @@ export default function ThreatsHubPage() {
       if (dateFilterMode === "last24") return nowMs - 24 * 60 * 60 * 1000
       if (dateFilterMode === "last7") return nowMs - 7 * 24 * 60 * 60 * 1000
       if (dateFilterMode === "last30") return nowMs - 30 * 24 * 60 * 60 * 1000
+      if (dateFilterMode === "last90") return nowMs - 90 * 24 * 60 * 60 * 1000
+      if (dateFilterMode === "last365") return nowMs - 365 * 24 * 60 * 60 * 1000
       return null
     })()
 
@@ -629,15 +689,13 @@ export default function ThreatsHubPage() {
         selectedOrganizations.includes(incident.organizationId) ||
         selectedOrganizationNames.includes(incident.organizationName)
       const matchesDate =
-        dateFilterMode === "all"
-          ? true
-          : dateFilterMode === "custom"
-            ? hasValidIncidentDate &&
-              (!customStartMs || incidentDateMs >= customStartMs) &&
-              (!customEndMs || incidentDateMs <= customEndMs)
-            : rollingThresholdMs !== null
-              ? hasValidIncidentDate && incidentDateMs >= rollingThresholdMs
-              : true
+        dateFilterMode === "custom"
+          ? hasValidIncidentDate &&
+            (!customStartMs || incidentDateMs >= customStartMs) &&
+            (!customEndMs || incidentDateMs <= customEndMs)
+          : rollingThresholdMs !== null
+            ? hasValidIncidentDate && incidentDateMs >= rollingThresholdMs
+            : true
 
       return (
         matchesQuery &&
@@ -1558,10 +1616,10 @@ export default function ThreatsHubPage() {
               size="sm"
               className={
                 statusFilter !== "Awaiting Feedback" && awaitingFeedbackCount > 0
-                  ? "h-7 min-w-0 rounded-sm border border-sky-500/50 px-2.5 py-1.5 text-[11px] font-medium shadow-sm bg-sky-500/25 text-sky-100 hover:bg-sky-500/40 hover:border-sky-400/60 focus-visible:ring-sky-500/50 dark:bg-sky-500/30 dark:text-sky-100 dark:hover:bg-sky-500/45"
+                  ? "h-7 min-w-0 rounded-sm border border-sky-500/50 px-2.5 py-1.5 text-[11px] font-medium shadow-sm bg-sky-500/25 text-sky-800 hover:bg-sky-500/40 hover:border-sky-400/60 focus-visible:ring-sky-500/50 dark:bg-sky-500/30 dark:text-sky-100 cube:text-sky-100 dark:hover:bg-sky-500/45 cube:hover:bg-sky-500/45"
                   : statusFilter === "Awaiting Feedback"
-                    ? "h-7 min-w-0 rounded-sm px-2.5 py-1.5 text-[11px] font-medium shadow-sm"
-                    : "h-7 min-w-0 rounded-sm border border-sky-500/50 px-2.5 py-1.5 text-[11px] font-medium shadow-sm bg-sky-500/25 text-sky-100 hover:bg-sky-500/40 hover:border-sky-400/60 dark:bg-sky-500/30 dark:text-sky-100 dark:hover:bg-sky-500/45"
+                    ? "h-7 min-w-0 rounded-sm px-2.5 py-1.5 text-[11px] font-medium shadow-sm text-sky-800 dark:text-inherit cube:text-inherit"
+                    : "h-7 min-w-0 rounded-sm border border-sky-500/50 px-2.5 py-1.5 text-[11px] font-medium shadow-sm bg-sky-500/25 text-sky-800 hover:bg-sky-500/40 hover:border-sky-400/60 dark:bg-sky-500/30 dark:text-sky-100 cube:text-sky-100 dark:hover:bg-sky-500/45 cube:hover:bg-sky-500/45"
               }
               onClick={() =>
                 setStatusFilter(statusFilter === "Awaiting Feedback" ? "all" : "Awaiting Feedback")
@@ -1808,11 +1866,12 @@ export default function ThreatsHubPage() {
                   <SelectValue placeholder="Date" />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="all">All Dates</SelectItem>
-                  <SelectItem value="last24">Last 24 Hours</SelectItem>
-                  <SelectItem value="last7">Last 7 Days</SelectItem>
-                  <SelectItem value="last30">Last 30 Days</SelectItem>
-                  <SelectItem value="custom">Custom Range</SelectItem>
+                  <SelectItem value="last24">Last 24 hours</SelectItem>
+                  <SelectItem value="last7">Last 7 days</SelectItem>
+                  <SelectItem value="last30">Last 30 days</SelectItem>
+                  <SelectItem value="last90">Last 90 days</SelectItem>
+                  <SelectItem value="last365">Last year</SelectItem>
+                  <SelectItem value="custom">Custom range</SelectItem>
                 </SelectContent>
               </Select>
               {viewMode === "table" && (
@@ -2352,7 +2411,7 @@ export default function ThreatsHubPage() {
               </div>
 
               <div className="flex-1 space-y-4 overflow-y-auto p-4">
-                <Tabs value={activeSidePanelTab} onValueChange={setActiveSidePanelTab}>
+                <Tabs value={activeSidePanelTab} onValueChange={setActiveSidePanelTab} className="cubex-section-tabs">
                   <TabsList className="grid w-full grid-cols-3">
                     <TabsTrigger value="details">
                       <ShieldAlert className="h-4 w-4" />
@@ -2619,7 +2678,7 @@ export default function ThreatsHubPage() {
               </TabsContent>
 
               <TabsContent value="comments" className="mt-4 space-y-3">
-                <div className="max-h-[520px] space-y-3 overflow-y-auto pr-2">
+                <div className="max-h-[520px] space-y-4 overflow-y-auto pr-2">
                   {isLoadingNotes ? (
                     <div className="flex items-center justify-center py-6">
                       <Loader2 className="mr-2 h-5 w-5 animate-spin text-muted-foreground" />
@@ -2635,62 +2694,98 @@ export default function ThreatsHubPage() {
                           : fromUserEmail
                             ? fromUserEmail.split("@")[0] || fromUserEmail
                             : "—"
-                      const noteDate = note.createdAt
-                        ? new Date(note.createdAt).toLocaleString()
-                        : ""
+                      const isSystem = !fromUser && (note.isSystem || fromName === "—" || String(note.fromUserEmail ?? "").toLowerCase().includes("system"))
+                      const displayName = isSystem ? "System" : fromName
                       const isCurrentUser = !!currentUser?.email && fromUserEmail === currentUser.email
+                      const rawRole: string =
+                        isSystem
+                          ? "system"
+                          : isCurrentUser && profileUserType
+                            ? String(profileUserType)
+                            : (note.role ??
+                              (fromUser as { role?: string; userType?: string } | undefined)?.role ??
+                              (fromUser as { role?: string; userType?: string } | undefined)?.userType ??
+                              "user") as string
+                      const roleLabelMap: Record<string, string> = {
+                        system: "System",
+                        internal: "Internal",
+                        client: "Client",
+                        member: "Member",
+                      }
+                      const roleOrSubtitle =
+                        roleLabelMap[rawRole?.toLowerCase?.() ?? ""] ?? (rawRole ? String(rawRole).charAt(0).toUpperCase() + String(rawRole).slice(1).toLowerCase() : "User")
+                      const noteDate = note.createdAt
+                        ? (() => {
+                            const d = new Date(note.createdAt)
+                            const y = d.getFullYear()
+                            const m = String(d.getMonth() + 1).padStart(2, "0")
+                            const day = String(d.getDate()).padStart(2, "0")
+                            const h = String(d.getHours()).padStart(2, "0")
+                            const min = String(d.getMinutes()).padStart(2, "0")
+                            return `${y}-${m}-${day} ${h}:${min}`
+                          })()
+                        : ""
+                      const bubbleBg = isSystem
+                        ? "bg-teal-500/20 border-teal-500/40 dark:bg-teal-500/25 dark:border-teal-500/50"
+                        : "bg-primary/20 border-primary/40 dark:bg-primary/30 dark:border-primary/50"
+                      const avatarBg = isSystem
+                        ? "bg-teal-500 text-white"
+                        : "bg-primary text-primary-foreground"
                       return (
                         <div
                           key={note.id}
-                          className="animate-in fade-in-0 slide-in-from-bottom-1 rounded-xl border border-border px-4 py-3 text-sm shadow-sm transition"
+                          className={`animate-in fade-in-0 slide-in-from-bottom-1 rounded-xl border px-4 py-3 text-sm shadow-sm transition ${bubbleBg}`}
                         >
-                          <div className="flex items-start justify-between gap-2">
-                            <div className="flex-1 min-w-0">
-                              <div className="flex flex-wrap items-center gap-2">
-                                <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-primary/30 text-xs font-semibold text-white">
-                                  {fromName[0]?.toUpperCase() ?? "?"}
-                                </div>
-                                <div className="min-w-0">
-                                  <p className="text-sm font-semibold text-foreground">{fromName}</p>
-                                  <p className="text-[11px] text-muted-foreground">{noteDate}</p>
-                                </div>
+                          <div className="flex items-start justify-between gap-3">
+                            <div className="flex min-w-0 flex-1 items-start gap-3">
+                              <div className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-xs font-semibold ${avatarBg}`}>
+                                {displayName[0]?.toUpperCase() ?? "?"}
                               </div>
-                              {editingNoteId === note.id ? (
-                                <div className="mt-3 space-y-2">
-                                  <Textarea
-                                    value={editNoteText}
-                                    onChange={(e) => setEditNoteText(e.target.value)}
-                                    rows={3}
-                                    className="resize-none text-sm"
-                                  />
-                                  <div className="flex items-center gap-2">
-                                    <Button
-                                      size="sm"
-                                      onClick={() => handleUpdateNote(note.id)}
-                                      disabled={isUpdatingNote || !editNoteText.trim()}
-                                    >
-                                      {isUpdatingNote ? (
-                                        <>
-                                          <Loader2 className="mr-1 h-3 w-3 animate-spin" />
-                                          Saving...
-                                        </>
-                                      ) : (
-                                        "Save"
-                                      )}
-                                    </Button>
-                                    <Button
-                                      size="sm"
-                                      variant="outline"
-                                      onClick={handleCancelEditNote}
-                                      disabled={isUpdatingNote}
-                                    >
-                                      Cancel
-                                    </Button>
+                              <div className="min-w-0 flex-1">
+                                <div className="flex flex-wrap items-baseline justify-between gap-2">
+                                  <div>
+                                    <p className="text-sm font-semibold text-foreground">{displayName}</p>
+                                    <p className="text-[11px] text-muted-foreground">{roleOrSubtitle}</p>
                                   </div>
+                                  <span className="text-[11px] text-muted-foreground shrink-0">{noteDate}</span>
                                 </div>
-                              ) : (
-                                <p className="mt-2 text-sm text-foreground/90">{note.note}</p>
-                              )}
+                                {editingNoteId === note.id ? (
+                                  <div className="mt-3 space-y-2">
+                                    <Textarea
+                                      value={editNoteText}
+                                      onChange={(e) => setEditNoteText(e.target.value)}
+                                      rows={3}
+                                      className="resize-none text-sm bg-background/50 dark:bg-background/30"
+                                    />
+                                    <div className="flex items-center gap-2">
+                                      <Button
+                                        size="sm"
+                                        onClick={() => handleUpdateNote(note.id)}
+                                        disabled={isUpdatingNote || !editNoteText.trim()}
+                                      >
+                                        {isUpdatingNote ? (
+                                          <>
+                                            <Loader2 className="mr-1 h-3 w-3 animate-spin" />
+                                            Saving...
+                                          </>
+                                        ) : (
+                                          "Save"
+                                        )}
+                                      </Button>
+                                      <Button
+                                        size="sm"
+                                        variant="outline"
+                                        onClick={handleCancelEditNote}
+                                        disabled={isUpdatingNote}
+                                      >
+                                        Cancel
+                                      </Button>
+                                    </div>
+                                  </div>
+                                ) : (
+                                  <p className="mt-2 text-sm text-foreground">{note.note}</p>
+                                )}
+                              </div>
                             </div>
                             {isCurrentUser && editingNoteId !== note.id && (
                               <div className="flex shrink-0 items-center gap-1">
@@ -2783,8 +2878,8 @@ export default function ThreatsHubPage() {
                 </div>
               </TabsContent>
 
-              <TabsContent value="timeline" className="mt-4 space-y-4">
-                <div className="space-y-4">
+              <TabsContent value="timeline" className="mt-4 flex min-h-0 flex-col">
+                <div className="flex min-h-0 flex-1 flex-col space-y-4">
                   {isLoadingChangeLogs ? (
                     <div className="flex items-center justify-center py-8">
                       <Loader2 className="mr-2 h-5 w-5 animate-spin text-muted-foreground" />
@@ -2798,81 +2893,105 @@ export default function ThreatsHubPage() {
                         There are no change logs recorded for this incident yet.
                       </p>
                     </div>
-                  ) : (
-                    changeLogs.map((log, index) => {
-                      const changedBy = log.changedBy
-                      const changedByName = changedBy
-                        ? `${changedBy.firstname ?? ""} ${changedBy.lastname ?? ""}`.trim() ||
-                          changedBy.username ||
-                          changedBy.email ||
-                          "—"
-                        : "—"
-                      const changedByEmail = changedBy?.email ?? ""
-                      const changeDate = log.createdAt
-                        ? new Date(log.createdAt).toLocaleString()
-                        : ""
-                      return (
-                        <div
-                          key={log.id ?? index}
-                          className="rounded-xl border border-border bg-muted/10 p-4 space-y-2 transition hover:bg-muted/20"
-                        >
-                          <div className="flex items-start justify-between gap-2">
-                            <div className="flex-1 min-w-0">
-                              <div className="flex items-center gap-2 mb-1">
-                                <FileText className="h-4 w-4 shrink-0 text-muted-foreground" />
-                                <h4 className="font-semibold text-sm text-foreground">
-                                  {log.changeDescription ?? `${log.fieldName ?? "Field"} changed`}
-                                </h4>
-                              </div>
-                              {log.fieldName && (
-                                <div className="text-xs text-muted-foreground space-y-1 mt-2">
-                                  <div className="flex items-center gap-2 flex-wrap">
-                                    <span className="font-medium">Field:</span>
-                                    <span className="capitalize">{log.fieldName}</span>
+                  ) : (() => {
+                    const orderedLogs = [...changeLogs].reverse()
+                    const ICON_H = 36
+                    const LINE_GAP_PX = 12 // Uniform gap from icon to line (above and below)
+                    const END_CAP_PX = 16
+                    const lineBase = "absolute left-1/2 w-px -translate-x-1/2 bg-muted-foreground/60"
+                    return (
+                      <div className="flex min-h-0 flex-1 flex-col">
+                        <div style={{ height: END_CAP_PX, minHeight: END_CAP_PX }} aria-hidden />
+                        <div className="space-y-0 flex-shrink-0">
+                        {orderedLogs.map((log, index) => {
+                          const style = getTimelineStyleForLog(log)
+                          const changedBy = log.changedBy
+                          const changedByEmail = changedBy?.email ?? ""
+                          const changedByName = changedBy
+                            ? `${changedBy.firstname ?? ""} ${changedBy.lastname ?? ""}`.trim() ||
+                              changedBy.username ||
+                              changedBy.email ||
+                              "—"
+                            : "—"
+                          const changeDate = log.createdAt
+                            ? (() => {
+                                const d = new Date(log.createdAt)
+                                const y = d.getFullYear()
+                                const m = String(d.getMonth() + 1).padStart(2, "0")
+                                const day = String(d.getDate()).padStart(2, "0")
+                                const h = String(d.getHours()).padStart(2, "0")
+                                const min = String(d.getMinutes()).padStart(2, "0")
+                                return `${y}-${m}-${day} ${h}:${min}`
+                              })()
+                            : ""
+                          const description =
+                            log.changeDescription ??
+                            (log.fieldName && log.oldValue != null && log.newValue != null
+                              ? `${log.fieldName} changed from ${log.oldValue} to ${log.newValue}`
+                              : log.fieldName
+                                ? `${log.fieldName} changed`
+                                : "Update")
+                          const isLastItem = index === orderedLogs.length - 1
+                          const isConnectorBeforeLast = index === orderedLogs.length - 2
+                          const rowLineTop = ICON_H + LINE_GAP_PX
+                          return (
+                            <div key={log.id ?? index}>
+                              <div className={`relative flex gap-3 ${isLastItem ? "items-start" : "items-stretch"}`}>
+                                <div className={`relative shrink-0 ${isLastItem ? "h-9 w-9" : "w-9 min-h-9"}`}>
+                                  {!isLastItem && (
+                                    <div
+                                      className={lineBase}
+                                      style={{
+                                        top: `${rowLineTop}px`,
+                                        bottom: `${LINE_GAP_PX}px`,
+                                      }}
+                                      aria-hidden
+                                    />
+                                  )}
+                                  <div
+                                    className={`relative z-10 flex h-9 w-9 items-center justify-center rounded-full ${style.ring}`}
+                                  >
+                                    {style.icon}
                                   </div>
-                                  {log.oldValue != null && log.newValue != null && (
-                                    <div className="flex items-center gap-2 flex-wrap">
-                                      <span className="font-medium">Change:</span>
-                                      <Badge variant="outline" className="text-xs">
-                                        {String(log.oldValue)}
-                                      </Badge>
-                                      <span className="text-muted-foreground">→</span>
-                                      <Badge variant="outline" className="text-xs">
-                                        {String(log.newValue)}
-                                      </Badge>
-                                    </div>
-                                  )}
-                                  {log.entityType && (
-                                    <div className="flex items-center gap-2">
-                                      <span className="font-medium">Entity:</span>
-                                      <Badge variant="secondary" className="text-xs">
-                                        {log.entityType}
-                                      </Badge>
-                                    </div>
-                                  )}
+                                </div>
+                                <div className={`min-w-0 flex-1 rounded-xl border border-border bg-muted/10 p-4 space-y-2 transition hover:bg-muted/20 ${!isLastItem ? "mb-4" : ""}`}>
+                                  <div className="flex items-center justify-between gap-3">
+                                    <span
+                                      className={`inline-flex items-center rounded-md px-2 py-1 text-xs font-semibold ${style.badge}`}
+                                    >
+                                      {style.label}
+                                    </span>
+                                    <span className="text-xs text-muted-foreground shrink-0">{changeDate}</span>
+                                  </div>
+                                  <p className="text-sm font-medium text-foreground">{description}</p>
+                                  <p className="text-xs text-muted-foreground">
+                                    By {changedByEmail || changedByName}
+                                  </p>
+                                </div>
+                              </div>
+                              {/* Spacer between rows (0 height so gap from line to next icon = LINE_GAP_PX only). No line in connector before last row so line ends cleanly. */}
+                              {index < orderedLogs.length - 1 && (
+                                <div className="flex h-0 shrink-0">
+                                  <div className="relative h-full w-9 shrink-0 flex justify-center">
+                                    {!isConnectorBeforeLast && (
+                                      <div
+                                        className={lineBase}
+                                        style={{ top: `${LINE_GAP_PX}px`, bottom: `${LINE_GAP_PX}px` }}
+                                        aria-hidden
+                                      />
+                                    )}
+                                  </div>
                                 </div>
                               )}
                             </div>
-                          </div>
-                          <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-border text-xs text-muted-foreground">
-                            <div className="flex items-center gap-2">
-                              <UserCheck className="h-3 w-3 shrink-0" />
-                              <span>
-                                Changed by <span className="font-medium text-foreground">{changedByName}</span>
-                                {changedByEmail && (
-                                  <span className="text-muted-foreground"> ({changedByEmail})</span>
-                                )}
-                              </span>
-                            </div>
-                            <div className="flex items-center gap-2">
-                              <Clock className="h-3 w-3 shrink-0" />
-                              <span>{changeDate}</span>
-                            </div>
-                          </div>
+                          )
+                        })}
                         </div>
-                      )
-                    })
-                  )}
+                        <div className="min-h-0 flex-1" aria-hidden />
+                        <div style={{ height: END_CAP_PX, minHeight: END_CAP_PX }} aria-hidden />
+                      </div>
+                    )
+                  })()}
                 </div>
               </TabsContent>
                 </Tabs>
@@ -2884,48 +3003,48 @@ export default function ThreatsHubPage() {
 
       {/* Image Zoom Modal - same as cubeintel adversary-claims */}
       {imagePreviewSrc && (
-        <div
-          className="fixed inset-0 bg-black/90 flex items-center justify-center z-[60]"
-          onClick={() => {
-            setImagePreviewSrc(null)
-            setImagePreviewZoom(1)
-          }}
-        >
+        <div className="fixed inset-0 z-[60] flex items-center justify-center p-8">
           <div
-            className="relative w-full h-full flex items-center justify-center p-8"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="absolute top-4 right-4 flex items-center gap-2 z-10">
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => setImagePreviewZoom((z) => Math.max(0.5, z - 0.25))}
-                disabled={imagePreviewZoom <= 0.5}
-              >
-                -
-              </Button>
-              <span className="text-white text-sm px-2">{Math.round(imagePreviewZoom * 100)}%</span>
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => setImagePreviewZoom((z) => Math.min(3, z + 0.25))}
-                disabled={imagePreviewZoom >= 3}
-              >
-                +
-              </Button>
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => {
-                  setImagePreviewSrc(null)
-                  setImagePreviewZoom(1)
-                }}
-              >
-                <X className="w-4 h-4" />
-              </Button>
-            </div>
-            <div
-              className="relative max-w-full max-h-full overflow-auto"
+            className="absolute inset-0 bg-black/90"
+            onClick={() => {
+              setImagePreviewSrc(null)
+              setImagePreviewZoom(1)
+            }}
+            aria-hidden
+          />
+          <div className="absolute top-4 right-4 flex items-center gap-2 z-10">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setImagePreviewZoom((z) => Math.max(0.5, z - 0.25))}
+              disabled={imagePreviewZoom <= 0.5}
+            >
+              -
+            </Button>
+            <span className="text-white text-sm px-2">{Math.round(imagePreviewZoom * 100)}%</span>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setImagePreviewZoom((z) => Math.min(3, z + 0.25))}
+              disabled={imagePreviewZoom >= 3}
+            >
+              +
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                setImagePreviewSrc(null)
+                setImagePreviewZoom(1)
+              }}
+            >
+              <X className="w-4 h-4" />
+            </Button>
+          </div>
+          <div className="relative w-full h-full flex items-center justify-center pointer-events-none">
+            <div className="relative inline-block max-h-full pointer-events-auto">
+              <div
+                className="relative max-w-full max-h-full overflow-auto"
               style={{ transform: `scale(${imagePreviewZoom})`, transformOrigin: "center" }}
               onWheel={(e) => {
                 e.preventDefault()
@@ -2941,6 +3060,7 @@ export default function ThreatsHubPage() {
                 style={{ maxHeight: "90vh" }}
               />
             </div>
+          </div>
           </div>
         </div>
       )}

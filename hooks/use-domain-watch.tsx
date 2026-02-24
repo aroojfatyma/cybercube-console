@@ -5,6 +5,7 @@ import { useOrganizations } from "@/hooks/use-organizations"
 import { useThreatHubUI } from "@/hooks/use-threat-hub-ui"
 import { apiClient } from "@/lib/api-client"
 import { extractArrayData } from "@/lib/api-utils"
+import { getOrgIdsToFetch } from "@/lib/cubex-org-ids"
 import { getSafeDate, formatDate, normalizeStatus, normalizeSeverity } from "@/lib/finding-utils"
 
 export type DomainWatchFinding = {
@@ -38,7 +39,7 @@ export type DomainWatchFinding = {
 
 
 export function useDomainWatch() {
-  const { organizations, selectedOrganizationId } = useOrganizations()
+  const { organizations } = useOrganizations()
   const { selectedOrganizations } = useThreatHubUI()
   const [findings, setFindings] = useState<DomainWatchFinding[]>([])
   const [isLoading, setIsLoading] = useState(false)
@@ -53,22 +54,9 @@ export function useDomainWatch() {
       return
     }
     
-    // Determine which organizations to fetch for
-    // Priority: selectedOrganizations > selectedOrganizationId > first org (default)
-    const orgsToFetch = selectedOrganizations.length > 0 
-      ? selectedOrganizations 
-      : selectedOrganizationId 
-        ? [selectedOrganizationId]
-        : organizations.length > 0
-          ? [organizations[0].id] // Default to first org if nothing is selected
-          : []
-    
-    if (orgsToFetch.length === 0) {
-      // Try fetching from general endpoint if no orgs selected
-      if (organizations.length === 0) {
-        return
-      }
-    }
+    // When none selected (header "All organizations"): fetch all orgs. Otherwise use selected.
+    const orgsToFetch = getOrgIdsToFetch(organizations, selectedOrganizations)
+    if (orgsToFetch.length === 0) return
     fetchingRef.current = true
     setIsLoading(true)
     setError(null)
@@ -251,7 +239,7 @@ export function useDomainWatch() {
       setIsLoading(false)
       fetchingRef.current = false
     }
-  }, [selectedOrganizations, selectedOrganizationId, organizations])
+  }, [selectedOrganizations, organizations])
 
   // Fetch when organization is selected or organizations are loaded
   useEffect(() => {
@@ -266,7 +254,7 @@ export function useDomainWatch() {
       }
       fetchDomainWatch()
     }
-  }, [selectedOrganizations, selectedOrganizationId, organizations.length, fetchDomainWatch])
+  }, [selectedOrganizations, organizations.length, fetchDomainWatch])
 
   return {
     findings,

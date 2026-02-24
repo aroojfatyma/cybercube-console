@@ -45,7 +45,7 @@ const typeDistributionColors: Record<string, string> = {
   "Other Incidents": "#94a3b8",
 }
 
-type DateFilterMode = "last24" | "last7" | "last30" | "custom"
+type DateFilterMode = "last24" | "last7" | "last30" | "last90" | "last365" | "custom"
 
 export default function CubeXDashboardPage() {
   const { toast } = useToast()
@@ -58,7 +58,7 @@ export default function CubeXDashboardPage() {
   const [aiSummary, setAiSummary] = useState<string>("")
   const [isGeneratingSummary, setIsGeneratingSummary] = useState(false)
   const [currentStep, setCurrentStep] = useState(0)
-  const [dateFilterMode, setDateFilterMode] = useState<DateFilterMode>("last30")
+  const [dateFilterMode, setDateFilterMode] = useState<DateFilterMode>("last365")
   const [customStartDate, setCustomStartDate] = useState("")
   const [customEndDate, setCustomEndDate] = useState("")
 
@@ -88,6 +88,14 @@ export default function CubeXDashboardPage() {
     } else if (dateFilterMode === "last30") {
       const date = new Date(now)
       date.setDate(now.getDate() - 30)
+      dateThreshold = startOfDay(date)
+    } else if (dateFilterMode === "last90") {
+      const date = new Date(now)
+      date.setDate(now.getDate() - 90)
+      dateThreshold = startOfDay(date)
+    } else if (dateFilterMode === "last365") {
+      const date = new Date(now)
+      date.setDate(now.getDate() - 365)
       dateThreshold = startOfDay(date)
     } else if (dateFilterMode === "custom") {
       if (customStartDate) {
@@ -269,10 +277,10 @@ export default function CubeXDashboardPage() {
   // Only calculate after mount to prevent hydration mismatches
   const { fromDate, toDate } = useMemo(() => {
     if (!mounted) {
-      // Return stable default values during SSR
+      // Return stable default values during SSR (1 year default)
       const defaultTo = new Date()
       const defaultFrom = new Date()
-      defaultFrom.setDate(defaultTo.getDate() - 30)
+      defaultFrom.setDate(defaultTo.getDate() - 365)
       return {
         fromDate: defaultFrom.toISOString().slice(0, 10),
         toDate: defaultTo.toISOString().slice(0, 10),
@@ -284,7 +292,7 @@ export default function CubeXDashboardPage() {
     
     if (dateFilterMode === "custom") {
       return {
-        fromDate: customStartDate || format(new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000)),
+        fromDate: customStartDate || format(new Date(now.getTime() - 365 * 24 * 60 * 60 * 1000)),
         toDate: customEndDate || format(now),
       }
     } else if (dateFilterMode === "last24") {
@@ -295,10 +303,18 @@ export default function CubeXDashboardPage() {
       const from = new Date(now)
       from.setDate(now.getDate() - 7)
       return { fromDate: format(from), toDate: format(now) }
-    } else {
-      // last30 (default)
+    } else if (dateFilterMode === "last30") {
       const from = new Date(now)
       from.setDate(now.getDate() - 30)
+      return { fromDate: format(from), toDate: format(now) }
+    } else if (dateFilterMode === "last90") {
+      const from = new Date(now)
+      from.setDate(now.getDate() - 90)
+      return { fromDate: format(from), toDate: format(now) }
+    } else {
+      // last365 (1 year, default)
+      const from = new Date(now)
+      from.setDate(now.getDate() - 365)
       return { fromDate: format(from), toDate: format(now) }
     }
   }, [mounted, dateFilterMode, customStartDate, customEndDate])
@@ -569,6 +585,8 @@ export default function CubeXDashboardPage() {
                   {dateFilterMode === "last24" && "Last 24 hours"}
                   {dateFilterMode === "last7" && "Last 7 days"}
                   {dateFilterMode === "last30" && "Last 30 days"}
+                  {dateFilterMode === "last90" && "Last 90 days"}
+                  {dateFilterMode === "last365" && "Last year"}
                   {dateFilterMode === "custom" && "Custom range"}
                 </SelectValue>
               </SelectTrigger>
@@ -576,6 +594,8 @@ export default function CubeXDashboardPage() {
                 <SelectItem value="last24">Last 24 hours</SelectItem>
                 <SelectItem value="last7">Last 7 days</SelectItem>
                 <SelectItem value="last30">Last 30 days</SelectItem>
+                <SelectItem value="last90">Last 90 days</SelectItem>
+                <SelectItem value="last365">Last year</SelectItem>
                 <SelectItem value="custom">Custom range</SelectItem>
               </SelectContent>
             </Select>

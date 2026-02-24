@@ -177,8 +177,13 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ content: cached.content, cached: true })
     }
 
+    const FETCH_TIMEOUT_MS = 10_000
+    const controller = new AbortController()
+    const timeoutId = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS)
+
     try {
       const response = await fetch(articleUrl, {
+        signal: controller.signal,
         headers: {
           "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
           "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/webp,*/*;q=0.8",
@@ -310,6 +315,8 @@ export async function GET(request: NextRequest) {
     } catch (error) {
       console.error("Error fetching article content:", error)
       return NextResponse.json({ content: "" })
+    } finally {
+      clearTimeout(timeoutId)
     }
   } catch (error) {
     console.error("Error in article route:", error)

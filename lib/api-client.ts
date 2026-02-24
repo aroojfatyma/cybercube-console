@@ -190,6 +190,11 @@ class ApiClient {
         return `/api/invites${invitePath}${query}`
       }
       
+      // Cubex identifiers & VVIP profiles – route to Next.js API (Neon hz_cubex_* tables)
+      if (path.startsWith('/cubex/')) {
+        return `/api${path}${query}`
+      }
+      
       // For all other endpoints: route through Next.js API proxy to avoid CORS issues
       const cleanEndpoint = path.startsWith('/') 
         ? path.slice(1)

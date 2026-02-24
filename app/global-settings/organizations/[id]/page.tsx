@@ -8,10 +8,12 @@ import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
+import { Checkbox } from "@/components/ui/checkbox"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Textarea } from "@/components/ui/textarea"
-import { Building2, Loader2, Scan } from "lucide-react"
+import { Building2, ChevronDown, Loader2, Scan } from "lucide-react"
 import { usePermissions } from "@/hooks/use-permissions"
 import { useCurrentUserProfile } from "@/hooks/use-current-user-profile"
 import { apiClient } from "@/lib/api-client"
@@ -72,7 +74,11 @@ export default function OrganizationDetailPage({ params }: { params: Promise<{ i
   const [newDomains, setNewDomains] = useState("")
   const [isAddingDomains, setIsAddingDomains] = useState(false)
   const [scanFrequency, setScanFrequency] = useState("daily")
+  const [findingsScanFrequency, setFindingsScanFrequency] = useState("daily")
+  const [findingsScanAssetInputs, setFindingsScanAssetInputs] = useState<string[]>(["Domain"])
+  const [findingsScanStatus, setFindingsScanStatus] = useState<string | null>(null)
   const [isScanning, setIsScanning] = useState(false)
+  const [isFindingsScanning, setIsFindingsScanning] = useState(false)
   const [scanAssets, setScanAssets] = useState<{
     domains: any[]
     certificates: any[]
@@ -119,6 +125,8 @@ export default function OrganizationDetailPage({ params }: { params: Promise<{ i
     // Prioritize org_id from the API response
     return org.org_id ?? org.organization_id ?? org.id ?? null
   }, [])
+
+  const FINDINGS_SCAN_ASSET_TYPE_OPTIONS = ['Domain', 'Hostname', 'IP', 'Website']
 
   useEffect(() => {
     if (!resolvedParams) return
@@ -679,9 +687,10 @@ export default function OrganizationDetailPage({ params }: { params: Promise<{ i
         </TabsContent>
 
         <TabsContent value="initial-scan" className="mt-4 space-y-4">
+          {/* Assets initial scan */}
           <Card>
             <CardHeader>
-              <CardTitle>Initial Scan Configuration</CardTitle>
+              <CardTitle>Assets – Initial Scan</CardTitle>
             </CardHeader>
             <CardContent className="space-y-4">
               <div className="space-y-2">
@@ -702,7 +711,7 @@ export default function OrganizationDetailPage({ params }: { params: Promise<{ i
                   <p className="text-sm text-muted-foreground capitalize">{scanFrequency}</p>
                 )}
                 <p className="text-xs text-muted-foreground">
-                  Set how often the initial scan should run for this organization.
+                  Set how often the initial scan should run for assets (domains, hostnames, certificates, IPs) for this organization.
                 </p>
               </div>
               {canEditOrganization && (
@@ -993,6 +1002,252 @@ export default function OrganizationDetailPage({ params }: { params: Promise<{ i
                   )}
                 </Button>
               </div>
+              )}
+            </CardContent>
+          </Card>
+
+          {/* Findings initial scan */}
+          <Card>
+            <CardHeader>
+              <CardTitle>Findings – Initial Scan</CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              <div className="space-y-2">
+                <Label htmlFor="findingsScanFrequency">Frequency</Label>
+                {canEditOrganization ? (
+                  <Select value={findingsScanFrequency} onValueChange={setFindingsScanFrequency}>
+                    <SelectTrigger id="findingsScanFrequency" className="w-full md:w-[300px]">
+                      <SelectValue placeholder="Select frequency" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="hourly">Hourly</SelectItem>
+                      <SelectItem value="daily">Daily</SelectItem>
+                      <SelectItem value="weekly">Weekly</SelectItem>
+                      <SelectItem value="monthly">Monthly</SelectItem>
+                    </SelectContent>
+                  </Select>
+                ) : (
+                  <p className="text-sm text-muted-foreground capitalize">{findingsScanFrequency}</p>
+                )}
+                <p className="text-xs text-muted-foreground">
+                  Set how often the initial scan should run for findings (issues) for this organization.
+                </p>
+              </div>
+              {canEditOrganization && (
+                <div className="pt-4 flex flex-wrap items-center gap-3">
+                  <div className="space-y-2">
+                    <Label>Asset types</Label>
+                    <Popover>
+                      <PopoverTrigger asChild>
+                        <Button variant="outline" className="w-full sm:w-[260px] justify-between" disabled={isFindingsScanning}>
+                          <span className="truncate">
+                            {findingsScanAssetInputs.length === 0
+                              ? "Select types..."
+                              : findingsScanAssetInputs.length <= 2
+                                ? findingsScanAssetInputs.join(", ")
+                                : `${findingsScanAssetInputs.length} types selected`}
+                          </span>
+                          <ChevronDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
+                        </Button>
+                      </PopoverTrigger>
+                      <PopoverContent className="w-[260px] p-2" align="start">
+                        <div className="max-h-[280px] overflow-y-auto space-y-2">
+                          {FINDINGS_SCAN_ASSET_TYPE_OPTIONS.map((option) => (
+                            <label
+                              key={option}
+                              className="flex items-center gap-2 rounded-md px-2 py-1.5 text-sm cursor-pointer hover:bg-accent"
+                            >
+                              <Checkbox
+                                checked={findingsScanAssetInputs.includes(option)}
+                                onCheckedChange={(checked) => {
+                                  if (checked) {
+                                    setFindingsScanAssetInputs((prev) => [...prev, option].sort())
+                                  } else {
+                                    setFindingsScanAssetInputs((prev) => prev.filter((t) => t !== option))
+                                  }
+                                }}
+                              />
+                              {option}
+                            </label>
+                          ))}
+                        </div>
+                        <p className="text-xs text-muted-foreground mt-2 pt-2 border-t">Scan can run for multiple types at once.</p>
+                      </PopoverContent>
+                    </Popover>
+                    <p className="text-xs text-muted-foreground">Types sent as asset_input; one scan job per type.</p>
+                  </div>
+                  <div className="flex flex-col items-start gap-2 sm:flex-row sm:items-end">
+                    <Button
+                      onClick={async () => {
+                        if (!resolvedParams?.id) {
+                          toast.error('Organization ID not found')
+                          return
+                        }
+                        const orgId = getOrgIdFromOrganization(organization) || resolvedParams.id
+                        if (!orgId) {
+                          toast.error('Organization ID not found')
+                          return
+                        }
+                        const numericOrgId = typeof organization?.id === 'number' ? organization.id : Number(resolvedParams.id)
+                        if (!numericOrgId || Number.isNaN(numericOrgId)) {
+                          toast.error('Organization ID must be numeric for findings scan.')
+                          return
+                        }
+                        if (findingsScanAssetInputs.length === 0) {
+                          toast.error('Select at least one asset type.')
+                          return
+                        }
+                        setIsFindingsScanning(true)
+                        setFindingsScanStatus('Initiating...')
+                        const orgIdStr = String(orgId)
+                        let atLeastOneStarted = false
+                        try {
+                          // Process one asset type at a time: start scan → poll until complete → then next type
+                          for (const assetInput of findingsScanAssetInputs) {
+                            let targets: string[] = []
+                            try {
+                              if (assetInput === 'Domain') {
+                                let domainList: any[] = []
+                                try {
+                                  const orgDomains = await apiClient.get(`/organizations/${orgIdStr}/domains`)
+                                  if (orgDomains.data && Array.isArray(orgDomains.data)) domainList = orgDomains.data
+                                } catch { /* fallback below */ }
+                                if (domainList.length === 0 && organization?.rawData?.domains) {
+                                  domainList = organization.rawData.domains.map((item: any) => ({
+                                    domain: item?.name?.name || item?.name || item?.domain,
+                                    name: item?.name?.name || item?.name || item?.domain,
+                                  })).filter((d: any) => d.domain || d.name)
+                                }
+                                if (domainList.length === 0 && organization?.domain) {
+                                  domainList = [{ domain: organization.domain, name: organization.domain }]
+                                }
+                                targets = domainList.map((d: any) => d.domain || d.name || d.domain_name).filter(Boolean)
+                              } else if (assetInput === 'Hostname') {
+                                const res = await apiClient.get(`/cs-hostnames?org_id=${encodeURIComponent(orgIdStr)}`, undefined, true)
+                                const list = Array.isArray(res?.data) ? res.data : []
+                                targets = list.map((h: any) => h.hostname || h.name).filter(Boolean)
+                              } else if (assetInput === 'IP') {
+                                const res = await apiClient.get(`/cs-ips?org_id=${encodeURIComponent(orgIdStr)}`, undefined, true)
+                                const list = Array.isArray(res?.data) ? res.data : (Array.isArray((res as any)?.data?.items) ? (res as any).data.items : [])
+                                targets = list.map((i: any) => i.ip_address || i.ip || i.name).filter(Boolean)
+                              } else if (assetInput === 'Website') {
+                                const res = await apiClient.get(`/cs-websites?org_id=${encodeURIComponent(orgIdStr)}`, undefined, true)
+                                const list = Array.isArray(res?.data) ? res.data : []
+                                targets = list.map((w: any) => w.url || w.hostname || w.name).filter(Boolean)
+                              }
+                            } catch (err: any) {
+                              console.warn(`[Findings scan] Failed to fetch targets for ${assetInput}:`, err?.message ?? err)
+                              toast.warning(`${assetInput}: could not load targets (${err?.message ?? 'request failed'}). Skipping.`)
+                              continue
+                            }
+                            if (!targets || targets.length === 0) {
+                              toast.warning(`${assetInput}: no targets found. Add assets for this type or it will be skipped.`)
+                              continue
+                            }
+                            const res = await fetch('/api/scans/run-by-targets', {
+                              method: 'POST',
+                              headers: { 'Content-Type': 'application/json' },
+                              body: JSON.stringify({
+                                asset_input: assetInput === 'Website' ? 'Web' : assetInput,
+                                org_id: numericOrgId,
+                                ...(targets.length > 0 ? { targets } : {}),
+                              }),
+                            })
+                            const data = await res.json().catch(() => ({}))
+                            if (!res.ok) {
+                              toast.error(data?.error ?? data?.message ?? `Scan (${assetInput}) failed`)
+                              continue
+                            }
+                            const jobId = data?.jobId ?? data?.job_id ?? data?.id
+                            if (!jobId) {
+                              toast.warning(`${assetInput}: no job ID returned. Skipping.`)
+                              continue
+                            }
+                            atLeastOneStarted = true
+                            setFindingsScanStatus(`${assetInput}: starting...`)
+                            const scanToastId = toast.loading(
+                              `${assetInput} scan running…`,
+                              {
+                                duration: Number.POSITIVE_INFINITY,
+                                description: (
+                                  <div className="mt-2 w-full">
+                                    <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted">
+                                      <div
+                                        className="h-full rounded-full bg-primary"
+                                        style={{
+                                          width: '40%',
+                                          animation: 'scan-running-bar 1.5s ease-in-out infinite',
+                                        }}
+                                      />
+                                    </div>
+                                  </div>
+                                ),
+                              }
+                            )
+                            let pollAttempts = 0
+                            const maxPollAttempts = 180
+                            let jobFailed = false
+                            while (pollAttempts < maxPollAttempts) {
+                              await new Promise((r) => setTimeout(r, 10000))
+                              try {
+                                const jobRes = await fetch(`/api/scans/jobs/${encodeURIComponent(jobId)}?t=${Date.now()}`, {
+                                  method: 'GET',
+                                  headers: { Accept: 'application/json', 'Cache-Control': 'no-cache', Pragma: 'no-cache' },
+                                  cache: 'no-store',
+                                })
+                                if (!jobRes.ok) continue
+                                const jobData = await jobRes.json()
+                                const raw = jobData?.status ?? jobData?.state ?? jobData?.job?.status ?? 'pending'
+                                const normalized = String(raw).toLowerCase()
+                                if (normalized === 'completed' || normalized === 'complete' || normalized === 'success') {
+                                  setFindingsScanStatus(`${assetInput}: complete`)
+                                  toast.dismiss(scanToastId)
+                                  toast.success(`${assetInput} scan completed.`)
+                                  break
+                                }
+                                if (normalized === 'failed' || normalized === 'error') {
+                                  toast.dismiss(scanToastId)
+                                  toast.error(jobData?.message ?? jobData?.error ?? `${assetInput} scan failed: ${raw}`)
+                                  jobFailed = true
+                                  break
+                                }
+                                setFindingsScanStatus(`${assetInput}: ${raw}`)
+                              } catch {
+                                setFindingsScanStatus(`${assetInput}: checking...`)
+                              }
+                              pollAttempts++
+                            }
+                            if (pollAttempts >= maxPollAttempts && !jobFailed) {
+                              toast.dismiss(scanToastId)
+                              toast.warning(`${assetInput} scan still in progress. Moving to next type.`)
+                            }
+                          }
+                          if (!atLeastOneStarted) {
+                            toast.error('No scan jobs started. Add assets for the selected types or try other types.')
+                          } else {
+                            setFindingsScanStatus('All done')
+                          }
+                        } catch (err: any) {
+                          toast.error(err?.message ?? 'Failed to initiate findings scan')
+                        } finally {
+                          setFindingsScanStatus(null)
+                          setIsFindingsScanning(false)
+                        }
+                      }}
+                      disabled={isFindingsScanning}
+                      className="w-full sm:w-auto"
+                    >
+                      {isFindingsScanning ? (
+                        'Scanning…'
+                      ) : (
+                        <>
+                          <Scan className="mr-2 h-4 w-4" />
+                          Start Findings Scan
+                        </>
+                      )}
+                    </Button>
+                  </div>
+                </div>
               )}
             </CardContent>
           </Card>

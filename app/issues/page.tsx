@@ -2,37 +2,272 @@
 
 import { NavSidebar } from "@/components/nav-sidebar"
 import { TopHeader } from "@/components/top-header"
-import { Card, CardContent } from "@/components/ui/card"
-import { Badge } from "@/components/ui/badge"
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
+import { Skeleton } from "@/components/ui/skeleton"
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip"
+import { Badge } from "@/components/ui/badge"
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { Checkbox } from "@/components/ui/checkbox"
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
-import { Filter, MoreVertical, Download, UserPlus, AlertTriangle, Eye, Plus, Edit } from "lucide-react"
-import { useEffect, useMemo, useState } from "react"
+import { Separator } from "@/components/ui/separator"
+import { AlertCircle, Calendar, ChevronDown, ChevronLeft, ChevronRight, Download, Eye, FileSearch, Filter, Plus, Search, Trash2 } from "lucide-react"
+import { useCallback, useEffect, useState, useRef, useMemo } from "react"
 import Link from "next/link"
+import { useRouter, useSearchParams } from "next/navigation"
+import { useCubeSightUI } from "@/hooks/use-cubesight-ui"
 import { useOrganizations } from "@/hooks/use-organizations"
 import { apiClient } from "@/lib/api-client"
+import { cn } from "@/lib/utils"
+import type { Scan } from "./types"
+import { getCachedScans, getCachedScansOrDeriveFromAll, setCachedScans } from "./scans-cache"
+import { itemBelongsToOrgIds } from "@/lib/item-org-match"
+import { DeleteConfirmationModal } from "@/components/shared/delete-confirmation-modal"
+import { toast } from "sonner"
+import { scanHasScore } from "./utils"
 
-type IssueRow = {
-  id: string
-  title: string
-  description?: string
-  asset: string
-  severity: "critical" | "high" | "medium" | "low"
-  riskScore: number
-  status: string
-  assignedTo: string
-  dueDate: string
-  organization: string
+const SEVERITY_OPTIONS = ["All", "Critical", "High", "Medium", "Low", "Informational"] as const
+const STATUS_OPTIONS = ["All", "Running", "Completed", "Failed"] as const
+
+/** Display label for asset_type in the filter dropdown (e.g. ip → IP, website → Website). */
+function assetTypeLabel(value: string): string {
+  const v = value.trim().toLowerCase()
+  const labels: Record<string, string> = {
+    domain: "Domain",
+    hostname: "Hostname",
+    ip: "IP",
+    website: "Website",
+    certificate: "Certificate",
+    web_asset: "Website",
+  }
+  return labels[v] ?? value.charAt(0).toUpperCase() + value.slice(1).toLowerCase()
 }
 
 export default function IssuesPage() {
-  const { organizations, selectedOrganization } = useOrganizations()
-  const scopedOrganizations = selectedOrganization ? [selectedOrganization] : organizations
+  const router = useRouter()
+  const searchParams = useSearchParams()
+  const { selectedOrganizations } = useCubeSightUI()
+  const { organizations } = useOrganizations()
+  const getSeverityBadge = (severity: string | undefined) => {
+    if (!severity) return null
+    const s = severity.toLowerCase()
+    if (s === "critical") return <Badge variant="destructive">Critical</Badge>
+    if (s === "high") return <Badge className="bg-orange-500 text-white hover:bg-orange-600">High</Badge>
+    if (s === "medium") return <Badge className="bg-yellow-500 text-black hover:bg-yellow-600">Medium</Badge>
+    if (s === "low") return <Badge variant="outline" className="border-chart-3 text-chart-3">Low</Badge>
+    if (s === "info") return <Badge variant="secondary">Info</Badge>
+    return <Badge variant="outline">{severity}</Badge>
+  }
+  const orgKey = useMemo(() => {
+    if (selectedOrganizations.length !== 1) return ""
+    const selectedId = selectedOrganizations[0]
+    const org = organizations.find((o) => o.id === selectedId || String(o.numericId) === selectedId)
+    const num = org?.numericId ?? (Number.isFinite(Number(selectedId)) ? Number(selectedId) : null)
+    return num != null && Number.isFinite(num) ? String(num) : ""
+  }, [selectedOrganizations, organizations])
+
+  const orgNameMap = useMemo(() => {
+    const m = new Map<string, string>()
+    organizations.forEach((o) => {
+      const name = o.name ?? "—"
+      if (o.id != null) m.set(String(o.id).trim(), name)
+      if (o.numericId != null) m.set(String(o.numericId), name)
+    })
+    return m
+  }, [organizations])
+
+  // Allowed org IDs for filtering: selected orgs when one/many chosen, else all subscription orgs (id + numericId).
+  const allowedOrgIds = useMemo(() => {
+    if (selectedOrganizations.length > 0) return selectedOrganizations
+    return organizations.flatMap((o) =>
+      [o.id, o.numericId != null ? String(o.numericId) : null].filter(Boolean)
+    ) as string[]
+  }, [selectedOrganizations, organizations])
+
+  const getOrgName = (orgId: number | string): string =>
+    orgNameMap.get(String(orgId).trim()) ?? orgNameMap.get(String(Number(orgId))) ?? "—"
+
+  /** Resolve organization display name for a scan, trying all possible org id fields and falling back to "Org {id}". */
+  const getScanOrgDisplayName = useCallback(
+    (scan: Scan): string => {
+      const s = scan as Record<string, unknown>
+      const possibleIds: (string | number)[] = [
+        s.orgId,
+        s.org_id,
+        s.organization_id,
+        s.organizationId,
+        (s.organization as Record<string, unknown>)?.id,
+        (s.organization as Record<string, unknown>)?.org_id,
+        (s.organization as Record<string, unknown>)?.organization_id,
+      ].filter((v): v is string | number => v != null && v !== "")
+      for (const id of possibleIds) {
+        const name = getOrgName(id)
+        if (name !== "—") return name
+      }
+      const firstId = possibleIds[0]
+      return firstId != null ? `Org ${firstId}` : "—"
+    },
+    [orgNameMap]
+  )
+
+  // Organization-based view: one org selected → show that org's name; otherwise "All organizations"
+  const selectedOrgName = orgKey ? getOrgName(orgKey) : null
+  const organizationContextLabel = selectedOrgName ? `Findings for ${selectedOrgName}` : "Findings · All organizations"
+
+  const cachedForInit = getCachedScansOrDeriveFromAll(orgKey)
+  const [scansState, setScansState] = useState<{
+    loading: boolean
+    scans: Scan[]
+    error: string | null
+  }>(() => ({
+    loading: !cachedForInit,
+    scans: cachedForInit ?? [],
+    error: null,
+  }))
   const [profileUserType, setProfileUserType] = useState<string | null>(null)
+  const [currentPage, setCurrentPage] = useState(1)
+  const itemsPerPage = 50
+  const [assetSearch, setAssetSearch] = useState("")
+  const [issueTypeFilter, setIssueTypeFilter] = useState<string[]>([])
+  const [exposureVectorFilter, setExposureVectorFilter] = useState<string>("All")
+  const [severityFilter, setSeverityFilter] = useState<string>("All")
+  const [statusFilter, setStatusFilter] = useState<string>("All")
+  const [assetTypeFilter, setAssetTypeFilter] = useState<string>("All")
+  const [dateFrom, setDateFrom] = useState<string>("")
+  const [dateTo, setDateTo] = useState<string>("")
+  const [showAdvancedFilters, setShowAdvancedFilters] = useState(false)
+  const { loading, scans, error } = scansState
+  const organizationsRef = useRef(organizations)
+  organizationsRef.current = organizations
+  const allowedOrgIdsRef = useRef(allowedOrgIds)
+  allowedOrgIdsRef.current = allowedOrgIds
+
+  const scansWithScore = useMemo(() => scans.filter(scanHasScore), [scans])
+
+  const uniqueIssueTypes = useMemo(() => {
+    const set = new Set<string>()
+    scansWithScore.forEach((s) => {
+      const t = s.issues_taxonomy?.issue_type
+      if (t && String(t).trim()) set.add(String(t).trim())
+    })
+    return Array.from(set).sort()
+  }, [scansWithScore])
+
+  const uniqueExposureVectors = useMemo(() => {
+    const set = new Set<string>()
+    scansWithScore.forEach((s) => {
+      const v = s.issues_taxonomy?.exposure_vector ?? s.issues_taxonomy?.exposure_domain
+      if (v && String(v).trim()) set.add(String(v).trim())
+    })
+    return Array.from(set).sort()
+  }, [scansWithScore])
+
+  const uniqueAssetTypes = useMemo(() => {
+    const set = new Set<string>()
+    scansWithScore.forEach((s) => {
+      const t = s.asset_type
+      if (t && String(t).trim()) set.add(String(t).trim())
+    })
+    return Array.from(set).sort()
+  }, [scansWithScore])
+
+  const filteredScans = useMemo(() => {
+    return scansWithScore.filter((scan) => {
+      const q = assetSearch.trim().toLowerCase()
+      if (q) {
+        const asset = (scan.asset_value ?? "").toLowerCase()
+        const issueName = (scan.issues_taxonomy?.issue_name ?? "").toLowerCase()
+        const matchesAsset = asset.includes(q)
+        const matchesIssueName = issueName.includes(q)
+        if (!matchesAsset && !matchesIssueName) return false
+      }
+      if (issueTypeFilter.length > 0) {
+        const type = (scan.issues_taxonomy?.issue_type ?? "").trim()
+        if (!type || !issueTypeFilter.includes(type)) return false
+      }
+      if (exposureVectorFilter !== "All") {
+        const v = scan.issues_taxonomy?.exposure_vector ?? scan.issues_taxonomy?.exposure_domain ?? ""
+        if (v !== exposureVectorFilter) return false
+      }
+      if (severityFilter !== "All") {
+        const s = (scan.issues_taxonomy?.severity ?? "").toLowerCase()
+        const want = severityFilter.toLowerCase()
+        const norm = s === "info" ? "informational" : s
+        const wantNorm = want === "info" ? "informational" : want
+        if (norm !== wantNorm) return false
+      }
+      if (statusFilter !== "All") {
+        const scanStatus = (scan.status ?? "").toLowerCase()
+        const wantStatus = statusFilter.toLowerCase()
+        if (scanStatus !== wantStatus) return false
+      }
+      if (assetTypeFilter !== "All") {
+        const at = (scan.asset_type ?? "").trim().toLowerCase()
+        const want = assetTypeFilter.trim().toLowerCase()
+        if (at !== want) return false
+      }
+      const scanDate = scan.completedAt ?? scan.startedAt ?? ""
+      if (dateFrom || dateTo) {
+        if (!scanDate) return false
+        const d = new Date(scanDate)
+        if (isNaN(d.getTime())) return false
+        if (dateFrom) {
+          const from = new Date(dateFrom)
+          from.setHours(0, 0, 0, 0)
+          if (d < from) return false
+        }
+        if (dateTo) {
+          const to = new Date(dateTo)
+          to.setHours(23, 59, 59, 999)
+          if (d > to) return false
+        }
+      }
+      return true
+    })
+  }, [scansWithScore, assetSearch, issueTypeFilter, exposureVectorFilter, severityFilter, statusFilter, assetTypeFilter, dateFrom, dateTo])
+
+  const totalPages = Math.ceil(filteredScans.length / itemsPerPage)
+  const startIndex = (currentPage - 1) * itemsPerPage
+  const endIndex = startIndex + itemsPerPage
+  const paginatedScans = useMemo(
+    () => filteredScans.slice(startIndex, endIndex),
+    [filteredScans, startIndex, endIndex]
+  )
+
+  useEffect(() => {
+    setCurrentPage(1)
+    setAssetSearch("")
+    setIssueTypeFilter([])
+    setExposureVectorFilter("All")
+    setSeverityFilter("All")
+    setStatusFilter("All")
+    setAssetTypeFilter("All")
+    setDateFrom("")
+    setDateTo("")
+    setShowAdvancedFilters(false)
+  }, [orgKey])
+
+  useEffect(() => {
+    setCurrentPage(1)
+  }, [assetSearch, issueTypeFilter, exposureVectorFilter, severityFilter, statusFilter, assetTypeFilter, dateFrom, dateTo])
+
+  // Sync initial filters from URL (e.g. /issues?severity=Critical or ?status=running)
+  useEffect(() => {
+    const severity = searchParams.get("severity")
+    if (severity && SEVERITY_OPTIONS.includes(severity as (typeof SEVERITY_OPTIONS)[number])) {
+      setSeverityFilter(severity)
+    }
+    const status = searchParams.get("status")
+    if (status) {
+      const normalized =
+        status.charAt(0).toUpperCase() + status.slice(1).toLowerCase()
+      if (STATUS_OPTIONS.includes(normalized as (typeof STATUS_OPTIONS)[number])) {
+        setStatusFilter(normalized)
+      }
+    }
+  }, [searchParams])
 
   useEffect(() => {
     let cancelled = false
@@ -49,119 +284,115 @@ export default function IssuesPage() {
   const canCreateIssue = isInternalUser
   const canEditIssue = isInternalUser
   const canChangeSeverityStatus = isInternalUser
+  const canDeleteIssue = isInternalUser
 
-  const severityScores: Record<string, number> = {
-    critical: 95,
-    high: 80,
-    medium: 60,
-    low: 45,
-    info: 30,
+  const [selectedIds, setSelectedIds] = useState<number[]>([])
+  const [deleteModalOpen, setDeleteModalOpen] = useState(false)
+  const [deleteTargetIds, setDeleteTargetIds] = useState<number[]>([])
+  const [deleteLoading, setDeleteLoading] = useState(false)
+  const [deleteError, setDeleteError] = useState<string | null>(null)
+
+  const toggleSelectAll = () => {
+    if (selectedIds.length >= paginatedScans.length) {
+      setSelectedIds([])
+    } else {
+      setSelectedIds(paginatedScans.map((s) => s.id))
+    }
   }
 
-  const issues: IssueRow[] = useMemo(() => {
-    return scopedOrganizations.flatMap((org) => {
-      const report = org.lastIssueScanResult
-      if (!report) return []
-      const scanDate = new Date(report.scanTimestamp ?? report.completedAt)
-      return report.issues.map((issue, idx) => {
-        const severity = (issue.severity ?? "Medium").toLowerCase()
-        return {
-          id: issue.id || `${org.id}-issue-${idx}`,
-          title: issue.title,
-          description: issue.remediation,
-          asset: issue.asset ?? "Unknown",
-          severity: (["critical", "high", "medium", "low"].includes(severity) ? severity : "medium") as IssueRow["severity"],
-          riskScore: severityScores[severity] ?? 50,
-          status: "open",
-          assignedTo: org.primaryContact || "Security Team",
-          dueDate: scanDate.toISOString().split("T")[0],
-          organization: org.name,
-        }
-      })
-    })
-  }, [scopedOrganizations])
+  const toggleSelect = (id: number) => {
+    setSelectedIds((prev) =>
+      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
+    )
+  }
 
-  const [selectedRows, setSelectedRows] = useState<string[]>([])
-  const [filterSeverity, setFilterSeverity] = useState("all")
-  const [filterStatus, setFilterStatus] = useState("all")
+  const openDeleteModal = (ids: number[]) => {
+    setDeleteTargetIds(ids)
+    setDeleteError(null)
+    setDeleteModalOpen(true)
+  }
+
+  const handleConfirmDelete = async () => {
+    if (deleteTargetIds.length === 0) return
+    setDeleteLoading(true)
+    setDeleteError(null)
+    try {
+      const res = await fetch("/api/scans", {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json", Accept: "application/json" },
+        body: JSON.stringify({ ids: deleteTargetIds }),
+      })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) {
+        const errMsg = data?.error ?? data?.message ?? `Delete failed (${res.status})`
+        setDeleteError(Array.isArray(errMsg) ? errMsg.join(" ") : String(errMsg))
+        return
+      }
+      const message = data?.message ?? (data?.deleted != null ? `Deleted ${data.deleted} scan(s).` : "Deleted.")
+      const failed = typeof data?.failed === "number" ? data.failed : 0
+      if (failed > 0) {
+        toast.success(message, {
+          description: `${data?.deleted ?? 0} deleted, ${failed} failed.`,
+        })
+      } else {
+        toast.success(message)
+      }
+      const deletedSet = new Set(deleteTargetIds)
+      const newScans = scansState.scans.filter((s) => !deletedSet.has(s.id))
+      setScansState((prev) => ({ ...prev, scans: newScans }))
+      setCachedScans(orgKey, newScans)
+      setDeleteModalOpen(false)
+      setSelectedIds((prev) => prev.filter((id) => !deletedSet.has(id)))
+    } finally {
+      setDeleteLoading(false)
+    }
+  }
 
   useEffect(() => {
-    setSelectedRows((prev) => {
-      const filtered = prev.filter((id) => issues.some((issue) => issue.id === id))
-      return filtered.length === prev.length ? prev : filtered
-    })
-  }, [issues])
-
-  const visibleIssues = useMemo(() => {
-    return issues.filter((issue) => {
-      const matchesSeverity = filterSeverity === "all" || issue.severity === filterSeverity
-      const matchesStatus = filterStatus === "all" || issue.status === filterStatus
-      return matchesSeverity && matchesStatus
-    })
-  }, [issues, filterSeverity, filterStatus])
-
-  const getSeverityBadge = (severity: string) => {
-    switch (severity) {
-      case "critical":
-        return <Badge variant="destructive">Critical</Badge>
-      case "high":
-        return <Badge className="bg-orange-500 text-white hover:bg-orange-600">High</Badge>
-      case "medium":
-        return <Badge className="bg-yellow-500 text-black hover:bg-yellow-600">Medium</Badge>
-      case "low":
-        return (
-          <Badge variant="outline" className="border-chart-3 text-chart-3">
-            Low
-          </Badge>
-        )
-      default:
-        return <Badge variant="outline">{severity}</Badge>
+    const cached = getCachedScansOrDeriveFromAll(orgKey)
+    if (cached != null) {
+      setScansState({ loading: false, scans: cached, error: null })
+      return
     }
-  }
-
-  const getStatusBadge = (status: string) => {
-    switch (status) {
-      case "open":
-        return <Badge variant="outline">Open</Badge>
-      case "in-progress":
-        return <Badge className="bg-primary text-primary-foreground">In Progress</Badge>
-      case "resolved":
-        return (
-          <Badge variant="outline" className="border-chart-3 text-chart-3">
-            Resolved
-          </Badge>
-        )
-      case "ignored":
-        return <Badge variant="secondary">Ignored</Badge>
-      default:
-        return <Badge variant="outline">{status}</Badge>
-    }
-  }
-
-  const getRiskColor = (score: number) => {
-    if (score >= 80) return "text-destructive"
-    if (score >= 60) return "text-orange-500"
-    if (score >= 40) return "text-yellow-500"
-    return "text-chart-3"
-  }
-
-  const toggleRowSelection = (id: string) => {
-    setSelectedRows((prev) => (prev.includes(id) ? prev.filter((rowId) => rowId !== id) : [...prev, id]))
-  }
-
-  const toggleAllRows = () => {
-    setSelectedRows((prev) => (prev.length === visibleIssues.length ? [] : visibleIssues.map((i) => i.id)))
-  }
-
-  // Count by severity
-  const criticalCount = issues.filter((i) => i.severity === "critical").length
-  const highCount = issues.filter((i) => i.severity === "high").length
-  const mediumCount = issues.filter((i) => i.severity === "medium").length
-  const lowCount = issues.filter((i) => i.severity === "low").length
-
-  const allIssuesSelected = visibleIssues.length > 0 && selectedRows.length === visibleIssues.length
-  const issuesIndeterminate = selectedRows.length > 0 && selectedRows.length < visibleIssues.length
-  const issuesHeaderCheckbox = allIssuesSelected ? true : issuesIndeterminate ? "indeterminate" : false
+    let aborted = false
+    setScansState((prev) => ({ ...prev, loading: true, error: null }))
+    // Organization optional: when "all" selected (orgKey empty), call API without org_id
+    const url = orgKey ? `/api/scans?org_id=${orgKey}` : "/api/scans"
+    fetch(url, { method: "GET", headers: { Accept: "application/json" }, cache: "default" })
+      .then((res) => res.json().catch(() => ({})))
+      .then((data) => {
+        if (aborted) return
+        const currentAllowedIds = allowedOrgIdsRef.current
+        if (data?.error) {
+          const errMsg = Array.isArray(data.error) ? data.error.join(" ") : String(data.error)
+          setScansState({ loading: false, scans: [], error: errMsg })
+          return
+        }
+        const rawList = Array.isArray(data)
+          ? data
+          : Array.isArray(data?.data)
+            ? data.data
+            : Array.isArray(data?.scans)
+              ? data.scans
+              : []
+        const list =
+          currentAllowedIds.length > 0
+            ? rawList.filter((s: Record<string, unknown>) => itemBelongsToOrgIds(s, currentAllowedIds))
+            : rawList
+        setCachedScans(orgKey, list)
+        setScansState({ loading: false, scans: list, error: null })
+      })
+      .catch((err) => {
+        if (!aborted) {
+          setScansState({
+            loading: false,
+            scans: [],
+            error: err?.message ?? "Failed to load scans",
+          })
+        }
+      })
+    return () => { aborted = true }
+  }, [orgKey])
 
   return (
     <div className="flex min-h-screen">
@@ -169,228 +400,505 @@ export default function IssuesPage() {
       <div className="md:ml-64 flex-1 w-full">
         <TopHeader />
         <main className="p-4 sm:p-6">
-          {/* Page Header */}
           <div className="mb-6 flex items-center justify-between">
             <div>
-              <h1 className="text-3xl font-bold text-balance">Issues & Vulnerabilities</h1>
-              <p className="mt-1 text-muted-foreground">Track and manage security findings</p>
+              <h1 className="text-3xl font-bold text-balance">Findings</h1>
+              <p className="mt-1 text-muted-foreground">{organizationContextLabel}</p>
+              {loading && <p className="mt-1 text-sm text-muted-foreground">Loading scans…</p>}
+              {error && !loading && <p className="mt-1 text-sm text-destructive">{error}</p>}
             </div>
             <div className="flex gap-2">
+              {canCreateIssue && (
+                <Button asChild>
+                  <Link href="/issues/create">
+                    <Plus className="mr-2 h-4 w-4" />
+                    Create Issue
+                  </Link>
+                </Button>
+              )}
+              {canDeleteIssue && selectedIds.length > 0 && (
+                <Button
+                  variant="destructive"
+                  onClick={() => openDeleteModal(selectedIds)}
+                >
+                  <Trash2 className="mr-2 h-4 w-4" />
+                  Delete selected ({selectedIds.length})
+                </Button>
+              )}
               <Button variant="outline">
                 <Download className="mr-2 h-4 w-4" />
                 Export
               </Button>
-              {canCreateIssue && (
-                <Link href="/issues/new">
-                  <Button>
-                    <Plus className="mr-2 h-4 w-4" />
-                    Create Issue
-                  </Button>
-                </Link>
-              )}
             </div>
           </div>
 
-          {/* Severity Summary */}
-          <div className="mb-6 grid gap-4 md:grid-cols-4">
-            <Card className="border-destructive/50 bg-destructive/5">
-              <CardContent className="flex items-center justify-between p-4">
-                <div>
-                  <p className="text-sm font-medium text-muted-foreground">Critical</p>
-                  <p className="text-2xl font-bold text-destructive">{criticalCount}</p>
+          <div className="rounded-2xl border border-border/70 bg-card/70 p-4 shadow-sm mb-4 space-y-4">
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:gap-4">
+              <div className="relative flex-1 min-w-0">
+                <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+                <Input
+                  placeholder="Search by asset (domain, IP, hostname...)"
+                  value={assetSearch}
+                  onChange={(e) => setAssetSearch(e.target.value)}
+                  className="h-11 pl-9"
+                />
+              </div>
+              <div className="flex flex-wrap items-center gap-2 sm:shrink-0">
+                <Popover>
+                  <PopoverTrigger asChild>
+                    <Button variant="outline" className="h-9 min-w-[160px] justify-between">
+                      <span className="truncate">
+                        {issueTypeFilter.length === 0
+                          ? "Issue type"
+                          : `${issueTypeFilter.length} selected`}
+                      </span>
+                      <ChevronDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
+                    </Button>
+                  </PopoverTrigger>
+                  <PopoverContent className="w-[240px] p-2" align="start">
+                    <div className="max-h-[280px] overflow-auto space-y-2">
+                      {uniqueIssueTypes.length === 0 ? (
+                        <p className="text-xs text-muted-foreground py-2">No types in data</p>
+                      ) : (
+                        uniqueIssueTypes.map((type) => (
+                          <label
+                            key={type}
+                            className="flex items-center gap-2 cursor-pointer rounded-md px-2 py-1.5 hover:bg-muted/60"
+                          >
+                            <Checkbox
+                              checked={issueTypeFilter.includes(type)}
+                              onCheckedChange={(checked) => {
+                                setIssueTypeFilter((prev) =>
+                                  checked ? [...prev, type] : prev.filter((t) => t !== type)
+                                )
+                              }}
+                            />
+                            <span className="text-sm truncate">{type}</span>
+                          </label>
+                        ))
+                      )}
+                    </div>
+                  </PopoverContent>
+                </Popover>
+                <Select value={assetTypeFilter} onValueChange={setAssetTypeFilter}>
+                  <SelectTrigger className="h-9 w-[160px]">
+                    <SelectValue placeholder="Asset type" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="All">All</SelectItem>
+                    {uniqueAssetTypes.map((t) => (
+                      <SelectItem key={t} value={t}>
+                        {assetTypeLabel(t)}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+                <Select value={exposureVectorFilter} onValueChange={setExposureVectorFilter}>
+                  <SelectTrigger className="h-9 w-[180px]">
+                    <Filter className="mr-2 h-3.5 w-3.5 text-muted-foreground" />
+                    <SelectValue placeholder="Exposure vector" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="All">All</SelectItem>
+                    {uniqueExposureVectors.map((v) => (
+                      <SelectItem key={v} value={v}>
+                        {v}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                <Select value={severityFilter} onValueChange={setSeverityFilter}>
+                  <SelectTrigger className="h-9 w-[160px]">
+                    <SelectValue placeholder="Severity" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {SEVERITY_OPTIONS.map((opt) => (
+                      <SelectItem key={opt} value={opt}>
+                        {opt}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                <Select value={statusFilter} onValueChange={setStatusFilter}>
+                  <SelectTrigger className="h-9 w-[150px]">
+                    <SelectValue placeholder="Status" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {STATUS_OPTIONS.map((opt) => (
+                      <SelectItem key={opt} value={opt}>
+                        {opt}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                <div className="flex items-center gap-1.5">
+                  <Calendar className="h-4 w-4 shrink-0 text-muted-foreground" />
+                  <Input
+                    type="date"
+                    value={dateFrom}
+                    onChange={(e) => setDateFrom(e.target.value)}
+                    className="h-9 w-[140px]"
+                    placeholder="From"
+                  />
+                  <span className="text-muted-foreground text-xs">–</span>
+                  <Input
+                    type="date"
+                    value={dateTo}
+                    onChange={(e) => setDateTo(e.target.value)}
+                    className="h-9 w-[140px]"
+                    placeholder="To"
+                  />
                 </div>
-                <AlertTriangle className="h-8 w-8 text-destructive" />
-              </CardContent>
-            </Card>
-            <Card className="border-orange-500/50 bg-orange-500/5">
-              <CardContent className="flex items-center justify-between p-4">
-                <div>
-                  <p className="text-sm font-medium text-muted-foreground">High</p>
-                  <p className="text-2xl font-bold text-orange-500">{highCount}</p>
-                </div>
-                <AlertTriangle className="h-8 w-8 text-orange-500" />
-              </CardContent>
-            </Card>
-            <Card className="border-yellow-500/50 bg-yellow-500/5">
-              <CardContent className="flex items-center justify-between p-4">
-                <div>
-                  <p className="text-sm font-medium text-muted-foreground">Medium</p>
-                  <p className="text-2xl font-bold text-yellow-500">{mediumCount}</p>
-                </div>
-                <AlertTriangle className="h-8 w-8 text-yellow-500" />
-              </CardContent>
-            </Card>
-            <Card className="border-chart-3/50 bg-chart-3/5">
-              <CardContent className="flex items-center justify-between p-4">
-                <div>
-                  <p className="text-sm font-medium text-muted-foreground">Low</p>
-                  <p className="text-2xl font-bold text-chart-3">{lowCount}</p>
-                </div>
-                <AlertTriangle className="h-8 w-8 text-chart-3" />
-              </CardContent>
-            </Card>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="h-9 text-xs"
+                  onClick={() => {
+                    setAssetSearch("")
+                    setIssueTypeFilter([])
+                    setExposureVectorFilter("All")
+                    setSeverityFilter("All")
+                    setStatusFilter("All")
+                    setAssetTypeFilter("All")
+                    setDateFrom("")
+                    setDateTo("")
+                  }}
+                >
+                  Reset
+                </Button>
+            </div>
           </div>
 
-          {/* Filters Bar */}
-          <Card className="mb-4">
-            <CardContent className="flex flex-wrap items-center gap-4 p-4">
-              <div className="flex-1">
-                <Input placeholder="Search issues..." className="max-w-sm" />
+          <Card className="overflow-hidden border-border/70 bg-card/70 shadow-sm">
+            <CardHeader className="flex flex-wrap items-center justify-between gap-3 border-b border-border/70 py-4">
+              <div>
+                <CardTitle className="text-lg">Findings</CardTitle>
+                <p className="text-xs text-muted-foreground">
+                  {loading
+                    ? "Loading…"
+                    : scans.length === 0
+                      ? "No scans"
+                      : scansWithScore.length === 0
+                        ? "No findings with scores"
+                        : `Showing ${startIndex + 1} to ${Math.min(endIndex, filteredScans.length)} of ${filteredScans.length.toLocaleString()} finding${filteredScans.length === 1 ? "" : "s"}`}
+                </p>
               </div>
-              <Select value={filterSeverity} onValueChange={setFilterSeverity}>
-                <SelectTrigger className="w-[160px]">
-                  <SelectValue placeholder="Severity" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="all">All Severity</SelectItem>
-                  <SelectItem value="critical">Critical</SelectItem>
-                  <SelectItem value="high">High</SelectItem>
-                  <SelectItem value="medium">Medium</SelectItem>
-                  <SelectItem value="low">Low</SelectItem>
-                </SelectContent>
-              </Select>
-              <Select value={filterStatus} onValueChange={setFilterStatus}>
-                <SelectTrigger className="w-[160px]">
-                  <SelectValue placeholder="Status" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="all">All Status</SelectItem>
-                  <SelectItem value="open">Open</SelectItem>
-                  <SelectItem value="in-progress">In Progress</SelectItem>
-                  <SelectItem value="resolved">Resolved</SelectItem>
-                  <SelectItem value="ignored">Ignored</SelectItem>
-                </SelectContent>
-              </Select>
-              <Select defaultValue="all">
-                <SelectTrigger className="w-[160px]">
-                  <SelectValue placeholder="Asset Type" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="all">All Assets</SelectItem>
-                  <SelectItem value="api">APIs</SelectItem>
-                  <SelectItem value="webapp">Web Apps</SelectItem>
-                  <SelectItem value="domain">Domains</SelectItem>
-                </SelectContent>
-              </Select>
-              <Button variant="outline" size="icon">
-                <Filter className="h-4 w-4" />
-              </Button>
-            </CardContent>
-          </Card>
-
-          {/* Bulk Actions */}
-          {selectedRows.length > 0 && (
-            <Card className="mb-4 border-primary">
-              <CardContent className="flex items-center justify-between p-4">
-                <span className="text-sm text-muted-foreground">{selectedRows.length} issues selected</span>
-                <div className="flex gap-2">
-                  <Button variant="outline" size="sm">
-                    <UserPlus className="mr-2 h-4 w-4" />
-                    Assign
-                  </Button>
-                  <Button variant="outline" size="sm">
-                    Mark as Resolved
-                  </Button>
-                  <Button variant="outline" size="sm">
-                    <Download className="mr-2 h-4 w-4" />
-                    Export
-                  </Button>
+              {error && !loading && (
+                <p className="text-xs text-destructive">{error}</p>
+              )}
+            </CardHeader>
+            <CardContent className="p-0">
+              <div className="max-h-[620px] overflow-auto">
+                <TooltipProvider>
+                  <Table className="border-separate border-spacing-y-2 w-full">
+                    <TableHeader className="sticky top-0 z-10 bg-card/95 backdrop-blur">
+                      <TableRow>
+                        {canDeleteIssue && (
+                          <TableHead className="w-12 pl-4 pr-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                            <Checkbox
+                              checked={paginatedScans.length > 0 && selectedIds.length >= paginatedScans.length}
+                              onCheckedChange={toggleSelectAll}
+                              onClick={(e) => e.stopPropagation()}
+                              aria-label="Select all on page"
+                            />
+                          </TableHead>
+                        )}
+                        <TableHead className="min-w-[180px] text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                          Name
+                        </TableHead>
+                        <TableHead className="w-24 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                          Severity
+                        </TableHead>
+                        <TableHead className="min-w-[100px] text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                          Type
+                        </TableHead>
+                        <TableHead className="min-w-[140px] text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                          Exposure vector
+                        </TableHead>
+                        <TableHead className="min-w-[140px] text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                          Organization
+                        </TableHead>
+                        <TableHead className="min-w-[180px] text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                          Asset
+                        </TableHead>
+                        <TableHead className="text-right w-20 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                          Score
+                        </TableHead>
+                        <TableHead className="min-w-[120px] text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                          Date
+                        </TableHead>
+                        <TableHead className="w-16 text-right text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                          Actions
+                        </TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {loading &&
+                        Array.from({ length: 5 }).map((_, rowIndex) => (
+                          <TableRow key={`skeleton-${rowIndex}`} className="group">
+                            {canDeleteIssue && (
+                              <TableCell className="bg-muted/20 pl-4 pr-2 py-4 group-hover:bg-muted/30">
+                                <Skeleton className="h-4 w-4 rounded" />
+                              </TableCell>
+                            )}
+                            <TableCell className="bg-muted/20 px-3 sm:px-4 py-4 rounded-l-2xl group-hover:bg-muted/30">
+                              <Skeleton className="h-4 w-full max-w-[120px]" />
+                            </TableCell>
+                            <TableCell className="bg-muted/20 px-3 sm:px-4 py-4 group-hover:bg-muted/30">
+                              <Skeleton className="h-5 w-16 rounded" />
+                            </TableCell>
+                            <TableCell className="bg-muted/20 px-3 sm:px-4 py-4 group-hover:bg-muted/30">
+                              <Skeleton className="h-4 w-full max-w-[80px]" />
+                            </TableCell>
+                            <TableCell className="bg-muted/20 px-3 sm:px-4 py-4 group-hover:bg-muted/30">
+                              <Skeleton className="h-4 w-full max-w-[100px]" />
+                            </TableCell>
+                            <TableCell className="bg-muted/20 px-3 sm:px-4 py-4 group-hover:bg-muted/30">
+                              <Skeleton className="h-4 w-full max-w-[100px]" />
+                            </TableCell>
+                            <TableCell className="bg-muted/20 px-3 sm:px-4 py-4 group-hover:bg-muted/30">
+                              <Skeleton className="h-4 w-full max-w-[140px]" />
+                            </TableCell>
+                            <TableCell className="bg-muted/20 px-3 sm:px-4 py-4 text-right group-hover:bg-muted/30">
+                              <Skeleton className="ml-auto h-4 w-8" />
+                            </TableCell>
+                            <TableCell className="bg-muted/20 px-3 sm:px-4 py-4 group-hover:bg-muted/30">
+                              <Skeleton className="h-4 w-20" />
+                            </TableCell>
+                            <TableCell className="bg-muted/20 px-4 py-4 text-right rounded-r-2xl group-hover:bg-muted/30">
+                              <Skeleton className="ml-auto h-8 w-8 rounded-full" />
+                            </TableCell>
+                          </TableRow>
+                        ))}
+                      {!loading && error && scans.length === 0 && (
+                        <TableRow>
+                            <TableCell colSpan={canDeleteIssue ? 10 : 9} className="py-16 text-center">
+                            <div className="flex flex-col items-center gap-3 text-muted-foreground">
+                              <div className="flex h-12 w-12 items-center justify-center rounded-full bg-destructive/10">
+                                <AlertCircle className="h-5 w-5 text-destructive" />
+                              </div>
+                              <div>
+                                <p className="text-sm font-medium text-foreground">Error loading scans</p>
+                                <p className="text-xs text-muted-foreground">{error}</p>
+                              </div>
+                            </div>
+                          </TableCell>
+                        </TableRow>
+                      )}
+                      {!loading && !error && scans.length === 0 && (
+                        <TableRow>
+                          <TableCell colSpan={canDeleteIssue ? 10 : 9} className="py-16 text-center">
+                            <div className="flex flex-col items-center gap-3 text-muted-foreground">
+                              <div className="flex h-12 w-12 items-center justify-center rounded-full bg-muted/40">
+                                <FileSearch className="h-5 w-5" />
+                              </div>
+                              <div>
+                                <p className="text-sm font-medium text-foreground">No scans found</p>
+                                <p className="text-xs text-muted-foreground">
+                                  Run an initial scan from Global Settings → Organization to see findings here.
+                                </p>
+                              </div>
+                            </div>
+                          </TableCell>
+                        </TableRow>
+                      )}
+                      {!loading && !error && scans.length > 0 && scansWithScore.length === 0 && (
+                        <TableRow>
+                          <TableCell colSpan={canDeleteIssue ? 10 : 9} className="py-16 text-center">
+                            <div className="flex flex-col items-center gap-3 text-muted-foreground">
+                              <div className="flex h-12 w-12 items-center justify-center rounded-full bg-muted/40">
+                                <FileSearch className="h-5 w-5" />
+                              </div>
+                              <div>
+                                <p className="text-sm font-medium text-foreground">No findings with scores</p>
+                                <p className="text-xs text-muted-foreground">
+                                  Only items with a score are counted as issues. Current scans have no score.
+                                </p>
+                              </div>
+                            </div>
+                          </TableCell>
+                        </TableRow>
+                      )}
+                      {!loading &&
+                        paginatedScans.map((scan) => (
+                          <TableRow
+                            key={scan.id}
+                            className="group cursor-pointer transition"
+                            onClick={() => router.push(`/issues/${scan.id}`)}
+                          >
+                            {canDeleteIssue && (
+                              <TableCell
+                                className="bg-muted/20 pl-4 pr-2 py-4 align-top transition group-hover:bg-muted/40 rounded-l-2xl"
+                                onClick={(e) => e.stopPropagation()}
+                              >
+                                <Checkbox
+                                  checked={selectedIds.includes(scan.id)}
+                                  onCheckedChange={() => toggleSelect(scan.id)}
+                                  aria-label={`Select finding ${scan.id}`}
+                                />
+                              </TableCell>
+                            )}
+                            <TableCell className={cn("bg-muted/20 px-3 sm:px-4 py-4 align-top text-sm transition group-hover:bg-muted/40 overflow-hidden", canDeleteIssue ? "" : "rounded-l-2xl")}>
+                              <div className="min-w-0 overflow-hidden font-medium truncate" title={scan.issues_taxonomy?.issue_name ?? scan.issue_key}>
+                                {scan.issues_taxonomy?.issue_name ?? scan.issue_key.replace(/-/g, " ")}
+                              </div>
+                            </TableCell>
+                            <TableCell className="bg-muted/20 px-3 sm:px-4 py-4 align-top text-sm transition group-hover:bg-muted/40">
+                              {getSeverityBadge(scan.issues_taxonomy?.severity)}
+                            </TableCell>
+                            <TableCell className="bg-muted/20 px-3 sm:px-4 py-4 align-top text-sm transition group-hover:bg-muted/40 overflow-hidden">
+                              <div className="min-w-0 overflow-hidden truncate max-w-[120px]" title={scan.issues_taxonomy?.issue_type}>
+                                {scan.issues_taxonomy?.issue_type ?? "—"}
+                              </div>
+                            </TableCell>
+                            <TableCell className="bg-muted/20 px-3 sm:px-4 py-4 align-top text-sm transition group-hover:bg-muted/40 overflow-hidden">
+                              <div className="min-w-0 overflow-hidden truncate max-w-[160px]" title={scan.issues_taxonomy?.exposure_vector ?? scan.issues_taxonomy?.exposure_domain}>
+                                {scan.issues_taxonomy?.exposure_vector ?? scan.issues_taxonomy?.exposure_domain ?? "—"}
+                              </div>
+                            </TableCell>
+                            <TableCell className="bg-muted/20 px-3 sm:px-4 py-4 align-top text-sm transition group-hover:bg-muted/40 overflow-hidden">
+                              <div className="min-w-0 overflow-hidden truncate" title={getScanOrgDisplayName(scan)}>
+                                {getScanOrgDisplayName(scan)}
+                              </div>
+                            </TableCell>
+                            <TableCell className="bg-muted/20 px-3 sm:px-4 py-4 align-top text-sm transition group-hover:bg-muted/40 overflow-hidden">
+                              <div className="min-w-0 overflow-hidden text-sm text-muted-foreground truncate max-w-[180px]" title={scan.asset_value}>
+                                {scan.asset_value}
+                              </div>
+                            </TableCell>
+                            <TableCell className="bg-muted/20 px-3 sm:px-4 py-4 align-top text-right font-mono text-sm tabular-nums transition group-hover:bg-muted/40">
+                              {scan.finding_score != null ? scan.finding_score : "—"}
+                            </TableCell>
+                            <TableCell className="bg-muted/20 px-3 sm:px-4 py-4 align-top text-sm text-muted-foreground whitespace-nowrap transition group-hover:bg-muted/40">
+                              {scan.completedAt
+                                ? new Date(scan.completedAt).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" })
+                                : scan.startedAt
+                                  ? new Date(scan.startedAt).toLocaleDateString(undefined, { month: "short", day: "numeric" })
+                                  : "—"}
+                            </TableCell>
+                            <TableCell className="bg-muted/20 px-4 py-4 text-right rounded-r-2xl transition group-hover:bg-muted/40">
+                              <div className="flex justify-end gap-1 opacity-0 transition group-hover:opacity-100">
+                                <Tooltip>
+                                  <TooltipTrigger asChild>
+                                    <Button variant="ghost" size="icon" className="h-8 w-8" asChild>
+                                      <Link href={`/issues/${scan.id}`} onClick={(e) => e.stopPropagation()}>
+                                        <Eye className="h-4 w-4" />
+                                      </Link>
+                                    </Button>
+                                  </TooltipTrigger>
+                                  <TooltipContent>View details</TooltipContent>
+                                </Tooltip>
+                                {canDeleteIssue && (
+                                  <Tooltip>
+                                    <TooltipTrigger asChild>
+                                      <Button
+                                        variant="ghost"
+                                        size="icon"
+                                        className="h-8 w-8 text-destructive hover:text-destructive hover:bg-destructive/10"
+                                        onClick={(e) => {
+                                          e.stopPropagation()
+                                          openDeleteModal([scan.id])
+                                        }}
+                                      >
+                                        <Trash2 className="h-4 w-4" />
+                                      </Button>
+                                    </TooltipTrigger>
+                                    <TooltipContent>Delete finding</TooltipContent>
+                                  </Tooltip>
+                                )}
+                              </div>
+                            </TableCell>
+                          </TableRow>
+                        ))}
+                    </TableBody>
+                  </Table>
+                </TooltipProvider>
+              </div>
+              <div className="flex items-center justify-between border-t border-border/70 px-4 py-3">
+                <div className="text-xs text-muted-foreground">
+                  {loading
+                    ? "Loading…"
+                    : scans.length === 0
+                      ? "0 results"
+                      : scansWithScore.length === 0
+                        ? "0 findings with scores"
+                        : `Showing ${startIndex + 1} to ${Math.min(endIndex, filteredScans.length)} of ${filteredScans.length.toLocaleString()} results`}
                 </div>
-              </CardContent>
-            </Card>
-          )}
-
-          {/* Issues Table */}
-          <Card>
-            <CardContent className="p-0 overflow-x-auto">
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead className="w-12">
-                      <Checkbox checked={issuesHeaderCheckbox} onCheckedChange={toggleAllRows} />
-                    </TableHead>
-                    <TableHead>Issue ID</TableHead>
-                    <TableHead>Title</TableHead>
-                    <TableHead>Asset</TableHead>
-                    <TableHead>Severity</TableHead>
-                    <TableHead>Risk Score</TableHead>
-                    <TableHead>Status</TableHead>
-                    <TableHead>Assigned To</TableHead>
-                    <TableHead>Due Date</TableHead>
-                    <TableHead className="w-12"></TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {visibleIssues.length === 0 && (
-                    <TableRow>
-                      <TableCell colSpan={10} className="py-10 text-center text-sm text-muted-foreground">
-                        No issues found. Run an Issue Scan on an organization to populate this view.
-                      </TableCell>
-                    </TableRow>
-                  )}
-                  {visibleIssues.map((issue) => (
-                    <TableRow key={issue.id} className="cursor-pointer hover:bg-accent/50">
-                      <TableCell>
-                        <Checkbox
-                          checked={selectedRows.includes(issue.id)}
-                          onCheckedChange={() => toggleRowSelection(issue.id)}
-                          onClick={(e) => e.stopPropagation()}
-                        />
-                      </TableCell>
-                      <TableCell className="font-mono text-sm">{issue.id}</TableCell>
-                      <TableCell>
-                        <div className="max-w-md">
-                          <p className="font-medium text-balance">{issue.title}</p>
-                          <p className="mt-1 text-sm text-muted-foreground text-pretty">{issue.description}</p>
-                        </div>
-                      </TableCell>
-                      <TableCell className="font-mono text-sm">{issue.asset}</TableCell>
-                      <TableCell>{getSeverityBadge(issue.severity)}</TableCell>
-                      <TableCell>
-                        <span className={`font-semibold ${getRiskColor(issue.riskScore)}`}>{issue.riskScore}</span>
-                      </TableCell>
-                      <TableCell>{getStatusBadge(issue.status)}</TableCell>
-                      <TableCell>{issue.assignedTo}</TableCell>
-                      <TableCell className="text-sm">{issue.dueDate}</TableCell>
-                      <TableCell>
-                        <DropdownMenu>
-                          <DropdownMenuTrigger asChild>
-                            <Button variant="ghost" size="icon" onClick={(e) => e.stopPropagation()}>
-                              <MoreVertical className="h-4 w-4" />
-                            </Button>
-                          </DropdownMenuTrigger>
-                          <DropdownMenuContent align="end">
-                            <Link href={`/issues/${issue.id}`}>
-                              <DropdownMenuItem>
-                                <Eye className="mr-2 h-4 w-4" />
-                                View Details
-                              </DropdownMenuItem>
-                            </Link>
-                            {canEditIssue && (
-                              <Link href={`/issues/${issue.id}/edit`}>
-                                <DropdownMenuItem>
-                                  <Edit className="mr-2 h-4 w-4" />
-                                  Edit Issue
-                                </DropdownMenuItem>
-                              </Link>
-                            )}
-                            {canChangeSeverityStatus && (
-                              <>
-                                <DropdownMenuItem>Assign Team</DropdownMenuItem>
-                                <DropdownMenuItem>Create Ticket</DropdownMenuItem>
-                                <DropdownMenuItem>Mark as Resolved</DropdownMenuItem>
-                                <DropdownMenuItem className="text-muted-foreground">Mark as Ignored</DropdownMenuItem>
-                              </>
-                            )}
-                          </DropdownMenuContent>
-                        </DropdownMenu>
-                      </TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
+                {filteredScans.length > itemsPerPage && (
+                  <div className="flex items-center gap-2">
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => setCurrentPage((prev) => Math.max(1, prev - 1))}
+                      disabled={currentPage === 1 || totalPages === 0}
+                      className="h-8"
+                    >
+                      <ChevronLeft className="mr-1 h-4 w-4" />
+                      Previous
+                    </Button>
+                    <div className="flex items-center gap-1">
+                      {Array.from({ length: Math.min(5, Math.max(1, totalPages)) }, (_, i) => {
+                        const pagesToShow = Math.max(1, totalPages)
+                        let pageNum: number
+                        if (pagesToShow <= 5) {
+                          pageNum = i + 1
+                        } else if (currentPage <= 3) {
+                          pageNum = i + 1
+                        } else if (currentPage >= pagesToShow - 2) {
+                          pageNum = pagesToShow - 4 + i
+                        } else {
+                          pageNum = currentPage - 2 + i
+                        }
+                        return (
+                          <Button
+                            key={pageNum}
+                            variant={currentPage === pageNum ? "default" : "outline"}
+                            size="sm"
+                            onClick={() => setCurrentPage(pageNum)}
+                            disabled={totalPages === 0}
+                            className="h-8 w-8 p-0"
+                          >
+                            {pageNum}
+                          </Button>
+                        )
+                      })}
+                    </div>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => setCurrentPage((prev) => Math.min(Math.max(1, totalPages), prev + 1))}
+                      disabled={currentPage === totalPages || totalPages === 0}
+                      className="h-8"
+                    >
+                      Next
+                      <ChevronRight className="ml-1 h-4 w-4" />
+                    </Button>
+                  </div>
+                )}
+              </div>
             </CardContent>
           </Card>
+
+          <DeleteConfirmationModal
+            isOpen={deleteModalOpen}
+            onClose={() => {
+              setDeleteModalOpen(false)
+              setDeleteTargetIds([])
+              setDeleteError(null)
+            }}
+            onConfirm={handleConfirmDelete}
+            title={deleteTargetIds.length === 1 ? "Delete finding?" : `Delete ${deleteTargetIds.length} findings?`}
+            description={
+              deleteTargetIds.length === 1
+                ? "This action cannot be undone. This will permanently delete this finding."
+                : `This action cannot be undone. This will permanently delete ${deleteTargetIds.length} selected findings.`
+            }
+            isLoading={deleteLoading}
+            error={deleteError}
+          />
         </main>
       </div>
     </div>

@@ -45,6 +45,7 @@ import {
 import { useToast } from "@/components/ui/use-toast"
 import { useOrganizations } from "@/hooks/use-organizations"
 import { useThreatHubUI } from "@/hooks/use-threat-hub-ui"
+import { getOrgIdsToFetch } from "@/lib/cubex-org-ids"
 import { apiClient } from "@/lib/api-client"
 import { extractArrayData } from "@/lib/api-utils"
 import { isValidEmail } from "@/app/cubex/workspace/utils/finding-validators"
@@ -96,7 +97,7 @@ function resolveIndicatorHref(indicator: string): string | null {
 
 export default function SubmittedThreatsPage() {
   const { toast } = useToast()
-  const { organizations, selectedOrganizationId } = useOrganizations()
+  const { organizations } = useOrganizations()
   const { selectedOrganizations } = useThreatHubUI()
 
   const [rows, setRows] = useState<SubmittedThreatRow[]>([])
@@ -123,12 +124,11 @@ export default function SubmittedThreatsPage() {
     return map
   }, [organizations])
 
-  const orgIdsToFetch = useMemo(() => {
-    if (selectedOrganizations.length > 0) return selectedOrganizations
-    if (selectedOrganizationId) return [selectedOrganizationId]
-    if (organizations.length > 0) return [organizations[0].id]
-    return []
-  }, [organizations, selectedOrganizationId, selectedOrganizations])
+  // When none selected (header "All organizations"): fetch all orgs. Otherwise use selected.
+  const orgIdsToFetch = useMemo(
+    () => getOrgIdsToFetch(organizations, selectedOrganizations),
+    [organizations, selectedOrganizations]
+  )
 
   const selectedOrgNames = useMemo(() => {
     return orgIdsToFetch

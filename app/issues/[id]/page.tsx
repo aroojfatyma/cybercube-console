@@ -1,528 +1,478 @@
+"use client"
+
 import { NavSidebar } from "@/components/nav-sidebar"
 import { TopHeader } from "@/components/top-header"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Separator } from "@/components/ui/separator"
-import { Avatar, AvatarFallback } from "@/components/ui/avatar"
-import { Textarea } from "@/components/ui/textarea"
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
-import {
-  ArrowLeft,
-  AlertTriangle,
-  Calendar,
-  User,
-  LinkIcon,
-  FileText,
-  MessageSquare,
-  Paperclip,
-  Send,
-  Download,
-  ExternalLink,
-  Shield,
-  Clock,
-  Edit,
-} from "lucide-react"
+import { ArrowLeft, Calendar, FileText, ShieldAlert, Wrench, ListChecks, RefreshCw } from "lucide-react"
 import Link from "next/link"
+import { useParams } from "next/navigation"
+import { useEffect, useState } from "react"
+import type { Scan, ScanFinding } from "../types"
+import { getCachedScanById, setCachedScans } from "../scans-cache"
+import { toast } from "sonner"
 
-// Mock data
-const issueData = {
-  id: "ISS-002",
-  asset: "api.company.com",
-  assetId: "1",
-  severity: "critical",
-  riskScore: 92,
-  title: "SQL Injection Vulnerability",
-  description:
-    "A critical SQL injection vulnerability has been detected in the user authentication endpoint. Unvalidated user input is being directly concatenated into SQL queries, allowing potential attackers to manipulate database queries and gain unauthorized access to sensitive data.",
-  firstSeen: "2024-06-02",
-  lastSeen: "2024-06-05",
-  lastVerified: "2024-06-05 10:30:00",
-  status: "in-progress",
-  assignedTo: "Backend Team",
-  assignedUser: "Sarah Johnson",
-  dueDate: "2024-06-08",
-  priority: "urgent",
-  category: "Injection Attack",
-  cveId: "CVE-2024-12345",
-  cvssScore: 9.8,
-  affectedEndpoints: ["/api/auth/login", "/api/auth/register", "/api/user/update"],
-  remediation: {
-    steps: [
-      "Use parameterized queries or prepared statements",
-      "Implement input validation and sanitization",
-      "Apply the principle of least privilege for database accounts",
-      "Enable SQL query logging for monitoring",
-      "Deploy a Web Application Firewall (WAF)",
-    ],
-    estimatedEffort: "4-6 hours",
-    complexity: "Medium",
-  },
-  timeline: [
-    {
-      date: "2024-06-05 14:30",
-      user: "Sarah Johnson",
-      action: "Updated status to In Progress",
-      type: "status",
-    },
-    {
-      date: "2024-06-04 11:20",
-      user: "Mike Chen",
-      action: "Added comment: Coordinating with security team",
-      type: "comment",
-    },
-    {
-      date: "2024-06-03 09:15",
-      user: "System",
-      action: "Assigned to Backend Team",
-      type: "assignment",
-    },
-    {
-      date: "2024-06-02 16:45",
-      user: "Scanner",
-      action: "Vulnerability detected during automated scan",
-      type: "detection",
-    },
-  ],
-  comments: [
-    {
-      id: "1",
-      user: "Sarah Johnson",
-      avatar: "SJ",
-      date: "2024-06-05 14:30",
-      content: "Started working on the fix. Will implement parameterized queries across all affected endpoints.",
-    },
-    {
-      id: "2",
-      user: "Mike Chen",
-      avatar: "MC",
-      date: "2024-06-04 11:20",
-      content:
-        "Coordinating with the security team to ensure proper testing. We should also review other endpoints for similar issues.",
-    },
-    {
-      id: "3",
-      user: "Alex Rodriguez",
-      avatar: "AR",
-      date: "2024-06-03 16:00",
-      content: "This is critical. Let's prioritize this for the next sprint.",
-    },
-  ],
-  attachments: [
-    {
-      name: "vulnerability-report.pdf",
-      size: "2.4 MB",
-      uploadedBy: "Scanner",
-      date: "2024-06-02",
-    },
-    {
-      name: "code-review-notes.txt",
-      size: "12 KB",
-      uploadedBy: "Sarah Johnson",
-      date: "2024-06-04",
-    },
-  ],
-  relatedIssues: [
-    { id: "ISS-004", title: "Weak TLS Configuration", severity: "high", asset: "api.company.com" },
-    { id: "ISS-010", title: "Missing Rate Limiting", severity: "medium", asset: "api.company.com" },
-  ],
+function getSeverityBadge(severity: string) {
+  const s = (severity ?? "").toLowerCase()
+  switch (s) {
+    case "critical":
+      return <Badge variant="destructive">Critical</Badge>
+    case "high":
+      return <Badge className="bg-orange-500 text-white hover:bg-orange-600">High</Badge>
+    case "medium":
+      return <Badge className="bg-yellow-500 text-black hover:bg-yellow-600">Medium</Badge>
+    case "low":
+      return (
+        <Badge variant="outline" className="border-chart-3 text-chart-3">
+          Low
+        </Badge>
+      )
+    case "info":
+      return <Badge variant="secondary">Info</Badge>
+    default:
+      return <Badge variant="outline">{severity || "—"}</Badge>
+  }
 }
 
-export default async function IssueDetailPage({ params }: { params: Promise<{ id: string }> }) {
-  const { id } = await params
+export default function IssueDetailPage() {
+  const params = useParams()
+  const id = params?.id as string
+  const cachedScan = id ? getCachedScanById(id) : null
+  const [scan, setScan] = useState<Scan | null>(cachedScan)
+  const [loading, setLoading] = useState(!cachedScan)
+  const [error, setError] = useState<string | null>(null)
+  const [rescanning, setRescanning] = useState(false)
 
-  const getSeverityBadge = (severity: string) => {
-    switch (severity) {
-      case "critical":
-        return <Badge variant="destructive">Critical</Badge>
-      case "high":
-        return <Badge className="bg-orange-500 text-white hover:bg-orange-600">High</Badge>
-      case "medium":
-        return <Badge className="bg-yellow-500 text-black hover:bg-yellow-600">Medium</Badge>
-      case "low":
-        return (
-          <Badge variant="outline" className="border-chart-3 text-chart-3">
-            Low
-          </Badge>
-        )
-      default:
-        return <Badge variant="outline">{severity}</Badge>
+  async function handleRescan() {
+    if (!scan) return
+    setRescanning(true)
+    const toastId = toast.loading("Starting rescan…")
+    try {
+      const res = await fetch("/api/scans/run-by-targets", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          targets: [scan.asset_value],
+          asset_input: scan.asset_type,
+          org_id: scan.orgId,
+          ...(scan.template ? { templates: [scan.template] } : {}),
+        }),
+      })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) {
+        toast.dismiss(toastId)
+        toast.error(data?.error ?? data?.message ?? "Rescan failed to start")
+        return
+      }
+      const jobId = data?.jobId ?? data?.job_id ?? data?.id
+      if (!jobId) {
+        toast.dismiss(toastId)
+        toast.error("No job ID returned")
+        return
+      }
+      toast.dismiss(toastId)
+      toast.info("Rescan running…", { description: "Polling every 10 seconds." })
+
+      const maxPollAttempts = 180
+      let pollAttempts = 0
+      let jobFailed = false
+      let resultScan: Scan | null = null
+
+      while (pollAttempts < maxPollAttempts) {
+        await new Promise((r) => setTimeout(r, 10000))
+        try {
+          const jobRes = await fetch(
+            `/api/scans/jobs/${encodeURIComponent(String(jobId))}?t=${Date.now()}`,
+            {
+              method: "GET",
+              headers: { Accept: "application/json", "Cache-Control": "no-cache", Pragma: "no-cache" },
+              cache: "no-store",
+            }
+          )
+          if (!jobRes.ok) continue
+          const jobData = await jobRes.json()
+          const raw = jobData?.status ?? jobData?.state ?? jobData?.job?.status ?? "pending"
+          const normalized = String(raw).toLowerCase()
+
+          if (normalized === "completed" || normalized === "complete" || normalized === "success") {
+            const scanFromJob =
+              jobData?.scan ??
+              jobData?.result ??
+              jobData?.data ??
+              (Array.isArray(jobData?.scans) ? jobData.scans[0] : null)
+            if (scanFromJob && typeof scanFromJob === "object" && (scanFromJob.id != null || scanFromJob.findings)) {
+              resultScan = scanFromJob as Scan
+            }
+            if (!resultScan) {
+              const list = await fetch("/api/scans", {
+                method: "GET",
+                headers: { Accept: "application/json" },
+                cache: "no-store",
+              })
+                .then((r) => r.json().catch(() => ({})))
+                .then((d) => (Array.isArray(d) ? d : d?.data ?? d?.scans ?? []))
+              const scanId = jobData?.scanId ?? jobData?.scan_id ?? jobData?.id
+              const found = scanId
+                ? list.find((s: Scan) => s.id === Number(scanId) || String(s.id) === String(scanId))
+                : list.find(
+                    (s: Scan) =>
+                      s.asset_value === scan.asset_value &&
+                      (s.template === scan.template || !scan.template)
+                  )
+              resultScan = found ?? (list.length ? (list as Scan[]).slice(-1)[0] : null)
+            }
+            break
+          }
+          if (normalized === "failed" || normalized === "error") {
+            toast.error(jobData?.message ?? jobData?.error ?? "Rescan failed")
+            jobFailed = true
+            break
+          }
+        } catch {
+          // continue polling
+        }
+        pollAttempts++
+      }
+
+      if (jobFailed) {
+        setRescanning(false)
+        return
+      }
+      if (pollAttempts >= maxPollAttempts) {
+        toast.warning("Rescan still in progress. The page will not auto-update.")
+        setRescanning(false)
+        return
+      }
+
+      if (resultScan) {
+        setScan(resultScan)
+        const listRes = await fetch("/api/scans", { method: "GET", headers: { Accept: "application/json" }, cache: "no-store" })
+        const listData = await listRes.json().catch(() => ({}))
+        const list = Array.isArray(listData) ? listData : listData?.data ?? listData?.scans ?? []
+        const updated = list.find((s: Scan) => s.id === resultScan!.id) ?? resultScan
+        setScan(updated)
+        const next = list.some((s: Scan) => s.id === resultScan!.id) ? list : [...list, resultScan]
+        setCachedScans("", next)
+        if (scan.orgId != null) setCachedScans(String(scan.orgId), next.filter((s: Scan) => s.orgId === scan.orgId))
+        toast.success("Rescan completed. Results updated.")
+      } else {
+        toast.warning("Rescan completed but result could not be loaded. Refreshing list.")
+        const listRes = await fetch("/api/scans", { method: "GET", headers: { Accept: "application/json" }, cache: "no-store" })
+        const listData = await listRes.json().catch(() => ({}))
+        const list = Array.isArray(listData) ? listData : listData?.data ?? listData?.scans ?? []
+        setCachedScans("", list)
+        const numId = Number(id)
+        const found = list.find((s: Scan) => s.id === numId || String(s.id) === id) ?? null
+        if (found) setScan(found)
+      }
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : "Rescan failed"
+      toast.error(msg)
+    } finally {
+      setRescanning(false)
     }
   }
 
-  const getStatusBadge = (status: string) => {
-    switch (status) {
-      case "open":
-        return <Badge variant="outline">Open</Badge>
-      case "in-progress":
-        return <Badge className="bg-primary text-primary-foreground">In Progress</Badge>
-      case "resolved":
-        return (
-          <Badge variant="outline" className="border-chart-3 text-chart-3">
-            Resolved
-          </Badge>
-        )
-      default:
-        return <Badge variant="outline">{status}</Badge>
+  useEffect(() => {
+    if (!id) return
+    const fromCache = getCachedScanById(id)
+    if (fromCache) {
+      setScan(fromCache)
+      setLoading(false)
+      return
     }
+    setLoading(true)
+    setError(null)
+    fetch("/api/scans", { method: "GET", headers: { Accept: "application/json" }, cache: "default" })
+      .then((res) => res.json().catch(() => ({})))
+      .then((data) => {
+        const list = Array.isArray(data) ? data : []
+        const numId = Number(id)
+        const found = list.find((s: Scan) => s.id === numId || String(s.id) === id) ?? null
+        setScan(found)
+        if (!found && list.length > 0) setError("Scan not found.")
+      })
+      .catch((err) => {
+        setError(err?.message ?? "Failed to load scan")
+        setScan(null)
+      })
+      .finally(() => setLoading(false))
+  }, [id])
+
+  if (loading) {
+    return (
+      <div className="flex min-h-screen">
+        <NavSidebar />
+        <div className="md:ml-64 flex-1 w-full">
+          <TopHeader />
+          <main className="p-4 sm:p-6">
+            <p className="text-muted-foreground">Loading scan…</p>
+          </main>
+        </div>
+      </div>
+    )
   }
 
-  const getRiskColor = (score: number) => {
-    if (score >= 80) return "text-destructive"
-    if (score >= 60) return "text-orange-500"
-    if (score >= 40) return "text-yellow-500"
-    return "text-chart-3"
+  if (error || !scan) {
+    return (
+      <div className="flex min-h-screen">
+        <NavSidebar />
+        <div className="md:ml-64 flex-1 w-full">
+          <TopHeader />
+          <main className="p-4 sm:p-6">
+            <Link href="/issues">
+              <Button variant="ghost" className="mb-4">
+                <ArrowLeft className="mr-2 h-4 w-4" />
+                Back to Findings
+              </Button>
+            </Link>
+            <p className="text-destructive">{error ?? "Scan not found."}</p>
+          </main>
+        </div>
+      </div>
+    )
   }
+
+  const taxonomy = scan.issues_taxonomy
+  const severity =
+    taxonomy?.severity ?? scan.findings?.[0]?.info?.severity ?? (scan.findings?.length ? "—" : null)
 
   return (
     <div className="flex min-h-screen">
       <NavSidebar />
       <div className="md:ml-64 flex-1 w-full">
         <TopHeader />
-        <main className="p-4 sm:p-6">
-          {/* Back Button */}
+        <main className="p-4 sm:p-6 max-w-6xl mx-auto">
           <Link href="/issues">
-            <Button variant="ghost" className="mb-4">
+            <Button variant="ghost" size="sm" className="mb-4 -ml-2 text-muted-foreground hover:text-foreground">
               <ArrowLeft className="mr-2 h-4 w-4" />
-              Back to Issues
+              Back to Findings
             </Button>
           </Link>
 
-          {/* Header */}
-          <div className="mb-4 sm:mb-6 flex flex-col sm:flex-row items-start justify-between gap-4">
-            <div className="flex items-start gap-3 sm:gap-4 flex-1 min-w-0">
-              <div className="flex h-10 w-10 sm:h-12 sm:w-12 items-center justify-center rounded-lg bg-destructive/10 flex-shrink-0">
-                <AlertTriangle className="h-5 w-5 sm:h-6 sm:w-6 text-destructive" />
-              </div>
-              <div className="min-w-0 flex-1">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="font-mono text-xs sm:text-sm text-muted-foreground">{issueData.id}</span>
-                  {getSeverityBadge(issueData.severity)}
-                  {getStatusBadge(issueData.status)}
-                </div>
-                <h1 className="mt-1 text-xl sm:text-2xl md:text-3xl font-bold text-balance break-words">{issueData.title}</h1>
-                <p className="mt-2 text-sm sm:text-base text-muted-foreground">{issueData.description}</p>
-              </div>
+          {/* Hero: title + asset + badges */}
+          <header className="mb-8">
+            <div className="flex flex-wrap items-center gap-2 text-sm mb-3">
+              {severity != null && getSeverityBadge(severity)}
+              <Badge
+                variant="outline"
+                className={
+                  scan.status === "completed"
+                    ? "text-green-600 border-green-600/50"
+                    : scan.status === "failed"
+                      ? "text-destructive border-destructive/50"
+                      : scan.status === "running"
+                        ? "text-amber-600 border-amber-600/50"
+                        : ""
+                }
+              >
+                {scan.status}
+              </Badge>
+              {taxonomy?.exposure_domain && (
+                <Badge variant="outline" className="font-normal">{taxonomy.exposure_domain}</Badge>
+              )}
             </div>
-            <div className="flex gap-2 flex-shrink-0">
-              <Button variant="outline" size="icon" className="h-9 w-9 sm:h-10 sm:w-10">
-                <Download className="h-4 w-4" />
+            <div className="flex flex-wrap items-center justify-between gap-4">
+              <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-balance">
+                {taxonomy?.issue_name ?? "Finding"}
+              </h1>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={handleRescan}
+                disabled={rescanning}
+                className="shrink-0"
+              >
+                <RefreshCw className={`mr-2 h-4 w-4 ${rescanning ? "animate-spin" : ""}`} />
+                Rescan
               </Button>
-              <Button variant="outline" size="icon" className="h-9 w-9 sm:h-10 sm:w-10">
-                <Edit className="h-4 w-4" />
-              </Button>
-              <Button className="text-xs sm:text-sm">Mark as Resolved</Button>
             </div>
-          </div>
-
-          {/* Key Metrics */}
-          <div className="mb-6 grid gap-4 md:grid-cols-5">
-            <Card>
-              <CardContent className="flex items-center justify-between p-4">
-                <div>
-                  <p className="text-sm font-medium text-muted-foreground">Risk Score</p>
-                  <p className={`text-2xl font-bold ${getRiskColor(issueData.riskScore)}`}>{issueData.riskScore}</p>
-                </div>
-                <Shield className={`h-8 w-8 ${getRiskColor(issueData.riskScore)}`} />
-              </CardContent>
-            </Card>
-            <Card>
-              <CardContent className="flex items-center justify-between p-4">
-                <div>
-                  <p className="text-sm font-medium text-muted-foreground">CVSS Score</p>
-                  <p className="text-2xl font-bold text-destructive">{issueData.cvssScore}</p>
-                </div>
-                <AlertTriangle className="h-8 w-8 text-destructive" />
-              </CardContent>
-            </Card>
-            <Card>
-              <CardContent className="flex items-center justify-between p-4">
-                <div>
-                  <p className="text-sm font-medium text-muted-foreground">Priority</p>
-                  <p className="text-sm font-semibold capitalize">{issueData.priority}</p>
-                </div>
-                <Clock className="h-8 w-8 text-orange-500" />
-              </CardContent>
-            </Card>
-            <Card>
-              <CardContent className="flex items-center justify-between p-4">
-                <div>
-                  <p className="text-sm font-medium text-muted-foreground">Due Date</p>
-                  <p className="text-sm font-medium">{issueData.dueDate}</p>
-                </div>
-                <Calendar className="h-8 w-8 text-primary" />
-              </CardContent>
-            </Card>
-            <Card>
-              <CardContent className="flex items-center justify-between p-4">
-                <div>
-                  <p className="text-sm font-medium text-muted-foreground">Assigned To</p>
-                  <p className="text-sm font-medium">{issueData.assignedUser}</p>
-                </div>
-                <User className="h-8 w-8 text-muted-foreground" />
-              </CardContent>
-            </Card>
-          </div>
+            <p className="mt-2 text-muted-foreground break-all font-medium">
+              {scan.asset_value}
+            </p>
+            {taxonomy?.issue_type && (
+              <p className="mt-1 text-sm text-muted-foreground">
+                {taxonomy.issue_type}
+                {taxonomy.exposure_vector ? ` · ${taxonomy.exposure_vector}` : ""}
+              </p>
+            )}
+          </header>
 
           <div className="grid gap-6 lg:grid-cols-3">
-            {/* Main Content */}
             <div className="space-y-6 lg:col-span-2">
-              <Tabs defaultValue="details" className="space-y-4">
-                <TabsList>
-                  <TabsTrigger value="details">Details</TabsTrigger>
-                  <TabsTrigger value="remediation">Remediation</TabsTrigger>
-                  <TabsTrigger value="activity">Activity</TabsTrigger>
-                  <TabsTrigger value="related">Related Issues</TabsTrigger>
-                </TabsList>
+              {/* Impact */}
+              {taxonomy?.impact && (taxonomy.impact.summary || taxonomy.impact.details) && (
+                <Card>
+                  <CardHeader className="pb-2">
+                    <CardTitle className="text-base flex items-center gap-2">
+                      <ShieldAlert className="h-4 w-4 text-amber-500" />
+                      Impact
+                    </CardTitle>
+                  </CardHeader>
+                  <CardContent className="space-y-2 text-sm">
+                    {taxonomy.impact.summary && (
+                      <p className="font-medium">{taxonomy.impact.summary}</p>
+                    )}
+                    {taxonomy.impact.details && (
+                      <p className="text-muted-foreground leading-relaxed">{taxonomy.impact.details}</p>
+                    )}
+                  </CardContent>
+                </Card>
+              )}
 
-                {/* Details Tab */}
-                <TabsContent value="details" className="space-y-4">
-                  <Card>
-                    <CardHeader>
-                      <CardTitle>Issue Information</CardTitle>
-                    </CardHeader>
-                    <CardContent className="space-y-3">
-                      <div className="flex justify-between">
-                        <span className="text-sm text-muted-foreground">Category</span>
-                        <Badge variant="outline">{issueData.category}</Badge>
-                      </div>
-                      <Separator />
-                      <div className="flex justify-between">
-                        <span className="text-sm text-muted-foreground">CVE ID</span>
-                        <div className="flex items-center gap-2">
-                          <span className="font-mono text-sm">{issueData.cveId}</span>
-                          <ExternalLink className="h-3 w-3 text-muted-foreground" />
-                        </div>
-                      </div>
-                      <Separator />
-                      <div className="flex justify-between">
-                        <span className="text-sm text-muted-foreground">Affected Asset</span>
-                        <Link href={`/assets/${issueData.assetId}`}>
-                          <Button variant="link" className="h-auto p-0">
-                            {issueData.asset}
-                          </Button>
-                        </Link>
-                      </div>
-                      <Separator />
-                      <div className="flex justify-between">
-                        <span className="text-sm text-muted-foreground">First Seen</span>
-                        <span className="font-medium">{issueData.firstSeen}</span>
-                      </div>
-                      <Separator />
-                      <div className="flex justify-between">
-                        <span className="text-sm text-muted-foreground">Last Verified</span>
-                        <span className="font-medium">{issueData.lastVerified}</span>
-                      </div>
-                    </CardContent>
-                  </Card>
-
-                  <Card>
-                    <CardHeader>
-                      <CardTitle>Affected Endpoints</CardTitle>
-                    </CardHeader>
-                    <CardContent>
-                      <div className="space-y-2">
-                        {issueData.affectedEndpoints.map((endpoint) => (
-                          <div
-                            key={endpoint}
-                            className="flex items-center gap-2 rounded-lg border border-border bg-accent/50 p-3"
-                          >
-                            <LinkIcon className="h-4 w-4 text-muted-foreground" />
-                            <span className="font-mono text-sm">{endpoint}</span>
-                          </div>
+              {/* Remediation */}
+              {taxonomy?.remediation && (
+                <Card>
+                  <CardHeader className="pb-2">
+                    <CardTitle className="text-base flex items-center gap-2">
+                      <Wrench className="h-4 w-4 text-green-600" />
+                      Remediation
+                    </CardTitle>
+                  </CardHeader>
+                  <CardContent className="space-y-3 text-sm">
+                    {taxonomy.remediation.summary && (
+                      <p className="font-medium">{taxonomy.remediation.summary}</p>
+                    )}
+                    {taxonomy.remediation.steps && taxonomy.remediation.steps.length > 0 && (
+                      <ol className="list-decimal list-inside space-y-1.5 text-muted-foreground">
+                        {taxonomy.remediation.steps.map((step, i) => (
+                          <li key={i} className="pl-1">{step}</li>
                         ))}
+                      </ol>
+                    )}
+                    {taxonomy.remediation.validation_steps && taxonomy.remediation.validation_steps.length > 0 && (
+                      <div className="pt-2 border-t">
+                        <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide mb-1.5">Validation</p>
+                        <ul className="list-disc list-inside space-y-0.5 text-muted-foreground text-xs">
+                          {taxonomy.remediation.validation_steps.map((step, i) => (
+                            <li key={i}>{step}</li>
+                          ))}
+                        </ul>
                       </div>
-                    </CardContent>
-                  </Card>
-                </TabsContent>
+                    )}
+                  </CardContent>
+                </Card>
+              )}
 
-                {/* Remediation Tab */}
-                <TabsContent value="remediation" className="space-y-4">
-                  <Card>
-                    <CardHeader>
-                      <CardTitle>Remediation Steps</CardTitle>
-                    </CardHeader>
-                    <CardContent className="space-y-4">
-                      <div className="rounded-lg border border-border bg-muted/50 p-4">
-                        <div className="mb-4 flex items-center justify-between">
-                          <div>
-                            <p className="text-sm font-medium text-muted-foreground">Estimated Effort</p>
-                            <p className="text-lg font-semibold">{issueData.remediation.estimatedEffort}</p>
-                          </div>
-                          <div>
-                            <p className="text-sm font-medium text-muted-foreground">Complexity</p>
-                            <Badge variant="outline">{issueData.remediation.complexity}</Badge>
-                          </div>
-                        </div>
+              {/* Scan results (findings array) */}
+              {scan.findings && scan.findings.length > 0 && (
+                <Card>
+                  <CardHeader className="pb-2">
+                    <CardTitle className="text-base flex items-center gap-2">
+                      <ListChecks className="h-4 w-4 text-muted-foreground" />
+                      Scan results
+                      <span className="text-sm font-normal text-muted-foreground">
+                        ({scan.findings.length})
+                      </span>
+                    </CardTitle>
+                  </CardHeader>
+                  <CardContent className="space-y-4">
+                    {scan.findings.map((finding: ScanFinding, idx: number) => (
+                      <div key={idx} className="rounded-lg border bg-muted/20 p-4 space-y-2">
+                        {finding.info?.name && <p className="font-medium">{finding.info.name}</p>}
+                        {finding.info?.severity && getSeverityBadge(finding.info.severity)}
+                        {finding.info?.description && (
+                          <p className="text-sm text-muted-foreground">{finding.info.description}</p>
+                        )}
+                        {finding.info?.impact && (
+                          <p className="text-sm"><span className="text-muted-foreground">Impact:</span> {finding.info.impact}</p>
+                        )}
+                        {finding.info?.remediation && (
+                          <p className="text-sm"><span className="text-muted-foreground">Remediation:</span> {finding.info.remediation}</p>
+                        )}
+                        {finding.host && (
+                          <p className="text-xs font-mono text-muted-foreground">Host: {finding.host}</p>
+                        )}
                       </div>
-                      <div className="space-y-3">
-                        {issueData.remediation.steps.map((step, index) => (
-                          <div key={index} className="flex gap-3">
-                            <div className="flex h-6 w-6 flex-shrink-0 items-center justify-center rounded-full bg-primary text-xs font-semibold text-primary-foreground">
-                              {index + 1}
-                            </div>
-                            <p className="flex-1 pt-0.5">{step}</p>
-                          </div>
-                        ))}
-                      </div>
-                    </CardContent>
-                  </Card>
-                </TabsContent>
+                    ))}
+                  </CardContent>
+                </Card>
+              )}
 
-                {/* Activity Tab */}
-                <TabsContent value="activity" className="space-y-4">
-                  <Card>
-                    <CardHeader>
-                      <CardTitle>Timeline</CardTitle>
-                    </CardHeader>
-                    <CardContent>
-                      <div className="space-y-4">
-                        {issueData.timeline.map((entry, index) => (
-                          <div key={index} className="flex gap-4 border-l-2 border-primary pl-4">
-                            <div className="flex-1">
-                              <div className="flex items-center gap-2">
-                                <span className="text-sm font-medium">{entry.user}</span>
-                                <span className="text-xs text-muted-foreground">{entry.date}</span>
-                              </div>
-                              <p className="mt-1 text-sm text-muted-foreground">{entry.action}</p>
-                            </div>
-                          </div>
-                        ))}
-                      </div>
-                    </CardContent>
-                  </Card>
-                </TabsContent>
-
-                {/* Related Issues Tab */}
-                <TabsContent value="related" className="space-y-4">
-                  <Card>
-                    <CardHeader>
-                      <CardTitle>Related Issues</CardTitle>
-                    </CardHeader>
-                    <CardContent className="space-y-3">
-                      {issueData.relatedIssues.map((issue) => (
-                        <Link key={issue.id} href={`/issues/${issue.id}`}>
-                          <div className="flex items-center justify-between rounded-lg border border-border p-4 transition-colors hover:bg-accent">
-                            <div>
-                              <span className="font-mono text-sm text-muted-foreground">{issue.id}</span>
-                              <p className="font-medium">{issue.title}</p>
-                              <p className="mt-1 text-sm text-muted-foreground">{issue.asset}</p>
-                            </div>
-                            {getSeverityBadge(issue.severity)}
-                          </div>
-                        </Link>
-                      ))}
-                    </CardContent>
-                  </Card>
-                </TabsContent>
-              </Tabs>
+              {/* Asset & errors (client-relevant only) */}
+              <Card>
+                <CardHeader className="pb-2">
+                  <CardTitle className="text-base flex items-center gap-2">
+                    <FileText className="h-4 w-4 text-muted-foreground" />
+                    Details
+                  </CardTitle>
+                </CardHeader>
+                <CardContent className="space-y-3">
+                  <dl className="grid gap-x-4 gap-y-1.5 sm:grid-cols-[120px_1fr] text-sm">
+                    <dt className="text-muted-foreground">Asset</dt>
+                    <dd className="font-mono break-all">{scan.asset_value || "—"}</dd>
+                  </dl>
+                  {scan.error && (
+                    <div className="rounded-lg bg-destructive/10 border border-destructive/20 p-3 mt-2">
+                      <p className="text-xs font-medium text-destructive mb-1">Error</p>
+                      <p className="text-sm text-destructive">{scan.error}</p>
+                    </div>
+                  )}
+                </CardContent>
+              </Card>
             </div>
 
             {/* Sidebar */}
-            <div className="space-y-6">
-              {/* Quick Actions */}
+            <div className="space-y-6 lg:sticky lg:top-6 lg:self-start">
               <Card>
-                <CardHeader>
-                  <CardTitle className="text-base">Quick Actions</CardTitle>
+                <CardHeader className="pb-2">
+                  <CardTitle className="text-base">Overview</CardTitle>
                 </CardHeader>
-                <CardContent className="space-y-2">
-                  <Select defaultValue={issueData.status}>
-                    <SelectTrigger>
-                      <SelectValue placeholder="Change Status" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="open">Open</SelectItem>
-                      <SelectItem value="in-progress">In Progress</SelectItem>
-                      <SelectItem value="review">In Review</SelectItem>
-                      <SelectItem value="resolved">Resolved</SelectItem>
-                      <SelectItem value="ignored">Ignored</SelectItem>
-                    </SelectContent>
-                  </Select>
-                  <Select defaultValue={issueData.assignedUser}>
-                    <SelectTrigger>
-                      <SelectValue placeholder="Assign To" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="Sarah Johnson">Sarah Johnson</SelectItem>
-                      <SelectItem value="Mike Chen">Mike Chen</SelectItem>
-                      <SelectItem value="Alex Rodriguez">Alex Rodriguez</SelectItem>
-                    </SelectContent>
-                  </Select>
-                  <Button className="w-full bg-transparent" variant="outline">
-                    Create Jira Ticket
-                  </Button>
-                  <Button className="w-full bg-transparent" variant="outline">
-                    Export Report
-                  </Button>
-                </CardContent>
-              </Card>
-
-              {/* Comments */}
-              <Card>
-                <CardHeader>
-                  <CardTitle className="flex items-center gap-2 text-base">
-                    <MessageSquare className="h-4 w-4" />
-                    Comments ({issueData.comments.length})
-                  </CardTitle>
-                </CardHeader>
-                <CardContent className="space-y-4">
-                  <div className="max-h-[400px] space-y-4 overflow-y-auto">
-                    {issueData.comments.map((comment) => (
-                      <div key={comment.id} className="flex gap-3">
-                        <Avatar className="h-8 w-8">
-                          <AvatarFallback className="text-xs">{comment.avatar}</AvatarFallback>
-                        </Avatar>
-                        <div className="flex-1">
-                          <div className="flex items-center gap-2">
-                            <span className="text-sm font-medium">{comment.user}</span>
-                            <span className="text-xs text-muted-foreground">{comment.date}</span>
-                          </div>
-                          <p className="mt-1 text-sm">{comment.content}</p>
-                        </div>
-                      </div>
-                    ))}
+                <CardContent className="space-y-3 text-sm">
+                  <div className="flex justify-between gap-2">
+                    <span className="text-muted-foreground">Status</span>
+                    <span
+                      className={
+                        scan.status === "completed"
+                          ? "text-green-600 font-medium"
+                          : scan.status === "failed"
+                            ? "text-destructive font-medium"
+                            : scan.status === "running"
+                              ? "text-amber-600 font-medium"
+                              : "font-medium"
+                      }
+                    >
+                      {scan.status}
+                    </span>
                   </div>
                   <Separator />
-                  <div className="space-y-2">
-                    <Textarea placeholder="Add a comment..." rows={3} />
-                    <Button className="w-full">
-                      <Send className="mr-2 h-4 w-4" />
-                      Post Comment
-                    </Button>
+                  <div className="flex justify-between gap-2">
+                    <span className="text-muted-foreground">Score</span>
+                    <span className="font-mono tabular-nums">{scan.finding_score ?? "—"}</span>
+                  </div>
+                  <Separator />
+                  <div className="flex justify-between gap-2">
+                    <span className="text-muted-foreground">Completed</span>
+                    <span>
+                      {scan.completedAt
+                        ? new Date(scan.completedAt).toLocaleString()
+                        : scan.startedAt
+                          ? "In progress"
+                          : "—"}
+                    </span>
                   </div>
                 </CardContent>
               </Card>
 
-              {/* Attachments */}
               <Card>
-                <CardHeader>
-                  <CardTitle className="flex items-center gap-2 text-base">
-                    <Paperclip className="h-4 w-4" />
-                    Attachments ({issueData.attachments.length})
+                <CardHeader className="pb-2">
+                  <CardTitle className="text-base flex items-center gap-2">
+                    <Calendar className="h-4 w-4 text-muted-foreground" />
+                    Timeline
                   </CardTitle>
                 </CardHeader>
-                <CardContent className="space-y-2">
-                  {issueData.attachments.map((attachment, index) => (
-                    <div key={index} className="flex items-center justify-between rounded-lg border border-border p-3">
-                      <div className="flex items-center gap-2">
-                        <FileText className="h-4 w-4 text-muted-foreground" />
-                        <div>
-                          <p className="text-sm font-medium">{attachment.name}</p>
-                          <p className="text-xs text-muted-foreground">
-                            {attachment.size} • {attachment.uploadedBy}
-                          </p>
-                        </div>
-                      </div>
-                      <Button variant="ghost" size="icon">
-                        <Download className="h-4 w-4" />
-                      </Button>
-                    </div>
-                  ))}
-                  <Button variant="outline" className="w-full bg-transparent">
-                    <Paperclip className="mr-2 h-4 w-4" />
-                    Add Attachment
-                  </Button>
+                <CardContent className="space-y-2 text-sm">
+                  <div className="flex justify-between gap-2">
+                    <span className="text-muted-foreground">Detected</span>
+                    <span>{scan.startedAt ? new Date(scan.startedAt).toLocaleString() : "—"}</span>
+                  </div>
+                  <Separator />
+                  <div className="flex justify-between gap-2">
+                    <span className="text-muted-foreground">Completed</span>
+                    <span>{scan.completedAt ? new Date(scan.completedAt).toLocaleString() : "—"}</span>
+                  </div>
                 </CardContent>
               </Card>
             </div>

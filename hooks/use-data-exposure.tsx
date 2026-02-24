@@ -5,6 +5,7 @@ import { useOrganizations } from "@/hooks/use-organizations"
 import { useThreatHubUI } from "@/hooks/use-threat-hub-ui"
 import { apiClient } from "@/lib/api-client"
 import { extractArrayData } from "@/lib/api-utils"
+import { getOrgIdsToFetch } from "@/lib/cubex-org-ids"
 import { getSafeDate, formatDate, normalizeStatus, normalizeSeverity } from "@/lib/finding-utils"
 
 export type DataExposureFinding = {
@@ -38,7 +39,7 @@ export type DataExposureFinding = {
 
 
 export function useDataExposure() {
-  const { organizations, selectedOrganizationId } = useOrganizations()
+  const { organizations } = useOrganizations()
   const { selectedOrganizations } = useThreatHubUI()
   const [findings, setFindings] = useState<DataExposureFinding[]>([])
   const [isLoading, setIsLoading] = useState(false)
@@ -53,19 +54,9 @@ export function useDataExposure() {
       return
     }
     
-    // Determine which organizations to fetch for
-    // Priority: selectedOrganizations > selectedOrganizationId > first org (default)
-    const orgsToFetch = selectedOrganizations.length > 0 
-      ? selectedOrganizations 
-      : selectedOrganizationId 
-        ? [selectedOrganizationId]
-        : organizations.length > 0 
-          ? [organizations[0].id]
-          : []
-
-    if (orgsToFetch.length === 0) {
-      return
-    }
+    // When none selected (header "All organizations"): fetch all orgs. Otherwise use selected.
+    const orgsToFetch = getOrgIdsToFetch(organizations, selectedOrganizations)
+    if (orgsToFetch.length === 0) return
 
     fetchingRef.current = true
     setIsLoading(true)
@@ -305,7 +296,7 @@ export function useDataExposure() {
       setIsLoading(false)
       fetchingRef.current = false
     }
-  }, [organizations, selectedOrganizationId, selectedOrganizations])
+  }, [organizations, selectedOrganizations])
 
   // Initial fetch on mount and when dependencies change
   useEffect(() => {
@@ -324,7 +315,7 @@ export function useDataExposure() {
     if (hasInitializedFromStorage.current) {
       fetchDataExposure()
     }
-  }, [selectedOrganizationId, selectedOrganizations.length, fetchDataExposure])
+  }, [selectedOrganizations.length, fetchDataExposure])
 
   return {
     findings,

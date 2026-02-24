@@ -21,7 +21,7 @@ export default function CubeXReportsPage() {
   const { toast } = useToast()
   const [language, setLanguage] = useState("English")
   const [format, setFormat] = useState("PDF Document")
-  const [timeRange, setTimeRange] = useState("Last 30 days")
+  const [timeRange, setTimeRange] = useState("Last year")
   const [customRange, setCustomRange] = useState({ from: "", to: "" })
   const [selectedReportOrgId, setSelectedReportOrgId] = useState<string>("")
   const [isGenerating, setIsGenerating] = useState(false)
@@ -65,9 +65,17 @@ export default function CubeXReportsPage() {
     }
     const to = new Date()
     const from = new Date()
-    if (timeRange === "Last 7 days") from.setDate(to.getDate() - 7)
-    if (timeRange === "Last 30 days") from.setDate(to.getDate() - 30)
-    if (timeRange === "Last 90 days") from.setDate(to.getDate() - 90)
+    if (timeRange === "Last 24 hours") {
+      from.setHours(to.getHours() - 24)
+    } else if (timeRange === "Last 7 days") {
+      from.setDate(to.getDate() - 7)
+    } else if (timeRange === "Last 30 days") {
+      from.setDate(to.getDate() - 30)
+    } else if (timeRange === "Last 90 days") {
+      from.setDate(to.getDate() - 90)
+    } else if (timeRange === "Last year") {
+      from.setDate(to.getDate() - 365)
+    }
     const formatDate = (date: Date) => date.toISOString().slice(0, 10)
     return { from: formatDate(from), to: formatDate(to) }
   }, [customRange.from, customRange.to, timeRange])
@@ -142,7 +150,7 @@ export default function CubeXReportsPage() {
     }
     setIsGenerating(true)
     try {
-      const periodStart = dateRange.from !== "--" ? dateRange.from : new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10)
+      const periodStart = dateRange.from !== "--" ? dateRange.from : new Date(Date.now() - 365 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10)
       const periodEnd = dateRange.to !== "--" ? dateRange.to : new Date().toISOString().slice(0, 10)
       const res = await fetch("/api/cubex/reports/executive-summary", {
         method: "POST",
@@ -227,10 +235,12 @@ export default function CubeXReportsPage() {
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
+                  <SelectItem value="Last 24 hours">Last 24 hours</SelectItem>
                   <SelectItem value="Last 7 days">Last 7 days</SelectItem>
                   <SelectItem value="Last 30 days">Last 30 days</SelectItem>
                   <SelectItem value="Last 90 days">Last 90 days</SelectItem>
-                  <SelectItem value="Custom Range">Custom Range</SelectItem>
+                  <SelectItem value="Last year">Last year</SelectItem>
+                  <SelectItem value="Custom Range">Custom range</SelectItem>
                 </SelectContent>
               </Select>
             </div>
@@ -295,11 +305,14 @@ export default function CubeXReportsPage() {
             </CardHeader>
             <CardContent className="space-y-4">
               <div className="flex items-center justify-between rounded-lg border border-border/70 bg-muted/10 px-3 py-2">
-                <div>
-                  <p className="text-sm font-semibold text-foreground">Scheduled report</p>
-                  <p className="text-xs text-muted-foreground">Send this report automatically.</p>
+                <div className="flex items-center gap-2">
+                  <div>
+                    <p className="text-sm font-semibold text-foreground">Scheduled report</p>
+                    <p className="text-xs text-muted-foreground">Send this report automatically.</p>
+                  </div>
+                  <Badge variant="secondary" className="shrink-0">Coming soon</Badge>
                 </div>
-                <Switch checked={scheduledEnabled} onCheckedChange={setScheduledEnabled} />
+                <Switch checked={false} disabled />
               </div>
               {!scheduledEnabled && (
                 <p className="text-xs text-muted-foreground">One-time report will be generated on demand.</p>
@@ -448,75 +461,6 @@ export default function CubeXReportsPage() {
           </CardContent>
         </Card>
       </div>
-
-      <Card className="border border-border/70 bg-card/70">
-        <CardHeader>
-          <CardTitle>Scheduled Reports</CardTitle>
-          <CardDescription>Manage automated report deliveries.</CardDescription>
-        </CardHeader>
-        <CardContent>
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead className="border-b border-border/70 text-left text-xs uppercase tracking-wide text-muted-foreground">
-                <tr>
-                  <th className="py-2">Name</th>
-                  <th className="py-2">Frequency</th>
-                  <th className="py-2">Next Run</th>
-                  <th className="py-2">Recipients</th>
-                  <th className="py-2">Status</th>
-                  <th className="py-2 text-right">Actions</th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr className="border-b border-border/60">
-                  <td className="py-3 font-medium text-foreground">Executive Monthly Snapshot</td>
-                  <td className="py-3">Monthly</td>
-                  <td className="py-3">2025-10-01 09:00</td>
-                  <td className="py-3">exec@cybercube.com</td>
-                  <td className="py-3">
-                    <Badge variant="outline">Active</Badge>
-                  </td>
-                  <td className="py-3 text-right">
-                    <div className="flex justify-end gap-2">
-                      <Button size="sm" variant="outline" className="bg-transparent">
-                        Edit
-                      </Button>
-                      <Button size="sm" variant="outline" className="bg-transparent">
-                        Pause
-                      </Button>
-                      <Button size="sm" variant="destructive">
-                        Delete
-                      </Button>
-                    </div>
-                  </td>
-                </tr>
-                <tr>
-                  <td className="py-3 font-medium text-foreground">Weekly SOC Brief</td>
-                  <td className="py-3">Weekly</td>
-                  <td className="py-3">2025-09-29 09:00</td>
-                  <td className="py-3">soc@cybercube.com</td>
-                  <td className="py-3">
-                    <Badge variant="outline">Paused</Badge>
-                  </td>
-                  <td className="py-3 text-right">
-                    <div className="flex justify-end gap-2">
-                      <Button size="sm" variant="outline" className="bg-transparent">
-                        Edit
-                      </Button>
-                      <Button size="sm" variant="outline" className="bg-transparent">
-                        Activate
-                      </Button>
-                      <Button size="sm" variant="destructive">
-                        Delete
-                      </Button>
-                    </div>
-                  </td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
-        </CardContent>
-      </Card>
 
       <Dialog open={confirmScheduleOpen} onOpenChange={setConfirmScheduleOpen}>
         <DialogContent>

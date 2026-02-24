@@ -34,7 +34,7 @@ export function CubeXLeaksTabs() {
 
   return (
     <div className="flex items-center gap-2">
-      <Tabs value={activeTab} onValueChange={handleValueChange}>
+      <Tabs value={activeTab} onValueChange={handleValueChange} className="cubex-section-tabs">
         <TabsList className="flex flex-wrap">
           {leaksTabs.map((tab) => (
             <TabsTrigger key={tab.value} value={tab.value}>

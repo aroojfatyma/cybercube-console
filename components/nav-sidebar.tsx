@@ -68,7 +68,6 @@ const EASM_PRODUCT = "EASM" as const
 /** Module keys that show " (Soon)" for client users only */
 const SOON_MODULE_KEYS = new Set([
   "technologies",
-  "risk_profile",
   "remediation",
   "uptime_monitoring",
   "dns_monitoring",
@@ -105,7 +104,7 @@ const navGroups: { title: string; items: NavItem[] }[] = [
   {
     title: "Risk & Exposure",
     items: [
-      { icon: AlertTriangle, label: "Findings", href: "/issues", badge: 12, moduleKey: "issues" },
+      { icon: AlertTriangle, label: "Findings", href: "/issues", moduleKey: "issues" },
       { icon: LineChart, label: "Risk Profile", href: "/risk-profile", moduleKey: "risk_profile" },
       { icon: ClipboardCheck, label: "Remediation", href: "/remediation", moduleKey: "remediation" },
     ],

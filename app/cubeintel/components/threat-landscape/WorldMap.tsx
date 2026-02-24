@@ -62,6 +62,50 @@ function loadScript(src: string): Promise<void> {
   })
 }
 
+const POLL_MS = 50
+const POLL_TIMEOUT_MS = 10000
+
+/** Resolve only when jQuery.fn.vectorMap is actually available (script has run). */
+function waitForPlugin(): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const start = Date.now()
+    const go = () => {
+      const jq = (window as unknown as { jQuery?: { fn?: { vectorMap?: unknown } } }).jQuery
+      if (typeof jq?.fn?.vectorMap === "function") {
+        resolve()
+        return
+      }
+      if (Date.now() - start >= POLL_TIMEOUT_MS) {
+        reject(new Error("jVectorMap plugin did not become available"))
+        return
+      }
+      setTimeout(go, POLL_MS)
+    }
+    go()
+  })
+}
+
+/** Resolve only when the named map is registered (world script has run and called addMap). jVectorMap 2.x stores maps on jvm.Map.maps. */
+function waitForMap(mapName: string): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const start = Date.now()
+    const go = () => {
+      const jvm = (window as unknown as { jvm?: { Map?: { maps?: Record<string, unknown> } } }).jvm
+      const maps = jvm?.Map?.maps
+      if (maps && typeof maps[mapName] !== "undefined") {
+        resolve()
+        return
+      }
+      if (Date.now() - start >= POLL_TIMEOUT_MS) {
+        reject(new Error(`jVectorMap map "${mapName}" did not become available`))
+        return
+      }
+      setTimeout(go, POLL_MS)
+    }
+    go()
+  })
+}
+
 function loadCss(href: string): Promise<void> {
   return new Promise((resolve, reject) => {
     if (document.querySelector(`link[href="${href}"]`)) {
@@ -290,16 +334,18 @@ export default function WorldMap({
 
   useEffect(() => {
     let cancelled = false
+    const worldMapScript =
+      "https://cdn.jsdelivr.net/npm/jvectormap@2.0.4/tests/assets/jquery-jvectormap-world-mill-en.js"
     loadScript("https://code.jquery.com/jquery-3.6.0.min.js")
       .then(() =>
         Promise.all([
           loadCss("https://cdn.jsdelivr.net/npm/jvectormap@2.0.4/jquery-jvectormap.min.css"),
           loadScript("https://cdn.jsdelivr.net/npm/jvectormap@2.0.4/jquery-jvectormap.min.js"),
-          loadScript(
-            "https://cdn.jsdelivr.net/npm/jvectormap@2.0.4/tests/assets/jquery-jvectormap-world-mill-en.js"
-          ),
         ])
       )
+      .then(() => waitForPlugin())
+      .then(() => loadScript(worldMapScript))
+      .then(() => waitForMap("world_mill_en"))
       .then(() => {
         if (!cancelled) setReady(true)
       })

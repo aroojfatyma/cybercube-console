@@ -5,6 +5,7 @@ import { useOrganizations } from "@/hooks/use-organizations"
 import { useThreatHubUI } from "@/hooks/use-threat-hub-ui"
 import { apiClient } from "@/lib/api-client"
 import { extractArrayData } from "@/lib/api-utils"
+import { getOrgIdsToFetch } from "@/lib/cubex-org-ids"
 import { getPromotedIncidents, PROMOTION_EVENT } from "@/lib/pre-authorization"
 
 // Helper functions for date handling
@@ -109,7 +110,7 @@ export type Incident = {
 }
 
 export function useThreats() {
-  const { organizations, selectedOrganizationId } = useOrganizations()
+  const { organizations } = useOrganizations()
   const { selectedOrganizations } = useThreatHubUI()
   const [incidents, setIncidents] = useState<Incident[]>([])
   const [isLoading, setIsLoading] = useState(false)
@@ -126,14 +127,8 @@ export function useThreats() {
     }
     
     // Determine which organizations to fetch threats for
-    // Priority: selectedOrganizations > selectedOrganizationId > first org (default)
-    const orgsToFetch = selectedOrganizations.length > 0 
-      ? selectedOrganizations 
-      : selectedOrganizationId 
-        ? [selectedOrganizationId]
-        : organizations.length > 0
-          ? [organizations[0].id] // Default to first org if nothing is selected
-          : []
+    // When none selected (header "All organizations"): fetch all orgs. Otherwise use selected.
+    const orgsToFetch = getOrgIdsToFetch(organizations, selectedOrganizations)
     
     if (orgsToFetch.length === 0) {
       if (process.env.NODE_ENV === 'development') {
@@ -281,7 +276,7 @@ export function useThreats() {
       setIsLoading(false)
       fetchingRef.current = false
     }
-  }, [selectedOrganizations, selectedOrganizationId, organizations])
+  }, [selectedOrganizations, organizations])
 
   // Merge promoted incidents
   useEffect(() => {
@@ -309,7 +304,7 @@ export function useThreats() {
   // No delay: selectedOrganizations is already synced from localStorage in useThreatHubUI.
   useEffect(() => {
     if (process.env.NODE_ENV === 'development') {
-      console.log("[useThreats] useEffect triggered:", { orgsLength: organizations.length, selectedOrgs: selectedOrganizations, selectedOrgId: selectedOrganizationId })
+      console.log("[useThreats] useEffect triggered:", { orgsLength: organizations.length, selectedOrgs: selectedOrganizations })
     }
     if (organizations.length > 0) {
       fetchThreats()
@@ -318,7 +313,7 @@ export function useThreats() {
         console.log("[useThreats] Not fetching - organizations not loaded yet")
       }
     }
-  }, [selectedOrganizations, selectedOrganizationId, organizations.length, fetchThreats])
+  }, [selectedOrganizations, organizations.length, fetchThreats])
 
   const refetch = useCallback(() => fetchThreats({ bustCache: true }), [fetchThreats])
 

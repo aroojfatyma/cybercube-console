@@ -26,6 +26,8 @@ interface ArticlePanelProps {
     image?: string
   }
   onClose: () => void
+  /** Base path for share URL and "Open full page" link. Defaults to "/cubeintel/news". */
+  basePath?: string
 }
 
 const LANGUAGES = [
@@ -52,7 +54,13 @@ function getTextDirection(language: string): { dir: "ltr" | "rtl"; align: string
   return { dir: "ltr", align: "text-left" }
 }
 
-export default function ArticlePanel({ article: initialArticle, onClose }: ArticlePanelProps) {
+const DEFAULT_NEWS_BASE_PATH = "/cubeintel/news"
+
+export default function ArticlePanel({
+  article: initialArticle,
+  onClose,
+  basePath = DEFAULT_NEWS_BASE_PATH,
+}: ArticlePanelProps) {
   const router = useRouter()
   const [article, setArticle] = useState(initialArticle)
   const [showSummary, setShowSummary] = useState(false)
@@ -104,7 +112,7 @@ export default function ArticlePanel({ article: initialArticle, onClose }: Artic
   }, [article.link])
 
   const handleShare = async () => {
-    const url = `${window.location.origin}/cubeintel/news/${article.id}`
+    const url = `${window.location.origin}${basePath}/${article.id}`
     const shareData = {
       title: article.title,
       text: article.contentSnippet,
@@ -346,7 +354,7 @@ export default function ArticlePanel({ article: initialArticle, onClose }: Artic
                 variant="outline"
                 onClick={() => {
                   onClose()
-                  router.push(`/cubeintel/news/${article.id}`)
+                  router.push(`${basePath}/${article.id}`)
                 }}
               >
                 <FileText className="w-4 h-4 mr-2" />

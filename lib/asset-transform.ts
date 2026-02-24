@@ -149,30 +149,74 @@ function transformDomain(asset: ApiAsset, baseRow: AssetRow): AssetRow {
                        asset.domain_status || baseRow.status
 
   // Extract nameservers - handle both array and single value
-  const nameservers = Array.isArray(asset.nameservers) 
+  let nameservers = Array.isArray(asset.nameservers) 
     ? asset.nameservers 
     : asset.nameservers 
       ? [asset.nameservers] 
       : []
 
+  // Fallback: derive from completeDnsRecord.dnsRecords (NS type)
+  const dnsRecords = asset.completeDnsRecord?.dnsRecords
+  if (nameservers.length === 0 && Array.isArray(dnsRecords)) {
+    const nsRecords = dnsRecords.filter((r: any) => r.dnsType === "NS")
+    nameservers = nsRecords.map((r: any) => r.singleName?.replace(/\.$/, "") || r.rawText?.split(/\s+/).pop()?.replace(/\.$/, "") || "").filter(Boolean)
+  }
+
   const associatedIps = Array.isArray(asset.associated_ips) ? asset.associated_ips : []
-  const primaryIp = associatedIps.length > 0
+  let primaryIp = associatedIps.length > 0
     ? (typeof associatedIps[0] === "string" ? associatedIps[0] : (associatedIps[0] as any)?.ip_address || (associatedIps[0] as any)?.ip || "")
     : ""
+  // Fallback: A record from completeDnsRecord.dnsRecords
+  if (!primaryIp && Array.isArray(dnsRecords)) {
+    const aRecord = dnsRecords.find((r: any) => r.dnsType === "A")
+    primaryIp = aRecord?.address || ""
+  }
+
+  // DNS arrays: use direct fields when present, else derive from completeDnsRecord.dnsRecords
+  let dnsMxRecords: any[] = Array.isArray(asset.dns_mx_records) ? asset.dns_mx_records : []
+  let dnsTxtRecords: any[] = Array.isArray(asset.dns_txt_records) ? asset.dns_txt_records : []
+  let dnsCnameRecords: any[] = Array.isArray(asset.dns_cname_records) ? asset.dns_cname_records : []
+  if (Array.isArray(dnsRecords)) {
+    if (dnsMxRecords.length === 0) {
+      dnsMxRecords = dnsRecords
+        .filter((r: any) => r.dnsType === "MX")
+        .map((r: any) => r.target?.replace(/\.$/, "") || r.rawText || "")
+    }
+    if (dnsTxtRecords.length === 0) {
+      dnsTxtRecords = dnsRecords
+        .filter((r: any) => r.dnsType === "TXT" || r.dnsType === "SPF")
+        .flatMap((r: any) => (Array.isArray(r.strings) ? r.strings : [r.rawText].filter(Boolean)))
+    }
+    if (dnsCnameRecords.length === 0) {
+      dnsCnameRecords = dnsRecords
+        .filter((r: any) => r.dnsType === "CNAME")
+        .map((r: any) => r.target?.replace(/\.$/, "") || r.rawText || "")
+    }
+  }
+
   const firstSeenFormatted = asset.first_seen
     ? (typeof asset.first_seen === "string" && asset.first_seen.includes("T") ? asset.first_seen.split("T")[0] : String(asset.first_seen))
     : ""
 
+  // Normalize date strings for display (API may send ISO or "YYYY-MM-DD HH:mm:ss")
+  const normDate = (v: string | null | undefined) => {
+    if (v == null || v === "") return ""
+    const s = typeof v === "string" ? v : String(v)
+    return s.includes("T") ? s.split("T")[0] : s.split(" ")[0] || s
+  }
+
   return {
     ...baseRow,
     name: asset.domain_name || asset.domain || "",
+    orgId: asset.org_id != null ? String(asset.org_id) : (asset.organization_id != null ? String(asset.organization_id) : (asset.organization?.id != null ? String(asset.organization.id) : "")),
+    organizationId: asset.organization_id != null ? String(asset.organization_id) : (asset.org_id != null ? String(asset.org_id) : ""),
     status: displayStatus,
     registrar: asset.registrar || "",
     dnsProvider: nameservers[0] || "",
     tld: asset.domain_name?.split(".").pop() || "",
     expiryStatus: expiryStatus,
-    expirationDate: asset.expiration_date || "",
-    creationDate: asset.creation_date || "",
+    expirationDate: normDate(asset.expiration_date) || asset.expiration_date || "",
+    creationDate: normDate(asset.creation_date) || asset.creation_date || "",
     firstSeen: firstSeenFormatted,
     ipAddress: primaryIp,
     domainStatus: asset.domain_status || "",
@@ -182,9 +226,9 @@ function transformDomain(asset: ApiAsset, baseRow: AssetRow): AssetRow {
     registrantOrg: asset.registrant_org || "",
     nameservers: nameservers,
     associatedIps: Array.isArray(asset.associated_ips) ? asset.associated_ips : [],
-    dnsMxRecords: Array.isArray(asset.dns_mx_records) ? asset.dns_mx_records : [],
-    dnsTxtRecords: Array.isArray(asset.dns_txt_records) ? asset.dns_txt_records : [],
-    dnsCnameRecords: Array.isArray(asset.dns_cname_records) ? asset.dns_cname_records : [],
+    dnsMxRecords,
+    dnsTxtRecords,
+    dnsCnameRecords,
     certificates: Array.isArray(asset.certificates) ? asset.certificates : [],
     subdomains: Array.isArray(asset.subdomains) ? asset.subdomains : [],
     scanStatus: asset.scan_status || "",
@@ -202,13 +246,13 @@ function transformDomain(asset: ApiAsset, baseRow: AssetRow): AssetRow {
       riskIndicators: isExpired || asset.domain_status === "expired" ? ["Domain expired"] : [],
       relationships: [
         { label: "Subdomains", items: asset.subdomains?.map((s: any) => s.hostname || s.domain_name || s) || [] },
-        { label: "Linked IPs", items: Array.isArray(asset.associated_ips) ? asset.associated_ips : [] },
+        { label: "Linked IPs", items: (Array.isArray(asset.associated_ips) && asset.associated_ips.length > 0) ? asset.associated_ips : (primaryIp ? [primaryIp] : []) },
       ],
       timeline: [
-        { label: "Discovered", value: asset.first_seen?.split("T")[0] || "-" },
-        { label: "Last Seen", value: asset.last_seen?.split("T")[0] || "-" },
+        { label: "Discovered", value: firstSeenFormatted || normDate(asset.first_seen) || "-" },
+        { label: "Last Seen", value: normDate(asset.last_seen) || "-" },
         ...(expiryDate ? [{ label: "Expiration", value: expiryDate.toISOString().split("T")[0] }] : []),
-        ...(asset.creation_date ? [{ label: "Created", value: asset.creation_date.split("T")[0] }] : []),
+        ...(asset.creation_date ? [{ label: "Created", value: normDate(asset.creation_date) }] : []),
       ],
     },
   }
@@ -320,6 +364,8 @@ function transformHostname(asset: ApiAsset, baseRow: AssetRow): AssetRow {
   return {
     ...baseRow,
     name: asset.hostname || "",
+    orgId: asset.org_id != null ? String(asset.org_id) : (asset.organization_id != null ? String(asset.organization_id) : (asset.organization?.id != null ? String(asset.organization.id) : "")),
+    organizationId: asset.organization_id != null ? String(asset.organization_id) : (asset.org_id != null ? String(asset.org_id) : ""),
     domain: domainName,
     resolvedIp: asset.resolved_ip || "",
     ip: asset.resolved_ip || "",
@@ -372,69 +418,84 @@ function transformHostname(asset: ApiAsset, baseRow: AssetRow): AssetRow {
 
 function transformIp(asset: ApiAsset, baseRow: AssetRow): AssetRow {
   // Extract hostname - can be string or object
-  const hostname = typeof asset.hostname_id === 'string' 
-    ? asset.hostname_id 
-    : asset.hostname?.hostname || asset.hostname || ""
-  
-  // Extract open ports
-  const openPorts = Array.isArray(asset.open_ports) 
-    ? asset.open_ports 
-    : asset.open_ports 
-      ? [asset.open_ports] 
+  const hostname = typeof asset.hostname_id === "string"
+    ? asset.hostname_id
+    : (asset.hostname as any)?.hostname || asset.hostname || ""
+
+  // Normalize null/undefined to empty array
+  const openPorts = Array.isArray(asset.open_ports)
+    ? asset.open_ports
+    : asset.open_ports != null
+      ? [asset.open_ports]
       : []
-  
-  // Extract technologies
-  const technologies = Array.isArray(asset.technologies) 
-    ? asset.technologies 
-    : asset.technologies 
-      ? [asset.technologies] 
+
+  const technologies = Array.isArray(asset.technologies)
+    ? asset.technologies
+    : asset.technologies != null
+      ? [asset.technologies]
       : []
-  
-  // Extract hostnames (if array)
-  const hostnames = Array.isArray(asset.hostnames) 
-    ? asset.hostnames 
-    : asset.hostnames 
-      ? [asset.hostnames] 
-      : hostname ? [hostname] : []
+
+  const hostnames = Array.isArray(asset.hostnames)
+    ? asset.hostnames
+    : asset.hostnames != null
+      ? [asset.hostnames]
+      : hostname
+        ? [hostname]
+        : []
+
+  // From completeWhoIsResponse when present
+  const whois = (asset as any).completeWhoIsResponse
+  const whoisLocation = whois?.location
+  const whoisAsn = whois?.network?.asn
+  const city = whoisLocation?.city ?? (asset as any).city ?? ""
+  const asnName = whoisAsn?.asn_name ?? (asset as any).asn_name ?? ""
+  const countryName = whoisLocation?.country_name ?? ""
 
   return {
     ...baseRow,
-    name: asset.ip_address || asset.ip || "",
-    hostname: hostname,
-    asn: asset.asn_number?.toString() || asset.asn?.toString() || "",
-    asnOrg: asset.asn_org || "",
-    country: asset.country || "",
-    region: asset.region || "",
-    cloudProvider: asset.cloud_provider || asset.provider || "",
-    ispName: asset.isp_name || "",
-    ptrRecord: asset.ptr_record || "",
-    openPorts: openPorts,
-    technologies: technologies,
-    hostnames: hostnames,
-    csDomainId: asset.cs_domain_id?.toString() || "",
-    organizationId: asset.organizationId?.toString() || "",
-    exposure: asset.is_public ? "Public" : "Private",
+    name: asset.ip_address ?? asset.ip ?? "",
+    orgId: asset.org_id != null ? String(asset.org_id) : (asset.organization_id != null ? String(asset.organization_id) : ""),
+    hostname: hostname ?? "",
+    asn: (asset.asn_number != null ? String(asset.asn_number) : asset.asn != null ? String(asset.asn) : "") ?? "",
+    asnOrg: asset.asn_org ?? "",
+    asnName: asnName ?? "",
+    country: asset.country ?? whoisLocation?.country_code2 ?? "",
+    countryName: countryName || undefined,
+    region: asset.region ?? whoisLocation?.state_prov ?? "",
+    city: city ?? "",
+    cloudProvider: asset.cloud_provider ?? (asset as any).provider ?? "",
+    ispName: asset.isp_name ?? "",
+    ptrRecord: asset.ptr_record != null ? String(asset.ptr_record) : "",
+    openPorts,
+    technologies,
+    hostnames,
+    csDomainId: asset.cs_domain_id != null ? String(asset.cs_domain_id) : "",
+    organizationId: asset.organizationId != null ? String(asset.organizationId) : "",
+    exposure: asset.is_public === true ? "Public" : "Private",
     detail: {
       ...baseRow.detail,
       metadata: [
-        { label: "IP Address", value: asset.ip_address || asset.ip || "" },
+        { label: "IP Address", value: asset.ip_address ?? asset.ip ?? "" },
         { label: "Hostname", value: hostname || "-" },
-        { label: "ASN", value: asset.asn_number?.toString() || asset.asn?.toString() || "-" },
+        { label: "ASN", value: (asset.asn_number != null ? String(asset.asn_number) : asset.asn ?? "") || "-" },
         { label: "ASN Org", value: asset.asn_org || "-" },
-        { label: "Country", value: asset.country || "-" },
-        { label: "Region", value: asset.region || "-" },
-        { label: "Cloud Provider", value: asset.cloud_provider || asset.provider || "-" },
+        { label: "ASN Name", value: asnName || "-" },
+        { label: "Country", value: asset.country || whoisLocation?.country_code2 || "-" },
+        { label: "Region", value: asset.region || whoisLocation?.state_prov || "-" },
+        { label: "City", value: city || "-" },
+        { label: "Cloud Provider", value: asset.cloud_provider || (asset as any).provider || "-" },
         { label: "ISP", value: asset.isp_name || "-" },
+        { label: "PTR Record", value: asset.ptr_record != null ? String(asset.ptr_record) : "-" },
       ],
-      riskIndicators: asset.is_public ? ["Public exposure"] : [],
+      riskIndicators: asset.is_public === true ? ["Public exposure"] : [],
       relationships: [
-        { label: "Hostnames", items: hostnames.map((h: any) => typeof h === 'string' ? h : h.hostname || h.hostname_id || JSON.stringify(h)) || [] },
-        { label: "Open Ports", items: openPorts.map((p: any) => p.port?.toString() || p.service_name || p.service || JSON.stringify(p)) || [] },
-        { label: "Technologies", items: technologies.map((t: any) => t.name || t.technology_name || t || JSON.stringify(t)) || [] },
+        { label: "Hostnames", items: hostnames.map((h: any) => (typeof h === "string" ? h : h.hostname || h.hostname_id || "")) },
+        { label: "Open Ports", items: openPorts.map((p: any) => p.port != null ? String(p.port) : p.service_name || p.service || "") },
+        { label: "Technologies", items: technologies.map((t: any) => (typeof t === "string" ? t : t.name || t.technology_name || "")) },
       ],
       timeline: [
-        { label: "Discovered", value: asset.first_seen?.split("T")[0] || "-" },
-        { label: "Last Seen", value: asset.last_seen?.split("T")[0] || "-" },
+        { label: "Discovered", value: asset.first_seen ? (typeof asset.first_seen === "string" ? asset.first_seen.split("T")[0] : "") : "-" },
+        { label: "Last Seen", value: asset.last_seen ? (typeof asset.last_seen === "string" ? asset.last_seen.split("T")[0] : "") : "-" },
       ],
     },
   }
@@ -754,6 +815,11 @@ function transformTechnology(asset: ApiAsset, baseRow: AssetRow): AssetRow {
       ? [asset.hostnames] 
       : []
 
+  // Assets/IP: hostnames and/or IP for display (hostname, ip_address, resolved_ip from API)
+  const hostPart = hostnames.map((h: any) => typeof h === "string" ? h : (h.hostname || h.hostname_id || "")).filter(Boolean).join(", ")
+  const ipPart = (asset as any).ip_address || (asset as any).resolved_ip || ""
+  const assetsIp = [hostPart, ipPart].filter(Boolean).join(hostPart && ipPart ? " / " : "") || ""
+
   // Ensure we extract values properly, handling null/undefined
   const productName = asset.product_name || asset.technology_name || asset.name || ""
   const productVersion = asset.product_version || asset.version || ""
@@ -768,10 +834,12 @@ function transformTechnology(asset: ApiAsset, baseRow: AssetRow): AssetRow {
     version: productVersion,
     vendor: vendor,
     category: category,
+    assetsIp: assetsIp,
     cpe: asset.cpe || "",
     tags: tags,
     hostnames: hostnames,
     assetId: asset.asset_id?.toString() || "",
+    assetType: asset.asset_type || "",
     coverage: asset.coverage || "Widespread",
     stack: category || "Backend",
     detail: {

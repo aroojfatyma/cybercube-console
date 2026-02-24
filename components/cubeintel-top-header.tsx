@@ -3,14 +3,10 @@
 import { Bell, Database } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { PlatformSwitcher } from "@/components/platform-switcher"
-import { SearchableOrganizationSelect } from "@/components/searchable-organization-select"
-import { useOrganizations, ALL_ORGS_VALUE } from "@/hooks/use-organizations"
 import { ProfileMenu } from "@/components/profile-menu"
 import { HeaderHomeButton } from "@/components/header-home-button"
 
 export function CubeIntelTopHeader() {
-  const { organizations, selectedOrganization, selectedOrganizationId, selectOrganization } = useOrganizations()
-
   return (
     <>
       <header className="fixed left-0 right-0 top-0 z-30 flex h-14 items-center justify-between border-b border-border bg-card px-2 sm:px-4 md:left-64">
@@ -29,18 +25,7 @@ export function CubeIntelTopHeader() {
           <PlatformSwitcher />
         </div>
 
-        <div className="flex items-center justify-end gap-1 sm:gap-2 min-w-[220px] flex-shrink-0">
-          <div className="hidden min-w-[220px] md:flex">
-            <SearchableOrganizationSelect
-              value={selectedOrganizationId ?? ALL_ORGS_VALUE}
-              onValueChange={selectOrganization}
-              organizations={organizations}
-              placeholder="Select organization"
-              valueBy="id"
-              leadingOption={{ value: ALL_ORGS_VALUE, label: "All organizations" }}
-              triggerClassName="h-8 text-xs w-full min-w-[220px]"
-            />
-          </div>
+        <div className="flex items-center justify-end gap-1 sm:gap-2 flex-shrink-0">
           <Button variant="ghost" size="icon" className="relative h-8 w-8 flex-shrink-0">
             <Bell className="h-4 w-4" />
             {/* Badge count only shown when we have a real notification count to avoid incorrect number on first load */}

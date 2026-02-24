@@ -184,7 +184,7 @@ export default function WorkspacePage() {
   const [editingFinding, setEditingFinding] = useState<any>(null)
   const [statusOverrides, setStatusOverrides] = useState<Record<string, string>>({})
   const [statusFilter, setStatusFilter] = useState("All")
-  const [dateRangePreset, setDateRangePreset] = useState("Last 30 days")
+  const [dateRangePreset, setDateRangePreset] = useState("Last year")
   const [customDateRange, setCustomDateRange] = useState({ from: "", to: "" })
   const [searchQuery, setSearchQuery] = useState("")
   const [isBulkDeleting, setIsBulkDeleting] = useState(false)
@@ -208,15 +208,13 @@ export default function WorkspacePage() {
 
   const resolvedActiveSubsection = activeSubsection || availableSubsections[0]
 
-  // Determine available organizations for dropdown
+  // When none selected (header "All organizations"): show no orgs in dropdown. Otherwise filter to selected.
   const availableOrganizations = useMemo(() => {
     if (selectedOrganizations.length > 0) {
-      return organizations.filter(org => selectedOrganizations.includes(org.id))
-    } else if (selectedOrganizationId) {
-      return organizations.filter(org => org.id === selectedOrganizationId)
+      return organizations.filter((org) => selectedOrganizations.includes(org.id))
     }
     return []
-  }, [organizations, selectedOrganizations, selectedOrganizationId])
+  }, [organizations, selectedOrganizations])
 
   // Set default organization when available organizations change
   useEffect(() => {
@@ -376,10 +374,24 @@ export default function WorkspacePage() {
       }
     }
     const today = new Date()
-    const days = dateRangePreset === "Last 7 days" ? 7 : dateRangePreset === "Last 90 days" ? 90 : 30
+    const format = (date: Date) => date.toISOString().slice(0, 10)
+    if (dateRangePreset === "Last 24 hours") {
+      const from = new Date(today)
+      from.setHours(today.getHours() - 24)
+      return { from: format(from), to: format(today) }
+    }
+    const days =
+      dateRangePreset === "Last 7 days"
+        ? 7
+        : dateRangePreset === "Last 30 days"
+          ? 30
+          : dateRangePreset === "Last 90 days"
+            ? 90
+            : dateRangePreset === "Last year"
+              ? 365
+              : 365
     const start = new Date(today)
     start.setDate(today.getDate() - days)
-    const format = (date: Date) => date.toISOString().slice(0, 10)
     return { from: format(start), to: format(today) }
   }, [appliedDateRange.from, appliedDateRange.to, customDateRange.from, customDateRange.to, dateRangePreset])
 
@@ -1632,7 +1644,7 @@ export default function WorkspacePage() {
               {/* Subsection Tabs */}
               {availableSubsections.length > 0 && (
                 <div className="flex items-center gap-2">
-                  <Tabs value={resolvedActiveSubsection} onValueChange={setActiveSubsection}>
+                  <Tabs value={resolvedActiveSubsection} onValueChange={setActiveSubsection} className="cubex-section-tabs">
                     <TabsList className="flex flex-wrap">
                       {availableSubsections.map((subsection) => (
                         <TabsTrigger key={subsection} value={subsection}>
@@ -1658,7 +1670,7 @@ export default function WorkspacePage() {
               baseFilteredFindingsLength={baseFilteredFindings.length}
               onClearFilters={() => {
                     setStatusFilter("All")
-                    setDateRangePreset("Last 30 days")
+                    setDateRangePreset("Last year")
                     setCustomDateRange({ from: "", to: "" })
                     setSearchQuery("")
                   }}

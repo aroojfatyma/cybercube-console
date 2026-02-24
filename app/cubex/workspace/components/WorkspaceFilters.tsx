@@ -58,9 +58,11 @@ export function WorkspaceFilters({
             <SelectValue placeholder="Date range" />
           </SelectTrigger>
           <SelectContent>
+            <SelectItem value="Last 24 hours">Last 24 hours</SelectItem>
             <SelectItem value="Last 7 days">Last 7 days</SelectItem>
             <SelectItem value="Last 30 days">Last 30 days</SelectItem>
             <SelectItem value="Last 90 days">Last 90 days</SelectItem>
+            <SelectItem value="Last year">Last year</SelectItem>
             <SelectItem value="Custom">Custom</SelectItem>
           </SelectContent>
         </Select>

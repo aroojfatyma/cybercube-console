@@ -6,17 +6,18 @@ import { infostealerService } from "@/app/cubex/leaks/services/infostealer-servi
 import { useOrganizations } from "@/hooks/use-organizations"
 import { useThreatHubUI } from "@/hooks/use-threat-hub-ui"
 import type { LeakBreakdownData } from "@/components/cubex-dashboard"
+import { getOrgIdsToFetch } from "@/lib/cubex-org-ids"
 
 /**
- * Same org selection as CubeX leaks section (Infostealer, Breached Credentials, Card Leaks):
- * selectedOrganizations > selectedOrganizationId > first org.
+ * Same org selection as CubeX leaks section: when none selected (header "All organizations")
+ * fetch all orgs; otherwise use selectedOrganizations.
  */
 export function useLeakCounts(): {
   data: LeakBreakdownData | null
   isLoading: boolean
   error: string | null
 } {
-  const { organizations, selectedOrganizationId } = useOrganizations()
+  const { organizations } = useOrganizations()
   const { selectedOrganizations } = useThreatHubUI()
   const [data, setData] = useState<LeakBreakdownData | null>(null)
   const [isLoading, setIsLoading] = useState(true)
@@ -25,12 +26,10 @@ export function useLeakCounts(): {
   // Ignore results from outdated fetches (avoids race when orgIds change or effect runs twice)
   const fetchIdRef = useRef(0)
 
-  const orgIds = useMemo(() => {
-    if (selectedOrganizations.length > 0) return selectedOrganizations
-    if (selectedOrganizationId) return [selectedOrganizationId]
-    if (organizations.length > 0) return [organizations[0].id]
-    return []
-  }, [selectedOrganizations, selectedOrganizationId, organizations])
+  const orgIds = useMemo(
+    () => getOrgIdsToFetch(organizations, selectedOrganizations),
+    [organizations, selectedOrganizations]
+  )
 
   const fetchCounts = useCallback(async () => {
     if (orgIds.length === 0) {

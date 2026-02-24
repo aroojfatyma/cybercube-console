@@ -259,36 +259,25 @@ export function useAssets<T = any>(options: UseAssetsOptions): UseAssetsReturn<T
         // If selectedOrgIds is undefined or empty array, show all organizations
         if (selectedOrgIds && selectedOrgIds.length > 0 && Array.isArray(filteredData) && filteredData.length > 0) {
           filteredData = filteredData.filter((item: any) => {
-            // Extract all possible organization identifiers from the item
-            const itemOrgId = item.org_id
-            const itemOrgIdFromNested = item.organization?.org_id
-            const itemOrgIdFromNestedId = item.organization?.id
-            
-            // Check if any of the item's organization IDs match any of the selected organization IDs
+            // Collect all possible organization identifiers (any may be null; match if one matches)
+            const possibleIds: (string | number | null | undefined)[] = [
+              item.org_id,
+              item.organization_id,
+              item.organizationId,
+              item.organization?.id,
+              item.organization?.org_id,
+              item.organization?.organization_id,
+              item.organization?.organizationId,
+            ].filter((v) => v != null && v !== "")
+
+            const normalizedItemIds = possibleIds.map((v) => String(v).toLowerCase().trim())
+
             const matches = selectedOrgIds.some((selectedId) => {
-              // Convert all to strings for comparison
-              const selectedIdStr = selectedId?.toString()
-              
-              // Check direct org_id match
-              if (itemOrgId && (itemOrgId === selectedId || itemOrgId.toString() === selectedIdStr)) {
-                return true
-              }
-              
-              // Check nested organization.org_id match
-              if (itemOrgIdFromNested && (itemOrgIdFromNested === selectedId || itemOrgIdFromNested.toString() === selectedIdStr)) {
-                return true
-              }
-              
-              // Check nested organization.id match
-              if (itemOrgIdFromNestedId !== undefined && itemOrgIdFromNestedId !== null) {
-                if (itemOrgIdFromNestedId === selectedId || itemOrgIdFromNestedId.toString() === selectedIdStr) {
-                  return true
-                }
-              }
-              
-              return false
+              const selectedIdStr = (selectedId ?? "").toString().toLowerCase().trim()
+              if (!selectedIdStr) return false
+              return normalizedItemIds.some((itemId) => itemId === selectedIdStr)
             })
-            
+
             return matches
           })
         }
