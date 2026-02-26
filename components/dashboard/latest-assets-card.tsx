@@ -2,7 +2,7 @@
 
 import Link from "next/link"
 import { Package } from "lucide-react"
-import type { DashboardAssetCounts } from "@/hooks/use-dashboard-asset-counts"
+import type { DashboardAssetCounts } from "@/hooks/use-dashboard-data"
 
 const TABS: { label: string; tab: "domains" | "hosts" | "ips" | "portsServices"; color: string }[] = [
   { label: "Domains", tab: "domains", color: "bg-primary" },

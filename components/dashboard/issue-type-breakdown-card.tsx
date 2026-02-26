@@ -17,7 +17,9 @@ const TYPE_COLORS = [
 ]
 
 export function IssueTypeBreakdownCard() {
-  const { typeCounts, total, loading } = useDashboardIssueTypeCounts()
+  const { data, loading } = useDashboardData()
+  const typeCounts = data.issueTypeCounts
+  const total = data.totalIssues
 
   const entries = useMemo(
     () =>

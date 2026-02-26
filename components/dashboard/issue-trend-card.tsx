@@ -2,11 +2,12 @@
 
 import Link from "next/link"
 import { TrendingUp, ArrowUpRight } from "lucide-react"
-import { useDashboardKeyMetrics } from "@/hooks/use-dashboard-key-metrics"
+import { useDashboardData } from "@/hooks/use-dashboard-data"
 import { useCountUp } from "@/hooks/use-count-up"
 
 export function IssueTrendCard() {
-  const { metrics, loading } = useDashboardKeyMetrics()
+  const { data, loading } = useDashboardData()
+  const metrics = data.keyMetrics
   const maxDayCount = Math.max(1, ...metrics.issueCountByDay.map((d) => d.count))
   const totalLast7 = metrics.issueCountByDay.reduce((s, d) => s + d.count, 0)
   const totalLast7Display = useCountUp(totalLast7, { enabled: !loading })

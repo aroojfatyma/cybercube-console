@@ -2,7 +2,7 @@
 
 import Link from "next/link"
 import { Clock, Sparkles } from "lucide-react"
-import type { DashboardAssetCounts } from "@/hooks/use-dashboard-asset-counts"
+import type { DashboardAssetCounts } from "@/hooks/use-dashboard-data"
 
 export function AssetsOverviewCard({
   counts,
