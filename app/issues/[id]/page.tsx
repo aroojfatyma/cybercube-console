@@ -9,10 +9,12 @@ import { Separator } from "@/components/ui/separator"
 import { ArrowLeft, Calendar, FileText, ShieldAlert, Wrench, ListChecks, RefreshCw } from "lucide-react"
 import Link from "next/link"
 import { useParams } from "next/navigation"
-import { useEffect, useState } from "react"
+import { useEffect, useState, useCallback } from "react"
 import type { Scan, ScanFinding } from "../types"
 import { getCachedScanById, setCachedScans } from "../scans-cache"
 import { toast } from "sonner"
+import { apiClient } from "@/lib/api-client"
+import { isCreditLimitError } from "@/lib/credit-constants"
 
 function getSeverityBadge(severity: string) {
   const s = (severity ?? "").toLowerCase()
@@ -44,9 +46,58 @@ export default function IssueDetailPage() {
   const [loading, setLoading] = useState(!cachedScan)
   const [error, setError] = useState<string | null>(null)
   const [rescanning, setRescanning] = useState(false)
+  const [rescanCredit, setRescanCredit] = useState<{
+    remaining: number
+    consumed: number
+    allocated: number
+  } | null>(null)
+
+  const fetchRescanCredit = useCallback(async () => {
+    try {
+      const subRes = await apiClient.get<Array<{ id?: number | string }>>("/auth/me/subscriptions")
+      const subList = Array.isArray((subRes as { data?: unknown }).data)
+        ? (subRes as { data: Array<{ id?: number | string }> }).data
+        : []
+      for (const sub of subList) {
+        const subId = sub.id != null ? String(sub.id) : null
+        if (!subId) continue
+        const balRes = await apiClient.get<Array<{ creditType?: string; allocated?: number; consumed?: number; remaining?: number; balance?: number }>>(
+          `/subscriptions/${subId}/credits/balances`
+        )
+        const balances = Array.isArray((balRes as { data?: unknown }).data)
+          ? (balRes as { data: Array<{ creditType?: string; allocated?: number; consumed?: number; remaining?: number; balance?: number }> }).data
+          : []
+        const issuesRescan = balances.find((b) => (b.creditType ?? "").toLowerCase() === "issues_rescan")
+        if (issuesRescan != null) {
+          const remaining = issuesRescan.remaining ?? issuesRescan.balance ?? 0
+          const allocated = issuesRescan.allocated ?? 0
+          const consumed = issuesRescan.consumed ?? (allocated - remaining)
+          setRescanCredit({
+            remaining: typeof remaining === "number" ? remaining : 0,
+            consumed: typeof consumed === "number" ? consumed : 0,
+            allocated: typeof allocated === "number" ? allocated : 0,
+          })
+          return
+        }
+      }
+      setRescanCredit(null)
+    } catch {
+      setRescanCredit(null)
+    }
+  }, [])
+
+  useEffect(() => {
+    fetchRescanCredit()
+  }, [fetchRescanCredit])
 
   async function handleRescan() {
     if (!scan) return
+    if (rescanCredit !== null && rescanCredit.remaining <= 0) {
+      toast.error("No rescan credits remaining", {
+        description: "You have no issue rescan credits remaining. Contact your administrator to request more.",
+      })
+      return
+    }
     setRescanning(true)
     const toastId = toast.loading("Starting rescan…")
     try {
@@ -63,7 +114,15 @@ export default function IssueDetailPage() {
       const data = await res.json().catch(() => ({}))
       if (!res.ok) {
         toast.dismiss(toastId)
-        toast.error(data?.error ?? data?.message ?? "Rescan failed to start")
+        const errMsg = data?.error ?? data?.message ?? "Rescan failed to start"
+        if (isCreditLimitError(errMsg)) {
+          toast.error("No rescan credits remaining", {
+            description: "You have no issue rescan credits remaining. Contact your administrator to request more.",
+          })
+          fetchRescanCredit()
+        } else {
+          toast.error(errMsg)
+        }
         return
       }
       const jobId = data?.jobId ?? data?.job_id ?? data?.id
@@ -157,6 +216,7 @@ export default function IssueDetailPage() {
         setCachedScans("", next)
         if (scan.orgId != null) setCachedScans(String(scan.orgId), next.filter((s: Scan) => s.orgId === scan.orgId))
         toast.success("Rescan completed. Results updated.")
+        fetchRescanCredit()
       } else {
         toast.warning("Rescan completed but result could not be loaded. Refreshing list.")
         const listRes = await fetch("/api/scans", { method: "GET", headers: { Accept: "application/json" }, cache: "no-store" })
@@ -169,7 +229,14 @@ export default function IssueDetailPage() {
       }
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : "Rescan failed"
-      toast.error(msg)
+      if (isCreditLimitError(msg)) {
+        toast.error("No rescan credits remaining", {
+          description: "You have no issue rescan credits remaining. Contact your administrator to request more.",
+        })
+        fetchRescanCredit()
+      } else {
+        toast.error(msg)
+      }
     } finally {
       setRescanning(false)
     }
@@ -278,16 +345,26 @@ export default function IssueDetailPage() {
               <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-balance">
                 {taxonomy?.issue_name ?? "Finding"}
               </h1>
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={handleRescan}
-                disabled={rescanning}
-                className="shrink-0"
-              >
-                <RefreshCw className={`mr-2 h-4 w-4 ${rescanning ? "animate-spin" : ""}`} />
-                Rescan
-              </Button>
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                {rescanCredit !== null && (
+                  <span className="text-xs text-muted-foreground whitespace-nowrap">
+                    {rescanCredit.consumed} / {rescanCredit.allocated} rescans used
+                  </span>
+                )}
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={handleRescan}
+                  disabled={
+                    rescanning ||
+                    (rescanCredit !== null && rescanCredit.remaining <= 0)
+                  }
+                  className="shrink-0"
+                >
+                  <RefreshCw className={`mr-2 h-4 w-4 ${rescanning ? "animate-spin" : ""}`} />
+                  Rescan
+                </Button>
+              </div>
             </div>
             <p className="mt-2 text-muted-foreground break-all font-medium">
               {scan.asset_value}

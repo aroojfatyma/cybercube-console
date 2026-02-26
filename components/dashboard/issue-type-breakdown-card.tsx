@@ -3,7 +3,7 @@
 import { useMemo } from "react"
 import Link from "next/link"
 import { ArrowUpRight } from "lucide-react"
-import { useDashboardIssueTypeCounts } from "@/hooks/use-dashboard-issue-type-counts"
+import { useDashboardData } from "@/hooks/use-dashboard-data"
 import { useCountUp } from "@/hooks/use-count-up"
 
 const TYPE_COLORS = [
