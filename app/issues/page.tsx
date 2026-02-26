@@ -356,8 +356,10 @@ export default function IssuesPage() {
     }
     let aborted = false
     setScansState((prev) => ({ ...prev, loading: true, error: null }))
-    // Organization optional: when "all" selected (orgKey empty), call API without org_id
-    const url = orgKey ? `/api/scans?org_id=${orgKey}` : "/api/scans"
+    // First page of issues only (with score); API fetches next pages until 50 with score or done
+    const url = orgKey
+      ? `/api/scans?org_id=${orgKey}&issues_only=true`
+      : "/api/scans?issues_only=true"
     fetch(url, { method: "GET", headers: { Accept: "application/json" }, cache: "default" })
       .then((res) => res.json().catch(() => ({})))
       .then((data) => {

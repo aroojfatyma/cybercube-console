@@ -13,12 +13,18 @@ interface ScanLike {
   asset_value?: string
   asset_id?: number
   status?: string
-  finding_score?: string | null
+  finding_score?: string | number | null
   issues_taxonomy?: { severity?: string; issue_type?: string } | null
   completedAt?: string | null
   updatedAt?: string | null
   createdAt?: string | null
   [key: string]: unknown
+}
+
+/** Only scans with a non-empty finding_score count as actual issues (same rule as app/issues/utils). */
+function scanHasScore(s: ScanLike): boolean {
+  const v = s.finding_score
+  return v != null && String(v).trim() !== ''
 }
 
 function parseScansResponse(data: unknown): ScanLike[] {
@@ -161,49 +167,71 @@ export async function GET(request: NextRequest) {
       console.error('[api/dashboard] drp-be dashboard fetch failed:', err)
     }
 
-    // 2) Fetch scans and filter to subscription orgs only
+    // 2) Fetch scans from jobs-server (paginated). Use issues_only: has_findings=true to get
+    //    only scans with findings; we still filter by finding_score for definitive "issues" count.
     const scansBase = getScansBaseUrl().replace(/\/$/, '')
-    const scansUrl = orgIdParam && Number.isInteger(Number(orgIdParam))
-      ? `${scansBase}/scans?org_id=${orgIdParam}`
-      : `${scansBase}/scans`
+    const limitPerPage = 100
     let scans: ScanLike[] = []
+    let totalScansFromApi = 0
     try {
-      const scansRes = await fetch(scansUrl, {
-        method: 'GET',
-        headers: { Accept: 'application/json' },
-        next: { revalidate: 60 },
-      })
-      const scansJson = await scansRes.json().catch(() => ({}))
-      const rawList = parseScansResponse(scansJson)
-      // Restrict to user's subscription organizations only
-      if (subscriptionOrgIds.length === 0) {
-        scans = []
-      } else if (orgIdParam) {
-        // Single org filter: must be in subscription orgs
-        if (!subscriptionOrgIds.some((id) => String(id).toLowerCase().trim() === String(orgIdParam).toLowerCase().trim())) {
+      let page = 1
+      let hasMore = true
+      const maxPages = 50 // cap to avoid long requests
+      while (hasMore && page <= maxPages) {
+        const query = new URLSearchParams({ page: String(page), limit: String(limitPerPage) })
+        query.set('has_findings', 'true') // only scans with non-null findings (fewer pages, smaller payload)
+        if (orgIdParam && Number.isInteger(Number(orgIdParam))) query.set('org_id', orgIdParam)
+        const scansRes = await fetch(`${scansBase}/scans?${query.toString()}`, {
+          method: 'GET',
+          headers: { Accept: 'application/json' },
+          next: { revalidate: 60 },
+        })
+        const scansJson = await scansRes.json().catch(() => ({}))
+        const rawList = parseScansResponse(scansJson)
+        const paginatedTotal = typeof (scansJson as { total?: number }).total === 'number' ? (scansJson as { total: number }).total : rawList.length
+        if (page === 1) totalScansFromApi = paginatedTotal
+        if (subscriptionOrgIds.length === 0) {
           scans = []
+          hasMore = false
+        } else if (orgIdParam) {
+          if (!subscriptionOrgIds.some((id) => String(id).toLowerCase().trim() === String(orgIdParam).toLowerCase().trim())) {
+            scans = []
+            hasMore = false
+          } else {
+            const filtered = rawList.filter((s) => itemBelongsToOrgIds(s as Record<string, unknown>, [orgIdParam]))
+            scans = page === 1 ? filtered : [...scans, ...filtered]
+            hasMore = rawList.length === limitPerPage && scans.length < totalScansFromApi
+          }
         } else {
-          scans = rawList.filter((s) => itemBelongsToOrgIds(s as Record<string, unknown>, [orgIdParam]))
+          const filtered = rawList.filter((s) => itemBelongsToOrgIds(s as Record<string, unknown>, subscriptionOrgIds))
+          scans = page === 1 ? filtered : [...scans, ...filtered]
+          hasMore = rawList.length === limitPerPage && scans.length < totalScansFromApi
         }
-      } else {
-        scans = rawList.filter((s) => itemBelongsToOrgIds(s as Record<string, unknown>, subscriptionOrgIds))
+        page++
+        if (rawList.length < limitPerPage) hasMore = false
       }
     } catch (err) {
       console.error('[api/dashboard] scans fetch failed:', err)
     }
 
-    // Use all scans for counts (no scoring/finding_score filter); include every issue/item
-    const severityCounts = aggregateSeverity(scans)
-    const issueTypeCounts = aggregateIssueType(scans)
-    const keyMetrics = buildKeyMetricsAndTrend(scans)
+    // Only count scans that have a finding_score as actual issues (same as Issues page)
+    const issuesOnly = scans.filter(scanHasScore)
+    const totalIssues = issuesOnly.length
+    const severityCounts = aggregateSeverity(issuesOnly)
+    const issueTypeCounts = aggregateIssueType(issuesOnly)
+    const keyMetrics = buildKeyMetricsAndTrend(issuesOnly)
 
     return NextResponse.json(
       {
         assetCounts,
-        keyMetrics,
+        keyMetrics: {
+          ...keyMetrics,
+          totalIssues,
+          assetsWithActiveIssues: totalIssues,
+        },
         severityCounts,
         issueTypeCounts,
-        totalIssues: scans.length,
+        totalIssues,
       },
       {
         status: 200,
