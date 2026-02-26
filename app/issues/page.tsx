@@ -356,10 +356,10 @@ export default function IssuesPage() {
     }
     let aborted = false
     setScansState((prev) => ({ ...prev, loading: true, error: null }))
-    // First page of issues only (with score); API fetches next pages until 50 with score or done
+    // First page of scans (limit 50 for table). Omit issues_only so list shows all scans; counts can filter by score elsewhere.
     const url = orgKey
-      ? `/api/scans?org_id=${orgKey}&issues_only=true`
-      : "/api/scans?issues_only=true"
+      ? `/api/scans?org_id=${orgKey}&page=1&limit=50`
+      : "/api/scans?page=1&limit=50"
     fetch(url, { method: "GET", headers: { Accept: "application/json" }, cache: "default" })
       .then((res) => res.json().catch(() => ({})))
       .then((data) => {

@@ -167,8 +167,7 @@ export async function GET(request: NextRequest) {
       console.error('[api/dashboard] drp-be dashboard fetch failed:', err)
     }
 
-    // 2) Fetch scans from jobs-server (paginated). Use issues_only: has_findings=true to get
-    //    only scans with findings; we still filter by finding_score for definitive "issues" count.
+    // 2) Fetch scans from jobs-server (paginated). Fetch all scans; filter by finding_score client-side for issues count.
     const scansBase = getScansBaseUrl().replace(/\/$/, '')
     const limitPerPage = 100
     let scans: ScanLike[] = []
@@ -179,7 +178,6 @@ export async function GET(request: NextRequest) {
       const maxPages = 50 // cap to avoid long requests
       while (hasMore && page <= maxPages) {
         const query = new URLSearchParams({ page: String(page), limit: String(limitPerPage) })
-        query.set('has_findings', 'true') // only scans with non-null findings (fewer pages, smaller payload)
         if (orgIdParam && Number.isInteger(Number(orgIdParam))) query.set('org_id', orgIdParam)
         const scansRes = await fetch(`${scansBase}/scans?${query.toString()}`, {
           method: 'GET',

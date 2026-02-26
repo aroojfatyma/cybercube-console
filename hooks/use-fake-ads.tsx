@@ -5,6 +5,7 @@ import { useOrganizations } from "@/hooks/use-organizations"
 import { useThreatHubUI } from "@/hooks/use-threat-hub-ui"
 import { apiClient } from "@/lib/api-client"
 import { extractArrayData } from "@/lib/api-utils"
+import { useWorkspaceApiOptions } from "@/contexts/workspace-api-options"
 import { getOrgIdsToFetch, getNumericOrgId } from "@/lib/cubex-org-ids"
 import { getSafeDate, formatDate, normalizeStatus, normalizeSeverity } from "@/lib/finding-utils"
 
@@ -49,6 +50,7 @@ export function useFakeAds() {
   const [error, setError] = useState<string | null>(null)
   const fetchingRef = useRef(false)
   const hasInitializedFromStorage = useRef(false)
+  const { useNumericOrgIdInGet } = useWorkspaceApiOptions()
 
   // Fetch fake ads data from API
   const fetchFakeAds = useCallback(async (force: boolean = false) => {
@@ -67,11 +69,24 @@ export function useFakeAds() {
     try {
       // Fetch both Social Media Ads and Google Ads for all selected organizations
       const allAdsPromises = orgsToFetch.flatMap(async (orgIdHash) => {
-        // Use numeric organization ID in GET endpoint for tabs data (backend expects number in path)
-        const numericId = getNumericOrgId(organizations, orgIdHash)
-        const numericOrgId = numericId != null ? String(numericId) : null
+        // CubeX workspace page only: use numeric org ID in GET path; other pages use general endpoint + client filter
+        let numericOrgId: string | null = null
+        if (useNumericOrgIdInGet) {
+          const numericId = getNumericOrgId(organizations, orgIdHash)
+          numericOrgId = numericId != null ? String(numericId) : null
+        } else if (typeof window !== "undefined") {
+          try {
+            const storedOrgs = localStorage.getItem("cybercube_organizations")
+            if (storedOrgs) {
+              const parsed = JSON.parse(storedOrgs)
+              const rawOrg = Array.isArray(parsed)
+                ? parsed.find((o: any) => o.org_id === orgIdHash || o.organization_id === orgIdHash || String(o.id) === orgIdHash)
+                : null
+              if (rawOrg?.id) numericOrgId = String(rawOrg.id)
+            }
+          } catch (_) {}
+        }
 
-        // Fetch Social Media Ads
         const socialMediaEndpoint = numericOrgId
           ? `/malvertising/social-media-ads/organization/${numericOrgId}`
           : `/malvertising/social-media-ads`
@@ -257,7 +272,7 @@ export function useFakeAds() {
       setIsLoading(false)
       fetchingRef.current = false
     }
-  }, [selectedOrganizations, organizations])
+  }, [selectedOrganizations, organizations, useNumericOrgIdInGet])
 
   // Fetch when organization is selected or organizations are loaded
   useEffect(() => {
