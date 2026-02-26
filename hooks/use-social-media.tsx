@@ -5,7 +5,7 @@ import { useOrganizations } from "@/hooks/use-organizations"
 import { useThreatHubUI } from "@/hooks/use-threat-hub-ui"
 import { apiClient } from "@/lib/api-client"
 import { extractArrayData } from "@/lib/api-utils"
-import { getOrgIdsToFetch } from "@/lib/cubex-org-ids"
+import { getOrgIdsToFetch, getNumericOrgId } from "@/lib/cubex-org-ids"
 import { getSafeDate, formatDate, normalizeStatus, normalizeSeverity } from "@/lib/finding-utils"
 
 export type SocialMediaFinding = {
@@ -84,30 +84,10 @@ export function useSocialMedia() {
       // Fetch Brand Impersonation and VVIP Impersonation for all selected organizations
       // Use robust approach: try org-specific endpoints when numeric ID available, fallback to general + client-side filtering
       const allFindingsPromises = orgsToFetch.map(async (orgIdHash) => {
-        // Find the organization to get its numeric ID
-        const org = organizations.find(o => o.id === orgIdHash)
-        
-        // Try to get numeric ID from localStorage (where raw API data might be stored)
-        let numericOrgId: string | null = null
-        
-        // Check if we can get numeric ID from stored raw API data
-        if (typeof window !== 'undefined') {
-          try {
-            const storedOrgs = localStorage.getItem('cybercube_organizations')
-            if (storedOrgs) {
-              const parsed = JSON.parse(storedOrgs)
-              const rawOrg = Array.isArray(parsed) 
-                ? parsed.find((o: any) => o.org_id === orgIdHash || o.organization_id === orgIdHash || String(o.id) === orgIdHash)
-                : null
-              if (rawOrg && rawOrg.id) {
-                numericOrgId = String(rawOrg.id)
-              }
-            }
-          } catch (e) {
-            // Failed to get numeric ID from localStorage, will use general endpoint
-          }
-        }
-        
+        // Use numeric organization ID in GET endpoint for tabs data (backend expects number in path)
+        const numericId = getNumericOrgId(organizations, orgIdHash)
+        const numericOrgId = numericId != null ? String(numericId) : null
+
         // Fetch Brand Impersonation
         const brandEndpoint = numericOrgId
           ? `/social-media/brand-impersonation/organization/${numericOrgId}`
