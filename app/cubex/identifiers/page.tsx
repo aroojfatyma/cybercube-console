@@ -505,10 +505,15 @@ function toDbSectionAndType(
       }
       return { section: "FAKE_ADS", identifierType: "KEYWORD" }
     case "Fake Hiring":
+      return { section: "FAKE_HIRING", identifierType: "KEYWORD" }
     case "Rogue Apps":
+      return { section: "ROGUE_APPS", identifierType: "KEYWORD" }
     case "Lead Generation":
+      return { section: "LEAD_GENERATION", identifierType: "KEYWORD" }
     case "Fake Location":
+      return { section: "FAKE_LOCATION", identifierType: "KEYWORD" }
     case "Malware":
+      return { section: "MALWARE", identifierType: "KEYWORD" }
     case "Leaks":
       if (sub === "Bins") return { section: "LEAKS", identifierType: "BIN" }
       return { section: "LEAKS", identifierType: "HOSTNAME" }
