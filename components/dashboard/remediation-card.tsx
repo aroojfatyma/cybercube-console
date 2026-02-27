@@ -2,11 +2,12 @@
 
 import Link from "next/link"
 import { Activity, ListTodo, CheckCircle2, ArrowUpRight } from "lucide-react"
-import { useDashboardKeyMetrics } from "@/hooks/use-dashboard-key-metrics"
+import { useDashboardData } from "@/hooks/use-dashboard-data"
 import { useCountUp } from "@/hooks/use-count-up"
 
 export function RemediationCard() {
-  const { metrics, loading } = useDashboardKeyMetrics()
+  const { data, loading } = useDashboardData()
+  const metrics = data.keyMetrics
   const totalDisplay = useCountUp(metrics.totalIssues, { enabled: !loading })
   const inProgressDisplay = useCountUp(metrics.inProgressCount, { enabled: !loading })
   const completed7dDisplay = useCountUp(metrics.completedLast7Days, { enabled: !loading })

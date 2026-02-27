@@ -5,7 +5,8 @@ import { useOrganizations } from "@/hooks/use-organizations"
 import { useThreatHubUI } from "@/hooks/use-threat-hub-ui"
 import { apiClient } from "@/lib/api-client"
 import { extractArrayData } from "@/lib/api-utils"
-import { getOrgIdsToFetch } from "@/lib/cubex-org-ids"
+import { useWorkspaceApiOptions } from "@/contexts/workspace-api-options"
+import { getOrgIdsToFetch, getNumericOrgId } from "@/lib/cubex-org-ids"
 import { getSafeDate, formatDate, normalizeStatus, normalizeSeverity } from "@/lib/finding-utils"
 
 export type DataExposureFinding = {
@@ -46,6 +47,7 @@ export function useDataExposure() {
   const [error, setError] = useState<string | null>(null)
   const fetchingRef = useRef(false)
   const hasInitializedFromStorage = useRef(false)
+  const { useNumericOrgIdInGet } = useWorkspaceApiOptions()
 
   // Fetch data exposure data from API
   const fetchDataExposure = useCallback(async (force: boolean = false) => {
@@ -66,31 +68,24 @@ export function useDataExposure() {
       // Fetch all six types: Docs, Emails, Tokens, Repos, Buckets, Pastes
       // Use robust approach: try org-specific endpoints when numeric ID available, fallback to general + client-side filtering
       const allFindingsPromises = orgsToFetch.map(async (orgIdHash) => {
-        // Find the organization to get its numeric ID
-        const org = organizations.find(o => o.id === orgIdHash)
-        
-        // Try to get numeric ID from localStorage (where raw API data might be stored)
+        // CubeX workspace page only: use numeric org ID in GET path; other pages use general endpoint + client filter
         let numericOrgId: string | null = null
-        
-        // Check if we can get numeric ID from stored raw API data
-        if (typeof window !== 'undefined') {
+        if (useNumericOrgIdInGet) {
+          const numericId = getNumericOrgId(organizations, orgIdHash)
+          numericOrgId = numericId != null ? String(numericId) : null
+        } else if (typeof window !== "undefined") {
           try {
-            const storedOrgs = localStorage.getItem('cybercube_organizations')
+            const storedOrgs = localStorage.getItem("cybercube_organizations")
             if (storedOrgs) {
               const parsed = JSON.parse(storedOrgs)
-              const rawOrg = Array.isArray(parsed) 
+              const rawOrg = Array.isArray(parsed)
                 ? parsed.find((o: any) => o.org_id === orgIdHash || o.organization_id === orgIdHash || String(o.id) === orgIdHash)
                 : null
-              if (rawOrg && rawOrg.id) {
-                numericOrgId = String(rawOrg.id)
-              }
+              if (rawOrg?.id) numericOrgId = String(rawOrg.id)
             }
-          } catch (e) {
-            // Failed to get numeric ID from localStorage, will use general endpoint
-          }
+          } catch (_) {}
         }
-        
-        // Fetch all 6 subsections for this organization
+
         const docsEndpoint = numericOrgId
           ? `/data-exposure/exposed-docs/organization/${numericOrgId}`
           : `/data-exposure/exposed-docs`
@@ -296,7 +291,7 @@ export function useDataExposure() {
       setIsLoading(false)
       fetchingRef.current = false
     }
-  }, [organizations, selectedOrganizations])
+  }, [organizations, selectedOrganizations, useNumericOrgIdInGet])
 
   // Initial fetch on mount and when dependencies change
   useEffect(() => {

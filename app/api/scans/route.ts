@@ -4,19 +4,109 @@ import { API_CONFIG } from '@/lib/api-config'
 const getScansBaseUrl = () =>
   (API_CONFIG as { scansApiBaseURL?: string }).scansApiBaseURL ?? 'http://13.49.137.39:3000'
 
+/** Scan has actual issue (same rule as app/issues/utils: non-empty finding_score). */
+function scanHasScore(scan: { finding_score?: string | number | null }): boolean {
+  const v = scan.finding_score
+  return v != null && String(v).trim() !== ''
+}
+
 /**
- * Proxy GET /api/scans to the external scans API.
- * Organization is optional: when "all" orgs are selected, do not send org_id (call API without it).
- * When a single org is selected, send org_id as an integer.
+ * When issues_only=true: fetch jobs-server pages until we have enough items with score for one UI page.
+ * UI table page size is 50; we keep requesting next page until we get 50 with score or run out of pages.
  */
-export async function GET(request: NextRequest) {
-  const orgIdRaw = request.nextUrl.searchParams.get('org_id') ?? ''
-  const orgIdNum = orgIdRaw === '' ? NaN : Number(orgIdRaw)
-  const orgIdValid = Number.isInteger(orgIdNum) ? String(orgIdNum) : null
+const ISSUES_ONLY_PAGE_SIZE = 50
+const JOBS_SERVER_PAGE_SIZE = 100
+
+async function fetchFirstPageOfIssuesOnly(
+  request: NextRequest,
+  orgIdValid: string | null
+): Promise<{ data: unknown[]; total: number; page: number; limit: number }> {
   const base = getScansBaseUrl()
   const path = base.replace(/\/$/, '') + '/scans'
-  // Only add org_id when a valid integer is provided; otherwise call without it (all orgs)
-  const url = orgIdValid != null ? `${path}?org_id=${orgIdValid}` : path
+  const headers: HeadersInit = {
+    Accept: 'application/json',
+    ...(request.headers.get('Authorization') ? { Authorization: request.headers.get('Authorization')! } : {}),
+  }
+  const withScore: unknown[] = []
+  let serverPage = 1
+
+  while (withScore.length < ISSUES_ONLY_PAGE_SIZE) {
+    const params = new URLSearchParams()
+    if (orgIdValid != null) params.set('org_id', orgIdValid)
+    params.set('page', String(serverPage))
+    params.set('limit', String(JOBS_SERVER_PAGE_SIZE))
+    const url = `${path}?${params.toString()}`
+    const res = await fetch(url, { method: 'GET', headers, next: { revalidate: 60 } })
+    const data = await res.json().catch(() => ({}))
+    if (!res.ok) {
+      return {
+        data: [],
+        total: 0,
+        page: 1,
+        limit: ISSUES_ONLY_PAGE_SIZE,
+      }
+    }
+    const list = Array.isArray(data?.data) ? data.data : Array.isArray(data) ? data : []
+    for (const item of list) {
+      if (scanHasScore(item as { finding_score?: string | number | null })) {
+        withScore.push(item)
+        if (withScore.length >= ISSUES_ONLY_PAGE_SIZE) break
+      }
+    }
+    if (list.length < JOBS_SERVER_PAGE_SIZE) break
+    serverPage++
+  }
+
+  const page = withScore.slice(0, ISSUES_ONLY_PAGE_SIZE)
+  return {
+    data: page,
+    total: page.length,
+    page: 1,
+    limit: ISSUES_ONLY_PAGE_SIZE,
+  }
+}
+
+/**
+ * Proxy GET /api/scans to the jobs-server scans API.
+ * Query params: org_id (optional), page (1-based), limit (default 20, max 100).
+ * When issues_only=true: returns first 50 items that have a finding_score, fetching next pages until 50 or done.
+ * Returns { data, total, page, limit }.
+ */
+export async function GET(request: NextRequest) {
+  const { searchParams } = request.nextUrl
+  const orgIdRaw = searchParams.get('org_id') ?? ''
+  const orgIdNum = orgIdRaw === '' ? NaN : Number(orgIdRaw)
+  const orgIdValid = Number.isInteger(orgIdNum) ? String(orgIdNum) : null
+  const issuesOnly = searchParams.get('issues_only') === 'true' || searchParams.get('issues_only') === '1'
+
+  if (issuesOnly) {
+    try {
+      const body = await fetchFirstPageOfIssuesOnly(request, orgIdValid)
+      return NextResponse.json(body, {
+        status: 200,
+        headers: { 'Cache-Control': 'public, s-maxage=60, stale-while-revalidate=120' },
+      })
+    } catch (err: unknown) {
+      console.error('[api/scans] issues_only fetch error:', err)
+      return NextResponse.json(
+        { error: err instanceof Error ? err.message : 'Failed to fetch issues' },
+        { status: 500 }
+      )
+    }
+  }
+
+  const pageRaw = searchParams.get('page') ?? '1'
+  const limitRaw = searchParams.get('limit') ?? '20'
+  const page = Math.max(1, parseInt(pageRaw, 10) || 1)
+  const limit = Math.min(100, Math.max(1, parseInt(limitRaw, 10) || 20))
+
+  const base = getScansBaseUrl()
+  const path = base.replace(/\/$/, '') + '/scans'
+  const params = new URLSearchParams()
+  if (orgIdValid != null) params.set('org_id', orgIdValid)
+  params.set('page', String(page))
+  params.set('limit', String(limit))
+  const url = `${path}?${params.toString()}`
 
   try {
     const res = await fetch(url, {
@@ -34,7 +124,12 @@ export async function GET(request: NextRequest) {
         { status: res.status }
       )
     }
-    const body = Array.isArray(data) ? data : data?.data ?? []
+    const body =
+      data && typeof data === 'object' && Array.isArray(data.data)
+        ? { data: data.data, total: data.total ?? data.data.length, page: data.page ?? page, limit: data.limit ?? limit }
+        : Array.isArray(data)
+          ? { data: data, total: data.length, page: 1, limit: data.length }
+          : { data: [], total: 0, page: 1, limit }
     return NextResponse.json(body, {
       status: res.status,
       headers: {

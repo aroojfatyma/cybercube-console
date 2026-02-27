@@ -65,6 +65,7 @@ interface User {
   scopes?: string[]
   organization?: any
   name?: string
+  lastLoginAt?: string | null
 }
 
 interface Subscription {
@@ -161,6 +162,7 @@ export default function GlobalUsersPage() {
           subscription: user.subscription ?? 'N/A',
           scopeSummary: user.scopeSummary ?? 'N/A',
           scopes: user.scopes ?? [],
+          lastLoginAt: user.lastLoginAt ?? null,
         }))
         setAllUsers(userList)
       }
@@ -776,22 +778,6 @@ export default function GlobalUsersPage() {
       <Card>
         <CardContent className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 sm:gap-4 p-3 sm:p-4">
           <div className="flex flex-wrap items-center gap-2 sm:gap-3 w-full sm:w-auto">
-            {!isClientByRole && subscriptions.length > 0 ? (
-              <div className="w-full sm:w-[220px] md:w-[260px]">
-                <SearchableSubscriptionSelect
-                  value={clientSubscription}
-                  onValueChange={(value) => {
-                    setClientSubscription(value)
-                    const selected = subscriptions.find((sub) => (sub.name || sub.subscriptionName) === value)
-                    setClientSubscriptionId(selected?.id ?? "")
-                  }}
-                  subscriptions={subscriptions}
-                  isLoading={isLoadingSubscriptions}
-                  placeholder="Subscription (scope list)"
-                  triggerClassName="h-9 sm:h-10 w-full text-sm"
-                />
-              </div>
-            ) : null}
             <Input
               value={searchQuery}
               onChange={(event) => setSearchQuery(event.target.value)}
@@ -885,6 +871,7 @@ export default function GlobalUsersPage() {
                       <TableHead>Role</TableHead>
                       <TableHead>Subscription / Scope</TableHead>
                       <TableHead>Status</TableHead>
+                      {!isClientByRole && <TableHead>Last login</TableHead>}
                       <TableHead>MFA</TableHead>
                       <TableHead>Actions</TableHead>
                     </TableRow>
@@ -892,13 +879,13 @@ export default function GlobalUsersPage() {
                   <TableBody>
                     {isLoading ? (
                       <TableRow>
-                        <TableCell colSpan={7} className="text-center p-8">
+                        <TableCell colSpan={!isClientByRole ? 8 : 7} className="text-center p-8">
                           <Loader2 className="h-6 w-6 animate-spin text-muted-foreground mx-auto" />
                         </TableCell>
                       </TableRow>
                     ) : filteredUsers.length === 0 ? (
                       <TableRow>
-                        <TableCell colSpan={7} className="text-center p-8 text-muted-foreground">
+                        <TableCell colSpan={!isClientByRole ? 8 : 7} className="text-center p-8 text-muted-foreground">
                           {allUsers.length === 0 ? 'No users found' : 'No users match your filters'}
                         </TableCell>
                       </TableRow>
@@ -963,6 +950,11 @@ export default function GlobalUsersPage() {
                                 {user.status || 'N/A'}
                               </Badge>
                             </TableCell>
+                            {!isClientByRole && (
+                              <TableCell className="text-muted-foreground text-xs">
+                                {user.lastLoginAt ? new Date(user.lastLoginAt).toLocaleString(undefined, { dateStyle: 'short', timeStyle: 'short' }) : '—'}
+                              </TableCell>
+                            )}
                             <TableCell>
                               <div className="flex items-center gap-2 text-xs text-muted-foreground">
                                 <ShieldCheck className="h-4 w-4 text-emerald-500" />
@@ -1054,6 +1046,7 @@ export default function GlobalUsersPage() {
                       <TableHead>Role</TableHead>
                       <TableHead>Subscription / Scope</TableHead>
                       <TableHead>Status</TableHead>
+                      {!isClientByRole && <TableHead>Last login</TableHead>}
                       <TableHead>MFA</TableHead>
                       <TableHead>Actions</TableHead>
                     </TableRow>
@@ -1061,13 +1054,13 @@ export default function GlobalUsersPage() {
                   <TableBody>
                     {isLoading ? (
                       <TableRow>
-                        <TableCell colSpan={7} className="text-center p-8">
+                        <TableCell colSpan={!isClientByRole ? 8 : 7} className="text-center p-8">
                           <Loader2 className="h-6 w-6 animate-spin text-muted-foreground mx-auto" />
                         </TableCell>
                       </TableRow>
                     ) : filteredUsers.length === 0 ? (
                       <TableRow>
-                        <TableCell colSpan={7} className="text-center p-8 text-muted-foreground">
+                        <TableCell colSpan={!isClientByRole ? 8 : 7} className="text-center p-8 text-muted-foreground">
                           {allUsers.length === 0 ? 'No users found' : 'No users match your filters'}
                         </TableCell>
                       </TableRow>
@@ -1132,6 +1125,11 @@ export default function GlobalUsersPage() {
                                 {user.status || 'N/A'}
                               </Badge>
                             </TableCell>
+                            {!isClientByRole && (
+                              <TableCell className="text-muted-foreground text-xs">
+                                {user.lastLoginAt ? new Date(user.lastLoginAt).toLocaleString(undefined, { dateStyle: 'short', timeStyle: 'short' }) : '—'}
+                              </TableCell>
+                            )}
                             <TableCell>
                               <div className="flex items-center gap-2 text-xs text-muted-foreground">
                                 <ShieldCheck className="h-4 w-4 text-emerald-500" />

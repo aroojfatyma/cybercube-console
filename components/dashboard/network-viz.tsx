@@ -3,7 +3,7 @@
 import { Fragment, useEffect, useMemo, useRef } from "react"
 import Link from "next/link"
 import { NetworkSphere } from "@/components/dashboard/network-sphere"
-import { useDashboardSeverityCounts } from "@/hooks/use-dashboard-severity-counts"
+import { useDashboardData } from "@/hooks/use-dashboard-data"
 import { useCountUp } from "@/hooks/use-count-up"
 
 /** Single flow node: runs its own count-up so only this node re-renders on tick, not the whole NetworkViz. */
@@ -52,7 +52,9 @@ const FLOW_NODE_CONFIG = [
 ]
 
 export function NetworkViz() {
-  const { counts, total, loading } = useDashboardSeverityCounts()
+  const { data, loading } = useDashboardData()
+  const counts = data.severityCounts
+  const total = data.totalIssues
   const flowRef = useRef<HTMLDivElement | null>(null)
   const connectorStroke = 0.6
 
