@@ -3,9 +3,10 @@
 import { useState, useEffect, useCallback, useRef } from "react"
 import { useOrganizations } from "@/hooks/use-organizations"
 import { useThreatHubUI } from "@/hooks/use-threat-hub-ui"
+import { useWorkspaceApiOptions } from "@/contexts/workspace-api-options"
 import { apiClient } from "@/lib/api-client"
 import { extractArrayData } from "@/lib/api-utils"
-import { getOrgIdsToFetch } from "@/lib/cubex-org-ids"
+import { getOrgIdsToFetch, getNumericOrgId } from "@/lib/cubex-org-ids"
 import { getSafeDate, formatDate, normalizeStatus, normalizeSeverity } from "@/lib/finding-utils"
 
 export type DomainWatchFinding = {
@@ -47,6 +48,8 @@ export function useDomainWatch() {
   const fetchingRef = useRef(false)
   const hasInitializedFromStorage = useRef(false)
 
+  const { useNumericOrgIdInGet } = useWorkspaceApiOptions()
+
   // Fetch domain watch data from API
   const fetchDomainWatch = useCallback(async (force: boolean = false) => {
     // Allow bypassing guard when force=true (for explicit refetches)
@@ -64,40 +67,31 @@ export function useDomainWatch() {
     try {
       // Fetch domains for all selected organizations
       const allDomainsPromises = orgsToFetch.map(async (orgIdHash) => {
-        // Find the organization to get its numeric ID
-        const org = organizations.find(o => o.id === orgIdHash)
-        
-        // Try to get numeric ID from localStorage (where raw API data might be stored)
-        // Or use the general endpoint and filter client-side
+        // CubeX workspace page only: use numeric org ID in GET path; other pages use general endpoint + client filter
         let numericOrgId: string | null = null
-        
-        // Check if we can get numeric ID from stored raw API data
-        if (typeof window !== 'undefined') {
+        if (useNumericOrgIdInGet) {
+          const numericId = getNumericOrgId(organizations, orgIdHash)
+          numericOrgId = numericId != null ? String(numericId) : null
+        } else if (typeof window !== "undefined") {
           try {
-            const storedOrgs = localStorage.getItem('cybercube_organizations')
+            const storedOrgs = localStorage.getItem("cybercube_organizations")
             if (storedOrgs) {
               const parsed = JSON.parse(storedOrgs)
-              const rawOrg = Array.isArray(parsed) 
+              const rawOrg = Array.isArray(parsed)
                 ? parsed.find((o: any) => o.org_id === orgIdHash || o.organization_id === orgIdHash || String(o.id) === orgIdHash)
                 : null
-              if (rawOrg && rawOrg.id) {
-                numericOrgId = String(rawOrg.id)
-              }
+              if (rawOrg?.id) numericOrgId = String(rawOrg.id)
             }
-          } catch (e) {
-            // Failed to get numeric ID from localStorage, will use general endpoint
-          }
+          } catch (_) {}
         }
-        
-        // Use organization-specific endpoint if we have numeric ID, otherwise use general endpoint
+
         let endpoint: string
         if (numericOrgId) {
           endpoint = `/domain-watch/impersonated-domains/organization/${numericOrgId}`
         } else {
-          // Use general endpoint and filter client-side
           endpoint = `/domain-watch/impersonated-domains`
         }
-        
+
         const response = await apiClient.get<any[]>(endpoint, undefined, numericOrgId ? true : false) // skipOrgId = true if org is in path
         
         if (response.error) {
@@ -239,7 +233,7 @@ export function useDomainWatch() {
       setIsLoading(false)
       fetchingRef.current = false
     }
-  }, [selectedOrganizations, organizations])
+  }, [selectedOrganizations, organizations, useNumericOrgIdInGet])
 
   // Fetch when organization is selected or organizations are loaded
   useEffect(() => {

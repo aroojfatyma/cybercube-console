@@ -2,7 +2,7 @@
 
 import Link from "next/link"
 import { Shield, AlertTriangle, Activity, CheckCircle2, ArrowUpRight } from "lucide-react"
-import { useDashboardKeyMetrics } from "@/hooks/use-dashboard-key-metrics"
+import { useDashboardData } from "@/hooks/use-dashboard-data"
 import { useCountUp } from "@/hooks/use-count-up"
 export function KeyMetricsCard({
   totalAssets = 0,
@@ -11,7 +11,8 @@ export function KeyMetricsCard({
   totalAssets?: number
   assetsLoading?: boolean
 } = {}) {
-  const { metrics, loading } = useDashboardKeyMetrics()
+  const { data, loading } = useDashboardData()
+  const metrics = data.keyMetrics
   const totalAssetsDisplay = useCountUp(totalAssets, { enabled: !assetsLoading })
   const assetsWithIssuesDisplay = useCountUp(metrics.assetsWithActiveIssues, { enabled: !loading })
   const criticalDisplay = useCountUp(metrics.assetsWithCriticalIssues, { enabled: !loading })

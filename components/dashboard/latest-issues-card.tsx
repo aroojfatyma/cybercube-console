@@ -3,7 +3,7 @@
 import { useMemo } from "react"
 import Link from "next/link"
 import { TrendingUp, ArrowUpRight } from "lucide-react"
-import { useDashboardSeverityCounts } from "@/hooks/use-dashboard-severity-counts"
+import { useDashboardData } from "@/hooks/use-dashboard-data"
 import { useCountUp } from "@/hooks/use-count-up"
 
 const SEVERITY_ORDER = ["critical", "high", "medium", "low", "info"] as const
@@ -16,7 +16,9 @@ const SEVERITY_COLORS: Record<string, string> = {
 }
 
 export function LatestIssuesCard() {
-  const { counts, total, loading } = useDashboardSeverityCounts()
+  const { data, loading } = useDashboardData()
+  const counts = data.severityCounts
+  const total = data.totalIssues
   const totalDisplay = useCountUp(total, { enabled: !loading })
   const criticalDisplay = useCountUp(counts.critical, { enabled: !loading })
   const highDisplay = useCountUp(counts.high, { enabled: !loading })

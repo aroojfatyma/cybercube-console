@@ -67,6 +67,7 @@ function toIncidentType(section: string, identifierType: string): string {
   if (s === "LEAD_GENERATION") return "lead-generation"
   if (s === "FAKE_LOCATION") return "fake-location"
   if (s === "MALWARE") return "malware"
+  if (s === "SENTIMENT_ANALYSIS") return "sentiment-analysis"
   if (s === "LEAKS") {
     if (t === "BIN") return "leaks-bins"
     return "leaks-hostnames"

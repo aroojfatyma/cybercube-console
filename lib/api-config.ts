@@ -1,14 +1,19 @@
 /**
  * API Configuration
- * Centralized configuration for API endpoints
+ * Centralized configuration for API endpoints.
+ *
+ * Two backends:
+ * - drp-be (defaultBaseURL): auth, organizations, dashboard asset counts, subscriptions, etc.
+ * - jobs-server (scansApiBaseURL): scans API — list/delete scans, run-by-targets, job status.
  */
 
 export const API_CONFIG = {
   baseURL: process.env.NEXT_PUBLIC_API_URL || 'http://13.60.179.238',
   portalBaseURL: 'https://portal.attackmetricx.com',
+  /** drp-be: auth, orgs, dashboard asset counts, subscriptions */
   defaultBaseURL: 'http://13.60.179.238', // Always use this for non-login/organization-limitations endpoints
-  /** Base URL for scans API (run-by-targets, jobs). Used by Findings initial scan. */
-  scansApiBaseURL: 'http://13.49.137.39:3000',
+  /** jobs-server: scans API (GET/DELETE /scans, run-by-targets, jobs). Override with JOBS_SERVER_URL. */
+  scansApiBaseURL: process.env.JOBS_SERVER_URL || 'http://13.49.137.39:3000',
   timeout: 180000, // 3 minutes
 }
 

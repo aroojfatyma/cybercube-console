@@ -1,6 +1,5 @@
 "use client"
 
-import { useMemo } from "react"
 import { NavSidebar } from "@/components/nav-sidebar"
 import { TopHeader } from "@/components/top-header"
 import { ConnectionBeams } from "@/components/dashboard/connection-beams"
@@ -12,16 +11,11 @@ import { IssueTrendCard } from "@/components/dashboard/issue-trend-card"
 import { IssueTypeBreakdownCard } from "@/components/dashboard/issue-type-breakdown-card"
 import { LatestAssetsCard } from "@/components/dashboard/latest-assets-card"
 import { LatestIssuesCard } from "@/components/dashboard/latest-issues-card"
-import { useCubeSightUI } from "@/hooks/use-cubesight-ui"
-import { useDashboardAssetCounts } from "@/hooks/use-dashboard-asset-counts"
+import { useDashboardData } from "@/hooks/use-dashboard-data"
 
 export default function CubesightDashboardPage() {
-  const { selectedOrganizations } = useCubeSightUI()
-  const orgIds = useMemo(
-    () => (selectedOrganizations?.length ? [...selectedOrganizations] : undefined),
-    [selectedOrganizations]
-  )
-  const { counts: assetCounts, loading: assetsLoading } = useDashboardAssetCounts(orgIds)
+  const { data, loading: assetsLoading } = useDashboardData()
+  const assetCounts = data.assetCounts
 
   return (
     <div className="flex min-h-screen w-full min-w-0">

@@ -23,6 +23,7 @@ import { useLeadGeneration } from "@/hooks/use-lead-generation"
 import { useEmailFraud } from "@/hooks/use-email-fraud"
 import { useFakeLocation } from "@/hooks/use-fake-location"
 import { useMalware } from "@/hooks/use-malware"
+import { WorkspaceApiOptionsProvider } from "@/contexts/workspace-api-options"
 import { apiClient } from "@/lib/api-client"
 import {
   addPromotedIncident,
@@ -130,6 +131,14 @@ const workspaceSections: WorkspaceSection[] = [
 ]
 
 export default function WorkspacePage() {
+  return (
+    <WorkspaceApiOptionsProvider useNumericOrgIdInGet>
+      <WorkspacePageContent />
+    </WorkspaceApiOptionsProvider>
+  )
+}
+
+function WorkspacePageContent() {
   const searchParams = useSearchParams()
   const { toast } = useToast()
   const { organizations, selectedOrganizationId } = useOrganizations()

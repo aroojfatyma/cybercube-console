@@ -9,6 +9,22 @@
  */
 
 export type OrgWithId = { id: string }
+export type OrgWithNumericId = { id: string; numericId?: number }
+
+/**
+ * Returns the numeric organization ID for use in workspace GET endpoints (e.g. /domain-watch/impersonated-domains/organization/:organizationId).
+ * Use this so the backend receives a numeric id in the path for tabs/section data.
+ */
+export function getNumericOrgId(
+  organizations: OrgWithNumericId[],
+  orgIdHash: string
+): number | null {
+  const org = organizations.find((o) => o.id === orgIdHash)
+  if (org?.numericId != null && Number.isFinite(org.numericId)) {
+    return org.numericId
+  }
+  return null
+}
 
 /**
  * Returns the list of organization IDs to use for data fetching.
