@@ -270,9 +270,9 @@ export default function IssueDetailPage() {
 
   if (loading) {
     return (
-      <div className="flex min-h-screen">
+      <div className="flex min-h-screen w-full min-w-0">
         <NavSidebar />
-        <div className="md:ml-64 flex-1 w-full">
+        <div className="flex-1 w-full min-w-0 md:ml-[var(--sidebar-offset,16rem)] transition-[margin] duration-200 ease-out">
           <TopHeader />
           <main className="p-4 sm:p-6">
             <p className="text-muted-foreground">Loading scan…</p>
@@ -307,11 +307,11 @@ export default function IssueDetailPage() {
     taxonomy?.severity ?? scan.findings?.[0]?.info?.severity ?? (scan.findings?.length ? "—" : null)
 
   return (
-    <div className="flex min-h-screen">
+    <div className="flex min-h-screen w-full min-w-0">
       <NavSidebar />
-      <div className="md:ml-64 flex-1 w-full">
+      <div className="flex-1 w-full min-w-0 md:ml-[var(--sidebar-offset,16rem)] transition-[margin] duration-200 ease-out">
         <TopHeader />
-        <main className="p-4 sm:p-6 max-w-6xl mx-auto">
+        <main className="p-4 sm:p-6 max-w-6xl mx-auto min-w-0 w-full">
           <Link href="/issues">
             <Button variant="ghost" size="sm" className="mb-4 -ml-2 text-muted-foreground hover:text-foreground">
               <ArrowLeft className="mr-2 h-4 w-4" />

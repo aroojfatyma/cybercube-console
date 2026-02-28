@@ -402,9 +402,9 @@ export default function IssuesPage() {
   }, [orgKey, currentPage])
 
   return (
-    <div className="flex min-h-screen">
+    <div className="flex min-h-screen w-full min-w-0">
       <NavSidebar />
-      <div className="md:ml-64 flex-1 w-full">
+      <div className="flex-1 w-full min-w-0 md:ml-[var(--sidebar-offset,16rem)] transition-[margin] duration-200 ease-out">
         <TopHeader />
         <main className="p-4 sm:p-6">
           <div className="mb-6 flex items-center justify-between">

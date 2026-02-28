@@ -11,9 +11,17 @@ export async function POST(
     const action = resolvedParams.action?.[0] || 'login'
     const body = await request.json()
     const authHeader = request.headers.get('authorization')
+
+    // Normalize email to lowercase so login works regardless of casing (User@Example.com === user@example.com)
+    const normalizedBody = { ...body }
+    const id = normalizedBody.usernameOrEmail ?? normalizedBody.email ?? normalizedBody.username
+    if (typeof id === 'string' && id.includes('@')) {
+      normalizedBody.usernameOrEmail = id.trim().toLowerCase()
+      if (normalizedBody.email !== undefined) normalizedBody.email = normalizedBody.usernameOrEmail
+    }
     
     // Remove org_id from body if present (auth endpoints should not include org_id)
-    const { org_id, ...bodyWithoutOrgId } = body
+    const { org_id, ...bodyWithoutOrgId } = normalizedBody
     
     // Build the endpoint based on action
     let endpoint = '/auth/login'
