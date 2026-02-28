@@ -11,26 +11,30 @@ function scanHasScore(scan: { finding_score?: string | number | null }): boolean
 }
 
 /**
- * When issues_only=true: fetch jobs-server pages until we have enough items with score for one UI page.
- * UI table page size is 50; we keep requesting next page until we get 50 with score or run out of pages.
+ * When issues_only=true: fetch jobs-server pages and return one UI page (50 items with score).
+ * Supports page=1 (first 50), page=2 (next 50), etc.
  */
 const ISSUES_ONLY_PAGE_SIZE = 50
 const JOBS_SERVER_PAGE_SIZE = 100
+const MAX_SERVER_PAGES = 100 // safety: stop after this many backend pages
 
-async function fetchFirstPageOfIssuesOnly(
+async function fetchIssuesOnlyPage(
   request: NextRequest,
-  orgIdValid: string | null
+  orgIdValid: string | null,
+  page: number
 ): Promise<{ data: unknown[]; total: number; page: number; limit: number }> {
+  const pageNum = Math.max(1, page)
+  const skip = (pageNum - 1) * ISSUES_ONLY_PAGE_SIZE
   const base = getScansBaseUrl()
   const path = base.replace(/\/$/, '') + '/scans'
   const headers: HeadersInit = {
     Accept: 'application/json',
     ...(request.headers.get('Authorization') ? { Authorization: request.headers.get('Authorization')! } : {}),
   }
-  const withScore: unknown[] = []
+  const allWithScore: unknown[] = []
   let serverPage = 1
 
-  while (withScore.length < ISSUES_ONLY_PAGE_SIZE) {
+  while (allWithScore.length < skip + ISSUES_ONLY_PAGE_SIZE && serverPage <= MAX_SERVER_PAGES) {
     const params = new URLSearchParams()
     if (orgIdValid != null) params.set('org_id', orgIdValid)
     params.set('page', String(serverPage))
@@ -42,26 +46,25 @@ async function fetchFirstPageOfIssuesOnly(
       return {
         data: [],
         total: 0,
-        page: 1,
+        page: pageNum,
         limit: ISSUES_ONLY_PAGE_SIZE,
       }
     }
     const list = Array.isArray(data?.data) ? data.data : Array.isArray(data) ? data : []
     for (const item of list) {
       if (scanHasScore(item as { finding_score?: string | number | null })) {
-        withScore.push(item)
-        if (withScore.length >= ISSUES_ONLY_PAGE_SIZE) break
+        allWithScore.push(item)
       }
     }
     if (list.length < JOBS_SERVER_PAGE_SIZE) break
     serverPage++
   }
 
-  const page = withScore.slice(0, ISSUES_ONLY_PAGE_SIZE)
+  const pageData = allWithScore.slice(skip, skip + ISSUES_ONLY_PAGE_SIZE)
   return {
-    data: page,
-    total: page.length,
-    page: 1,
+    data: pageData,
+    total: allWithScore.length,
+    page: pageNum,
     limit: ISSUES_ONLY_PAGE_SIZE,
   }
 }
@@ -81,7 +84,9 @@ export async function GET(request: NextRequest) {
 
   if (issuesOnly) {
     try {
-      const body = await fetchFirstPageOfIssuesOnly(request, orgIdValid)
+      const pageRaw = searchParams.get('page') ?? '1'
+      const page = Math.max(1, parseInt(pageRaw, 10) || 1)
+      const body = await fetchIssuesOnlyPage(request, orgIdValid, page)
       return NextResponse.json(body, {
         status: 200,
         headers: { 'Cache-Control': 'public, s-maxage=60, stale-while-revalidate=120' },

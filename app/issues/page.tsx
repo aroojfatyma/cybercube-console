@@ -19,6 +19,7 @@ import Link from "next/link"
 import { useRouter, useSearchParams } from "next/navigation"
 import { useCubeSightUI } from "@/hooks/use-cubesight-ui"
 import { useOrganizations } from "@/hooks/use-organizations"
+import { useDashboardData } from "@/hooks/use-dashboard-data"
 import { apiClient } from "@/lib/api-client"
 import { cn } from "@/lib/utils"
 import type { Scan } from "./types"
@@ -139,6 +140,8 @@ export default function IssuesPage() {
   const [dateTo, setDateTo] = useState<string>("")
   const [showAdvancedFilters, setShowAdvancedFilters] = useState(false)
   const { loading, scans, error } = scansState
+  const { data: dashboardData } = useDashboardData()
+  const totalIssuesCount = dashboardData?.totalIssues ?? null
   const organizationsRef = useRef(organizations)
   organizationsRef.current = organizations
   const allowedOrgIdsRef = useRef(allowedOrgIds)
@@ -228,13 +231,16 @@ export default function IssuesPage() {
     })
   }, [scansWithScore, assetSearch, issueTypeFilter, exposureVectorFilter, severityFilter, statusFilter, assetTypeFilter, dateFrom, dateTo])
 
-  const totalPages = Math.ceil(filteredScans.length / itemsPerPage)
+  const totalForPagination = totalIssuesCount ?? filteredScans.length
+  const totalPages = Math.ceil(totalForPagination / itemsPerPage) || 1
   const startIndex = (currentPage - 1) * itemsPerPage
   const endIndex = startIndex + itemsPerPage
-  const paginatedScans = useMemo(
-    () => filteredScans.slice(startIndex, endIndex),
-    [filteredScans, startIndex, endIndex]
-  )
+  const paginatedScans = useMemo(() => {
+    if (totalIssuesCount != null) {
+      return filteredScans
+    }
+    return filteredScans.slice(startIndex, endIndex)
+  }, [totalIssuesCount, filteredScans, startIndex, endIndex])
 
   useEffect(() => {
     setCurrentPage(1)
@@ -349,17 +355,16 @@ export default function IssuesPage() {
   }
 
   useEffect(() => {
-    const cached = getCachedScansOrDeriveFromAll(orgKey)
-    if (cached != null) {
+    const cached = currentPage === 1 ? getCachedScansOrDeriveFromAll(orgKey) : null
+    if (cached != null && currentPage === 1) {
       setScansState({ loading: false, scans: cached, error: null })
       return
     }
     let aborted = false
     setScansState((prev) => ({ ...prev, loading: true, error: null }))
-    // First page of scans (limit 50 for table). Omit issues_only so list shows all scans; counts can filter by score elsewhere.
-    const url = orgKey
-      ? `/api/scans?org_id=${orgKey}&page=1&limit=50`
-      : "/api/scans?page=1&limit=50"
+    const params = new URLSearchParams({ issues_only: "true", page: String(currentPage) })
+    if (orgKey) params.set("org_id", orgKey)
+    const url = `/api/scans?${params.toString()}`
     fetch(url, { method: "GET", headers: { Accept: "application/json" }, cache: "default" })
       .then((res) => res.json().catch(() => ({})))
       .then((data) => {
@@ -381,7 +386,7 @@ export default function IssuesPage() {
           currentAllowedIds.length > 0
             ? rawList.filter((s: Record<string, unknown>) => itemBelongsToOrgIds(s, currentAllowedIds))
             : rawList
-        setCachedScans(orgKey, list)
+        if (currentPage === 1) setCachedScans(orgKey, list)
         setScansState({ loading: false, scans: list, error: null })
       })
       .catch((err) => {
@@ -394,7 +399,7 @@ export default function IssuesPage() {
         }
       })
     return () => { aborted = true }
-  }, [orgKey])
+  }, [orgKey, currentPage])
 
   return (
     <div className="flex min-h-screen">
@@ -585,7 +590,7 @@ export default function IssuesPage() {
                       ? "No scans"
                       : scansWithScore.length === 0
                         ? "No findings with scores"
-                        : `Showing ${startIndex + 1} to ${Math.min(endIndex, filteredScans.length)} of ${filteredScans.length.toLocaleString()} finding${filteredScans.length === 1 ? "" : "s"}`}
+                        : `Showing ${startIndex + 1} to ${Math.min(endIndex, totalForPagination)} of ${totalForPagination.toLocaleString()} finding${totalForPagination === 1 ? "" : "s"}`}
                 </p>
               </div>
               {error && !loading && (
@@ -827,9 +832,9 @@ export default function IssuesPage() {
                       ? "0 results"
                       : scansWithScore.length === 0
                         ? "0 findings with scores"
-                        : `Showing ${startIndex + 1} to ${Math.min(endIndex, filteredScans.length)} of ${filteredScans.length.toLocaleString()} results`}
+                        : `Showing ${startIndex + 1} to ${Math.min(endIndex, totalForPagination)} of ${totalForPagination.toLocaleString()} results`}
                 </div>
-                {filteredScans.length > itemsPerPage && (
+                {(totalForPagination > itemsPerPage || totalPages > 1) && (
                   <div className="flex items-center gap-2">
                     <Button
                       variant="outline"
