@@ -54,7 +54,7 @@ import { IdentifiersSidebar, type IdentifierSection } from "./components/Identif
 
 type ScanFrequency = "Every Hour" | "Daily" | "Weekly" | "Monthly" | "Custom"
 
-/** Per-platform scan interval for Brand Impersonation & VVIP (1h, 4h, 12h, 1d, 1w, 1m, 1q) */
+/** Per-platform scan interval for Brand/VVIP/Sentiment (1h, 4h, 12h, 1d, 1w, 1m, 1q) */
 export type PlatformScanFrequency = "1h" | "4h" | "12h" | "1d" | "1w" | "1m" | "1q"
 
 const SCAN_PLATFORMS = [
@@ -411,6 +411,14 @@ const incidentTypeConfigs: IncidentTypeConfig[] = [
     icon: Image,
     group: "Brand Assets",
   },
+  {
+    key: "sentiment-analysis",
+    label: "Sentiment Analysis",
+    description: "Keywords used to monitor sentiment around brand-related terms.",
+    status: "Active",
+    icon: Flame,
+    group: "Brand Abuse",
+  },
 ]
 
 const scanFrequencyOptions: ScanFrequency[] = ["Every Hour", "Daily", "Weekly", "Monthly", "Custom"]
@@ -472,6 +480,10 @@ const sectionToIncidentTypeMap: Record<string, Record<string, string>> = {
     Domains: "leaks-hostnames",
     Bins: "leaks-bins",
   },
+  "Sentiment Analysis": {
+    "": "sentiment-analysis",
+    Keywords: "sentiment-analysis",
+  },
   "Logos": {
     "": "logos",
     "Logo Variants": "logos",
@@ -517,6 +529,8 @@ function toDbSectionAndType(
     case "Leaks":
       if (sub === "Bins") return { section: "LEAKS", identifierType: "BIN" }
       return { section: "LEAKS", identifierType: "HOSTNAME" }
+    case "Sentiment Analysis":
+      return { section: "SENTIMENT_ANALYSIS", identifierType: "KEYWORD" }
     case "Logos":
       return {
         section: sectionLabel.toUpperCase().replace(/\s+/g, "_"),
@@ -601,6 +615,12 @@ const identifierSections: IdentifierSection[] = [
     subsections: ["Domains", "Bins"],
   },
   {
+    label: "Sentiment Analysis",
+    icon: Flame,
+    description: "Monitor sentiment around brand-related keywords.",
+    subsections: ["Keywords"],
+  },
+  {
     label: "Logos",
     icon: Image,
     description: "Manage brand logos for detection.",
@@ -628,6 +648,7 @@ const IDENTIFIER_INCIDENT_TYPE_KEYS = [
   "malware",
   "leaks-hostnames",
   "leaks-bins",
+  "sentiment-analysis",
   "logos",
 ] as const
 
@@ -1020,6 +1041,8 @@ export default function IdentifiersPage() {
 
   const isVvip = activeType === "vvip-impersonation"
   const isBrandImpersonation = activeType === "brand-impersonation"
+  const isSentimentAnalysis = activeType === "sentiment-analysis"
+  const supportsPlatformScanConfig = isBrandImpersonation || isSentimentAnalysis
   const supportsKeywordTypes = activeType === "phishing" || activeType === "cloned-sites"
   const isDomainImpersonation = activeType === "impersonated-domains"
   const isDomainWatchKeywordsTab = activeSection === "Domain Watch" && resolvedActiveSubsection === "Keywords"
@@ -1041,6 +1064,7 @@ export default function IdentifiersPage() {
   const isLeaksHostnames = activeSection === "Leaks" && resolvedActiveSubsection === "Domains"
   const isLeaksBins = activeSection === "Leaks" && resolvedActiveSubsection === "Bins"
   const showsLocationColumn = isFakeAds || isFakeLocation
+  const supportsBulkTextAdd = !editingKeywordId && !isLogos && !isDomainWatchRegexTab
 
   // Reset subsection when section changes
   const handleSectionChange = (section: string) => {
@@ -1246,7 +1270,7 @@ export default function IdentifiersPage() {
   const saveKeyword = async () => {
     setKeywordFormErrors({})
     const bulkValues = keywordBulkInput
-      .split(/[\n,]+/)
+      .split(/\r?\n+/)
       .map((value) => value.trim())
       .filter(Boolean)
     const values = editingKeywordId ? [keywordForm.value.trim()] : bulkValues.length ? bulkValues : [keywordForm.value.trim()]
@@ -1373,7 +1397,7 @@ export default function IdentifiersPage() {
           ruleType: isDomainImpersonation ? keywordForm.ruleType : undefined,
           sensitive: isDomainImpersonation ? keywordForm.sensitive : undefined,
           logoImageUrl: isLogos ? (logoDataUrl ?? keywordForm.imageUrl) : undefined,
-          platformConfig: isBrandImpersonation ? keywordForm.scanConfig : undefined,
+          platformConfig: supportsPlatformScanConfig ? keywordForm.scanConfig : undefined,
         }
         let lastError: string | null = null
         if (editingKeywordId) {
@@ -1638,7 +1662,7 @@ export default function IdentifiersPage() {
   const openScanConfig = (type: "keyword" | "vvip", id: string) => {
     setScanConfigTarget({ type, id })
     if (type === "keyword") {
-      const keywordList = keywordStore["brand-impersonation"] ?? []
+      const keywordList = keywordStore[activeType] ?? []
       const entry = keywordList.find((e) => e.id === id)
       setScanConfigForm(entry?.scanConfig ? { ...entry.scanConfig } : {})
     } else {
@@ -1666,7 +1690,7 @@ export default function IdentifiersPage() {
         }
         setKeywordStore((prev) => ({
           ...prev,
-          "brand-impersonation": (prev["brand-impersonation"] ?? []).map((entry) =>
+          [activeType]: (prev[activeType] ?? []).map((entry) =>
             entry.id === scanConfigTarget.id ? { ...entry, scanConfig: { ...payload } } : entry,
           ),
         }))
@@ -2419,7 +2443,7 @@ export default function IdentifiersPage() {
                         {!supportsKeywordTypes && !isDomainImpersonation && !isFakeAds && !isFakeLocation && !isLeaks && !isRogueApps && <TableHead className="min-w-[4.5rem] whitespace-normal break-words">Match Type</TableHead>}
                         <TableHead className="min-w-[6rem] whitespace-normal break-words">Results Breakdown</TableHead>
                         <TableHead className="min-w-[3rem] w-0 whitespace-normal break-words">Signal</TableHead>
-                        {isBrandImpersonation ? (
+                        {supportsPlatformScanConfig ? (
                           <TableHead className="min-w-[7rem] whitespace-normal break-words">Scan Frequency per platform</TableHead>
                         ) : (
                           <TableHead className="min-w-[5rem] whitespace-normal break-words">Scan Frequency</TableHead>
@@ -2490,7 +2514,7 @@ export default function IdentifiersPage() {
                               <span className="text-muted-foreground">—</span>
                             )}
                           </TableCell>
-                          {isBrandImpersonation ? (
+                          {supportsPlatformScanConfig ? (
                             <TableCell className="min-w-[7rem]">
                               {canEditIdentifiers ? (
                                 <div className="flex items-center gap-1.5">
@@ -2720,36 +2744,66 @@ export default function IdentifiersPage() {
                                       ? "Keyword / Pattern"
                                       : "Keyword"}
               </p>
-              <Input
-                value={keywordForm.value}
-                onChange={(event) => {
-                  setKeywordForm((prev) => ({ ...prev, value: event.target.value }))
-                  if (keywordFormErrors.value) setKeywordFormErrors((prev) => ({ ...prev, value: "" }))
-                }}
-                placeholder={
-                  activeSection === "Data Exposure"
-                    ? isDataExposureDevProfiles
-                      ? "https://..."
-                      : "e.g. keyword or pattern"
-                    : isMaliciousSitesTitles
-                      ? "e.g. Secure Login Page"
-                      : isMaliciousSitesPhrases
-                        ? "e.g. verify your account"
-                        : isMaliciousSitesFavicons
-                          ? "e.g. sha256:..."
-                          : isRogueApps
-                            ? "e.g. com.brand.official.app"
-                            : isLeaksHostnames
-                              ? "e.g. leak.example.com"
-                              : isLeaksBins
-                                ? "e.g. 123456789"
-                                : isLogos
-                                  ? "e.g. primary-logo-variant"
-                                  : isDomainWatchRegexTab
-                                    ? "e.g. brand-(login|verify)"
-                                    : "e.g. brand support login"
-                }
-              />
+              {supportsBulkTextAdd ? (
+                <Textarea
+                  value={keywordBulkInput}
+                  onChange={(event) => {
+                    setKeywordBulkInput(event.target.value)
+                    if (keywordFormErrors.value) setKeywordFormErrors((prev) => ({ ...prev, value: "" }))
+                  }}
+                  placeholder={
+                    activeSection === "Data Exposure"
+                      ? isDataExposureDevProfiles
+                        ? "Paste profile URLs (one per line)"
+                        : "Paste keywords (one per line)"
+                      : isMaliciousSitesTitles
+                        ? "Paste titles (one per line)"
+                        : isMaliciousSitesPhrases
+                          ? "Paste phrases (one per line)"
+                          : isMaliciousSitesFavicons
+                            ? "Paste hash values (one per line)"
+                            : isRogueApps
+                              ? "Paste package IDs (one per line)"
+                              : isLeaksHostnames
+                                ? "Paste domains (one per line)"
+                                : isLeaksBins
+                                  ? "Paste bin numbers (one per line)"
+                                  : "Paste keywords (one per line)"
+                  }
+                  rows={4}
+                />
+              ) : (
+                <Input
+                  value={keywordForm.value}
+                  onChange={(event) => {
+                    setKeywordForm((prev) => ({ ...prev, value: event.target.value }))
+                    if (keywordFormErrors.value) setKeywordFormErrors((prev) => ({ ...prev, value: "" }))
+                  }}
+                  placeholder={
+                    activeSection === "Data Exposure"
+                      ? isDataExposureDevProfiles
+                        ? "https://..."
+                        : "e.g. keyword or pattern"
+                      : isMaliciousSitesTitles
+                        ? "e.g. Secure Login Page"
+                        : isMaliciousSitesPhrases
+                          ? "e.g. verify your account"
+                          : isMaliciousSitesFavicons
+                            ? "e.g. sha256:..."
+                            : isRogueApps
+                              ? "e.g. com.brand.official.app"
+                              : isLeaksHostnames
+                                ? "e.g. leak.example.com"
+                                : isLeaksBins
+                                  ? "e.g. 123456789"
+                                  : isLogos
+                                    ? "e.g. primary-logo-variant"
+                                    : isDomainWatchRegexTab
+                                      ? "e.g. brand-(login|verify)"
+                                      : "e.g. brand support login"
+                  }
+                />
+              )}
               {keywordFormErrors.value && (
                 <p className="text-xs text-destructive" role="alert">{keywordFormErrors.value}</p>
               )}
@@ -2879,17 +2933,6 @@ export default function IdentifiersPage() {
                 />
               </div>
             )}
-            {supportsKeywordTypes && !editingKeywordId && (
-              <div className="space-y-2">
-                <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Bulk Paste</p>
-                <Textarea
-                  value={keywordBulkInput}
-                  onChange={(event) => setKeywordBulkInput(event.target.value)}
-                  placeholder="Paste keywords, phrases, or permutations (one per line)"
-                  rows={3}
-                />
-              </div>
-            )}
             <div className="grid gap-3 md:grid-cols-2">
               {supportsKeywordTypes && (
                 <div className="space-y-2">
@@ -2932,7 +2975,7 @@ export default function IdentifiersPage() {
                   </Select>
                 </div>
               )}
-              {!isLogos && !isBrandImpersonation && (
+              {!isLogos && !supportsPlatformScanConfig && (
                 <>
                   <div className="space-y-2">
                     <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Scan Frequency</p>
