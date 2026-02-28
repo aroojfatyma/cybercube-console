@@ -74,6 +74,12 @@ export default function LoginPage() {
     return null
   }
 
+  /** Emails are case-insensitive; normalize so User@Example.com and user@example.com both work. */
+  const normalizeLoginIdentifier = (value: string) => {
+    const trimmed = value.trim()
+    return trimmed.includes('@') ? trimmed.toLowerCase() : trimmed
+  }
+
   const handleContinue = async (e: React.FormEvent) => {
     e.preventDefault()
     
@@ -101,7 +107,7 @@ export default function LoginPage() {
           isTotpEnabled: boolean
         }
         message?: string
-      }>(`/users?emailOrUsername=${encodeURIComponent(username.trim())}`)
+      }>(`/users?emailOrUsername=${encodeURIComponent(normalizeLoginIdentifier(username))}`)
 
       // Check if there's an error or if user was not found
       if (response.error || response.status === 404 || (!response.data?.id && !response.data?.user && !response.data?.found)) {
@@ -165,7 +171,7 @@ export default function LoginPage() {
         }
         message?: string
       }>('/auth/login/totp', {
-        usernameOrEmail: username.trim(),
+        usernameOrEmail: normalizeLoginIdentifier(username),
         totpCode: totpCode.trim(),
       })
 
