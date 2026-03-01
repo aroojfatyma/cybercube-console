@@ -48,7 +48,7 @@ const initialState: IssuesState = {
   loading: false,
   error: null,
   currentPage: 1,
-  itemsPerPage: 100,
+  itemsPerPage: 50,
   orgKey: '',
   filters: defaultFilters,
   selectedIds: [],

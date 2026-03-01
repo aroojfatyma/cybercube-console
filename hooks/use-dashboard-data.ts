@@ -45,12 +45,13 @@ export function useDashboardData(): {
   const error = useAppSelector(selectDashboardError)
   const entry = useAppSelector((state) => selectDashboardEntry(orgKey)(state))
 
+  // Dispatch as soon as we need data for current orgKey; don't block on loading so UI can update
+  // immediately when the response arrives (avoids delay from waiting on a stale loading state).
   useEffect(() => {
-    if (loading) return
     const cached = entry && Date.now() - entry.ts < CACHE_TTL_MS
     if (cached) return
     dispatch(fetchDashboardData(orgKey))
-  }, [orgKey, dispatch, entry?.ts, loading])
+  }, [orgKey, dispatch, entry?.ts])
 
   return { data, loading, error }
 }

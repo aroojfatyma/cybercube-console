@@ -19,7 +19,6 @@ import Link from "next/link"
 import { useRouter, useSearchParams } from "next/navigation"
 import { useCubeSightUI } from "@/hooks/use-cubesight-ui"
 import { useOrganizations } from "@/hooks/use-organizations"
-import { useDashboardData } from "@/hooks/use-dashboard-data"
 import { useAppDispatch, useAppSelector } from "@/store/hooks"
 import {
   fetchScans,
@@ -182,8 +181,6 @@ export default function IssuesPage() {
   const deleteError = useAppSelector((s) => s.issues.deleteError)
   const profileUserType = useAppSelector((s) => s.issues.profileUserType)
 
-  const { data: dashboardData } = useDashboardData()
-  const totalIssuesCount = dashboardData?.totalIssues ?? null
   const organizationsRef = useRef(organizations)
   organizationsRef.current = organizations
   const allowedOrgIdsRef = useRef(allowedOrgIds)
@@ -273,7 +270,7 @@ export default function IssuesPage() {
     })
   }, [scansWithScore, assetSearch, issueTypeFilter, exposureVectorFilter, severityFilter, statusFilter, assetTypeFilter, dateFrom, dateTo])
 
-  const totalForPagination = scansApiTotal ?? totalIssuesCount ?? filteredScans.length
+  const totalForPagination = scansApiTotal ?? filteredScans.length
   const totalPages = Math.ceil(totalForPagination / itemsPerPage) || 1
   const startIndex = (currentPage - 1) * itemsPerPage
   const endIndex = startIndex + itemsPerPage
