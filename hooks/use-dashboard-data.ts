@@ -32,12 +32,14 @@ export function useDashboardData(): {
   const { selectedOrganizations } = useCubeSightUI()
   const { organizations } = useOrganizations()
 
-  const orgKey = useMemo(() => {
-    if (selectedOrganizations.length !== 1) return ""
+  // orgKey = string id (org_id) for drp-be assets; orgKeyNumeric = numeric id for jobs-server issues (same dashboard API).
+  const { orgKey, orgKeyNumeric } = useMemo(() => {
+    if (selectedOrganizations.length !== 1) return { orgKey: "", orgKeyNumeric: undefined as string | undefined }
     const selectedId = selectedOrganizations[0]
     const org = organizations.find((o) => o.id === selectedId || String(o.numericId) === selectedId)
-    const num = org?.numericId ?? (Number.isFinite(Number(selectedId)) ? Number(selectedId) : null)
-    return num != null && Number.isFinite(num) ? String(num) : selectedId
+    const orgKey = org?.id ?? selectedId ?? ""
+    const orgKeyNumeric = org?.numericId != null && Number.isFinite(org.numericId) ? String(org.numericId) : undefined
+    return { orgKey, orgKeyNumeric }
   }, [selectedOrganizations, organizations])
 
   const data = useAppSelector((state) => selectDashboardData(orgKey)(state))
@@ -50,8 +52,8 @@ export function useDashboardData(): {
     if (loading) return
     const hasFreshCache = entry && Date.now() - entry.ts < CACHE_TTL_MS
     if (hasFreshCache) return
-    dispatch(fetchDashboardData(orgKey))
-  }, [orgKey, dispatch, entry?.ts, loading])
+    dispatch(fetchDashboardData(orgKeyNumeric != null ? { orgKey, orgKeyNumeric } : orgKey))
+  }, [orgKey, orgKeyNumeric, dispatch, entry?.ts, loading])
 
   return { data, loading, error }
 }

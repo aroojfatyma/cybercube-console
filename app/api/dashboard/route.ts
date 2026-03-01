@@ -110,12 +110,14 @@ function buildKeyMetricsAndTrend(scans: ScanLike[]): {
  * Returns all dashboard data in one response: asset counts (from drp-be) and
  * scan-derived metrics. All data is restricted to the user's subscription
  * organizations only (CLIENT users see only their subscription orgs).
- * Query: org_id (optional) – when a single org is selected, pass its id for filtering.
+ * Query: org_id (optional) – string id for drp-be assets. org_id_numeric (optional) – numeric id for jobs-server scans/issues.
+ * When one org is selected, send both so assets use string id and issues use numeric id.
  */
 export async function GET(request: NextRequest) {
   try {
     const { searchParams } = new URL(request.url)
     const orgIdParam = searchParams.get('org_id') ?? ''
+    const orgIdNumericParam = searchParams.get('org_id_numeric') ?? ''
 
     // 0) Fetch user's subscription organizations so we only include their data
     let subscriptionOrgIds: string[] = []
@@ -167,9 +169,10 @@ export async function GET(request: NextRequest) {
       console.error('[api/dashboard] drp-be dashboard fetch failed:', err)
     }
 
-    // 2) Fetch scans from jobs-server (paginated). Fetch all scans; filter by finding_score client-side for issues count.
+    // 2) Fetch scans from jobs-server (paginated). Use numeric org id for scans API when provided.
     const scansBase = getScansBaseUrl().replace(/\/$/, '')
     const limitPerPage = 100
+    const scansOrgId = orgIdNumericParam && Number.isInteger(Number(orgIdNumericParam)) ? orgIdNumericParam : (orgIdParam && Number.isInteger(Number(orgIdParam)) ? orgIdParam : '')
     let scans: ScanLike[] = []
     let totalScansFromApi = 0
     try {
@@ -178,7 +181,7 @@ export async function GET(request: NextRequest) {
       const maxPages = 50 // cap to avoid long requests
       while (hasMore && page <= maxPages) {
         const query = new URLSearchParams({ page: String(page), limit: String(limitPerPage) })
-        if (orgIdParam && Number.isInteger(Number(orgIdParam))) query.set('org_id', orgIdParam)
+        if (scansOrgId) query.set('org_id', scansOrgId)
         const scansRes = await fetch(`${scansBase}/scans?${query.toString()}`, {
           method: 'GET',
           headers: { Accept: 'application/json' },
@@ -188,15 +191,16 @@ export async function GET(request: NextRequest) {
         const rawList = parseScansResponse(scansJson)
         const paginatedTotal = typeof (scansJson as { total?: number }).total === 'number' ? (scansJson as { total: number }).total : rawList.length
         if (page === 1) totalScansFromApi = paginatedTotal
+        const orgFilterIds = orgIdParam || scansOrgId ? [orgIdParam, scansOrgId].filter(Boolean) as string[] : []
         if (subscriptionOrgIds.length === 0) {
           scans = []
           hasMore = false
-        } else if (orgIdParam) {
-          if (!subscriptionOrgIds.some((id) => String(id).toLowerCase().trim() === String(orgIdParam).toLowerCase().trim())) {
+        } else if (orgFilterIds.length > 0) {
+          if (!orgFilterIds.some((id) => subscriptionOrgIds.some((subId) => String(subId).toLowerCase().trim() === String(id).toLowerCase().trim()))) {
             scans = []
             hasMore = false
           } else {
-            const filtered = rawList.filter((s) => itemBelongsToOrgIds(s as Record<string, unknown>, [orgIdParam]))
+            const filtered = rawList.filter((s) => itemBelongsToOrgIds(s as Record<string, unknown>, orgFilterIds))
             scans = page === 1 ? filtered : [...scans, ...filtered]
             hasMore = rawList.length === limitPerPage && scans.length < totalScansFromApi
           }
