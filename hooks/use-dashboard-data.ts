@@ -1,10 +1,11 @@
 "use client"
 
-import { useEffect, useMemo } from "react"
+import { useEffect, useMemo, useRef } from "react"
 import { useCubeSightUI } from "@/hooks/use-cubesight-ui"
 import { useOrganizations } from "@/hooks/use-organizations"
 import { useAppDispatch, useAppSelector } from "@/store/hooks"
 import {
+  clearDashboardCache,
   fetchDashboardData,
   selectDashboardData,
   selectDashboardLoading,
@@ -44,6 +45,16 @@ export function useDashboardData(): {
   const loading = useAppSelector((state) => selectDashboardLoading(orgKey)(state))
   const error = useAppSelector(selectDashboardError)
   const entry = useAppSelector((state) => selectDashboardEntry(orgKey)(state))
+  const prevOrgKeyRef = useRef<string | undefined>(undefined)
+
+  // Clear dashboard cache when organization changes so risk profile and dashboard refetch for the new org.
+  useEffect(() => {
+    const prev = prevOrgKeyRef.current
+    prevOrgKeyRef.current = orgKey
+    if (prev !== undefined && prev !== orgKey) {
+      dispatch(clearDashboardCache())
+    }
+  }, [orgKey, dispatch])
 
   // Dispatch as soon as we need data for current orgKey; don't block on loading so UI can update
   // immediately when the response arrives (avoids delay from waiting on a stale loading state).
