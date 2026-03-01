@@ -69,7 +69,7 @@ const defaultDashboardData: DashboardData = {
   totalIssues: 0,
 }
 
-const CACHE_TTL_MS = 60_000
+const CACHE_TTL_MS = 5 * 60 * 1000 // 5 minutes – reuse cache when switching orgs
 
 interface DashboardState {
   /** Cached data per org key; empty string = all orgs */
@@ -159,11 +159,11 @@ const dashboardSlice = createSlice({
 export const { clearDashboardCache } = dashboardSlice.actions
 export default dashboardSlice.reducer
 
-/** Selector: get dashboard data for orgKey, or default. Prefer cached if fresh. */
+/** Selector: get dashboard data for orgKey. Returns cached data when available (even if stale) so UI shows instantly when switching orgs. */
 export function selectDashboardData(orgKey: string): (state: RootState) => DashboardData {
   return (state: RootState) => {
     const entry = state.dashboard?.dataByOrgKey?.[orgKey]
-    if (entry && Date.now() - entry.ts < CACHE_TTL_MS) return entry.data
+    if (entry) return entry.data
     return defaultDashboardData
   }
 }

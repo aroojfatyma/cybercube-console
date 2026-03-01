@@ -13,7 +13,7 @@ import {
   type DashboardData,
 } from "@/store/slices/dashboardSlice"
 
-const CACHE_TTL_MS = 60_000
+const CACHE_TTL_MS = 5 * 60 * 1000 // 5 minutes – avoid refetch when switching back to same org or "all orgs"
 
 export type { DashboardData } from "@/store/slices/dashboardSlice"
 export type { DashboardAssetCounts, KeyMetrics, SeverityCounts } from "@/store/slices/dashboardSlice"
@@ -45,10 +45,11 @@ export function useDashboardData(): {
   const error = useAppSelector(selectDashboardError)
   const entry = useAppSelector((state) => selectDashboardEntry(orgKey)(state))
 
+  // Refetch only when no cache or cache is stale (past TTL). Cached data is always shown by selector so UI is instant when switching orgs.
   useEffect(() => {
     if (loading) return
-    const cached = entry && Date.now() - entry.ts < CACHE_TTL_MS
-    if (cached) return
+    const hasFreshCache = entry && Date.now() - entry.ts < CACHE_TTL_MS
+    if (hasFreshCache) return
     dispatch(fetchDashboardData(orgKey))
   }, [orgKey, dispatch, entry?.ts, loading])
 
