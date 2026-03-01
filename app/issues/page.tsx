@@ -14,17 +14,44 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { Checkbox } from "@/components/ui/checkbox"
 import { Separator } from "@/components/ui/separator"
 import { AlertCircle, Calendar, ChevronDown, ChevronLeft, ChevronRight, Download, Eye, FileSearch, Filter, Plus, Search, Trash2 } from "lucide-react"
-import { useCallback, useEffect, useState, useRef, useMemo } from "react"
+import { useCallback, useEffect, useRef, useMemo } from "react"
 import Link from "next/link"
 import { useRouter, useSearchParams } from "next/navigation"
 import { useCubeSightUI } from "@/hooks/use-cubesight-ui"
 import { useOrganizations } from "@/hooks/use-organizations"
 import { useDashboardData } from "@/hooks/use-dashboard-data"
+import { useAppDispatch, useAppSelector } from "@/store/hooks"
+import {
+  fetchScans,
+  setScansFromCache,
+  setCurrentPage,
+  setFilters,
+  resetFilters,
+  setAssetSearch as setAssetSearchAction,
+  setIssueTypeFilter as setIssueTypeFilterAction,
+  setSeverityFilter as setSeverityFilterAction,
+  setStatusFilter as setStatusFilterAction,
+  setAssetTypeFilter as setAssetTypeFilterAction,
+  setDateFrom as setDateFromAction,
+  setDateTo as setDateToAction,
+  setShowAdvancedFilters as setShowAdvancedFiltersAction,
+  setExposureVectorFilter as setExposureVectorFilterAction,
+  setSelectedIds,
+  toggleSelectId as toggleSelectIdAction,
+  openDeleteModal,
+  closeDeleteModal,
+  setDeleteError,
+  setDeleteLoading,
+  setProfileUserType,
+  setOrgKey,
+  removeScansByIds,
+  setScansAndTotal,
+} from "@/store/slices/issuesSlice"
+import { store } from "@/store"
 import { apiClient } from "@/lib/api-client"
 import { cn } from "@/lib/utils"
 import type { Scan } from "./types"
-import { getCachedScans, getCachedScansOrDeriveFromAll, setCachedScans } from "./scans-cache"
-import { itemBelongsToOrgIds } from "@/lib/item-org-match"
+import { getCachedScansOrDeriveFromAll, setCachedScans } from "./scans-cache"
 import { DeleteConfirmationModal } from "@/components/shared/delete-confirmation-modal"
 import { toast } from "sonner"
 import { scanHasScore } from "./utils"
@@ -80,8 +107,20 @@ export default function IssuesPage() {
   }, [organizations])
 
   // Allowed org IDs for filtering: selected orgs when one/many chosen, else all subscription orgs (id + numericId).
+  // When org(s) selected, include both id and numericId for each so scans from jobs-server (orgId number) match.
   const allowedOrgIds = useMemo(() => {
-    if (selectedOrganizations.length > 0) return selectedOrganizations
+    if (selectedOrganizations.length > 0) {
+      const set = new Set<string>()
+      for (const sel of selectedOrganizations) {
+        set.add(String(sel).trim())
+        const org = organizations.find(
+          (o) => o.id === sel || String(o.numericId) === sel || String(o.id) === String(sel)
+        )
+        if (org?.id != null) set.add(String(org.id))
+        if (org?.numericId != null) set.add(String(org.numericId))
+      }
+      return Array.from(set)
+    }
     return organizations.flatMap((o) =>
       [o.id, o.numericId != null ? String(o.numericId) : null].filter(Boolean)
     ) as string[]
@@ -115,31 +154,34 @@ export default function IssuesPage() {
 
   // Organization-based view: one org selected → show that org's name; otherwise "All organizations"
   const selectedOrgName = orgKey ? getOrgName(orgKey) : null
-  const organizationContextLabel = selectedOrgName ? `Findings for ${selectedOrgName}` : "Findings · All organizations"
+  const organizationContextLabel = selectedOrgName ? `Findings for ${selectedOrgName}` : "Findings · Your organizations"
 
-  const cachedForInit = getCachedScansOrDeriveFromAll(orgKey)
-  const [scansState, setScansState] = useState<{
-    loading: boolean
-    scans: Scan[]
-    error: string | null
-  }>(() => ({
-    loading: !cachedForInit,
-    scans: cachedForInit ?? [],
-    error: null,
-  }))
-  const [profileUserType, setProfileUserType] = useState<string | null>(null)
-  const [currentPage, setCurrentPage] = useState(1)
-  const itemsPerPage = 50
-  const [assetSearch, setAssetSearch] = useState("")
-  const [issueTypeFilter, setIssueTypeFilter] = useState<string[]>([])
-  const [exposureVectorFilter, setExposureVectorFilter] = useState<string>("All")
-  const [severityFilter, setSeverityFilter] = useState<string>("All")
-  const [statusFilter, setStatusFilter] = useState<string>("All")
-  const [assetTypeFilter, setAssetTypeFilter] = useState<string>("All")
-  const [dateFrom, setDateFrom] = useState<string>("")
-  const [dateTo, setDateTo] = useState<string>("")
-  const [showAdvancedFilters, setShowAdvancedFilters] = useState(false)
-  const { loading, scans, error } = scansState
+  const dispatch = useAppDispatch()
+  const scans = useAppSelector((s) => s.issues.scans)
+  const scansApiTotal = useAppSelector((s) => s.issues.total)
+  const loading = useAppSelector((s) => s.issues.loading)
+  const error = useAppSelector((s) => s.issues.error)
+  const currentPage = useAppSelector((s) => s.issues.currentPage)
+  const itemsPerPage = useAppSelector((s) => s.issues.itemsPerPage)
+  const filters = useAppSelector((s) => s.issues.filters)
+  const {
+    assetSearch,
+    issueTypeFilter,
+    exposureVectorFilter,
+    severityFilter,
+    statusFilter,
+    assetTypeFilter,
+    dateFrom,
+    dateTo,
+    showAdvancedFilters,
+  } = filters
+  const selectedIds = useAppSelector((s) => s.issues.selectedIds)
+  const deleteModalOpen = useAppSelector((s) => s.issues.deleteModalOpen)
+  const deleteTargetIds = useAppSelector((s) => s.issues.deleteTargetIds)
+  const deleteLoading = useAppSelector((s) => s.issues.deleteLoading)
+  const deleteError = useAppSelector((s) => s.issues.deleteError)
+  const profileUserType = useAppSelector((s) => s.issues.profileUserType)
+
   const { data: dashboardData } = useDashboardData()
   const totalIssuesCount = dashboardData?.totalIssues ?? null
   const organizationsRef = useRef(organizations)
@@ -231,59 +273,45 @@ export default function IssuesPage() {
     })
   }, [scansWithScore, assetSearch, issueTypeFilter, exposureVectorFilter, severityFilter, statusFilter, assetTypeFilter, dateFrom, dateTo])
 
-  const totalForPagination = totalIssuesCount ?? filteredScans.length
+  const totalForPagination = scansApiTotal ?? totalIssuesCount ?? filteredScans.length
   const totalPages = Math.ceil(totalForPagination / itemsPerPage) || 1
   const startIndex = (currentPage - 1) * itemsPerPage
   const endIndex = startIndex + itemsPerPage
-  const paginatedScans = useMemo(() => {
-    if (totalIssuesCount != null) {
-      return filteredScans
-    }
-    return filteredScans.slice(startIndex, endIndex)
-  }, [totalIssuesCount, filteredScans, startIndex, endIndex])
+  const paginatedScans = useMemo(
+    () => filteredScans.slice(startIndex, endIndex),
+    [filteredScans, startIndex, endIndex]
+  )
 
   useEffect(() => {
-    setCurrentPage(1)
-    setAssetSearch("")
-    setIssueTypeFilter([])
-    setExposureVectorFilter("All")
-    setSeverityFilter("All")
-    setStatusFilter("All")
-    setAssetTypeFilter("All")
-    setDateFrom("")
-    setDateTo("")
-    setShowAdvancedFilters(false)
-  }, [orgKey])
-
-  useEffect(() => {
-    setCurrentPage(1)
-  }, [assetSearch, issueTypeFilter, exposureVectorFilter, severityFilter, statusFilter, assetTypeFilter, dateFrom, dateTo])
+    dispatch(setOrgKey(orgKey))
+    dispatch(resetFilters())
+  }, [orgKey, dispatch])
 
   // Sync initial filters from URL (e.g. /issues?severity=Critical or ?status=running)
   useEffect(() => {
     const severity = searchParams.get("severity")
     if (severity && SEVERITY_OPTIONS.includes(severity as (typeof SEVERITY_OPTIONS)[number])) {
-      setSeverityFilter(severity)
+      dispatch(setSeverityFilterAction(severity))
     }
     const status = searchParams.get("status")
     if (status) {
       const normalized =
         status.charAt(0).toUpperCase() + status.slice(1).toLowerCase()
       if (STATUS_OPTIONS.includes(normalized as (typeof STATUS_OPTIONS)[number])) {
-        setStatusFilter(normalized)
+        dispatch(setStatusFilterAction(normalized))
       }
     }
-  }, [searchParams])
+  }, [searchParams, dispatch])
 
   useEffect(() => {
     let cancelled = false
     apiClient.get<{ userType?: string }>("/auth/profile").then((res) => {
       if (cancelled || res.error) return
       const userType = (res.data as { userType?: string })?.userType ?? null
-      setProfileUserType(userType)
+      dispatch(setProfileUserType(userType))
     })
     return () => { cancelled = true }
-  }, [])
+  }, [dispatch])
 
   const isInternalUser = profileUserType !== null && String(profileUserType).toLowerCase() === "internal"
   const isClientUser = profileUserType !== null && String(profileUserType).toLowerCase() === "client"
@@ -292,36 +320,26 @@ export default function IssuesPage() {
   const canChangeSeverityStatus = isInternalUser
   const canDeleteIssue = isInternalUser
 
-  const [selectedIds, setSelectedIds] = useState<number[]>([])
-  const [deleteModalOpen, setDeleteModalOpen] = useState(false)
-  const [deleteTargetIds, setDeleteTargetIds] = useState<number[]>([])
-  const [deleteLoading, setDeleteLoading] = useState(false)
-  const [deleteError, setDeleteError] = useState<string | null>(null)
-
   const toggleSelectAll = () => {
     if (selectedIds.length >= paginatedScans.length) {
-      setSelectedIds([])
+      dispatch(setSelectedIds([]))
     } else {
-      setSelectedIds(paginatedScans.map((s) => s.id))
+      dispatch(setSelectedIds(paginatedScans.map((s) => s.id)))
     }
   }
 
   const toggleSelect = (id: number) => {
-    setSelectedIds((prev) =>
-      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
-    )
+    dispatch(toggleSelectIdAction(id))
   }
 
-  const openDeleteModal = (ids: number[]) => {
-    setDeleteTargetIds(ids)
-    setDeleteError(null)
-    setDeleteModalOpen(true)
+  const openDeleteModalHandler = (ids: number[]) => {
+    dispatch(openDeleteModal(ids))
   }
 
   const handleConfirmDelete = async () => {
     if (deleteTargetIds.length === 0) return
-    setDeleteLoading(true)
-    setDeleteError(null)
+    dispatch(setDeleteLoading(true))
+    dispatch(setDeleteError(null))
     try {
       const res = await fetch("/api/scans", {
         method: "DELETE",
@@ -331,7 +349,7 @@ export default function IssuesPage() {
       const data = await res.json().catch(() => ({}))
       if (!res.ok) {
         const errMsg = data?.error ?? data?.message ?? `Delete failed (${res.status})`
-        setDeleteError(Array.isArray(errMsg) ? errMsg.join(" ") : String(errMsg))
+        dispatch(setDeleteError(Array.isArray(errMsg) ? errMsg.join(" ") : String(errMsg)))
         return
       }
       const message = data?.message ?? (data?.deleted != null ? `Deleted ${data.deleted} scan(s).` : "Deleted.")
@@ -343,63 +361,31 @@ export default function IssuesPage() {
       } else {
         toast.success(message)
       }
-      const deletedSet = new Set(deleteTargetIds)
-      const newScans = scansState.scans.filter((s) => !deletedSet.has(s.id))
-      setScansState((prev) => ({ ...prev, scans: newScans }))
+      dispatch(removeScansByIds(deleteTargetIds))
+      const newScans = store.getState().issues.scans
       setCachedScans(orgKey, newScans)
-      setDeleteModalOpen(false)
-      setSelectedIds((prev) => prev.filter((id) => !deletedSet.has(id)))
+      dispatch(closeDeleteModal())
     } finally {
-      setDeleteLoading(false)
+      dispatch(setDeleteLoading(false))
     }
   }
 
   useEffect(() => {
-    const cached = currentPage === 1 ? getCachedScansOrDeriveFromAll(orgKey) : null
-    if (cached != null && currentPage === 1) {
-      setScansState({ loading: false, scans: cached, error: null })
+    if (allowedOrgIds.length === 0) {
+      dispatch(setScansFromCache([]))
       return
     }
-    let aborted = false
-    setScansState((prev) => ({ ...prev, loading: true, error: null }))
-    const params = new URLSearchParams({ issues_only: "true", page: String(currentPage) })
-    if (orgKey) params.set("org_id", orgKey)
-    const url = `/api/scans?${params.toString()}`
-    fetch(url, { method: "GET", headers: { Accept: "application/json" }, cache: "default" })
-      .then((res) => res.json().catch(() => ({})))
-      .then((data) => {
-        if (aborted) return
-        const currentAllowedIds = allowedOrgIdsRef.current
-        if (data?.error) {
-          const errMsg = Array.isArray(data.error) ? data.error.join(" ") : String(data.error)
-          setScansState({ loading: false, scans: [], error: errMsg })
-          return
-        }
-        const rawList = Array.isArray(data)
-          ? data
-          : Array.isArray(data?.data)
-            ? data.data
-            : Array.isArray(data?.scans)
-              ? data.scans
-              : []
-        const list =
-          currentAllowedIds.length > 0
-            ? rawList.filter((s: Record<string, unknown>) => itemBelongsToOrgIds(s, currentAllowedIds))
-            : rawList
-        if (currentPage === 1) setCachedScans(orgKey, list)
-        setScansState({ loading: false, scans: list, error: null })
-      })
-      .catch((err) => {
-        if (!aborted) {
-          setScansState({
-            loading: false,
-            scans: [],
-            error: err?.message ?? "Failed to load scans",
-          })
-        }
-      })
-    return () => { aborted = true }
-  }, [orgKey, currentPage])
+    const cached = getCachedScansOrDeriveFromAll(orgKey)
+    if (cached != null && cached.length > 0) {
+      dispatch(setScansFromCache(cached))
+      return
+    }
+    dispatch(fetchScans({ orgKey, allowedOrgIds }))
+  }, [orgKey, allowedOrgIds, dispatch])
+
+  useEffect(() => {
+    if (scans.length > 0) setCachedScans(orgKey, scans)
+  }, [orgKey, scans])
 
   return (
     <div className="flex min-h-screen w-full min-w-0">
@@ -426,7 +412,7 @@ export default function IssuesPage() {
               {canDeleteIssue && selectedIds.length > 0 && (
                 <Button
                   variant="destructive"
-                  onClick={() => openDeleteModal(selectedIds)}
+                  onClick={() => openDeleteModalHandler(selectedIds)}
                 >
                   <Trash2 className="mr-2 h-4 w-4" />
                   Delete selected ({selectedIds.length})
@@ -446,7 +432,7 @@ export default function IssuesPage() {
                 <Input
                   placeholder="Search by asset (domain, IP, hostname...)"
                   value={assetSearch}
-                  onChange={(e) => setAssetSearch(e.target.value)}
+                  onChange={(e) => dispatch(setAssetSearchAction(e.target.value))}
                   className="h-11 pl-9"
                 />
               </div>
@@ -475,8 +461,10 @@ export default function IssuesPage() {
                             <Checkbox
                               checked={issueTypeFilter.includes(type)}
                               onCheckedChange={(checked) => {
-                                setIssueTypeFilter((prev) =>
-                                  checked ? [...prev, type] : prev.filter((t) => t !== type)
+                                dispatch(
+                                  setIssueTypeFilterAction(
+                                    checked ? [...issueTypeFilter, type] : issueTypeFilter.filter((t) => t !== type)
+                                  )
                                 )
                               }}
                             />
@@ -487,7 +475,7 @@ export default function IssuesPage() {
                     </div>
                   </PopoverContent>
                 </Popover>
-                <Select value={assetTypeFilter} onValueChange={setAssetTypeFilter}>
+                <Select value={assetTypeFilter} onValueChange={(v) => dispatch(setAssetTypeFilterAction(v))}>
                   <SelectTrigger className="h-9 w-[160px]">
                     <SelectValue placeholder="Asset type" />
                   </SelectTrigger>
@@ -503,7 +491,7 @@ export default function IssuesPage() {
               </div>
             </div>
             <div className="flex flex-wrap items-center gap-2">
-                <Select value={exposureVectorFilter} onValueChange={setExposureVectorFilter}>
+                <Select value={exposureVectorFilter} onValueChange={(v) => dispatch(setExposureVectorFilterAction(v))}>
                   <SelectTrigger className="h-9 w-[180px]">
                     <Filter className="mr-2 h-3.5 w-3.5 text-muted-foreground" />
                     <SelectValue placeholder="Exposure vector" />
@@ -517,7 +505,7 @@ export default function IssuesPage() {
                     ))}
                   </SelectContent>
                 </Select>
-                <Select value={severityFilter} onValueChange={setSeverityFilter}>
+                <Select value={severityFilter} onValueChange={(v) => dispatch(setSeverityFilterAction(v))}>
                   <SelectTrigger className="h-9 w-[160px]">
                     <SelectValue placeholder="Severity" />
                   </SelectTrigger>
@@ -529,7 +517,7 @@ export default function IssuesPage() {
                     ))}
                   </SelectContent>
                 </Select>
-                <Select value={statusFilter} onValueChange={setStatusFilter}>
+                <Select value={statusFilter} onValueChange={(v) => dispatch(setStatusFilterAction(v))}>
                   <SelectTrigger className="h-9 w-[150px]">
                     <SelectValue placeholder="Status" />
                   </SelectTrigger>
@@ -546,7 +534,7 @@ export default function IssuesPage() {
                   <Input
                     type="date"
                     value={dateFrom}
-                    onChange={(e) => setDateFrom(e.target.value)}
+                    onChange={(e) => dispatch(setDateFromAction(e.target.value))}
                     className="h-9 w-[140px]"
                     placeholder="From"
                   />
@@ -554,7 +542,7 @@ export default function IssuesPage() {
                   <Input
                     type="date"
                     value={dateTo}
-                    onChange={(e) => setDateTo(e.target.value)}
+                    onChange={(e) => dispatch(setDateToAction(e.target.value))}
                     className="h-9 w-[140px]"
                     placeholder="To"
                   />
@@ -563,16 +551,7 @@ export default function IssuesPage() {
                   variant="ghost"
                   size="sm"
                   className="h-9 text-xs"
-                  onClick={() => {
-                    setAssetSearch("")
-                    setIssueTypeFilter([])
-                    setExposureVectorFilter("All")
-                    setSeverityFilter("All")
-                    setStatusFilter("All")
-                    setAssetTypeFilter("All")
-                    setDateFrom("")
-                    setDateTo("")
-                  }}
+                  onClick={() => dispatch(resetFilters())}
                 >
                   Reset
                 </Button>
@@ -807,7 +786,7 @@ export default function IssuesPage() {
                                         className="h-8 w-8 text-destructive hover:text-destructive hover:bg-destructive/10"
                                         onClick={(e) => {
                                           e.stopPropagation()
-                                          openDeleteModal([scan.id])
+                                          openDeleteModalHandler([scan.id])
                                         }}
                                       >
                                         <Trash2 className="h-4 w-4" />
@@ -834,57 +813,55 @@ export default function IssuesPage() {
                         ? "0 findings with scores"
                         : `Showing ${startIndex + 1} to ${Math.min(endIndex, totalForPagination)} of ${totalForPagination.toLocaleString()} results`}
                 </div>
-                {(totalForPagination > itemsPerPage || totalPages > 1) && (
-                  <div className="flex items-center gap-2">
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={() => setCurrentPage((prev) => Math.max(1, prev - 1))}
-                      disabled={currentPage === 1 || totalPages === 0}
-                      className="h-8"
-                    >
-                      <ChevronLeft className="mr-1 h-4 w-4" />
-                      Previous
-                    </Button>
-                    <div className="flex items-center gap-1">
-                      {Array.from({ length: Math.min(5, Math.max(1, totalPages)) }, (_, i) => {
-                        const pagesToShow = Math.max(1, totalPages)
-                        let pageNum: number
-                        if (pagesToShow <= 5) {
-                          pageNum = i + 1
-                        } else if (currentPage <= 3) {
-                          pageNum = i + 1
-                        } else if (currentPage >= pagesToShow - 2) {
-                          pageNum = pagesToShow - 4 + i
-                        } else {
-                          pageNum = currentPage - 2 + i
-                        }
-                        return (
-                          <Button
-                            key={pageNum}
-                            variant={currentPage === pageNum ? "default" : "outline"}
-                            size="sm"
-                            onClick={() => setCurrentPage(pageNum)}
-                            disabled={totalPages === 0}
-                            className="h-8 w-8 p-0"
-                          >
-                            {pageNum}
-                          </Button>
-                        )
-                      })}
-                    </div>
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={() => setCurrentPage((prev) => Math.min(Math.max(1, totalPages), prev + 1))}
-                      disabled={currentPage === totalPages || totalPages === 0}
-                      className="h-8"
-                    >
-                      Next
-                      <ChevronRight className="ml-1 h-4 w-4" />
-                    </Button>
+                <div className="flex items-center gap-2">
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => dispatch(setCurrentPage(Math.max(1, currentPage - 1)))}
+                    disabled={currentPage === 1 || totalPages === 0}
+                    className="h-8"
+                  >
+                    <ChevronLeft className="mr-1 h-4 w-4" />
+                    Previous
+                  </Button>
+                  <div className="flex items-center gap-1">
+                    {Array.from({ length: Math.min(5, Math.max(1, totalPages)) }, (_, i) => {
+                      const pagesToShow = Math.max(1, totalPages)
+                      let pageNum: number
+                      if (pagesToShow <= 5) {
+                        pageNum = i + 1
+                      } else if (currentPage <= 3) {
+                        pageNum = i + 1
+                      } else if (currentPage >= pagesToShow - 2) {
+                        pageNum = pagesToShow - 4 + i
+                      } else {
+                        pageNum = currentPage - 2 + i
+                      }
+                      return (
+                        <Button
+                          key={pageNum}
+                          variant={currentPage === pageNum ? "default" : "outline"}
+                          size="sm"
+                          onClick={() => dispatch(setCurrentPage(pageNum))}
+                          disabled={totalPages === 0}
+                          className="h-8 w-8 p-0"
+                        >
+                          {pageNum}
+                        </Button>
+                      )
+                    })}
                   </div>
-                )}
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => dispatch(setCurrentPage(Math.min(Math.max(1, totalPages), currentPage + 1)))}
+                    disabled={currentPage === totalPages || totalPages === 0}
+                    className="h-8"
+                  >
+                    Next
+                    <ChevronRight className="ml-1 h-4 w-4" />
+                  </Button>
+                </div>
               </div>
             </CardContent>
           </Card>
@@ -892,9 +869,8 @@ export default function IssuesPage() {
           <DeleteConfirmationModal
             isOpen={deleteModalOpen}
             onClose={() => {
-              setDeleteModalOpen(false)
-              setDeleteTargetIds([])
-              setDeleteError(null)
+              dispatch(closeDeleteModal())
+              dispatch(setDeleteError(null))
             }}
             onConfirm={handleConfirmDelete}
             title={deleteTargetIds.length === 1 ? "Delete finding?" : `Delete ${deleteTargetIds.length} findings?`}

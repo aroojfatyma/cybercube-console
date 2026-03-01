@@ -11,17 +11,18 @@ function scanHasScore(scan: { finding_score?: string | number | null }): boolean
 }
 
 /**
- * When issues_only=true: fetch jobs-server pages and return one UI page (50 items with score).
- * Supports page=1 (first 50), page=2 (next 50), etc.
+ * When issues_only=true: fetch jobs-server until we have collected up to scanLimit items with score, then return the requested UI page slice.
  */
-const ISSUES_ONLY_PAGE_SIZE = 50
+const ISSUES_ONLY_PAGE_SIZE = 100 // UI: items per page
+const DEFAULT_QUERY_LIMIT = 100 // default max scans to fetch when limit not provided
 const JOBS_SERVER_PAGE_SIZE = 100
-const MAX_SERVER_PAGES = 100 // safety: stop after this many backend pages
+const MAX_SERVER_PAGES = 200 // safety: stop after this many backend pages
 
 async function fetchIssuesOnlyPage(
   request: NextRequest,
   orgIdValid: string | null,
-  page: number
+  page: number,
+  scanLimit: number
 ): Promise<{ data: unknown[]; total: number; page: number; limit: number }> {
   const pageNum = Math.max(1, page)
   const skip = (pageNum - 1) * ISSUES_ONLY_PAGE_SIZE
@@ -34,7 +35,8 @@ async function fetchIssuesOnlyPage(
   const allWithScore: unknown[] = []
   let serverPage = 1
 
-  while (allWithScore.length < skip + ISSUES_ONLY_PAGE_SIZE && serverPage <= MAX_SERVER_PAGES) {
+  // Call backend page 1, then page 2, then 3, ... until no more data; collect every item with score
+  while (serverPage <= MAX_SERVER_PAGES) {
     const params = new URLSearchParams()
     if (orgIdValid != null) params.set('org_id', orgIdValid)
     params.set('page', String(serverPage))
@@ -54,9 +56,11 @@ async function fetchIssuesOnlyPage(
     for (const item of list) {
       if (scanHasScore(item as { finding_score?: string | number | null })) {
         allWithScore.push(item)
+        if (allWithScore.length >= scanLimit) break
       }
     }
-    if (list.length < JOBS_SERVER_PAGE_SIZE) break
+    // Stop when we have enough or backend has no more data.
+    if (list.length === 0 || allWithScore.length >= scanLimit) break
     serverPage++
   }
 
@@ -72,7 +76,7 @@ async function fetchIssuesOnlyPage(
 /**
  * Proxy GET /api/scans to the jobs-server scans API.
  * Query params: org_id (optional), page (1-based), limit (default 20, max 100).
- * When issues_only=true: returns first 50 items that have a finding_score, fetching next pages until 50 or done.
+ * When issues_only=true: query param limit (default 100) caps how many scans with finding_score are fetched; 100 per UI page.
  * Returns { data, total, page, limit }.
  */
 export async function GET(request: NextRequest) {
@@ -86,7 +90,9 @@ export async function GET(request: NextRequest) {
     try {
       const pageRaw = searchParams.get('page') ?? '1'
       const page = Math.max(1, parseInt(pageRaw, 10) || 1)
-      const body = await fetchIssuesOnlyPage(request, orgIdValid, page)
+      const limitRaw = searchParams.get('limit') ?? String(DEFAULT_QUERY_LIMIT)
+      const queryLimit = Math.max(1, Math.min(500, parseInt(limitRaw, 10) || DEFAULT_QUERY_LIMIT))
+      const body = await fetchIssuesOnlyPage(request, orgIdValid, page, queryLimit)
       return NextResponse.json(body, {
         status: 200,
         headers: { 'Cache-Control': 'public, s-maxage=60, stale-while-revalidate=120' },
