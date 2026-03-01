@@ -1,0 +1,184 @@
+import { createSlice, createAsyncThunk, PayloadAction } from '@reduxjs/toolkit'
+import type { RootState } from '../index'
+
+export type DashboardAssetCounts = {
+  domains: number
+  hosts: number
+  ips: number
+  portsServices: number
+  totalFour: number
+  total: number
+}
+
+export type KeyMetrics = {
+  totalIssues: number
+  assetsWithActiveIssues: number
+  assetsWithCriticalIssues: number
+  inProgressCount: number
+  completedLast7Days: number
+  issueCountByDay: { date: string; label: string; count: number }[]
+}
+
+export type SeverityCounts = {
+  critical: number
+  high: number
+  medium: number
+  low: number
+  info: number
+}
+
+export type DashboardData = {
+  assetCounts: DashboardAssetCounts
+  keyMetrics: KeyMetrics
+  severityCounts: SeverityCounts
+  issueTypeCounts: Record<string, number>
+  totalIssues: number
+}
+
+const defaultAssetCounts: DashboardAssetCounts = {
+  domains: 0,
+  hosts: 0,
+  ips: 0,
+  portsServices: 0,
+  totalFour: 0,
+  total: 0,
+}
+
+const defaultKeyMetrics: KeyMetrics = {
+  totalIssues: 0,
+  assetsWithActiveIssues: 0,
+  assetsWithCriticalIssues: 0,
+  inProgressCount: 0,
+  completedLast7Days: 0,
+  issueCountByDay: [],
+}
+
+const defaultSeverityCounts: SeverityCounts = {
+  critical: 0,
+  high: 0,
+  medium: 0,
+  low: 0,
+  info: 0,
+}
+
+const defaultDashboardData: DashboardData = {
+  assetCounts: defaultAssetCounts,
+  keyMetrics: defaultKeyMetrics,
+  severityCounts: defaultSeverityCounts,
+  issueTypeCounts: {},
+  totalIssues: 0,
+}
+
+const CACHE_TTL_MS = 60_000
+
+interface DashboardState {
+  /** Cached data per org key; empty string = all orgs */
+  dataByOrgKey: Record<string, { data: DashboardData; ts: number }>
+  loading: boolean
+  error: string | null
+  /** Org key we are currently loading (if any) */
+  loadingOrgKey: string | null
+}
+
+const initialState: DashboardState = {
+  dataByOrgKey: {},
+  loading: false,
+  error: null,
+  loadingOrgKey: null,
+}
+
+/** Dedupe in-flight requests: multiple dispatches for same orgKey share one fetch. */
+const inFlightByOrgKey = new Map<string, Promise<DashboardData>>()
+
+export const fetchDashboardData = createAsyncThunk<
+  DashboardData,
+  string,
+  { state: RootState }
+>(
+  'dashboard/fetch',
+  async (orgKey: string, { getState }) => {
+    const existing = inFlightByOrgKey.get(orgKey)
+    if (existing) return existing
+
+    const promise = (async (): Promise<DashboardData> => {
+      const url = orgKey ? `/api/dashboard?org_id=${encodeURIComponent(orgKey)}` : '/api/dashboard'
+      const token = getState().auth?.token ?? null
+      const headers: HeadersInit = { Accept: 'application/json' }
+      if (token) (headers as Record<string, string>)['Authorization'] = `Bearer ${token}`
+      const res = await fetch(url, { method: 'GET', headers, credentials: 'include' })
+      const json = await res.json().catch(() => ({}))
+      if (!res.ok) throw new Error((json as { error?: string })?.error ?? 'Failed to load dashboard')
+      return {
+        assetCounts: (json as { assetCounts?: DashboardAssetCounts }).assetCounts ?? defaultAssetCounts,
+        keyMetrics: (json as { keyMetrics?: KeyMetrics }).keyMetrics ?? defaultKeyMetrics,
+        severityCounts: (json as { severityCounts?: SeverityCounts }).severityCounts ?? defaultSeverityCounts,
+        issueTypeCounts: (json as { issueTypeCounts?: Record<string, number> }).issueTypeCounts ?? {},
+        totalIssues: Number((json as { totalIssues?: number }).totalIssues) ?? 0,
+      }
+    })()
+    inFlightByOrgKey.set(orgKey, promise)
+    try {
+      return await promise
+    } finally {
+      inFlightByOrgKey.delete(orgKey)
+    }
+  }
+)
+
+const dashboardSlice = createSlice({
+  name: 'dashboard',
+  initialState,
+  reducers: {
+    clearDashboardCache: (state) => {
+      state.dataByOrgKey = {}
+      state.error = null
+    },
+  },
+  extraReducers: (builder) => {
+    builder
+      .addCase(fetchDashboardData.pending, (state, action) => {
+        state.loading = true
+        state.error = null
+        state.loadingOrgKey = action.meta.arg
+      })
+      .addCase(fetchDashboardData.fulfilled, (state, action) => {
+        state.loading = false
+        state.loadingOrgKey = null
+        state.error = null
+        const orgKey = action.meta.arg
+        state.dataByOrgKey[orgKey] = { data: action.payload, ts: Date.now() }
+      })
+      .addCase(fetchDashboardData.rejected, (state, action) => {
+        state.loading = false
+        state.loadingOrgKey = null
+        state.error = action.error.message ?? 'Failed to load dashboard'
+      })
+  },
+})
+
+export const { clearDashboardCache } = dashboardSlice.actions
+export default dashboardSlice.reducer
+
+/** Selector: get dashboard data for orgKey, or default. Prefer cached if fresh. */
+export function selectDashboardData(orgKey: string): (state: RootState) => DashboardData {
+  return (state: RootState) => {
+    const entry = state.dashboard?.dataByOrgKey?.[orgKey]
+    if (entry && Date.now() - entry.ts < CACHE_TTL_MS) return entry.data
+    return defaultDashboardData
+  }
+}
+
+/** Selector: is dashboard loading for this orgKey? */
+export function selectDashboardLoading(orgKey: string): (state: RootState) => boolean {
+  return (state: RootState) =>
+    state.dashboard?.loading === true && state.dashboard?.loadingOrgKey === orgKey
+}
+
+export function selectDashboardError(state: RootState): string | null {
+  return state.dashboard?.error ?? null
+}
+
+/** Selector: raw cache entry for orgKey (for TTL check in hook). */
+export function selectDashboardEntry(orgKey: string): (state: RootState) => { data: DashboardData; ts: number } | null {
+  return (state: RootState) => state.dashboard?.dataByOrgKey?.[orgKey] ?? null
+}
