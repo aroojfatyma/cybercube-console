@@ -4,20 +4,6 @@ import { createContext, type ReactNode, useContext, useMemo, useState, useEffect
 
 const SHARED_SELECTED_ORGS_STORAGE_KEY = "shared.selectedOrganizations"
 
-function getInitialSelectedOrganizations(): string[] {
-  if (typeof window === "undefined") return []
-  try {
-    const stored = window.localStorage.getItem(SHARED_SELECTED_ORGS_STORAGE_KEY)
-    if (stored) {
-      const parsed = JSON.parse(stored) as string[]
-      if (Array.isArray(parsed)) return parsed
-    }
-  } catch {
-    // ignore
-  }
-  return []
-}
-
 type CubeSightUIContextValue = {
   selectedOrganizations: string[]
   setSelectedOrganizations: (ids: string[]) => void
@@ -26,7 +12,23 @@ type CubeSightUIContextValue = {
 const CubeSightUIContext = createContext<CubeSightUIContextValue | undefined>(undefined)
 
 export function CubeSightUIProvider({ children }: { children: ReactNode }) {
-  const [selectedOrganizations, setSelectedOrganizations] = useState<string[]>(getInitialSelectedOrganizations)
+  const [selectedOrganizations, setSelectedOrganizations] = useState<string[]>([])
+
+  // Load persisted selected organizations from localStorage on mount
+  useEffect(() => {
+    if (typeof window === "undefined") return
+    try {
+      const stored = window.localStorage.getItem(SHARED_SELECTED_ORGS_STORAGE_KEY)
+      if (stored) {
+        const parsed = JSON.parse(stored) as string[]
+        if (Array.isArray(parsed)) {
+          setSelectedOrganizations(parsed)
+        }
+      }
+    } catch (error) {
+      console.error("Failed to load selected organizations", error)
+    }
+  }, [])
 
   // Persist selected organizations to localStorage
   useEffect(() => {
