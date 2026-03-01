@@ -69,7 +69,7 @@ const defaultDashboardData: DashboardData = {
   totalIssues: 0,
 }
 
-const CACHE_TTL_MS = 60_000
+const CACHE_TTL_MS = 5 * 60 * 1000 // 5 minutes – reuse cache when switching orgs
 
 interface DashboardState {
   /** Cached data per org key; empty string = all orgs */
@@ -87,21 +87,34 @@ const initialState: DashboardState = {
   loadingOrgKey: null,
 }
 
+export type FetchDashboardPayload = {
+  /** org_id (string) for drp-be assets */
+  orgKey: string
+  /** numeric org id for jobs-server scans/issues; when set, sent as org_id_numeric */
+  orgKeyNumeric?: string
+}
+
 /** Dedupe in-flight requests: multiple dispatches for same orgKey share one fetch. */
 const inFlightByOrgKey = new Map<string, Promise<DashboardData>>()
 
 export const fetchDashboardData = createAsyncThunk<
   DashboardData,
-  string,
+  FetchDashboardPayload | string,
   { state: RootState }
 >(
   'dashboard/fetch',
-  async (orgKey: string, { getState }) => {
+  async (payload, { getState }) => {
+    const orgKey = typeof payload === 'string' ? payload : payload.orgKey
+    const orgKeyNumeric = typeof payload === 'string' ? undefined : payload.orgKeyNumeric
     const existing = inFlightByOrgKey.get(orgKey)
     if (existing) return existing
 
     const promise = (async (): Promise<DashboardData> => {
-      const url = orgKey ? `/api/dashboard?org_id=${encodeURIComponent(orgKey)}` : '/api/dashboard'
+      const params = new URLSearchParams()
+      if (orgKey) params.set('org_id', orgKey)
+      if (orgKeyNumeric) params.set('org_id_numeric', orgKeyNumeric)
+      const qs = params.toString()
+      const url = qs ? `/api/dashboard?${qs}` : '/api/dashboard'
       const token = getState().auth?.token ?? null
       const headers: HeadersInit = { Accept: 'application/json' }
       if (token) (headers as Record<string, string>)['Authorization'] = `Bearer ${token}`
@@ -139,13 +152,13 @@ const dashboardSlice = createSlice({
       .addCase(fetchDashboardData.pending, (state, action) => {
         state.loading = true
         state.error = null
-        state.loadingOrgKey = action.meta.arg
+        state.loadingOrgKey = typeof action.meta.arg === 'string' ? action.meta.arg : action.meta.arg.orgKey
       })
       .addCase(fetchDashboardData.fulfilled, (state, action) => {
         state.loading = false
         state.loadingOrgKey = null
         state.error = null
-        const orgKey = action.meta.arg
+        const orgKey = typeof action.meta.arg === 'string' ? action.meta.arg : action.meta.arg.orgKey
         state.dataByOrgKey[orgKey] = { data: action.payload, ts: Date.now() }
       })
       .addCase(fetchDashboardData.rejected, (state, action) => {
@@ -159,11 +172,11 @@ const dashboardSlice = createSlice({
 export const { clearDashboardCache } = dashboardSlice.actions
 export default dashboardSlice.reducer
 
-/** Selector: get dashboard data for orgKey, or default. Prefer cached if fresh. */
+/** Selector: get dashboard data for orgKey. Returns cached data when available (even if stale) so UI shows instantly when switching orgs. */
 export function selectDashboardData(orgKey: string): (state: RootState) => DashboardData {
   return (state: RootState) => {
     const entry = state.dashboard?.dataByOrgKey?.[orgKey]
-    if (entry && Date.now() - entry.ts < CACHE_TTL_MS) return entry.data
+    if (entry) return entry.data
     return defaultDashboardData
   }
 }

@@ -1,11 +1,10 @@
 "use client"
 
-import { useEffect, useMemo, useRef } from "react"
+import { useEffect, useMemo } from "react"
 import { useCubeSightUI } from "@/hooks/use-cubesight-ui"
 import { useOrganizations } from "@/hooks/use-organizations"
 import { useAppDispatch, useAppSelector } from "@/store/hooks"
 import {
-  clearDashboardCache,
   fetchDashboardData,
   selectDashboardData,
   selectDashboardLoading,
@@ -14,7 +13,7 @@ import {
   type DashboardData,
 } from "@/store/slices/dashboardSlice"
 
-const CACHE_TTL_MS = 60_000
+const CACHE_TTL_MS = 5 * 60 * 1000 // 5 minutes – avoid refetch when switching back to same org or "all orgs"
 
 export type { DashboardData } from "@/store/slices/dashboardSlice"
 export type { DashboardAssetCounts, KeyMetrics, SeverityCounts } from "@/store/slices/dashboardSlice"
@@ -33,36 +32,28 @@ export function useDashboardData(): {
   const { selectedOrganizations } = useCubeSightUI()
   const { organizations } = useOrganizations()
 
-  const orgKey = useMemo(() => {
-    if (selectedOrganizations.length !== 1) return ""
+  // orgKey = string id (org_id) for drp-be assets; orgKeyNumeric = numeric id for jobs-server issues (same dashboard API).
+  const { orgKey, orgKeyNumeric } = useMemo(() => {
+    if (selectedOrganizations.length !== 1) return { orgKey: "", orgKeyNumeric: undefined as string | undefined }
     const selectedId = selectedOrganizations[0]
     const org = organizations.find((o) => o.id === selectedId || String(o.numericId) === selectedId)
-    const num = org?.numericId ?? (Number.isFinite(Number(selectedId)) ? Number(selectedId) : null)
-    return num != null && Number.isFinite(num) ? String(num) : selectedId
+    const orgKey = org?.id ?? selectedId ?? ""
+    const orgKeyNumeric = org?.numericId != null && Number.isFinite(org.numericId) ? String(org.numericId) : undefined
+    return { orgKey, orgKeyNumeric }
   }, [selectedOrganizations, organizations])
 
   const data = useAppSelector((state) => selectDashboardData(orgKey)(state))
   const loading = useAppSelector((state) => selectDashboardLoading(orgKey)(state))
   const error = useAppSelector(selectDashboardError)
   const entry = useAppSelector((state) => selectDashboardEntry(orgKey)(state))
-  const prevOrgKeyRef = useRef<string | undefined>(undefined)
 
-  // Clear dashboard cache when organization changes so risk profile and dashboard refetch for the new org.
+  // Refetch only when no cache or cache is stale (past TTL). Cached data is always shown by selector so UI is instant when switching orgs.
   useEffect(() => {
-    const prev = prevOrgKeyRef.current
-    prevOrgKeyRef.current = orgKey
-    if (prev !== undefined && prev !== orgKey) {
-      dispatch(clearDashboardCache())
-    }
-  }, [orgKey, dispatch])
-
-  // Dispatch as soon as we need data for current orgKey; don't block on loading so UI can update
-  // immediately when the response arrives (avoids delay from waiting on a stale loading state).
-  useEffect(() => {
-    const cached = entry && Date.now() - entry.ts < CACHE_TTL_MS
-    if (cached) return
-    dispatch(fetchDashboardData(orgKey))
-  }, [orgKey, dispatch, entry?.ts])
+    if (loading) return
+    const hasFreshCache = entry && Date.now() - entry.ts < CACHE_TTL_MS
+    if (hasFreshCache) return
+    dispatch(fetchDashboardData(orgKeyNumeric != null ? { orgKey, orgKeyNumeric } : orgKey))
+  }, [orgKey, orgKeyNumeric, dispatch, entry?.ts, loading])
 
   return { data, loading, error }
 }
