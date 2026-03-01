@@ -23,65 +23,54 @@ const getScoreBadgeClass = (s: number) => {
 }
 
 export interface RiskDNAChartProps {
-  /** Critical issue count; shown when > 0 */
-  criticalCount?: number
-  /** High issue count; shown when criticalCount is 0 */
-  highCount?: number
-  /** Posture score 0–100 (used only for ring color when showing counts) */
+  /** Posture score 0–100 derived from scan severity counts */
   score?: number
-  /** Highest severity present (used for label when showing high count) */
+  /** When 0, display reflects highest severity (e.g. High) instead of Critical */
+  criticalCount?: number
+  /** Highest severity present (e.g. "High", "Medium"). Used when criticalCount is 0. */
   highestSeverity?: string | null
 }
 
-/** Show critical count if > 0, else high count. Label and color match the shown severity. */
-function getDisplayCountAndLabel(
-  criticalCount: number,
-  highCount: number,
+/** When critical is 0, show score and label for the actual highest severity (e.g. High Risk). */
+function getDisplayScoreAndLabel(
   score: number,
+  criticalCount: number,
   highestSeverity: string | null | undefined
-): { displayCount: number; label: string; color: string; badgeClass: string } {
-  if (criticalCount > 0) {
-    return {
-      displayCount: criticalCount,
-      label: "Critical Risk",
-      color: "var(--destructive)",
-      badgeClass: "bg-destructive/10 border-destructive/20 text-destructive",
-    }
+): { displayScore: number; label: string } {
+  if (criticalCount > 0 || !highestSeverity) {
+    return { displayScore: score, label: getScoreLabel(score) }
   }
-  return {
-    displayCount: highCount,
-    label: highCount > 0 ? "High Risk" : "High",
-    color: highCount > 0 ? "#f97316" : getScoreColor(score),
-    badgeClass: highCount > 0 ? "bg-orange-500/10 border-orange-500/20 text-orange-500" : getScoreBadgeClass(score),
-  }
+  const h = highestSeverity.toLowerCase()
+  if (h === "high") return { displayScore: 45, label: "High Risk" }
+  if (h === "medium") return { displayScore: 70, label: "Moderate Security" }
+  if (h === "low" || h === "info") return { displayScore: 85, label: "Strong Security" }
+  return { displayScore: score, label: getScoreLabel(score) }
 }
 
 export function RiskDNAChart({
-  criticalCount = 0,
-  highCount = 0,
   score = 100,
+  criticalCount = 0,
   highestSeverity = null,
 }: RiskDNAChartProps) {
-  const { displayCount, label, color, badgeClass } = getDisplayCountAndLabel(
-    criticalCount,
-    highCount,
+  const { displayScore, label } = getDisplayScoreAndLabel(
     score,
+    criticalCount,
     highestSeverity
   )
+  const color = getScoreColor(displayScore)
+  const badgeClass = getScoreBadgeClass(displayScore)
 
   return (
     <div className="dashboard-card flex flex-col items-center justify-center min-h-[400px] w-full max-w-[340px] mx-auto">
       <div className="relative flex items-center justify-center w-[280px] h-[280px] sm:w-[300px] sm:h-[300px]">
         <div className="absolute inset-0 flex flex-col items-center justify-center z-10">
           <span className="text-5xl sm:text-6xl md:text-7xl font-semibold tracking-tight tabular-nums text-foreground">
-            {displayCount}
+            {displayScore}
           </span>
           <span className={`mt-2 inline-block rounded-full border px-2.5 py-1 text-xs font-medium ${badgeClass}`}>
             {label}
           </span>
-          <span className="text-[10px] text-muted-foreground mt-1.5 uppercase tracking-wider">
-            {criticalCount > 0 ? "Critical" : "High"}
-          </span>
+          <span className="text-[10px] text-muted-foreground mt-1.5 uppercase tracking-wider">Posture</span>
         </div>
 
         <div
