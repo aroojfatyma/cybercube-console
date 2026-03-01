@@ -50,7 +50,7 @@ import { store } from "@/store"
 import { apiClient } from "@/lib/api-client"
 import { cn } from "@/lib/utils"
 import type { Scan } from "./types"
-import { getCachedScansOrDeriveFromAll, setCachedScans } from "./scans-cache"
+import { clearCachedScans, getCachedScansOrDeriveFromAll, setCachedScans } from "./scans-cache"
 import { DeleteConfirmationModal } from "@/components/shared/delete-confirmation-modal"
 import { toast } from "sonner"
 import { scanHasScore } from "./utils"
@@ -280,6 +280,7 @@ export default function IssuesPage() {
   )
 
   useEffect(() => {
+    clearCachedScans()
     dispatch(setOrgKey(orgKey))
     dispatch(resetFilters())
   }, [orgKey, dispatch])

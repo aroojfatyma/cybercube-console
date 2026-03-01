@@ -214,7 +214,15 @@ const issuesSlice = createSlice({
       state.profileUserType = action.payload
     },
     setOrgKey: (state, action: PayloadAction<string>) => {
-      state.orgKey = action.payload
+      const newKey = action.payload
+      if (state.orgKey !== newKey) {
+        state.scans = []
+        state.total = null
+        state.error = null
+        state.selectedIds = []
+        state.currentPage = 1
+      }
+      state.orgKey = newKey
     },
     removeScansByIds: (state, action: PayloadAction<number[]>) => {
       const set = new Set(action.payload)
