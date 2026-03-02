@@ -57,14 +57,14 @@ const getApiEndpoint = (assetType: AssetType): string => {
   return endpointMap[assetType] || "cs-domains"
 }
 
-// Map asset types to API client methods
-const getApiMethods = (assetType: AssetType) => {
+// Map asset types to API client methods. Pass orgId so API returns org-scoped data and total for tab counts.
+const getApiMethods = (assetType: AssetType, orgId?: string) => {
   const endpoint = getApiEndpoint(assetType)
   
   switch (assetType) {
     case "domains":
       return {
-        getAll: () => apiClient.getDomains(),
+        getAll: () => apiClient.getDomains(orgId),
         getOne: (id: number) => apiClient.getDomain(id),
         create: (data: any) => apiClient.createDomain(data),
         update: (id: number, data: any) => apiClient.updateDomain(id, data),
@@ -72,7 +72,7 @@ const getApiMethods = (assetType: AssetType) => {
       }
     case "hosts":
       return {
-        getAll: () => apiClient.getHostnames(),
+        getAll: () => apiClient.getHostnames(orgId),
         getOne: (id: number) => apiClient.getHostname(id),
         create: (data: any) => apiClient.createHostname(data),
         update: (id: number, data: any) => apiClient.updateHostname(id, data),
@@ -80,7 +80,7 @@ const getApiMethods = (assetType: AssetType) => {
       }
     case "ips":
       return {
-        getAll: () => apiClient.getIps(),
+        getAll: () => apiClient.getIps(orgId),
         getOne: (id: number) => apiClient.getIp(id),
         create: (data: any) => apiClient.createIp(data),
         update: (id: number, data: any) => apiClient.updateIp(id, data),
@@ -88,7 +88,7 @@ const getApiMethods = (assetType: AssetType) => {
       }
     case "portsServices":
       return {
-        getAll: () => apiClient.getOpenPorts(),
+        getAll: () => apiClient.getOpenPorts(orgId),
         getOne: (id: number) => apiClient.getOpenPort(id),
         create: (data: any) => apiClient.createOpenPort(data),
         update: (id: number, data: any) => apiClient.updateOpenPort(id, data),
@@ -96,7 +96,7 @@ const getApiMethods = (assetType: AssetType) => {
       }
     case "certificates":
       return {
-        getAll: () => apiClient.getCertificates(),
+        getAll: () => apiClient.getCertificates(orgId),
         getOne: (id: number) => apiClient.getCertificate(id),
         create: (data: any) => apiClient.createCertificate(data),
         update: (id: number, data: any) => apiClient.updateCertificate(id, data),
@@ -104,7 +104,7 @@ const getApiMethods = (assetType: AssetType) => {
       }
     case "webAssets":
       return {
-        getAll: () => apiClient.getWebsites(),
+        getAll: () => apiClient.getWebsites(orgId),
         getOne: (id: number) => apiClient.getWebsite(id),
         create: (data: any) => apiClient.createWebsite(data),
         update: (id: number, data: any) => apiClient.updateWebsite(id, data),
@@ -112,7 +112,7 @@ const getApiMethods = (assetType: AssetType) => {
       }
     case "thirdPartyWebsites":
       return {
-        getAll: () => apiClient.getThirdPartyWebsites(),
+        getAll: () => apiClient.getThirdPartyWebsites(orgId),
         getOne: (id: number) => apiClient.getThirdPartyWebsite(id),
         create: (data: any) => apiClient.createThirdPartyWebsite(data),
         update: (id: number, data: any) => apiClient.updateThirdPartyWebsite(id, data),
@@ -120,7 +120,7 @@ const getApiMethods = (assetType: AssetType) => {
       }
     case "technologies":
       return {
-        getAll: () => apiClient.getTechnologies(),
+        getAll: () => apiClient.getTechnologies(orgId),
         getOne: (id: number) => apiClient.getTechnology(id),
         create: (data: any) => apiClient.createTechnology(data),
         update: (id: number, data: any) => apiClient.updateTechnology(id, data),
@@ -128,7 +128,7 @@ const getApiMethods = (assetType: AssetType) => {
       }
     case "dns":
       return {
-        getAll: () => apiClient.getDnsRecords(),
+        getAll: () => apiClient.getDnsRecords(orgId),
         getOne: (id: number) => apiClient.getDnsRecord(id),
         create: (data: any) => apiClient.createDnsRecord(data),
         update: (id: number, data: any) => apiClient.updateDnsRecord(id, data),
@@ -136,7 +136,7 @@ const getApiMethods = (assetType: AssetType) => {
       }
     case "bins":
       return {
-        getAll: () => apiClient.getCardBins(),
+        getAll: () => apiClient.getCardBins(orgId),
         getOne: (id: number) => apiClient.getCardBin(id),
         create: (data: any) => apiClient.createCardBin(data),
         update: (id: number, data: any) => apiClient.updateCardBin(id, data),
@@ -144,7 +144,7 @@ const getApiMethods = (assetType: AssetType) => {
       }
     case "executives":
       return {
-        getAll: () => apiClient.getExecutives(),
+        getAll: () => apiClient.getExecutives(orgId),
         getOne: (id: number) => apiClient.getExecutive(id),
         create: (data: any) => apiClient.createExecutive(data),
         update: (id: number, data: any) => apiClient.updateExecutive(id, data),
@@ -152,7 +152,7 @@ const getApiMethods = (assetType: AssetType) => {
       }
     case "social":
       return {
-        getAll: () => apiClient.getSocialMediaProfiles(),
+        getAll: () => apiClient.getSocialMediaProfiles(orgId),
         getOne: (id: number) => apiClient.getSocialMediaProfile(id),
         create: (data: any) => apiClient.createSocialMediaProfile(data),
         update: (id: number, data: any) => apiClient.updateSocialMediaProfile(id, data),
@@ -160,7 +160,7 @@ const getApiMethods = (assetType: AssetType) => {
       }
     default:
       return {
-        getAll: () => apiClient.getDomains(),
+        getAll: () => apiClient.getDomains(orgId),
         getOne: (id: number) => apiClient.getDomain(id),
         create: (data: any) => apiClient.createDomain(data),
         update: (id: number, data: any) => apiClient.updateDomain(id, data),
@@ -227,8 +227,9 @@ export function useAssets<T = any>(options: UseAssetsOptions): UseAssetsReturn<T
     dispatch(setAssetsError({ assetType, error: null, orgIds: selectedOrgIds }))
 
     try {
-      // Get API methods inside the callback to avoid dependency issues
-      const apiMethods = getApiMethods(assetType)
+      // Pass first selected org so API returns org-scoped data and total (fixes tab counts when org selected)
+      const orgIdForApi = selectedOrgIds?.[0] ? String(selectedOrgIds[0]) : undefined
+      const apiMethods = getApiMethods(assetType, orgIdForApi)
       const response = await apiMethods.getAll()
       
       if (response.error) {

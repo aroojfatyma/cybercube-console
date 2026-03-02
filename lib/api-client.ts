@@ -936,7 +936,8 @@ class ApiClient {
 
   // Websites
   async getWebsites(orgId?: string): Promise<ApiResponse<any[]>> {
-    return this.get('/cs-websites', undefined, !orgId)
+    if (orgId != null) return this.getAssetListWithTotal('/cs-websites', orgId)
+    return this.get('/cs-websites', undefined, true)
   }
 
   async getWebsite(id: number): Promise<ApiResponse<any>> {
@@ -1041,7 +1042,8 @@ class ApiClient {
 
   // Executives
   async getExecutives(orgId?: string): Promise<ApiResponse<any[]>> {
-    return this.get('/cs-executives', undefined, !orgId)
+    if (orgId != null) return this.getAssetListWithTotal('/cs-executives', orgId)
+    return this.get('/cs-executives', undefined, true)
   }
 
   async getExecutive(id: number): Promise<ApiResponse<any>> {
