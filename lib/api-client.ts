@@ -619,7 +619,8 @@ class ApiClient {
   /** Fetch any asset list endpoint with page/limit and return normalized { data, total }. */
   private async getAssetListWithTotal(endpoint: string, orgId?: string): Promise<ApiResponse<any[]>> {
     const query = this.assetListQuery(orgId, { page: 1, limit: 1000 })
-    const res = await this.get<PaginatedAssetsResponse | any[]>(`${endpoint}${query}`, undefined, !orgId)
+    // Skip get() adding org_id: we already put org_id in query when needed; avoid duplicate from getCurrentOrgId()
+    const res = await this.get<PaginatedAssetsResponse | any[]>(`${endpoint}${query}`, undefined, true)
     if (res.error || res.data === undefined) return res as ApiResponse<any[]>
     const normalized = this.normalizeAssetListResponse(res.data)
     return { ...res, data: normalized.data, total: normalized.total }
@@ -633,7 +634,8 @@ class ApiClient {
     limit: number = 50
   ): Promise<ApiResponse<PaginatedAssetsResponse>> {
     const query = this.assetListQuery(orgId, { page, limit })
-    const res = await this.get<PaginatedAssetsResponse | any[]>(`${endpoint}${query}`, undefined, !orgId)
+    // Skip get() adding org_id: we already put org_id in query when needed; avoid duplicate from getCurrentOrgId()
+    const res = await this.get<PaginatedAssetsResponse | any[]>(`${endpoint}${query}`, undefined, true)
     if (res.error) return res as ApiResponse<PaginatedAssetsResponse>
     const normalized = this.normalizeAssetListResponse(res.data)
     return {
@@ -662,7 +664,7 @@ class ApiClient {
     pagination?: { page?: number; limit?: number }
   ): Promise<ApiResponse<any[] | PaginatedAssetsResponse>> {
     const query = this.assetListQuery(orgId, pagination ?? { page: 1, limit: 1000 })
-    const res = await this.get<PaginatedAssetsResponse | any[]>(`/cs-domains${query}`, undefined, !orgId)
+    const res = await this.get<PaginatedAssetsResponse | any[]>(`/cs-domains${query}`, undefined, true)
     if (res.error || res.data === undefined) return res
     const normalized = this.normalizeAssetListResponse(res.data)
     if (pagination) {
@@ -678,7 +680,7 @@ class ApiClient {
     limit: number = 10
   ): Promise<ApiResponse<PaginatedAssetsResponse>> {
     const query = this.assetListQuery(orgId, { page, limit })
-    const res = await this.get<PaginatedAssetsResponse | any[]>(`/cs-domains${query}`, undefined, !orgId)
+    const res = await this.get<PaginatedAssetsResponse | any[]>(`/cs-domains${query}`, undefined, true)
     if (res.error) return res as ApiResponse<PaginatedAssetsResponse>
     const normalized = this.normalizeAssetListResponse(res.data)
     return {
@@ -769,7 +771,7 @@ class ApiClient {
     pagination?: { page?: number; limit?: number }
   ): Promise<ApiResponse<any[] | PaginatedAssetsResponse>> {
     const query = this.assetListQuery(orgId, pagination ?? { page: 1, limit: 1000 })
-    const res = await this.get<PaginatedAssetsResponse | any[]>(`/cs-hostnames${query}`, undefined, !orgId)
+    const res = await this.get<PaginatedAssetsResponse | any[]>(`/cs-hostnames${query}`, undefined, true)
     if (res.error || res.data === undefined) return res
     const normalized = this.normalizeAssetListResponse(res.data)
     if (pagination) {
@@ -785,7 +787,7 @@ class ApiClient {
     limit: number = 10
   ): Promise<ApiResponse<PaginatedAssetsResponse>> {
     const query = this.assetListQuery(orgId, { page, limit })
-    const res = await this.get<PaginatedAssetsResponse | any[]>(`/cs-hostnames${query}`, undefined, !orgId)
+    const res = await this.get<PaginatedAssetsResponse | any[]>(`/cs-hostnames${query}`, undefined, true)
     if (res.error) return res as ApiResponse<PaginatedAssetsResponse>
     const normalized = this.normalizeAssetListResponse(res.data)
     return {
