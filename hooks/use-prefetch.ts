@@ -40,7 +40,21 @@ export function usePrefetch() {
   }, [dispatch])
 
   const prefetchAssets = useCallback(async (assetType: string, orgIds?: string[]) => {
-    const endpoint = `/cs-${assetType}`
+    const pathMap: Record<string, string> = {
+      domains: '/cs-domains',
+      hosts: '/cs-hostnames',
+      ips: '/cs-ips',
+      portsServices: '/cs-open-ports',
+      certificates: '/cs-certificates',
+      webAssets: '/cs-websites',
+      technologies: '/cs-technologies',
+      dns: '/cs-dns-records',
+      bins: '/cs-card-bins',
+      executives: '/cs-executives',
+      thirdPartyWebsites: '/cs-website-urls',
+      social: '/cs-social-media-profiles',
+    }
+    const endpoint = pathMap[assetType] ?? `/cs-${assetType}`
     await prefetch(endpoint, { skipOrgId: !orgIds || orgIds.length === 0 })
   }, [prefetch])
 

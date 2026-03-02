@@ -696,25 +696,48 @@ export default function AssetsPage() {
   const [pageLoading, setPageLoading] = useState(false)
   const [currentPage, setCurrentPage] = useState(1)
 
-  const orgIdForApi = orgIdsForFiltering && orgIdsForFiltering.length > 0 ? String(orgIdsForFiltering[0]) : undefined
+  // Pass org_id to API only when user selected exactly one org (fixes All / 2+ orgs: no org_id = all data)
+  const orgIdForApi = selectedOrgIds?.length === 1 ? String(selectedOrgIds[0]) : undefined
+  const isMultiOrg = Boolean(orgIdsForFiltering && orgIdsForFiltering.length > 1)
 
   useEffect(() => {
     setCurrentPage(1)
   }, [activeType, orgIdsForFiltering])
 
+  // When !isMultiOrg: fetch all pages (like issues page) then client-side paginate
   useEffect(() => {
+    if (isMultiOrg) {
+      setPageLoading(false)
+      return // Use useAssets data and client-side pagination when 2+ orgs selected
+    }
     let cancelled = false
     setPageLoading(true)
     const endpoint = ASSET_TYPE_ENDPOINT[activeType]
-    apiClient
-      .getAssetListPaginated(endpoint, orgIdForApi, currentPage, itemsPerPage)
-      .then((res) => {
+    const allData: any[] = []
+    let total = 0
+    let page = 1
+
+    async function fetchAllPages() {
+      while (true) {
+        const res = await apiClient.getAssetListPaginated(endpoint, orgIdForApi, page, itemsPerPage)
         if (cancelled) return
         const data = res.data && typeof res.data === "object" && "data" in res.data ? (res.data as { data: any[] }).data : []
-        const total = res.data && typeof res.data === "object" && "total" in res.data ? (res.data as { total: number }).total : 0
-        setCurrentPageData(Array.isArray(data) ? data : [])
-        setCurrentPageTotal(typeof total === "number" ? total : 0)
-      })
+        const pageTotal = res.data && typeof res.data === "object" && "total" in res.data ? (res.data as { total: number }).total : 0
+        const list = Array.isArray(data) ? data : []
+        if (page === 1) total = typeof pageTotal === "number" ? pageTotal : list.length
+        allData.push(...list)
+        if (allData.length >= total) break
+        // When 0 items on first page, request page 2 and so on; stop if we get empty again (safety)
+        if (list.length === 0 && page > 1) break
+        page++
+      }
+      if (!cancelled) {
+        setCurrentPageData(allData)
+        setCurrentPageTotal(total)
+      }
+    }
+
+    fetchAllPages()
       .catch(() => {
         if (!cancelled) {
           setCurrentPageData([])
@@ -724,10 +747,11 @@ export default function AssetsPage() {
       .finally(() => {
         if (!cancelled) setPageLoading(false)
       })
+
     return () => {
       cancelled = true
     }
-  }, [activeType, currentPage, orgIdForApi, itemsPerPage])
+  }, [activeType, orgIdForApi, itemsPerPage, isMultiOrg])
 
   const countsByType = useMemo<Record<AssetTypeId, number>>(
     () => ({
@@ -888,9 +912,11 @@ export default function AssetsPage() {
     setSelectedAsset(null)
   }, [])
   
-  // Transform current page assets to UI format; for hosts, merge IP data (ASN, country, etc.)
+  // Table data: when 2+ orgs use useAssets (filtered); otherwise use current page from API
+  const rawDataForTable = isMultiOrg ? (Array.isArray(apiAssets) ? apiAssets : []) : currentPageData
+  // Transform assets to UI format; for hosts, merge IP data (ASN, country, etc.)
   const transformedApiAssets = useMemo(() => {
-    const assetsArray = Array.isArray(currentPageData) ? currentPageData : []
+    const assetsArray = Array.isArray(rawDataForTable) ? rawDataForTable : []
     if (assetsArray.length === 0) {
       return []
     }
@@ -942,7 +968,7 @@ export default function AssetsPage() {
     } catch (error) {
       return []
     }
-  }, [currentPageData, activeType, selectedOrganization, organizations, ipsRes?.data])
+  }, [rawDataForTable, activeType, selectedOrganization, organizations, ipsRes?.data])
 
   // Initialize all asset types as empty arrays, only populate with API data
   const assetsByType: Record<AssetTypeId, AssetRow[]> = useMemo(
@@ -1069,12 +1095,17 @@ export default function AssetsPage() {
     })
   }, [activeRows, contextFilters, contextFiltersForType, riskFilter, searchFields, searchQuery, statusFilter])
 
-  // Pagination: total from API; table shows current page only (filtered client-side)
-  const totalFromApi = currentPageTotal ?? 0
+  // Pagination: when 2+ orgs use useAssets total and client-side slice; else use API page total
+  const totalFromApi = isMultiOrg
+    ? (activeResult.total ?? (Array.isArray(activeResult.data) ? activeResult.data.length : 0))
+    : (currentPageTotal ?? 0)
   const totalPages = Math.ceil(totalFromApi / itemsPerPage) || 1
   const startIndex = (currentPage - 1) * itemsPerPage
   const endIndex = Math.min(startIndex + itemsPerPage, totalFromApi)
-  const paginatedRows = useMemo(() => filteredRows, [filteredRows])
+  const paginatedRows = useMemo(
+    () => filteredRows.slice(startIndex, endIndex),
+    [filteredRows, startIndex, endIndex]
+  )
 
   // Reset to page 1 when filters change
   useEffect(() => {
