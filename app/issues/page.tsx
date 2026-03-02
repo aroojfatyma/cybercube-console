@@ -401,7 +401,7 @@ export default function IssuesPage() {
             <div className="flex gap-2">
               {canCreateIssue && (
                 <Button asChild>
-                  <Link href="/issues/create">
+                  <Link href="/issues/new">
                     <Plus className="mr-2 h-4 w-4" />
                     Create Issue
                   </Link>

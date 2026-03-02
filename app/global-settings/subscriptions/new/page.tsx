@@ -3,6 +3,9 @@
 import { useEffect } from "react"
 import { useRouter } from "next/navigation"
 import { usePermissions } from "@/hooks/use-permissions"
+import { useOrganizations } from "@/hooks/use-organizations"
+import { useAppDispatch } from "@/store/hooks"
+import { clearDashboardCache } from "@/store/slices/dashboardSlice"
 import { SubscriptionWizard, type SubscriptionWizardState } from "@/components/subscription-wizard"
 import { subscriptionProductCatalog } from "@/lib/subscription-product-catalog"
 import { apiClient } from "@/lib/api-client"
@@ -13,6 +16,8 @@ export default function NewSubscriptionPage() {
   const router = useRouter()
   const { user } = useAuth()
   const { canCreateSubscription } = usePermissions()
+  const { refetchOrganizations } = useOrganizations()
+  const dispatch = useAppDispatch()
 
   useEffect(() => {
     if (!canCreateSubscription) {
@@ -194,6 +199,8 @@ export default function NewSubscriptionPage() {
       }
 
       toast.success(activate ? "Subscription created and activated successfully" : "Subscription created successfully")
+      refetchOrganizations()
+      dispatch(clearDashboardCache())
       router.push(`/global-settings/subscriptions/${subscriptionId}`)
     } catch (err: any) {
       const errorMsg = err?.response?.data?.message || err?.message || "Failed to create subscription"

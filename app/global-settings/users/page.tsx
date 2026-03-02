@@ -29,6 +29,9 @@ import { toast } from "sonner"
 import { useAuth } from "@/contexts/auth-context"
 import { usePermissions } from "@/hooks/use-permissions"
 import { useCurrentUserProfile } from "@/hooks/use-current-user-profile"
+import { useOrganizations } from "@/hooks/use-organizations"
+import { useAppDispatch } from "@/store/hooks"
+import { clearDashboardCache } from "@/store/slices/dashboardSlice"
 import { DeleteConfirmationModal } from "@/components/shared/delete-confirmation-modal"
 
 export type SocialProfile = { type: string; url: string }
@@ -116,7 +119,16 @@ export default function GlobalUsersPage() {
   const fetchingSubscriptionsRef = useRef(false)
   const { user: currentUser } = useAuth()
   const { isClient: isClientByRole } = usePermissions()
-  const { profile: currentUserProfile, isLoading: profileLoading } = useCurrentUserProfile()
+  const { profile: currentUserProfile, isLoading: profileLoading, refetch: refetchProfile } = useCurrentUserProfile()
+  const { refetchOrganizations } = useOrganizations()
+  const dispatch = useAppDispatch()
+
+  /** Refetch org list, current user profile, and invalidate dashboard cache after any global-settings update. */
+  const refetchGlobalData = useCallback(() => {
+    refetchOrganizations()
+    refetchProfile()
+    dispatch(clearDashboardCache())
+  }, [refetchOrganizations, refetchProfile, dispatch])
   const canDeleteUsers = Boolean(
     currentUser?.role &&
       (String(currentUser.role).toLowerCase().includes("internal") || String(currentUser.role).toLowerCase().includes("admin"))
@@ -758,6 +770,7 @@ export default function GlobalUsersPage() {
         setDeleteUserError(null)
         fetchUsers()
         fetchSubscriptions()
+        refetchGlobalData()
       }
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : "Failed to delete user"
@@ -1999,6 +2012,7 @@ export default function GlobalUsersPage() {
                               resetWizard()
                               fetchUsers()
                               fetchSubscriptions()
+                              refetchGlobalData()
                             } catch (err: any) {
                               toast.error(err?.message ?? 'Failed to update user')
                             } finally {
@@ -2087,6 +2101,7 @@ export default function GlobalUsersPage() {
                               setClientRole("View-Only")
                               fetchUsers()
                               fetchSubscriptions()
+                              refetchGlobalData()
                             }
                           } catch (err: any) {
                             toast.error(err.message || 'Failed to invite user')
@@ -2185,6 +2200,7 @@ export default function GlobalUsersPage() {
                       resetWizard()
                       fetchUsers()
                       fetchSubscriptions()
+                      refetchGlobalData()
                     } catch (err: any) {
                       toast.error(err?.message ?? 'Failed to update user')
                     } finally {
@@ -2238,6 +2254,7 @@ export default function GlobalUsersPage() {
                         setInternalSubscriptionId("")
                         fetchUsers()
                         fetchSubscriptions()
+                        refetchGlobalData()
                       }
                     } catch (err: any) {
                       toast.error(err.message || 'Failed to create internal user')

@@ -15,6 +15,9 @@ import { apiClient } from "@/lib/api-client"
 import { extractArrayData, extractDomainsFromRawData } from "@/lib/api-utils"
 import { toast } from "sonner"
 import { useCurrentUserProfile } from "@/hooks/use-current-user-profile"
+import { useOrganizations } from "@/hooks/use-organizations"
+import { useAppDispatch } from "@/store/hooks"
+import { clearDashboardCache } from "@/store/slices/dashboardSlice"
 import { DeleteConfirmationModal } from "@/components/shared/delete-confirmation-modal"
 
 interface Subscription {
@@ -72,6 +75,8 @@ const healthClass = (value: number) => {
 export default function GlobalSubscriptionsPage() {
   const { canCreateSubscription, canDeleteSubscription, canEditSubscription, isClient: isClientByRole } = usePermissions()
   const { isLoading: profileLoading } = useCurrentUserProfile()
+  const { refetchOrganizations } = useOrganizations()
+  const dispatch = useAppDispatch()
   const [searchQuery, setSearchQuery] = useState("")
   const [statusFilter, setStatusFilter] = useState("All")
   const [subscriptions, setSubscriptions] = useState<Subscription[]>([])
@@ -379,6 +384,8 @@ export default function GlobalSubscriptionsPage() {
                                 } else {
                                   toast.success('Subscription closed successfully')
                                   fetchSubscriptions()
+                                  refetchOrganizations()
+                                  dispatch(clearDashboardCache())
                                 }
                               } catch (err: any) {
                                 toast.error(err.message || 'Failed to close subscription')
