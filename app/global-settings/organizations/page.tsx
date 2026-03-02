@@ -19,6 +19,10 @@ import { Textarea } from "@/components/ui/textarea"
 import { useAuth } from "@/contexts/auth-context"
 import { usePermissions } from "@/hooks/use-permissions"
 import { useCurrentUserProfile } from "@/hooks/use-current-user-profile"
+import { useOrganizations } from "@/hooks/use-organizations"
+import { useAppDispatch } from "@/store/hooks"
+import { clearDashboardCache } from "@/store/slices/dashboardSlice"
+import { clearCacheByPattern } from "@/store/slices/apiCacheSlice"
 import { DeleteConfirmationModal } from "@/components/shared/delete-confirmation-modal"
 import { CountryMultiSelect } from "@/components/organization/country-multi-select"
 import { RegionMultiSelect } from "@/components/organization/region-multi-select"
@@ -53,6 +57,8 @@ export default function GlobalOrganizationsPage() {
   const { user: authUser } = useAuth()
   const { canCreateOrganization, canDeleteOrganization, isClient: isClientByRole } = usePermissions()
   const { profile: currentUserProfile, isLoading: profileLoading } = useCurrentUserProfile()
+  const { refetchOrganizations } = useOrganizations()
+  const dispatch = useAppDispatch()
   const clientUserId = currentUserProfile?.id ?? (authUser?.id != null ? Number(authUser.id) : undefined)
   const [searchQuery, setSearchQuery] = useState("")
   const [statusFilter, setStatusFilter] = useState("All")
@@ -280,6 +286,9 @@ export default function GlobalOrganizationsPage() {
         setDeleteModalOpen(false)
         setOrgToDelete(null)
         setDeleteError(null)
+        dispatch(clearCacheByPattern({ pattern: "/api/organizations" }))
+        refetchOrganizations()
+        dispatch(clearDashboardCache())
         await fetchOrganizations()
       }
     } catch (err: any) {

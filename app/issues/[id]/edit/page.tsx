@@ -1,5 +1,9 @@
+"use client"
+
 import Link from "next/link"
-import { ArrowLeft, Save, Trash2, Upload } from "lucide-react"
+import { useParams, useRouter } from "next/navigation"
+import { ArrowLeft, Save, Trash2 } from "lucide-react"
+import { useState, useEffect } from "react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
@@ -7,262 +11,228 @@ import { Textarea } from "@/components/ui/textarea"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
 import { InternalOnlyGuard } from "@/components/internal-only-guard"
+import { NavSidebar } from "@/components/nav-sidebar"
+import { TopHeader } from "@/components/top-header"
+import { Alert, AlertDescription } from "@/components/ui/alert"
+import { toast } from "sonner"
+import type { Scan } from "../../types"
 
-export default async function EditIssuePage({
-  params,
-}: {
-  params: Promise<{ id: string }>
-}) {
-  const { id } = await params
+function getSeverityBadge(severity: string | undefined) {
+  if (!severity) return <Badge variant="outline">—</Badge>
+  const s = severity.toLowerCase()
+  if (s === "critical") return <Badge variant="destructive">Critical</Badge>
+  if (s === "high") return <Badge className="bg-orange-500 text-white hover:bg-orange-600">High</Badge>
+  if (s === "medium") return <Badge className="bg-yellow-500 text-black hover:bg-yellow-600">Medium</Badge>
+  if (s === "low") return <Badge variant="outline" className="border-chart-3 text-chart-3">Low</Badge>
+  if (s === "info") return <Badge variant="secondary">Info</Badge>
+  return <Badge variant="outline">{severity}</Badge>
+}
 
-  // Mock data - would fetch from API
-  const issue = {
-    id,
-    title: "SQL Injection Vulnerability in User Login",
-    description:
-      "The user login endpoint is vulnerable to SQL injection attacks. An attacker can bypass authentication by injecting malicious SQL code into the username field.",
-    type: "SQL Injection",
-    severity: "Critical",
-    asset: "2",
-    url: "https://api.example.com/auth/login",
-    cvssBase: "9.8",
-    cvssVector: "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H",
-    cve: "CVE-2024-1234",
-    remediation:
-      "1. Use parameterized queries or prepared statements\n2. Implement input validation and sanitization\n3. Apply principle of least privilege to database accounts\n4. Deploy web application firewall (WAF)",
-    assignee: "john",
-    priority: "Urgent",
-    status: "Open",
+function EditIssueForm({ id }: { id: string }) {
+  const router = useRouter()
+  const [scan, setScan] = useState<Scan | null>(null)
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState<string | null>(null)
+  const [deleting, setDeleting] = useState(false)
+
+  useEffect(() => {
+    fetch(`/api/scans/${id}`)
+      .then((res) => res.json().catch(() => ({})))
+      .then((data) => {
+        if (data?.id != null) setScan(data as Scan)
+        else setError(data?.error ?? "Scan not found")
+      })
+      .catch((err) => setError(err?.message ?? "Failed to load scan"))
+      .finally(() => setLoading(false))
+  }, [id])
+
+  const handleDelete = async () => {
+    if (!confirm("Delete this finding? This cannot be undone.")) return
+    setDeleting(true)
+    try {
+      const res = await fetch("/api/scans", {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json", Accept: "application/json" },
+        body: JSON.stringify({ ids: [Number(id)] }),
+      })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) {
+        toast.error(data?.error ?? data?.message ?? "Delete failed")
+        return
+      }
+      toast.success("Finding deleted.")
+      router.push("/issues")
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Delete failed")
+    } finally {
+      setDeleting(false)
+    }
   }
 
-  return (
-    <InternalOnlyGuard redirectTo={`/issues/${id}`}>
-    <div className="min-h-screen bg-background">
-      <div className="border-b border-border bg-card/50">
-        <div className="flex items-center justify-between px-8 py-4">
-          <div className="flex items-center gap-4">
-            <Link href={`/issues/${id}`}>
-              <Button variant="ghost" size="icon">
-                <ArrowLeft className="h-4 w-4" />
+  if (loading) {
+    return (
+      <div className="flex min-h-screen w-full min-w-0">
+        <NavSidebar />
+        <div className="flex-1 w-full min-w-0 md:ml-[var(--sidebar-offset,16rem)]">
+          <TopHeader />
+          <main className="p-4 sm:p-6">
+            <p className="text-muted-foreground">Loading scan…</p>
+          </main>
+        </div>
+      </div>
+    )
+  }
+
+  if (error || !scan) {
+    return (
+      <div className="flex min-h-screen w-full min-w-0">
+        <NavSidebar />
+        <div className="flex-1 w-full min-w-0 md:ml-[var(--sidebar-offset,16rem)]">
+          <TopHeader />
+          <main className="p-4 sm:p-6">
+            <Link href="/issues">
+              <Button variant="ghost" className="mb-4">
+                <ArrowLeft className="mr-2 h-4 w-4" />
+                Back to Findings
               </Button>
             </Link>
-            <div>
-              <div className="flex items-center gap-2 mb-1">
-                <h1 className="text-2xl font-semibold text-foreground">Edit Issue</h1>
-                <Badge variant="destructive">Critical</Badge>
+            <p className="text-destructive">{error ?? "Scan not found."}</p>
+          </main>
+        </div>
+      </div>
+    )
+  }
+
+  const taxonomy = scan.issues_taxonomy
+  const severity = taxonomy?.severity ?? (scan.findings?.[0] as { info?: { severity?: string } } | undefined)?.info?.severity
+  const descriptionFromFindings = (scan.findings?.[0] as { info?: { description?: string } } | undefined)?.info?.description ?? ""
+
+  return (
+    <div className="flex min-h-screen w-full min-w-0">
+      <NavSidebar />
+      <div className="flex-1 w-full min-w-0 md:ml-[var(--sidebar-offset,16rem)] transition-[margin] duration-200 ease-out">
+        <TopHeader />
+        <main className="p-4 sm:p-6">
+          <div className="border-b border-border bg-card/50 -mx-4 sm:-mx-6 px-4 sm:px-6 py-4 mb-6">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-4">
+                <Link href={`/issues/${id}`}>
+                  <Button variant="ghost" size="icon">
+                    <ArrowLeft className="h-4 w-4" />
+                  </Button>
+                </Link>
+                <div>
+                  <div className="flex items-center gap-2 mb-1">
+                    <h1 className="text-2xl font-semibold text-foreground">View / Edit Finding</h1>
+                    {getSeverityBadge(severity)}
+                  </div>
+                  <p className="text-sm text-muted-foreground">Scan ID {scan.id}</p>
+                </div>
               </div>
-              <p className="text-sm text-muted-foreground">ISS-{id.padStart(4, "0")}</p>
+              <div className="flex gap-2">
+                <Button
+                  variant="outline"
+                  className="text-destructive hover:bg-destructive/10 bg-transparent"
+                  onClick={handleDelete}
+                  disabled={deleting}
+                >
+                  <Trash2 className="mr-2 h-4 w-4" />
+                  {deleting ? "Deleting…" : "Delete Finding"}
+                </Button>
+                <Link href={`/issues/${id}`}>
+                  <Button variant="outline">Cancel</Button>
+                </Link>
+                <Button variant="secondary" disabled title="The API does not support updating scans. Delete and create a new finding to change details.">
+                  <Save className="mr-2 h-4 w-4" />
+                  Save (not supported)
+                </Button>
+              </div>
             </div>
           </div>
-          <div className="flex items-center gap-2">
-            <Button variant="outline" className="text-destructive hover:bg-destructive/10 bg-transparent">
-              <Trash2 className="mr-2 h-4 w-4" />
-              Delete Issue
-            </Button>
-            <Link href={`/issues/${id}`}>
-              <Button variant="outline">Cancel</Button>
-            </Link>
-            <Button className="bg-primary hover:bg-primary/90">
-              <Save className="mr-2 h-4 w-4" />
-              Save Changes
-            </Button>
-          </div>
-        </div>
-      </div>
 
-      <div className="mx-auto max-w-4xl p-8">
-        <div className="space-y-6">
-          <Card>
-            <CardHeader>
-              <CardTitle>Issue Details</CardTitle>
-              <CardDescription>Describe the security issue or vulnerability</CardDescription>
-            </CardHeader>
-            <CardContent className="space-y-4">
-              <div className="space-y-2">
-                <Label htmlFor="title">Issue Title *</Label>
-                <Input id="title" defaultValue={issue.title} />
-              </div>
+          <div className="max-w-4xl space-y-6">
+            <Alert variant="default" className="border-amber-500/50 bg-amber-500/10">
+              <AlertDescription>
+                The scans API does not support updating findings (no PATCH endpoint). This form shows the current data from GET /scans/:id. To change details, delete this finding and create a new one from the Create Finding page.
+              </AlertDescription>
+            </Alert>
 
-              <div className="space-y-2">
-                <Label htmlFor="description">Description *</Label>
-                <Textarea id="description" defaultValue={issue.description} rows={5} />
-              </div>
-
-              <div className="grid gap-4 md:grid-cols-3">
-                <div className="space-y-2">
-                  <Label htmlFor="type">Issue Type *</Label>
-                  <select
-                    id="type"
-                    defaultValue={issue.type}
-                    className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
-                  >
-                    <option value="SQL Injection">SQL Injection</option>
-                    <option value="XSS">Cross-Site Scripting (XSS)</option>
-                    <option value="CSRF">Cross-Site Request Forgery</option>
-                    <option value="Authentication">Authentication Issue</option>
-                    <option value="Authorization">Authorization Issue</option>
-                    <option value="Sensitive Data Exposure">Sensitive Data Exposure</option>
-                    <option value="Security Misconfiguration">Security Misconfiguration</option>
-                    <option value="Vulnerable Components">Vulnerable Components</option>
-                    <option value="Other">Other</option>
-                  </select>
-                </div>
-                <div className="space-y-2">
-                  <Label htmlFor="severity">Severity *</Label>
-                  <select
-                    id="severity"
-                    defaultValue={issue.severity}
-                    className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
-                  >
-                    <option value="Critical">Critical</option>
-                    <option value="High">High</option>
-                    <option value="Medium">Medium</option>
-                    <option value="Low">Low</option>
-                  </select>
-                </div>
-                <div className="space-y-2">
-                  <Label htmlFor="status">Status *</Label>
-                  <select
-                    id="status"
-                    defaultValue={issue.status}
-                    className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
-                  >
-                    <option value="Open">Open</option>
-                    <option value="In Progress">In Progress</option>
-                    <option value="Resolved">Resolved</option>
-                    <option value="False Positive">False Positive</option>
-                  </select>
-                </div>
-              </div>
-            </CardContent>
-          </Card>
-
-          <Card>
-            <CardHeader>
-              <CardTitle>Affected Asset</CardTitle>
-              <CardDescription>Link this issue to an asset</CardDescription>
-            </CardHeader>
-            <CardContent className="space-y-4">
-              <div className="space-y-2">
-                <Label htmlFor="asset">Select Asset *</Label>
-                <select
-                  id="asset"
-                  defaultValue={issue.asset}
-                  className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
-                >
-                  <option value="1">corporate.example.com - Corporate Website</option>
-                  <option value="2">api.example.com - API Server</option>
-                  <option value="3">admin.example.com - Admin Portal</option>
-                  <option value="4">192.168.1.100 - Production Server</option>
-                </select>
-              </div>
-
-              <div className="space-y-2">
-                <Label htmlFor="url">Specific URL/Endpoint</Label>
-                <Input id="url" defaultValue={issue.url} />
-              </div>
-            </CardContent>
-          </Card>
-
-          <Card>
-            <CardHeader>
-              <CardTitle>CVSS Score</CardTitle>
-              <CardDescription>Common Vulnerability Scoring System</CardDescription>
-            </CardHeader>
-            <CardContent className="space-y-4">
-              <div className="grid gap-4 md:grid-cols-3">
-                <div className="space-y-2">
-                  <Label htmlFor="cvss-base">Base Score</Label>
-                  <Input id="cvss-base" defaultValue={issue.cvssBase} type="number" step="0.1" min="0" max="10" />
-                </div>
-                <div className="space-y-2">
-                  <Label htmlFor="cvss-vector">Vector String</Label>
-                  <Input id="cvss-vector" defaultValue={issue.cvssVector} />
-                </div>
-                <div className="space-y-2">
-                  <Label htmlFor="cve">CVE ID</Label>
-                  <Input id="cve" defaultValue={issue.cve} />
-                </div>
-              </div>
-            </CardContent>
-          </Card>
-
-          <Card>
-            <CardHeader>
-              <CardTitle>Remediation</CardTitle>
-              <CardDescription>Recommended steps to fix this issue</CardDescription>
-            </CardHeader>
-            <CardContent className="space-y-4">
-              <div className="space-y-2">
-                <Label htmlFor="remediation">Remediation Steps</Label>
-                <Textarea id="remediation" defaultValue={issue.remediation} rows={6} />
-              </div>
-
-              <div className="grid gap-4 md:grid-cols-2">
-                <div className="space-y-2">
-                  <Label htmlFor="assignee">Assign To</Label>
-                  <select
-                    id="assignee"
-                    defaultValue={issue.assignee}
-                    className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
-                  >
-                    <option value="">Unassigned</option>
-                    <option value="john">John Smith</option>
-                    <option value="sarah">Sarah Johnson</option>
-                    <option value="mike">Mike Chen</option>
-                    <option value="emily">Emily Davis</option>
-                  </select>
-                </div>
-                <div className="space-y-2">
-                  <Label htmlFor="priority">Priority</Label>
-                  <select
-                    id="priority"
-                    defaultValue={issue.priority}
-                    className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
-                  >
-                    <option value="Urgent">Urgent</option>
-                    <option value="High">High</option>
-                    <option value="Normal">Normal</option>
-                    <option value="Low">Low</option>
-                  </select>
-                </div>
-              </div>
-            </CardContent>
-          </Card>
-
-          <Card>
-            <CardHeader>
-              <CardTitle>Attachments</CardTitle>
-              <CardDescription>Screenshots, reports, or other supporting files</CardDescription>
-            </CardHeader>
-            <CardContent className="space-y-4">
-              <div className="space-y-2">
-                <div className="flex items-center justify-between p-3 border border-border rounded-lg bg-card/50">
-                  <div className="flex items-center gap-3">
-                    <div className="h-8 w-8 rounded bg-primary/10 flex items-center justify-center">
-                      <span className="text-xs font-medium text-primary">PDF</span>
-                    </div>
-                    <div>
-                      <p className="text-sm font-medium">vulnerability-report.pdf</p>
-                      <p className="text-xs text-muted-foreground">2.4 MB</p>
-                    </div>
+            <Card>
+              <CardHeader>
+                <CardTitle>Scan details (API shape)</CardTitle>
+                <CardDescription>Fields from GET /scans/:id — read-only</CardDescription>
+              </CardHeader>
+              <CardContent className="space-y-4">
+                <div className="grid gap-4 md:grid-cols-2">
+                  <div className="space-y-2">
+                    <Label>Organization ID</Label>
+                    <Input value={scan.orgId ?? ""} readOnly className="bg-muted" />
                   </div>
-                  <Button variant="ghost" size="sm">
-                    Remove
-                  </Button>
+                  <div className="space-y-2">
+                    <Label>Asset type</Label>
+                    <Input value={scan.asset_type ?? ""} readOnly className="bg-muted" />
+                  </div>
                 </div>
-              </div>
-
-              <div className="border-2 border-dashed border-border rounded-lg p-8 text-center hover:border-primary/50 transition-colors cursor-pointer">
-                <Upload className="h-8 w-8 mx-auto mb-3 text-muted-foreground" />
-                <p className="text-sm font-medium text-foreground mb-1">Click to upload or drag and drop</p>
-                <p className="text-xs text-muted-foreground">PNG, JPG, PDF up to 10MB</p>
-              </div>
-            </CardContent>
-          </Card>
-        </div>
+                <div className="grid gap-4 md:grid-cols-2">
+                  <div className="space-y-2">
+                    <Label>Asset value</Label>
+                    <Input value={scan.asset_value ?? ""} readOnly className="bg-muted" />
+                  </div>
+                  <div className="space-y-2">
+                    <Label>Asset ID</Label>
+                    <Input value={scan.asset_id ?? ""} readOnly className="bg-muted" />
+                  </div>
+                </div>
+                <div className="grid gap-4 md:grid-cols-2">
+                  <div className="space-y-2">
+                    <Label>Issue key</Label>
+                    <Input value={scan.issue_key ?? ""} readOnly className="bg-muted" />
+                  </div>
+                  <div className="space-y-2">
+                    <Label>Status</Label>
+                    <Input value={scan.status ?? ""} readOnly className="bg-muted" />
+                  </div>
+                </div>
+                <div className="grid gap-4 md:grid-cols-2">
+                  <div className="space-y-2">
+                    <Label>Finding score</Label>
+                    <Input value={scan.finding_score ?? ""} readOnly className="bg-muted" />
+                  </div>
+                  <div className="space-y-2">
+                    <Label>Template</Label>
+                    <Input value={scan.template ?? ""} readOnly className="bg-muted" />
+                  </div>
+                </div>
+                <div className="space-y-2">
+                  <Label>Issue name (from taxonomy)</Label>
+                  <Input value={taxonomy?.issue_name ?? ""} readOnly className="bg-muted" />
+                </div>
+                <div className="space-y-2">
+                  <Label>Description (from findings)</Label>
+                  <Textarea value={descriptionFromFindings} readOnly className="bg-muted min-h-[100px]" rows={4} />
+                </div>
+                {scan.error && (
+                  <div className="space-y-2">
+                    <Label>Error</Label>
+                    <Input value={scan.error} readOnly className="bg-muted text-destructive" />
+                  </div>
+                )}
+              </CardContent>
+            </Card>
+          </div>
+        </main>
       </div>
     </div>
+  )
+}
+
+export default function EditIssuePage() {
+  const params = useParams()
+  const id = params?.id as string
+
+  return (
+    <InternalOnlyGuard redirectTo={id ? `/issues/${id}` : "/issues"}>
+      <EditIssueForm id={id} />
     </InternalOnlyGuard>
   )
 }

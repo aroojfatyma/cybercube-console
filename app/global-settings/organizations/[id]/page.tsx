@@ -2,7 +2,7 @@
 
 import { useMemo, useState, useEffect, useCallback } from "react"
 import Link from "next/link"
-import { useParams, useRouter } from "next/navigation"
+import { useParams, usePathname, useRouter, useSearchParams } from "next/navigation"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
@@ -16,6 +16,10 @@ import { Textarea } from "@/components/ui/textarea"
 import { Building2, ChevronDown, Loader2, Scan } from "lucide-react"
 import { usePermissions } from "@/hooks/use-permissions"
 import { useCurrentUserProfile } from "@/hooks/use-current-user-profile"
+import { useOrganizations } from "@/hooks/use-organizations"
+import { useAppDispatch } from "@/store/hooks"
+import { clearDashboardCache } from "@/store/slices/dashboardSlice"
+import { clearCacheByPattern } from "@/store/slices/apiCacheSlice"
 import { apiClient } from "@/lib/api-client"
 import { toast } from "sonner"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
@@ -60,14 +64,19 @@ interface Organization {
 
 export default function OrganizationDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const router = useRouter()
+  const pathname = usePathname()
+  const searchParams = useSearchParams()
   const urlParams = useParams()
   const { canEditOrganization, isClient: isClientUser } = usePermissions()
   const { profile, isLoading: profileLoading } = useCurrentUserProfile()
+  const { refetchOrganizations } = useOrganizations()
+  const dispatch = useAppDispatch()
   const idFromRoute = (urlParams?.id as string) ?? null
   const [activeTab, setActiveTab] = useState("overview")
   const [organization, setOrganization] = useState<Organization | null>(null)
   const [isLoading, setIsLoading] = useState(true)
   const [resolvedParams, setResolvedParams] = useState<{ id: string } | null>(null)
+  const [refetchTrigger, setRefetchTrigger] = useState(0)
   const [domains, setDomains] = useState<any[]>([])
   const [isLoadingDomains, setIsLoadingDomains] = useState(false)
   const [isAddDomainDialogOpen, setIsAddDomainDialogOpen] = useState(false)
@@ -168,7 +177,16 @@ export default function OrganizationDetailPage({ params }: { params: Promise<{ i
     }
 
     fetchOrganization()
-  }, [resolvedParams, router])
+  }, [resolvedParams, router, refetchTrigger])
+
+  // Refetch when returning from edit so view shows latest data immediately
+  useEffect(() => {
+    if (searchParams.get("updated") !== "1" || !resolvedParams?.id) return
+    // Invalidate API cache so refetch returns fresh data, not cached response
+    dispatch(clearCacheByPattern({ pattern: `/api/organizations/${resolvedParams.id}` }))
+    setRefetchTrigger((prev) => prev + 1)
+    router.replace(pathname ?? `/global-settings/organizations/${resolvedParams.id}`)
+  }, [searchParams, resolvedParams?.id, pathname, router, dispatch])
 
   const fetchDomains = useCallback(async (orgId: string | number, org?: Organization | null) => {
     setIsLoadingDomains(true)
@@ -274,6 +292,8 @@ export default function OrganizationDetailPage({ params }: { params: Promise<{ i
         setIsAddDomainDialogOpen(false)
         setNewDomains("")
         fetchDomains(orgId as string)
+        refetchOrganizations()
+        dispatch(clearDashboardCache())
 
         // Trigger scan for each added domain and poll status
         for (const domain of domainList) {
@@ -422,6 +442,8 @@ export default function OrganizationDetailPage({ params }: { params: Promise<{ i
         setDomainToRemove(null)
         const orgId = getOrgIdFromOrganization(organization) || resolvedParams?.id
         if (orgId) fetchDomains(orgId as string)
+        refetchOrganizations()
+        dispatch(clearDashboardCache())
       }
     } catch (err: any) {
       toast.error(err?.message || 'Failed to remove domain')

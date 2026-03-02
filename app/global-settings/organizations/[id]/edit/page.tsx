@@ -9,6 +9,10 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { Building2, Loader2 } from "lucide-react"
 import { usePermissions } from "@/hooks/use-permissions"
+import { useOrganizations } from "@/hooks/use-organizations"
+import { useAppDispatch } from "@/store/hooks"
+import { clearDashboardCache } from "@/store/slices/dashboardSlice"
+import { clearCacheByPattern } from "@/store/slices/apiCacheSlice"
 import { apiClient } from "@/lib/api-client"
 import { toast } from "sonner"
 import { Label } from "@/components/ui/label"
@@ -37,6 +41,8 @@ export default function EditOrganizationPage() {
   const router = useRouter()
   const params = useParams()
   const { canEditOrganization } = usePermissions()
+  const { refetchOrganizations } = useOrganizations()
+  const dispatch = useAppDispatch()
   const id = params?.id as string
   const [isLoading, setIsLoading] = useState(false)
   const [isLoadingOrg, setIsLoadingOrg] = useState(true)
@@ -121,7 +127,11 @@ export default function EditOrganizationPage() {
         toast.error(response.error || "Failed to update organization")
       } else {
         toast.success("Organization updated successfully")
-        router.push(`/global-settings/organizations/${id}`)
+        dispatch(clearCacheByPattern({ pattern: "/api/organizations" }))
+        dispatch(clearCacheByPattern({ pattern: `/api/organizations/${id}` }))
+        refetchOrganizations()
+        dispatch(clearDashboardCache())
+        router.push(`/global-settings/organizations/${id}?updated=1`)
       }
     } catch (err: any) {
       toast.error(err.message || "Failed to update organization")
