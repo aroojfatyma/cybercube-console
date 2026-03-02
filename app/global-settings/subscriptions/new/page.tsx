@@ -6,6 +6,7 @@ import { usePermissions } from "@/hooks/use-permissions"
 import { useOrganizations } from "@/hooks/use-organizations"
 import { useAppDispatch } from "@/store/hooks"
 import { clearDashboardCache } from "@/store/slices/dashboardSlice"
+import { clearCacheByPattern } from "@/store/slices/apiCacheSlice"
 import { SubscriptionWizard, type SubscriptionWizardState } from "@/components/subscription-wizard"
 import { subscriptionProductCatalog } from "@/lib/subscription-product-catalog"
 import { apiClient } from "@/lib/api-client"
@@ -199,6 +200,7 @@ export default function NewSubscriptionPage() {
       }
 
       toast.success(activate ? "Subscription created and activated successfully" : "Subscription created successfully")
+      dispatch(clearCacheByPattern({ pattern: "/api/subscriptions" }))
       refetchOrganizations()
       dispatch(clearDashboardCache())
       router.push(`/global-settings/subscriptions/${subscriptionId}`)

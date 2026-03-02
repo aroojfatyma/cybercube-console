@@ -417,6 +417,7 @@ export default function EditSubscriptionPage() {
       refetchOrganizations()
       dispatch(clearDashboardCache())
       dispatch(clearCacheByPattern({ pattern: `/api/subscriptions/${id}` }))
+      dispatch(clearCacheByPattern({ pattern: "/api/subscriptions" }))
       router.push(`/global-settings/subscriptions/${id}?updated=1`)
     } catch (err: any) {
       const errorMsg = err?.response?.data?.message || err?.message || "Failed to update subscription"

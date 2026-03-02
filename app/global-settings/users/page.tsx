@@ -32,6 +32,7 @@ import { useCurrentUserProfile } from "@/hooks/use-current-user-profile"
 import { useOrganizations } from "@/hooks/use-organizations"
 import { useAppDispatch } from "@/store/hooks"
 import { clearDashboardCache } from "@/store/slices/dashboardSlice"
+import { clearCacheByPattern } from "@/store/slices/apiCacheSlice"
 import { DeleteConfirmationModal } from "@/components/shared/delete-confirmation-modal"
 
 export type SocialProfile = { type: string; url: string }
@@ -123,12 +124,19 @@ export default function GlobalUsersPage() {
   const { refetchOrganizations } = useOrganizations()
   const dispatch = useAppDispatch()
 
+  /** Invalidate API cache for users and auth so refetches return fresh data. */
+  const invalidateUsersCache = useCallback(() => {
+    dispatch(clearCacheByPattern({ pattern: "/api/users" }))
+    dispatch(clearCacheByPattern({ pattern: "/api/auth" }))
+  }, [dispatch])
+
   /** Refetch org list, current user profile, and invalidate dashboard cache after any global-settings update. */
   const refetchGlobalData = useCallback(() => {
+    invalidateUsersCache()
     refetchOrganizations()
     refetchProfile()
     dispatch(clearDashboardCache())
-  }, [refetchOrganizations, refetchProfile, dispatch])
+  }, [invalidateUsersCache, refetchOrganizations, refetchProfile, dispatch])
   const canDeleteUsers = Boolean(
     currentUser?.role &&
       (String(currentUser.role).toLowerCase().includes("internal") || String(currentUser.role).toLowerCase().includes("admin"))
@@ -768,6 +776,7 @@ export default function GlobalUsersPage() {
         setDeleteUserModalOpen(false)
         setUserToDelete(null)
         setDeleteUserError(null)
+        invalidateUsersCache()
         fetchUsers()
         fetchSubscriptions()
         refetchGlobalData()
@@ -2010,6 +2019,7 @@ export default function GlobalUsersPage() {
                               setIsCreateOpen(false)
                               setEditingUser(null)
                               resetWizard()
+                              invalidateUsersCache()
                               fetchUsers()
                               fetchSubscriptions()
                               refetchGlobalData()
@@ -2099,6 +2109,7 @@ export default function GlobalUsersPage() {
                               setClientSubscription("")
                               setClientSubscriptionId("")
                               setClientRole("View-Only")
+                              invalidateUsersCache()
                               fetchUsers()
                               fetchSubscriptions()
                               refetchGlobalData()
@@ -2252,6 +2263,7 @@ export default function GlobalUsersPage() {
                         setInternalSsoOnly(false)
                         setInternalSubscription("")
                         setInternalSubscriptionId("")
+                        invalidateUsersCache()
                         fetchUsers()
                         fetchSubscriptions()
                         refetchGlobalData()

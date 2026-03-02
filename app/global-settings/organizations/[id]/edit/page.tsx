@@ -127,9 +127,10 @@ export default function EditOrganizationPage() {
         toast.error(response.error || "Failed to update organization")
       } else {
         toast.success("Organization updated successfully")
+        dispatch(clearCacheByPattern({ pattern: "/api/organizations" }))
+        dispatch(clearCacheByPattern({ pattern: `/api/organizations/${id}` }))
         refetchOrganizations()
         dispatch(clearDashboardCache())
-        dispatch(clearCacheByPattern({ pattern: `/api/organizations/${id}` }))
         router.push(`/global-settings/organizations/${id}?updated=1`)
       }
     } catch (err: any) {

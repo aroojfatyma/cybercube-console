@@ -390,6 +390,7 @@ export default function SubscriptionDetailPage({ params }: { params: Promise<{ i
         toast.error(response.error)
       } else {
         toast.success('Subscription activated successfully')
+        dispatch(clearCacheByPattern({ pattern: "/api/subscriptions" }))
         fetchSubscription(subscriptionId)
         refetchOrganizations()
         dispatch(clearDashboardCache())
@@ -434,6 +435,7 @@ export default function SubscriptionDetailPage({ params }: { params: Promise<{ i
       } else {
         toast.success('Subscription closed successfully')
         setIsCloseDialogOpen(false)
+        dispatch(clearCacheByPattern({ pattern: "/api/subscriptions" }))
         fetchSubscription(subscriptionId)
         refetchOrganizations()
         dispatch(clearDashboardCache())

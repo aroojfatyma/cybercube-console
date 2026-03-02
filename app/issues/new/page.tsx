@@ -95,26 +95,31 @@ function NewIssueForm() {
   }, [defaultOrg, org_id])
 
   const orgIdsForAssets = useMemo(() => (org_id ? [org_id] : undefined), [org_id])
-  const { data: domainsData } = useAssets({
+  const { data: domainsData, loading: domainsLoading } = useAssets({
     assetType: "domains",
     orgIds: orgIdsForAssets,
-    enabled: ASSET_TYPES_WITH_LIST.includes(asset_type),
+    enabled: asset_type === "Domain" && !!org_id,
   })
-  const { data: hostsData } = useAssets({
+  const { data: hostsData, loading: hostsLoading } = useAssets({
     assetType: "hosts",
     orgIds: orgIdsForAssets,
-    enabled: ASSET_TYPES_WITH_LIST.includes(asset_type),
+    enabled: asset_type === "hostname" && !!org_id,
   })
-  const { data: ipsData } = useAssets({
+  const { data: ipsData, loading: ipsLoading } = useAssets({
     assetType: "ips",
     orgIds: orgIdsForAssets,
-    enabled: ASSET_TYPES_WITH_LIST.includes(asset_type),
+    enabled: asset_type === "IP" && !!org_id,
   })
-  const { data: websitesData } = useAssets({
+  const { data: websitesData, loading: websitesLoading } = useAssets({
     assetType: "webAssets",
     orgIds: orgIdsForAssets,
-    enabled: ASSET_TYPES_WITH_LIST.includes(asset_type),
+    enabled: asset_type === "Website" && !!org_id,
   })
+  const assetsLoading =
+    (asset_type === "Domain" && domainsLoading) ||
+    (asset_type === "hostname" && hostsLoading) ||
+    (asset_type === "IP" && ipsLoading) ||
+    (asset_type === "Website" && websitesLoading)
 
   const assetList = useMemo(() => {
     const raw =
@@ -139,15 +144,13 @@ function NewIssueForm() {
     }).filter((a) => a.value.trim() !== "")
   }, [asset_type, domainsData, hostsData, ipsData, websitesData])
 
-  const showAssetList = ASSET_TYPES_WITH_LIST.includes(asset_type) && org_id
+  const showAssetList = ASSET_TYPES_WITH_LIST.includes(asset_type) && !!org_id
 
   useEffect(() => {
-    if (!showAssetList) {
-      setAssetSelectValue(ASSET_SELECT_NONE)
-      if (asset_value && !asset_type) setAssetValue("")
-      if (asset_id) setAssetId("")
-    }
-  }, [showAssetList, asset_type])
+    setAssetSelectValue(ASSET_SELECT_NONE)
+    setAssetValue("")
+    setAssetId("")
+  }, [asset_type])
 
   useEffect(() => {
     setLoadingTaxonomy(true)
@@ -310,24 +313,68 @@ function NewIssueForm() {
 
                 <div className="grid gap-4 md:grid-cols-2">
                   <div className="space-y-2">
-                    <Label htmlFor="asset_value">Asset value (domain, IP, hostname, or URL) *</Label>
-                    <Input
-                      id="asset_value"
-                      value={asset_value}
-                      onChange={(e) => setAssetValue(e.target.value)}
-                      placeholder="e.g. example.com or 192.168.1.1"
-                    />
+                    <Label htmlFor="asset_value">
+                      {showAssetList ? `Select ${asset_type} *` : "Asset value (domain, IP, hostname, or URL) *"}
+                    </Label>
+                    {showAssetList ? (
+                      <Select
+                        value={asset_select_value}
+                        onValueChange={(v) => {
+                          setAssetSelectValue(v)
+                          if (v === ASSET_SELECT_NONE) {
+                            setAssetValue("")
+                            setAssetId("")
+                          } else {
+                            const item = assetList.find((a) => String(a.id) === v)
+                            if (item) {
+                              setAssetValue(item.value)
+                              setAssetId(String(item.id))
+                            }
+                          }
+                        }}
+                        disabled={assetsLoading}
+                      >
+                        <SelectTrigger id="asset_value" className="w-full">
+                          <SelectValue
+                            placeholder={
+                              assetsLoading
+                                ? "Loading…"
+                                : `Select ${asset_type}…`
+                            }
+                          />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value={ASSET_SELECT_NONE}>
+                            {assetsLoading ? "Loading…" : `Select ${asset_type}…`}
+                          </SelectItem>
+                          {assetList.map((a) => (
+                            <SelectItem key={a.id} value={String(a.id)}>
+                              {a.label}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    ) : (
+                      <Input
+                        id="asset_value"
+                        value={asset_value}
+                        onChange={(e) => setAssetValue(e.target.value)}
+                        placeholder="e.g. example.com or 192.168.1.1"
+                      />
+                    )}
                   </div>
-                  <div className="space-y-2">
-                    <Label htmlFor="asset_id">Asset ID (optional)</Label>
-                    <Input
-                      id="asset_id"
-                      type="number"
-                      value={asset_id}
-                      onChange={(e) => setAssetId(e.target.value)}
-                      placeholder="From asset table"
-                    />
-                  </div>
+                  {!showAssetList && (
+                    <div className="space-y-2">
+                      <Label htmlFor="asset_id">Asset ID (optional)</Label>
+                      <Input
+                        id="asset_id"
+                        type="number"
+                        value={asset_id}
+                        onChange={(e) => setAssetId(e.target.value)}
+                        placeholder="From asset table"
+                      />
+                    </div>
+                  )}
                 </div>
 
                 <div className="space-y-2">

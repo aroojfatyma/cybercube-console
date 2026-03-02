@@ -18,6 +18,7 @@ import { useCurrentUserProfile } from "@/hooks/use-current-user-profile"
 import { useOrganizations } from "@/hooks/use-organizations"
 import { useAppDispatch } from "@/store/hooks"
 import { clearDashboardCache } from "@/store/slices/dashboardSlice"
+import { clearCacheByPattern } from "@/store/slices/apiCacheSlice"
 import { DeleteConfirmationModal } from "@/components/shared/delete-confirmation-modal"
 
 interface Subscription {
@@ -232,6 +233,10 @@ export default function GlobalSubscriptionsPage() {
         setDeleteModalOpen(false)
         setSubscriptionToDelete(null)
         setDeleteError(null)
+        dispatch(clearCacheByPattern({ pattern: "/api/subscriptions" }))
+        dispatch(clearCacheByPattern({ pattern: "/api/auth" }))
+        refetchOrganizations()
+        dispatch(clearDashboardCache())
         await fetchSubscriptions()
       }
     } catch (err: unknown) {
@@ -383,6 +388,8 @@ export default function GlobalSubscriptionsPage() {
                                   toast.error(response.error)
                                 } else {
                                   toast.success('Subscription closed successfully')
+                                  dispatch(clearCacheByPattern({ pattern: "/api/subscriptions" }))
+                                  dispatch(clearCacheByPattern({ pattern: "/api/auth" }))
                                   fetchSubscriptions()
                                   refetchOrganizations()
                                   dispatch(clearDashboardCache())
