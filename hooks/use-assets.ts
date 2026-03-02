@@ -16,19 +16,7 @@ import {
   type AssetType,
 } from "@/store/slices/assetsSlice"
 
-export type AssetType =
-  | "domains"
-  | "hosts"
-  | "ips"
-  | "portsServices"
-  | "certificates"
-  | "webAssets"
-  | "technologies"
-  | "dns"
-  | "bins"
-  | "executives"
-  | "thirdPartyWebsites"
-  | "social"
+export type { AssetType }
 
 interface UseAssetsOptions {
   assetType: AssetType
@@ -39,6 +27,8 @@ interface UseAssetsOptions {
 
 interface UseAssetsReturn<T = any> {
   data: T[] | null
+  /** Total count from API (when backend returns paginated response). Use for tab counts. */
+  total: number | null
   loading: boolean
   error: string | null
   refetch: () => Promise<void>
@@ -202,6 +192,7 @@ export function useAssets<T = any>(options: UseAssetsOptions): UseAssetsReturn<T
   
   // Use Redux state as primary source, maintain local state for backward compatibility
   const [data, setData] = useState<T[] | null>(cachedData)
+  const [total, setTotal] = useState<number | null>(null)
   const [loading, setLoading] = useState<boolean>(cachedLoading)
   const [error, setError] = useState<string | null>(cachedError)
   
@@ -243,7 +234,13 @@ export function useAssets<T = any>(options: UseAssetsOptions): UseAssetsReturn<T
       if (response.error) {
         dispatch(setAssetsError({ assetType, error: response.error, orgIds: selectedOrgIds }))
         dispatch(setAssets({ assetType, data: [], orgIds: selectedOrgIds }))
+        setTotal(null)
       } else if (response.data) {
+        // Capture total from API when present (paginated response)
+        const apiTotal = (response as { total?: number }).total
+        if (typeof apiTotal === 'number') setTotal(apiTotal)
+        else setTotal(null)
+
         // Handle different response structures
         let rawData = response.data
         
@@ -285,6 +282,7 @@ export function useAssets<T = any>(options: UseAssetsOptions): UseAssetsReturn<T
         // Update Redux cache
         dispatch(setAssets({ assetType, data: filteredData, orgIds: selectedOrgIds }))
       } else {
+        setTotal(null)
         dispatch(setAssets({ assetType, data: [], orgIds: selectedOrgIds }))
       }
     } catch (err: any) {
@@ -430,6 +428,7 @@ export function useAssets<T = any>(options: UseAssetsOptions): UseAssetsReturn<T
 
   return {
     data,
+    total,
     loading,
     error,
     refetch: fetchData,
