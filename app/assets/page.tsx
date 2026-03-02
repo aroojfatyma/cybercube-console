@@ -627,16 +627,20 @@ export default function AssetsPage() {
   const [requestRemovalSubmitting, setRequestRemovalSubmitting] = useState(false)
   const [requestRemovalError, setRequestRemovalError] = useState<string | null>(null)
 
-  // Determine which organization IDs to use for filtering
-  // If user selected specific orgs in the dropdown, use those; otherwise when "All organizations"
-  // is selected, restrict to subscription's organizations only so we never show data for orgs
-  // not in the dropdown (e.g. Sirar by stc when only CyberCube, CCtest, Demo are available).
-  const orgIdsForFiltering =
-    selectedOrgIds && selectedOrgIds.length > 0
-      ? selectedOrgIds
-      : organizations.length > 0
-        ? organizations.map((o) => o.id)
-        : undefined
+  // Organization list and asset APIs are scoped to the user's subscription's organizations (backend
+  // enforces this). Use selected orgs when set; otherwise use all organizations from the dropdown
+  // (which is already subscription-scoped) so we never request or show data for other orgs.
+  // Memoize so "All" selection gets a stable array reference (sorted) and useAssets cache key is stable.
+  const allOrgIds = useMemo(() => organizations.map((o) => o.id).sort(), [organizations])
+  const orgIdsForFiltering = useMemo(() => {
+    if (selectedOrgIds && selectedOrgIds.length > 0) {
+      return [...selectedOrgIds].sort()
+    }
+    if (allOrgIds.length > 0) {
+      return allOrgIds
+    }
+    return undefined
+  }, [selectedOrgIds, allOrgIds])
 
   // Fetch assets for all types so we can show counts on every tab (based on selected organization)
   const domainsRes = useAssets({ assetType: "domains", enabled: true, orgIds: orgIdsForFiltering })
@@ -690,54 +694,39 @@ export default function AssetsPage() {
   const refetchAssets = activeResult.refetch
   const remove = activeResult.remove
 
-  const itemsPerPage = 50
+  const itemsPerPage = 100
   const [currentPageData, setCurrentPageData] = useState<any[]>([])
   const [currentPageTotal, setCurrentPageTotal] = useState(0)
   const [pageLoading, setPageLoading] = useState(false)
   const [currentPage, setCurrentPage] = useState(1)
 
-  // Pass org_id to API only when user selected exactly one org (fixes All / 2+ orgs: no org_id = all data)
-  const orgIdForApi = selectedOrgIds?.length === 1 ? String(selectedOrgIds[0]) : undefined
+  // Always pass org_id when we have subscription-scoped org list (backend accepts comma-separated).
+  // This ensures asset APIs return only the 3 orgs in the dropdown, not all organizations.
+  const orgIdForApi =
+    orgIdsForFiltering && orgIdsForFiltering.length > 0 ? orgIdsForFiltering.join(',') : undefined
   const isMultiOrg = Boolean(orgIdsForFiltering && orgIdsForFiltering.length > 1)
 
   useEffect(() => {
     setCurrentPage(1)
   }, [activeType, orgIdsForFiltering])
 
-  // When !isMultiOrg: fetch all pages (like issues page) then client-side paginate
+  // Always fetch the current page from API (page 1 → request page 1, page 2 → request page 2, etc.)
+  // so that changing page triggers a real request and avoids cache showing wrong data.
   useEffect(() => {
-    if (isMultiOrg) {
-      setPageLoading(false)
-      return // Use useAssets data and client-side pagination when 2+ orgs selected
-    }
     let cancelled = false
     setPageLoading(true)
     const endpoint = ASSET_TYPE_ENDPOINT[activeType]
-    const allData: any[] = []
-    let total = 0
-    let page = 1
 
-    async function fetchAllPages() {
-      while (true) {
-        const res = await apiClient.getAssetListPaginated(endpoint, orgIdForApi, page, itemsPerPage)
+    apiClient
+      .getAssetListPaginated(endpoint, orgIdForApi, currentPage, itemsPerPage)
+      .then((res) => {
         if (cancelled) return
         const data = res.data && typeof res.data === "object" && "data" in res.data ? (res.data as { data: any[] }).data : []
-        const pageTotal = res.data && typeof res.data === "object" && "total" in res.data ? (res.data as { total: number }).total : 0
         const list = Array.isArray(data) ? data : []
-        if (page === 1) total = typeof pageTotal === "number" ? pageTotal : list.length
-        allData.push(...list)
-        if (allData.length >= total) break
-        // When 0 items on first page, request page 2 and so on; stop if we get empty again (safety)
-        if (list.length === 0 && page > 1) break
-        page++
-      }
-      if (!cancelled) {
-        setCurrentPageData(allData)
-        setCurrentPageTotal(total)
-      }
-    }
-
-    fetchAllPages()
+        const total = res.data && typeof res.data === "object" && "total" in res.data ? (res.data as { total: number }).total : list.length
+        setCurrentPageData(list)
+        setCurrentPageTotal(typeof total === "number" ? total : list.length)
+      })
       .catch(() => {
         if (!cancelled) {
           setCurrentPageData([])
@@ -751,7 +740,7 @@ export default function AssetsPage() {
     return () => {
       cancelled = true
     }
-  }, [activeType, orgIdForApi, itemsPerPage, isMultiOrg])
+  }, [activeType, orgIdForApi, itemsPerPage, currentPage])
 
   const countsByType = useMemo<Record<AssetTypeId, number>>(
     () => ({
@@ -793,6 +782,37 @@ export default function AssetsPage() {
       thirdPartyWebsitesRes.total,
       socialRes.data,
       socialRes.total,
+    ],
+  )
+
+  const loadingByType = useMemo<Record<AssetTypeId, boolean>>(
+    () => ({
+      domains: domainsRes.loading,
+      hosts: hostsRes.loading,
+      ips: ipsRes.loading,
+      portsServices: portsServicesRes.loading,
+      certificates: certificatesRes.loading,
+      webAssets: webAssetsRes.loading,
+      technologies: technologiesRes.loading,
+      dns: dnsRes.loading,
+      bins: binsRes.loading,
+      executives: executivesRes.loading,
+      thirdPartyWebsites: thirdPartyWebsitesRes.loading,
+      social: socialRes.loading,
+    }),
+    [
+      domainsRes.loading,
+      hostsRes.loading,
+      ipsRes.loading,
+      portsServicesRes.loading,
+      certificatesRes.loading,
+      webAssetsRes.loading,
+      technologiesRes.loading,
+      dnsRes.loading,
+      binsRes.loading,
+      executivesRes.loading,
+      thirdPartyWebsitesRes.loading,
+      socialRes.loading,
     ],
   )
 
@@ -912,8 +932,8 @@ export default function AssetsPage() {
     setSelectedAsset(null)
   }, [])
   
-  // Table data: when 2+ orgs use useAssets (filtered); otherwise use current page from API
-  const rawDataForTable = isMultiOrg ? (Array.isArray(apiAssets) ? apiAssets : []) : currentPageData
+  // Table data: always use current page from API (per-page fetch) so page 2 requests page 2, etc.
+  const rawDataForTable = Array.isArray(currentPageData) ? currentPageData : []
   // Transform assets to UI format; for hosts, merge IP data (ASN, country, etc.)
   const transformedApiAssets = useMemo(() => {
     const assetsArray = Array.isArray(rawDataForTable) ? rawDataForTable : []
@@ -1095,17 +1115,12 @@ export default function AssetsPage() {
     })
   }, [activeRows, contextFilters, contextFiltersForType, riskFilter, searchFields, searchQuery, statusFilter])
 
-  // Pagination: when 2+ orgs use useAssets total and client-side slice; else use API page total
-  const totalFromApi = isMultiOrg
-    ? (activeResult.total ?? (Array.isArray(activeResult.data) ? activeResult.data.length : 0))
-    : (currentPageTotal ?? 0)
+  // Pagination: API returns one page per request; total from response
+  const totalFromApi = currentPageTotal ?? 0
   const totalPages = Math.ceil(totalFromApi / itemsPerPage) || 1
   const startIndex = (currentPage - 1) * itemsPerPage
   const endIndex = Math.min(startIndex + itemsPerPage, totalFromApi)
-  const paginatedRows = useMemo(
-    () => filteredRows.slice(startIndex, endIndex),
-    [filteredRows, startIndex, endIndex]
-  )
+  const paginatedRows = useMemo(() => filteredRows, [filteredRows])
 
   // Reset to page 1 when filters change
   useEffect(() => {
@@ -1251,6 +1266,7 @@ export default function AssetsPage() {
               <div className="flex flex-wrap gap-2">
                 {assetTypes.map((type) => {
                   const count = countsByType[type.id]
+                  const isLoading = loadingByType[type.id]
                   return (
                     <button
                       key={type.id}
@@ -1264,7 +1280,11 @@ export default function AssetsPage() {
                       )}
                     >
                       {type.label}
-                      <span className="ml-1.5 font-semibold tabular-nums">({count.toLocaleString()})</span>
+                      {isLoading ? (
+                        <Skeleton className="ml-1.5 inline-block h-4 w-8 shrink-0 rounded" />
+                      ) : (
+                        <span className="ml-1.5 font-semibold tabular-nums">({count.toLocaleString()})</span>
+                      )}
                     </button>
                   )
                 })}
