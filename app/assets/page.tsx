@@ -710,12 +710,9 @@ export default function AssetsPage() {
     setCurrentPage(1)
   }, [activeType, orgIdsForFiltering])
 
-  // When !isMultiOrg: fetch only the current page from API (page 1 → request page 1, page 2 → request page 2, etc.)
+  // Always fetch the current page from API (page 1 → request page 1, page 2 → request page 2, etc.)
+  // so that changing page triggers a real request and avoids cache showing wrong data.
   useEffect(() => {
-    if (isMultiOrg) {
-      setPageLoading(false)
-      return // Use useAssets data and client-side pagination when 2+ orgs selected
-    }
     let cancelled = false
     setPageLoading(true)
     const endpoint = ASSET_TYPE_ENDPOINT[activeType]
@@ -743,7 +740,7 @@ export default function AssetsPage() {
     return () => {
       cancelled = true
     }
-  }, [activeType, orgIdForApi, itemsPerPage, isMultiOrg, currentPage])
+  }, [activeType, orgIdForApi, itemsPerPage, currentPage])
 
   const countsByType = useMemo<Record<AssetTypeId, number>>(
     () => ({
@@ -935,8 +932,8 @@ export default function AssetsPage() {
     setSelectedAsset(null)
   }, [])
   
-  // Table data: when 2+ orgs use useAssets (filtered); otherwise use current page from API
-  const rawDataForTable = isMultiOrg ? (Array.isArray(apiAssets) ? apiAssets : []) : currentPageData
+  // Table data: always use current page from API (per-page fetch) so page 2 requests page 2, etc.
+  const rawDataForTable = Array.isArray(currentPageData) ? currentPageData : []
   // Transform assets to UI format; for hosts, merge IP data (ASN, country, etc.)
   const transformedApiAssets = useMemo(() => {
     const assetsArray = Array.isArray(rawDataForTable) ? rawDataForTable : []
@@ -1118,17 +1115,12 @@ export default function AssetsPage() {
     })
   }, [activeRows, contextFilters, contextFiltersForType, riskFilter, searchFields, searchQuery, statusFilter])
 
-  // Pagination: when 2+ orgs use useAssets total and client-side slice; else API returns one page per request
-  const totalFromApi = isMultiOrg
-    ? (activeResult.total ?? (Array.isArray(activeResult.data) ? activeResult.data.length : 0))
-    : (currentPageTotal ?? 0)
+  // Pagination: API returns one page per request; total from response
+  const totalFromApi = currentPageTotal ?? 0
   const totalPages = Math.ceil(totalFromApi / itemsPerPage) || 1
   const startIndex = (currentPage - 1) * itemsPerPage
   const endIndex = Math.min(startIndex + itemsPerPage, totalFromApi)
-  const paginatedRows = useMemo(
-    () => (isMultiOrg ? filteredRows.slice(startIndex, endIndex) : filteredRows),
-    [isMultiOrg, filteredRows, startIndex, endIndex]
-  )
+  const paginatedRows = useMemo(() => filteredRows, [filteredRows])
 
   // Reset to page 1 when filters change
   useEffect(() => {
