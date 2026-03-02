@@ -3,7 +3,7 @@
 import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { ArrowLeft, Plus } from "lucide-react"
-import { useState, useEffect, useMemo } from "react"
+import { useState, useEffect } from "react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
@@ -12,7 +12,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { InternalOnlyGuard } from "@/components/internal-only-guard"
 import { useOrganizations } from "@/hooks/use-organizations"
 import { useCubeSightUI } from "@/hooks/use-cubesight-ui"
-import { useAssets } from "@/hooks/use-assets"
+import { useAssets, type AssetType } from "@/hooks/use-assets"
 import { NavSidebar } from "@/components/nav-sidebar"
 import { TopHeader } from "@/components/top-header"
 import {
@@ -49,11 +49,34 @@ const SEVERITY_TO_SCORE: Record<string, number> = {
 
 /** Sentinel value for "no issue type" — Select.Item cannot use empty string. */
 const ISSUE_KEY_NONE = "__none__"
-/** Sentinel for "no asset selected" in asset dropdown. */
-const ASSET_SELECT_NONE = "__asset_none__"
 
-/** Asset types that show a dropdown of items from the API (Domain, hostname, IP, Website). */
-const ASSET_TYPES_WITH_LIST = ["Domain", "hostname", "IP", "Website"]
+/** Sentinel value for "type asset value manually". */
+const ASSET_VALUE_CUSTOM = "__custom__"
+
+/** Map form asset type to useAssets assetType. */
+const ASSET_TYPE_TO_HOOK: Record<string, AssetType> = {
+  Domain: "domains",
+  hostname: "hosts",
+  IP: "ips",
+  Website: "webAssets",
+}
+
+/** Extract display value and id from an asset item by type. */
+function getAssetValueAndId(item: Record<string, unknown>, assetType: string): { value: string; id: number } {
+  const id = Number(item.id) || 0
+  switch (assetType) {
+    case "Domain":
+      return { value: String(item.domain_name ?? item.domainName ?? item.domain ?? "").trim(), id }
+    case "hostname":
+      return { value: String(item.hostname ?? "").trim(), id }
+    case "IP":
+      return { value: String(item.ip_address ?? item.ipAddress ?? item.ip ?? "").trim(), id }
+    case "Website":
+      return { value: String(item.url ?? "").trim(), id }
+    default:
+      return { value: "", id }
+  }
+}
 
 function NewIssueForm() {
   const router = useRouter()
@@ -67,7 +90,6 @@ function NewIssueForm() {
   const [asset_type, setAssetType] = useState<string>("Domain")
   const [asset_value, setAssetValue] = useState("")
   const [asset_id, setAssetId] = useState("")
-  const [asset_select_value, setAssetSelectValue] = useState(ASSET_SELECT_NONE)
   const [issue_key, setIssueKey] = useState(ISSUE_KEY_NONE)
   const [issue_name, setIssueName] = useState("")
   const [finding_score, setFindingScore] = useState<string>("")
@@ -75,6 +97,20 @@ function NewIssueForm() {
   const [status, setStatus] = useState("completed")
   const [description, setDescription] = useState("")
   const [error_field, setErrorField] = useState("")
+
+  const hookAssetType = ASSET_TYPE_TO_HOOK[asset_type] ?? "domains"
+  const { data: assetsData, loading: loadingAssets } = useAssets({
+    assetType: hookAssetType,
+    orgIds: org_id ? [org_id] : [],
+    enabled: !!org_id,
+  })
+  const assetOptions = (Array.isArray(assetsData) ? assetsData : [])
+    .map((item: Record<string, unknown>) => getAssetValueAndId(item, asset_type))
+    .filter((o) => o.value !== "")
+  const showAssetSelect = assetOptions.length > 0 && !!org_id
+  const assetSelectValue = assetOptions.some((o) => o.value === asset_value)
+    ? asset_value
+    : ASSET_VALUE_CUSTOM
 
   const orgOptions = organizations.filter((o) => o.numericId != null || o.id != null)
   const selectedOrgId = selectedOrganizations[0]
@@ -93,64 +129,6 @@ function NewIssueForm() {
       setOrgId(num != null ? String(num) : String(defaultOrg.id ?? ""))
     }
   }, [defaultOrg, org_id])
-
-  const orgIdsForAssets = useMemo(() => (org_id ? [org_id] : undefined), [org_id])
-  const { data: domainsData, loading: domainsLoading } = useAssets({
-    assetType: "domains",
-    orgIds: orgIdsForAssets,
-    enabled: asset_type === "Domain" && !!org_id,
-  })
-  const { data: hostsData, loading: hostsLoading } = useAssets({
-    assetType: "hosts",
-    orgIds: orgIdsForAssets,
-    enabled: asset_type === "hostname" && !!org_id,
-  })
-  const { data: ipsData, loading: ipsLoading } = useAssets({
-    assetType: "ips",
-    orgIds: orgIdsForAssets,
-    enabled: asset_type === "IP" && !!org_id,
-  })
-  const { data: websitesData, loading: websitesLoading } = useAssets({
-    assetType: "webAssets",
-    orgIds: orgIdsForAssets,
-    enabled: asset_type === "Website" && !!org_id,
-  })
-  const assetsLoading =
-    (asset_type === "Domain" && domainsLoading) ||
-    (asset_type === "hostname" && hostsLoading) ||
-    (asset_type === "IP" && ipsLoading) ||
-    (asset_type === "Website" && websitesLoading)
-
-  const assetList = useMemo(() => {
-    const raw =
-      asset_type === "Domain"
-        ? domainsData ?? []
-        : asset_type === "hostname"
-          ? hostsData ?? []
-          : asset_type === "IP"
-            ? ipsData ?? []
-            : asset_type === "Website"
-              ? websitesData ?? []
-              : []
-    if (!Array.isArray(raw)) return []
-    return raw.map((item: Record<string, unknown>) => {
-      const id = Number(item.id)
-      let value = ""
-      if (asset_type === "Domain") value = String(item.domain_name ?? item.domainName ?? "")
-      else if (asset_type === "hostname") value = String(item.hostname ?? "")
-      else if (asset_type === "IP") value = String(item.ip_address ?? item.ipAddress ?? "")
-      else if (asset_type === "Website") value = String(item.url ?? "")
-      return { id, value, label: value || `#${id}` }
-    }).filter((a) => a.value.trim() !== "")
-  }, [asset_type, domainsData, hostsData, ipsData, websitesData])
-
-  const showAssetList = ASSET_TYPES_WITH_LIST.includes(asset_type) && !!org_id
-
-  useEffect(() => {
-    setAssetSelectValue(ASSET_SELECT_NONE)
-    setAssetValue("")
-    setAssetId("")
-  }, [asset_type])
 
   useEffect(() => {
     setLoadingTaxonomy(true)
@@ -311,45 +289,48 @@ function NewIssueForm() {
                   </div>
                 </div>
 
-                <div className="grid gap-4 md:grid-cols-2">
+                <div className="space-y-4">
                   <div className="space-y-2">
                     <Label htmlFor="asset_value">
-                      {showAssetList ? `Select ${asset_type} *` : "Asset value (domain, IP, hostname, or URL) *"}
+                      Asset value (domain, IP, hostname, or URL) *
+                      {showAssetSelect && (
+                        <span className="ml-2 text-muted-foreground font-normal">
+                          Select from {asset_type} list or type below
+                        </span>
+                      )}
                     </Label>
-                    {showAssetList ? (
+                    {showAssetSelect ? (
                       <Select
-                        value={asset_select_value}
-                        onValueChange={(v) => {
-                          setAssetSelectValue(v)
-                          if (v === ASSET_SELECT_NONE) {
+                        value={assetSelectValue}
+                        onValueChange={(val) => {
+                          if (val === ASSET_VALUE_CUSTOM) {
                             setAssetValue("")
                             setAssetId("")
                           } else {
-                            const item = assetList.find((a) => String(a.id) === v)
-                            if (item) {
-                              setAssetValue(item.value)
-                              setAssetId(String(item.id))
+                            const opt = assetOptions.find((o) => o.value === val)
+                            if (opt) {
+                              setAssetValue(opt.value)
+                              setAssetId(String(opt.id))
                             }
                           }
                         }}
-                        disabled={assetsLoading}
+                        disabled={loadingAssets}
                       >
                         <SelectTrigger id="asset_value" className="w-full">
                           <SelectValue
                             placeholder={
-                              assetsLoading
+                              loadingAssets
                                 ? "Loading…"
-                                : `Select ${asset_type}…`
+                                : `Select ${asset_type} or choose "Other" to type`
                             }
                           />
                         </SelectTrigger>
                         <SelectContent>
-                          <SelectItem value={ASSET_SELECT_NONE}>
-                            {assetsLoading ? "Loading…" : `Select ${asset_type}…`}
-                          </SelectItem>
-                          {assetList.map((a) => (
-                            <SelectItem key={a.id} value={String(a.id)}>
-                              {a.label}
+                          <SelectItem value={ASSET_VALUE_CUSTOM}>Other (type manually below)</SelectItem>
+                          {assetOptions.map((opt) => (
+                            <SelectItem key={`${opt.value}-${opt.id}`} value={opt.value}>
+                              {opt.value}
+                              {opt.id ? ` (ID: ${opt.id})` : ""}
                             </SelectItem>
                           ))}
                         </SelectContent>
@@ -359,22 +340,43 @@ function NewIssueForm() {
                         id="asset_value"
                         value={asset_value}
                         onChange={(e) => setAssetValue(e.target.value)}
-                        placeholder="e.g. example.com or 192.168.1.1"
+                        placeholder={
+                          org_id
+                            ? loadingAssets
+                              ? "Loading…"
+                              : `No ${asset_type} assets for this org — type value`
+                            : "Select an organization first, or type value"
+                        }
+                        disabled={loadingAssets && !!org_id}
                       />
                     )}
                   </div>
-                  {!showAssetList && (
+                  {showAssetSelect && assetSelectValue === ASSET_VALUE_CUSTOM ? (
                     <div className="space-y-2">
-                      <Label htmlFor="asset_id">Asset ID (optional)</Label>
+                      <Label htmlFor="asset_value_manual">Type asset value manually</Label>
                       <Input
-                        id="asset_id"
-                        type="number"
-                        value={asset_id}
-                        onChange={(e) => setAssetId(e.target.value)}
-                        placeholder="From asset table"
+                        id="asset_value_manual"
+                        value={asset_value}
+                        onChange={(e) => {
+                          setAssetValue(e.target.value)
+                          setAssetId("")
+                        }}
+                        placeholder="e.g. example.com or 192.168.1.1"
                       />
                     </div>
-                  )}
+                  ) : null}
+                  <div className="space-y-2">
+                    <Label htmlFor="asset_id">Asset ID (optional, set when selecting from list)</Label>
+                    <Input
+                      id="asset_id"
+                      type="number"
+                      value={asset_id}
+                      onChange={(e) => setAssetId(e.target.value)}
+                      placeholder="From asset table"
+                      readOnly={showAssetSelect}
+                      className={showAssetSelect ? "bg-muted" : undefined}
+                    />
+                  </div>
                 </div>
 
                 <div className="space-y-2">

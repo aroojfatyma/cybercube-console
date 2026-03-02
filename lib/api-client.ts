@@ -22,6 +22,14 @@ export interface ApiResponse<T = any> {
   status?: number
 }
 
+/** Paginated response shape from drp-be CubeSight asset list endpoints (cs-domains, cs-hostnames, etc.) */
+export interface PaginatedAssetsResponse<T = any> {
+  data: T[]
+  total: number
+  page: number
+  limit: number
+}
+
 // Performance optimization constants
 const REQUEST_TIMEOUT = 180000 // 3 minutes
 const MAX_RETRIES = 3
@@ -595,10 +603,60 @@ class ApiClient {
   }
 
   // ==================== Asset APIs ====================
-  
+
+  /** Build query string for asset list (org_id, page, limit). Backend returns { data, total, page, limit }. */
+  private assetListQuery(orgId?: string, pagination?: { page?: number; limit?: number }): string {
+    const params = new URLSearchParams()
+    if (orgId) params.append('org_id', orgId)
+    if (pagination?.page != null) params.append('page', String(pagination.page))
+    if (pagination?.limit != null) params.append('limit', String(pagination.limit))
+    const q = params.toString()
+    return q ? `?${q}` : ''
+  }
+
+  /** Normalize asset list response: backend may return paginated { data, total, page, limit } or legacy array. */
+  private normalizeAssetListResponse<T>(raw: any): { data: T[]; total?: number; page?: number; limit?: number } {
+    if (raw && typeof raw === 'object' && Array.isArray(raw.data) && typeof raw.total === 'number') {
+      return { data: raw.data, total: raw.total, page: raw.page, limit: raw.limit }
+    }
+    const arr = Array.isArray(raw) ? raw : Array.isArray(raw?.data) ? raw.data : []
+    return { data: arr }
+  }
+
   // Domains
-  async getDomains(orgId?: string): Promise<ApiResponse<any[]>> {
-    return this.get('/cs-domains', undefined, !orgId)
+  async getDomains(
+    orgId?: string,
+    pagination?: { page?: number; limit?: number }
+  ): Promise<ApiResponse<any[] | PaginatedAssetsResponse>> {
+    const query = this.assetListQuery(orgId, pagination ?? { page: 1, limit: 1000 })
+    const res = await this.get<PaginatedAssetsResponse | any[]>(`/cs-domains${query}`, undefined, !orgId)
+    if (res.error || res.data === undefined) return res
+    const normalized = this.normalizeAssetListResponse(res.data)
+    if (pagination) {
+      return { ...res, data: { data: normalized.data, total: normalized.total ?? normalized.data.length, page: normalized.page ?? 1, limit: normalized.limit ?? 10 } }
+    }
+    return { ...res, data: normalized.data }
+  }
+
+  /** Get cs-domains with pagination. Returns { data, total, page, limit }. */
+  async getDomainsPaginated(
+    orgId?: string,
+    page: number = 1,
+    limit: number = 10
+  ): Promise<ApiResponse<PaginatedAssetsResponse>> {
+    const query = this.assetListQuery(orgId, { page, limit })
+    const res = await this.get<PaginatedAssetsResponse | any[]>(`/cs-domains${query}`, undefined, !orgId)
+    if (res.error) return res as ApiResponse<PaginatedAssetsResponse>
+    const normalized = this.normalizeAssetListResponse(res.data)
+    return {
+      ...res,
+      data: {
+        data: normalized.data,
+        total: normalized.total ?? normalized.data.length,
+        page: normalized.page ?? page,
+        limit: normalized.limit ?? limit,
+      },
+    }
   }
 
   async getDomain(id: number): Promise<ApiResponse<any>> {
@@ -673,8 +731,39 @@ class ApiClient {
   }
 
   // Hostnames
-  async getHostnames(orgId?: string): Promise<ApiResponse<any[]>> {
-    return this.get('/cs-hostnames', undefined, !orgId)
+  async getHostnames(
+    orgId?: string,
+    pagination?: { page?: number; limit?: number }
+  ): Promise<ApiResponse<any[] | PaginatedAssetsResponse>> {
+    const query = this.assetListQuery(orgId, pagination ?? { page: 1, limit: 1000 })
+    const res = await this.get<PaginatedAssetsResponse | any[]>(`/cs-hostnames${query}`, undefined, !orgId)
+    if (res.error || res.data === undefined) return res
+    const normalized = this.normalizeAssetListResponse(res.data)
+    if (pagination) {
+      return { ...res, data: { data: normalized.data, total: normalized.total ?? normalized.data.length, page: normalized.page ?? 1, limit: normalized.limit ?? 10 } }
+    }
+    return { ...res, data: normalized.data }
+  }
+
+  /** Get cs-hostnames with pagination. Returns { data, total, page, limit }. */
+  async getHostnamesPaginated(
+    orgId?: string,
+    page: number = 1,
+    limit: number = 10
+  ): Promise<ApiResponse<PaginatedAssetsResponse>> {
+    const query = this.assetListQuery(orgId, { page, limit })
+    const res = await this.get<PaginatedAssetsResponse | any[]>(`/cs-hostnames${query}`, undefined, !orgId)
+    if (res.error) return res as ApiResponse<PaginatedAssetsResponse>
+    const normalized = this.normalizeAssetListResponse(res.data)
+    return {
+      ...res,
+      data: {
+        data: normalized.data,
+        total: normalized.total ?? normalized.data.length,
+        page: normalized.page ?? page,
+        limit: normalized.limit ?? limit,
+      },
+    }
   }
 
   async getHostname(id: number): Promise<ApiResponse<any>> {

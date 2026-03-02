@@ -97,6 +97,18 @@ export default function OrganizationDetailPage({ params }: { params: Promise<{ i
   const [domainToRemove, setDomainToRemove] = useState<{ id: number; name: string } | null>(null)
   const [isRemovingDomain, setIsRemovingDomain] = useState(false)
   const [assignedSubscriptions, setAssignedSubscriptions] = useState<Array<{ id: number; subscriptionName?: string; name?: string; status?: string }>>([])
+  // CubeSight assets pagination (cs-domains, cs-hostnames)
+  const [assetsDomains, setAssetsDomains] = useState<any[]>([])
+  const [assetsDomainsTotal, setAssetsDomainsTotal] = useState(0)
+  const [assetsDomainsPage, setAssetsDomainsPage] = useState(1)
+  const [assetsDomainsLimit] = useState(10)
+  const [assetsDomainsLoading, setAssetsDomainsLoading] = useState(false)
+  const [assetsHostnames, setAssetsHostnames] = useState<any[]>([])
+  const [assetsHostnamesTotal, setAssetsHostnamesTotal] = useState(0)
+  const [assetsHostnamesPage, setAssetsHostnamesPage] = useState(1)
+  const [assetsHostnamesLimit] = useState(10)
+  const [assetsHostnamesLoading, setAssetsHostnamesLoading] = useState(false)
+  const [assetsSubTab, setAssetsSubTab] = useState<"domains" | "hostnames">("domains")
 
   useEffect(() => {
     params.then(setResolvedParams)
@@ -268,6 +280,61 @@ export default function OrganizationDetailPage({ params }: { params: Promise<{ i
       }
     }
   }, [resolvedParams, organization, fetchDomains, getOrgIdFromOrganization])
+
+  // Fetch CubeSight assets (paginated) when Assets tab is active
+  useEffect(() => {
+    if (activeTab !== 'assets' || !resolvedParams?.id || !organization) return
+    const orgId = getOrgIdFromOrganization(organization) ?? resolvedParams.id
+    const orgIdStr = String(orgId)
+
+    const loadDomains = async () => {
+      setAssetsDomainsLoading(true)
+      try {
+        const res = await apiClient.getDomainsPaginated(orgIdStr, assetsDomainsPage, assetsDomainsLimit)
+        if (res.error) {
+          setAssetsDomains([])
+          setAssetsDomainsTotal(0)
+        } else if (res.data && typeof res.data === 'object' && 'data' in res.data) {
+          const p = res.data as { data: any[]; total: number; page: number; limit: number }
+          setAssetsDomains(Array.isArray(p.data) ? p.data : [])
+          setAssetsDomainsTotal(p.total ?? 0)
+        } else {
+          setAssetsDomains([])
+          setAssetsDomainsTotal(0)
+        }
+      } catch {
+        setAssetsDomains([])
+        setAssetsDomainsTotal(0)
+      } finally {
+        setAssetsDomainsLoading(false)
+      }
+    }
+    const loadHostnames = async () => {
+      setAssetsHostnamesLoading(true)
+      try {
+        const res = await apiClient.getHostnamesPaginated(orgIdStr, assetsHostnamesPage, assetsHostnamesLimit)
+        if (res.error) {
+          setAssetsHostnames([])
+          setAssetsHostnamesTotal(0)
+        } else if (res.data && typeof res.data === 'object' && 'data' in res.data) {
+          const p = res.data as { data: any[]; total: number; page: number; limit: number }
+          setAssetsHostnames(Array.isArray(p.data) ? p.data : [])
+          setAssetsHostnamesTotal(p.total ?? 0)
+        } else {
+          setAssetsHostnames([])
+          setAssetsHostnamesTotal(0)
+        }
+      } catch {
+        setAssetsHostnames([])
+        setAssetsHostnamesTotal(0)
+      } finally {
+        setAssetsHostnamesLoading(false)
+      }
+    }
+
+    if (assetsSubTab === 'domains') loadDomains()
+    else loadHostnames()
+  }, [activeTab, resolvedParams?.id, organization, assetsSubTab, assetsDomainsPage, assetsHostnamesPage, assetsDomainsLimit, assetsHostnamesLimit, getOrgIdFromOrganization])
 
   const handleAddDomains = async () => {
     if (!resolvedParams?.id || !newDomains.trim()) {
@@ -506,6 +573,7 @@ export default function OrganizationDetailPage({ params }: { params: Promise<{ i
           <TabsTrigger value="whitelist">Whitelisted Profiles</TabsTrigger>
           <TabsTrigger value="policy">Policies</TabsTrigger>
           <TabsTrigger value="initial-scan">Initial Scan</TabsTrigger>
+          <TabsTrigger value="assets">CubeSight Assets</TabsTrigger>
           <TabsTrigger value="audit">Audit Log</TabsTrigger>
         </TabsList>
 
@@ -1145,16 +1213,19 @@ export default function OrganizationDetailPage({ params }: { params: Promise<{ i
                                 }
                                 targets = domainList.map((d: any) => d.domain || d.name || d.domain_name).filter(Boolean)
                               } else if (assetInput === 'Hostname') {
-                                const res = await apiClient.get(`/cs-hostnames?org_id=${encodeURIComponent(orgIdStr)}`, undefined, true)
-                                const list = Array.isArray(res?.data) ? res.data : []
+                                const res = await apiClient.getHostnames(orgIdStr, { page: 1, limit: 5000 })
+                                const raw = res?.data
+                                const list = Array.isArray(raw) ? raw : (raw && typeof raw === 'object' && Array.isArray((raw as any).data)) ? (raw as any).data : []
                                 targets = list.map((h: any) => h.hostname || h.name).filter(Boolean)
                               } else if (assetInput === 'IP') {
                                 const res = await apiClient.get(`/cs-ips?org_id=${encodeURIComponent(orgIdStr)}`, undefined, true)
-                                const list = Array.isArray(res?.data) ? res.data : (Array.isArray((res as any)?.data?.items) ? (res as any).data.items : [])
+                                const raw = res?.data
+                                const list = Array.isArray(raw) ? raw : (raw && typeof raw === 'object' && Array.isArray((raw as any).data)) ? (raw as any).data : (Array.isArray((res as any)?.data?.items) ? (res as any).data.items : [])
                                 targets = list.map((i: any) => i.ip_address || i.ip || i.name).filter(Boolean)
                               } else if (assetInput === 'Website') {
                                 const res = await apiClient.get(`/cs-websites?org_id=${encodeURIComponent(orgIdStr)}`, undefined, true)
-                                const list = Array.isArray(res?.data) ? res.data : []
+                                const raw = res?.data
+                                const list = Array.isArray(raw) ? raw : (raw && typeof raw === 'object' && Array.isArray((raw as any).data)) ? (raw as any).data : []
                                 targets = list.map((w: any) => w.url || w.hostname || w.name).filter(Boolean)
                               }
                             } catch (err: any) {
@@ -1271,6 +1342,151 @@ export default function OrganizationDetailPage({ params }: { params: Promise<{ i
                   </div>
                 </div>
               )}
+            </CardContent>
+          </Card>
+        </TabsContent>
+
+        <TabsContent value="assets" className="mt-4 space-y-4">
+          <Card>
+            <CardHeader>
+              <CardTitle>CubeSight Assets</CardTitle>
+              <p className="text-sm text-muted-foreground">
+                Paginated list of domains and hostnames discovered for this organization.
+              </p>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              <Tabs value={assetsSubTab} onValueChange={(v) => setAssetsSubTab(v as "domains" | "hostnames")}>
+                <TabsList>
+                  <TabsTrigger value="domains">Domains</TabsTrigger>
+                  <TabsTrigger value="hostnames">Hostnames</TabsTrigger>
+                </TabsList>
+                <TabsContent value="domains" className="mt-4 space-y-3">
+                  <div className="rounded-lg border border-border bg-card/60">
+                    {assetsDomainsLoading ? (
+                      <div className="flex items-center justify-center p-8">
+                        <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
+                      </div>
+                    ) : (
+                      <>
+                        <Table>
+                          <TableHeader>
+                            <TableRow>
+                              <TableHead>Domain</TableHead>
+                              <TableHead>Organization</TableHead>
+                              <TableHead>Created</TableHead>
+                            </TableRow>
+                          </TableHeader>
+                          <TableBody>
+                            {assetsDomains.length > 0 ? (
+                              assetsDomains.map((row: any) => (
+                                <TableRow key={row.id ?? row.domain_name}>
+                                  <TableCell className="font-medium">{row.domain_name ?? row.domain ?? row.name ?? "—"}</TableCell>
+                                  <TableCell className="text-muted-foreground">{row.organization?.org_id ?? row.org_id ?? "—"}</TableCell>
+                                  <TableCell className="text-muted-foreground text-sm">{row.createdAt ? new Date(row.createdAt).toLocaleDateString() : "—"}</TableCell>
+                                </TableRow>
+                              ))
+                            ) : (
+                              <TableRow>
+                                <TableCell colSpan={3} className="text-center text-muted-foreground">
+                                  No domains found
+                                </TableCell>
+                              </TableRow>
+                            )}
+                          </TableBody>
+                        </Table>
+                        <div className="flex items-center justify-between border-t border-border px-4 py-2">
+                          <span className="text-sm text-muted-foreground">
+                            {assetsDomainsTotal > 0
+                              ? `Page ${assetsDomainsPage} of ${Math.ceil(assetsDomainsTotal / assetsDomainsLimit)} (${assetsDomainsTotal} total)`
+                              : "No results"}
+                          </span>
+                          <div className="flex gap-2">
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              disabled={assetsDomainsPage <= 1 || assetsDomainsLoading}
+                              onClick={() => setAssetsDomainsPage((p) => Math.max(1, p - 1))}
+                            >
+                              Previous
+                            </Button>
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              disabled={assetsDomainsPage >= Math.ceil(assetsDomainsTotal / assetsDomainsLimit) || assetsDomainsLoading}
+                              onClick={() => setAssetsDomainsPage((p) => p + 1)}
+                            >
+                              Next
+                            </Button>
+                          </div>
+                        </div>
+                      </>
+                    )}
+                  </div>
+                </TabsContent>
+                <TabsContent value="hostnames" className="mt-4 space-y-3">
+                  <div className="rounded-lg border border-border bg-card/60">
+                    {assetsHostnamesLoading ? (
+                      <div className="flex items-center justify-center p-8">
+                        <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
+                      </div>
+                    ) : (
+                      <>
+                        <Table>
+                          <TableHeader>
+                            <TableRow>
+                              <TableHead>Hostname</TableHead>
+                              <TableHead>Organization</TableHead>
+                              <TableHead>Created</TableHead>
+                            </TableRow>
+                          </TableHeader>
+                          <TableBody>
+                            {assetsHostnames.length > 0 ? (
+                              assetsHostnames.map((row: any) => (
+                                <TableRow key={row.id ?? row.hostname}>
+                                  <TableCell className="font-medium">{row.hostname ?? row.name ?? "—"}</TableCell>
+                                  <TableCell className="text-muted-foreground">{row.organization?.org_id ?? row.org_id ?? "—"}</TableCell>
+                                  <TableCell className="text-muted-foreground text-sm">{row.createdAt ? new Date(row.createdAt).toLocaleDateString() : "—"}</TableCell>
+                                </TableRow>
+                              ))
+                            ) : (
+                              <TableRow>
+                                <TableCell colSpan={3} className="text-center text-muted-foreground">
+                                  No hostnames found
+                                </TableCell>
+                              </TableRow>
+                            )}
+                          </TableBody>
+                        </Table>
+                        <div className="flex items-center justify-between border-t border-border px-4 py-2">
+                          <span className="text-sm text-muted-foreground">
+                            {assetsHostnamesTotal > 0
+                              ? `Page ${assetsHostnamesPage} of ${Math.ceil(assetsHostnamesTotal / assetsHostnamesLimit)} (${assetsHostnamesTotal} total)`
+                              : "No results"}
+                          </span>
+                          <div className="flex gap-2">
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              disabled={assetsHostnamesPage <= 1 || assetsHostnamesLoading}
+                              onClick={() => setAssetsHostnamesPage((p) => Math.max(1, p - 1))}
+                            >
+                              Previous
+                            </Button>
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              disabled={assetsHostnamesPage >= Math.ceil(assetsHostnamesTotal / assetsHostnamesLimit) || assetsHostnamesLoading}
+                              onClick={() => setAssetsHostnamesPage((p) => p + 1)}
+                            >
+                              Next
+                            </Button>
+                          </div>
+                        </div>
+                      </>
+                    )}
+                  </div>
+                </TabsContent>
+              </Tabs>
             </CardContent>
           </Card>
         </TabsContent>
