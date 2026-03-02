@@ -275,7 +275,7 @@ export function useAssets<T = any>(options: UseAssetsOptions): UseAssetsReturn<T
 
             return matches
           })
-          // Always use API total when present so tab counts show full total (e.g. 1658), not limited data length (e.g. 1000)
+          // Always use API total when present so tab counts show full total (e.g. 1658), not limited data length (e.g. 100)
           if (typeof apiTotal === 'number') {
             setTotal(apiTotal)
           } else {
