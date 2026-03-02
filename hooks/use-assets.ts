@@ -227,8 +227,8 @@ export function useAssets<T = any>(options: UseAssetsOptions): UseAssetsReturn<T
     dispatch(setAssetsError({ assetType, error: null, orgIds: selectedOrgIds }))
 
     try {
-      // Pass first selected org so API returns org-scoped data and total (fixes tab counts when org selected)
-      const orgIdForApi = selectedOrgIds?.[0] ? String(selectedOrgIds[0]) : undefined
+      // Pass org_id only when exactly one org selected (All or 2+ orgs: no org_id so API returns all)
+      const orgIdForApi = selectedOrgIds?.length === 1 ? String(selectedOrgIds[0]) : undefined
       const apiMethods = getApiMethods(assetType, orgIdForApi)
       const response = await apiMethods.getAll()
       
@@ -239,8 +239,6 @@ export function useAssets<T = any>(options: UseAssetsOptions): UseAssetsReturn<T
       } else if (response.data) {
         // Capture total from API when present (paginated response)
         const apiTotal = (response as { total?: number }).total
-        if (typeof apiTotal === 'number') setTotal(apiTotal)
-        else setTotal(null)
 
         // Handle different response structures
         let rawData = response.data
@@ -253,8 +251,7 @@ export function useAssets<T = any>(options: UseAssetsOptions): UseAssetsReturn<T
         // Ensure we have an array
         let filteredData = Array.isArray(rawData) ? rawData : []
         
-        // Filter by orgIds if provided and we have data
-        // If selectedOrgIds is undefined or empty array, show all organizations
+        // Filter by orgIds when multiple orgs or "All" (subscription orgs) so tab counts match filtered set
         if (selectedOrgIds && selectedOrgIds.length > 0 && Array.isArray(filteredData) && filteredData.length > 0) {
           filteredData = filteredData.filter((item: any) => {
             // Collect all possible organization identifiers (any may be null; match if one matches)
@@ -278,6 +275,15 @@ export function useAssets<T = any>(options: UseAssetsOptions): UseAssetsReturn<T
 
             return matches
           })
+          // Always use API total when present so tab counts show full total (e.g. 1658), not limited data length (e.g. 100)
+          if (typeof apiTotal === 'number') {
+            setTotal(apiTotal)
+          } else {
+            setTotal(filteredData.length)
+          }
+        } else {
+          if (typeof apiTotal === 'number') setTotal(apiTotal)
+          else setTotal(null)
         }
         
         // Update Redux cache
