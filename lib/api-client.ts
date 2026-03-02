@@ -625,6 +625,28 @@ class ApiClient {
     return { ...res, data: normalized.data, total: normalized.total }
   }
 
+  /** Fetch a single page from any asset list endpoint. Use for UI pagination (e.g. page=2, limit=10). */
+  async getAssetListPaginated(
+    endpoint: string,
+    orgId?: string,
+    page: number = 1,
+    limit: number = 10
+  ): Promise<ApiResponse<PaginatedAssetsResponse>> {
+    const query = this.assetListQuery(orgId, { page, limit })
+    const res = await this.get<PaginatedAssetsResponse | any[]>(`${endpoint}${query}`, undefined, !orgId)
+    if (res.error) return res as ApiResponse<PaginatedAssetsResponse>
+    const normalized = this.normalizeAssetListResponse(res.data)
+    return {
+      ...res,
+      data: {
+        data: normalized.data,
+        total: normalized.total ?? normalized.data.length,
+        page: normalized.page ?? page,
+        limit: normalized.limit ?? limit,
+      },
+    }
+  }
+
   /** Normalize asset list response: backend may return paginated { data, total, page, limit } or legacy array. */
   private normalizeAssetListResponse<T>(raw: any): { data: T[]; total?: number; page?: number; limit?: number } {
     if (raw && typeof raw === 'object' && Array.isArray(raw.data) && typeof raw.total === 'number') {
