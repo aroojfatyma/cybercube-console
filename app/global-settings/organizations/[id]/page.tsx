@@ -295,9 +295,9 @@ export default function OrganizationDetailPage({ params }: { params: Promise<{ i
           setAssetsDomains([])
           setAssetsDomainsTotal(0)
         } else if (res.data && typeof res.data === 'object' && 'data' in res.data) {
-          const p = res.data as { data: any[]; total: number; page: number; limit: number }
+          const p = res.data as { data: any[]; total?: number; totalCount?: number; total_count?: number; page?: number; limit?: number }
           setAssetsDomains(Array.isArray(p.data) ? p.data : [])
-          setAssetsDomainsTotal(p.total ?? 0)
+          setAssetsDomainsTotal(p.total ?? p.totalCount ?? p.total_count ?? 0)
         } else {
           setAssetsDomains([])
           setAssetsDomainsTotal(0)
@@ -317,9 +317,9 @@ export default function OrganizationDetailPage({ params }: { params: Promise<{ i
           setAssetsHostnames([])
           setAssetsHostnamesTotal(0)
         } else if (res.data && typeof res.data === 'object' && 'data' in res.data) {
-          const p = res.data as { data: any[]; total: number; page: number; limit: number }
+          const p = res.data as { data: any[]; total?: number; totalCount?: number; total_count?: number; page?: number; limit?: number }
           setAssetsHostnames(Array.isArray(p.data) ? p.data : [])
-          setAssetsHostnamesTotal(p.total ?? 0)
+          setAssetsHostnamesTotal(p.total ?? p.totalCount ?? p.total_count ?? 0)
         } else {
           setAssetsHostnames([])
           setAssetsHostnamesTotal(0)
@@ -1351,14 +1351,14 @@ export default function OrganizationDetailPage({ params }: { params: Promise<{ i
             <CardHeader>
               <CardTitle>CubeSight Assets</CardTitle>
               <p className="text-sm text-muted-foreground">
-                Paginated list of domains and hostnames discovered for this organization.
+                Paginated list of domains and hostnames discovered for this organization. Counts from API: Domains {assetsDomainsTotal}, Hostnames {assetsHostnamesTotal}.
               </p>
             </CardHeader>
             <CardContent className="space-y-4">
               <Tabs value={assetsSubTab} onValueChange={(v) => setAssetsSubTab(v as "domains" | "hostnames")}>
                 <TabsList>
-                  <TabsTrigger value="domains">Domains</TabsTrigger>
-                  <TabsTrigger value="hostnames">Hostnames</TabsTrigger>
+                  <TabsTrigger value="domains">Domains ({assetsDomainsTotal})</TabsTrigger>
+                  <TabsTrigger value="hostnames">Hostnames ({assetsHostnamesTotal})</TabsTrigger>
                 </TabsList>
                 <TabsContent value="domains" className="mt-4 space-y-3">
                   <div className="rounded-lg border border-border bg-card/60">
