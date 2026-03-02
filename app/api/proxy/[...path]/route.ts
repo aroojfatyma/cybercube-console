@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { safeFetchWithAuth } from '@/lib/api-utils'
+import { getApiUrl } from '@/lib/api-config'
 
 /**
  * Catch-all proxy route handler
@@ -70,24 +71,29 @@ export async function GET(
     const resolvedParams = params instanceof Promise ? await params : params
     const path = resolvedParams.path.join('/')
     const endpoint = `/${path}`
-    
+    const targetUrl = getApiUrl(endpoint)
+
     console.error('Proxy GET route error:', {
       message: error.message,
       stack: error.stack,
       path: resolvedParams.path,
       endpoint,
+      targetUrl,
       url: request.url,
       errorName: error.name,
       errorCause: error.cause,
     })
     return NextResponse.json(
-      { 
+      {
         error: error.message || 'Internal server error',
-        details: process.env.NODE_ENV === 'development' ? {
-          stack: error.stack,
-          name: error.name,
-          endpoint,
-        } : undefined
+        ...(process.env.NODE_ENV === 'development' && {
+          details: {
+            endpoint,
+            targetUrl,
+            hint: 'If targetUrl is localhost, ensure drp-be is running. Set NEXT_PUBLIC_API_URL in .env.local to your backend URL.',
+            name: error.name,
+          },
+        }),
       },
       { status: 500 }
     )

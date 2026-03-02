@@ -11,6 +11,7 @@ import {
   selectAssets,
   selectAssetsLoading,
   selectAssetsError,
+  selectAssetsTotal,
   selectIsCacheValid,
   selectIsPending,
   type AssetType,
@@ -37,6 +38,9 @@ interface UseAssetsReturn<T = any> {
   remove: (id: number) => Promise<boolean>
   getOne: (id: number) => Promise<T | null>
 }
+
+// Asset list APIs return only assets for the authenticated user's subscription organizations (backend
+// enforces this via findAllForUser). Optional org_id further restricts to a subset of those orgs.
 
 // Map asset types to API endpoints
 const getApiEndpoint = (assetType: AssetType): string => {
@@ -183,8 +187,9 @@ export function useAssets<T = any>(options: UseAssetsOptions): UseAssetsReturn<T
     return orgId ? [orgId] : undefined
   }, [orgIds, orgId])
   
-  // Get cached data from Redux
+  // Get cached data from Redux (same org or same set of orgs = cache key match = use cache, no refetch)
   const cachedData = useAppSelector(selectAssets(assetType, selectedOrgIds))
+  const cachedTotal = useAppSelector(selectAssetsTotal(assetType, selectedOrgIds))
   const cachedLoading = useAppSelector(selectAssetsLoading(assetType, selectedOrgIds))
   const cachedError = useAppSelector(selectAssetsError(assetType, selectedOrgIds))
   const isCacheValid = useAppSelector(selectIsCacheValid(assetType, selectedOrgIds))
@@ -196,12 +201,18 @@ export function useAssets<T = any>(options: UseAssetsOptions): UseAssetsReturn<T
   const [loading, setLoading] = useState<boolean>(cachedLoading)
   const [error, setError] = useState<string | null>(cachedError)
   
-  // Sync Redux state to local state
+  // Sync Redux state to local state. When cache key changes and we have no valid cache (cachedData null),
+  // clear local data/total so we don't show stale data for the previous org selection (e.g. switching to "All").
   useEffect(() => {
     if (cachedData !== null) {
       setData(cachedData)
+    } else {
+      setData(null)
     }
   }, [cachedData])
+  useEffect(() => {
+    setTotal(cachedTotal ?? null)
+  }, [cachedTotal])
   
   useEffect(() => {
     setLoading(cachedLoading)
@@ -227,75 +238,40 @@ export function useAssets<T = any>(options: UseAssetsOptions): UseAssetsReturn<T
     dispatch(setAssetsError({ assetType, error: null, orgIds: selectedOrgIds }))
 
     try {
-      // Pass org_id only when exactly one org selected (All or 2+ orgs: no org_id so API returns all)
-      const orgIdForApi = selectedOrgIds?.length === 1 ? String(selectedOrgIds[0]) : undefined
+      // Always pass org_id when we have a list (subscription-scoped orgs from dropdown). Backend accepts
+      // comma-separated org_id. This ensures we only get assets for the 3 orgs in the dropdown, not all orgs.
+      const orgIdForApi =
+        selectedOrgIds && selectedOrgIds.length > 0 ? selectedOrgIds.join(',') : undefined
       const apiMethods = getApiMethods(assetType, orgIdForApi)
       const response = await apiMethods.getAll()
       
       if (response.error) {
         dispatch(setAssetsError({ assetType, error: response.error, orgIds: selectedOrgIds }))
-        dispatch(setAssets({ assetType, data: [], orgIds: selectedOrgIds }))
+        dispatch(setAssets({ assetType, data: [], total: null, orgIds: selectedOrgIds }))
         setTotal(null)
       } else if (response.data) {
         // Capture total from API when present (paginated response)
         const apiTotal = (response as { total?: number }).total
 
-        // Handle different response structures
+        // Handle different response structures. Backend already filters by org_id when we pass it.
         let rawData = response.data
-        
-        // If response.data is an object with a 'data' property, extract it
         if (typeof rawData === 'object' && rawData !== null && !Array.isArray(rawData) && 'data' in rawData) {
           rawData = (rawData as any).data
         }
-        
-        // Ensure we have an array
-        let filteredData = Array.isArray(rawData) ? rawData : []
-        
-        // Filter by orgIds when multiple orgs or "All" (subscription orgs) so tab counts match filtered set
-        if (selectedOrgIds && selectedOrgIds.length > 0 && Array.isArray(filteredData) && filteredData.length > 0) {
-          filteredData = filteredData.filter((item: any) => {
-            // Collect all possible organization identifiers (any may be null; match if one matches)
-            const possibleIds: (string | number | null | undefined)[] = [
-              item.org_id,
-              item.organization_id,
-              item.organizationId,
-              item.organization?.id,
-              item.organization?.org_id,
-              item.organization?.organization_id,
-              item.organization?.organizationId,
-            ].filter((v) => v != null && v !== "")
+        const data = Array.isArray(rawData) ? rawData : []
+        const totalToCache = typeof apiTotal === 'number' ? apiTotal : (data.length > 0 ? data.length : null)
+        if (typeof apiTotal === 'number') setTotal(apiTotal)
+        else setTotal(totalToCache)
 
-            const normalizedItemIds = possibleIds.map((v) => String(v).toLowerCase().trim())
-
-            const matches = selectedOrgIds.some((selectedId) => {
-              const selectedIdStr = (selectedId ?? "").toString().toLowerCase().trim()
-              if (!selectedIdStr) return false
-              return normalizedItemIds.some((itemId) => itemId === selectedIdStr)
-            })
-
-            return matches
-          })
-          // Always use API total when present so tab counts show full total (e.g. 1658), not limited data length (e.g. 100)
-          if (typeof apiTotal === 'number') {
-            setTotal(apiTotal)
-          } else {
-            setTotal(filteredData.length)
-          }
-        } else {
-          if (typeof apiTotal === 'number') setTotal(apiTotal)
-          else setTotal(null)
-        }
-        
-        // Update Redux cache
-        dispatch(setAssets({ assetType, data: filteredData, orgIds: selectedOrgIds }))
+        dispatch(setAssets({ assetType, data, total: totalToCache, orgIds: selectedOrgIds }))
       } else {
         setTotal(null)
-        dispatch(setAssets({ assetType, data: [], orgIds: selectedOrgIds }))
+        dispatch(setAssets({ assetType, data: [], total: null, orgIds: selectedOrgIds }))
       }
     } catch (err: any) {
       const errorMessage = err.message || "Failed to fetch assets"
       dispatch(setAssetsError({ assetType, error: errorMessage, orgIds: selectedOrgIds }))
-      dispatch(setAssets({ assetType, data: [], orgIds: selectedOrgIds }))
+      dispatch(setAssets({ assetType, data: [], total: null, orgIds: selectedOrgIds }))
     } finally {
       dispatch(setAssetsLoading({ assetType, loading: false, orgIds: selectedOrgIds }))
     }

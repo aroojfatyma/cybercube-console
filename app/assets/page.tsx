@@ -627,16 +627,20 @@ export default function AssetsPage() {
   const [requestRemovalSubmitting, setRequestRemovalSubmitting] = useState(false)
   const [requestRemovalError, setRequestRemovalError] = useState<string | null>(null)
 
-  // Determine which organization IDs to use for filtering
-  // If user selected specific orgs in the dropdown, use those; otherwise when "All organizations"
-  // is selected, restrict to subscription's organizations only so we never show data for orgs
-  // not in the dropdown (e.g. Sirar by stc when only CyberCube, CCtest, Demo are available).
-  const orgIdsForFiltering =
-    selectedOrgIds && selectedOrgIds.length > 0
-      ? selectedOrgIds
-      : organizations.length > 0
-        ? organizations.map((o) => o.id)
-        : undefined
+  // Organization list and asset APIs are scoped to the user's subscription's organizations (backend
+  // enforces this). Use selected orgs when set; otherwise use all organizations from the dropdown
+  // (which is already subscription-scoped) so we never request or show data for other orgs.
+  // Memoize so "All" selection gets a stable array reference (sorted) and useAssets cache key is stable.
+  const allOrgIds = useMemo(() => organizations.map((o) => o.id).sort(), [organizations])
+  const orgIdsForFiltering = useMemo(() => {
+    if (selectedOrgIds && selectedOrgIds.length > 0) {
+      return [...selectedOrgIds].sort()
+    }
+    if (allOrgIds.length > 0) {
+      return allOrgIds
+    }
+    return undefined
+  }, [selectedOrgIds, allOrgIds])
 
   // Fetch assets for all types so we can show counts on every tab (based on selected organization)
   const domainsRes = useAssets({ assetType: "domains", enabled: true, orgIds: orgIdsForFiltering })
@@ -696,8 +700,10 @@ export default function AssetsPage() {
   const [pageLoading, setPageLoading] = useState(false)
   const [currentPage, setCurrentPage] = useState(1)
 
-  // Pass org_id to API only when user selected exactly one org (fixes All / 2+ orgs: no org_id = all data)
-  const orgIdForApi = selectedOrgIds?.length === 1 ? String(selectedOrgIds[0]) : undefined
+  // Always pass org_id when we have subscription-scoped org list (backend accepts comma-separated).
+  // This ensures asset APIs return only the 3 orgs in the dropdown, not all organizations.
+  const orgIdForApi =
+    orgIdsForFiltering && orgIdsForFiltering.length > 0 ? orgIdsForFiltering.join(',') : undefined
   const isMultiOrg = Boolean(orgIdsForFiltering && orgIdsForFiltering.length > 1)
 
   useEffect(() => {
@@ -793,6 +799,37 @@ export default function AssetsPage() {
       thirdPartyWebsitesRes.total,
       socialRes.data,
       socialRes.total,
+    ],
+  )
+
+  const loadingByType = useMemo<Record<AssetTypeId, boolean>>(
+    () => ({
+      domains: domainsRes.loading,
+      hosts: hostsRes.loading,
+      ips: ipsRes.loading,
+      portsServices: portsServicesRes.loading,
+      certificates: certificatesRes.loading,
+      webAssets: webAssetsRes.loading,
+      technologies: technologiesRes.loading,
+      dns: dnsRes.loading,
+      bins: binsRes.loading,
+      executives: executivesRes.loading,
+      thirdPartyWebsites: thirdPartyWebsitesRes.loading,
+      social: socialRes.loading,
+    }),
+    [
+      domainsRes.loading,
+      hostsRes.loading,
+      ipsRes.loading,
+      portsServicesRes.loading,
+      certificatesRes.loading,
+      webAssetsRes.loading,
+      technologiesRes.loading,
+      dnsRes.loading,
+      binsRes.loading,
+      executivesRes.loading,
+      thirdPartyWebsitesRes.loading,
+      socialRes.loading,
     ],
   )
 
@@ -1251,6 +1288,7 @@ export default function AssetsPage() {
               <div className="flex flex-wrap gap-2">
                 {assetTypes.map((type) => {
                   const count = countsByType[type.id]
+                  const isLoading = loadingByType[type.id]
                   return (
                     <button
                       key={type.id}
@@ -1264,7 +1302,11 @@ export default function AssetsPage() {
                       )}
                     >
                       {type.label}
-                      <span className="ml-1.5 font-semibold tabular-nums">({count.toLocaleString()})</span>
+                      {isLoading ? (
+                        <Skeleton className="ml-1.5 inline-block h-4 w-8 shrink-0 rounded" />
+                      ) : (
+                        <span className="ml-1.5 font-semibold tabular-nums">({count.toLocaleString()})</span>
+                      )}
                     </button>
                   )
                 })}
