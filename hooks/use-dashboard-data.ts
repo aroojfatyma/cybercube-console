@@ -32,14 +32,13 @@ export function useDashboardData(): {
   const { selectedOrganizations } = useCubeSightUI()
   const { organizations } = useOrganizations()
 
-  // orgKey = org_id for drp-be assets (single id or comma-separated when multiple selected). Empty = "All" = backend uses all allowed orgs (client = subscription only).
+  // orgKey = string id (org_id) for drp-be assets; orgKeyNumeric = numeric id for jobs-server issues (same dashboard API).
   const { orgKey, orgKeyNumeric } = useMemo(() => {
-    if (selectedOrganizations.length === 0) return { orgKey: "", orgKeyNumeric: undefined as string | undefined }
-    const sortedIds = [...selectedOrganizations].sort()
-    const orgKey = sortedIds.join(",")
-    const orgs = organizations.filter((o) => sortedIds.includes(o.id) || sortedIds.includes(String(o.numericId)))
-    const numericIds = orgs.map((o) => o.numericId).filter((n): n is number => n != null && Number.isFinite(n))
-    const orgKeyNumeric = numericIds.length === 1 ? String(numericIds[0]) : numericIds.length > 1 ? numericIds.join(",") : undefined
+    if (selectedOrganizations.length !== 1) return { orgKey: "", orgKeyNumeric: undefined as string | undefined }
+    const selectedId = selectedOrganizations[0]
+    const org = organizations.find((o) => o.id === selectedId || String(o.numericId) === selectedId)
+    const orgKey = org?.id ?? selectedId ?? ""
+    const orgKeyNumeric = org?.numericId != null && Number.isFinite(org.numericId) ? String(org.numericId) : undefined
     return { orgKey, orgKeyNumeric }
   }, [selectedOrganizations, organizations])
 
