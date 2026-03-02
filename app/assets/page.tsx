@@ -690,7 +690,7 @@ export default function AssetsPage() {
   const refetchAssets = activeResult.refetch
   const remove = activeResult.remove
 
-  const itemsPerPage = 10
+  const itemsPerPage = 50
   const [currentPageData, setCurrentPageData] = useState<any[]>([])
   const [currentPageTotal, setCurrentPageTotal] = useState(0)
   const [pageLoading, setPageLoading] = useState(false)
