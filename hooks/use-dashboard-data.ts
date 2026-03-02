@@ -32,13 +32,17 @@ export function useDashboardData(): {
   const { selectedOrganizations } = useCubeSightUI()
   const { organizations } = useOrganizations()
 
-  // orgKey = string id (org_id) for drp-be assets; orgKeyNumeric = numeric id for jobs-server issues (same dashboard API).
+  // orgKey = comma-separated org_id for drp-be (so counts match selected orgs). Empty = all subscription orgs (client sees only their orgs).
+  // orgKeyNumeric = comma-separated numeric ids for jobs-server issues. Sorted for stable cache key.
   const { orgKey, orgKeyNumeric } = useMemo(() => {
-    if (selectedOrganizations.length !== 1) return { orgKey: "", orgKeyNumeric: undefined as string | undefined }
-    const selectedId = selectedOrganizations[0]
-    const org = organizations.find((o) => o.id === selectedId || String(o.numericId) === selectedId)
-    const orgKey = org?.id ?? selectedId ?? ""
-    const orgKeyNumeric = org?.numericId != null && Number.isFinite(org.numericId) ? String(org.numericId) : undefined
+    if (selectedOrganizations.length === 0) return { orgKey: "", orgKeyNumeric: undefined as string | undefined }
+    const matchedOrgs = selectedOrganizations
+      .map((selectedId) => organizations.find((o) => o.id === selectedId || String(o.numericId) === selectedId))
+      .filter((o): o is NonNullable<typeof o> => o != null)
+    const ids = [...new Set(matchedOrgs.map((o) => o.id).filter(Boolean))].sort()
+    const numericIds = [...new Set(matchedOrgs.map((o) => o.numericId).filter((n): n is number => n != null && Number.isFinite(n)))].sort((a, b) => a - b)
+    const orgKey = ids.join(",")
+    const orgKeyNumeric = numericIds.length > 0 ? numericIds.join(",") : undefined
     return { orgKey, orgKeyNumeric }
   }, [selectedOrganizations, organizations])
 
