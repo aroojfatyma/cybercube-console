@@ -25,8 +25,20 @@ import { useThreatHubUI } from "@/hooks/use-threat-hub-ui"
 import { cn } from "@/lib/utils"
 import { Copy, Download, Eye, EyeOff, FileJson, X, ChevronLeft, ChevronRight, ArrowUp, ArrowDown, ArrowUpDown } from "lucide-react"
 
+export type CardLeakRecord = {
+  id: string
+  cardNumber: string
+  expiryDate: string
+  cardType: string
+  source: string
+  country: string
+  date: string
+  status: string
+  orgId?: string
+}
+
 // Helper function to generate chart data from card records
-const generateChartData = (records: typeof cardRecords) => {
+const generateChartData = (records: CardLeakRecord[]) => {
   if (!records || records.length === 0) {
     return []
   }
@@ -84,129 +96,6 @@ const generateChartData = (records: typeof cardRecords) => {
   return chartData.slice(-10)
 }
 
-const cardRecords = [
-  {
-    id: "CL-2024-001",
-    cardNumber: "4111111111111234",
-    expiryDate: "09/27",
-    cardType: "Visa",
-    source: "Dark Web Market",
-    country: "US",
-    date: "2024-01-15",
-    status: "New",
-  },
-  {
-    id: "CL-2024-002",
-    cardNumber: "5555555555555678",
-    expiryDate: "02/28",
-    cardType: "Mastercard",
-    source: "Telegram Channel",
-    country: "UK",
-    date: "2024-01-14",
-    status: "Investigating",
-  },
-  {
-    id: "CL-2024-003",
-    cardNumber: "3714496353989012",
-    expiryDate: "06/26",
-    cardType: "Amex",
-    source: "Breach Database",
-    country: "DE",
-    date: "2024-01-13",
-    status: "Blocked",
-  },
-  {
-    id: "CL-2024-004",
-    cardNumber: "4000123499998888",
-    expiryDate: "01/29",
-    cardType: "Visa",
-    source: "Pastebin",
-    country: "US",
-    date: "2024-01-12",
-    status: "New",
-  },
-  {
-    id: "CL-2024-005",
-    cardNumber: "6011111111111234",
-    expiryDate: "03/27",
-    cardType: "Discover",
-    source: "Dark Web",
-    country: "CA",
-    date: "2024-01-11",
-    status: "Investigating",
-  },
-  {
-    id: "CL-2024-006",
-    cardNumber: "4532123456789012",
-    expiryDate: "12/25",
-    cardType: "Visa",
-    source: "Dark Web Market",
-    country: "US",
-    date: "2024-01-10",
-    status: "New",
-  },
-  {
-    id: "CL-2024-007",
-    cardNumber: "5555123456789012",
-    expiryDate: "08/26",
-    cardType: "Mastercard",
-    source: "Telegram Channel",
-    country: "FR",
-    date: "2024-01-09",
-    status: "Investigating",
-  },
-  {
-    id: "CL-2024-008",
-    cardNumber: "378282246310005",
-    expiryDate: "05/28",
-    cardType: "Amex",
-    source: "Breach Database",
-    country: "US",
-    date: "2024-01-08",
-    status: "Blocked",
-  },
-  {
-    id: "CL-2024-009",
-    cardNumber: "4111111111111428",
-    expiryDate: "11/27",
-    cardType: "Visa",
-    source: "Pastebin",
-    country: "UK",
-    date: "2024-01-07",
-    status: "New",
-  },
-  {
-    id: "CL-2024-010",
-    cardNumber: "5105105105105100",
-    expiryDate: "04/29",
-    cardType: "Mastercard",
-    source: "Dark Web Market",
-    country: "CA",
-    date: "2024-01-06",
-    status: "Under Review",
-  },
-  {
-    id: "CL-2024-011",
-    cardNumber: "6011111111111117",
-    expiryDate: "07/26",
-    cardType: "Discover",
-    source: "Telegram Channel",
-    country: "US",
-    date: "2024-01-05",
-    status: "Investigating",
-  },
-  {
-    id: "CL-2024-012",
-    cardNumber: "4000000000000002",
-    expiryDate: "10/28",
-    cardType: "Visa",
-    source: "Breach Database",
-    country: "DE",
-    date: "2024-01-04",
-    status: "Blocked",
-  },
-]
-
 const statusOptions = ["All Status", "New", "Investigating", "Blocked", "Resolved"]
 
 const maskCardNumber = (cardNumber: string) => {
@@ -224,7 +113,7 @@ const formatCardNumber = (cardNumber: string) => {
 export default function CardLeaksPage() {
   const { toast } = useToast()
   const { selectedOrganizations } = useThreatHubUI()
-  const [records, setRecords] = useState(cardRecords)
+  const [records, setRecords] = useState<CardLeakRecord[]>([])
   const [searchQuery, setSearchQuery] = useState("")
   const [statusFilter, setStatusFilter] = useState("All Status")
   const [selectedRecordId, setSelectedRecordId] = useState<string | null>(null)
