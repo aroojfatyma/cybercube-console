@@ -221,6 +221,18 @@ frontend:
           fi
         
         # ============================================
+        # LeakRadar / Dark Web Search (CubeIntel)
+        # ============================================
+        # LeakRadar API key for /api/dark-web/search (CubeIntel Dark Web Search). When unset, the feature returns 503.
+        - |
+          if [ -n "$LEAKRADAR_API_KEY" ]; then
+            export LEAKRADAR_API_KEY="$LEAKRADAR_API_KEY"
+            echo "LEAKRADAR_API_KEY is set (length: ${#LEAKRADAR_API_KEY})"
+          else
+            echo "INFO: LEAKRADAR_API_KEY not set (optional - Dark Web Search will return 503 if not configured)"
+          fi
+        
+        # ============================================
         # DNSTwist Service Configuration
         # ============================================
         # DNSTwist Python service URL (server-side)
@@ -297,6 +309,11 @@ frontend:
           if [ -n "$DB_PORT" ]; then
             printf "DB_PORT=%s\n" "$DB_PORT" >> .env.production
           fi
+        # LeakRadar API key for CubeIntel Dark Web Search (/api/dark-web/search)
+        - |
+          if [ -n "$LEAKRADAR_API_KEY" ]; then
+            printf "LEAKRADAR_API_KEY=%s\n" "$LEAKRADAR_API_KEY" >> .env.production
+          fi
 
         # Now build the Next.js project
         # ============================================
@@ -323,6 +340,9 @@ frontend:
         - echo ""
         - echo "Threat Intelligence Variables:"
         - env | grep -i "THREAT_INTEL" || echo "  No THREAT_INTEL_* variables found"
+        - echo ""
+        - echo "LeakRadar (Dark Web Search) Variables:"
+        - env | grep -i "LEAKRADAR" || echo "  No LEAKRADAR_* variables found"
         - echo ""
         - echo "Database Variables:"
         - env | grep -i "^DB_" || echo "  No DB_* variables found"
