@@ -17,6 +17,7 @@ import {
   Target,
   Users,
   FlaskConical,
+  Search,
 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { useSidebarState } from "@/hooks/use-sidebar-state"
@@ -64,6 +65,7 @@ const navGroups = [
       { icon: Users, label: "Adversary Profiles", href: "/cubeintel/adversaries", moduleKey: "adversary_profiles" },
       { icon: Target, label: "Adversary Claims", href: "/cubeintel/adversary-claims", moduleKey: "adversary_claims" },
       { icon: Shield, label: "IOCs", href: "/cubeintel/iocs", moduleKey: "iocs" },
+      { icon: Search, label: "Dark Web Search", href: "/cubeintel/dark-web-search", moduleKey: "dark_web_search" },
     ],
   },
   {
