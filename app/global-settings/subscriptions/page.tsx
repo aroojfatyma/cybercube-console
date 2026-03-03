@@ -15,6 +15,10 @@ import { apiClient } from "@/lib/api-client"
 import { extractArrayData, extractDomainsFromRawData } from "@/lib/api-utils"
 import { toast } from "sonner"
 import { useCurrentUserProfile } from "@/hooks/use-current-user-profile"
+import { useOrganizations } from "@/hooks/use-organizations"
+import { useAppDispatch } from "@/store/hooks"
+import { clearDashboardCache } from "@/store/slices/dashboardSlice"
+import { clearCacheByPattern } from "@/store/slices/apiCacheSlice"
 import { DeleteConfirmationModal } from "@/components/shared/delete-confirmation-modal"
 
 interface Subscription {
@@ -72,6 +76,8 @@ const healthClass = (value: number) => {
 export default function GlobalSubscriptionsPage() {
   const { canCreateSubscription, canDeleteSubscription, canEditSubscription, isClient: isClientByRole } = usePermissions()
   const { isLoading: profileLoading } = useCurrentUserProfile()
+  const { refetchOrganizations } = useOrganizations()
+  const dispatch = useAppDispatch()
   const [searchQuery, setSearchQuery] = useState("")
   const [statusFilter, setStatusFilter] = useState("All")
   const [subscriptions, setSubscriptions] = useState<Subscription[]>([])
@@ -227,6 +233,10 @@ export default function GlobalSubscriptionsPage() {
         setDeleteModalOpen(false)
         setSubscriptionToDelete(null)
         setDeleteError(null)
+        dispatch(clearCacheByPattern({ pattern: "/api/subscriptions" }))
+        dispatch(clearCacheByPattern({ pattern: "/api/auth" }))
+        refetchOrganizations()
+        dispatch(clearDashboardCache())
         await fetchSubscriptions()
       }
     } catch (err: unknown) {
@@ -378,7 +388,11 @@ export default function GlobalSubscriptionsPage() {
                                   toast.error(response.error)
                                 } else {
                                   toast.success('Subscription closed successfully')
+                                  dispatch(clearCacheByPattern({ pattern: "/api/subscriptions" }))
+                                  dispatch(clearCacheByPattern({ pattern: "/api/auth" }))
                                   fetchSubscriptions()
+                                  refetchOrganizations()
+                                  dispatch(clearDashboardCache())
                                 }
                               } catch (err: any) {
                                 toast.error(err.message || 'Failed to close subscription')

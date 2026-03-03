@@ -3,6 +3,10 @@
 import { useState, useEffect, useCallback, useRef } from "react"
 import { useRouter, useParams } from "next/navigation"
 import { usePermissions } from "@/hooks/use-permissions"
+import { useOrganizations } from "@/hooks/use-organizations"
+import { useAppDispatch } from "@/store/hooks"
+import { clearDashboardCache } from "@/store/slices/dashboardSlice"
+import { clearCacheByPattern } from "@/store/slices/apiCacheSlice"
 import { SubscriptionWizard, type SubscriptionWizardState, type OrgEntry } from "@/components/subscription-wizard"
 import { subscriptionProductCatalog } from "@/lib/subscription-product-catalog"
 import { extractDomainsFromRawData } from "@/lib/api-utils"
@@ -145,6 +149,8 @@ export default function EditSubscriptionPage() {
   const router = useRouter()
   const params = useParams()
   const { canEditSubscription } = usePermissions()
+  const { refetchOrganizations } = useOrganizations()
+  const dispatch = useAppDispatch()
   const id = params?.id as string
   const [initialData, setInitialData] = useState<Partial<SubscriptionWizardState> | null>(null)
   const [status, setStatus] = useState<string>("Draft")
@@ -408,7 +414,11 @@ export default function EditSubscriptionPage() {
       }
 
       toast.success("Subscription updated successfully")
-      router.push(`/global-settings/subscriptions/${id}`)
+      refetchOrganizations()
+      dispatch(clearDashboardCache())
+      dispatch(clearCacheByPattern({ pattern: `/api/subscriptions/${id}` }))
+      dispatch(clearCacheByPattern({ pattern: "/api/subscriptions" }))
+      router.push(`/global-settings/subscriptions/${id}?updated=1`)
     } catch (err: any) {
       const errorMsg = err?.response?.data?.message || err?.message || "Failed to update subscription"
       toast.error(Array.isArray(errorMsg) ? errorMsg.join(". ") : errorMsg)

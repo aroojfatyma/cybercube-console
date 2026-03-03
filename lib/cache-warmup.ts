@@ -26,11 +26,27 @@ export async function warmupCache(orgId?: string): Promise<void> {
   })
 }
 
+/** Asset type to API path (backend uses hostnames not hosts, etc.) */
+const ASSET_TYPE_TO_PATH: Record<string, string> = {
+  domains: '/cs-domains',
+  hosts: '/cs-hostnames',
+  ips: '/cs-ips',
+  portsServices: '/cs-open-ports',
+  certificates: '/cs-certificates',
+  webAssets: '/cs-websites',
+  technologies: '/cs-technologies',
+  dns: '/cs-dns-records',
+  bins: '/cs-card-bins',
+  executives: '/cs-executives',
+  thirdPartyWebsites: '/cs-website-urls',
+  social: '/cs-social-media-profiles',
+}
+
 /**
  * Warm up cache for specific asset types
  */
 export async function warmupAssetCache(assetTypes: string[], orgId?: string): Promise<void> {
-  const endpoints = assetTypes.map(type => `/cs-${type}`)
+  const endpoints = assetTypes.map(type => ASSET_TYPE_TO_PATH[type] ?? `/cs-${type}`)
   
   Promise.all(
     endpoints.map(endpoint =>

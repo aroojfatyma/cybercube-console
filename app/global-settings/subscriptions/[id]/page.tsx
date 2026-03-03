@@ -1,7 +1,7 @@
 "use client"
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
-import { useParams, useRouter } from "next/navigation"
+import { useParams, usePathname, useRouter, useSearchParams } from "next/navigation"
 import { AuditLogTimeline } from "@/components/audit-log-timeline"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -18,6 +18,10 @@ import { Textarea } from "@/components/ui/textarea"
 import { ShieldCheck, Users, Loader2 } from "lucide-react"
 import { usePermissions } from "@/hooks/use-permissions"
 import { useCurrentUserProfile } from "@/hooks/use-current-user-profile"
+import { useOrganizations } from "@/hooks/use-organizations"
+import { useAppDispatch } from "@/store/hooks"
+import { clearDashboardCache } from "@/store/slices/dashboardSlice"
+import { clearCacheByPattern } from "@/store/slices/apiCacheSlice"
 import { apiClient } from "@/lib/api-client"
 import { extractDomainsFromRawData } from "@/lib/api-utils"
 import { subscriptionProductCatalog } from "@/lib/subscription-product-catalog"
@@ -111,10 +115,14 @@ const subscriptionUsers = [
 
 export default function SubscriptionDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const router = useRouter()
+  const pathname = usePathname()
+  const searchParams = useSearchParams()
   const urlParams = useParams()
   const { canEditSubscription } = usePermissions()
   const { isClient: isClientUser } = usePermissions()
   const { profile: currentUserProfile, isLoading: profileLoading } = useCurrentUserProfile()
+  const { refetchOrganizations } = useOrganizations()
+  const dispatch = useAppDispatch()
   const idFromRoute = urlParams?.id as string | undefined
   const [activeTab, setActiveTab] = useState("overview")
   const [subscription, setSubscription] = useState<Subscription | null>(null)
@@ -382,7 +390,10 @@ export default function SubscriptionDetailPage({ params }: { params: Promise<{ i
         toast.error(response.error)
       } else {
         toast.success('Subscription activated successfully')
+        dispatch(clearCacheByPattern({ pattern: "/api/subscriptions" }))
         fetchSubscription(subscriptionId)
+        refetchOrganizations()
+        dispatch(clearDashboardCache())
       }
     } catch (err: any) {
       toast.error(err.message || 'Failed to activate subscription')
@@ -407,6 +418,8 @@ export default function SubscriptionDetailPage({ params }: { params: Promise<{ i
         setIsRenewDialogOpen(false)
         setRenewEndDate("")
         fetchSubscription(subscriptionId)
+        refetchOrganizations()
+        dispatch(clearDashboardCache())
       }
     } catch (err: any) {
       toast.error(err.message || 'Failed to renew subscription')
@@ -422,7 +435,10 @@ export default function SubscriptionDetailPage({ params }: { params: Promise<{ i
       } else {
         toast.success('Subscription closed successfully')
         setIsCloseDialogOpen(false)
+        dispatch(clearCacheByPattern({ pattern: "/api/subscriptions" }))
         fetchSubscription(subscriptionId)
+        refetchOrganizations()
+        dispatch(clearDashboardCache())
       }
     } catch (err: any) {
       toast.error(err.message || 'Failed to close subscription')
@@ -653,7 +669,19 @@ export default function SubscriptionDetailPage({ params }: { params: Promise<{ i
     })
     return () => { cancelled = true }
   }, [params, isClientUser, profileLoading, router, fetchSubscription, fetchCreditBalances, fetchSubscriptionUsers])
-  
+
+  // Refetch when returning from edit (e.g. added org) so view shows latest data immediately
+  useEffect(() => {
+    if (searchParams.get("updated") !== "1" || !subscriptionId) return
+    // Invalidate API cache so refetch returns fresh data, not cached response
+    dispatch(clearCacheByPattern({ pattern: `/api/subscriptions/${subscriptionId}` }))
+    fetchingSubscriptionRef.current = false
+    fetchSubscription(subscriptionId)
+    fetchCreditBalances(subscriptionId)
+    fetchSubscriptionUsers(subscriptionId)
+    router.replace(pathname ?? `/global-settings/subscriptions/${subscriptionId}`)
+  }, [subscriptionId, searchParams, pathname, router, dispatch, fetchSubscription, fetchCreditBalances, fetchSubscriptionUsers])
+
   // Refresh organization domains when subscription orgs change
   useEffect(() => {
     if (subscription?.organization?.id) {

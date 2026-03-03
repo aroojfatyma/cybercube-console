@@ -17,9 +17,19 @@ const refreshPromises = new Map<string, Promise<any>>() // Background refresh pr
 
 export interface ApiResponse<T = any> {
   data?: T
+  /** Total count from paginated API (for asset list endpoints) */
+  total?: number
   error?: string
   message?: string
   status?: number
+}
+
+/** Paginated response shape from drp-be CubeSight asset list endpoints (cs-domains, cs-hostnames, etc.) */
+export interface PaginatedAssetsResponse<T = any> {
+  data: T[]
+  total: number
+  page: number
+  limit: number
 }
 
 // Performance optimization constants
@@ -595,10 +605,93 @@ class ApiClient {
   }
 
   // ==================== Asset APIs ====================
-  
+
+  /** Build query string for asset list (org_id, page, limit). Backend returns { data, total, page, limit }. */
+  private assetListQuery(orgId?: string, pagination?: { page?: number; limit?: number }): string {
+    const params = new URLSearchParams()
+    if (orgId) params.append('org_id', orgId)
+    if (pagination?.page != null) params.append('page', String(pagination.page))
+    if (pagination?.limit != null) params.append('limit', String(pagination.limit))
+    const q = params.toString()
+    return q ? `?${q}` : ''
+  }
+
+  /** Fetch any asset list endpoint with page/limit and return normalized { data, total }. */
+  private async getAssetListWithTotal(endpoint: string, orgId?: string): Promise<ApiResponse<any[]>> {
+    const query = this.assetListQuery(orgId, { page: 1, limit: 100 })
+    // Skip get() adding org_id: we already put org_id in query when needed; avoid duplicate from getCurrentOrgId()
+    const res = await this.get<PaginatedAssetsResponse | any[]>(`${endpoint}${query}`, undefined, true)
+    if (res.error || res.data === undefined) return res as ApiResponse<any[]>
+    const normalized = this.normalizeAssetListResponse(res.data)
+    return { ...res, data: normalized.data, total: normalized.total }
+  }
+
+  /** Fetch a single page from any asset list endpoint. Query includes page & limit (e.g. page=2, limit=50). */
+  async getAssetListPaginated(
+    endpoint: string,
+    orgId?: string,
+    page: number = 1,
+    limit: number = 50
+  ): Promise<ApiResponse<PaginatedAssetsResponse>> {
+    const query = this.assetListQuery(orgId, { page, limit })
+    // Skip get() adding org_id: we already put org_id in query when needed; avoid duplicate from getCurrentOrgId()
+    const res = await this.get<PaginatedAssetsResponse | any[]>(`${endpoint}${query}`, undefined, true)
+    if (res.error) return res as ApiResponse<PaginatedAssetsResponse>
+    const normalized = this.normalizeAssetListResponse(res.data)
+    return {
+      ...res,
+      data: {
+        data: normalized.data,
+        total: normalized.total ?? normalized.data.length,
+        page: normalized.page ?? page,
+        limit: normalized.limit ?? limit,
+      },
+    }
+  }
+
+  /** Normalize asset list response: backend may return paginated { data, total, page, limit } or legacy array. */
+  private normalizeAssetListResponse<T>(raw: any): { data: T[]; total?: number; page?: number; limit?: number } {
+    if (raw && typeof raw === 'object' && Array.isArray(raw.data) && typeof raw.total === 'number') {
+      return { data: raw.data, total: raw.total, page: raw.page, limit: raw.limit }
+    }
+    const arr = Array.isArray(raw) ? raw : Array.isArray(raw?.data) ? raw.data : []
+    return { data: arr }
+  }
+
   // Domains
-  async getDomains(orgId?: string): Promise<ApiResponse<any[]>> {
-    return this.get('/cs-domains', undefined, !orgId)
+  async getDomains(
+    orgId?: string,
+    pagination?: { page?: number; limit?: number }
+  ): Promise<ApiResponse<any[] | PaginatedAssetsResponse>> {
+    const query = this.assetListQuery(orgId, pagination ?? { page: 1, limit: 100 })
+    const res = await this.get<PaginatedAssetsResponse | any[]>(`/cs-domains${query}`, undefined, true)
+    if (res.error || res.data === undefined) return res
+    const normalized = this.normalizeAssetListResponse(res.data)
+    if (pagination) {
+      return { ...res, data: { data: normalized.data, total: normalized.total ?? normalized.data.length, page: normalized.page ?? 1, limit: normalized.limit ?? 10 } }
+    }
+    return { ...res, data: normalized.data, total: normalized.total }
+  }
+
+  /** Get cs-domains with pagination. Returns { data, total, page, limit }. */
+  async getDomainsPaginated(
+    orgId?: string,
+    page: number = 1,
+    limit: number = 10
+  ): Promise<ApiResponse<PaginatedAssetsResponse>> {
+    const query = this.assetListQuery(orgId, { page, limit })
+    const res = await this.get<PaginatedAssetsResponse | any[]>(`/cs-domains${query}`, undefined, true)
+    if (res.error) return res as ApiResponse<PaginatedAssetsResponse>
+    const normalized = this.normalizeAssetListResponse(res.data)
+    return {
+      ...res,
+      data: {
+        data: normalized.data,
+        total: normalized.total ?? normalized.data.length,
+        page: normalized.page ?? page,
+        limit: normalized.limit ?? limit,
+      },
+    }
   }
 
   async getDomain(id: number): Promise<ApiResponse<any>> {
@@ -673,8 +766,39 @@ class ApiClient {
   }
 
   // Hostnames
-  async getHostnames(orgId?: string): Promise<ApiResponse<any[]>> {
-    return this.get('/cs-hostnames', undefined, !orgId)
+  async getHostnames(
+    orgId?: string,
+    pagination?: { page?: number; limit?: number }
+  ): Promise<ApiResponse<any[] | PaginatedAssetsResponse>> {
+    const query = this.assetListQuery(orgId, pagination ?? { page: 1, limit: 100 })
+    const res = await this.get<PaginatedAssetsResponse | any[]>(`/cs-hostnames${query}`, undefined, true)
+    if (res.error || res.data === undefined) return res
+    const normalized = this.normalizeAssetListResponse(res.data)
+    if (pagination) {
+      return { ...res, data: { data: normalized.data, total: normalized.total ?? normalized.data.length, page: normalized.page ?? 1, limit: normalized.limit ?? 10 } }
+    }
+    return { ...res, data: normalized.data, total: normalized.total }
+  }
+
+  /** Get cs-hostnames with pagination. Returns { data, total, page, limit }. */
+  async getHostnamesPaginated(
+    orgId?: string,
+    page: number = 1,
+    limit: number = 10
+  ): Promise<ApiResponse<PaginatedAssetsResponse>> {
+    const query = this.assetListQuery(orgId, { page, limit })
+    const res = await this.get<PaginatedAssetsResponse | any[]>(`/cs-hostnames${query}`, undefined, true)
+    if (res.error) return res as ApiResponse<PaginatedAssetsResponse>
+    const normalized = this.normalizeAssetListResponse(res.data)
+    return {
+      ...res,
+      data: {
+        data: normalized.data,
+        total: normalized.total ?? normalized.data.length,
+        page: normalized.page ?? page,
+        limit: normalized.limit ?? limit,
+      },
+    }
   }
 
   async getHostname(id: number): Promise<ApiResponse<any>> {
@@ -709,7 +833,7 @@ class ApiClient {
 
   // IPs
   async getIps(orgId?: string): Promise<ApiResponse<any[]>> {
-    return this.get('/cs-ips', undefined, !orgId)
+    return this.getAssetListWithTotal('/cs-ips', orgId)
   }
 
   async getIp(id: number): Promise<ApiResponse<any>> {
@@ -744,7 +868,7 @@ class ApiClient {
 
   // Open Ports
   async getOpenPorts(orgId?: string): Promise<ApiResponse<any[]>> {
-    return this.get('/cs-open-ports', undefined, !orgId)
+    return this.getAssetListWithTotal('/cs-open-ports', orgId)
   }
 
   async getOpenPort(id: number): Promise<ApiResponse<any>> {
@@ -779,7 +903,7 @@ class ApiClient {
 
   // Certificates
   async getCertificates(orgId?: string): Promise<ApiResponse<any[]>> {
-    return this.get('/cs-certificates', undefined, !orgId)
+    return this.getAssetListWithTotal('/cs-certificates', orgId)
   }
 
   async getCertificate(id: number): Promise<ApiResponse<any>> {
@@ -814,7 +938,8 @@ class ApiClient {
 
   // Websites
   async getWebsites(orgId?: string): Promise<ApiResponse<any[]>> {
-    return this.get('/cs-websites', undefined, !orgId)
+    if (orgId != null) return this.getAssetListWithTotal('/cs-websites', orgId)
+    return this.get('/cs-websites', undefined, true)
   }
 
   async getWebsite(id: number): Promise<ApiResponse<any>> {
@@ -835,7 +960,7 @@ class ApiClient {
 
   // Third-Party Website URLs
   async getThirdPartyWebsites(orgId?: string): Promise<ApiResponse<any[]>> {
-    return this.get('/cs-website-urls', undefined, !orgId)
+    return this.getAssetListWithTotal('/cs-website-urls', orgId)
   }
 
   async getThirdPartyWebsite(id: number): Promise<ApiResponse<any>> {
@@ -856,7 +981,7 @@ class ApiClient {
 
   // Technologies
   async getTechnologies(orgId?: string): Promise<ApiResponse<any[]>> {
-    return this.get('/cs-technologies', undefined, !orgId)
+    return this.getAssetListWithTotal('/cs-technologies', orgId)
   }
 
   async getTechnology(id: number): Promise<ApiResponse<any>> {
@@ -877,7 +1002,7 @@ class ApiClient {
 
   // DNS Records
   async getDnsRecords(orgId?: string): Promise<ApiResponse<any[]>> {
-    return this.get('/cs-dns-records', undefined, !orgId)
+    return this.getAssetListWithTotal('/cs-dns-records', orgId)
   }
 
   async getDnsRecord(id: number): Promise<ApiResponse<any>> {
@@ -898,7 +1023,7 @@ class ApiClient {
 
   // Card BINs
   async getCardBins(orgId?: string): Promise<ApiResponse<any[]>> {
-    return this.get('/cs-card-bins', undefined, !orgId)
+    return this.getAssetListWithTotal('/cs-card-bins', orgId)
   }
 
   async getCardBin(id: number): Promise<ApiResponse<any>> {
@@ -919,7 +1044,8 @@ class ApiClient {
 
   // Executives
   async getExecutives(orgId?: string): Promise<ApiResponse<any[]>> {
-    return this.get('/cs-executives', undefined, !orgId)
+    if (orgId != null) return this.getAssetListWithTotal('/cs-executives', orgId)
+    return this.get('/cs-executives', undefined, true)
   }
 
   async getExecutive(id: number): Promise<ApiResponse<any>> {
@@ -940,7 +1066,7 @@ class ApiClient {
 
   // Social Media Profiles
   async getSocialMediaProfiles(orgId?: string): Promise<ApiResponse<any[]>> {
-    return this.get('/cs-social-media-profiles', undefined, !orgId)
+    return this.getAssetListWithTotal('/cs-social-media-profiles', orgId)
   }
 
   async getSocialMediaProfile(id: number): Promise<ApiResponse<any>> {

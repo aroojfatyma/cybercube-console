@@ -11,26 +11,32 @@ function scanHasScore(scan: { finding_score?: string | number | null }): boolean
 }
 
 /**
- * When issues_only=true: fetch jobs-server pages until we have enough items with score for one UI page.
- * UI table page size is 50; we keep requesting next page until we get 50 with score or run out of pages.
+ * When issues_only=true: fetch jobs-server until we have collected up to scanLimit items with score, then return the requested UI page slice.
  */
-const ISSUES_ONLY_PAGE_SIZE = 50
+const ISSUES_ONLY_PAGE_SIZE = 100 // UI: items per page
+const DEFAULT_QUERY_LIMIT = 100 // default max scans to fetch when limit not provided
 const JOBS_SERVER_PAGE_SIZE = 100
+const MAX_SERVER_PAGES = 200 // safety: stop after this many backend pages
 
-async function fetchFirstPageOfIssuesOnly(
+async function fetchIssuesOnlyPage(
   request: NextRequest,
-  orgIdValid: string | null
+  orgIdValid: string | null,
+  page: number,
+  scanLimit: number
 ): Promise<{ data: unknown[]; total: number; page: number; limit: number }> {
+  const pageNum = Math.max(1, page)
+  const skip = (pageNum - 1) * ISSUES_ONLY_PAGE_SIZE
   const base = getScansBaseUrl()
   const path = base.replace(/\/$/, '') + '/scans'
   const headers: HeadersInit = {
     Accept: 'application/json',
     ...(request.headers.get('Authorization') ? { Authorization: request.headers.get('Authorization')! } : {}),
   }
-  const withScore: unknown[] = []
+  const allWithScore: unknown[] = []
   let serverPage = 1
 
-  while (withScore.length < ISSUES_ONLY_PAGE_SIZE) {
+  // Call backend page 1, then page 2, then 3, ... until no more data; collect every item with score
+  while (serverPage <= MAX_SERVER_PAGES) {
     const params = new URLSearchParams()
     if (orgIdValid != null) params.set('org_id', orgIdValid)
     params.set('page', String(serverPage))
@@ -42,26 +48,27 @@ async function fetchFirstPageOfIssuesOnly(
       return {
         data: [],
         total: 0,
-        page: 1,
+        page: pageNum,
         limit: ISSUES_ONLY_PAGE_SIZE,
       }
     }
     const list = Array.isArray(data?.data) ? data.data : Array.isArray(data) ? data : []
     for (const item of list) {
       if (scanHasScore(item as { finding_score?: string | number | null })) {
-        withScore.push(item)
-        if (withScore.length >= ISSUES_ONLY_PAGE_SIZE) break
+        allWithScore.push(item)
+        if (allWithScore.length >= scanLimit) break
       }
     }
-    if (list.length < JOBS_SERVER_PAGE_SIZE) break
+    // Stop when we have enough or backend has no more data.
+    if (list.length === 0 || allWithScore.length >= scanLimit) break
     serverPage++
   }
 
-  const page = withScore.slice(0, ISSUES_ONLY_PAGE_SIZE)
+  const pageData = allWithScore.slice(skip, skip + ISSUES_ONLY_PAGE_SIZE)
   return {
-    data: page,
-    total: page.length,
-    page: 1,
+    data: pageData,
+    total: allWithScore.length,
+    page: pageNum,
     limit: ISSUES_ONLY_PAGE_SIZE,
   }
 }
@@ -69,7 +76,7 @@ async function fetchFirstPageOfIssuesOnly(
 /**
  * Proxy GET /api/scans to the jobs-server scans API.
  * Query params: org_id (optional), page (1-based), limit (default 20, max 100).
- * When issues_only=true: returns first 50 items that have a finding_score, fetching next pages until 50 or done.
+ * When issues_only=true: query param limit (default 100) caps how many scans with finding_score are fetched; 100 per UI page.
  * Returns { data, total, page, limit }.
  */
 export async function GET(request: NextRequest) {
@@ -81,7 +88,11 @@ export async function GET(request: NextRequest) {
 
   if (issuesOnly) {
     try {
-      const body = await fetchFirstPageOfIssuesOnly(request, orgIdValid)
+      const pageRaw = searchParams.get('page') ?? '1'
+      const page = Math.max(1, parseInt(pageRaw, 10) || 1)
+      const limitRaw = searchParams.get('limit') ?? String(DEFAULT_QUERY_LIMIT)
+      const queryLimit = Math.max(1, Math.min(500, parseInt(limitRaw, 10) || DEFAULT_QUERY_LIMIT))
+      const body = await fetchIssuesOnlyPage(request, orgIdValid, page, queryLimit)
       return NextResponse.json(body, {
         status: 200,
         headers: { 'Cache-Control': 'public, s-maxage=60, stale-while-revalidate=120' },

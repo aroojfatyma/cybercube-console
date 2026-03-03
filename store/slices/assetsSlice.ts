@@ -16,6 +16,7 @@ export type AssetType =
 
 interface AssetCacheEntry {
   data: any[]
+  total: number | null
   timestamp: number
   orgIds?: string[]
 }
@@ -52,12 +53,13 @@ const assetsSlice = createSlice({
   reducers: {
     setAssets: (
       state,
-      action: PayloadAction<{ assetType: AssetType; data: any[]; orgIds?: string[] }>
+      action: PayloadAction<{ assetType: AssetType; data: any[]; total?: number | null; orgIds?: string[] }>
     ) => {
-      const { assetType, data, orgIds } = action.payload
+      const { assetType, data, total = null, orgIds } = action.payload
       const key = getCacheKey(assetType, orgIds)
       state.cache[key] = {
         data,
+        total: total ?? null,
         timestamp: Date.now(),
         orgIds,
       }
@@ -142,6 +144,13 @@ export const selectIsCacheValid = (assetType: AssetType, orgIds?: string[]) => (
   const entry = state.assets.cache[key]
   if (!entry) return false
   return Date.now() - entry.timestamp < CACHE_DURATION
+}
+
+export const selectAssetsTotal = (assetType: AssetType, orgIds?: string[]) => (state: { assets: AssetsState }) => {
+  const key = getCacheKey(assetType, orgIds)
+  const entry = state.assets.cache[key]
+  if (!entry || Date.now() - entry.timestamp >= CACHE_DURATION) return null
+  return entry.total ?? null
 }
 
 export const selectIsPending = (assetType: AssetType, orgIds?: string[]) => (state: { assets: AssetsState }) => {

@@ -151,6 +151,20 @@ const assetTypes: { id: AssetTypeId; label: string }[] = [
   { id: "social", label: "Social Media" },
 ]
 
+const ASSET_TYPE_ENDPOINT: Record<AssetTypeId, string> = {
+  domains: "/cs-domains",
+  hosts: "/cs-hostnames",
+  ips: "/cs-ips",
+  portsServices: "/cs-open-ports",
+  certificates: "/cs-certificates",
+  webAssets: "/cs-websites",
+  technologies: "/cs-technologies",
+  dns: "/cs-dns-records",
+  bins: "/cs-card-bins",
+  executives: "/cs-executives",
+  thirdPartyWebsites: "/cs-website-urls",
+  social: "/cs-social-media-profiles",
+}
 
 const columnsByType: Record<AssetTypeId, ColumnDef[]> = {
   domains: [
@@ -613,16 +627,20 @@ export default function AssetsPage() {
   const [requestRemovalSubmitting, setRequestRemovalSubmitting] = useState(false)
   const [requestRemovalError, setRequestRemovalError] = useState<string | null>(null)
 
-  // Determine which organization IDs to use for filtering
-  // If user selected specific orgs in the dropdown, use those; otherwise when "All organizations"
-  // is selected, restrict to subscription's organizations only so we never show data for orgs
-  // not in the dropdown (e.g. Sirar by stc when only CyberCube, CCtest, Demo are available).
-  const orgIdsForFiltering =
-    selectedOrgIds && selectedOrgIds.length > 0
-      ? selectedOrgIds
-      : organizations.length > 0
-        ? organizations.map((o) => o.id)
-        : undefined
+  // Organization list and asset APIs are scoped to the user's subscription's organizations (backend
+  // enforces this). Use selected orgs when set; otherwise use all organizations from the dropdown
+  // (which is already subscription-scoped) so we never request or show data for other orgs.
+  // Memoize so "All" selection gets a stable array reference (sorted) and useAssets cache key is stable.
+  const allOrgIds = useMemo(() => organizations.map((o) => o.id).sort(), [organizations])
+  const orgIdsForFiltering = useMemo(() => {
+    if (selectedOrgIds && selectedOrgIds.length > 0) {
+      return [...selectedOrgIds].sort()
+    }
+    if (allOrgIds.length > 0) {
+      return allOrgIds
+    }
+    return undefined
+  }, [selectedOrgIds, allOrgIds])
 
   // Fetch assets for all types so we can show counts on every tab (based on selected organization)
   const domainsRes = useAssets({ assetType: "domains", enabled: true, orgIds: orgIdsForFiltering })
@@ -676,34 +694,125 @@ export default function AssetsPage() {
   const refetchAssets = activeResult.refetch
   const remove = activeResult.remove
 
+  const itemsPerPage = 100
+  const [currentPageData, setCurrentPageData] = useState<any[]>([])
+  const [currentPageTotal, setCurrentPageTotal] = useState(0)
+  const [pageLoading, setPageLoading] = useState(false)
+  const [currentPage, setCurrentPage] = useState(1)
+
+  // Always pass org_id when we have subscription-scoped org list (backend accepts comma-separated).
+  // This ensures asset APIs return only the 3 orgs in the dropdown, not all organizations.
+  const orgIdForApi =
+    orgIdsForFiltering && orgIdsForFiltering.length > 0 ? orgIdsForFiltering.join(',') : undefined
+  const isMultiOrg = Boolean(orgIdsForFiltering && orgIdsForFiltering.length > 1)
+
+  useEffect(() => {
+    setCurrentPage(1)
+  }, [activeType, orgIdsForFiltering])
+
+  // Always fetch the current page from API (page 1 → request page 1, page 2 → request page 2, etc.)
+  // so that changing page triggers a real request and avoids cache showing wrong data.
+  useEffect(() => {
+    let cancelled = false
+    setPageLoading(true)
+    const endpoint = ASSET_TYPE_ENDPOINT[activeType]
+
+    apiClient
+      .getAssetListPaginated(endpoint, orgIdForApi, currentPage, itemsPerPage)
+      .then((res) => {
+        if (cancelled) return
+        const data = res.data && typeof res.data === "object" && "data" in res.data ? (res.data as { data: any[] }).data : []
+        const list = Array.isArray(data) ? data : []
+        const total = res.data && typeof res.data === "object" && "total" in res.data ? (res.data as { total: number }).total : list.length
+        setCurrentPageData(list)
+        setCurrentPageTotal(typeof total === "number" ? total : list.length)
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setCurrentPageData([])
+          setCurrentPageTotal(0)
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setPageLoading(false)
+      })
+
+    return () => {
+      cancelled = true
+    }
+  }, [activeType, orgIdForApi, itemsPerPage, currentPage])
+
   const countsByType = useMemo<Record<AssetTypeId, number>>(
     () => ({
-      domains: Array.isArray(domainsRes.data) ? domainsRes.data.length : 0,
-      hosts: Array.isArray(hostsRes.data) ? hostsRes.data.length : 0,
-      ips: Array.isArray(ipsRes.data) ? ipsRes.data.length : 0,
-      portsServices: Array.isArray(portsServicesRes.data) ? portsServicesRes.data.length : 0,
-      certificates: Array.isArray(certificatesRes.data) ? certificatesRes.data.length : 0,
-      webAssets: Array.isArray(webAssetsRes.data) ? webAssetsRes.data.length : 0,
-      technologies: Array.isArray(technologiesRes.data) ? technologiesRes.data.length : 0,
-      dns: Array.isArray(dnsRes.data) ? dnsRes.data.length : 0,
-      bins: Array.isArray(binsRes.data) ? binsRes.data.length : 0,
-      executives: Array.isArray(executivesRes.data) ? executivesRes.data.length : 0,
-      thirdPartyWebsites: Array.isArray(thirdPartyWebsitesRes.data) ? thirdPartyWebsitesRes.data.length : 0,
-      social: Array.isArray(socialRes.data) ? socialRes.data.length : 0,
+      domains: domainsRes.total ?? (Array.isArray(domainsRes.data) ? domainsRes.data.length : 0),
+      hosts: hostsRes.total ?? (Array.isArray(hostsRes.data) ? hostsRes.data.length : 0),
+      ips: ipsRes.total ?? (Array.isArray(ipsRes.data) ? ipsRes.data.length : 0),
+      portsServices: portsServicesRes.total ?? (Array.isArray(portsServicesRes.data) ? portsServicesRes.data.length : 0),
+      certificates: certificatesRes.total ?? (Array.isArray(certificatesRes.data) ? certificatesRes.data.length : 0),
+      webAssets: webAssetsRes.total ?? (Array.isArray(webAssetsRes.data) ? webAssetsRes.data.length : 0),
+      technologies: technologiesRes.total ?? (Array.isArray(technologiesRes.data) ? technologiesRes.data.length : 0),
+      dns: dnsRes.total ?? (Array.isArray(dnsRes.data) ? dnsRes.data.length : 0),
+      bins: binsRes.total ?? (Array.isArray(binsRes.data) ? binsRes.data.length : 0),
+      executives: executivesRes.total ?? (Array.isArray(executivesRes.data) ? executivesRes.data.length : 0),
+      thirdPartyWebsites: thirdPartyWebsitesRes.total ?? (Array.isArray(thirdPartyWebsitesRes.data) ? thirdPartyWebsitesRes.data.length : 0),
+      social: socialRes.total ?? (Array.isArray(socialRes.data) ? socialRes.data.length : 0),
     }),
     [
       domainsRes.data,
+      domainsRes.total,
       hostsRes.data,
+      hostsRes.total,
       ipsRes.data,
+      ipsRes.total,
       portsServicesRes.data,
+      portsServicesRes.total,
       certificatesRes.data,
+      certificatesRes.total,
       webAssetsRes.data,
+      webAssetsRes.total,
       technologiesRes.data,
+      technologiesRes.total,
       dnsRes.data,
+      dnsRes.total,
       binsRes.data,
+      binsRes.total,
       executivesRes.data,
+      executivesRes.total,
       thirdPartyWebsitesRes.data,
+      thirdPartyWebsitesRes.total,
       socialRes.data,
+      socialRes.total,
+    ],
+  )
+
+  const loadingByType = useMemo<Record<AssetTypeId, boolean>>(
+    () => ({
+      domains: domainsRes.loading,
+      hosts: hostsRes.loading,
+      ips: ipsRes.loading,
+      portsServices: portsServicesRes.loading,
+      certificates: certificatesRes.loading,
+      webAssets: webAssetsRes.loading,
+      technologies: technologiesRes.loading,
+      dns: dnsRes.loading,
+      bins: binsRes.loading,
+      executives: executivesRes.loading,
+      thirdPartyWebsites: thirdPartyWebsitesRes.loading,
+      social: socialRes.loading,
+    }),
+    [
+      domainsRes.loading,
+      hostsRes.loading,
+      ipsRes.loading,
+      portsServicesRes.loading,
+      certificatesRes.loading,
+      webAssetsRes.loading,
+      technologiesRes.loading,
+      dnsRes.loading,
+      binsRes.loading,
+      executivesRes.loading,
+      thirdPartyWebsitesRes.loading,
+      socialRes.loading,
     ],
   )
 
@@ -823,17 +932,14 @@ export default function AssetsPage() {
     setSelectedAsset(null)
   }, [])
   
+  // Table data: always use current page from API (per-page fetch) so page 2 requests page 2, etc.
+  const rawDataForTable = Array.isArray(currentPageData) ? currentPageData : []
   // Transform assets to UI format; for hosts, merge IP data (ASN, country, etc.)
   const transformedApiAssets = useMemo(() => {
-    if (!apiAssets || apiAssets.length === 0) {
-      return []
-    }
-    
-    const assetsArray = Array.isArray(apiAssets) ? apiAssets : []
+    const assetsArray = Array.isArray(rawDataForTable) ? rawDataForTable : []
     if (assetsArray.length === 0) {
       return []
     }
-    
     const orgName = selectedOrganization?.name || organizations[0]?.name || "Unknown"
     try {
       let transformed = transformAssets(assetsArray, activeType, orgName) as AssetRow[]
@@ -882,7 +988,7 @@ export default function AssetsPage() {
     } catch (error) {
       return []
     }
-  }, [apiAssets, activeType, selectedOrganization, organizations, ipsRes?.data])
+  }, [rawDataForTable, activeType, selectedOrganization, organizations, ipsRes?.data])
 
   // Initialize all asset types as empty arrays, only populate with API data
   const assetsByType: Record<AssetTypeId, AssetRow[]> = useMemo(
@@ -917,8 +1023,6 @@ export default function AssetsPage() {
   const [contextFilters, setContextFilters] = useState<Record<string, string>>({})
   const [selectedAsset, setSelectedAsset] = useState<AssetRow | null>(null)
   const [showAdvancedFilters, setShowAdvancedFilters] = useState(false)
-  const [currentPage, setCurrentPage] = useState(1)
-  const itemsPerPage = 50
 
   const handleRowClick = useCallback((row: AssetRow) => {
     // If drawer is already open, close it instead of switching to another item
@@ -1011,13 +1115,12 @@ export default function AssetsPage() {
     })
   }, [activeRows, contextFilters, contextFiltersForType, riskFilter, searchFields, searchQuery, statusFilter])
 
-  // Pagination calculations
-  const totalPages = Math.ceil(filteredRows.length / itemsPerPage)
+  // Pagination: API returns one page per request; total from response
+  const totalFromApi = currentPageTotal ?? 0
+  const totalPages = Math.ceil(totalFromApi / itemsPerPage) || 1
   const startIndex = (currentPage - 1) * itemsPerPage
-  const endIndex = startIndex + itemsPerPage
-  const paginatedRows = useMemo(() => {
-    return filteredRows.slice(startIndex, endIndex)
-  }, [filteredRows, startIndex, endIndex])
+  const endIndex = Math.min(startIndex + itemsPerPage, totalFromApi)
+  const paginatedRows = useMemo(() => filteredRows, [filteredRows])
 
   // Reset to page 1 when filters change
   useEffect(() => {
@@ -1163,6 +1266,7 @@ export default function AssetsPage() {
               <div className="flex flex-wrap gap-2">
                 {assetTypes.map((type) => {
                   const count = countsByType[type.id]
+                  const isLoading = loadingByType[type.id]
                   return (
                     <button
                       key={type.id}
@@ -1176,7 +1280,11 @@ export default function AssetsPage() {
                       )}
                     >
                       {type.label}
-                      <span className="ml-1.5 font-semibold tabular-nums">({count.toLocaleString()})</span>
+                      {isLoading ? (
+                        <Skeleton className="ml-1.5 inline-block h-4 w-8 shrink-0 rounded" />
+                      ) : (
+                        <span className="ml-1.5 font-semibold tabular-nums">({count.toLocaleString()})</span>
+                      )}
                     </button>
                   )
                 })}
@@ -1309,14 +1417,14 @@ export default function AssetsPage() {
                 <div>
                   <CardTitle className="text-lg">{activeTypeLabel}</CardTitle>
                   <p className="text-xs text-muted-foreground">
-                    Showing {filteredRows.length.toLocaleString()} of {activeRows.length.toLocaleString()} assets
+                    Showing {filteredRows.length.toLocaleString()} of {totalFromApi.toLocaleString()} assets
                     <span className="ml-2">
                       (Page {currentPage} of {Math.max(1, totalPages)})
                     </span>
                   </p>
                 </div>
                 <div className="text-xs text-muted-foreground">
-                  {isSwitching || apiLoading ? "Updating inventory..." : apiError ? "Error loading data" : "Live data snapshot"}
+                  {pageLoading || isSwitching || apiLoading ? "Updating inventory..." : apiError ? "Error loading data" : "Live data snapshot"}
                 </div>
               </CardHeader>
               <CardContent className="p-0">
@@ -1349,7 +1457,7 @@ export default function AssetsPage() {
                         </TableRow>
                       </TableHeader>
                       <TableBody>
-                        {(isSwitching || apiLoading) &&
+                        {(pageLoading || isSwitching || apiLoading) &&
                           Array.from({ length: 6 }).map((_, rowIndex) => (
                             <TableRow key={`skeleton-${rowIndex}`} className="group">
                               {activeColumns.map((column, colIndex) => (
@@ -1370,7 +1478,7 @@ export default function AssetsPage() {
                               </TableCell>
                             </TableRow>
                           ))}
-                        {!isSwitching && !apiLoading && apiError && (
+                        {!pageLoading && !isSwitching && !apiLoading && apiError && (
                           <TableRow>
                             <TableCell colSpan={activeColumns.length + 1} className="py-16 text-center">
                               <div className="flex flex-col items-center gap-3 text-muted-foreground">
@@ -1408,7 +1516,7 @@ export default function AssetsPage() {
                             </TableCell>
                           </TableRow>
                         )}
-                        {!isSwitching && !apiLoading && !apiError && filteredRows.length === 0 && activeRows.length > 0 && (
+                        {!pageLoading && !isSwitching && !apiLoading && !apiError && filteredRows.length === 0 && activeRows.length > 0 && (
                           <TableRow>
                             <TableCell colSpan={activeColumns.length + 1} className="py-16 text-center">
                               <div className="flex flex-col items-center gap-3 text-muted-foreground">
@@ -1425,7 +1533,7 @@ export default function AssetsPage() {
                             </TableCell>
                           </TableRow>
                         )}
-                        {!isSwitching && !apiLoading && !apiError &&
+                        {!pageLoading && !isSwitching && !apiLoading && !apiError &&
                           paginatedRows.map((row) => (
                             <AssetTableRow
                               key={row.id}
@@ -1448,7 +1556,7 @@ export default function AssetsPage() {
                 {/* Pagination shown for all tabs for consistent layout */}
                 <div className="flex items-center justify-between border-t border-border/70 px-4 py-3">
                   <div className="text-xs text-muted-foreground">
-                    Showing {filteredRows.length === 0 ? 0 : startIndex + 1} to {Math.min(endIndex, filteredRows.length)} of {filteredRows.length.toLocaleString()} results
+                    Showing {totalFromApi === 0 ? 0 : startIndex + 1} to {endIndex} of {totalFromApi.toLocaleString()} results
                   </div>
                   <div className="flex items-center gap-2">
                     <Button

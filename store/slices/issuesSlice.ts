@@ -1,0 +1,286 @@
+import { createSlice, createAsyncThunk, PayloadAction } from '@reduxjs/toolkit'
+import type { Scan } from '@/app/issues/types'
+
+export type IssuesFilters = {
+  assetSearch: string
+  issueTypeFilter: string[]
+  exposureVectorFilter: string
+  severityFilter: string
+  statusFilter: string
+  assetTypeFilter: string
+  dateFrom: string
+  dateTo: string
+  showAdvancedFilters: boolean
+}
+
+const defaultFilters: IssuesFilters = {
+  assetSearch: '',
+  issueTypeFilter: [],
+  exposureVectorFilter: 'All',
+  severityFilter: 'All',
+  statusFilter: 'All',
+  assetTypeFilter: 'All',
+  dateFrom: '',
+  dateTo: '',
+  showAdvancedFilters: false,
+}
+
+interface IssuesState {
+  scans: Scan[]
+  total: number | null
+  loading: boolean
+  error: string | null
+  currentPage: number
+  itemsPerPage: number
+  orgKey: string
+  filters: IssuesFilters
+  selectedIds: number[]
+  deleteModalOpen: boolean
+  deleteTargetIds: number[]
+  deleteLoading: boolean
+  deleteError: string | null
+  profileUserType: string | null
+}
+
+const initialState: IssuesState = {
+  scans: [],
+  total: null,
+  loading: false,
+  error: null,
+  currentPage: 1,
+  itemsPerPage: 50,
+  orgKey: '',
+  filters: defaultFilters,
+  selectedIds: [],
+  deleteModalOpen: false,
+  deleteTargetIds: [],
+  deleteLoading: false,
+  deleteError: null,
+  profileUserType: null,
+}
+
+/** Filter raw list by org; pass allowedOrgIds from component (subscription orgs or selected orgs). */
+function filterByOrgIds(list: unknown[], allowedOrgIds: string[]): Scan[] {
+  if (!Array.isArray(list)) return []
+  if (!allowedOrgIds || allowedOrgIds.length === 0) return []
+  const normalizedAllowed = new Set(
+    allowedOrgIds.map((id) => String(id).toLowerCase().trim()).filter(Boolean)
+  )
+  return (list as Record<string, unknown>[]).filter((item) => {
+    const ids: (string | number)[] = [
+      item.org_id,
+      item.organization_id,
+      item.organizationId,
+      item.orgId,
+      (item.organization as Record<string, unknown>)?.id,
+      (item.organization as Record<string, unknown>)?.org_id,
+    ].filter((v): v is string | number => v != null && v !== '')
+    const normalized = ids.map((v) => String(v).toLowerCase().trim())
+    return normalized.some((id) => normalizedAllowed.has(id))
+  }) as Scan[]
+}
+
+/** Fetch one page of scans from the API. */
+async function fetchScansPage(
+  orgKey: string,
+  page: number,
+  allowedOrgIds: string[]
+): Promise<{ scans: Scan[]; total: number }> {
+  const params = new URLSearchParams({ issues_only: 'true', page: String(page) })
+  if (orgKey) params.set('org_id', orgKey)
+  const url = `/api/scans?${params.toString()}`
+  const res = await fetch(url, { method: 'GET', headers: { Accept: 'application/json' }, cache: 'default' })
+  const data = await res.json().catch(() => ({}))
+  if (data?.error) {
+    const errMsg = Array.isArray(data.error) ? data.error.join(' ') : String(data.error)
+    throw new Error(errMsg)
+  }
+  const rawList = Array.isArray(data)
+    ? data
+    : Array.isArray(data?.data)
+      ? data.data
+      : Array.isArray(data?.scans)
+        ? data.scans
+        : []
+  const list = filterByOrgIds(rawList, allowedOrgIds)
+  const total = typeof data?.total === 'number' ? data.total : list.length
+  return { scans: list, total }
+}
+
+const ISSUES_PAGE_SIZE = 100
+
+/** Fetches all pages of scans automatically and returns the combined list. */
+export const fetchScans = createAsyncThunk<
+  { scans: Scan[]; total: number },
+  { orgKey: string; allowedOrgIds: string[] }
+>(
+  'issues/fetchScans',
+  async ({ orgKey, allowedOrgIds }) => {
+    const allScans: Scan[] = []
+    let total = 0
+    let page = 1
+
+    while (true) {
+      const result = await fetchScansPage(orgKey, page, allowedOrgIds)
+      if (page === 1) total = result.total
+      allScans.push(...result.scans)
+      if (allScans.length >= total || result.scans.length === 0) break
+      page++
+    }
+
+    return { scans: allScans, total: allScans.length }
+  }
+)
+
+const issuesSlice = createSlice({
+  name: 'issues',
+  initialState,
+  reducers: {
+    setScansFromCache: (state, action: PayloadAction<Scan[]>) => {
+      state.scans = action.payload
+      state.loading = false
+      state.total = action.payload.length === 0 ? 0 : null
+      state.error = null
+    },
+    setCurrentPage: (state, action: PayloadAction<number>) => {
+      state.currentPage = action.payload
+    },
+    setFilters: (state, action: PayloadAction<Partial<IssuesFilters>>) => {
+      Object.assign(state.filters, action.payload)
+    },
+    resetFilters: (state) => {
+      state.filters = defaultFilters
+      state.currentPage = 1
+    },
+    setAssetSearch: (state, action: PayloadAction<string>) => {
+      state.filters.assetSearch = action.payload
+      state.currentPage = 1
+    },
+    setIssueTypeFilter: (state, action: PayloadAction<string[]>) => {
+      state.filters.issueTypeFilter = action.payload
+      state.currentPage = 1
+    },
+    setSeverityFilter: (state, action: PayloadAction<string>) => {
+      state.filters.severityFilter = action.payload
+      state.currentPage = 1
+    },
+    setStatusFilter: (state, action: PayloadAction<string>) => {
+      state.filters.statusFilter = action.payload
+      state.currentPage = 1
+    },
+    setAssetTypeFilter: (state, action: PayloadAction<string>) => {
+      state.filters.assetTypeFilter = action.payload
+      state.currentPage = 1
+    },
+    setDateFrom: (state, action: PayloadAction<string>) => {
+      state.filters.dateFrom = action.payload
+      state.currentPage = 1
+    },
+    setDateTo: (state, action: PayloadAction<string>) => {
+      state.filters.dateTo = action.payload
+      state.currentPage = 1
+    },
+    setShowAdvancedFilters: (state, action: PayloadAction<boolean>) => {
+      state.filters.showAdvancedFilters = action.payload
+    },
+    setExposureVectorFilter: (state, action: PayloadAction<string>) => {
+      state.filters.exposureVectorFilter = action.payload
+      state.currentPage = 1
+    },
+    setSelectedIds: (state, action: PayloadAction<number[]>) => {
+      state.selectedIds = action.payload
+    },
+    toggleSelectId: (state, action: PayloadAction<number>) => {
+      const id = action.payload
+      const idx = state.selectedIds.indexOf(id)
+      if (idx === -1) state.selectedIds.push(id)
+      else state.selectedIds.splice(idx, 1)
+    },
+    openDeleteModal: (state, action: PayloadAction<number[]>) => {
+      state.deleteTargetIds = action.payload
+      state.deleteError = null
+      state.deleteModalOpen = true
+    },
+    closeDeleteModal: (state) => {
+      state.deleteModalOpen = false
+    },
+    setDeleteError: (state, action: PayloadAction<string | null>) => {
+      state.deleteError = action.payload
+    },
+    setDeleteLoading: (state, action: PayloadAction<boolean>) => {
+      state.deleteLoading = action.payload
+    },
+    setProfileUserType: (state, action: PayloadAction<string | null>) => {
+      state.profileUserType = action.payload
+    },
+    setOrgKey: (state, action: PayloadAction<string>) => {
+      const newKey = action.payload
+      if (state.orgKey !== newKey) {
+        state.scans = []
+        state.total = null
+        state.error = null
+        state.selectedIds = []
+        state.currentPage = 1
+      }
+      state.orgKey = newKey
+    },
+    removeScansByIds: (state, action: PayloadAction<number[]>) => {
+      const set = new Set(action.payload)
+      state.scans = state.scans.filter((s) => !set.has(s.id))
+      state.total = state.scans.length
+      state.selectedIds = state.selectedIds.filter((id) => !set.has(id))
+    },
+    setScansAndTotal: (state, action: PayloadAction<{ scans: Scan[]; total: number }>) => {
+      state.scans = action.payload.scans
+      state.total = action.payload.total
+    },
+  },
+  extraReducers: (builder) => {
+    builder
+      .addCase(fetchScans.pending, (state, action) => {
+        state.loading = true
+        state.error = null
+        state.orgKey = action.meta.arg.orgKey
+      })
+      .addCase(fetchScans.fulfilled, (state, action) => {
+        state.loading = false
+        state.error = null
+        state.scans = action.payload.scans
+        state.total = action.payload.total
+      })
+      .addCase(fetchScans.rejected, (state, action) => {
+        state.loading = false
+        state.error = action.error.message ?? 'Failed to load scans'
+        state.scans = []
+        state.total = null
+      })
+  },
+})
+
+export const {
+  setScansFromCache,
+  setCurrentPage,
+  setFilters,
+  resetFilters,
+  setAssetSearch,
+  setIssueTypeFilter,
+  setSeverityFilter,
+  setStatusFilter,
+  setAssetTypeFilter,
+  setDateFrom,
+  setDateTo,
+  setShowAdvancedFilters,
+  setExposureVectorFilter,
+  setSelectedIds,
+  toggleSelectId,
+  openDeleteModal,
+  closeDeleteModal,
+  setDeleteError,
+  setDeleteLoading,
+  setProfileUserType,
+  setOrgKey,
+  removeScansByIds,
+  setScansAndTotal,
+} = issuesSlice.actions
+
+export default issuesSlice.reducer

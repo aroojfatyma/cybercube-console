@@ -110,12 +110,14 @@ function buildKeyMetricsAndTrend(scans: ScanLike[]): {
  * Returns all dashboard data in one response: asset counts (from drp-be) and
  * scan-derived metrics. All data is restricted to the user's subscription
  * organizations only (CLIENT users see only their subscription orgs).
- * Query: org_id (optional) – when a single org is selected, pass its id for filtering.
+ * Query: org_id (optional) – string id for drp-be assets. org_id_numeric (optional) – numeric id for jobs-server scans/issues.
+ * When one org is selected, send both so assets use string id and issues use numeric id.
  */
 export async function GET(request: NextRequest) {
   try {
     const { searchParams } = new URL(request.url)
     const orgIdParam = searchParams.get('org_id') ?? ''
+    const orgIdNumericParam = searchParams.get('org_id_numeric') ?? ''
 
     // 0) Fetch user's subscription organizations so we only include their data
     let subscriptionOrgIds: string[] = []
@@ -167,18 +169,27 @@ export async function GET(request: NextRequest) {
       console.error('[api/dashboard] drp-be dashboard fetch failed:', err)
     }
 
-    // 2) Fetch scans from jobs-server (paginated). Fetch all scans; filter by finding_score client-side for issues count.
+    // 2) Fetch scans from jobs-server (paginated). Restrict to selected orgs (and to subscription only for client users).
     const scansBase = getScansBaseUrl().replace(/\/$/, '')
     const limitPerPage = 100
+    const requestedOrgIds = orgIdParam ? orgIdParam.split(',').map((s) => s.trim()).filter(Boolean) : []
+    const requestedNumericIds = orgIdNumericParam ? orgIdNumericParam.split(',').map((s) => s.trim()).filter(Boolean) : []
+    const subscriptionSet = new Set(subscriptionOrgIds.map((id) => String(id).toLowerCase().trim()))
+    const orgFilterIds: string[] = [
+      ...requestedOrgIds.filter((id) => subscriptionSet.has(String(id).toLowerCase().trim())),
+      ...requestedNumericIds.filter((id) => subscriptionSet.has(String(id).toLowerCase().trim())),
+    ]
+    const useOrgFilter = orgFilterIds.length > 0
+    const scansOrgIdForRequest = requestedNumericIds.length === 1 ? requestedNumericIds[0] : requestedOrgIds.length === 1 && Number.isInteger(Number(requestedOrgIds[0])) ? requestedOrgIds[0] : ''
     let scans: ScanLike[] = []
     let totalScansFromApi = 0
     try {
       let page = 1
       let hasMore = true
-      const maxPages = 50 // cap to avoid long requests
+      const maxPages = 50
       while (hasMore && page <= maxPages) {
         const query = new URLSearchParams({ page: String(page), limit: String(limitPerPage) })
-        if (orgIdParam && Number.isInteger(Number(orgIdParam))) query.set('org_id', orgIdParam)
+        if (scansOrgIdForRequest) query.set('org_id', scansOrgIdForRequest)
         const scansRes = await fetch(`${scansBase}/scans?${query.toString()}`, {
           method: 'GET',
           headers: { Accept: 'application/json' },
@@ -191,15 +202,10 @@ export async function GET(request: NextRequest) {
         if (subscriptionOrgIds.length === 0) {
           scans = []
           hasMore = false
-        } else if (orgIdParam) {
-          if (!subscriptionOrgIds.some((id) => String(id).toLowerCase().trim() === String(orgIdParam).toLowerCase().trim())) {
-            scans = []
-            hasMore = false
-          } else {
-            const filtered = rawList.filter((s) => itemBelongsToOrgIds(s as Record<string, unknown>, [orgIdParam]))
-            scans = page === 1 ? filtered : [...scans, ...filtered]
-            hasMore = rawList.length === limitPerPage && scans.length < totalScansFromApi
-          }
+        } else if (useOrgFilter) {
+          const filtered = rawList.filter((s) => itemBelongsToOrgIds(s as Record<string, unknown>, orgFilterIds))
+          scans = page === 1 ? filtered : [...scans, ...filtered]
+          hasMore = rawList.length === limitPerPage && scans.length < totalScansFromApi
         } else {
           const filtered = rawList.filter((s) => itemBelongsToOrgIds(s as Record<string, unknown>, subscriptionOrgIds))
           scans = page === 1 ? filtered : [...scans, ...filtered]

@@ -14,6 +14,10 @@ import { apiClient } from "@/lib/api-client"
 import { toast } from "sonner"
 import { useAuth } from "@/contexts/auth-context"
 import { usePermissions } from "@/hooks/use-permissions"
+import { useOrganizations } from "@/hooks/use-organizations"
+import { useAppDispatch } from "@/store/hooks"
+import { clearDashboardCache } from "@/store/slices/dashboardSlice"
+import { clearCacheByPattern } from "@/store/slices/apiCacheSlice"
 import { Label } from "@/components/ui/label"
 import { CountryMultiSelect } from "@/components/organization/country-multi-select"
 import { RegionMultiSelect } from "@/components/organization/region-multi-select"
@@ -24,6 +28,8 @@ export default function NewOrganizationPage() {
   const router = useRouter()
   const { user } = useAuth()
   const { canCreateOrganization } = usePermissions()
+  const { refetchOrganizations } = useOrganizations()
+  const dispatch = useAppDispatch()
   const [isLoading, setIsLoading] = useState(false)
 
   useEffect(() => {
@@ -72,6 +78,9 @@ export default function NewOrganizationPage() {
         toast.error(response.error || 'Failed to create organization')
       } else {
         toast.success('Organization created successfully')
+        dispatch(clearCacheByPattern({ pattern: "/api/organizations" }))
+        refetchOrganizations()
+        dispatch(clearDashboardCache())
         const newId = response.data?.id ?? response.data?.data?.id
         if (newId != null) {
           router.push(`/global-settings/organizations/${newId}`)
