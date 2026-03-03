@@ -56,6 +56,7 @@ const CUBEINTEL_MODULES: SubscriptionModule[] = [
   { key: "adversary_profiles", label: "Adversary Profiles" },
   { key: "adversary_claims", label: "Adversary Claims" },
   { key: "iocs", label: "IOCs" },
+  { key: "dark_web_search", label: "Dark Web Search" },
   { key: "cve_intelligence", label: "CVE Intelligence" },
   { key: "news_intelligence", label: "News Intelligence" },
   { key: "rules_lab", label: "Rules Lab" },
