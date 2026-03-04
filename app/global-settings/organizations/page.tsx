@@ -446,7 +446,10 @@ export default function GlobalOrganizationsPage() {
                       const orgId = getOrgId(org)
                       const orgIdForUrl = getOrgIdForUrl(org)
                       const orgName = getOrgName(org)
-                      const domains = org.domains || (org.domain ? [org.domain] : [])
+                      const rawDomains = org.domains || (org.domain ? [org.domain] : [])
+                      const domains = rawDomains.map((d) =>
+                        typeof d === 'string' ? d : (d && typeof d === 'object' && 'domain' in d ? (d as { domain: string }).domain : '')
+                      )
                       const regions = org.regions || (org.region ? [org.region] : [])
                       const countries = Array.isArray(org.country) 
                         ? org.country 
@@ -519,7 +522,7 @@ export default function GlobalOrganizationsPage() {
                           <TableCell>
                             {domains.length > 0 ? (
                               <div className="flex flex-wrap gap-1">
-                                {domains.map((domain, idx) => (
+                                {domains.filter(Boolean).map((domain, idx) => (
                                   <Badge key={idx} variant="secondary" className="text-xs break-all">
                                     {domain}
                                   </Badge>
