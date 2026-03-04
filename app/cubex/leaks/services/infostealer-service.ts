@@ -138,14 +138,35 @@ export const infostealerService = {
     }
   },
 
-  async populateLogs(orgId: string): Promise<{ message: string; org_id: string }> {
-    // Use orgId in path parameter (camelCase)
-    const endpoint = `/info-stealer/populate/${orgId}`
-    // Use skipOrgId=true to avoid double parameters
-    const response = await apiClient.post<{ message: string; org_id: string }>(endpoint, undefined, undefined, true)
+  /** Populate info-stealer logs (async job). Returns jobId to poll status. Use trailing slash to avoid 308 redirect. */
+  async populateLogs(orgId: string): Promise<{ message?: string; org_id?: string; jobId?: string }> {
+    const endpoint = `/info-stealer/populate/${encodeURIComponent(orgId)}/`
+    const response = await apiClient.post<{ message?: string; org_id?: string; jobId?: string }>(
+      endpoint,
+      undefined,
+      undefined,
+      true
+    )
     if (response.error) {
       throw new Error(response.error)
     }
-    return response.data ?? { message: 'Population process started', org_id: orgId }
+    return response.data ?? { message: "Population process started", org_id: orgId }
+  },
+
+  /** Get status of a populate job. 404 = job completed and removed. Use trailing slash to avoid 308 redirect. */
+  async getPopulateStatus(
+    jobId: string
+  ): Promise<{ data?: { status: string; org_id?: string; total?: number; employees?: number; thirdParty?: number; customers?: number }; status?: number; error?: string }> {
+    const endpoint = `/info-stealer/populate/status/${encodeURIComponent(jobId)}/`
+    const response = await apiClient.get<{ status: string; org_id?: string; finishedAt?: string; total?: number; employees?: number; thirdParty?: number; customers?: number }>(
+      endpoint,
+      undefined,
+      true
+    )
+    return {
+      data: response.data,
+      status: response.status,
+      error: response.error,
+    }
   },
 }
