@@ -23,6 +23,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select"
+import { SearchableOrganizationSelect } from "@/components/searchable-organization-select"
 import { toast } from "sonner"
 import { clearCachedScans } from "../scans-cache"
 import type { IssuesTaxonomy } from "../types"
@@ -262,22 +263,50 @@ function NewIssueForm() {
     ? asset_value
     : ASSET_VALUE_CUSTOM
 
-  const orgOptions = organizations.filter((o) => o.numericId != null || o.id != null)
-  const selectedOrgId = selectedOrganizations[0]
-  const defaultOrg = selectedOrgId
-    ? orgOptions.find(
-        (o) =>
-          o.id === selectedOrgId ||
-          String(o.numericId) === selectedOrgId ||
-          String(o.id) === String(selectedOrgId)
-      )
-    : orgOptions[0]
+  // Organization list: same as global settings / findings list — single selected = only that org; multiple = only those; none = all orgs.
+  const allOrgsWithId = organizations.filter((o) => o.numericId != null || o.id != null)
+  const orgOptions =
+    selectedOrganizations.length === 1
+      ? allOrgsWithId.filter(
+          (o) =>
+            o.id === selectedOrganizations[0] ||
+            String(o.numericId) === selectedOrganizations[0] ||
+            String(o.id) === String(selectedOrganizations[0])
+        )
+      : selectedOrganizations.length > 1
+        ? allOrgsWithId.filter((o) =>
+            selectedOrganizations.some(
+              (sel) =>
+                o.id === sel ||
+                String(o.numericId) === sel ||
+                String(o.id) === String(sel)
+            )
+          )
+        : allOrgsWithId
+  const defaultOrg =
+    selectedOrganizations.length >= 1
+      ? orgOptions.find(
+          (o) =>
+            o.id === selectedOrganizations[0] ||
+            String(o.numericId) === selectedOrganizations[0] ||
+            String(o.id) === String(selectedOrganizations[0])
+        ) ?? orgOptions[0]
+      : orgOptions[0]
 
   useEffect(() => {
     if (defaultOrg && !org_id) {
       setOrgId(defaultOrg.id ?? String(defaultOrg.numericId ?? ""))
     }
   }, [defaultOrg, org_id])
+
+  useEffect(() => {
+    const currentInList = orgOptions.some(
+      (o) => o.id === org_id || String(o.numericId) === org_id || String(o.id) === org_id
+    )
+    if (org_id && orgOptions.length > 0 && !currentInList && defaultOrg) {
+      setOrgId(defaultOrg.id ?? String(defaultOrg.numericId ?? ""))
+    }
+  }, [orgOptions, org_id, defaultOrg])
 
   // When organization changes, clear asset value so user picks from the new org's list
   const prevOrgIdRef = useRef<string>("")
@@ -415,21 +444,25 @@ function NewIssueForm() {
                 <div className="grid gap-4 md:grid-cols-2">
                   <div className="space-y-2">
                     <Label htmlFor="org_id">Organization *</Label>
-                    <Select value={org_id} onValueChange={setOrgId}>
-                      <SelectTrigger id="org_id" className="w-full">
-                        <SelectValue placeholder="Select organization" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {orgOptions.map((o) => {
-                          const val = o.id ?? String(o.numericId ?? "")
-                          return (
-                            <SelectItem key={val} value={val}>
-                              {o.name ?? val}
-                            </SelectItem>
-                          )
-                        })}
-                      </SelectContent>
-                    </Select>
+                    {orgOptions.length === 1 ? (
+                      <Input
+                        id="org_id"
+                        value={orgOptions[0]?.name ?? orgOptions[0]?.id ?? String(orgOptions[0]?.numericId ?? "")}
+                        readOnly
+                        className="bg-muted"
+                      />
+                    ) : (
+                      <SearchableOrganizationSelect
+                        value={org_id}
+                        onValueChange={setOrgId}
+                        organizations={orgOptions.map((o) => ({
+                          id: o.id ?? String(o.numericId ?? ""),
+                          name: o.name ?? String(o.id ?? o.numericId ?? "Unnamed"),
+                        }))}
+                        placeholder="Select organization"
+                        valueBy="id"
+                      />
+                    )}
                   </div>
                   <div className="space-y-2">
                     <Label htmlFor="asset_type">Asset type</Label>
