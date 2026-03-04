@@ -220,7 +220,7 @@ export default function IssuesPage() {
       const q = assetSearch.trim().toLowerCase()
       if (q) {
         const asset = (scan.asset_value ?? "").toLowerCase()
-        const issueName = (scan.issues_taxonomy?.issue_name ?? "").toLowerCase()
+        const issueName = (scan.findings?.[0]?.info?.name ?? scan.issues_taxonomy?.issue_name ?? "").toLowerCase()
         const matchesAsset = asset.includes(q)
         const matchesIssueName = issueName.includes(q)
         if (!matchesAsset && !matchesIssueName) return false
@@ -726,8 +726,8 @@ export default function IssuesPage() {
                               </TableCell>
                             )}
                             <TableCell className={cn("bg-muted/20 px-3 sm:px-4 py-4 align-top text-sm transition group-hover:bg-muted/40 overflow-hidden", canDeleteIssue ? "" : "rounded-l-2xl")}>
-                              <div className="min-w-0 overflow-hidden font-medium truncate" title={scan.issues_taxonomy?.issue_name ?? scan.issue_key}>
-                                {scan.issues_taxonomy?.issue_name ?? scan.issue_key.replace(/-/g, " ")}
+                              <div className="min-w-0 overflow-hidden font-medium truncate" title={scan.findings?.[0]?.info?.name ?? scan.issues_taxonomy?.issue_name ?? scan.issue_key}>
+                                {scan.findings?.[0]?.info?.name ?? scan.issues_taxonomy?.issue_name ?? scan.issue_key.replace(/-/g, " ")}
                               </div>
                             </TableCell>
                             <TableCell className="bg-muted/20 px-3 sm:px-4 py-4 align-top text-sm transition group-hover:bg-muted/40">
