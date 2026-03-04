@@ -2,7 +2,7 @@
 
 import Link from "next/link"
 import { useRouter } from "next/navigation"
-import { ArrowLeft, Plus } from "lucide-react"
+import { ArrowLeft, Check, ChevronDown, Loader2, Plus } from "lucide-react"
 import { useState, useEffect, useRef, useCallback } from "react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -24,7 +24,21 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 import { SearchableOrganizationSelect } from "@/components/searchable-organization-select"
+import {
+  Command,
+  CommandEmpty,
+  CommandGroup,
+  CommandInput,
+  CommandItem,
+  CommandList,
+} from "@/components/ui/command"
+import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from "@/components/ui/popover"
 import { toast } from "sonner"
+import { cn } from "@/lib/utils"
 import { clearCachedScans } from "../scans-cache"
 import type { IssuesTaxonomy } from "../types"
 
@@ -226,29 +240,6 @@ function NewIssueForm() {
       })
     }
   }, [org_id, asset_type, assetPage, assetTotal, dropdownAssetList.length, loadingMoreAssets, loadingDropdownAssets])
-
-  // When asset dropdown is open, attach scroll listener to load more at end.
-  useEffect(() => {
-    if (!isAssetSelectOpen) return
-    let el: HTMLDivElement | null = null
-    let cleanup: (() => void) | undefined
-    const id = requestAnimationFrame(() => {
-      el = assetSelectContentRef.current
-      if (!el) return
-      const onScroll = () => {
-        const { scrollTop, scrollHeight, clientHeight } = el!
-        if (scrollHeight - scrollTop - clientHeight < 80 && (assetTotal == null || dropdownAssetList.length < assetTotal)) {
-          loadMoreAssets()
-        }
-      }
-      el.addEventListener("scroll", onScroll)
-      cleanup = () => el?.removeEventListener("scroll", onScroll)
-    })
-    return () => {
-      cancelAnimationFrame(id)
-      cleanup?.()
-    }
-  }, [isAssetSelectOpen, loadMoreAssets, assetTotal, dropdownAssetList.length])
 
   const assetOptions =
     asset_type === "Domain" || asset_type === "hostname"
@@ -500,60 +491,108 @@ function NewIssueForm() {
                       )}
                     </Label>
                     {showAssetSelect ? (
-                      <Select
-                        value={assetSelectValue}
-                        onOpenChange={(open) => setIsAssetSelectOpen(open)}
-                        onValueChange={(val) => {
-                          if (val === ASSET_VALUE_CUSTOM) {
-                            setAssetValue("")
-                            setAssetId("")
-                          } else if (val.includes(ASSET_OPTION_VALUE_SEP)) {
-                            const parts = val.split(ASSET_OPTION_VALUE_SEP)
-                            const idx = parseInt(parts[parts.length - 1], 10)
-                            const opt = assetOptions[idx]
-                            if (opt) {
-                              setAssetValue(opt.value)
-                              setAssetId(String(opt.id))
-                            }
-                          } else {
-                            const opt = assetOptions.find((o) => o.value === val)
-                            if (opt) {
-                              setAssetValue(opt.value)
-                              setAssetId(String(opt.id))
-                            }
-                          }
-                        }}
-                        disabled={loadingAssetOptions}
-                      >
-                        <SelectTrigger id="asset_value" className="w-full">
-                          <SelectValue
-                            placeholder={
-                              loadingAssetOptions
-                                ? "Loading…"
-                                : `Select ${asset_type} or choose "Other" to type`
-                            }
-                          />
-                        </SelectTrigger>
-                        <SelectContent
-                          ref={assetSelectContentRef}
-                          className="max-h-[280px] overflow-y-auto"
-                        >
-                          <SelectItem value={ASSET_VALUE_CUSTOM}>Other (type manually below)</SelectItem>
-                          {assetOptions.map((opt, index) => {
-                            const itemValue = `${opt.value}${ASSET_OPTION_VALUE_SEP}${index}`
-                            return (
-                              <SelectItem key={itemValue} value={itemValue}>
-                                {opt.value}
-                              </SelectItem>
-                            )
-                          })}
-                          {loadingMoreAssets && (
-                            <div className="py-2 px-2 text-center text-sm text-muted-foreground">
-                              Loading more…
+                      <Popover open={isAssetSelectOpen} onOpenChange={setIsAssetSelectOpen}>
+                        <PopoverTrigger asChild>
+                          <Button
+                            id="asset_value"
+                            variant="outline"
+                            role="combobox"
+                            aria-expanded={isAssetSelectOpen}
+                            className={cn(
+                              "w-full justify-between font-normal h-9 border-input bg-transparent shadow-xs data-[placeholder]:text-muted-foreground"
+                            )}
+                            disabled={loadingAssetOptions}
+                          >
+                            {loadingAssetOptions ? (
+                              <>
+                                <span className="text-muted-foreground">Loading…</span>
+                                <Loader2 className="h-4 w-4 shrink-0 animate-spin opacity-50" />
+                              </>
+                            ) : asset_value && assetSelectValue !== ASSET_VALUE_CUSTOM ? (
+                              <>
+                                <span className="truncate">{asset_value}</span>
+                                <ChevronDown className="h-4 w-4 shrink-0 opacity-50" />
+                              </>
+                            ) : (
+                              <>
+                                <span className="text-muted-foreground">
+                                  Select {asset_type} or choose &quot;Other&quot; to type
+                                </span>
+                                <ChevronDown className="h-4 w-4 shrink-0 opacity-50" />
+                              </>
+                            )}
+                          </Button>
+                        </PopoverTrigger>
+                        <PopoverContent className="w-[var(--radix-popover-trigger-width)] p-0" align="start">
+                          <Command shouldFilter={true}>
+                            <CommandInput
+                              placeholder={`Search ${asset_type.toLowerCase()}s…`}
+                              className="h-9"
+                            />
+                            <div
+                              ref={assetSelectContentRef}
+                              className="max-h-[280px] overflow-y-auto"
+                              onScroll={(e) => {
+                                const el = e.currentTarget
+                                if (
+                                  el.scrollHeight - el.scrollTop - el.clientHeight < 80 &&
+                                  (assetTotal == null || dropdownAssetList.length < assetTotal) &&
+                                  (asset_type === "Domain" || asset_type === "hostname")
+                                ) {
+                                  loadMoreAssets()
+                                }
+                              }}
+                            >
+                              <CommandList className="max-h-none overflow-visible">
+                                <CommandEmpty>No asset found.</CommandEmpty>
+                                <CommandGroup>
+                                  <CommandItem
+                                    value="Other (type manually below)"
+                                    onSelect={() => {
+                                      setAssetValue("")
+                                      setAssetId("")
+                                      setIsAssetSelectOpen(false)
+                                    }}
+                                  >
+                                    <Check
+                                      className={cn(
+                                        "mr-2 h-4 w-4",
+                                        assetSelectValue === ASSET_VALUE_CUSTOM ? "opacity-100" : "opacity-0"
+                                      )}
+                                    />
+                                    Other (type manually below)
+                                  </CommandItem>
+                                  {assetOptions.map((opt, index) => {
+                                    const itemValue = `${opt.value}${ASSET_OPTION_VALUE_SEP}${index}`
+                                    const isSelected = assetSelectValue === itemValue
+                                    return (
+                                      <CommandItem
+                                        key={itemValue}
+                                        value={opt.value}
+                                        onSelect={() => {
+                                          setAssetValue(opt.value)
+                                          setAssetId(String(opt.id))
+                                          setIsAssetSelectOpen(false)
+                                        }}
+                                      >
+                                        <Check
+                                          className={cn("mr-2 h-4 w-4", isSelected ? "opacity-100" : "opacity-0")}
+                                        />
+                                        <span className="truncate">{opt.value}</span>
+                                      </CommandItem>
+                                    )
+                                  })}
+                                </CommandGroup>
+                              </CommandList>
                             </div>
-                          )}
-                        </SelectContent>
-                      </Select>
+                            {loadingMoreAssets && (
+                              <div className="py-2 text-center text-sm text-muted-foreground border-t">
+                                Loading more…
+                              </div>
+                            )}
+                          </Command>
+                        </PopoverContent>
+                      </Popover>
                     ) : (
                       <Input
                         id="asset_value"
