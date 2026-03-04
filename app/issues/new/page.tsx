@@ -56,6 +56,9 @@ const ISSUE_KEY_NONE = "__none__"
 /** Sentinel value for "type asset value manually". */
 const ASSET_VALUE_CUSTOM = "__custom__"
 
+/** Delimiter for unique asset option value (value + index) to avoid duplicate React keys when same asset value appears twice. */
+const ASSET_OPTION_VALUE_SEP = "\u200b"
+
 /** Map form asset type to useAssets assetType. */
 const ASSET_TYPE_TO_HOOK: Record<string, AssetType> = {
   Domain: "domains",
@@ -259,9 +262,14 @@ function NewIssueForm() {
     asset_type === "Domain" || asset_type === "hostname"
       ? !!org_id
       : assetOptions.length > 0 && !!org_id
-  const assetSelectValue = assetOptions.some((o) => o.value === asset_value)
-    ? asset_value
-    : ASSET_VALUE_CUSTOM
+  const assetSelectValue = (() => {
+    if (!asset_value) return ASSET_VALUE_CUSTOM
+    const idx = assetOptions.findIndex(
+      (o) => o.value === asset_value && (asset_id ? String(o.id) === asset_id : true)
+    )
+    if (idx >= 0) return `${asset_value}${ASSET_OPTION_VALUE_SEP}${idx}`
+    return ASSET_VALUE_CUSTOM
+  })()
 
   // Organization list: same as global settings / findings list — single selected = only that org; multiple = only those; none = all orgs.
   const allOrgsWithId = organizations.filter((o) => o.numericId != null || o.id != null)
@@ -499,6 +507,14 @@ function NewIssueForm() {
                           if (val === ASSET_VALUE_CUSTOM) {
                             setAssetValue("")
                             setAssetId("")
+                          } else if (val.includes(ASSET_OPTION_VALUE_SEP)) {
+                            const parts = val.split(ASSET_OPTION_VALUE_SEP)
+                            const idx = parseInt(parts[parts.length - 1], 10)
+                            const opt = assetOptions[idx]
+                            if (opt) {
+                              setAssetValue(opt.value)
+                              setAssetId(String(opt.id))
+                            }
                           } else {
                             const opt = assetOptions.find((o) => o.value === val)
                             if (opt) {
@@ -523,11 +539,14 @@ function NewIssueForm() {
                           className="max-h-[280px] overflow-y-auto"
                         >
                           <SelectItem value={ASSET_VALUE_CUSTOM}>Other (type manually below)</SelectItem>
-                          {assetOptions.map((opt, index) => (
-                            <SelectItem key={`${opt.value}-${opt.id}-${index}`} value={opt.value}>
-                              {opt.value}
-                            </SelectItem>
-                          ))}
+                          {assetOptions.map((opt, index) => {
+                            const itemValue = `${opt.value}${ASSET_OPTION_VALUE_SEP}${index}`
+                            return (
+                              <SelectItem key={itemValue} value={itemValue}>
+                                {opt.value}
+                              </SelectItem>
+                            )
+                          })}
                           {loadingMoreAssets && (
                             <div className="py-2 px-2 text-center text-sm text-muted-foreground">
                               Loading more…
