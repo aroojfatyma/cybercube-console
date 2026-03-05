@@ -128,7 +128,10 @@ export function CubeIntelSidebar() {
         open ? "w-64" : "w-16",
       )}
     >
-      <div className="relative flex h-[92px] items-center justify-center border-b border-sidebar-border px-4">
+      <div className={cn(
+        "relative flex h-[92px] items-center border-b border-sidebar-border",
+        open ? "justify-start pl-4 pr-2" : "justify-center pl-3 pr-2"
+      )}>
         <Button
           variant="ghost"
           size="icon"
@@ -138,19 +141,20 @@ export function CubeIntelSidebar() {
         >
           <PanelLeft className={cn("h-4 w-4 transition", open ? "" : "-scale-x-100")} />
         </Button>
-        <div className={cn("flex items-center justify-center transition-opacity", open ? "opacity-100" : "sr-only")}>
-          <Image 
-            src="/cybercube-logo-console.svg" 
-            alt="CyberCube" 
-            width={199} 
-            height={84}
-            className="h-12 w-auto"
-            style={theme === "cyber-light" ? {
-              filter: "invert(1) hue-rotate(180deg) saturate(0.8) brightness(0.9)",
-            } : undefined}
-            priority
-          />
-        </div>
+        <Image
+          src={open ? "/cybercube-logo-console.svg" : "/cybercube-logo-icon.png"}
+          alt="CyberCube"
+          width={open ? 199 : 25}
+          height={open ? 84 : 25}
+          className={cn(
+            "transition-all",
+            open ? "h-12 w-auto opacity-100" : "h-7 w-7 opacity-90 mt-8"
+          )}
+          style={theme === "cyber-light" ? {
+            filter: "invert(1) hue-rotate(180deg) saturate(0.8) brightness(0.9)",
+          } : undefined}
+          priority
+        />
       </div>
 
       <nav className="flex-1 space-y-6 overflow-y-auto p-4">
@@ -192,9 +196,12 @@ export function CubeIntelSidebar() {
       </nav>
 
       {/* Footer */}
-      <div className="border-t border-sidebar-border p-4">
-        <div className={cn("flex items-center gap-3 rounded-lg bg-sidebar-accent p-3", open ? "" : "justify-center")}>
-          <div className="flex h-8 w-8 items-center justify-center rounded-full bg-primary text-xs font-semibold text-primary-foreground" suppressHydrationWarning>
+      <div className={cn("border-t border-sidebar-border", open ? "p-4" : "p-2")}>
+        <div className={cn(
+          "flex items-center gap-3 rounded-lg bg-sidebar-accent",
+          open ? "p-3" : "justify-center rounded-full p-1.5"
+        )}>
+          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-primary text-xs font-semibold text-primary-foreground" suppressHydrationWarning>
             {userInitials}
           </div>
           <div className={cn("flex-1 overflow-hidden", open ? "opacity-100" : "sr-only")}>
