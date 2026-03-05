@@ -4,6 +4,20 @@ import { API_CONFIG } from '@/lib/api-config'
 const getScansBaseUrl = () =>
   (API_CONFIG as { scansApiBaseURL?: string }).scansApiBaseURL ?? 'http://13.49.137.39:3000'
 
+/** Remove internal-only fields from scan so client never sees e.g. manual-creation indicator. */
+function stripInternalScanFields<T extends Record<string, unknown>>(scan: T): T {
+  const { source: _source, ...rest } = scan
+  return rest as T
+}
+
+/** True when request is from an internal user (analyst); then we include source etc. */
+function isInternalRequest(request: NextRequest): boolean {
+  return (
+    request.headers.get('X-Internal-User') === 'true' ||
+    request.nextUrl.searchParams.get('internal') === '1'
+  )
+}
+
 /** Scan has actual issue (same rule as app/issues/utils: non-empty finding_score). */
 function scanHasScore(scan: { finding_score?: string | number | null }): boolean {
   const v = scan.finding_score
@@ -22,7 +36,8 @@ async function fetchIssuesOnlyPage(
   request: NextRequest,
   orgIdValid: string | null,
   page: number,
-  scanLimit: number
+  scanLimit: number,
+  includeInternalFields: boolean
 ): Promise<{ data: unknown[]; total: number; page: number; limit: number }> {
   const pageNum = Math.max(1, page)
   const skip = (pageNum - 1) * ISSUES_ONLY_PAGE_SIZE
@@ -55,7 +70,8 @@ async function fetchIssuesOnlyPage(
     const list = Array.isArray(data?.data) ? data.data : Array.isArray(data) ? data : []
     for (const item of list) {
       if (scanHasScore(item as { finding_score?: string | number | null })) {
-        allWithScore.push(item)
+        const scanItem = item as Record<string, unknown>
+        allWithScore.push(includeInternalFields ? scanItem : stripInternalScanFields(scanItem))
         if (allWithScore.length >= scanLimit) break
       }
     }
@@ -86,13 +102,15 @@ export async function GET(request: NextRequest) {
   const orgIdValid = Number.isInteger(orgIdNum) ? String(orgIdNum) : null
   const issuesOnly = searchParams.get('issues_only') === 'true' || searchParams.get('issues_only') === '1'
 
+  const includeInternalFields = isInternalRequest(request)
+
   if (issuesOnly) {
     try {
       const pageRaw = searchParams.get('page') ?? '1'
       const page = Math.max(1, parseInt(pageRaw, 10) || 1)
       const limitRaw = searchParams.get('limit') ?? String(DEFAULT_QUERY_LIMIT)
       const queryLimit = Math.max(1, Math.min(500, parseInt(limitRaw, 10) || DEFAULT_QUERY_LIMIT))
-      const body = await fetchIssuesOnlyPage(request, orgIdValid, page, queryLimit)
+      const body = await fetchIssuesOnlyPage(request, orgIdValid, page, queryLimit, includeInternalFields)
       return NextResponse.json(body, {
         status: 200,
         headers: { 'Cache-Control': 'public, s-maxage=60, stale-while-revalidate=120' },
@@ -135,11 +153,19 @@ export async function GET(request: NextRequest) {
         { status: res.status }
       )
     }
+    const rawData = data && typeof data === 'object' && Array.isArray(data.data)
+      ? data.data
+      : Array.isArray(data)
+        ? data
+        : []
+    const dataForClient = rawData.map((s: Record<string, unknown>) =>
+      includeInternalFields ? s : stripInternalScanFields(s)
+    )
     const body =
       data && typeof data === 'object' && Array.isArray(data.data)
-        ? { data: data.data, total: data.total ?? data.data.length, page: data.page ?? page, limit: data.limit ?? limit }
+        ? { data: dataForClient, total: data.total ?? data.data.length, page: data.page ?? page, limit: data.limit ?? limit }
         : Array.isArray(data)
-          ? { data: data, total: data.length, page: 1, limit: data.length }
+          ? { data: dataForClient, total: data.length, page: 1, limit: data.length }
           : { data: [], total: 0, page: 1, limit }
     return NextResponse.json(body, {
       status: res.status,

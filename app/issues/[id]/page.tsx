@@ -10,10 +10,12 @@ import { ArrowLeft, Calendar, FileText, ShieldAlert, Wrench, ListChecks, Refresh
 import Link from "next/link"
 import { useParams } from "next/navigation"
 import { useEffect, useState, useCallback } from "react"
+import { useAppSelector, useAppDispatch } from "@/store/hooks"
+import { setProfileUserType } from "@/store/slices/issuesSlice"
+import { apiClient } from "@/lib/api-client"
 import type { Scan, ScanFinding } from "../types"
 import { getCachedScanById, setCachedScans } from "../scans-cache"
 import { toast } from "sonner"
-import { apiClient } from "@/lib/api-client"
 import { isCreditLimitError } from "@/lib/credit-constants"
 
 function getSeverityBadge(severity: string) {
@@ -40,7 +42,10 @@ function getSeverityBadge(severity: string) {
 
 export default function IssueDetailPage() {
   const params = useParams()
+  const dispatch = useAppDispatch()
   const id = params?.id as string
+  const profileUserType = useAppSelector((s) => s.issues.profileUserType)
+  const isInternalUser = profileUserType !== null && String(profileUserType).toLowerCase() === "internal"
   const cachedScan = id ? getCachedScanById(id) : null
   const [scan, setScan] = useState<Scan | null>(cachedScan)
   const [loading, setLoading] = useState(!cachedScan)
@@ -89,6 +94,17 @@ export default function IssueDetailPage() {
   useEffect(() => {
     fetchRescanCredit()
   }, [fetchRescanCredit])
+
+  useEffect(() => {
+    if (profileUserType !== null) return
+    let cancelled = false
+    apiClient.get<{ userType?: string }>("/auth/profile").then((res) => {
+      if (cancelled || res.error) return
+      const userType = (res.data as { userType?: string })?.userType ?? null
+      dispatch(setProfileUserType(userType))
+    })
+    return () => { cancelled = true }
+  }, [profileUserType, dispatch])
 
   async function handleRescan() {
     if (!scan) return
@@ -252,21 +268,32 @@ export default function IssueDetailPage() {
     }
     setLoading(true)
     setError(null)
-    fetch("/api/scans", { method: "GET", headers: { Accept: "application/json" }, cache: "default" })
+    const headers: HeadersInit = {
+      Accept: "application/json",
+      ...(isInternalUser ? { "X-Internal-User": "true" } : {}),
+    }
+    fetch(`/api/scans/${id}`, {
+      method: "GET",
+      headers,
+      cache: isInternalUser ? "no-store" : "default",
+    })
       .then((res) => res.json().catch(() => ({})))
       .then((data) => {
-        const list = Array.isArray(data) ? data : []
-        const numId = Number(id)
-        const found = list.find((s: Scan) => s.id === numId || String(s.id) === id) ?? null
-        setScan(found)
-        if (!found && list.length > 0) setError("Scan not found.")
+        if (data?.error) {
+          setError(data.error)
+          setScan(null)
+          return
+        }
+        const scanData = data?.id != null ? data : null
+        setScan(scanData)
+        if (!scanData && data?.id == null) setError("Scan not found.")
       })
       .catch((err) => {
         setError(err?.message ?? "Failed to load scan")
         setScan(null)
       })
       .finally(() => setLoading(false))
-  }, [id])
+  }, [id, isInternalUser])
 
   if (loading) {
     return (
@@ -337,6 +364,16 @@ export default function IssueDetailPage() {
               >
                 {scan.status}
               </Badge>
+              {isInternalUser && scan.source === "manual" && (
+                <Badge variant="secondary" className="font-normal text-muted-foreground" title="Manually created (internal only)">
+                  Manual
+                </Badge>
+              )}
+              {isInternalUser && scan.source !== "manual" && (
+                <Badge variant="outline" className="font-normal text-muted-foreground" title="From scan (internal only)">
+                  Scanned
+                </Badge>
+              )}
               {taxonomy?.exposure_domain && (
                 <Badge variant="outline" className="font-normal">{taxonomy.exposure_domain}</Badge>
               )}

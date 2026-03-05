@@ -116,6 +116,8 @@ function NewIssueForm() {
   const [severity, setSeverity] = useState("Medium")
   const [status, setStatus] = useState("completed")
   const [description, setDescription] = useState("")
+  const [impact, setImpact] = useState("")
+  const [remediation, setRemediation] = useState("")
   const [error_field, setErrorField] = useState("")
 
   // For Domain and Hostname: fetch items for the selected org to show in dropdown (paginated, load more on scroll)
@@ -372,13 +374,20 @@ function NewIssueForm() {
     const resolvedKey = resolveIssueKey(issue_type)
     if (resolvedKey) payload.issue_key = resolvedKey
     if (Number.isFinite(scoreNum) && scoreNum >= 0) payload.finding_score = scoreNum
-    if (description.trim() || issue_name.trim()) {
+    if (
+      description.trim() ||
+      issue_name.trim() ||
+      impact.trim() ||
+      remediation.trim()
+    ) {
       payload.findings = [
         {
           info: {
             name: issue_name.trim() || undefined,
             description: description.trim() || undefined,
             severity: severity || undefined,
+            impact: impact.trim() || undefined,
+            remediation: remediation.trim() || undefined,
           },
         },
       ]
@@ -455,7 +464,7 @@ function NewIssueForm() {
               <CardHeader>
                 <CardTitle>Finding details</CardTitle>
                 <CardDescription>
-                  Required: organization, asset value. Optional: issue type (from taxonomy), score, description.
+                  Required: organization, asset value. Optional: issue type, score, description, impact, remediation.
                 </CardDescription>
               </CardHeader>
               <CardContent className="space-y-4">
@@ -737,6 +746,30 @@ function NewIssueForm() {
                     placeholder="Detailed description of the finding..."
                     rows={4}
                   />
+                </div>
+
+                <div className="space-y-4 pt-2 border-t border-border">
+                  <h3 className="text-sm font-medium text-foreground">Analysis (optional)</h3>
+                  <div className="space-y-2">
+                    <Label htmlFor="impact">Impact</Label>
+                    <Textarea
+                      id="impact"
+                      value={impact}
+                      onChange={(e) => setImpact(e.target.value)}
+                      placeholder="Describe the business or security impact of this finding..."
+                      rows={3}
+                    />
+                  </div>
+                  <div className="space-y-2">
+                    <Label htmlFor="remediation">Remediation</Label>
+                    <Textarea
+                      id="remediation"
+                      value={remediation}
+                      onChange={(e) => setRemediation(e.target.value)}
+                      placeholder="Steps or guidance to fix or mitigate this finding..."
+                      rows={3}
+                    />
+                  </div>
                 </div>
               </CardContent>
             </Card>
