@@ -39,6 +39,8 @@ import {
 } from "@/components/ui/popover"
 import { toast } from "sonner"
 import { cn } from "@/lib/utils"
+import { useAppDispatch } from "@/store/hooks"
+import { fetchScans } from "@/store/slices/issuesSlice"
 import { clearCachedScans } from "../scans-cache"
 import type { IssuesTaxonomy } from "../types"
 
@@ -100,6 +102,7 @@ function getAssetValueAndId(item: Record<string, unknown>, assetType: string): {
 
 function NewIssueForm() {
   const router = useRouter()
+  const dispatch = useAppDispatch()
   const { organizations } = useOrganizations()
   const { selectedOrganizations } = useCubeSightUI()
   const [taxonomy, setTaxonomy] = useState<IssuesTaxonomy[]>([])
@@ -407,6 +410,13 @@ function NewIssueForm() {
       }
       toast.success("Finding created successfully.")
       clearCachedScans()
+      dispatch(
+        fetchScans({
+          orgKey: String(org_id),
+          allowedOrgIds: [String(org_id)],
+          includeInternalFields: true,
+        })
+      )
       router.push("/issues")
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Failed to create finding")
