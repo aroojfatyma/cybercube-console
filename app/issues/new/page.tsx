@@ -3,7 +3,7 @@
 import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { ArrowLeft, Check, ChevronDown, Loader2, Plus } from "lucide-react"
-import { useState, useEffect, useRef, useCallback } from "react"
+import { useState, useEffect, useRef, useCallback, useMemo } from "react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
@@ -65,7 +65,7 @@ const SEVERITY_TO_SCORE: Record<string, number> = {
 }
 
 /** Sentinel value for "no issue type" — Select.Item cannot use empty string. */
-const ISSUE_KEY_NONE = "__none__"
+const ISSUE_TYPE_NONE = "__none__"
 
 /** Sentinel value for "type asset value manually". */
 const ASSET_VALUE_CUSTOM = "__custom__"
@@ -110,7 +110,7 @@ function NewIssueForm() {
   const [asset_type, setAssetType] = useState<string>("Domain")
   const [asset_value, setAssetValue] = useState("")
   const [asset_id, setAssetId] = useState("")
-  const [issue_key, setIssueKey] = useState(ISSUE_KEY_NONE)
+  const [issue_type, setIssueType] = useState(ISSUE_TYPE_NONE)
   const [issue_name, setIssueName] = useState("")
   const [finding_score, setFindingScore] = useState<string>("")
   const [severity, setSeverity] = useState("Medium")
@@ -329,6 +329,24 @@ function NewIssueForm() {
       .finally(() => setLoadingTaxonomy(false))
   }, [asset_type])
 
+  // Issue type options: unique issue_type values from taxonomy
+  const issueTypeOptions = useMemo(() => {
+    const types = taxonomy
+      .map((t) => t.issue_type?.trim())
+      .filter((v): v is string => !!v)
+    return [...new Set(types)].sort((a, b) => a.localeCompare(b))
+  }, [taxonomy])
+
+  // Resolve selected issue_type to issue_key for API (first taxonomy row with that type, or the type string)
+  const resolveIssueKey = useCallback(
+    (selectedType: string): string | undefined => {
+      if (!selectedType || selectedType === ISSUE_TYPE_NONE) return undefined
+      const match = taxonomy.find((t) => (t.issue_type ?? "").trim() === selectedType)
+      return match ? match.issue_key : selectedType
+    },
+    [taxonomy]
+  )
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
     setErrorField("")
@@ -351,7 +369,8 @@ function NewIssueForm() {
       status,
     }
     if (asset_id.trim()) payload.asset_id = parseInt(asset_id, 10)
-    if (issue_key.trim() && issue_key !== ISSUE_KEY_NONE) payload.issue_key = issue_key
+    const resolvedKey = resolveIssueKey(issue_type)
+    if (resolvedKey) payload.issue_key = resolvedKey
     if (Number.isFinite(scoreNum) && scoreNum >= 0) payload.finding_score = scoreNum
     if (description.trim() || issue_name.trim()) {
       payload.findings = [
@@ -626,24 +645,24 @@ function NewIssueForm() {
                 </div>
 
                 <div className="space-y-2">
-                  <Label htmlFor="issue_key">Issue type (from taxonomy)</Label>
+                  <Label htmlFor="issue_type">Issue type</Label>
                   <Select
-                    value={issue_key}
-                    onValueChange={(key) => {
-                      setIssueKey(key)
-                      const t = taxonomy.find((x) => x.issue_key === key)
+                    value={issue_type}
+                    onValueChange={(value) => {
+                      setIssueType(value)
+                      const t = taxonomy.find((x) => (x.issue_type ?? "").trim() === value)
                       if (t) setIssueName(t.issue_name ?? "")
                     }}
                     disabled={loadingTaxonomy}
                   >
-                    <SelectTrigger id="issue_key" className="w-full">
+                    <SelectTrigger id="issue_type" className="w-full">
                       <SelectValue placeholder={loadingTaxonomy ? "Loading…" : "Select issue type (optional)"} />
                     </SelectTrigger>
                     <SelectContent>
-                      <SelectItem value={ISSUE_KEY_NONE}>None</SelectItem>
-                      {taxonomy.map((t) => (
-                        <SelectItem key={t.id} value={t.issue_key}>
-                          {t.issue_name ?? t.issue_key}
+                      <SelectItem value={ISSUE_TYPE_NONE}>None</SelectItem>
+                      {issueTypeOptions.map((type: string) => (
+                        <SelectItem key={type} value={type}>
+                          {type}
                         </SelectItem>
                       ))}
                     </SelectContent>
