@@ -3,7 +3,7 @@
 import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { ArrowLeft, Check, ChevronDown, Loader2, Plus } from "lucide-react"
-import { useState, useEffect, useRef, useCallback } from "react"
+import { useState, useEffect, useRef, useCallback, useMemo } from "react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
@@ -39,6 +39,8 @@ import {
 } from "@/components/ui/popover"
 import { toast } from "sonner"
 import { cn } from "@/lib/utils"
+import { useAppDispatch } from "@/store/hooks"
+import { fetchScans } from "@/store/slices/issuesSlice"
 import { clearCachedScans } from "../scans-cache"
 import type { IssuesTaxonomy } from "../types"
 
@@ -65,7 +67,7 @@ const SEVERITY_TO_SCORE: Record<string, number> = {
 }
 
 /** Sentinel value for "no issue type" — Select.Item cannot use empty string. */
-const ISSUE_KEY_NONE = "__none__"
+const ISSUE_TYPE_NONE = "__none__"
 
 /** Sentinel value for "type asset value manually". */
 const ASSET_VALUE_CUSTOM = "__custom__"
@@ -100,6 +102,7 @@ function getAssetValueAndId(item: Record<string, unknown>, assetType: string): {
 
 function NewIssueForm() {
   const router = useRouter()
+  const dispatch = useAppDispatch()
   const { organizations } = useOrganizations()
   const { selectedOrganizations } = useCubeSightUI()
   const [taxonomy, setTaxonomy] = useState<IssuesTaxonomy[]>([])
@@ -110,12 +113,14 @@ function NewIssueForm() {
   const [asset_type, setAssetType] = useState<string>("Domain")
   const [asset_value, setAssetValue] = useState("")
   const [asset_id, setAssetId] = useState("")
-  const [issue_key, setIssueKey] = useState(ISSUE_KEY_NONE)
+  const [issue_type, setIssueType] = useState(ISSUE_TYPE_NONE)
   const [issue_name, setIssueName] = useState("")
   const [finding_score, setFindingScore] = useState<string>("")
   const [severity, setSeverity] = useState("Medium")
   const [status, setStatus] = useState("completed")
   const [description, setDescription] = useState("")
+  const [impact, setImpact] = useState("")
+  const [remediation, setRemediation] = useState("")
   const [error_field, setErrorField] = useState("")
 
   // For Domain and Hostname: fetch items for the selected org to show in dropdown (paginated, load more on scroll)
@@ -329,6 +334,24 @@ function NewIssueForm() {
       .finally(() => setLoadingTaxonomy(false))
   }, [asset_type])
 
+  // Issue type options: unique issue_type values from taxonomy
+  const issueTypeOptions = useMemo(() => {
+    const types = taxonomy
+      .map((t) => t.issue_type?.trim())
+      .filter((v): v is string => !!v)
+    return [...new Set(types)].sort((a, b) => a.localeCompare(b))
+  }, [taxonomy])
+
+  // Resolve selected issue_type to issue_key for API (first taxonomy row with that type, or the type string)
+  const resolveIssueKey = useCallback(
+    (selectedType: string): string | undefined => {
+      if (!selectedType || selectedType === ISSUE_TYPE_NONE) return undefined
+      const match = taxonomy.find((t) => (t.issue_type ?? "").trim() === selectedType)
+      return match ? match.issue_key : selectedType
+    },
+    [taxonomy]
+  )
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
     setErrorField("")
@@ -351,15 +374,23 @@ function NewIssueForm() {
       status,
     }
     if (asset_id.trim()) payload.asset_id = parseInt(asset_id, 10)
-    if (issue_key.trim() && issue_key !== ISSUE_KEY_NONE) payload.issue_key = issue_key
+    const resolvedKey = resolveIssueKey(issue_type)
+    if (resolvedKey) payload.issue_key = resolvedKey
     if (Number.isFinite(scoreNum) && scoreNum >= 0) payload.finding_score = scoreNum
-    if (description.trim() || issue_name.trim()) {
+    if (
+      description.trim() ||
+      issue_name.trim() ||
+      impact.trim() ||
+      remediation.trim()
+    ) {
       payload.findings = [
         {
           info: {
             name: issue_name.trim() || undefined,
             description: description.trim() || undefined,
             severity: severity || undefined,
+            impact: impact.trim() || undefined,
+            remediation: remediation.trim() || undefined,
           },
         },
       ]
@@ -379,7 +410,18 @@ function NewIssueForm() {
       }
       toast.success("Finding created successfully.")
       clearCachedScans()
-      router.push("/issues")
+      try {
+        await dispatch(
+          fetchScans({
+            orgKey: String(org_id),
+            allowedOrgIds: [String(org_id)],
+            includeInternalFields: true,
+          })
+        ).unwrap()
+      } catch {
+        // Refetch failed; issues page will refetch when we navigate with ?refresh=1
+      }
+      router.push("/issues?refresh=1")
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Failed to create finding")
     } finally {
@@ -436,7 +478,7 @@ function NewIssueForm() {
               <CardHeader>
                 <CardTitle>Finding details</CardTitle>
                 <CardDescription>
-                  Required: organization, asset value. Optional: issue type (from taxonomy), score, description.
+                  Required: organization, asset value. Optional: issue type, score, description, impact, remediation.
                 </CardDescription>
               </CardHeader>
               <CardContent className="space-y-4">
@@ -626,24 +668,24 @@ function NewIssueForm() {
                 </div>
 
                 <div className="space-y-2">
-                  <Label htmlFor="issue_key">Issue type (from taxonomy)</Label>
+                  <Label htmlFor="issue_type">Issue type</Label>
                   <Select
-                    value={issue_key}
-                    onValueChange={(key) => {
-                      setIssueKey(key)
-                      const t = taxonomy.find((x) => x.issue_key === key)
+                    value={issue_type}
+                    onValueChange={(value) => {
+                      setIssueType(value)
+                      const t = taxonomy.find((x) => (x.issue_type ?? "").trim() === value)
                       if (t) setIssueName(t.issue_name ?? "")
                     }}
                     disabled={loadingTaxonomy}
                   >
-                    <SelectTrigger id="issue_key" className="w-full">
+                    <SelectTrigger id="issue_type" className="w-full">
                       <SelectValue placeholder={loadingTaxonomy ? "Loading…" : "Select issue type (optional)"} />
                     </SelectTrigger>
                     <SelectContent>
-                      <SelectItem value={ISSUE_KEY_NONE}>None</SelectItem>
-                      {taxonomy.map((t) => (
-                        <SelectItem key={t.id} value={t.issue_key}>
-                          {t.issue_name ?? t.issue_key}
+                      <SelectItem value={ISSUE_TYPE_NONE}>None</SelectItem>
+                      {issueTypeOptions.map((type: string) => (
+                        <SelectItem key={type} value={type}>
+                          {type}
                         </SelectItem>
                       ))}
                     </SelectContent>
@@ -718,6 +760,30 @@ function NewIssueForm() {
                     placeholder="Detailed description of the finding..."
                     rows={4}
                   />
+                </div>
+
+                <div className="space-y-4 pt-2 border-t border-border">
+                  <h3 className="text-sm font-medium text-foreground">Analysis (optional)</h3>
+                  <div className="space-y-2">
+                    <Label htmlFor="impact">Impact</Label>
+                    <Textarea
+                      id="impact"
+                      value={impact}
+                      onChange={(e) => setImpact(e.target.value)}
+                      placeholder="Describe the business or security impact of this finding..."
+                      rows={3}
+                    />
+                  </div>
+                  <div className="space-y-2">
+                    <Label htmlFor="remediation">Remediation</Label>
+                    <Textarea
+                      id="remediation"
+                      value={remediation}
+                      onChange={(e) => setRemediation(e.target.value)}
+                      placeholder="Steps or guidance to fix or mitigate this finding..."
+                      rows={3}
+                    />
+                  </div>
                 </div>
               </CardContent>
             </Card>

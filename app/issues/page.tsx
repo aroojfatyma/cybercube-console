@@ -368,22 +368,33 @@ export default function IssuesPage() {
     }
   }
 
+  const forceRefresh = searchParams.get("refresh") === "1"
+
   useEffect(() => {
     if (allowedOrgIds.length === 0) {
       dispatch(setScansFromCache([]))
       return
     }
     const cached = getCachedScansOrDeriveFromAll(orgKey)
-    if (cached != null && cached.length > 0) {
+    if (!forceRefresh && !isInternalUser && cached != null && cached.length > 0) {
       dispatch(setScansFromCache(cached))
       return
     }
-    dispatch(fetchScans({ orgKey, allowedOrgIds }))
-  }, [orgKey, allowedOrgIds, dispatch])
+    dispatch(fetchScans({ orgKey, allowedOrgIds, includeInternalFields: isInternalUser }))
+  }, [orgKey, allowedOrgIds, isInternalUser, dispatch, forceRefresh])
 
   useEffect(() => {
     if (scans.length > 0) setCachedScans(orgKey, scans)
   }, [orgKey, scans])
+
+  // After arriving with ?refresh=1, refetch runs; then clean URL to /issues (once)
+  const hasReplacedRefreshRef = useRef(false)
+  useEffect(() => {
+    if (forceRefresh && !loading && !hasReplacedRefreshRef.current) {
+      hasReplacedRefreshRef.current = true
+      router.replace("/issues", { scroll: false })
+    }
+  }, [forceRefresh, loading, router])
 
   return (
     <div className="flex min-h-screen w-full min-w-0">
@@ -593,6 +604,11 @@ export default function IssuesPage() {
                         <TableHead className="min-w-[180px] text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                           Name
                         </TableHead>
+                        {isInternalUser && (
+                          <TableHead className="w-20 text-xs font-semibold uppercase tracking-wide text-muted-foreground" title="Internal: manually created vs scan">
+                            Source
+                          </TableHead>
+                        )}
                         <TableHead className="w-24 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                           Severity
                         </TableHead>
@@ -631,6 +647,11 @@ export default function IssuesPage() {
                             <TableCell className="bg-muted/20 px-3 sm:px-4 py-4 rounded-l-2xl group-hover:bg-muted/30">
                               <Skeleton className="h-4 w-full max-w-[120px]" />
                             </TableCell>
+                            {isInternalUser && (
+                              <TableCell className="bg-muted/20 px-3 sm:px-4 py-4 group-hover:bg-muted/30">
+                                <Skeleton className="h-5 w-14 rounded" />
+                              </TableCell>
+                            )}
                             <TableCell className="bg-muted/20 px-3 sm:px-4 py-4 group-hover:bg-muted/30">
                               <Skeleton className="h-5 w-16 rounded" />
                             </TableCell>
@@ -659,7 +680,7 @@ export default function IssuesPage() {
                         ))}
                       {!loading && error && scans.length === 0 && (
                         <TableRow>
-                            <TableCell colSpan={canDeleteIssue ? 10 : 9} className="py-16 text-center">
+                            <TableCell colSpan={(canDeleteIssue ? 10 : 9) + (isInternalUser ? 1 : 0)} className="py-16 text-center">
                             <div className="flex flex-col items-center gap-3 text-muted-foreground">
                               <div className="flex h-12 w-12 items-center justify-center rounded-full bg-destructive/10">
                                 <AlertCircle className="h-5 w-5 text-destructive" />
@@ -674,7 +695,7 @@ export default function IssuesPage() {
                       )}
                       {!loading && !error && scans.length === 0 && (
                         <TableRow>
-                          <TableCell colSpan={canDeleteIssue ? 10 : 9} className="py-16 text-center">
+                          <TableCell colSpan={(canDeleteIssue ? 10 : 9) + (isInternalUser ? 1 : 0)} className="py-16 text-center">
                             <div className="flex flex-col items-center gap-3 text-muted-foreground">
                               <div className="flex h-12 w-12 items-center justify-center rounded-full bg-muted/40">
                                 <FileSearch className="h-5 w-5" />
@@ -691,7 +712,7 @@ export default function IssuesPage() {
                       )}
                       {!loading && !error && scans.length > 0 && scansWithScore.length === 0 && (
                         <TableRow>
-                          <TableCell colSpan={canDeleteIssue ? 10 : 9} className="py-16 text-center">
+                          <TableCell colSpan={(canDeleteIssue ? 10 : 9) + (isInternalUser ? 1 : 0)} className="py-16 text-center">
                             <div className="flex flex-col items-center gap-3 text-muted-foreground">
                               <div className="flex h-12 w-12 items-center justify-center rounded-full bg-muted/40">
                                 <FileSearch className="h-5 w-5" />
@@ -730,6 +751,19 @@ export default function IssuesPage() {
                                 {scan.findings?.[0]?.info?.name ?? scan.issues_taxonomy?.issue_name ?? scan.issue_key.replace(/-/g, " ")}
                               </div>
                             </TableCell>
+                            {isInternalUser && (
+                              <TableCell className="bg-muted/20 px-3 sm:px-4 py-4 align-top text-sm transition group-hover:bg-muted/40">
+                                {scan.source === "manual" ? (
+                                  <span className="inline-flex items-center rounded-md bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground" title="Manually created (internal only)">
+                                    Manual
+                                  </span>
+                                ) : (
+                                  <span className="inline-flex items-center rounded-md bg-muted/60 px-2 py-0.5 text-xs font-medium text-muted-foreground" title="From scan (internal only)">
+                                    Scanned
+                                  </span>
+                                )}
+                              </TableCell>
+                            )}
                             <TableCell className="bg-muted/20 px-3 sm:px-4 py-4 align-top text-sm transition group-hover:bg-muted/40">
                               {getSeverityBadge(scan.issues_taxonomy?.severity)}
                             </TableCell>

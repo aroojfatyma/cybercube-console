@@ -182,7 +182,10 @@ const SidebarContent = memo(function SidebarContent({
   return (
     <>
       {/* Header */}
-      <div className="relative flex h-[92px] items-center justify-center border-b border-sidebar-border px-4">
+      <div className={cn(
+        "relative flex h-[92px] items-center border-b border-sidebar-border",
+        open ? "justify-start pl-4 pr-2" : "justify-center pl-3 pr-2"
+      )}>
         {showToggle && (
           <Button
             type="button"
@@ -196,13 +199,13 @@ const SidebarContent = memo(function SidebarContent({
           </Button>
         )}
         <Image
-          src="/cybercube-logo-console.svg"
+          src={open ? "/cybercube-logo-console.svg" : "/cybercube-logo-icon.png"}
           alt="CyberCube"
-          width={199}
-          height={84}
+          width={open ? 199 : 25}
+          height={open ? 84 : 25}
           className={cn(
-            "h-12 w-auto transition-all",
-            open ? "opacity-100" : "h-10 opacity-80"
+            "transition-all",
+            open ? "h-12 w-auto opacity-100" : "h-7 w-7 opacity-90 mt-8"
           )}
           style={theme === "cyber-light" ? {
             filter: "invert(1) hue-rotate(180deg) saturate(0.8) brightness(0.9)",
@@ -298,9 +301,12 @@ const SidebarContent = memo(function SidebarContent({
       </nav>
 
       {/* Footer */}
-      <div className="border-t border-sidebar-border p-4">
-        <div className={cn("flex items-center gap-3 rounded-lg bg-sidebar-accent p-3", open ? "" : "justify-center")}>
-          <div className="flex h-8 w-8 items-center justify-center rounded-full bg-primary text-xs font-semibold text-primary-foreground">
+      <div className={cn("border-t border-sidebar-border", open ? "p-4" : "p-2")}>
+        <div className={cn(
+          "flex items-center gap-3 rounded-lg bg-sidebar-accent",
+          open ? "p-3" : "justify-center rounded-full p-1.5"
+        )}>
+          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-primary text-xs font-semibold text-primary-foreground">
             {userInitials}
           </div>
           <div className={cn("flex-1 overflow-hidden", open ? "opacity-100" : "sr-only")}>
