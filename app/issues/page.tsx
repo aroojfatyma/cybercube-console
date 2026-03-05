@@ -368,22 +368,33 @@ export default function IssuesPage() {
     }
   }
 
+  const forceRefresh = searchParams.get("refresh") === "1"
+
   useEffect(() => {
     if (allowedOrgIds.length === 0) {
       dispatch(setScansFromCache([]))
       return
     }
     const cached = getCachedScansOrDeriveFromAll(orgKey)
-    if (!isInternalUser && cached != null && cached.length > 0) {
+    if (!forceRefresh && !isInternalUser && cached != null && cached.length > 0) {
       dispatch(setScansFromCache(cached))
       return
     }
     dispatch(fetchScans({ orgKey, allowedOrgIds, includeInternalFields: isInternalUser }))
-  }, [orgKey, allowedOrgIds, isInternalUser, dispatch])
+  }, [orgKey, allowedOrgIds, isInternalUser, dispatch, forceRefresh])
 
   useEffect(() => {
     if (scans.length > 0) setCachedScans(orgKey, scans)
   }, [orgKey, scans])
+
+  // After arriving with ?refresh=1, refetch runs; then clean URL to /issues (once)
+  const hasReplacedRefreshRef = useRef(false)
+  useEffect(() => {
+    if (forceRefresh && !loading && !hasReplacedRefreshRef.current) {
+      hasReplacedRefreshRef.current = true
+      router.replace("/issues", { scroll: false })
+    }
+  }, [forceRefresh, loading, router])
 
   return (
     <div className="flex min-h-screen w-full min-w-0">

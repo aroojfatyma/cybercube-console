@@ -410,14 +410,18 @@ function NewIssueForm() {
       }
       toast.success("Finding created successfully.")
       clearCachedScans()
-      dispatch(
-        fetchScans({
-          orgKey: String(org_id),
-          allowedOrgIds: [String(org_id)],
-          includeInternalFields: true,
-        })
-      )
-      router.push("/issues")
+      try {
+        await dispatch(
+          fetchScans({
+            orgKey: String(org_id),
+            allowedOrgIds: [String(org_id)],
+            includeInternalFields: true,
+          })
+        ).unwrap()
+      } catch {
+        // Refetch failed; issues page will refetch when we navigate with ?refresh=1
+      }
+      router.push("/issues?refresh=1")
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Failed to create finding")
     } finally {
