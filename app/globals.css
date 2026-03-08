@@ -716,6 +716,30 @@
   display: none;
 }
 
+/* Scrollbar without arrow buttons (sidebar nav) */
+.scrollbar-no-arrows::-webkit-scrollbar-button {
+  display: none;
+  width: 0;
+  height: 0;
+}
+.scrollbar-no-arrows {
+  scrollbar-width: thin;
+  scrollbar-color: var(--border) transparent;
+}
+.scrollbar-no-arrows::-webkit-scrollbar {
+  width: 8px;
+}
+.scrollbar-no-arrows::-webkit-scrollbar-track {
+  background: transparent;
+}
+.scrollbar-no-arrows::-webkit-scrollbar-thumb {
+  background: var(--border);
+  border-radius: 4px;
+}
+.scrollbar-no-arrows::-webkit-scrollbar-thumb:hover {
+  background: var(--muted-foreground);
+}
+
 /* Dashboard cards - exact copy from modern-dashboard-animation */
 /* Dashboard cards: console project style (rounded-xl, border, Card-like, typography) */
 .dashboard-card {

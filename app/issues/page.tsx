@@ -575,13 +575,13 @@ export default function IssuesPage() {
               )}
             </CardHeader>
             <CardContent className="p-0">
-              <div className="max-h-[620px] overflow-auto">
+              <div className="max-h-[620px] overflow-auto pl-5 pr-6">
                 <TooltipProvider>
                   <Table className="border-separate border-spacing-y-2 w-full">
                     <TableHeader className="sticky top-0 z-10 bg-card/95 backdrop-blur">
                       <TableRow>
                         {canDeleteIssue && (
-                          <TableHead className="w-12 pl-4 pr-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                          <TableHead className="w-12 pl-4 pr-2 rounded-l-2xl text-xs font-semibold uppercase tracking-wide text-muted-foreground bg-muted/20">
                             <Checkbox
                               checked={paginatedScans.length > 0 && selectedIds.length >= paginatedScans.length}
                               onCheckedChange={toggleSelectAll}
@@ -590,31 +590,31 @@ export default function IssuesPage() {
                             />
                           </TableHead>
                         )}
-                        <TableHead className="min-w-[180px] text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                        <TableHead className={cn("min-w-[180px] pl-6 text-xs font-semibold uppercase tracking-wide text-muted-foreground bg-muted/20", !canDeleteIssue && "rounded-l-2xl")}>
                           Name
                         </TableHead>
-                        <TableHead className="w-24 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                        <TableHead className="w-24 pl-5 text-xs font-semibold uppercase tracking-wide text-muted-foreground bg-muted/20">
                           Severity
                         </TableHead>
-                        <TableHead className="min-w-[100px] text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                        <TableHead className="min-w-[100px] pl-5 text-xs font-semibold uppercase tracking-wide text-muted-foreground bg-muted/20">
                           Type
                         </TableHead>
-                        <TableHead className="min-w-[140px] text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                        <TableHead className="min-w-[140px] pl-5 text-xs font-semibold uppercase tracking-wide text-muted-foreground bg-muted/20">
                           Exposure vector
                         </TableHead>
-                        <TableHead className="min-w-[140px] text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                        <TableHead className="min-w-[140px] pl-5 text-xs font-semibold uppercase tracking-wide text-muted-foreground bg-muted/20">
                           Organization
                         </TableHead>
-                        <TableHead className="min-w-[180px] text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                        <TableHead className="min-w-[180px] pl-5 text-xs font-semibold uppercase tracking-wide text-muted-foreground bg-muted/20">
                           Asset
                         </TableHead>
-                        <TableHead className="text-right w-20 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                        <TableHead className="text-right w-20 pl-5 text-xs font-semibold uppercase tracking-wide text-muted-foreground bg-muted/20">
                           Score
                         </TableHead>
-                        <TableHead className="min-w-[120px] text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                        <TableHead className="min-w-[120px] pl-5 text-xs font-semibold uppercase tracking-wide text-muted-foreground bg-muted/20">
                           Date
                         </TableHead>
-                        <TableHead className="w-16 text-right text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                        <TableHead className="w-16 pl-5 pr-6 text-right rounded-r-2xl text-xs font-semibold uppercase tracking-wide text-muted-foreground bg-muted/20">
                           Actions
                         </TableHead>
                       </TableRow>
@@ -628,31 +628,31 @@ export default function IssuesPage() {
                                 <Skeleton className="h-4 w-4 rounded" />
                               </TableCell>
                             )}
-                            <TableCell className="bg-muted/20 px-3 sm:px-4 py-4 rounded-l-2xl group-hover:bg-muted/30">
+                            <TableCell className="bg-muted/20 pl-6 pr-4 py-4 rounded-l-2xl group-hover:bg-muted/30">
                               <Skeleton className="h-4 w-full max-w-[120px]" />
                             </TableCell>
-                            <TableCell className="bg-muted/20 px-3 sm:px-4 py-4 group-hover:bg-muted/30">
+                            <TableCell className="bg-muted/20 pl-5 pr-4 py-4 group-hover:bg-muted/30">
                               <Skeleton className="h-5 w-16 rounded" />
                             </TableCell>
-                            <TableCell className="bg-muted/20 px-3 sm:px-4 py-4 group-hover:bg-muted/30">
+                            <TableCell className="bg-muted/20 pl-5 pr-4 py-4 group-hover:bg-muted/30">
                               <Skeleton className="h-4 w-full max-w-[80px]" />
                             </TableCell>
-                            <TableCell className="bg-muted/20 px-3 sm:px-4 py-4 group-hover:bg-muted/30">
+                            <TableCell className="bg-muted/20 pl-5 pr-4 py-4 group-hover:bg-muted/30">
                               <Skeleton className="h-4 w-full max-w-[100px]" />
                             </TableCell>
-                            <TableCell className="bg-muted/20 px-3 sm:px-4 py-4 group-hover:bg-muted/30">
+                            <TableCell className="bg-muted/20 pl-5 pr-4 py-4 group-hover:bg-muted/30">
                               <Skeleton className="h-4 w-full max-w-[100px]" />
                             </TableCell>
-                            <TableCell className="bg-muted/20 px-3 sm:px-4 py-4 group-hover:bg-muted/30">
+                            <TableCell className="bg-muted/20 pl-5 pr-4 py-4 group-hover:bg-muted/30">
                               <Skeleton className="h-4 w-full max-w-[140px]" />
                             </TableCell>
-                            <TableCell className="bg-muted/20 px-3 sm:px-4 py-4 text-right group-hover:bg-muted/30">
+                            <TableCell className="bg-muted/20 pl-5 pr-4 py-4 text-right group-hover:bg-muted/30">
                               <Skeleton className="ml-auto h-4 w-8" />
                             </TableCell>
-                            <TableCell className="bg-muted/20 px-3 sm:px-4 py-4 group-hover:bg-muted/30">
+                            <TableCell className="bg-muted/20 pl-5 pr-4 py-4 group-hover:bg-muted/30">
                               <Skeleton className="h-4 w-20" />
                             </TableCell>
-                            <TableCell className="bg-muted/20 px-4 py-4 text-right rounded-r-2xl group-hover:bg-muted/30">
+                            <TableCell className="bg-muted/20 pl-5 pr-6 py-4 text-right rounded-r-2xl group-hover:bg-muted/30">
                               <Skeleton className="ml-auto h-8 w-8 rounded-full" />
                             </TableCell>
                           </TableRow>
@@ -725,45 +725,45 @@ export default function IssuesPage() {
                                 />
                               </TableCell>
                             )}
-                            <TableCell className={cn("bg-muted/20 px-3 sm:px-4 py-4 align-top text-sm transition group-hover:bg-muted/40 overflow-hidden", canDeleteIssue ? "" : "rounded-l-2xl")}>
+                            <TableCell className={cn("bg-muted/20 pl-6 pr-4 py-4 align-top text-sm transition group-hover:bg-muted/40 overflow-hidden", canDeleteIssue ? "" : "rounded-l-2xl")}>
                               <div className="min-w-0 overflow-hidden font-medium truncate" title={scan.findings?.[0]?.info?.name ?? scan.issues_taxonomy?.issue_name ?? scan.issue_key}>
                                 {scan.findings?.[0]?.info?.name ?? scan.issues_taxonomy?.issue_name ?? scan.issue_key.replace(/-/g, " ")}
                               </div>
                             </TableCell>
-                            <TableCell className="bg-muted/20 px-3 sm:px-4 py-4 align-top text-sm transition group-hover:bg-muted/40">
+                            <TableCell className="bg-muted/20 pl-5 pr-4 py-4 align-top text-sm transition group-hover:bg-muted/40">
                               {getSeverityBadge(scan.issues_taxonomy?.severity)}
                             </TableCell>
-                            <TableCell className="bg-muted/20 px-3 sm:px-4 py-4 align-top text-sm transition group-hover:bg-muted/40 overflow-hidden">
+                            <TableCell className="bg-muted/20 pl-5 pr-4 py-4 align-top text-sm transition group-hover:bg-muted/40 overflow-hidden">
                               <div className="min-w-0 overflow-hidden truncate max-w-[120px]" title={scan.issues_taxonomy?.issue_type}>
                                 {scan.issues_taxonomy?.issue_type ?? "—"}
                               </div>
                             </TableCell>
-                            <TableCell className="bg-muted/20 px-3 sm:px-4 py-4 align-top text-sm transition group-hover:bg-muted/40 overflow-hidden">
+                            <TableCell className="bg-muted/20 pl-5 pr-4 py-4 align-top text-sm transition group-hover:bg-muted/40 overflow-hidden">
                               <div className="min-w-0 overflow-hidden truncate max-w-[160px]" title={scan.issues_taxonomy?.exposure_vector ?? scan.issues_taxonomy?.exposure_domain}>
                                 {scan.issues_taxonomy?.exposure_vector ?? scan.issues_taxonomy?.exposure_domain ?? "—"}
                               </div>
                             </TableCell>
-                            <TableCell className="bg-muted/20 px-3 sm:px-4 py-4 align-top text-sm transition group-hover:bg-muted/40 overflow-hidden">
+                            <TableCell className="bg-muted/20 pl-5 pr-4 py-4 align-top text-sm transition group-hover:bg-muted/40 overflow-hidden">
                               <div className="min-w-0 overflow-hidden truncate" title={getScanOrgDisplayName(scan)}>
                                 {getScanOrgDisplayName(scan)}
                               </div>
                             </TableCell>
-                            <TableCell className="bg-muted/20 px-3 sm:px-4 py-4 align-top text-sm transition group-hover:bg-muted/40 overflow-hidden">
+                            <TableCell className="bg-muted/20 pl-5 pr-4 py-4 align-top text-sm transition group-hover:bg-muted/40 overflow-hidden">
                               <div className="min-w-0 overflow-hidden text-sm text-muted-foreground truncate max-w-[180px]" title={scan.asset_value}>
                                 {scan.asset_value}
                               </div>
                             </TableCell>
-                            <TableCell className="bg-muted/20 px-3 sm:px-4 py-4 align-top text-right font-mono text-sm tabular-nums transition group-hover:bg-muted/40">
+                            <TableCell className="bg-muted/20 pl-5 pr-4 py-4 align-top text-right font-mono text-sm tabular-nums transition group-hover:bg-muted/40">
                               {scan.finding_score != null ? scan.finding_score : "—"}
                             </TableCell>
-                            <TableCell className="bg-muted/20 px-3 sm:px-4 py-4 align-top text-sm text-muted-foreground whitespace-nowrap transition group-hover:bg-muted/40">
+                            <TableCell className="bg-muted/20 pl-5 pr-4 py-4 align-top text-sm text-muted-foreground whitespace-nowrap transition group-hover:bg-muted/40">
                               {scan.completedAt
                                 ? new Date(scan.completedAt).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" })
                                 : scan.startedAt
                                   ? new Date(scan.startedAt).toLocaleDateString(undefined, { month: "short", day: "numeric" })
                                   : "—"}
                             </TableCell>
-                            <TableCell className="bg-muted/20 px-4 py-4 text-right rounded-r-2xl transition group-hover:bg-muted/40">
+                            <TableCell className="bg-muted/20 pl-5 pr-6 py-4 text-right rounded-r-2xl transition group-hover:bg-muted/40">
                               <div className="flex justify-end gap-1 opacity-0 transition group-hover:opacity-100">
                                 <Tooltip>
                                   <TooltipTrigger asChild>
@@ -801,7 +801,7 @@ export default function IssuesPage() {
                   </Table>
                 </TooltipProvider>
               </div>
-              <div className="flex items-center justify-between border-t border-border/70 px-4 py-3">
+              <div className="flex items-center justify-between border-t border-border/70 pl-5 pr-6 py-3">
                 <div className="text-xs text-muted-foreground">
                   {loading
                     ? "Loading…"
