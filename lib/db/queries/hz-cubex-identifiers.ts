@@ -248,6 +248,37 @@ export interface CreateIdentifierInput {
   logo_image_url?: string | null
 }
 
+/**
+ * Check if an identifier already exists for the same org, section, type and value (case-insensitive, trimmed).
+ * Only considers non-REMOVED rows to match list behavior.
+ */
+export async function existsHzCubexIdentifier(
+  organizationId: string,
+  section: string,
+  identifierType: string,
+  identifierValue: string
+): Promise<boolean> {
+  const normalizedOrgId = String(organizationId).replace(/-/g, "").toLowerCase()
+  const trimmedValue = (identifierValue ?? "").trim()
+  if (!trimmedValue) return false
+  const query = `
+    SELECT 1 FROM hz_cubex_identifiers
+    WHERE replace(lower(organization_id::text), '-', '') = $1
+      AND section = $2
+      AND identifier_type = $3
+      AND LOWER(TRIM(identifier_value)) = LOWER(TRIM($4))
+      AND status <> 'REMOVED'
+    LIMIT 1
+  `
+  const result = await pool.query(query, [
+    normalizedOrgId,
+    section,
+    identifierType,
+    trimmedValue,
+  ])
+  return result.rowCount != null && result.rowCount > 0
+}
+
 /** Insert one row into hz_cubex_identifiers. Returns the created row. */
 export async function createHzCubexIdentifier(
   input: CreateIdentifierInput

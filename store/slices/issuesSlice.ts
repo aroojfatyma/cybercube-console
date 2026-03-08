@@ -84,12 +84,22 @@ function filterByOrgIds(list: unknown[], allowedOrgIds: string[]): Scan[] {
 async function fetchScansPage(
   orgKey: string,
   page: number,
-  allowedOrgIds: string[]
+  allowedOrgIds: string[],
+  includeInternalFields?: boolean
 ): Promise<{ scans: Scan[]; total: number }> {
   const params = new URLSearchParams({ issues_only: 'true', page: String(page) })
   if (orgKey) params.set('org_id', orgKey)
+  if (includeInternalFields) params.set('internal', '1')
   const url = `/api/scans?${params.toString()}`
-  const res = await fetch(url, { method: 'GET', headers: { Accept: 'application/json' }, cache: 'default' })
+  const headers: HeadersInit = {
+    Accept: 'application/json',
+    ...(includeInternalFields ? { 'X-Internal-User': 'true' } : {}),
+  }
+  const res = await fetch(url, {
+    method: 'GET',
+    headers,
+    cache: includeInternalFields ? 'no-store' : 'default',
+  })
   const data = await res.json().catch(() => ({}))
   if (data?.error) {
     const errMsg = Array.isArray(data.error) ? data.error.join(' ') : String(data.error)
@@ -112,16 +122,16 @@ const ISSUES_PAGE_SIZE = 100
 /** Fetches all pages of scans automatically and returns the combined list. */
 export const fetchScans = createAsyncThunk<
   { scans: Scan[]; total: number },
-  { orgKey: string; allowedOrgIds: string[] }
+  { orgKey: string; allowedOrgIds: string[]; includeInternalFields?: boolean }
 >(
   'issues/fetchScans',
-  async ({ orgKey, allowedOrgIds }) => {
+  async ({ orgKey, allowedOrgIds, includeInternalFields }) => {
     const allScans: Scan[] = []
     let total = 0
     let page = 1
 
     while (true) {
-      const result = await fetchScansPage(orgKey, page, allowedOrgIds)
+      const result = await fetchScansPage(orgKey, page, allowedOrgIds, includeInternalFields)
       if (page === 1) total = result.total
       allScans.push(...result.scans)
       if (allScans.length >= total || result.scans.length === 0) break
