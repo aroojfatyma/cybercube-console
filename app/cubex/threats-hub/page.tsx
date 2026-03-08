@@ -2729,15 +2729,20 @@ export default function ThreatsHubPage() {
                       const isSystem = !fromUser && (note.isSystem || fromName === "—" || String(note.fromUserEmail ?? "").toLowerCase().includes("system"))
                       const displayName = isSystem ? "System" : fromName
                       const isCurrentUser = !!currentUser?.email && fromUserEmail === currentUser.email
+                      const apiRole =
+                        note.role ??
+                        (fromUser as { role?: string; userType?: string } | undefined)?.role ??
+                        (fromUser as { role?: string; userType?: string } | undefined)?.userType
+                      const emailDomainRole =
+                        !apiRole && fromUserEmail
+                          ? (fromUserEmail.toLowerCase().endsWith("@cc.com.sa") ? "internal" : "client")
+                          : null
                       const rawRole: string =
                         isSystem
                           ? "system"
                           : isCurrentUser && profileUserType
                             ? String(profileUserType)
-                            : (note.role ??
-                              (fromUser as { role?: string; userType?: string } | undefined)?.role ??
-                              (fromUser as { role?: string; userType?: string } | undefined)?.userType ??
-                              "user") as string
+                            : (apiRole ?? emailDomainRole ?? "user") as string
                       const roleLabelMap: Record<string, string> = {
                         system: "System",
                         internal: "Internal",
@@ -2945,6 +2950,10 @@ export default function ThreatsHubPage() {
                               changedBy.email ||
                               "—"
                             : "—"
+                          const changedByDisplay =
+                            changedByEmail && changedByEmail.toLowerCase().endsWith("@cc.com.sa")
+                              ? "CyberCube"
+                              : (changedByEmail || changedByName)
                           const changeDate = log.createdAt
                             ? (() => {
                                 const d = new Date(log.createdAt)
@@ -2997,7 +3006,7 @@ export default function ThreatsHubPage() {
                                   </div>
                                   <p className="text-sm font-medium text-foreground">{description}</p>
                                   <p className="text-xs text-muted-foreground">
-                                    By {changedByEmail || changedByName}
+                                    By {changedByDisplay}
                                   </p>
                                 </div>
                               </div>
