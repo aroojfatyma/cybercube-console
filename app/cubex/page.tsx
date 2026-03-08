@@ -649,7 +649,7 @@ export default function CubeXDashboardPage() {
               <AIInsights
                 insightText={
                   aiSummary ||
-                  "Increase in impersonation activity detected over the last 7 days. Generate a full AI summary for detailed analysis."
+                  "Generate a full AI summary for detailed analysis."
                 }
                 sparklineData={activityCountsByMonth.map((m) => m.count)}
                 onGenerateSummary={generateAISummary}

@@ -4,6 +4,48 @@ import { useEffect, useRef } from "react"
 import { Card } from "@/components/ui/card"
 import { Sparkles, Zap } from "lucide-react"
 
+/** Renders AI summary text with markdown-style formatting (bold headings, bullets). */
+function formatInsightContent(text: string) {
+  const lines = text.split("\n")
+  return lines.map((line, index) => {
+    const trimmed = line.trim()
+    if (!trimmed) return null
+
+    // **Heading** on its own line -> bold heading
+    const headingMatch = trimmed.match(/^\*\*(.+?)\*\*$/)
+    if (headingMatch) {
+      return (
+        <h4 key={index} className="text-foreground font-bold text-sm mt-3 mb-1 first:mt-0">
+          {headingMatch[1]}
+        </h4>
+      )
+    }
+
+    // Bullet line (- or •)
+    if (trimmed.startsWith("-") || trimmed.startsWith("•")) {
+      const bulletText = trimmed.replace(/^[-•]\s*/, "")
+      return (
+        <div key={index} className="flex items-start gap-2 my-1 pl-1">
+          <span className="flex-shrink-0 mt-1.5 w-1 h-1 rounded-full bg-primary" />
+          <span className="text-sm text-foreground/90 leading-relaxed">{bulletText}</span>
+        </div>
+      )
+    }
+
+    // Paragraph: support inline **bold**
+    const parts = trimmed.split(/(\*\*[^*]+\*\*)/g).map((segment, i) => {
+      const boldMatch = segment.match(/\*\*([^*]+)\*\*/)
+      if (boldMatch) return <strong key={i}>{boldMatch[1]}</strong>
+      return segment
+    })
+    return (
+      <p key={index} className="text-sm text-foreground/90 leading-relaxed my-1">
+        {parts}
+      </p>
+    )
+  })
+}
+
 type AIInsightsProps = {
   /** Main insight text (e.g. from AI summary or static fallback) */
   insightText: string
@@ -135,9 +177,9 @@ export function AIInsights({
           </p>
 
           <div className="p-3.5 rounded-lg bg-secondary/50 border border-border/50 backdrop-blur-sm hover:bg-secondary/60 hover:border-border/70 transition-all duration-[350ms]">
-            <p className="text-sm leading-relaxed text-foreground/90 font-medium">
-              {insightText}
-            </p>
+            <div className="text-sm leading-relaxed text-foreground/90 font-medium">
+              {formatInsightContent(insightText)}
+            </div>
           </div>
         </div>
       </div>
