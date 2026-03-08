@@ -210,7 +210,6 @@ export default function CubeXReportsPage() {
                 <SelectContent>
                   <SelectItem value="English">English</SelectItem>
                   <SelectItem value="Arabic">Arabic</SelectItem>
-                  <SelectItem value="French">French</SelectItem>
                 </SelectContent>
               </Select>
             </div>
