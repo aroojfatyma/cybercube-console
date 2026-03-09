@@ -858,6 +858,7 @@ export default function ThreatsHubPage() {
     const toParam = searchParams.get("to")
     const statusParam = searchParams.get("status")
     const categoryParam = searchParams.get("category")
+    const severityParam = searchParams.get("severity")
     const incidentIdParam = searchParams.get("incidentId")
     const findingIdParam = searchParams.get("findingId")
     const qParam = searchParams.get("q")
@@ -877,6 +878,9 @@ export default function ThreatsHubPage() {
 
     if (statusParam) {
       setStatusFilter(statusParam)
+    }
+    if (severityParam) {
+      setSeverityFilter(severityParam)
     }
     if (categoryParam) {
       setTypeFilter(categoryParam)
