@@ -68,3 +68,84 @@ export interface NotificationInboxItem {
   /** Optional deep link for email */
   deepLink?: string
 }
+
+/** Product name for templates (includes CubeIntel for template reference) */
+export type NotificationTemplateProduct = NotificationPlatform | "CubeIntel"
+
+/** In-app notification message template. Variables: {severity}, {org_name}, {source}, {user_name}, {incident_id}, {issue_id}, {attack_category}, {industry}, {country} */
+export interface NotificationMessageTemplate {
+  product: NotificationTemplateProduct
+  event: string
+  notificationTitle: string
+  message: string
+}
+
+/** Sample in-app notification templates (title + message with variables) */
+export const NOTIFICATION_MESSAGE_TEMPLATES: NotificationMessageTemplate[] = [
+  {
+    product: "CubeX",
+    event: "New Incident Detected",
+    notificationTitle: "New Incident Detected",
+    message: "A new {severity} incident related to {org_name} has been identified and logged for review.",
+  },
+  {
+    product: "CubeX",
+    event: "Takedown Completed",
+    notificationTitle: "Takedown Completed",
+    message: "A reported threat related to {org_name} has been successfully taken down.",
+  },
+  {
+    product: "CubeX",
+    event: "On-Demand Analysis Submitted",
+    notificationTitle: "Analysis Request Submitted",
+    message: "Your on-demand analysis request for {org_name} has been submitted and is being processed.",
+  },
+  {
+    product: "CubeX",
+    event: "On-Demand Analysis Completed",
+    notificationTitle: "Analysis Completed",
+    message: "Your on-demand analysis for {org_name} is complete. Results are now available to review.",
+  },
+  {
+    product: "CubeX",
+    event: "New Leaks Found",
+    notificationTitle: "New Data Leak Detected",
+    message: "Newly exposed data related to {org_name} has been discovered from {source}.",
+  },
+  {
+    product: "CubeX",
+    event: "New Comment",
+    notificationTitle: "New Comment Added",
+    message: "{user_name} added a new comment on {incident_id} related to {org_name}.",
+  },
+  {
+    product: "CubeSight",
+    event: "New Issue Detected",
+    notificationTitle: "New Issue Detected",
+    message: "A new {severity} issue related to {org_name} has been identified.",
+  },
+  {
+    product: "CubeSight",
+    event: "New Asset Discovered",
+    notificationTitle: "New Asset Discovered",
+    message: "A new external asset potentially linked to {org_name} has been discovered.",
+  },
+  {
+    product: "CubeSight",
+    event: "New Assignment",
+    notificationTitle: "Workflow Assigned for Remediation",
+    message: "You have been assigned a remediation workflow for issue {issue_id} related to {org_name}.",
+  },
+  {
+    product: "CubeSight",
+    event: "Issue Resolved",
+    notificationTitle: "Issue Resolved",
+    message: "An issue related to {org_name} has been marked as resolved.",
+  },
+  {
+    product: "CubeIntel",
+    event: "New Claims",
+    notificationTitle: "New Threat Claim Detected",
+    message: "A new threat claim related to {attack_category} targeting {industry} in {country} has been identified.",
+  },
+]

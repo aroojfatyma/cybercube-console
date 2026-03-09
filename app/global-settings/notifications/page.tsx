@@ -33,6 +33,7 @@ import {
   Search,
   Shield,
   Database,
+  FileText,
 } from "lucide-react"
 import { usePermissions } from "@/hooks/use-permissions"
 import { useOrganizations } from "@/hooks/use-organizations"
@@ -41,6 +42,7 @@ import {
   CUBESIGHT_EVENTS,
   DELIVERY_METHODS,
   ALL_ORGANIZATIONS_VALUE,
+  NOTIFICATION_MESSAGE_TEMPLATES,
   type NotificationPlatform,
   type DeliveryMethod,
   type NotificationRuleDraft,
@@ -223,6 +225,7 @@ export default function GlobalNotificationsPage() {
         <TabsList className="rounded-full bg-muted/30 p-1">
           <TabsTrigger value="settings">Notification Settings</TabsTrigger>
           <TabsTrigger value="inbox">Inbox</TabsTrigger>
+          <TabsTrigger value="templates">Message Templates</TabsTrigger>
         </TabsList>
 
         <TabsContent value="settings" className="mt-4 space-y-4">
@@ -715,6 +718,60 @@ export default function GlobalNotificationsPage() {
                         />
                       ))
                     )}
+                  </TableBody>
+                </Table>
+              </div>
+            </CardContent>
+          </Card>
+        </TabsContent>
+
+        <TabsContent value="templates" className="mt-4 space-y-4">
+          <Card>
+            <CardHeader>
+              <div className="flex items-center gap-2">
+                <FileText className="h-5 w-5 text-muted-foreground" />
+                <div>
+                  <CardTitle>In-App Message Templates</CardTitle>
+                  <p className="text-sm text-muted-foreground mt-1">
+                    Sample titles and messages for in-app notifications. Variables like {"{org_name}"}, {"{severity}"} are replaced when the notification is sent.
+                  </p>
+                </div>
+              </div>
+            </CardHeader>
+            <CardContent>
+              <div className="rounded-xl border border-border overflow-hidden">
+                <Table>
+                  <TableHeader>
+                    <TableRow className="bg-muted/30">
+                      <TableHead className="w-[120px]">Product</TableHead>
+                      <TableHead className="w-[180px]">Event</TableHead>
+                      <TableHead className="w-[200px]">Notification Title</TableHead>
+                      <TableHead>Message (Short Description with Variables)</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {NOTIFICATION_MESSAGE_TEMPLATES.map((t, i) => (
+                      <TableRow key={`${t.product}-${t.event}-${i}`}>
+                        <TableCell>
+                          <Badge
+                            variant={
+                              t.product === "CubeX"
+                                ? "default"
+                                : t.product === "CubeSight"
+                                  ? "secondary"
+                                  : "outline"
+                            }
+                          >
+                            {t.product}
+                          </Badge>
+                        </TableCell>
+                        <TableCell className="font-medium">{t.event}</TableCell>
+                        <TableCell>{t.notificationTitle}</TableCell>
+                        <TableCell className="text-muted-foreground text-sm font-mono max-w-[480px]">
+                          {t.message}
+                        </TableCell>
+                      </TableRow>
+                    ))}
                   </TableBody>
                 </Table>
               </div>
