@@ -319,6 +319,19 @@ export default function CubeXDashboardPage() {
     [typeDistribution],
   )
 
+  const incidentTypeDistribution = useMemo(() => {
+    const normalizedTypeCounts: Record<string, number> = {}
+    filteredIncidents.forEach((incident) => {
+      const type = incident.type?.trim() || "Unknown"
+      const label = formatIncidentTypeLabel(type)
+      normalizedTypeCounts[label] = (normalizedTypeCounts[label] || 0) + 1
+    })
+
+    return Object.fromEntries(
+      Object.entries(normalizedTypeCounts).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])),
+    )
+  }, [filteredIncidents])
+
   // Calculate monitored breakdown by type (only for "Awaiting Feedback" status)
   const monitoredBreakdown = useMemo(() => {
     // Filter only incidents with "Awaiting Feedback" status
@@ -561,6 +574,7 @@ export default function CubeXDashboardPage() {
           "Closed": statusCards.find((s) => s.label === "Closed")?.value || 0,
         },
         platformDistribution,
+        incidentTypeDistribution,
         monitoredIncidents: {
           total: monitoredIncidents,
           breakdown: monitoredBreakdown.reduce((acc, item) => {
@@ -625,7 +639,7 @@ export default function CubeXDashboardPage() {
       setIsGeneratingSummary(false)
       setCurrentStep(0)
     }
-  }, [filteredIncidents, statusCards, platformDistribution, typeDistribution, monitoredIncidents, monitoredBreakdown, criticalSeverityCount, selectedOrgName, fromDate, toDate, toast])
+  }, [filteredIncidents, statusCards, platformDistribution, incidentTypeDistribution, monitoredIncidents, monitoredBreakdown, criticalSeverityCount, selectedOrgName, fromDate, toDate, toast])
 
   const latestForList = useMemo(
     () =>

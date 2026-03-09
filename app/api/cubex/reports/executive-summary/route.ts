@@ -12,6 +12,7 @@ type DashboardDataPayload = {
   totalIncidents: number
   statusBreakdown: Record<string, number>
   platformDistribution: Record<string, number>
+  incidentTypeDistribution?: Record<string, number>
   monitoredIncidents?: { total: number; breakdown: Record<string, number> }
   severityDistribution: {
     critical: number
@@ -70,6 +71,7 @@ export async function POST(request: NextRequest) {
       totalIncidents = 0,
       statusBreakdown = {},
       platformDistribution = {},
+      incidentTypeDistribution = {},
       severityDistribution = {
         critical: 0,
         high: 0,
@@ -94,11 +96,13 @@ export async function POST(request: NextRequest) {
     const activeMonitoring =
       (statusBreakdown["Awaiting Feedback"] ?? 0) + (statusBreakdown["Work In Progress"] ?? 0)
 
-    const entries = Object.entries(platformDistribution).filter(([, v]) => (v as number) > 0)
+    const entries = Object.entries(
+      Object.keys(incidentTypeDistribution).length > 0 ? incidentTypeDistribution : platformDistribution,
+    ).filter(([, v]) => (v as number) > 0)
     const maxCount = entries.length > 0 ? Math.max(...entries.map(([, v]) => v as number)) : 1
     const incidentDistribution = entries
       .sort((a, b) => (b[1] as number) - (a[1] as number))
-      .slice(0, 6)
+      .slice(0, 4)
       .map(([label, value]) => ({
         label,
         value: value as number,

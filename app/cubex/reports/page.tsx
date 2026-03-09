@@ -14,6 +14,47 @@ import { useThreats, type Incident } from "@/hooks/use-threats"
 import { useToast } from "@/components/ui/use-toast"
 import { Building2, CalendarClock, FileText, Globe, Mail, TimerReset } from "lucide-react"
 
+const incidentTypeDisplayLabels: Record<string, string> = {
+  "brand-impersonation": "Brand Impersonation",
+  "vvip-impersonation": "VVIP Impersonation",
+  "google-ad": "Google Ads",
+  "google-ads": "Google Ads",
+  "social-media-ad": "Social Media Ads",
+  "social-media-ads": "Social Media Ads",
+  "exposed-doc": "Exposed Docs",
+  "exposed-docs": "Exposed Docs",
+  "exposed-email": "Exposed Emails",
+  "exposed-emails": "Exposed Emails",
+  "exposed-repository": "Exposed Repositories",
+  "exposed-repositories": "Exposed Repositories",
+  "exposed-bucket": "Exposed Buckets",
+  "exposed-buckets": "Exposed Buckets",
+  "exposed-paste": "Exposed Pastes",
+  "exposed-pastes": "Exposed Pastes",
+  phishing: "Phishing",
+  "bogus-site": "Bogus Site",
+  "clone-site": "Clone Site",
+  "fake-survey": "Fake Survey",
+  "malicious-redirect": "Malicious Redirect",
+  "fake-hiring": "Fake Hiring",
+  "rogue-app": "Rogue Apps",
+  "rogue-apps": "Rogue Apps",
+  "lead-generation": "Lead Generation",
+  "email-fraud": "Email Fraud",
+}
+
+function formatIncidentTypeLabel(type: string) {
+  const normalized = type.trim().toLowerCase()
+  const mappedLabel = incidentTypeDisplayLabels[normalized]
+  if (mappedLabel) {
+    return mappedLabel
+  }
+
+  return normalized
+    .replace(/[_-]+/g, " ")
+    .replace(/\b\w/g, (char) => char.toUpperCase())
+}
+
 export default function CubeXReportsPage() {
   const { selectedOrganizations } = useThreatHubUI()
   const { organizations } = useOrganizations()
@@ -117,6 +158,16 @@ export default function CubeXReportsPage() {
       else if (lower.includes("phishing") || lower.includes("malicious") || lower.includes("clone") || lower.includes("redirect") || lower.includes("fraud")) categorized["Malicious Sites"] += count
       else categorized["Other Incidents"] += count
     })
+    const normalizedTypeCounts: Record<string, number> = {}
+    Object.entries(typeCounts).forEach(([type, count]) => {
+      const label = formatIncidentTypeLabel(type)
+      normalizedTypeCounts[label] = (normalizedTypeCounts[label] || 0) + count
+    })
+    const incidentTypeDistribution = Object.fromEntries(
+      Object.entries(normalizedTypeCounts)
+        .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+        .slice(0, 4),
+    )
     const awaiting = reportIncidents.filter((i) => i.status === "Awaiting Feedback")
     const monitoredBreakdown = [
       { label: "Phishing", value: awaiting.filter((i) => (i.type || "").toLowerCase().includes("phishing")).length },
@@ -130,6 +181,7 @@ export default function CubeXReportsPage() {
       totalIncidents: reportIncidents.length,
       statusBreakdown: Object.fromEntries(statusCards.map((s) => [s.label, s.value])),
       platformDistribution: categorized,
+      incidentTypeDistribution,
       monitoredIncidents: {
         total: awaiting.length,
         breakdown: Object.fromEntries(monitoredBreakdown.map((m) => [m.label, m.value])),

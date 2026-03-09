@@ -8,6 +8,7 @@ export type DashboardDataForSummary = {
   totalIncidents?: number
   statusBreakdown?: Record<string, number>
   platformDistribution?: Record<string, number>
+  incidentTypeDistribution?: Record<string, number>
   monitoredIncidents?: { total?: number; breakdown?: Record<string, number> }
   severityDistribution?: { critical?: number; high?: number; medium?: number; low?: number }
 }
@@ -31,6 +32,7 @@ export async function generateBrandProtectionSummary(params: GenerateSummaryPara
     totalIncidents = 0,
     statusBreakdown = {},
     platformDistribution = {},
+    incidentTypeDistribution = {},
     monitoredIncidents = {},
     severityDistribution = {},
   } = dashboardData
@@ -72,10 +74,15 @@ export async function generateBrandProtectionSummary(params: GenerateSummaryPara
     }, 0),
   }
 
-  const dominantType = Object.entries(incidentTypes).reduce(
-    (max, [key, value]) => (value > max.value ? { key, value } : max),
-    { key: "other", value: 0 },
-  ).key
+  const dominantType = Object.keys(incidentTypeDistribution).length > 0
+    ? Object.entries(incidentTypeDistribution).reduce(
+        (max, [key, value]) => (value > max.value ? { key, value } : max),
+        { key: "Other", value: 0 },
+      ).key
+    : Object.entries(incidentTypes).reduce(
+        (max, [key, value]) => (value > max.value ? { key, value } : max),
+        { key: "other", value: 0 },
+      ).key
 
   const status = {
     resolved:
@@ -120,6 +127,7 @@ export async function generateBrandProtectionSummary(params: GenerateSummaryPara
     total_incidents: totalIncidents,
     severity,
     incident_types: incidentTypes,
+    actual_incident_types: incidentTypeDistribution,
     monitored_incidents: monitoredIncidentsData,
     status,
     dominant_incident_type: dominantType,
