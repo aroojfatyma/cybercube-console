@@ -9,6 +9,7 @@ export type ThreatCompositionItem = {
   value: number
   color: string
   glowColor: string
+  rawType?: string
 }
 
 const chartColors = ["bg-chart-1", "bg-chart-2", "bg-chart-3", "bg-chart-4", "bg-chart-5"]
@@ -41,7 +42,7 @@ export function ThreatComposition({ items, baseLinkParams }: ThreatCompositionPr
                   buildDashboardLink({
                     page: "threat-hub",
                     ...baseLinkParams,
-                    category: threat.name,
+                    category: threat.rawType || threat.name,
                   })
                 )
               }
@@ -60,7 +61,7 @@ export function ThreatComposition({ items, baseLinkParams }: ThreatCompositionPr
                   {threat.value}
                 </span>
               </div>
-              <div className="h-4 bg-secondary/50 rounded-full overflow-hidden relative">
+              <div className="h-3.5 bg-secondary/50 rounded-full overflow-hidden relative">
                 <div
                   className={`h-full ${chartColors[index % chartColors.length]} relative group-hover:opacity-100 opacity-90 progress-bar-animate rounded-full`}
                   style={{

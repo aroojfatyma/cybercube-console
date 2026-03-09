@@ -1145,7 +1145,7 @@ export default function OrganizationDetailPage({ params }: { params: Promise<{ i
                                 }
                                 targets = domainList.map((d: any) => d.domain || d.name || d.domain_name).filter(Boolean)
                               } else if (assetInput === 'Hostname') {
-                                const res = await apiClient.getHostnames(orgIdStr, { page: 1, limit: 5000 })
+                                const res = await apiClient.getHostnames(orgIdStr, { page: 1, limit: 100 })
                                 const raw = res?.data
                                 const list = Array.isArray(raw) ? raw : (raw && typeof raw === 'object' && Array.isArray((raw as any).data)) ? (raw as any).data : []
                                 targets = list.map((h: any) => h.hostname || h.name).filter(Boolean)

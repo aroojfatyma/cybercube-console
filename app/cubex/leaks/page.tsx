@@ -11,6 +11,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { useToast } from "@/components/ui/use-toast"
 import { CubeXLeaksTabs } from "@/components/cubex-leaks-tabs"
+import { Progress } from "@/components/ui/progress"
 import { useThreatHubUI } from "@/hooks/use-threat-hub-ui"
 import { useOrganizations } from "@/hooks/use-organizations"
 import { getOrgIdsToFetch } from "@/lib/cubex-org-ids"
@@ -102,7 +103,11 @@ export default function LeaksPage() {
   const [drawerPasswordVisible, setDrawerPasswordVisible] = useState(false)
   const [updatingStatusIds, setUpdatingStatusIds] = useState<Record<string, boolean>>({})
   const [isRefreshing, setIsRefreshing] = useState(false)
-  
+  /** 0–100 when known, null = indeterminate. Set to 100 when job reports "finished". */
+  const [populateProgress, setPopulateProgress] = useState<number | null>(null)
+  /** Counts from status response (total, employees, thirdParty, customers) for progress display. */
+  const [populateCounts, setPopulateCounts] = useState<{ total?: number; employees?: number; thirdParty?: number; customers?: number } | null>(null)
+
   // Sorting state
   const [sortColumn, setSortColumn] = useState<"ID" | "URL" | "Username" | "Status" | "Date">("Date")
   const [sortDirection, setSortDirection] = useState<"asc" | "desc">("desc")
@@ -493,6 +498,10 @@ export default function LeaksPage() {
     }))
   }
 
+  const POLL_INTERVAL_MS = 3000
+  const MAX_POLL_MS = 10 * 60 * 1000 // 10 min
+  const MAX_CONSECUTIVE_ERRORS = 3
+
   const handleRefresh = async () => {
     if (orgsToFetch.length === 0 || isRefreshing) {
       return
@@ -500,22 +509,104 @@ export default function LeaksPage() {
 
     setIsRefreshing(true)
     try {
-      // Populate logs for the first selected organization
-      // Note: populate endpoint only accepts a single orgId
       const orgIdToPopulate = orgsToFetch[0]
       const result = await infostealerService.populateLogs(orgIdToPopulate)
       const orgName = organizations.find(o => o.id === orgIdToPopulate)?.name || orgIdToPopulate
-      const message = result.message?.replace(
-        new RegExp(`organization ${result.org_id}`, 'gi'),
-        `organization ${orgName}`
-      ) || `Population process started for organization ${orgName}. This may take several minutes.`
-      toast({ title: "Refresh started", description: message })
-      
-      // Refetch data after a delay
-      setTimeout(() => {
-        fetchLogs()
-        fetchSummary()
-      }, 2000)
+      const jobId = result.jobId
+
+      if (jobId) {
+        setPopulateProgress(null)
+        setPopulateCounts(null)
+        toast({ title: "Refreshing", description: "Populating infostealer logs…" })
+        const start = Date.now()
+        let pollResult: "done" | "failed" | "timeout" | "error" = "timeout"
+        let consecutiveErrors = 0
+        while (Date.now() - start < MAX_POLL_MS) {
+          const res = await infostealerService.getPopulateStatus(jobId)
+          const status = res.data?.status ?? (res.data as any)?.data?.status
+          const data = res.data as { total?: number; employees?: number; thirdParty?: number; customers?: number; progress?: number } | undefined
+          if (data?.progress != null && data.progress >= 0 && data.progress <= 100) {
+            setPopulateProgress(data.progress)
+          }
+          if (data && (data.total != null || data.employees != null || data.thirdParty != null || data.customers != null)) {
+            setPopulateCounts({
+              total: data.total,
+              employees: data.employees,
+              thirdParty: data.thirdParty,
+              customers: data.customers,
+            })
+          }
+
+          if (res.status === 404) {
+            setPopulateProgress(100)
+            pollResult = "done"
+            break
+          }
+          if (res.error && res.status !== 404) {
+            consecutiveErrors += 1
+            if (consecutiveErrors >= MAX_CONSECUTIVE_ERRORS) {
+              pollResult = "error"
+              break
+            }
+            await new Promise((r) => setTimeout(r, POLL_INTERVAL_MS))
+            continue
+          }
+          consecutiveErrors = 0
+
+          if (status === "finished") {
+            setPopulateProgress(100)
+            pollResult = "done"
+            break
+          }
+          if (status === "failed") {
+            pollResult = "failed"
+            break
+          }
+          // Any other terminal status (e.g. "completed", "success") treat as done
+          if (status && status !== "running") {
+            setPopulateProgress(100)
+            pollResult = "done"
+            break
+          }
+          await new Promise((r) => setTimeout(r, POLL_INTERVAL_MS))
+        }
+        // Clear logs and summary cache so refetch returns fresh data (not pre-populate cache)
+        store.dispatch(clearCacheByPattern({ pattern: "/info-stealer" }))
+        if (pollResult === "done") {
+          await Promise.all([fetchLogs(), fetchSummary()])
+          toast({ title: "Refresh complete", description: `Data updated for ${orgName}.` })
+        } else if (pollResult === "failed") {
+          toast({
+            title: "Refresh failed",
+            description: "Population job failed.",
+            variant: "destructive",
+          })
+        } else if (pollResult === "error") {
+          toast({
+            title: "Refresh status check failed",
+            description: "Could not verify job status. Refreshing list anyway.",
+            variant: "destructive",
+          })
+          await Promise.all([fetchLogs(), fetchSummary()])
+        } else {
+          toast({
+            title: "Refresh taking longer",
+            description: "Data may still be updating. Refreshing list.",
+          })
+          await Promise.all([fetchLogs(), fetchSummary()])
+        }
+      } else {
+        const message =
+          result.message?.replace(
+            new RegExp(`organization ${result.org_id ?? ""}`, "gi"),
+            `organization ${orgName}`
+          ) ?? `Population process started for organization ${orgName}. This may take several minutes.`
+        toast({ title: "Refresh started", description: message })
+        setTimeout(() => {
+          fetchLogs()
+          fetchSummary()
+        }, 2000)
+      }
     } catch (error) {
       console.error("Failed to populate logs:", error)
       toast({
@@ -525,6 +616,8 @@ export default function LeaksPage() {
       })
     } finally {
       setIsRefreshing(false)
+      setPopulateProgress(null)
+      setPopulateCounts(null)
     }
   }
 
@@ -810,7 +903,7 @@ export default function LeaksPage() {
                 ) : (
                   <RefreshCw className="w-4 h-4 mr-2" />
                 )}
-                Refresh
+                {isRefreshing ? "Populating…" : "Refresh"}
               </Button>
             )}
             <Button variant="outline" className="bg-transparent">
@@ -819,6 +912,34 @@ export default function LeaksPage() {
             </Button>
           </div>
         </div>
+        {canRescanLeaks && isRefreshing && (
+          <div className="space-y-1.5">
+            <p className="text-xs text-muted-foreground">
+              {populateProgress != null
+                ? `Populating… ${populateProgress}%`
+                : populateCounts && (populateCounts.total != null || populateCounts.employees != null || populateCounts.thirdParty != null || populateCounts.customers != null)
+                  ? (() => {
+                      const t = populateCounts.total
+                      const e = populateCounts.employees ?? 0
+                      const tp = populateCounts.thirdParty ?? 0
+                      const c = populateCounts.customers ?? 0
+                      if (t != null) return `Populating… ${t} record${t !== 1 ? "s" : ""} (Employees: ${e}, Third party: ${tp}, Customers: ${c})`
+                      return `Populating… Employees: ${e}, Third party: ${tp}, Customers: ${c}`
+                    })()
+                  : "Populating infostealer logs…"}
+            </p>
+            {populateProgress != null ? (
+              <Progress value={populateProgress} className="h-1.5" />
+            ) : (
+              <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted">
+                <div
+                  className="h-full w-2/5 bg-primary"
+                  style={{ animation: "scan-running-bar 1.5s ease-in-out infinite" }}
+                />
+              </div>
+            )}
+          </div>
+        )}
         <CubeXLeaksTabs />
       </div>
 

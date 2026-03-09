@@ -72,8 +72,8 @@ const apiCacheSlice = createSlice({
         const entry = state.cache[key]
         // Get cache duration for this key (extract endpoint from key)
         const endpoint = key.split('?')[0].replace(/^GET:/, '')
-        const cacheDuration = getCacheDuration(endpoint) || DEFAULT_CACHE_DURATION
-        const staleDuration = getStaleDuration(endpoint) || 0
+        const cacheDuration = getCacheDuration(endpoint) ?? DEFAULT_CACHE_DURATION
+        const staleDuration = getStaleDuration(endpoint) ?? 0
         
         // Remove if expired beyond stale duration
         if (now - entry.timestamp > cacheDuration + staleDuration) {
@@ -118,13 +118,13 @@ export const selectCachedData = (key: string) => (state: { apiCache: ApiCacheSta
   
   // Extract endpoint from key for cache duration lookup
   const endpoint = key.split('?')[0].replace(/^GET:/, '')
-  const cacheDuration = getCacheDuration(endpoint) || DEFAULT_CACHE_DURATION
-  const staleDuration = getStaleDuration(endpoint) || 0
+  const cacheDuration = getCacheDuration(endpoint) ?? DEFAULT_CACHE_DURATION
+  const staleDuration = getStaleDuration(endpoint) ?? 0
   
   const now = Date.now()
   const age = now - entry.timestamp
   
-  // Return data if valid or stale (stale-while-revalidate)
+  // Return data if valid or stale (stale-while-revalidate). When cacheDuration is 0 (NO_CACHE), age < 0 is never true so we return null.
   if (age < cacheDuration + staleDuration) {
     return entry.data
   }
@@ -137,8 +137,8 @@ export const selectIsCacheStale = (key: string) => (state: { apiCache: ApiCacheS
   if (!entry) return false
   
   const endpoint = key.split('?')[0].replace(/^GET:/, '')
-  const cacheDuration = getCacheDuration(endpoint) || DEFAULT_CACHE_DURATION
-  const staleDuration = getStaleDuration(endpoint) || 0
+  const cacheDuration = getCacheDuration(endpoint) ?? DEFAULT_CACHE_DURATION
+  const staleDuration = getStaleDuration(endpoint) ?? 0
   
   const age = Date.now() - entry.timestamp
   return age >= cacheDuration && age < cacheDuration + staleDuration

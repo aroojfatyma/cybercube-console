@@ -4,6 +4,16 @@ import { API_CONFIG } from '@/lib/api-config'
 const getScansBaseUrl = () =>
   (API_CONFIG as { scansApiBaseURL?: string }).scansApiBaseURL ?? 'http://13.49.137.39:3000'
 
+/** Remove internal-only fields (e.g. manual-creation indicator) so client never sees them. */
+function stripInternalScanFields<T extends Record<string, unknown>>(scan: T): T {
+  const { source: _source, ...rest } = scan
+  return rest as T
+}
+
+function isInternalRequest(request: NextRequest): boolean {
+  return request.headers.get('X-Internal-User') === 'true'
+}
+
 /**
  * Proxy GET /api/scans/[id] to jobs-server GET /scans/:id.
  */
@@ -39,7 +49,14 @@ export async function GET(
         { status: res.status }
       )
     }
-    return NextResponse.json(data, { status: res.status })
+    const includeInternalFields = isInternalRequest(request)
+    const dataForClient =
+      data && typeof data === 'object' && !Array.isArray(data)
+        ? includeInternalFields
+          ? data
+          : stripInternalScanFields(data as Record<string, unknown>)
+        : data
+    return NextResponse.json(dataForClient, { status: res.status })
   } catch (err: unknown) {
     console.error('[api/scans/[id]] proxy error:', err)
     return NextResponse.json(

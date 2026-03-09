@@ -34,6 +34,12 @@ function escapeHtml(text: string): string {
     .replace(/"/g, "&quot;")
 }
 
+/** Escape HTML and convert markdown bold (**text**) to <strong> for the AI summary body. */
+function formatAiSummaryBody(text: string): string {
+  const escaped = escapeHtml(text)
+  return escaped.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
+}
+
 export function buildExecutiveSummaryHtml(data: ExecutiveSummaryData): string {
   const {
     logoDataUri,
@@ -198,7 +204,7 @@ export function buildExecutiveSummaryHtml(data: ExecutiveSummaryData): string {
                 <div class="ai-title">AI-Powered Security Insights</div>
                 <span class="confidence-badge">96% Confidence</span>
             </div>
-            <div class="ai-body">${escapeHtml(aiSummaryText) || "No insights available for this period."}</div>
+            <div class="ai-body">${formatAiSummaryBody(aiSummaryText) || escapeHtml("No insights available for this period.")}</div>
             <div class="ai-timestamp">${escapeHtml(aiTimestamp)}</div>
         </div>
         <div class="section-title">Threat Landscape Overview</div>

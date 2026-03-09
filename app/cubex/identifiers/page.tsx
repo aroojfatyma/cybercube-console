@@ -46,6 +46,7 @@ import {
   ChevronRight,
   Clock,
   RefreshCw,
+  Scan,
   X,
 } from "lucide-react"
 import { DeleteConfirmationModal } from "@/components/shared/delete-confirmation-modal"
@@ -159,6 +160,62 @@ type VvipProfile = {
   updatedAt?: string
   /** Per-platform scan frequency. Key = platform id, value = 1h|4h|12h|1d|1w|1m|1q */
   scanConfig?: Record<string, string>
+}
+
+type GeneratedVvipAiEntry = {
+  full_name: string
+  position: string
+  keywords: string[]
+}
+
+type GeneratedIdentifiersAiResponse = {
+  "Domain Watch": {
+    "Keywords": string[]
+    "Regex Patterns": string[]
+  }
+  "Brand Impersonation": string[]
+  "VVIP Impersonation": GeneratedVvipAiEntry[]
+  "Data Exposure": {
+    "Documents": string[]
+    "Tokens": string[]
+    "Dev Profiles": string[]
+    "Repos": string[]
+    "Pastes": string[]
+  }
+  "Malicious Sites": {
+    "Titles": string[]
+    "Phrases": string[]
+  }
+  "Fake Ads": {
+    "Fake Social Ads": string[]
+    "Fake Google Ads": [string, string][]
+  }
+  "Fake Hiring": {
+    keywords: string[]
+  }
+  "Rogue Apps": {
+    "Package IDs": string[]
+  }
+  "Lead Generation": {
+    "Keywords": string[]
+  }
+  "Fake Location": {
+    "Keywords": string[]
+  }
+  "Malware": {
+    "Keywords": string[]
+  }
+  "Sentiment Analysis": {
+    keywords: string[]
+  }
+}
+
+type GeneratedIdentifierSeed = {
+  section: string
+  identifierType: string
+  value: string
+  location?: string
+  ruleType?: "Keyword" | "Regex"
 }
 
 type IncidentTypeConfig = {
@@ -847,6 +904,7 @@ export default function IdentifiersPage() {
   const [scanConfigTarget, setScanConfigTarget] = useState<{ type: "keyword" | "vvip"; id: string } | null>(null)
   const [scanConfigForm, setScanConfigForm] = useState<Record<string, string>>({})
   const [isSavingScanConfig, setIsSavingScanConfig] = useState(false)
+  const [isGeneratingIdentifiers, setIsGeneratingIdentifiers] = useState(false)
   /** Per-section (incident type) active/paused override; used by the top-right toggle. */
   const [sectionStatusOverrides, setSectionStatusOverrides] = useState<Record<string, "Active" | "Paused">>({})
   /** True while refetching the current section (identifiers or VVIP). */
@@ -1411,20 +1469,80 @@ export default function IdentifiersPage() {
             await refetchIdentifiers(undefined, true)
           }
         } else {
-          for (let i = 0; i < values.length; i++) {
-            const res = await apiClient.post<{ identifier?: unknown }>("/cubex/identifiers", {
-              ...payload,
-              identifierValue: values[i],
-            })
-            if (res.error) lastError = getApiError(res)
+          const existingNormalized = new Set(
+            (keywordStore[activeType] ?? [])
+              .filter(
+                (e) =>
+                  e.id !== editingKeywordId &&
+                  normalizeOrgId(e.organizationId) === normalizeOrgId(organizationId)
+              )
+              .map((e) => (e.value ?? "").trim().toLowerCase())
+              .filter(Boolean)
+          )
+          const trimLower = (v: string) => v.trim().toLowerCase()
+          if (values.length === 1) {
+            if (existingNormalized.has(trimLower(values[0]))) {
+              toast({
+                title: "Already exists",
+                description: `"${values[0].trim()}" already exists.`,
+                variant: "destructive",
+              })
+              setIsSavingKeyword(false)
+              return
+            }
           }
-          if (!lastError) {
+          const toAdd =
+            values.length > 1
+              ? values.filter((v) => !existingNormalized.has(trimLower(v)))
+              : values
+          const alreadyExistsFromFrontend =
+            values.length > 1 ? values.filter((v) => existingNormalized.has(trimLower(v))) : []
+          const alreadyExistsFromBackend: string[] = []
+          for (let i = 0; i < toAdd.length; i++) {
+            const res = await apiClient.post<{ identifier?: unknown; identifierValue?: string }>(
+              "/cubex/identifiers",
+              { ...payload, identifierValue: toAdd[i] }
+            )
+            if (res.error) {
+              if (
+                res.error === "Identifier already exists" &&
+                ((res.data as { identifierValue?: string })?.identifierValue ?? toAdd[i])
+              ) {
+                alreadyExistsFromBackend.push(
+                  String((res.data as { identifierValue?: string })?.identifierValue ?? toAdd[i])
+                )
+              } else {
+                lastError = getApiError(res)
+              }
+            }
+          }
+          const createdCount = toAdd.length - alreadyExistsFromBackend.length
+          if (createdCount > 0) {
             store.dispatch(clearCacheByPattern({ pattern: "cubex/identifiers" }))
             await refetchIdentifiers(organizationId, true)
+          }
+          const allAlreadyExists = [
+            ...alreadyExistsFromFrontend.map((v) => v.trim()),
+            ...alreadyExistsFromBackend,
+          ]
+          if (allAlreadyExists.length > 0) {
+            const list =
+              allAlreadyExists.length <= 5
+                ? allAlreadyExists.join(", ")
+                : `${allAlreadyExists.slice(0, 5).join(", ")} and ${allAlreadyExists.length - 5} more`
+            toast({
+              title: "Already exists",
+              description: `The following already existed: ${list}`,
+              variant: "destructive",
+            })
+          }
+          if (createdCount > 0) {
+            toast({ title: savedLabel, description: savedDesc })
           }
         }
         if (lastError) {
           toast({ title: "Save failed", description: lastError, variant: "destructive" })
+          setIsSavingKeyword(false)
           return
         }
         setLogoFile(null)
@@ -1432,7 +1550,9 @@ export default function IdentifiersPage() {
           URL.revokeObjectURL(logoPreviewUrl)
           setLogoPreviewUrl(null)
         }
-        toast({ title: savedLabel, description: savedDesc })
+        if (editingKeywordId) {
+          toast({ title: savedLabel, description: savedDesc })
+        }
         setTimeout(() => {
           setKeywordModalOpen(false)
         }, 0)
@@ -1829,11 +1949,290 @@ export default function IdentifiersPage() {
     toast({ title: "VVIP profile saved", description: "Profile updated for VVIP monitoring." })
   }
 
+  const generationTargetOrganization = useMemo(() => {
+    if (selectedOrganizations.length > 0) {
+      return organizations.find((org) => org.id === selectedOrganizations[0]) ?? availableOrganizations[0]
+    }
+    if (selectedOrganizationId) {
+      return organizations.find((org) => org.id === selectedOrganizationId) ?? availableOrganizations[0]
+    }
+    return availableOrganizations[0]
+  }, [availableOrganizations, organizations, selectedOrganizationId, selectedOrganizations])
+
+  const handleGenerateIdentifiers = async () => {
+    if (isGeneratingIdentifiers) return
+
+    const targetOrg = generationTargetOrganization
+    if (!targetOrg) {
+      toast({
+        title: "Organization required",
+        description: "Select an organization before generating identifiers.",
+        variant: "destructive",
+      })
+      return
+    }
+    if (!targetOrg.name?.trim() || !targetOrg.primaryDomain?.trim()) {
+      toast({
+        title: "Missing organization data",
+        description: "The selected organization must have a brand name and domain before generation can run.",
+        variant: "destructive",
+      })
+      return
+    }
+
+    setIsGeneratingIdentifiers(true)
+    try {
+      const generatedRes = await apiClient.post<{ generated?: GeneratedIdentifiersAiResponse }>(
+        "/cubex/identifiers/generate",
+        {
+          brandName: targetOrg.name.trim(),
+          domain: targetOrg.primaryDomain.trim(),
+          industry: targetOrg.industry && targetOrg.industry !== "Unknown" ? targetOrg.industry : "",
+          country: "",
+          localBrandName: "",
+        }
+      )
+
+      if (generatedRes.error || !generatedRes.data?.generated) {
+        toast({
+          title: "Generation failed",
+          description: getApiError(generatedRes),
+          variant: "destructive",
+        })
+        return
+      }
+
+      const generated = generatedRes.data.generated
+      const generatedSeeds: GeneratedIdentifierSeed[] = []
+      const pushSeed = (
+        sectionLabel: string,
+        subsection: string,
+        rawValue: string,
+        extra?: Pick<GeneratedIdentifierSeed, "location" | "ruleType">
+      ) => {
+        const value = rawValue.trim()
+        if (!value) return
+        const { section, identifierType } = toDbSectionAndType(sectionLabel, subsection)
+        generatedSeeds.push({
+          section,
+          identifierType,
+          value,
+          location: extra?.location,
+          ruleType: extra?.ruleType,
+        })
+      }
+
+      generated["Domain Watch"]["Keywords"].forEach((value) =>
+        pushSeed("Domain Watch", "Keywords", value, { ruleType: "Keyword" })
+      )
+      generated["Domain Watch"]["Regex Patterns"].forEach((value) =>
+        pushSeed("Domain Watch", "Regex Patterns", value, { ruleType: "Regex" })
+      )
+      generated["Brand Impersonation"].forEach((value) =>
+        pushSeed("Brand Impersonation", "Keywords", value)
+      )
+      generated["Data Exposure"]["Documents"].forEach((value) =>
+        pushSeed("Data Exposure", "Documents", value)
+      )
+      generated["Data Exposure"]["Tokens"].forEach((value) =>
+        pushSeed("Data Exposure", "Tokens", value)
+      )
+      generated["Data Exposure"]["Dev Profiles"].forEach((value) =>
+        pushSeed("Data Exposure", "Dev Profiles", value)
+      )
+      generated["Data Exposure"]["Repos"].forEach((value) =>
+        pushSeed("Data Exposure", "Repos", value)
+      )
+      generated["Data Exposure"]["Pastes"].forEach((value) =>
+        pushSeed("Data Exposure", "Pastes", value)
+      )
+      generated["Malicious Sites"]["Titles"].forEach((value) =>
+        pushSeed("Malicious Sites", "Titles", value)
+      )
+      generated["Malicious Sites"]["Phrases"].forEach((value) =>
+        pushSeed("Malicious Sites", "Phrases", value)
+      )
+      generated["Fake Ads"]["Fake Social Ads"].forEach((value) =>
+        pushSeed("Fake Ads", "Fake Social Ads", value)
+      )
+      generated["Fake Ads"]["Fake Google Ads"].forEach(([value, location]) =>
+        pushSeed("Fake Ads", "Fake Google Ads", value, { location })
+      )
+      generated["Fake Hiring"].keywords.forEach((value) =>
+        pushSeed("Fake Hiring", "Keywords", value)
+      )
+      generated["Rogue Apps"]["Package IDs"].forEach((value) =>
+        pushSeed("Rogue Apps", "Package IDs", value)
+      )
+      generated["Lead Generation"]["Keywords"].forEach((value) =>
+        pushSeed("Lead Generation", "Keywords", value)
+      )
+      generated["Fake Location"]["Keywords"].forEach((value) =>
+        pushSeed("Fake Location", "Keywords", value)
+      )
+      generated["Malware"]["Keywords"].forEach((value) =>
+        pushSeed("Malware", "Keywords", value)
+      )
+      generated["Sentiment Analysis"].keywords.forEach((value) =>
+        pushSeed("Sentiment Analysis", "Keywords", value)
+      )
+
+      const uniqueSeeds = generatedSeeds.filter((seed, index, arr) => {
+        const key = `${seed.section}::${seed.identifierType}::${seed.value.trim().toLowerCase()}`
+        return arr.findIndex(
+          (item) =>
+            `${item.section}::${item.identifierType}::${item.value.trim().toLowerCase()}` === key
+        ) === index
+      })
+
+      const defaultStatus: KeywordStatus = isInternalUser ? "Active" : "Under Review"
+      const defaultAddedBy: AddedBy = isInternalUser ? "System" : "Member"
+      let addedCount = 0
+      let duplicateCount = 0
+      let failedCount = 0
+      const duplicateExamples: string[] = []
+
+      for (const seed of uniqueSeeds) {
+        const res = await apiClient.post<{ identifier?: unknown; identifierValue?: string }>(
+          "/cubex/identifiers",
+          {
+            organizationId: targetOrg.id,
+            section: seed.section,
+            identifierType: seed.identifierType,
+            identifierValue: seed.value,
+            matchType: "Exact",
+            status: defaultStatus,
+            addedByType: defaultAddedBy,
+            frequency: "Daily",
+            location: seed.location,
+            ruleType: seed.ruleType,
+          }
+        )
+        const isDuplicate =
+          (res as { status?: number }).status === 409 || res.error === "Identifier already exists"
+        if (isDuplicate) {
+          duplicateCount += 1
+          if (duplicateExamples.length < 5) {
+            duplicateExamples.push(seed.location ? `${seed.value} (${seed.location})` : seed.value)
+          }
+        } else if (res.error) {
+          failedCount += 1
+        } else {
+          addedCount += 1
+        }
+      }
+
+      const existingVvipNames = new Set(
+        vvipProfiles
+          .filter((profile) => normalizeOrgId(profile.organizationId) === normalizeOrgId(targetOrg.id))
+          .map((profile) => profile.name.trim().toLowerCase())
+          .filter(Boolean)
+      )
+      const seenGeneratedVvip = new Set<string>()
+
+      for (const exec of generated["VVIP Impersonation"]) {
+        const fullName = exec.full_name.trim()
+        if (!fullName) continue
+        const key = fullName.toLowerCase()
+        if (existingVvipNames.has(key) || seenGeneratedVvip.has(key)) {
+          duplicateCount += 1
+          if (duplicateExamples.length < 5) duplicateExamples.push(`VVIP: ${fullName}`)
+          continue
+        }
+        seenGeneratedVvip.add(key)
+
+        const keywords = exec.keywords
+          .map((value, index) => ({ id: `gen-${index}`, value: value.trim(), frequency: "Daily" as ScanFrequency }))
+          .filter((item) => item.value)
+
+        const res = await apiClient.post<{ profile?: VvipProfile }>("/cubex/vvip-profiles", {
+          organizationId: targetOrg.id,
+          name: fullName,
+          title: exec.position.trim() || null,
+          email: null,
+          addedByType: defaultAddedBy,
+          status: defaultStatus,
+          keywords,
+          platforms: [],
+          socialProfiles: [],
+          images: [],
+          platformConfig: {},
+        })
+        if (res.error) {
+          failedCount += 1
+        } else {
+          addedCount += 1
+        }
+      }
+
+      if (addedCount === 0 && duplicateCount === 0 && failedCount === 0) {
+        toast({
+          title: "No identifiers generated",
+          description: `OpenAI did not return any identifiers for ${targetOrg.name}.`,
+          variant: "destructive",
+        })
+        return
+      }
+
+      if (addedCount > 0) {
+        store.dispatch(clearCacheByPattern({ pattern: "cubex/identifiers" }))
+        store.dispatch(clearCacheByPattern({ pattern: "cubex/vvip-profiles" }))
+        await Promise.all([
+          refetchIdentifiers(targetOrg.id, true),
+          refetchVvipProfiles(),
+        ])
+      }
+
+      const duplicateSuffix =
+        duplicateExamples.length > 0
+          ? ` Examples skipped: ${duplicateExamples.join(", ")}.`
+          : ""
+
+      if (failedCount > 0) {
+        toast({
+          title: "Generation completed with issues",
+          description: `Added ${addedCount}, skipped ${duplicateCount} duplicates, failed ${failedCount}.${duplicateSuffix}`,
+          variant: "destructive",
+        })
+      } else if (duplicateCount > 0) {
+        toast({
+          title: "Generation completed",
+          description: `Added ${addedCount}, skipped ${duplicateCount} duplicates.${duplicateSuffix}`,
+        })
+      } else {
+        toast({
+          title: "Identifiers generated",
+          description: `Added ${addedCount} generated identifiers for ${targetOrg.name}.`,
+        })
+      }
+    } catch (error) {
+      toast({
+        title: "Generation failed",
+        description: error instanceof Error ? error.message : "Failed to generate identifiers.",
+        variant: "destructive",
+      })
+    } finally {
+      setIsGeneratingIdentifiers(false)
+    }
+  }
+
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-3xl font-bold text-balance">Identifiers</h1>
-        <p className="text-sm text-muted-foreground">Configure detection keywords per incident type.</p>
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <div>
+          <h1 className="text-3xl font-bold text-balance">Identifiers</h1>
+          <p className="text-sm text-muted-foreground">Configure detection keywords per incident type.</p>
+        </div>
+        {isInternalUser && (
+          <Button className="shrink-0" onClick={handleGenerateIdentifiers} disabled={isGeneratingIdentifiers}>
+            {isGeneratingIdentifiers ? (
+              <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+            ) : (
+              <Scan className="mr-2 h-4 w-4" />
+            )}
+            Generate Identifiers
+          </Button>
+        )}
       </div>
 
       <div className="grid gap-4 lg:grid-cols-[auto_1fr]">

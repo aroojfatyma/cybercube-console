@@ -230,6 +230,15 @@ function severityToApiFormat(severity: string): string {
   return map[normalized] ?? severity
 }
 
+/** Format incident type for display: "exposed-token" → "Exposed Token" */
+function formatIncidentType(value: string | null | undefined): string {
+  if (!value || typeof value !== "string") return "—"
+  return value
+    .split("-")
+    .map((word) => word.charAt(0).toUpperCase() + word.slice(1).toLowerCase())
+    .join(" ")
+}
+
 const DETECTION_SOURCE_OPTIONS = ["CyberCube", "Member submitted"] as const
 
 /** Fixed severity list so filter and action menus always show all 4 options. */
@@ -416,7 +425,9 @@ export default function ThreatsHubPage() {
   const [imagePreviewSrc, setImagePreviewSrc] = useState<string | null>(null)
   const [imagePreviewZoom, setImagePreviewZoom] = useState(1)
   const [takedownRequestId, setTakedownRequestId] = useState<string | null>(null)
+  const [takedownRequestError, setTakedownRequestError] = useState<string | null>(null)
   const [isRequestingTakedown, setIsRequestingTakedown] = useState(false)
+  const [bulkTakedownError, setBulkTakedownError] = useState<string | null>(null)
   const [isBulkRequestingTakedown, setIsBulkRequestingTakedown] = useState(false)
   const [sidePanelStatusLoading, setSidePanelStatusLoading] = useState<'close' | 'reopen' | null>(null)
   const [isGeneratingIncidentReport, setIsGeneratingIncidentReport] = useState(false)
@@ -847,6 +858,7 @@ export default function ThreatsHubPage() {
     const toParam = searchParams.get("to")
     const statusParam = searchParams.get("status")
     const categoryParam = searchParams.get("category")
+    const severityParam = searchParams.get("severity")
     const incidentIdParam = searchParams.get("incidentId")
     const findingIdParam = searchParams.get("findingId")
     const qParam = searchParams.get("q")
@@ -866,6 +878,9 @@ export default function ThreatsHubPage() {
 
     if (statusParam) {
       setStatusFilter(statusParam)
+    }
+    if (severityParam) {
+      setSeverityFilter(severityParam)
     }
     if (categoryParam) {
       setTypeFilter(categoryParam)
@@ -912,6 +927,7 @@ export default function ThreatsHubPage() {
   const requestTakedown = async (incidentId: string) => {
     if (isRequestingTakedown) return
     setIsRequestingTakedown(true)
+    setTakedownRequestError(null)
     try {
       // Enforce takedown credits: block when 0 remaining
       const subRes = await apiClient.get<Array<{ id?: number | string }>>("/auth/me/subscriptions")
@@ -930,9 +946,11 @@ export default function ThreatsHubPage() {
         }
       }
       if (takedownBalance !== null && takedownBalance <= 0) {
+        const message = "You have no takedown credits remaining. Contact your administrator to request more."
+        setTakedownRequestError(message)
         toast({
           title: "No takedown credits",
-          description: "You have no takedown credits remaining. Contact your administrator to request more.",
+          description: message,
           variant: "destructive",
         })
         setIsRequestingTakedown(false)
@@ -949,11 +967,13 @@ export default function ThreatsHubPage() {
       if (response.error) {
         const errMsg = response.error || "Failed to request takedown"
         const isCreditLimit = isCreditLimitError(errMsg)
+        const message = isCreditLimit
+          ? "You have no takedown credits remaining. Contact your administrator to request more."
+          : errMsg
+        setTakedownRequestError(message)
         toast({
           title: isCreditLimit ? "No takedown credits" : "Error",
-          description: isCreditLimit
-            ? "You have no takedown credits remaining. Contact your administrator to request more."
-            : errMsg,
+          description: message,
           variant: "destructive",
         })
         setIsRequestingTakedown(false)
@@ -974,11 +994,13 @@ export default function ThreatsHubPage() {
       console.error("Error requesting takedown:", err)
       const msg = err?.message || "Failed to request takedown"
       const isCreditLimit = isCreditLimitError(msg)
+      const message = isCreditLimit
+        ? "You have no takedown credits remaining. Contact your administrator to request more."
+        : msg
+      setTakedownRequestError(message)
       toast({
         title: isCreditLimit ? "No takedown credits" : "Error",
-        description: isCreditLimit
-          ? "You have no takedown credits remaining. Contact your administrator to request more."
-          : msg,
+        description: message,
         variant: "destructive",
       })
     } finally {
@@ -987,6 +1009,7 @@ export default function ThreatsHubPage() {
   }
 
   const handleRequestTakedown = (incidentId: string) => {
+    setTakedownRequestError(null)
     setTakedownRequestId(incidentId)
   }
 
@@ -1363,9 +1386,12 @@ export default function ThreatsHubPage() {
     toast({ title: "Success", description: `Severity updated for ${incidentIds.length} incident(s).` })
   }
 
-  const bulkRequestTakedown = async (incidentIds: string[]) => {
-    if (isBulkRequestingTakedown) return
+  const bulkRequestTakedown = async (
+    incidentIds: string[],
+  ): Promise<{ success: boolean; errorMessage?: string }> => {
+    if (isBulkRequestingTakedown) return { success: false }
     setIsBulkRequestingTakedown(true)
+    setBulkTakedownError(null)
     try {
       // Pre-check: no takedown credits
       const subRes = await apiClient.get<Array<{ id?: number | string }>>("/auth/me/subscriptions")
@@ -1384,13 +1410,15 @@ export default function ThreatsHubPage() {
         }
       }
       if (takedownBalance !== null && takedownBalance <= 0) {
+        const message = "You have no takedown credits remaining. Contact your administrator to request more."
+        setBulkTakedownError(message)
         toast({
           title: "No takedown credits",
-          description: "You have no takedown credits remaining. Contact your administrator to request more.",
+          description: message,
           variant: "destructive",
         })
         setIsBulkRequestingTakedown(false)
-        return
+        return { success: false, errorMessage: message }
       }
 
       const results = await Promise.allSettled(
@@ -1424,6 +1452,12 @@ export default function ThreatsHubPage() {
         description,
         variant: failCount === incidentIds.length ? "destructive" : "default",
       })
+
+      if (failCount === 0) {
+        return { success: true }
+      }
+      setBulkTakedownError(description)
+      return { success: false, errorMessage: description }
     } finally {
       setIsBulkRequestingTakedown(false)
     }
@@ -1450,6 +1484,7 @@ export default function ThreatsHubPage() {
   const handleBulkAction = (action: BulkAction) => {
     setActiveBulkAction(action)
     if (action === "uploadScreenshot" || action === "uploadAttachment") setBulkUploadError(null)
+    if (action === "requestTakedown") setBulkTakedownError(null)
   }
 
   const resetBulkInputs = () => {
@@ -1459,6 +1494,7 @@ export default function ThreatsHubPage() {
     setBulkScreenshotUrl("")
     setBulkScreenshotFile(null)
     setBulkUploadError(null)
+    setBulkTakedownError(null)
     setBulkSource("")
     setBulkStatus("")
     setBulkSeverity("")
@@ -1841,7 +1877,7 @@ export default function ThreatsHubPage() {
                 <SelectContent>
                   {typeOptions.map((type) => (
                     <SelectItem key={`type-${type}`} value={type}>
-                      {type === "all" ? "All Types" : type}
+                      {type === "all" ? "All Types" : formatIncidentType(type)}
                     </SelectItem>
                   ))}
                 </SelectContent>
@@ -1963,7 +1999,7 @@ export default function ThreatsHubPage() {
             )}
             {statusFilter !== "all" && <Badge variant="outline">Status: {statusFilter}</Badge>}
             {severityFilter !== "all" && <Badge variant="outline">Severity: {severityFilter}</Badge>}
-            {typeFilter !== "all" && <Badge variant="outline">Category: {typeFilter}</Badge>}
+            {typeFilter !== "all" && <Badge variant="outline">Category: {formatIncidentType(typeFilter)}</Badge>}
             {sourceFilter !== "all" && <Badge variant="outline">Source: {sourceFilter}</Badge>}
             {dateFilterMode === "custom" && (customStartDate || customEndDate) && (
               <Badge variant="outline">
@@ -2087,7 +2123,7 @@ export default function ThreatsHubPage() {
                             </div>
                             <div className="rounded-lg border border-border/70 bg-muted/10 px-3 py-2">
                               <p className="text-[11px] uppercase tracking-wide text-muted-foreground">Type</p>
-                              <p className="mt-1 text-xs font-semibold text-foreground">{incident.type}</p>
+                              <p className="mt-1 text-xs font-semibold text-foreground">{formatIncidentType(incident.type)}</p>
                             </div>
                             <div className="rounded-lg border border-border/70 bg-muted/10 px-3 py-2">
                               <p className="text-[11px] uppercase tracking-wide text-muted-foreground">Severity</p>
@@ -2209,7 +2245,7 @@ export default function ThreatsHubPage() {
                               </div>
                             )}
                           </TableCell>
-                          {visibleColumns.type && <TableCell>{incident.type}</TableCell>}
+                          {visibleColumns.type && <TableCell>{formatIncidentType(incident.type)}</TableCell>}
                           {visibleColumns.tags && (
                             <TableCell className="max-w-[260px]">
                               {incident.tags?.length ? (
@@ -2430,7 +2466,7 @@ export default function ThreatsHubPage() {
               <TabsContent value="details" className="mt-4 space-y-4">
                 <div className="grid gap-3 sm:grid-cols-2">
                   {[
-                    { label: "Incident type", value: selectedIncident.type },
+                    { label: "Incident type", value: formatIncidentType(selectedIncident.type) },
                     { label: "Detection source", value: selectedIncident.source },
                     { label: "Created", value: formatLocalDateTime(selectedIncident.added) },
                     { label: "Last modified", value: formatLocalDateTime(selectedIncident.modified) },
@@ -2697,15 +2733,20 @@ export default function ThreatsHubPage() {
                       const isSystem = !fromUser && (note.isSystem || fromName === "—" || String(note.fromUserEmail ?? "").toLowerCase().includes("system"))
                       const displayName = isSystem ? "System" : fromName
                       const isCurrentUser = !!currentUser?.email && fromUserEmail === currentUser.email
+                      const apiRole =
+                        note.role ??
+                        (fromUser as { role?: string; userType?: string } | undefined)?.role ??
+                        (fromUser as { role?: string; userType?: string } | undefined)?.userType
+                      const emailDomainRole =
+                        !apiRole && fromUserEmail
+                          ? (fromUserEmail.toLowerCase().endsWith("@cc.com.sa") ? "internal" : "client")
+                          : null
                       const rawRole: string =
                         isSystem
                           ? "system"
                           : isCurrentUser && profileUserType
                             ? String(profileUserType)
-                            : (note.role ??
-                              (fromUser as { role?: string; userType?: string } | undefined)?.role ??
-                              (fromUser as { role?: string; userType?: string } | undefined)?.userType ??
-                              "user") as string
+                            : (apiRole ?? emailDomainRole ?? "user") as string
                       const roleLabelMap: Record<string, string> = {
                         system: "System",
                         internal: "Internal",
@@ -2913,6 +2954,10 @@ export default function ThreatsHubPage() {
                               changedBy.email ||
                               "—"
                             : "—"
+                          const changedByDisplay =
+                            changedByEmail && changedByEmail.toLowerCase().endsWith("@cc.com.sa")
+                              ? "CyberCube"
+                              : (changedByEmail || changedByName)
                           const changeDate = log.createdAt
                             ? (() => {
                                 const d = new Date(log.createdAt)
@@ -2965,7 +3010,7 @@ export default function ThreatsHubPage() {
                                   </div>
                                   <p className="text-sm font-medium text-foreground">{description}</p>
                                   <p className="text-xs text-muted-foreground">
-                                    By {changedByEmail || changedByName}
+                                    By {changedByDisplay}
                                   </p>
                                 </div>
                               </div>
@@ -3071,6 +3116,7 @@ export default function ThreatsHubPage() {
           if (isRequestingTakedown) return
           if (!open) {
             setTakedownRequestId(null)
+            setTakedownRequestError(null)
           }
         }}
       >
@@ -3081,26 +3127,45 @@ export default function ThreatsHubPage() {
               Submit a takedown request for this incident?
             </AlertDialogDescription>
           </AlertDialogHeader>
+          {takedownRequestError && (
+            <div className="rounded-md border border-red-500/40 bg-red-500/10 px-3 py-2 text-sm text-red-200">
+              {takedownRequestError}
+            </div>
+          )}
           <AlertDialogFooter>
-            <AlertDialogCancel disabled={isRequestingTakedown}>Cancel</AlertDialogCancel>
-            <AlertDialogAction
-              onClick={async (e) => {
-                e.preventDefault()
-                if (takedownRequestId) {
-                  await requestTakedown(takedownRequestId)
-                }
-              }}
-              disabled={isRequestingTakedown}
-            >
-              {isRequestingTakedown ? (
-                <>
-                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                  Requesting takedown...
-                </>
-              ) : (
-                "Confirm"
-              )}
-            </AlertDialogAction>
+            {takedownRequestError ? (
+              <AlertDialogAction
+                onClick={(e) => {
+                  e.preventDefault()
+                  setTakedownRequestId(null)
+                  setTakedownRequestError(null)
+                }}
+              >
+                Close
+              </AlertDialogAction>
+            ) : (
+              <>
+                <AlertDialogCancel disabled={isRequestingTakedown}>Cancel</AlertDialogCancel>
+                <AlertDialogAction
+                  onClick={async (e) => {
+                    e.preventDefault()
+                    if (takedownRequestId) {
+                      await requestTakedown(takedownRequestId)
+                    }
+                  }}
+                  disabled={isRequestingTakedown}
+                >
+                  {isRequestingTakedown ? (
+                    <>
+                      <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                      Requesting takedown...
+                    </>
+                  ) : (
+                    "Confirm"
+                  )}
+                </AlertDialogAction>
+              </>
+            )}
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
@@ -3437,30 +3502,50 @@ export default function ThreatsHubPage() {
               {selectedIncidentIds.length === 1 ? "" : "s"}? This will update their status to "work in progress".
             </AlertDialogDescription>
           </AlertDialogHeader>
+          {bulkTakedownError && (
+            <div className="rounded-md border border-red-500/40 bg-red-500/10 px-3 py-2 text-sm text-red-200">
+              {bulkTakedownError}
+            </div>
+          )}
           <AlertDialogFooter>
-            <AlertDialogCancel disabled={isBulkRequestingTakedown}>Cancel</AlertDialogCancel>
-            <AlertDialogAction
-              onClick={async (e) => {
-                e.preventDefault()
-                await bulkRequestTakedown(selectedIncidentIds)
-                await refetch()
-                // Wait a bit for React to re-render with the updated data
-                await new Promise((resolve) => setTimeout(resolve, 300))
-                setActiveBulkAction(null)
-                resetBulkInputs()
-                setSelectedIncidentIds([])
-              }}
-              disabled={isBulkRequestingTakedown}
-            >
-              {isBulkRequestingTakedown ? (
-                <>
-                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                  Requesting takedown...
-                </>
-              ) : (
-                "Confirm"
-              )}
-            </AlertDialogAction>
+            {bulkTakedownError ? (
+              <AlertDialogAction
+                onClick={(e) => {
+                  e.preventDefault()
+                  setActiveBulkAction(null)
+                  resetBulkInputs()
+                }}
+              >
+                Close
+              </AlertDialogAction>
+            ) : (
+              <>
+                <AlertDialogCancel disabled={isBulkRequestingTakedown}>Cancel</AlertDialogCancel>
+                <AlertDialogAction
+                  onClick={async (e) => {
+                    e.preventDefault()
+                    const result = await bulkRequestTakedown(selectedIncidentIds)
+                    if (result.success) {
+                      await refetch()
+                      await new Promise((resolve) => setTimeout(resolve, 300))
+                      setActiveBulkAction(null)
+                      resetBulkInputs()
+                      setSelectedIncidentIds([])
+                    }
+                  }}
+                  disabled={isBulkRequestingTakedown}
+                >
+                  {isBulkRequestingTakedown ? (
+                    <>
+                      <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                      Requesting takedown...
+                    </>
+                  ) : (
+                    "Confirm"
+                  )}
+                </AlertDialogAction>
+              </>
+            )}
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>

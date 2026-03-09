@@ -2,8 +2,8 @@
 
 import Link from "next/link"
 import { useRouter } from "next/navigation"
-import { ArrowLeft, Plus } from "lucide-react"
-import { useState, useEffect } from "react"
+import { ArrowLeft, Check, ChevronDown, Loader2, Plus } from "lucide-react"
+import { useState, useEffect, useRef, useCallback, useMemo } from "react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
@@ -13,6 +13,7 @@ import { InternalOnlyGuard } from "@/components/internal-only-guard"
 import { useOrganizations } from "@/hooks/use-organizations"
 import { useCubeSightUI } from "@/hooks/use-cubesight-ui"
 import { useAssets, type AssetType } from "@/hooks/use-assets"
+import { apiClient } from "@/lib/api-client"
 import { NavSidebar } from "@/components/nav-sidebar"
 import { TopHeader } from "@/components/top-header"
 import {
@@ -22,7 +23,25 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select"
+import { SearchableOrganizationSelect } from "@/components/searchable-organization-select"
+import {
+  Command,
+  CommandEmpty,
+  CommandGroup,
+  CommandInput,
+  CommandItem,
+  CommandList,
+} from "@/components/ui/command"
+import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from "@/components/ui/popover"
 import { toast } from "sonner"
+import { cn } from "@/lib/utils"
+import { useAppDispatch } from "@/store/hooks"
+import { fetchScans } from "@/store/slices/issuesSlice"
+import { clearCachedScans } from "../scans-cache"
 import type { IssuesTaxonomy } from "../types"
 
 const ASSET_TYPE_OPTIONS = [
@@ -48,10 +67,13 @@ const SEVERITY_TO_SCORE: Record<string, number> = {
 }
 
 /** Sentinel value for "no issue type" — Select.Item cannot use empty string. */
-const ISSUE_KEY_NONE = "__none__"
+const ISSUE_TYPE_NONE = "__none__"
 
 /** Sentinel value for "type asset value manually". */
 const ASSET_VALUE_CUSTOM = "__custom__"
+
+/** Delimiter for unique asset option value (value + index) to avoid duplicate React keys when same asset value appears twice. */
+const ASSET_OPTION_VALUE_SEP = "\u200b"
 
 /** Map form asset type to useAssets assetType. */
 const ASSET_TYPE_TO_HOOK: Record<string, AssetType> = {
@@ -80,6 +102,7 @@ function getAssetValueAndId(item: Record<string, unknown>, assetType: string): {
 
 function NewIssueForm() {
   const router = useRouter()
+  const dispatch = useAppDispatch()
   const { organizations } = useOrganizations()
   const { selectedOrganizations } = useCubeSightUI()
   const [taxonomy, setTaxonomy] = useState<IssuesTaxonomy[]>([])
@@ -90,45 +113,214 @@ function NewIssueForm() {
   const [asset_type, setAssetType] = useState<string>("Domain")
   const [asset_value, setAssetValue] = useState("")
   const [asset_id, setAssetId] = useState("")
-  const [issue_key, setIssueKey] = useState(ISSUE_KEY_NONE)
+  const [issue_type, setIssueType] = useState(ISSUE_TYPE_NONE)
   const [issue_name, setIssueName] = useState("")
   const [finding_score, setFindingScore] = useState<string>("")
   const [severity, setSeverity] = useState("Medium")
   const [status, setStatus] = useState("completed")
   const [description, setDescription] = useState("")
+  const [impact, setImpact] = useState("")
+  const [remediation, setRemediation] = useState("")
   const [error_field, setErrorField] = useState("")
 
+  // For Domain and Hostname: fetch items for the selected org to show in dropdown (paginated, load more on scroll)
+  const [dropdownAssetList, setDropdownAssetList] = useState<Array<{ value: string; id: number }>>([])
+  const [loadingDropdownAssets, setLoadingDropdownAssets] = useState(false)
+  const [loadingMoreAssets, setLoadingMoreAssets] = useState(false)
+  const [assetPage, setAssetPage] = useState(1)
+  const [assetTotal, setAssetTotal] = useState<number | null>(null)
+  const assetSelectContentRef = useRef<HTMLDivElement>(null)
+  const [isAssetSelectOpen, setIsAssetSelectOpen] = useState(false)
+  const dropdownRequestRef = useRef<{ org_id: string; asset_type: string }>({ org_id: "", asset_type: "" })
+
   const hookAssetType = ASSET_TYPE_TO_HOOK[asset_type] ?? "domains"
+  const useAssetsForDropdown = asset_type !== "Domain" && asset_type !== "hostname"
   const { data: assetsData, loading: loadingAssets } = useAssets({
     assetType: hookAssetType,
     orgIds: org_id ? [org_id] : [],
-    enabled: !!org_id,
+    enabled: !!org_id && useAssetsForDropdown,
   })
-  const assetOptions = (Array.isArray(assetsData) ? assetsData : [])
-    .map((item: Record<string, unknown>) => getAssetValueAndId(item, asset_type))
-    .filter((o) => o.value !== "")
-  const showAssetSelect = assetOptions.length > 0 && !!org_id
-  const assetSelectValue = assetOptions.some((o) => o.value === asset_value)
-    ? asset_value
-    : ASSET_VALUE_CUSTOM
 
-  const orgOptions = organizations.filter((o) => o.numericId != null || o.id != null)
-  const selectedOrgId = selectedOrganizations[0]
-  const defaultOrg = selectedOrgId
-    ? orgOptions.find(
-        (o) =>
-          o.id === selectedOrgId ||
-          String(o.numericId) === selectedOrgId ||
-          String(o.id) === String(selectedOrgId)
-      )
-    : orgOptions[0]
+  const limit = 100
+
+  // Fetch first page of domains or hostnames when org/type changes.
+  useEffect(() => {
+    if (!org_id || (asset_type !== "Domain" && asset_type !== "hostname")) {
+      setDropdownAssetList([])
+      setAssetTotal(null)
+      setAssetPage(1)
+      return
+    }
+    const requestOrgId = org_id
+    const requestAssetType = asset_type
+    dropdownRequestRef.current = { org_id, asset_type }
+    setDropdownAssetList([])
+    setAssetTotal(null)
+    setAssetPage(1)
+    setLoadingDropdownAssets(true)
+    const isStale = () =>
+      dropdownRequestRef.current.org_id !== requestOrgId || dropdownRequestRef.current.asset_type !== requestAssetType
+    const setFirstPage = (list: any[], total: number | null) => {
+      const options = list
+        .map((item: Record<string, unknown>) =>
+          getAssetValueAndId(item, requestAssetType === "Domain" ? "Domain" : "hostname")
+        )
+        .filter((o: { value: string; id: number }) => o.value !== "")
+      setDropdownAssetList(options)
+      setAssetTotal(total)
+      setAssetPage(1)
+    }
+    if (asset_type === "Domain") {
+      apiClient.getDomains(org_id, { page: 1, limit }).then((res) => {
+        if (isStale()) return
+        if (res.error) {
+          setDropdownAssetList([])
+          setAssetTotal(null)
+          return
+        }
+        const raw = res.data as any
+        const list = Array.isArray(raw) ? raw : raw?.data && Array.isArray(raw.data) ? raw.data : []
+        const total = typeof (res as any).total === "number" ? (res as any).total : raw?.total ?? null
+        setFirstPage(list, total)
+      }).finally(() => {
+        if (!isStale()) setLoadingDropdownAssets(false)
+      })
+    } else {
+      apiClient.getHostnames(org_id, { page: 1, limit }).then((res) => {
+        if (isStale()) return
+        if (res.error) {
+          setDropdownAssetList([])
+          setAssetTotal(null)
+          return
+        }
+        const raw = res.data as any
+        const list = Array.isArray(raw) ? raw : raw?.data && Array.isArray(raw.data) ? raw.data : []
+        const total = typeof (res as any).total === "number" ? (res as any).total : raw?.total ?? null
+        setFirstPage(list, total)
+      }).finally(() => {
+        if (!isStale()) setLoadingDropdownAssets(false)
+      })
+    }
+  }, [org_id, asset_type])
+
+  // Load next page and append (for scroll-to-end).
+  const loadMoreAssets = useCallback(() => {
+    if (!org_id || (asset_type !== "Domain" && asset_type !== "hostname")) return
+    const total = assetTotal ?? 0
+    if (dropdownAssetList.length >= total || loadingMoreAssets || loadingDropdownAssets) return
+    const nextPage = assetPage + 1
+    setLoadingMoreAssets(true)
+    const requestOrgId = org_id
+    const requestAssetType = asset_type
+    const isStale = () =>
+      dropdownRequestRef.current.org_id !== requestOrgId || dropdownRequestRef.current.asset_type !== requestAssetType
+    const appendPage = (list: any[]) => {
+      const options = list
+        .map((item: Record<string, unknown>) =>
+          getAssetValueAndId(item, requestAssetType === "Domain" ? "Domain" : "hostname")
+        )
+        .filter((o: { value: string; id: number }) => o.value !== "")
+      setDropdownAssetList((prev) => [...prev, ...options])
+      setAssetPage(nextPage)
+    }
+    if (asset_type === "Domain") {
+      apiClient.getDomains(org_id, { page: nextPage, limit }).then((res) => {
+        if (isStale()) return
+        if (res.error) return
+        const raw = res.data as any
+        const list = Array.isArray(raw) ? raw : raw?.data && Array.isArray(raw.data) ? raw.data : []
+        appendPage(list)
+      }).finally(() => {
+        if (!isStale()) setLoadingMoreAssets(false)
+      })
+    } else {
+      apiClient.getHostnames(org_id, { page: nextPage, limit }).then((res) => {
+        if (isStale()) return
+        if (res.error) return
+        const raw = res.data as any
+        const list = Array.isArray(raw) ? raw : raw?.data && Array.isArray(raw.data) ? raw.data : []
+        appendPage(list)
+      }).finally(() => {
+        if (!isStale()) setLoadingMoreAssets(false)
+      })
+    }
+  }, [org_id, asset_type, assetPage, assetTotal, dropdownAssetList.length, loadingMoreAssets, loadingDropdownAssets])
+
+  const assetOptions =
+    asset_type === "Domain" || asset_type === "hostname"
+      ? dropdownAssetList
+      : (Array.isArray(assetsData) ? assetsData : [])
+          .map((item: Record<string, unknown>) => getAssetValueAndId(item, asset_type))
+          .filter((o) => o.value !== "")
+  const loadingAssetOptions = asset_type === "Domain" || asset_type === "hostname" ? loadingDropdownAssets : loadingAssets
+  // For Domain/Hostname: always show dropdown when org is selected (even if 0 assets). For IP/Website: show dropdown only when we have options.
+  const showAssetSelect =
+    asset_type === "Domain" || asset_type === "hostname"
+      ? !!org_id
+      : assetOptions.length > 0 && !!org_id
+  const assetSelectValue = (() => {
+    if (!asset_value) return ASSET_VALUE_CUSTOM
+    const idx = assetOptions.findIndex(
+      (o) => o.value === asset_value && (asset_id ? String(o.id) === asset_id : true)
+    )
+    if (idx >= 0) return `${asset_value}${ASSET_OPTION_VALUE_SEP}${idx}`
+    return ASSET_VALUE_CUSTOM
+  })()
+
+  // Organization list: same as global settings / findings list — single selected = only that org; multiple = only those; none = all orgs.
+  const allOrgsWithId = organizations.filter((o) => o.numericId != null || o.id != null)
+  const orgOptions =
+    selectedOrganizations.length === 1
+      ? allOrgsWithId.filter(
+          (o) =>
+            o.id === selectedOrganizations[0] ||
+            String(o.numericId) === selectedOrganizations[0] ||
+            String(o.id) === String(selectedOrganizations[0])
+        )
+      : selectedOrganizations.length > 1
+        ? allOrgsWithId.filter((o) =>
+            selectedOrganizations.some(
+              (sel) =>
+                o.id === sel ||
+                String(o.numericId) === sel ||
+                String(o.id) === String(sel)
+            )
+          )
+        : allOrgsWithId
+  const defaultOrg =
+    selectedOrganizations.length >= 1
+      ? orgOptions.find(
+          (o) =>
+            o.id === selectedOrganizations[0] ||
+            String(o.numericId) === selectedOrganizations[0] ||
+            String(o.id) === String(selectedOrganizations[0])
+        ) ?? orgOptions[0]
+      : orgOptions[0]
 
   useEffect(() => {
     if (defaultOrg && !org_id) {
-      const num = defaultOrg.numericId ?? (Number.isFinite(Number(defaultOrg.id)) ? Number(defaultOrg.id) : null)
-      setOrgId(num != null ? String(num) : String(defaultOrg.id ?? ""))
+      setOrgId(defaultOrg.id ?? String(defaultOrg.numericId ?? ""))
     }
   }, [defaultOrg, org_id])
+
+  useEffect(() => {
+    const currentInList = orgOptions.some(
+      (o) => o.id === org_id || String(o.numericId) === org_id || String(o.id) === org_id
+    )
+    if (org_id && orgOptions.length > 0 && !currentInList && defaultOrg) {
+      setOrgId(defaultOrg.id ?? String(defaultOrg.numericId ?? ""))
+    }
+  }, [orgOptions, org_id, defaultOrg])
+
+  // When organization changes, clear asset value so user picks from the new org's list
+  const prevOrgIdRef = useRef<string>("")
+  useEffect(() => {
+    if (org_id && prevOrgIdRef.current !== "" && prevOrgIdRef.current !== org_id) {
+      setAssetValue("")
+      setAssetId("")
+    }
+    prevOrgIdRef.current = org_id ?? ""
+  }, [org_id])
 
   useEffect(() => {
     setLoadingTaxonomy(true)
@@ -142,11 +334,30 @@ function NewIssueForm() {
       .finally(() => setLoadingTaxonomy(false))
   }, [asset_type])
 
+  // Issue type options: unique issue_type values from taxonomy
+  const issueTypeOptions = useMemo(() => {
+    const types = taxonomy
+      .map((t) => t.issue_type?.trim())
+      .filter((v): v is string => !!v)
+    return [...new Set(types)].sort((a, b) => a.localeCompare(b))
+  }, [taxonomy])
+
+  // Resolve selected issue_type to issue_key for API (first taxonomy row with that type, or the type string)
+  const resolveIssueKey = useCallback(
+    (selectedType: string): string | undefined => {
+      if (!selectedType || selectedType === ISSUE_TYPE_NONE) return undefined
+      const match = taxonomy.find((t) => (t.issue_type ?? "").trim() === selectedType)
+      return match ? match.issue_key : selectedType
+    },
+    [taxonomy]
+  )
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
     setErrorField("")
-    const orgIdNum = org_id ? parseInt(org_id, 10) : NaN
-    if (!Number.isInteger(orgIdNum)) {
+    const selectedOrg = orgOptions.find((o) => o.id === org_id || String(o.numericId) === org_id)
+    const orgIdNum = selectedOrg?.numericId ?? (org_id ? parseInt(org_id, 10) : NaN)
+    if (!org_id || !Number.isInteger(orgIdNum)) {
       setErrorField("Organization is required.")
       return
     }
@@ -163,15 +374,23 @@ function NewIssueForm() {
       status,
     }
     if (asset_id.trim()) payload.asset_id = parseInt(asset_id, 10)
-    if (issue_key.trim() && issue_key !== ISSUE_KEY_NONE) payload.issue_key = issue_key
+    const resolvedKey = resolveIssueKey(issue_type)
+    if (resolvedKey) payload.issue_key = resolvedKey
     if (Number.isFinite(scoreNum) && scoreNum >= 0) payload.finding_score = scoreNum
-    if (description.trim() || issue_name.trim()) {
+    if (
+      description.trim() ||
+      issue_name.trim() ||
+      impact.trim() ||
+      remediation.trim()
+    ) {
       payload.findings = [
         {
           info: {
             name: issue_name.trim() || undefined,
             description: description.trim() || undefined,
             severity: severity || undefined,
+            impact: impact.trim() || undefined,
+            remediation: remediation.trim() || undefined,
           },
         },
       ]
@@ -189,10 +408,20 @@ function NewIssueForm() {
         toast.error(Array.isArray(errMsg) ? errMsg.join(" ") : String(errMsg))
         return
       }
-      const id = data?.id
       toast.success("Finding created successfully.")
-      if (id != null) router.push(`/issues/${id}`)
-      else router.push("/issues")
+      clearCachedScans()
+      try {
+        await dispatch(
+          fetchScans({
+            orgKey: String(org_id),
+            allowedOrgIds: [String(org_id)],
+            includeInternalFields: true,
+          })
+        ).unwrap()
+      } catch {
+        // Refetch failed; issues page will refetch when we navigate with ?refresh=1
+      }
+      router.push("/issues?refresh=1")
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Failed to create finding")
     } finally {
@@ -249,28 +478,32 @@ function NewIssueForm() {
               <CardHeader>
                 <CardTitle>Finding details</CardTitle>
                 <CardDescription>
-                  Required: organization, asset value. Optional: issue type (from taxonomy), score, description.
+                  Required: organization, asset value. Optional: issue type, score, description, impact, remediation.
                 </CardDescription>
               </CardHeader>
               <CardContent className="space-y-4">
                 <div className="grid gap-4 md:grid-cols-2">
                   <div className="space-y-2">
                     <Label htmlFor="org_id">Organization *</Label>
-                    <Select value={org_id} onValueChange={setOrgId}>
-                      <SelectTrigger id="org_id" className="w-full">
-                        <SelectValue placeholder="Select organization" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {orgOptions.map((o) => {
-                          const val = o.numericId != null ? String(o.numericId) : String(o.id ?? "")
-                          return (
-                            <SelectItem key={val} value={val}>
-                              {o.name ?? val}
-                            </SelectItem>
-                          )
-                        })}
-                      </SelectContent>
-                    </Select>
+                    {orgOptions.length === 1 ? (
+                      <Input
+                        id="org_id"
+                        value={orgOptions[0]?.name ?? orgOptions[0]?.id ?? String(orgOptions[0]?.numericId ?? "")}
+                        readOnly
+                        className="bg-muted"
+                      />
+                    ) : (
+                      <SearchableOrganizationSelect
+                        value={org_id}
+                        onValueChange={setOrgId}
+                        organizations={orgOptions.map((o) => ({
+                          id: o.id ?? String(o.numericId ?? ""),
+                          name: o.name ?? String(o.id ?? o.numericId ?? "Unnamed"),
+                        }))}
+                        placeholder="Select organization"
+                        valueBy="id"
+                      />
+                    )}
                   </div>
                   <div className="space-y-2">
                     <Label htmlFor="asset_type">Asset type</Label>
@@ -300,41 +533,108 @@ function NewIssueForm() {
                       )}
                     </Label>
                     {showAssetSelect ? (
-                      <Select
-                        value={assetSelectValue}
-                        onValueChange={(val) => {
-                          if (val === ASSET_VALUE_CUSTOM) {
-                            setAssetValue("")
-                            setAssetId("")
-                          } else {
-                            const opt = assetOptions.find((o) => o.value === val)
-                            if (opt) {
-                              setAssetValue(opt.value)
-                              setAssetId(String(opt.id))
-                            }
-                          }
-                        }}
-                        disabled={loadingAssets}
-                      >
-                        <SelectTrigger id="asset_value" className="w-full">
-                          <SelectValue
-                            placeholder={
-                              loadingAssets
-                                ? "Loading…"
-                                : `Select ${asset_type} or choose "Other" to type`
-                            }
-                          />
-                        </SelectTrigger>
-                        <SelectContent>
-                          <SelectItem value={ASSET_VALUE_CUSTOM}>Other (type manually below)</SelectItem>
-                          {assetOptions.map((opt) => (
-                            <SelectItem key={`${opt.value}-${opt.id}`} value={opt.value}>
-                              {opt.value}
-                              {opt.id ? ` (ID: ${opt.id})` : ""}
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
+                      <Popover open={isAssetSelectOpen} onOpenChange={setIsAssetSelectOpen}>
+                        <PopoverTrigger asChild>
+                          <Button
+                            id="asset_value"
+                            variant="outline"
+                            role="combobox"
+                            aria-expanded={isAssetSelectOpen}
+                            className={cn(
+                              "w-full justify-between font-normal h-9 border-input bg-transparent shadow-xs data-[placeholder]:text-muted-foreground"
+                            )}
+                            disabled={loadingAssetOptions}
+                          >
+                            {loadingAssetOptions ? (
+                              <>
+                                <span className="text-muted-foreground">Loading…</span>
+                                <Loader2 className="h-4 w-4 shrink-0 animate-spin opacity-50" />
+                              </>
+                            ) : asset_value && assetSelectValue !== ASSET_VALUE_CUSTOM ? (
+                              <>
+                                <span className="truncate">{asset_value}</span>
+                                <ChevronDown className="h-4 w-4 shrink-0 opacity-50" />
+                              </>
+                            ) : (
+                              <>
+                                <span className="text-muted-foreground">
+                                  Select {asset_type} or choose &quot;Other&quot; to type
+                                </span>
+                                <ChevronDown className="h-4 w-4 shrink-0 opacity-50" />
+                              </>
+                            )}
+                          </Button>
+                        </PopoverTrigger>
+                        <PopoverContent className="w-[var(--radix-popover-trigger-width)] p-0" align="start">
+                          <Command shouldFilter={true}>
+                            <CommandInput
+                              placeholder={`Search ${asset_type.toLowerCase()}s…`}
+                              className="h-9"
+                            />
+                            <div
+                              ref={assetSelectContentRef}
+                              className="max-h-[280px] overflow-y-auto"
+                              onScroll={(e) => {
+                                const el = e.currentTarget
+                                if (
+                                  el.scrollHeight - el.scrollTop - el.clientHeight < 80 &&
+                                  (assetTotal == null || dropdownAssetList.length < assetTotal) &&
+                                  (asset_type === "Domain" || asset_type === "hostname")
+                                ) {
+                                  loadMoreAssets()
+                                }
+                              }}
+                            >
+                              <CommandList className="max-h-none overflow-visible">
+                                <CommandEmpty>No asset found.</CommandEmpty>
+                                <CommandGroup>
+                                  <CommandItem
+                                    value="Other (type manually below)"
+                                    onSelect={() => {
+                                      setAssetValue("")
+                                      setAssetId("")
+                                      setIsAssetSelectOpen(false)
+                                    }}
+                                  >
+                                    <Check
+                                      className={cn(
+                                        "mr-2 h-4 w-4",
+                                        assetSelectValue === ASSET_VALUE_CUSTOM ? "opacity-100" : "opacity-0"
+                                      )}
+                                    />
+                                    Other (type manually below)
+                                  </CommandItem>
+                                  {assetOptions.map((opt, index) => {
+                                    const itemValue = `${opt.value}${ASSET_OPTION_VALUE_SEP}${index}`
+                                    const isSelected = assetSelectValue === itemValue
+                                    return (
+                                      <CommandItem
+                                        key={itemValue}
+                                        value={opt.value}
+                                        onSelect={() => {
+                                          setAssetValue(opt.value)
+                                          setAssetId(String(opt.id))
+                                          setIsAssetSelectOpen(false)
+                                        }}
+                                      >
+                                        <Check
+                                          className={cn("mr-2 h-4 w-4", isSelected ? "opacity-100" : "opacity-0")}
+                                        />
+                                        <span className="truncate">{opt.value}</span>
+                                      </CommandItem>
+                                    )
+                                  })}
+                                </CommandGroup>
+                              </CommandList>
+                            </div>
+                            {loadingMoreAssets && (
+                              <div className="py-2 text-center text-sm text-muted-foreground border-t">
+                                Loading more…
+                              </div>
+                            )}
+                          </Command>
+                        </PopoverContent>
+                      </Popover>
                     ) : (
                       <Input
                         id="asset_value"
@@ -342,12 +642,12 @@ function NewIssueForm() {
                         onChange={(e) => setAssetValue(e.target.value)}
                         placeholder={
                           org_id
-                            ? loadingAssets
+                            ? loadingAssetOptions
                               ? "Loading…"
                               : `No ${asset_type} assets for this org — type value`
                             : "Select an organization first, or type value"
                         }
-                        disabled={loadingAssets && !!org_id}
+                        disabled={loadingAssetOptions && !!org_id}
                       />
                     )}
                   </div>
@@ -365,39 +665,27 @@ function NewIssueForm() {
                       />
                     </div>
                   ) : null}
-                  <div className="space-y-2">
-                    <Label htmlFor="asset_id">Asset ID (optional, set when selecting from list)</Label>
-                    <Input
-                      id="asset_id"
-                      type="number"
-                      value={asset_id}
-                      onChange={(e) => setAssetId(e.target.value)}
-                      placeholder="From asset table"
-                      readOnly={showAssetSelect}
-                      className={showAssetSelect ? "bg-muted" : undefined}
-                    />
-                  </div>
                 </div>
 
                 <div className="space-y-2">
-                  <Label htmlFor="issue_key">Issue type (from taxonomy)</Label>
+                  <Label htmlFor="issue_type">Issue type</Label>
                   <Select
-                    value={issue_key}
-                    onValueChange={(key) => {
-                      setIssueKey(key)
-                      const t = taxonomy.find((x) => x.issue_key === key)
+                    value={issue_type}
+                    onValueChange={(value) => {
+                      setIssueType(value)
+                      const t = taxonomy.find((x) => (x.issue_type ?? "").trim() === value)
                       if (t) setIssueName(t.issue_name ?? "")
                     }}
                     disabled={loadingTaxonomy}
                   >
-                    <SelectTrigger id="issue_key" className="w-full">
+                    <SelectTrigger id="issue_type" className="w-full">
                       <SelectValue placeholder={loadingTaxonomy ? "Loading…" : "Select issue type (optional)"} />
                     </SelectTrigger>
                     <SelectContent>
-                      <SelectItem value={ISSUE_KEY_NONE}>None</SelectItem>
-                      {taxonomy.map((t) => (
-                        <SelectItem key={t.id} value={t.issue_key}>
-                          {t.issue_name ?? t.issue_key}
+                      <SelectItem value={ISSUE_TYPE_NONE}>None</SelectItem>
+                      {issueTypeOptions.map((type: string) => (
+                        <SelectItem key={type} value={type}>
+                          {type}
                         </SelectItem>
                       ))}
                     </SelectContent>
@@ -472,6 +760,30 @@ function NewIssueForm() {
                     placeholder="Detailed description of the finding..."
                     rows={4}
                   />
+                </div>
+
+                <div className="space-y-4 pt-2 border-t border-border">
+                  <h3 className="text-sm font-medium text-foreground">Analysis (optional)</h3>
+                  <div className="space-y-2">
+                    <Label htmlFor="impact">Impact</Label>
+                    <Textarea
+                      id="impact"
+                      value={impact}
+                      onChange={(e) => setImpact(e.target.value)}
+                      placeholder="Describe the business or security impact of this finding..."
+                      rows={3}
+                    />
+                  </div>
+                  <div className="space-y-2">
+                    <Label htmlFor="remediation">Remediation</Label>
+                    <Textarea
+                      id="remediation"
+                      value={remediation}
+                      onChange={(e) => setRemediation(e.target.value)}
+                      placeholder="Steps or guidance to fix or mitigate this finding..."
+                      rows={3}
+                    />
+                  </div>
                 </div>
               </CardContent>
             </Card>

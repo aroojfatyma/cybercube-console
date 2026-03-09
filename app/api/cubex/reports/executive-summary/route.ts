@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
 import fs from "fs"
 import path from "path"
+import { generateBrandProtectionSummary } from "@/lib/ai/generate-brand-protection-summary"
 import {
   buildExecutiveSummaryHtml,
   type ExecutiveSummaryData,
@@ -79,23 +80,14 @@ export async function POST(request: NextRequest) {
 
     let aiSummaryText = "No insights available for this period."
     try {
-      const baseUrl = request.nextUrl.origin
-      const aiRes = await fetch(`${baseUrl}/api/dashboard/ai-summary`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          dashboardData,
-          brandName: orgName,
-          periodStart: periodStart || new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10),
-          periodEnd: periodEnd || new Date().toISOString().slice(0, 10),
-        }),
+      aiSummaryText = await generateBrandProtectionSummary({
+        dashboardData,
+        brandName: orgName,
+        periodStart: periodStart || new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10),
+        periodEnd: periodEnd || new Date().toISOString().slice(0, 10),
       })
-      if (aiRes.ok) {
-        const aiJson = await aiRes.json()
-        if (aiJson.summary) aiSummaryText = aiJson.summary
-      }
     } catch (e) {
-      console.warn("AI summary fetch failed:", e)
+      console.warn("AI summary generation failed:", e)
     }
 
     const totalTakedown = statusBreakdown["Takedown Completed"] ?? 0

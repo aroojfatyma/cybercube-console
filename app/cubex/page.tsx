@@ -45,6 +45,49 @@ const typeDistributionColors: Record<string, string> = {
   "Other Incidents": "#94a3b8",
 }
 
+const incidentTypeColors = ["#8b5cf6", "#06b6d4", "#10b981", "#f59e0b", "#ec4899"]
+
+const incidentTypeDisplayLabels: Record<string, string> = {
+  "brand-impersonation": "Brand Impersonation",
+  "vvip-impersonation": "VVIP Impersonation",
+  "google-ad": "Google Ads",
+  "google-ads": "Google Ads",
+  "social-media-ad": "Social Media Ads",
+  "social-media-ads": "Social Media Ads",
+  "exposed-doc": "Exposed Docs",
+  "exposed-docs": "Exposed Docs",
+  "exposed-email": "Exposed Emails",
+  "exposed-emails": "Exposed Emails",
+  "exposed-repository": "Exposed Repositories",
+  "exposed-repositories": "Exposed Repositories",
+  "exposed-bucket": "Exposed Buckets",
+  "exposed-buckets": "Exposed Buckets",
+  "exposed-paste": "Exposed Pastes",
+  "exposed-pastes": "Exposed Pastes",
+  phishing: "Phishing",
+  "bogus-site": "Bogus Site",
+  "clone-site": "Clone Site",
+  "fake-survey": "Fake Survey",
+  "malicious-redirect": "Malicious Redirect",
+  "fake-hiring": "Fake Hiring",
+  "rogue-app": "Rogue Apps",
+  "rogue-apps": "Rogue Apps",
+  "lead-generation": "Lead Generation",
+  "email-fraud": "Email Fraud",
+}
+
+function formatIncidentTypeLabel(type: string) {
+  const normalized = type.trim().toLowerCase()
+  const mappedLabel = incidentTypeDisplayLabels[normalized]
+  if (mappedLabel) {
+    return mappedLabel
+  }
+
+  return normalized
+    .replace(/[_-]+/g, " ")
+    .replace(/\b\w/g, (char) => char.toUpperCase())
+}
+
 type DateFilterMode = "last24" | "last7" | "last30" | "last90" | "last365" | "custom"
 
 export default function CubeXDashboardPage() {
@@ -185,7 +228,7 @@ export default function CubeXDashboardPage() {
     [filteredIncidents],
   )
 
-  // Calculate type distribution (group incident.type into categories)
+  // Calculate categorized type distribution for the AI summary API contract.
   const typeDistribution = useMemo(() => {
     const typeCounts: Record<string, number> = {}
     filteredIncidents.forEach((incident) => {
@@ -233,6 +276,37 @@ export default function CubeXDashboardPage() {
         color: typeDistributionColors[name] || "#94a3b8",
       }))
       .sort((a, b) => b.count - a.count)
+  }, [filteredIncidents])
+
+  // Calculate the top incident types for the Incident Distribution card.
+  const actualTypeDistribution = useMemo(() => {
+    const typeCounts: Record<string, number> = {}
+    filteredIncidents.forEach((incident) => {
+      const type = incident.type?.trim() || "Unknown"
+      typeCounts[type] = (typeCounts[type] || 0) + 1
+    })
+
+    const total = filteredIncidents.length
+    if (total === 0) {
+      return [
+        { name: "No Data", value: 100, count: 0, color: "#94a3b8" },
+      ]
+    }
+
+    return Object.entries(typeCounts)
+      .map(([rawType, count], index) => ({
+        rawType,
+        name: formatIncidentTypeLabel(rawType),
+        value: Math.round((count / total) * 100 * 10) / 10,
+        count,
+        color: incidentTypeColors[index % incidentTypeColors.length],
+      }))
+      .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name))
+      .slice(0, 5)
+      .map((item, index) => ({
+        ...item,
+        color: incidentTypeColors[index % incidentTypeColors.length],
+      }))
   }, [filteredIncidents])
 
   // Same data as typeDistribution but keyed for AI summary API (keeps existing API contract)
@@ -427,18 +501,19 @@ export default function CubeXDashboardPage() {
     return months
   }, [filteredIncidents])
 
-  // Threat composition (horizontal bars) from type distribution
+  // Threat composition (horizontal bars) from the top actual incident types.
   const threatCompositionItems = useMemo(
     () =>
-      typeDistribution
+      actualTypeDistribution
         .filter((item) => item.name !== "No Data")
         .map((item) => ({
           name: item.name,
           value: item.count,
           color: item.color,
           glowColor: item.color,
+          rawType: item.rawType,
         })),
-    [typeDistribution],
+    [actualTypeDistribution],
   )
 
   // Get selected organization name
@@ -649,7 +724,7 @@ export default function CubeXDashboardPage() {
               <AIInsights
                 insightText={
                   aiSummary ||
-                  "Increase in impersonation activity detected over the last 7 days. Generate a full AI summary for detailed analysis."
+                  "Generate a full AI summary for detailed analysis."
                 }
                 sparklineData={activityCountsByMonth.map((m) => m.count)}
                 onGenerateSummary={generateAISummary}

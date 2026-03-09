@@ -12,6 +12,7 @@ import {
   listHzCubexIdentifiers,
   mapIdentifiersToUiByType,
   createHzCubexIdentifier,
+  existsHzCubexIdentifier,
 } from "@/lib/db/queries/hz-cubex-identifiers"
 import { validateRegexPattern } from "@/lib/regex-validation"
 import { normalizeOrgId, resolveCubexAccessScope } from "@/lib/cubex-access-scope"
@@ -145,6 +146,19 @@ export async function POST(request: NextRequest) {
   }
 
   try {
+    const alreadyExists = await existsHzCubexIdentifier(
+      organizationId,
+      section,
+      identifierType,
+      identifierValue
+    )
+    if (alreadyExists) {
+      return NextResponse.json(
+        { error: "Identifier already exists", identifierValue },
+        { status: 409 }
+      )
+    }
+
     const row = await createHzCubexIdentifier({
       organization_id: organizationId,
       section,
