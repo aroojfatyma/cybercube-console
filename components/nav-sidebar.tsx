@@ -215,7 +215,7 @@ const SidebarContent = memo(function SidebarContent({
       </div>
 
       {/* Navigation */}
-      <nav className="flex-1 space-y-6 overflow-y-auto p-4">
+      <nav className="flex-1 space-y-6 overflow-y-auto p-4 scrollbar-no-arrows">
         {navGroups
           .filter((group) =>
             group.items.some((item) => isInternal || isModuleAllowed(allowedByProduct, EASM_PRODUCT, item.moduleKey ?? "")),
