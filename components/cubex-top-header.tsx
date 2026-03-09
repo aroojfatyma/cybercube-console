@@ -1,21 +1,17 @@
 "use client"
 
-import Link from "next/link"
-import { Bell, Shield } from "lucide-react"
-import { Button } from "@/components/ui/button"
+import { Shield } from "lucide-react"
 import { PlatformSwitcher } from "@/components/platform-switcher"
 import { useOrganizations } from "@/hooks/use-organizations"
 import { useThreatHubUI } from "@/hooks/use-threat-hub-ui"
 import { OrganizationMultiSelect } from "@/components/organization-multi-select"
 import { ProfileMenu } from "@/components/profile-menu"
 import { HeaderHomeButton } from "@/components/header-home-button"
-import { useSelector } from "react-redux"
-import type { RootState } from "@/store"
+import { NotificationInboxPopover } from "@/components/notification-inbox-popover"
 
 export function CubeXTopHeader() {
   const { organizations, refetchOrganizations } = useOrganizations()
   const { selectedOrganizations, setSelectedOrganizations } = useThreatHubUI()
-  const unreadCount = useSelector((s: RootState) => s.notifications?.unreadCount ?? 0)
 
   return (
     <>
@@ -44,16 +40,7 @@ export function CubeXTopHeader() {
               onRefetch={refetchOrganizations}
             />
           </div>
-          <Button variant="ghost" size="icon" className="relative h-8 w-8 shrink-0" asChild>
-            <Link href="/global-settings/notifications" aria-label={`${unreadCount} notifications`}>
-              <Bell className="h-4 w-4" />
-              {unreadCount > 0 && (
-                <span className="absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-destructive px-1 text-[10px] font-medium text-destructive-foreground">
-                  {unreadCount > 99 ? "99+" : unreadCount}
-                </span>
-              )}
-            </Link>
-          </Button>
+          <NotificationInboxPopover />
           <ProfileMenu />
         </div>
       </header>

@@ -1,0 +1,159 @@
+"use client"
+
+import Link from "next/link"
+import { Bell, CheckCheck, Trash2, ExternalLink } from "lucide-react"
+import { Badge } from "@/components/ui/badge"
+import { Button } from "@/components/ui/button"
+import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from "@/components/ui/popover"
+import { ScrollArea } from "@/components/ui/scroll-area"
+import { useAppDispatch, useAppSelector } from "@/store/hooks"
+import {
+  markAllRead,
+  markAsRead,
+  markAsUnread,
+  removeNotification,
+  type NotificationItem,
+} from "@/store/slices/notificationsSlice"
+import { cn } from "@/lib/utils"
+
+const POPOVER_MAX_ITEMS = 15
+
+export function NotificationInboxPopover() {
+  const dispatch = useAppDispatch()
+  const items = useAppSelector((s) => s.notifications?.items ?? [])
+  const unreadCount = useAppSelector((s) => s.notifications?.unreadCount ?? 0)
+  const displayItems = items.slice(0, POPOVER_MAX_ITEMS)
+
+  return (
+    <Popover>
+      <PopoverTrigger asChild>
+        <Button
+          variant="ghost"
+          size="icon"
+          className="relative h-8 w-8 shrink-0"
+          aria-label={unreadCount > 0 ? `${unreadCount} unread notifications` : "Notifications"}
+        >
+          <Bell className="h-4 w-4" />
+          {unreadCount > 0 && (
+            <span className="absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-destructive px-1 text-[10px] font-medium text-destructive-foreground">
+              {unreadCount > 99 ? "99+" : unreadCount}
+            </span>
+          )}
+        </Button>
+      </PopoverTrigger>
+      <PopoverContent className="w-[380px] p-0" align="end" sideOffset={8}>
+        <div className="border-b px-4 py-3">
+          <div className="flex items-center justify-between">
+            <h3 className="font-semibold text-sm">Notifications</h3>
+            {unreadCount > 0 && (
+              <Button
+                variant="ghost"
+                size="sm"
+                className="h-7 text-xs"
+                onClick={() => dispatch(markAllRead())}
+              >
+                <CheckCheck className="mr-1.5 h-3.5 w-3.5" />
+                Mark all read
+              </Button>
+            )}
+          </div>
+        </div>
+        <ScrollArea className="h-[min(60vh,320px)]">
+          <div className="p-2">
+            {displayItems.length === 0 ? (
+              <div className="py-8 text-center text-sm text-muted-foreground">
+                No notifications yet.
+              </div>
+            ) : (
+              <ul className="space-y-0.5">
+                {displayItems.map((item) => (
+                  <PopoverNotificationRow
+                    key={item.id}
+                    item={item}
+                    onMarkRead={() => dispatch(markAsRead(item.id))}
+                    onMarkUnread={() => dispatch(markAsUnread(item.id))}
+                    onDelete={() => dispatch(removeNotification(item.id))}
+                  />
+                ))}
+              </ul>
+            )}
+          </div>
+        </ScrollArea>
+        <div className="border-t p-2">
+          <Button variant="ghost" size="sm" className="w-full justify-center text-xs" asChild>
+            <Link href="/global-settings/notifications">
+              <ExternalLink className="mr-1.5 h-3.5 w-3.5" />
+              Notification settings
+            </Link>
+          </Button>
+        </div>
+      </PopoverContent>
+    </Popover>
+  )
+}
+
+function PopoverNotificationRow({
+  item,
+  onMarkRead,
+  onMarkUnread,
+  onDelete,
+}: {
+  item: NotificationItem
+  onMarkRead: () => void
+  onMarkUnread: () => void
+  onDelete: () => void
+}) {
+  const platform = item.platform ?? null
+  const title = item.eventName ?? item.title ?? "Notification"
+  const org = item.organizationName ?? ""
+  const time = item.receivedAt
+    ? new Date(item.receivedAt).toLocaleString(undefined, { dateStyle: "short", timeStyle: "short" })
+    : ""
+
+  return (
+    <li
+      className={cn(
+        "group rounded-md px-2 py-2 transition-colors hover:bg-muted/50",
+        !item.read && "bg-primary/5"
+      )}
+    >
+      <div className="flex gap-2">
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center gap-2 flex-wrap">
+            {platform && (
+              <Badge variant={platform === "CubeX" ? "default" : "secondary"} className="text-[10px] font-normal shrink-0">
+                {platform}
+              </Badge>
+            )}
+            <span className={cn("text-sm font-medium truncate", !item.read && "text-foreground")}>
+              {title}
+            </span>
+          </div>
+          {(org || time) && (
+            <p className="text-xs text-muted-foreground mt-0.5 truncate">
+              {org && time ? `${org} · ${time}` : org || time}
+            </p>
+          )}
+        </div>
+        <div className="flex shrink-0 items-start gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity">
+          {item.read ? (
+            <Button variant="ghost" size="icon" className="h-7 w-7" onClick={onMarkUnread} aria-label="Mark unread">
+              <CheckCheck className="h-3.5 w-3.5" />
+            </Button>
+          ) : (
+            <Button variant="ghost" size="icon" className="h-7 w-7" onClick={onMarkRead} aria-label="Mark read">
+              <CheckCheck className="h-3.5 w-3.5" />
+            </Button>
+          )}
+          <Button variant="ghost" size="icon" className="h-7 w-7 text-destructive hover:text-destructive" onClick={onDelete} aria-label="Delete">
+            <Trash2 className="h-3.5 w-3.5" />
+          </Button>
+        </div>
+      </div>
+    </li>
+  )
+}

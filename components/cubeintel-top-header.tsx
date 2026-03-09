@@ -1,17 +1,12 @@
 "use client"
 
-import Link from "next/link"
-import { Bell, Database } from "lucide-react"
-import { useSelector } from "react-redux"
-import { Button } from "@/components/ui/button"
+import { Database } from "lucide-react"
 import { PlatformSwitcher } from "@/components/platform-switcher"
 import { ProfileMenu } from "@/components/profile-menu"
 import { HeaderHomeButton } from "@/components/header-home-button"
-import type { RootState } from "@/store"
+import { NotificationInboxPopover } from "@/components/notification-inbox-popover"
 
 export function CubeIntelTopHeader() {
-  const unreadCount = useSelector((s: RootState) => s.notifications?.unreadCount ?? 0)
-
   return (
     <>
       <header className="fixed left-0 right-0 top-0 z-30 flex h-14 items-center justify-between border-b border-border bg-card px-2 sm:px-4 md:left-64">
@@ -31,16 +26,7 @@ export function CubeIntelTopHeader() {
         </div>
 
         <div className="flex items-center justify-end gap-1 sm:gap-2 shrink-0">
-          <Button variant="ghost" size="icon" className="relative h-8 w-8 shrink-0" asChild>
-            <Link href="/cubeintel/notifications" aria-label={`${unreadCount} notifications`}>
-              <Bell className="h-4 w-4" />
-              {unreadCount > 0 && (
-                <span className="absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-destructive px-1 text-[10px] font-medium text-destructive-foreground">
-                  {unreadCount > 99 ? "99+" : unreadCount}
-                </span>
-              )}
-            </Link>
-          </Button>
+          <NotificationInboxPopover />
           <ProfileMenu />
         </div>
       </header>
