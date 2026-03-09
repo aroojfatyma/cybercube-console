@@ -15,6 +15,14 @@ export const API_CONFIG = {
   /** jobs-server: scans API (GET/DELETE /scans, run-by-targets, jobs). Override with JOBS_SERVER_URL. */
   scansApiBaseURL: process.env.JOBS_SERVER_URL || 'http://13.49.137.39:3000',
   timeout: 180000, // 3 minutes
+  /**
+   * drp-be Socket.IO notifications namespace URL.
+   * Connect with socket.io-client: io(API_CONFIG.notificationsSocketURL)
+   */
+  get notificationsSocketURL(): string {
+    const base = this.baseURL.replace(/\/$/, '')
+    return `${base}/notifications`
+  },
 }
 
 /**
