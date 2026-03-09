@@ -1,5 +1,6 @@
 import { createSlice, PayloadAction } from '@reduxjs/toolkit'
 import type { NotifyPayload } from '@/types/notifications-socket'
+import type { NotificationPlatform } from '@/types/notification-center'
 
 const MAX_RECENT = 50
 
@@ -7,6 +8,13 @@ export type NotificationItem = NotifyPayload & {
   id: string
   receivedAt: string
   read: boolean
+  /** Notification Center inbox fields (when present) */
+  platform?: NotificationPlatform
+  eventName?: string
+  organizationName?: string
+  subjectType?: string
+  subjectIdOrUrl?: string
+  deepLink?: string
 }
 
 type NotificationsState = {
@@ -23,7 +31,7 @@ export const notificationsSlice = createSlice({
   name: 'notifications',
   initialState,
   reducers: {
-    addNotification: (state, action: PayloadAction<NotifyPayload>) => {
+    addNotification: (state, action: PayloadAction<NotifyPayload & Partial<Pick<NotificationItem, 'platform' | 'eventName' | 'organizationName' | 'subjectType' | 'subjectIdOrUrl' | 'deepLink'>>>) => {
       const payload = action.payload
       const item: NotificationItem = {
         ...payload,
@@ -38,9 +46,37 @@ export const notificationsSlice = createSlice({
       state.items.forEach((i) => { i.read = true })
       state.unreadCount = 0
     },
+    markAsRead: (state, action: PayloadAction<string>) => {
+      const item = state.items.find((i) => i.id === action.payload)
+      if (item && !item.read) {
+        item.read = true
+        state.unreadCount = Math.max(0, state.unreadCount - 1)
+      }
+    },
+    markAsUnread: (state, action: PayloadAction<string>) => {
+      const item = state.items.find((i) => i.id === action.payload)
+      if (item && item.read) {
+        item.read = false
+        state.unreadCount += 1
+      }
+    },
+    removeNotification: (state, action: PayloadAction<string>) => {
+      const item = state.items.find((i) => i.id === action.payload)
+      if (item) {
+        if (!item.read) state.unreadCount = Math.max(0, state.unreadCount - 1)
+        state.items = state.items.filter((i) => i.id !== action.payload)
+      }
+    },
     clearNotifications: () => initialState,
   },
 })
 
-export const { addNotification, markAllRead, clearNotifications } = notificationsSlice.actions
+export const {
+  addNotification,
+  markAllRead,
+  markAsRead,
+  markAsUnread,
+  removeNotification,
+  clearNotifications,
+} = notificationsSlice.actions
 export default notificationsSlice.reducer
