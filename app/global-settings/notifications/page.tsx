@@ -161,10 +161,16 @@ export default function GlobalNotificationsPage() {
 
       <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-6">
         <TabsList className="h-11 rounded-lg border bg-muted/30 p-1 gap-1 w-full sm:w-auto flex flex-wrap">
-          <TabsTrigger value="settings" className="rounded-md px-4 data-[state=active]:bg-background data-[state=active]:shadow-sm">
+          <TabsTrigger
+            value="settings"
+            className="rounded-md px-4 data-[state=active]:bg-background data-[state=active]:shadow-sm data-[state=active]:border data-[state=active]:border-border data-[state=active]:font-semibold data-[state=active]:text-foreground"
+          >
             Notification Settings
           </TabsTrigger>
-          <TabsTrigger value="preferences" className="rounded-md px-4 data-[state=active]:bg-background data-[state=active]:shadow-sm">
+          <TabsTrigger
+            value="preferences"
+            className="rounded-md px-4 data-[state=active]:bg-background data-[state=active]:shadow-sm data-[state=active]:border data-[state=active]:border-border data-[state=active]:font-semibold data-[state=active]:text-foreground"
+          >
             My Notifications
           </TabsTrigger>
         </TabsList>
