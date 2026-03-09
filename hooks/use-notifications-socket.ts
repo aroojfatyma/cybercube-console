@@ -47,7 +47,7 @@ export function useNotificationsSocket(enabled: boolean = true) {
 
       const socket = io(url, {
         path: "/socket.io",
-        transports: ["websocket", "polling"],
+        transports: ["websocket"],
         reconnection: true,
         reconnectionAttempts: 5,
         reconnectionDelay: 1000,
