@@ -1,15 +1,14 @@
 "use client"
 
 import { memo } from "react"
-import { Bell, Eye } from "lucide-react"
-import { Badge } from "@/components/ui/badge"
-import { Button } from "@/components/ui/button"
+import { Eye } from "lucide-react"
 import { useOrganizations } from "@/hooks/use-organizations"
 import { useCubeSightUI } from "@/hooks/use-cubesight-ui"
 import { PlatformSwitcher } from "@/components/platform-switcher"
 import { ProfileMenu } from "@/components/profile-menu"
 import { HeaderHomeButton } from "@/components/header-home-button"
 import { OrganizationMultiSelect } from "@/components/organization-multi-select"
+import { NotificationInboxPopover } from "@/components/notification-inbox-popover"
 
 export const TopHeader = memo(function TopHeader() {
   const { organizations, refetchOrganizations } = useOrganizations()
@@ -44,12 +43,7 @@ export const TopHeader = memo(function TopHeader() {
               onRefetch={refetchOrganizations}
             />
           </div>
-          <Button variant="ghost" size="icon" className="relative h-8 w-8 flex-shrink-0">
-            <Bell className="h-4 w-4" />
-            <Badge className="absolute -right-1 -top-1 h-4 w-4 rounded-full bg-destructive p-0 text-[10px]">
-              3
-            </Badge>
-          </Button>
+          <NotificationInboxPopover />
           <ProfileMenu />
         </div>
       </header>

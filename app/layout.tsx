@@ -9,6 +9,7 @@ import { CubeSightUIProvider } from "@/hooks/use-cubesight-ui"
 import { AuthProvider } from "@/contexts/auth-context"
 import { AuthGuard } from "@/components/auth/auth-guard"
 import { ReduxProvider } from "@/components/providers/redux-provider"
+import { NotificationsSocketProvider } from "@/components/notifications-socket-provider"
 import { CacheWarmup } from "@/components/cache-warmup"
 import { Toaster } from "@/components/ui/sonner"
 import "./globals.css"
@@ -66,6 +67,7 @@ export default function RootLayout({
           <ReduxProvider>
             <AuthProvider>
               <AuthGuard>
+                <NotificationsSocketProvider />
                 <OrganizationsProvider>
                   <CubeSightUIProvider>
                     <CacheWarmup>
