@@ -19,28 +19,9 @@
 
   position: relative;
   min-height: 100vh;
-  background:
-    radial-gradient(ellipse at 20% 20%, color-mix(in oklch, var(--primary) 15%, transparent) 0%, transparent 50%),
-    radial-gradient(ellipse at 80% 80%, color-mix(in oklch, var(--primary) 12%, transparent) 0%, transparent 50%),
-    radial-gradient(ellipse at 50% 50%, color-mix(in oklch, var(--primary) 8%, transparent) 0%, transparent 60%),
-    var(--tl-bg);
+  background: var(--tl-bg);
   padding: 20px 24px;
   margin: -1.5rem -1.5rem -2rem;
-}
-
-.threat-landscape-dashboard .grid-overlay {
-  position: absolute;
-  top: 0;
-  left: 0;
-  width: 100%;
-  height: 100%;
-  background-image:
-    linear-gradient(color-mix(in oklch, var(--primary) 3%, transparent) 1px, transparent 1px),
-    linear-gradient(90deg, color-mix(in oklch, var(--primary) 3%, transparent) 1px, transparent 1px);
-  background-size: 50px 50px;
-  pointer-events: none;
-  z-index: 0;
-  border-radius: 0;
 }
 
 .threat-landscape-dashboard .bg-particles {
@@ -201,18 +182,11 @@
 .threat-landscape-dashboard .kpi-card:hover {
   transform: translateY(-4px);
   border-color: var(--tl-accent-primary);
-  box-shadow: 0 10px 40px color-mix(in oklch, var(--primary) 25%, transparent);
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.16);
 }
 
 .threat-landscape-dashboard .kpi-glow {
-  position: absolute;
-  width: 80px;
-  height: 80px;
-  border-radius: 50%;
-  filter: blur(40px);
-  opacity: 0.4;
-  top: -20px;
-  right: -20px;
+  display: none;
 }
 
 .threat-landscape-dashboard .kpi-glow.red { background: var(--tl-accent-red); }
@@ -243,12 +217,25 @@
   flex-direction: column;
   gap: 2px;
   flex: 1;
+  min-width: 0;
+}
+
+.threat-landscape-dashboard .kpi-value-wrap {
+  min-width: 0;
 }
 
 .threat-landscape-dashboard .kpi-value {
   font-size: 24px;
   font-weight: 700;
   color: var(--tl-text-primary);
+}
+
+.threat-landscape-dashboard .kpi-value-wrap.entity-value .kpi-value {
+  display: block;
+  font-size: 18px;
+  line-height: 1.15;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 .threat-landscape-dashboard .kpi-label {
@@ -275,8 +262,17 @@
 
 .threat-landscape-dashboard .kpi-claims {
   font-size: 11px;
-  color: var(--tl-accent-cyan);
+  color: #7C5BC8;
   font-weight: 500;
+  margin-top: 2px;
+}
+
+.threat-landscape-dashboard .kpi-card.entity-card {
+  align-items: center;
+}
+
+.threat-landscape-dashboard .kpi-card.entity-card .kpi-data {
+  justify-content: center;
 }
 
 .threat-landscape-dashboard .main-content {
@@ -338,6 +334,22 @@
 .threat-landscape-dashboard .dot.orange { background: var(--tl-accent-orange); box-shadow: 0 0 10px var(--tl-accent-orange); }
 .threat-landscape-dashboard .dot.purple { background: var(--tl-accent-purple); box-shadow: 0 0 10px var(--tl-accent-purple); }
 
+.threat-landscape-dashboard .floating-cards.left .float-card:first-child .dot,
+.threat-landscape-dashboard .floating-cards.right .float-card:nth-child(2) .dot {
+  background: #7c5bc8;
+  box-shadow: 0 0 10px #7c5bc8;
+}
+
+.threat-landscape-dashboard .floating-cards.right .float-card:first-child .dot {
+  background: #7C5BC8;
+  box-shadow: 0 0 10px #7C5BC8;
+}
+
+.threat-landscape-dashboard .floating-cards.left .float-card:nth-child(2) .dot {
+  background: #7C5BC8;
+  box-shadow: 0 0 10px #7C5BC8;
+}
+
 .threat-landscape-dashboard .mini-bars {
   flex: 1;
   display: flex;
@@ -368,7 +380,7 @@
 
 .threat-landscape-dashboard .mini-bar-fill {
   height: 100%;
-  background: linear-gradient(90deg, var(--tl-accent-cyan), var(--tl-accent-purple));
+  background: #7c5bc8;
   border-radius: 3px;
   transition: width 1s ease;
 }
@@ -410,11 +422,11 @@
   transition: width 1s ease;
 }
 
-.threat-landscape-dashboard .industry-bar-fill.purple { background: linear-gradient(90deg, #a855f7, #c084fc); }
-.threat-landscape-dashboard .industry-bar-fill.blue { background: linear-gradient(90deg, #6366f1, #818cf8); }
-.threat-landscape-dashboard .industry-bar-fill.cyan { background: linear-gradient(90deg, #22d3ee, #67e8f9); }
-.threat-landscape-dashboard .industry-bar-fill.green { background: linear-gradient(90deg, #10b981, #34d399); }
-.threat-landscape-dashboard .industry-bar-fill.orange { background: linear-gradient(90deg, #f97316, #fb923c); }
+.threat-landscape-dashboard .industry-bar-fill.purple { background: #7C5BC8; }
+.threat-landscape-dashboard .industry-bar-fill.blue { background: #7C5BC8; }
+.threat-landscape-dashboard .industry-bar-fill.cyan { background: #7C5BC8; }
+.threat-landscape-dashboard .industry-bar-fill.green { background: #7C5BC8; }
+.threat-landscape-dashboard .industry-bar-fill.orange { background: #7C5BC8; }
 
 .threat-landscape-dashboard .pie-container {
   flex: 1;
@@ -454,14 +466,14 @@
 
 .threat-landscape-dashboard .activity-bar {
   height: 4px;
-  background: rgba(239, 68, 68, 0.15);
+  background: color-mix(in oklch, var(--primary) 12%, transparent);
   border-radius: 2px;
   overflow: hidden;
 }
 
 .threat-landscape-dashboard .activity-bar div {
   height: 100%;
-  background: linear-gradient(90deg, var(--tl-accent-red), var(--tl-accent-orange));
+  background: #7c5bc8;
   border-radius: 2px;
 }
 
@@ -665,7 +677,7 @@
 }
 
 .threat-landscape-dashboard .tooltip-country { font-size: 14px; font-weight: 600; color: var(--foreground); margin-bottom: 6px; }
-.threat-landscape-dashboard .tooltip-count { font-size: 20px; font-weight: 700; color: var(--tl-accent-cyan); margin-bottom: 2px; }
+.threat-landscape-dashboard .tooltip-count { font-size: 20px; font-weight: 700; color: #7C5BC8; margin-bottom: 2px; }
 .threat-landscape-dashboard .tooltip-label { font-size: 11px; color: var(--tl-text-muted); }
 
 /* Smaller tooltip for Attack Type Distribution card */
@@ -685,7 +697,7 @@
   align-items: baseline;
   gap: 4px;
 }
-.threat-landscape-dashboard .attacks-over-time-tooltip .tooltip-count { font-size: 13px; font-weight: 700; color: var(--tl-accent-cyan); margin: 0; }
+.threat-landscape-dashboard .attacks-over-time-tooltip .tooltip-count { font-size: 13px; font-weight: 700; color: #7C5BC8; margin: 0; }
 .threat-landscape-dashboard .attacks-over-time-tooltip .tooltip-label { font-size: 9px; color: var(--tl-text-muted); margin: 0; }
 
 /* Pie chart legend below the donut */
@@ -767,6 +779,12 @@
   letter-spacing: 0.5px;
 }
 
+.threat-landscape-dashboard .table-section th:nth-child(2),
+.threat-landscape-dashboard .table-section td:nth-child(2) {
+  width: 156px;
+  min-width: 156px;
+}
+
 .threat-landscape-dashboard .table-section td {
   padding: 14px 16px;
   font-size: 13px;
@@ -790,11 +808,19 @@
 .threat-landscape-dashboard .actor { color: var(--tl-accent-primary); font-weight: 500; }
 
 .threat-landscape-dashboard .badge {
-  display: inline-block;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   padding: 4px 10px;
   border-radius: 6px;
   font-size: 11px;
   font-weight: 500;
+  min-width: 110px;
+  max-width: 140px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  text-align: center;
 }
 
 .threat-landscape-dashboard .badge.breach { background: rgba(239, 68, 68, 0.15); color: #ff6b6b; }
