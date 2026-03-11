@@ -430,6 +430,8 @@ export default function ThreatsHubPage() {
   const [bulkTakedownError, setBulkTakedownError] = useState<string | null>(null)
   const [isBulkRequestingTakedown, setIsBulkRequestingTakedown] = useState(false)
   const [sidePanelStatusLoading, setSidePanelStatusLoading] = useState<'close' | 'reopen' | null>(null)
+  const [removingScreenshot, setRemovingScreenshot] = useState(false)
+  const [removingAttachment, setRemovingAttachment] = useState(false)
   const [isGeneratingIncidentReport, setIsGeneratingIncidentReport] = useState(false)
   const [notes, setNotes] = useState<any[]>([])
   const [isLoadingNotes, setIsLoadingNotes] = useState(false)
@@ -1058,6 +1060,54 @@ export default function ThreatsHubPage() {
       toast({ title: "Error", description: err?.message || "Failed to set status", variant: "destructive" })
     } finally {
       setSidePanelStatusLoading(null)
+    }
+  }
+
+  const handleRemoveScreenshot = async (incidentId: string) => {
+    if (removingScreenshot) return
+    setRemovingScreenshot(true)
+    try {
+      const response = await apiClient.patch(
+        `/organizations/threat/${encodeURIComponent(incidentId)}`,
+        { screenshot: null },
+        undefined,
+        true,
+      )
+      if (response.error) {
+        toast({ title: "Error", description: response.error || "Failed to remove screenshot", variant: "destructive" })
+        return
+      }
+      toast({ title: "Screenshot removed", description: "Evidence screenshot has been removed." })
+      await refetch()
+      await new Promise((resolve) => setTimeout(resolve, 300))
+    } catch (err: any) {
+      toast({ title: "Error", description: err?.message || "Failed to remove screenshot", variant: "destructive" })
+    } finally {
+      setRemovingScreenshot(false)
+    }
+  }
+
+  const handleRemoveAttachment = async (incidentId: string) => {
+    if (removingAttachment) return
+    setRemovingAttachment(true)
+    try {
+      const response = await apiClient.patch(
+        `/organizations/threat/${encodeURIComponent(incidentId)}`,
+        { attachment: null },
+        undefined,
+        true,
+      )
+      if (response.error) {
+        toast({ title: "Error", description: response.error || "Failed to remove attachment", variant: "destructive" })
+        return
+      }
+      toast({ title: "Attachment removed", description: "Attachment has been removed." })
+      await refetch()
+      await new Promise((resolve) => setTimeout(resolve, 300))
+    } catch (err: any) {
+      toast({ title: "Error", description: err?.message || "Failed to remove attachment", variant: "destructive" })
+    } finally {
+      setRemovingAttachment(false)
     }
   }
 
@@ -2525,7 +2575,32 @@ export default function ThreatsHubPage() {
                 </div>
 
                 <div className="space-y-3">
-                  <p className="text-sm font-semibold text-foreground">Evidence</p>
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="text-sm font-semibold text-foreground">Evidence</p>
+                    {canEditIncident &&
+                      selectedIncident.screenshots?.some(
+                        (s) => s && s !== "/placeholder.jpg"
+                      ) && (
+                        <Tooltip>
+                          <TooltipTrigger asChild>
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              className="h-8 w-8 shrink-0 p-0 text-red-500 hover:bg-red-500/10 hover:text-red-600"
+                              onClick={() => handleRemoveScreenshot(selectedIncident.id)}
+                              disabled={removingScreenshot}
+                            >
+                              {removingScreenshot ? (
+                                <Loader2 className="h-4 w-4 animate-spin" />
+                              ) : (
+                                <Trash2 className="h-4 w-4" />
+                              )}
+                            </Button>
+                          </TooltipTrigger>
+                          <TooltipContent>Remove screenshot</TooltipContent>
+                        </Tooltip>
+                      )}
+                  </div>
                   <button
                     type="button"
                     onClick={() => {
@@ -2630,6 +2705,26 @@ export default function ThreatsHubPage() {
                             >
                               Open
                             </Button>
+                            {canEditIncident && (
+                              <Tooltip>
+                                <TooltipTrigger asChild>
+                                  <Button
+                                    size="sm"
+                                    variant="ghost"
+                                    className="h-8 w-8 shrink-0 p-0 text-red-500 hover:bg-red-500/10 hover:text-red-600"
+                                    onClick={() => handleRemoveAttachment(selectedIncident.id)}
+                                    disabled={removingAttachment}
+                                  >
+                                    {removingAttachment ? (
+                                      <Loader2 className="h-4 w-4 animate-spin" />
+                                    ) : (
+                                      <Trash2 className="h-4 w-4" />
+                                    )}
+                                  </Button>
+                                </TooltipTrigger>
+                                <TooltipContent>Remove attachment</TooltipContent>
+                              </Tooltip>
+                            )}
                           </div>
                         )
                       })}
