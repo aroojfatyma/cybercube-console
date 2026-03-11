@@ -13,6 +13,8 @@ export type NotificationItem = NotifyPayload & {
   eventName?: string
   /** Backend eventKey for template lookup (e.g. HIGH_SEVERITY_INCIDENT) */
   eventKey?: string
+  /** Organization ID from API (numeric); resolve to organizationName via me/organizations list */
+  orgId?: number
   organizationName?: string
   subjectType?: string
   subjectIdOrUrl?: string

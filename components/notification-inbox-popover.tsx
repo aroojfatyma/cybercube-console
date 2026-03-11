@@ -21,6 +21,7 @@ import {
 } from "@/store/slices/notificationsSlice"
 import { apiClient } from "@/lib/api-client"
 import { useNotificationInbox } from "@/hooks/use-notification-inbox"
+import { useNotificationMeOrganizations } from "@/hooks/use-notification-me-organizations"
 import {
   NOTIFICATION_MESSAGE_TEMPLATES,
   EVENT_KEY_TO_TEMPLATE_EVENT,
@@ -39,7 +40,10 @@ function normalizeEventKey(s: string): string {
 }
 
 /** Get in-app message from template for this notification, with variables substituted from payload and item */
-function getMessageForNotification(item: NotificationItem): string | null {
+function getMessageForNotification(
+  item: NotificationItem,
+  overrides?: { organizationName?: string }
+): string | null {
   const platform = item.platform
   if (!platform) return null
 
@@ -50,7 +54,7 @@ function getMessageForNotification(item: NotificationItem): string | null {
       ? rawSeverity.charAt(0) + rawSeverity.slice(1).toLowerCase()
       : rawSeverity
   const source = (payload.source as string) || "scan"
-  const org = item.organizationName || "—"
+  const org = overrides?.organizationName ?? item.organizationName ?? "—"
   const subId = item.subjectIdOrUrl || "—"
 
   let templateEvent: string | null = null
@@ -95,8 +99,15 @@ export function NotificationInboxPopover() {
     limit: POPOVER_MAX_ITEMS,
     refetchOnMount: false,
   })
+  const { organizations: meOrgs } = useNotificationMeOrganizations()
   const items = useAppSelector((s) => s.notifications?.items ?? [])
   const unreadCount = useAppSelector((s) => s.notifications?.unreadCount ?? 0)
+
+  const orgIdToName = useMemo(() => {
+    const m = new Map<number, string>()
+    for (const o of meOrgs) m.set(o.id, o.brandName)
+    return m
+  }, [meOrgs])
 
   const handleOpenChange = useCallback((open: boolean) => {
     if (open) refetchInbox()
@@ -166,6 +177,7 @@ export function NotificationInboxPopover() {
                   <PopoverNotificationRow
                     key={item.id}
                     item={item}
+                    orgIdToName={orgIdToName}
                     onMarkRead={() => handleMarkRead(item.id)}
                     onMarkUnread={() => dispatch(markAsUnread(item.id))}
                     onDelete={() => handleDelete(item.id)}
@@ -190,22 +202,29 @@ export function NotificationInboxPopover() {
 
 function PopoverNotificationRow({
   item,
+  orgIdToName,
   onMarkRead,
   onMarkUnread,
   onDelete,
 }: {
   item: NotificationItem
+  orgIdToName: Map<number, string>
   onMarkRead: () => void
   onMarkUnread: () => void
   onDelete: () => void
 }) {
   const platform = item.platform ?? null
   const title = item.eventName ?? item.title ?? "Notification"
-  const org = item.organizationName ?? ""
+  const resolvedOrgName =
+    (item.organizationName ||
+      (item.orgId != null ? orgIdToName.get(item.orgId) : undefined)) ??
+    ""
   const time = item.receivedAt
     ? new Date(item.receivedAt).toLocaleString(undefined, { dateStyle: "short", timeStyle: "short" })
     : ""
-  const message = getMessageForNotification(item)
+  const message = getMessageForNotification(item, {
+    organizationName: resolvedOrgName ? resolvedOrgName : undefined,
+  })
 
   return (
     <li

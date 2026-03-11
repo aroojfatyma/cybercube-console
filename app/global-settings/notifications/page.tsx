@@ -95,6 +95,11 @@ export default function GlobalNotificationsPage() {
   } = useNotificationInbox({ limit: 50 })
 
   const eventsForCurrentPlatform = eventsByPlatform[platform] ?? []
+  const orgIdToName = useMemo(() => {
+    const m = new Map<number, string>()
+    for (const o of meOrgs) m.set(o.id, o.brandName)
+    return m
+  }, [meOrgs])
   const orgOptions = useMemo(() => {
     const list = meOrgs.map((o) => ({ id: String(o.id), name: o.brandName }))
     if (isInternal) return [{ id: ALL_ORGANIZATIONS_VALUE, name: "All Organizations" }, ...list]
@@ -709,11 +714,17 @@ export default function GlobalNotificationsPage() {
                             {item.eventName ?? item.subjectType ?? "Notification"}
                           </span>
                         </div>
-                        {(item.subjectIdOrUrl || item.organizationName) && (
-                          <p className="text-xs text-muted-foreground mt-0.5 truncate">
-                            {[item.organizationName, item.subjectIdOrUrl].filter(Boolean).join(" · ")}
-                          </p>
-                        )}
+                        {(() => {
+                          const resolvedOrg =
+                            item.organizationName ||
+                            (item.orgId != null ? orgIdToName.get(item.orgId) : undefined)
+                          if (!item.subjectIdOrUrl && !resolvedOrg) return null
+                          return (
+                            <p className="text-xs text-muted-foreground mt-0.5 truncate">
+                              {[resolvedOrg, item.subjectIdOrUrl].filter(Boolean).join(" · ")}
+                            </p>
+                          )
+                        })()}
                         <p className="text-xs text-muted-foreground mt-0.5">
                           {item.receivedAt ? new Date(item.receivedAt).toLocaleString(undefined, { dateStyle: "short", timeStyle: "short" }) : ""}
                         </p>
