@@ -157,7 +157,10 @@ export interface NotificationMessageTemplate {
   message: string
 }
 
-/** Sample in-app notification templates (title + message with variables) */
+/**
+ * Official in-app notification templates (Product, Event, Title, Message with variables).
+ * Used in the notification inbox popover to resolve message text from event name.
+ */
 export const NOTIFICATION_MESSAGE_TEMPLATES: NotificationMessageTemplate[] = [
   {
     product: "CubeX",
@@ -196,6 +199,18 @@ export const NOTIFICATION_MESSAGE_TEMPLATES: NotificationMessageTemplate[] = [
     message: "{user_name} added a new comment on {incident_id} related to {org_name}.",
   },
   {
+    product: "CubeX",
+    event: "New Takedown Request Submitted",
+    notificationTitle: "New Takedown Request Submitted",
+    message: "A new takedown request related to {org_name} has been submitted.",
+  },
+  {
+    product: "CubeX",
+    event: "Incident Moved to Work in Progress",
+    notificationTitle: "Incident Moved to Work in Progress",
+    message: "An incident related to {org_name} has been moved to work in progress.",
+  },
+  {
     product: "CubeSight",
     event: "New Issue Detected",
     notificationTitle: "New Issue Detected",
@@ -226,3 +241,25 @@ export const NOTIFICATION_MESSAGE_TEMPLATES: NotificationMessageTemplate[] = [
     message: "A new threat claim related to {attack_category} targeting {industry} in {country} has been identified.",
   },
 ]
+
+/**
+ * Map backend eventKey to template event name for message lookup.
+ * Enables correct template matching when API sends eventKey (e.g. HIGH_SEVERITY_INCIDENT) not title.
+ */
+export const EVENT_KEY_TO_TEMPLATE_EVENT: Record<string, string> = {
+  NEW_INCIDENT_DETECTED: "New Incident Detected",
+  HIGH_SEVERITY_INCIDENT: "New Incident Detected",
+  INCIDENT_AWAITING_FEEDBACK: "New Incident Detected",
+  INCIDENT_MOVED_TO_WIP: "Incident Moved to Work in Progress",
+  TAKEDOWN_COMPLETED: "Takedown Completed",
+  NEW_TAKEDOWN_REQUEST: "New Takedown Request Submitted",
+  INCIDENT_CLOSED: "Incident Closed",
+  NEW_COMMENT_ADDED: "New Comment",
+  NEW_LEAKS_FOUND: "New Leaks Found",
+  NEW_ASSET_DISCOVERED: "New Asset Discovered",
+  NEW_ISSUE_IDENTIFIED: "New Issue Detected",
+  HIGH_SEVERITY_ISSUE: "New Issue Detected",
+  ISSUE_RESOLVED: "Issue Resolved",
+  NEW_ASSIGNMENT: "New Assignment",
+  NEW_CLAIMS: "New Claims",
+}

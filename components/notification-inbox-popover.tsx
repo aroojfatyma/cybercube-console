@@ -21,12 +21,15 @@ import {
 } from "@/store/slices/notificationsSlice"
 import { apiClient } from "@/lib/api-client"
 import { useNotificationInbox } from "@/hooks/use-notification-inbox"
-import { NOTIFICATION_MESSAGE_TEMPLATES } from "@/types/notification-center"
+import {
+  NOTIFICATION_MESSAGE_TEMPLATES,
+  EVENT_KEY_TO_TEMPLATE_EVENT,
+} from "@/types/notification-center"
 import { cn } from "@/lib/utils"
 
 const POPOVER_MAX_ITEMS = 15
 
-/** Normalize event name for matching template (e.g. "New issue identified" -> "new issue") */
+/** Normalize event name for fallback template matching (e.g. "New issue identified" -> "new issue") */
 function normalizeEventKey(s: string): string {
   return s
     .toLowerCase()
@@ -35,33 +38,53 @@ function normalizeEventKey(s: string): string {
     .trim()
 }
 
-/** Get in-app message from template for this notification, with variables substituted */
+/** Get in-app message from template for this notification, with variables substituted from payload and item */
 function getMessageForNotification(item: NotificationItem): string | null {
   const platform = item.platform
-  const eventName = item.eventName ?? item.title ?? ""
-  if (!platform || !eventName) return null
+  if (!platform) return null
 
-  const key = normalizeEventKey(eventName)
-  const template = NOTIFICATION_MESSAGE_TEMPLATES.find((t) => {
-    if (t.product !== platform) return false
-    const tKey = normalizeEventKey(t.event)
-    return tKey === key || tKey.includes(key) || key.includes(tKey)
-  })
+  const payload = item.payload ?? {}
+  const rawSeverity = (payload.severity as string) || "High"
+  const severity =
+    rawSeverity.length > 1 && rawSeverity === rawSeverity.toUpperCase()
+      ? rawSeverity.charAt(0) + rawSeverity.slice(1).toLowerCase()
+      : rawSeverity
+  const source = (payload.source as string) || "scan"
+  const org = item.organizationName || "—"
+  const subId = item.subjectIdOrUrl || "—"
+
+  let templateEvent: string | null = null
+  if (item.eventKey && EVENT_KEY_TO_TEMPLATE_EVENT[item.eventKey]) {
+    templateEvent = EVENT_KEY_TO_TEMPLATE_EVENT[item.eventKey]
+  }
+  if (!templateEvent) {
+    const eventName = item.eventName ?? item.title ?? ""
+    if (!eventName) return null
+    const key = normalizeEventKey(eventName)
+    const t = NOTIFICATION_MESSAGE_TEMPLATES.find((t) => {
+      if (t.product !== platform) return false
+      const tKey = normalizeEventKey(t.event)
+      return tKey === key || tKey.includes(key) || key.includes(tKey)
+    })
+    if (!t) return null
+    templateEvent = t.event
+  }
+
+  const template = NOTIFICATION_MESSAGE_TEMPLATES.find(
+    (t) => t.product === platform && t.event === templateEvent
+  )
   if (!template) return null
 
   let msg = template.message
-  const org = item.organizationName ?? ""
-  const subId = item.subjectIdOrUrl ?? ""
-
-  msg = msg.replace(/\{org_name\}/g, org || "—")
-  msg = msg.replace(/\{severity\}/g, "High")
-  msg = msg.replace(/\{incident_id\}/g, subId || "—")
-  msg = msg.replace(/\{issue_id\}/g, subId || "—")
+  msg = msg.replace(/\{org_name\}/g, org)
+  msg = msg.replace(/\{severity\}/g, severity)
+  msg = msg.replace(/\{incident_id\}/g, subId)
+  msg = msg.replace(/\{issue_id\}/g, subId)
   msg = msg.replace(/\{user_name\}/g, "A user")
-  msg = msg.replace(/\{source\}/g, "scan")
-  msg = msg.replace(/\{attack_category\}/g, "—")
-  msg = msg.replace(/\{industry\}/g, "—")
-  msg = msg.replace(/\{country\}/g, "—")
+  msg = msg.replace(/\{source\}/g, source)
+  msg = msg.replace(/\{attack_category\}/g, (payload.attack_category as string) || "—")
+  msg = msg.replace(/\{industry\}/g, (payload.industry as string) || "—")
+  msg = msg.replace(/\{country\}/g, (payload.country as string) || "—")
 
   return msg
 }
@@ -167,7 +190,6 @@ export function NotificationInboxPopover() {
 
 function PopoverNotificationRow({
   item,
-  isDummy,
   onMarkRead,
   onMarkUnread,
   onDelete,

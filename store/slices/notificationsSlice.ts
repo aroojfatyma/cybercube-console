@@ -11,9 +11,13 @@ export type NotificationItem = NotifyPayload & {
   /** Notification Center inbox fields (when present) */
   platform?: NotificationPlatform
   eventName?: string
+  /** Backend eventKey for template lookup (e.g. HIGH_SEVERITY_INCIDENT) */
+  eventKey?: string
   organizationName?: string
   subjectType?: string
   subjectIdOrUrl?: string
+  /** API payload for variable substitution (e.g. severity, status, source) */
+  payload?: Record<string, unknown>
   deepLink?: string
 }
 

@@ -43,9 +43,11 @@ function mapInboxItemToNotificationItem(item: InboxItemApi): NotificationItem {
     read: item.isRead ?? false,
     platform: platformLabel,
     eventName,
+    eventKey: item.eventKey,
     organizationName: "",
     subjectType: item.subjectType ?? undefined,
     subjectIdOrUrl: item.subjectUrl ?? item.subjectId ?? "",
+    payload: item.payload ?? undefined,
   }
 }
 
