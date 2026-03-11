@@ -1,6 +1,7 @@
 "use client"
 
-import { useMemo, useState } from "react"
+import { useMemo, useState, useEffect } from "react"
+import { useSearchParams } from "next/navigation"
 import { toast } from "sonner"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -34,6 +35,7 @@ import {
   type DeliveryMethod,
   type NotificationEventOption,
 } from "@/types/notification-center"
+import { getMessageForNotification } from "@/lib/notification-message"
 
 const STEPS = [
   { label: "Select Platform", desc: "Choose CubeX or CubeSight." },
@@ -63,7 +65,12 @@ export default function GlobalNotificationsPage() {
   const { organizations: meOrgs, loading: orgsLoading } = useNotificationMeOrganizations()
   const { events: eventsForPlatform, loading: catalogLoadingCubeX } = useNotificationCatalog("CubeX", isInternal)
   const { events: eventsCubeSight, loading: catalogLoadingCubeSight } = useNotificationCatalog("CubeSight", isInternal)
+  const searchParams = useSearchParams()
   const [activeTab, setActiveTab] = useState("settings")
+  useEffect(() => {
+    const tab = searchParams.get("tab")
+    if (tab === "inbox") setActiveTab("inbox")
+  }, [searchParams])
   const [stepIndex, setStepIndex] = useState(0)
   const [platform, setPlatform] = useState<NotificationPlatform>("CubeX")
 
@@ -209,7 +216,7 @@ export default function GlobalNotificationsPage() {
             Notification Settings
           </TabsTrigger>
           <TabsTrigger
-            value="preferences"
+            value="inbox"
             className="rounded-md px-4 data-[state=active]:bg-background data-[state=active]:shadow-sm data-[state=active]:border data-[state=active]:border-border data-[state=active]:font-semibold data-[state=active]:text-foreground"
           >
             My Notifications
@@ -656,7 +663,7 @@ export default function GlobalNotificationsPage() {
           </Card>
         </TabsContent>
 
-        <TabsContent value="preferences" className="mt-0 space-y-6">
+        <TabsContent value="inbox" className="mt-0 space-y-6">
           <Card className="overflow-hidden border shadow-sm">
             <CardHeader className="border-b bg-muted/20 px-6 py-4">
               <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -667,7 +674,7 @@ export default function GlobalNotificationsPage() {
                   <div>
                     <CardTitle className="text-lg">My Notifications</CardTitle>
                     <p className="text-sm text-muted-foreground mt-0.5">
-                      In-app and email notifications from your rules. Mark as read or remove below.
+                      All in-app notifications. Open a notification below for details, or manage rules in Notification Settings.
                     </p>
                   </div>
                 </div>
@@ -695,58 +702,67 @@ export default function GlobalNotificationsPage() {
                 </div>
               ) : (
                 <ul className="space-y-2">
-                  {inboxItems.map((item) => (
-                    <li
-                      key={item.id}
-                      className={cn(
-                        "flex items-start justify-between gap-3 rounded-lg border px-4 py-3 transition-colors hover:bg-muted/30",
-                        !item.read && "bg-primary/5 border-primary/20"
-                      )}
-                    >
-                      <div className="min-w-0 flex-1">
-                        <div className="flex items-center gap-2 flex-wrap">
-                          {item.platform && (
-                            <Badge variant={item.platform === "CubeX" ? "default" : "secondary"} className="text-[10px] font-normal">
-                              {item.platform}
-                            </Badge>
-                          )}
-                          <span className={cn("text-sm font-medium", !item.read && "text-foreground")}>
-                            {item.eventName ?? item.subjectType ?? "Notification"}
-                          </span>
-                        </div>
-                        {(() => {
-                          const resolvedOrg =
-                            item.organizationName ||
-                            (item.orgId != null ? orgIdToName.get(item.orgId) : undefined)
-                          if (!item.subjectIdOrUrl && !resolvedOrg) return null
-                          return (
-                            <p className="text-xs text-muted-foreground mt-0.5 truncate">
-                              {[resolvedOrg, item.subjectIdOrUrl].filter(Boolean).join(" · ")}
-                            </p>
-                          )
-                        })()}
-                        <p className="text-xs text-muted-foreground mt-0.5">
-                          {item.receivedAt ? new Date(item.receivedAt).toLocaleString(undefined, { dateStyle: "short", timeStyle: "short" }) : ""}
-                        </p>
-                      </div>
-                      <div className="flex shrink-0 items-center gap-1">
-                        {!item.read && (
-                          <Button variant="ghost" size="sm" className="h-8 text-xs" onClick={() => markInboxRead(item.id)}>
-                            Mark read
-                          </Button>
+                  {inboxItems.map((item) => {
+                    const resolvedOrg =
+                      item.organizationName ||
+                      (item.orgId != null ? orgIdToName.get(item.orgId) : undefined)
+                    const message = getMessageForNotification(item, {
+                      organizationName: resolvedOrg ?? undefined,
+                    })
+                    return (
+                      <li
+                        key={item.id}
+                        className={cn(
+                          "flex items-start justify-between gap-3 rounded-lg border px-4 py-3 transition-colors hover:bg-muted/30",
+                          !item.read && "bg-primary/5 border-primary/20"
                         )}
-                        <Button
-                          variant="ghost"
-                          size="icon"
-                          className="h-8 w-8 text-destructive hover:text-destructive hover:bg-destructive/10"
-                          onClick={() => deleteInboxNotification(item.id)}
-                          aria-label="Delete notification"
-                        >
-                          <Trash2 className="h-4 w-4" />
-                        </Button>
-                      </div>
-                    </li>
-                  ))}
+                      >
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            {item.platform && (
+                              <Badge variant={item.platform === "CubeX" ? "default" : "secondary"} className="text-[10px] font-normal">
+                                {item.platform}
+                              </Badge>
+                            )}
+                            <span className={cn("text-sm font-medium", !item.read && "text-foreground")}>
+                              {item.eventName ?? item.subjectType ?? "Notification"}
+                            </span>
+                          </div>
+                          {message && (
+                            <p className="text-sm text-muted-foreground mt-1">
+                              {message}
+                            </p>
+                          )}
+                          {resolvedOrg && (
+                            <p className="text-xs text-muted-foreground mt-0.5 truncate">
+                              {resolvedOrg}
+                            </p>
+                          )}
+                          <p className="text-xs text-muted-foreground mt-0.5">
+                            {item.receivedAt
+                              ? new Date(item.receivedAt).toLocaleString(undefined, { dateStyle: "short", timeStyle: "short" })
+                              : ""}
+                          </p>
+                        </div>
+                        <div className="flex shrink-0 items-center gap-1">
+                          {!item.read && (
+                            <Button variant="ghost" size="sm" className="h-8 text-xs" onClick={() => markInboxRead(item.id)}>
+                              Mark read
+                            </Button>
+                          )}
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            className="h-8 w-8 text-destructive hover:text-destructive hover:bg-destructive/10"
+                            onClick={() => deleteInboxNotification(item.id)}
+                            aria-label="Delete notification"
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </Button>
+                        </div>
+                      </li>
+                    )
+                  })}
                 </ul>
               )}
             </CardContent>
