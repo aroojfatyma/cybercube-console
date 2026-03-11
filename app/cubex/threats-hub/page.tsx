@@ -432,6 +432,11 @@ export default function ThreatsHubPage() {
   const [sidePanelStatusLoading, setSidePanelStatusLoading] = useState<'close' | 'reopen' | null>(null)
   const [removingScreenshot, setRemovingScreenshot] = useState(false)
   const [removingAttachment, setRemovingAttachment] = useState(false)
+  const [sidePanelUploadType, setSidePanelUploadType] = useState<"screenshot" | "attachment" | null>(null)
+  const [sidePanelUploadFile, setSidePanelUploadFile] = useState<File | null>(null)
+  const [sidePanelUploadUrl, setSidePanelUploadUrl] = useState("")
+  const [sidePanelUploading, setSidePanelUploading] = useState(false)
+  const [sidePanelUploadError, setSidePanelUploadError] = useState<string | null>(null)
   const [isGeneratingIncidentReport, setIsGeneratingIncidentReport] = useState(false)
   const [notes, setNotes] = useState<any[]>([])
   const [isLoadingNotes, setIsLoadingNotes] = useState(false)
@@ -1108,6 +1113,85 @@ export default function ThreatsHubPage() {
       toast({ title: "Error", description: err?.message || "Failed to remove attachment", variant: "destructive" })
     } finally {
       setRemovingAttachment(false)
+    }
+  }
+
+  const openSidePanelUpload = (type: "screenshot" | "attachment") => {
+    setSidePanelUploadType(type)
+    setSidePanelUploadFile(null)
+    setSidePanelUploadUrl("")
+    setSidePanelUploadError(null)
+  }
+
+  const closeSidePanelUpload = () => {
+    if (!sidePanelUploading) {
+      setSidePanelUploadType(null)
+      setSidePanelUploadFile(null)
+      setSidePanelUploadUrl("")
+      setSidePanelUploadError(null)
+    }
+  }
+
+  const handleSidePanelUploadConfirm = async () => {
+    if (!sidePanelUploadType || !selectedIncident?.id) return
+    const incidentId = selectedIncident.id
+    const isScreenshot = sidePanelUploadType === "screenshot"
+    if (!sidePanelUploadFile && !sidePanelUploadUrl.trim()) {
+      setSidePanelUploadError(isScreenshot ? "Select an image file or paste a screenshot URL." : "Select a file or paste an attachment URL.")
+      return
+    }
+    setSidePanelUploading(true)
+    setSidePanelUploadError(null)
+    try {
+      let url = sidePanelUploadUrl.trim()
+      if (sidePanelUploadFile) {
+        const formData = new FormData()
+        formData.append("files", sidePanelUploadFile)
+        const token = getAuthToken()
+        if (!token) {
+          toast({ title: "Error", description: "Not authenticated.", variant: "destructive" })
+          setSidePanelUploading(false)
+          return
+        }
+        const endpoint = isScreenshot ? "/api/upload/screenshot" : "/api/upload/attachment"
+        const uploadRes = await fetch(endpoint, {
+          method: "POST",
+          headers: { Authorization: `Bearer ${token}` },
+          body: formData,
+        })
+        const uploadData = await uploadRes.json().catch(() => ({}))
+        if (!uploadRes.ok || !uploadData?.urls?.length) {
+          const msg = uploadData?.error || (isScreenshot ? "Failed to upload screenshot." : "Failed to upload attachment.")
+          setSidePanelUploadError(msg)
+          setSidePanelUploading(false)
+          return
+        }
+        url = uploadData.urls[0]
+      }
+      const response = await apiClient.patch(
+        `/organizations/threat/${encodeURIComponent(incidentId)}`,
+        isScreenshot ? { screenshot: url } : { attachment: url },
+        undefined,
+        true,
+      )
+      if (response.error) {
+        setSidePanelUploadError(response.error || "Failed to update.")
+        setSidePanelUploading(false)
+        return
+      }
+      toast({
+        title: isScreenshot ? "Screenshot added" : "Attachment added",
+        description: isScreenshot ? "Evidence screenshot has been added." : "Attachment has been added.",
+      })
+      await refetch()
+      await new Promise((resolve) => setTimeout(resolve, 300))
+      setSidePanelUploadType(null)
+      setSidePanelUploadFile(null)
+      setSidePanelUploadUrl("")
+    } catch (err: any) {
+      setSidePanelUploadError(err?.message || "Something went wrong.")
+    } finally {
+      setSidePanelUploading(false)
     }
   }
 
@@ -2577,77 +2661,94 @@ export default function ThreatsHubPage() {
                 <div className="space-y-3">
                   <div className="flex items-center justify-between gap-2">
                     <p className="text-sm font-semibold text-foreground">Evidence</p>
-                    {canEditIncident &&
-                      selectedIncident.screenshots?.some(
-                        (s) => s && s !== "/placeholder.jpg"
-                      ) && (
-                        <Tooltip>
-                          <TooltipTrigger asChild>
-                            <Button
-                              size="sm"
-                              variant="ghost"
-                              className="h-8 w-8 shrink-0 p-0 text-red-500 hover:bg-red-500/10 hover:text-red-600"
-                              onClick={() => handleRemoveScreenshot(selectedIncident.id)}
-                              disabled={removingScreenshot}
-                            >
-                              {removingScreenshot ? (
-                                <Loader2 className="h-4 w-4 animate-spin" />
-                              ) : (
-                                <Trash2 className="h-4 w-4" />
-                              )}
-                            </Button>
-                          </TooltipTrigger>
-                          <TooltipContent>Remove screenshot</TooltipContent>
-                        </Tooltip>
-                      )}
+                    {selectedIncident.screenshots?.some((s) => s && s !== "/placeholder.jpg") && canEditIncident && (
+                      <Tooltip>
+                        <TooltipTrigger asChild>
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            className="h-8 w-8 shrink-0 p-0 text-red-500 hover:bg-red-500/10 hover:text-red-600"
+                            onClick={() => handleRemoveScreenshot(selectedIncident.id)}
+                            disabled={removingScreenshot}
+                          >
+                            {removingScreenshot ? (
+                              <Loader2 className="h-4 w-4 animate-spin" />
+                            ) : (
+                              <Trash2 className="h-4 w-4" />
+                            )}
+                          </Button>
+                        </TooltipTrigger>
+                        <TooltipContent>Remove screenshot</TooltipContent>
+                      </Tooltip>
+                    )}
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (activeScreenshot) setImagePreviewSrc(activeScreenshot)
-                    }}
-                    className="group relative flex h-52 w-full items-center justify-center overflow-hidden rounded-xl border border-border bg-muted/30"
-                  >
-                    <img
-                      src={activeScreenshot}
-                      alt="Evidence preview"
-                      className="h-full w-full object-cover transition duration-200 group-hover:scale-[1.02]"
-                    />
-                    <span className="absolute inset-0 flex items-center justify-center bg-black/0 text-xs font-semibold text-white opacity-0 transition group-hover:bg-black/30 group-hover:opacity-100">
-                      Click to preview
-                    </span>
-                  </button>
-                  {selectedIncident.screenshots.length > 1 && (
-                    <div className="grid grid-cols-3 gap-2">
-                      {selectedIncident.screenshots.map((src: string, index: number) => (
-                        <button
-                          key={`${selectedIncident.id}-shot-${index}`}
+                  {selectedIncident.screenshots?.some((s) => s && s !== "/placeholder.jpg") ? (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (activeScreenshot) setImagePreviewSrc(activeScreenshot)
+                        }}
+                        className="group relative flex h-52 w-full items-center justify-center overflow-hidden rounded-xl border border-border bg-muted/30"
+                      >
+                        <img
+                          src={activeScreenshot}
+                          alt="Evidence preview"
+                          className="h-full w-full object-cover transition duration-200 group-hover:scale-[1.02]"
+                        />
+                        <span className="absolute inset-0 flex items-center justify-center bg-black/0 text-xs font-semibold text-white opacity-0 transition group-hover:bg-black/30 group-hover:opacity-100">
+                          Click to preview
+                        </span>
+                      </button>
+                      {selectedIncident.screenshots.length > 1 && (
+                        <div className="grid grid-cols-3 gap-2">
+                          {selectedIncident.screenshots.map((src: string, index: number) => (
+                            <button
+                              key={`${selectedIncident.id}-shot-${index}`}
+                              type="button"
+                              onClick={() => {
+                                setActiveScreenshot(src)
+                                setImagePreviewSrc(src)
+                              }}
+                              className={`group relative overflow-hidden rounded-lg border transition ${
+                                activeScreenshot === src ? "border-primary/70 ring-1 ring-primary/30" : "border-border"
+                              }`}
+                            >
+                              <img
+                                src={src}
+                                alt={`Evidence ${index + 1}`}
+                                className="h-20 w-full object-cover transition duration-200 group-hover:scale-[1.02]"
+                              />
+                              <span className="absolute inset-0 flex items-center justify-center bg-black/0 text-[11px] font-semibold text-white opacity-0 transition group-hover:bg-black/30 group-hover:opacity-100">
+                                Preview
+                              </span>
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </>
+                  ) : (
+                    <div className="flex h-52 w-full items-center justify-center rounded-xl border border-dashed border-border bg-muted/20">
+                      {canEditIncident ? (
+                        <Button
                           type="button"
-                          onClick={() => {
-                            setActiveScreenshot(src)
-                            setImagePreviewSrc(src)
-                          }}
-                          className={`group relative overflow-hidden rounded-lg border transition ${
-                            activeScreenshot === src ? "border-primary/70 ring-1 ring-primary/30" : "border-border"
-                          }`}
+                          variant="outline"
+                          className="gap-2"
+                          onClick={() => openSidePanelUpload("screenshot")}
                         >
-                          <img
-                            src={src}
-                            alt={`Evidence ${index + 1}`}
-                            className="h-20 w-full object-cover transition duration-200 group-hover:scale-[1.02]"
-                          />
-                          <span className="absolute inset-0 flex items-center justify-center bg-black/0 text-[11px] font-semibold text-white opacity-0 transition group-hover:bg-black/30 group-hover:opacity-100">
-                            Preview
-                          </span>
-                        </button>
-                      ))}
+                          <Upload className="h-4 w-4" />
+                          Upload screenshot
+                        </Button>
+                      ) : (
+                        <p className="text-sm text-muted-foreground">No evidence</p>
+                      )}
                     </div>
                   )}
                 </div>
 
-                {selectedIncident.attachments?.length > 0 && (
-                  <div className="space-y-2">
-                    <p className="text-sm font-semibold text-foreground">Attachments</p>
+                <div className="space-y-2">
+                  <p className="text-sm font-semibold text-foreground">Attachments</p>
+                  {selectedIncident.attachments?.length > 0 ? (
                     <div className="space-y-2">
                       {selectedIncident.attachments.map((attachmentUrl: string, index: number) => {
                         const fileName = attachmentUrl.split("/").pop() || `Attachment ${index + 1}`
@@ -2729,8 +2830,24 @@ export default function ThreatsHubPage() {
                         )
                       })}
                     </div>
-                  </div>
-                )}
+                  ) : (
+                    <div className="flex min-h-[120px] w-full items-center justify-center rounded-xl border border-dashed border-border bg-muted/20">
+                      {canEditIncident ? (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          className="gap-2"
+                          onClick={() => openSidePanelUpload("attachment")}
+                        >
+                          <Upload className="h-4 w-4" />
+                          Upload attachment
+                        </Button>
+                      ) : (
+                        <p className="text-sm text-muted-foreground">No attachments</p>
+                      )}
+                    </div>
+                  )}
+                </div>
 
                 <div className="flex flex-wrap gap-2">
                   <Button
@@ -3644,6 +3761,104 @@ export default function ThreatsHubPage() {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+
+      <Dialog open={!!sidePanelUploadType} onOpenChange={(open) => !open && closeSidePanelUpload()}>
+        <DialogContent className="sm:max-w-[425px]">
+          <DialogHeader>
+            <DialogTitle>
+              {sidePanelUploadType === "screenshot" ? "Upload screenshot" : "Upload attachment"}
+            </DialogTitle>
+            <DialogDescription>
+              {sidePanelUploadType === "screenshot"
+                ? "Choose an image file or paste a screenshot URL to add as evidence."
+                : "Choose a file or paste a URL to add as an attachment."}
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-4 py-2">
+            <div className="space-y-2">
+              <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                {sidePanelUploadType === "screenshot" ? "Upload image" : "Upload file"}
+              </p>
+              <div className="flex items-center gap-2">
+                <input
+                  type="file"
+                  id="side-panel-upload-file"
+                  className="hidden"
+                  accept={sidePanelUploadType === "screenshot" ? "image/*" : undefined}
+                  onChange={(e) => {
+                    const file = e.target.files?.[0]
+                    setSidePanelUploadFile(file ?? null)
+                    if (file) setSidePanelUploadUrl("")
+                    setSidePanelUploadError(null)
+                  }}
+                />
+                <label htmlFor="side-panel-upload-file">
+                  <Button type="button" variant="outline" className="cursor-pointer" asChild>
+                    <span>
+                      <Upload className="mr-2 h-4 w-4" />
+                      {sidePanelUploadType === "screenshot" ? "Choose image" : "Choose file"}
+                    </span>
+                  </Button>
+                </label>
+                <span className="text-sm text-muted-foreground">
+                  {sidePanelUploadFile ? sidePanelUploadFile.name : "No file selected"}
+                </span>
+                {sidePanelUploadFile && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    className="h-8 w-8 shrink-0"
+                    onClick={() => {
+                      setSidePanelUploadFile(null)
+                      setSidePanelUploadError(null)
+                    }}
+                  >
+                    <X className="h-4 w-4" />
+                  </Button>
+                )}
+              </div>
+            </div>
+            <div className="space-y-2">
+              <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Or paste URL</p>
+              <Input
+                value={sidePanelUploadUrl}
+                onChange={(e) => {
+                  setSidePanelUploadUrl(e.target.value)
+                  if (e.target.value.trim()) setSidePanelUploadFile(null)
+                  setSidePanelUploadError(null)
+                }}
+                placeholder={
+                  sidePanelUploadType === "screenshot"
+                    ? "https://example.com/screenshot.png"
+                    : "https://example.com/attachment.pdf"
+                }
+                disabled={!!sidePanelUploadFile}
+              />
+            </div>
+            {sidePanelUploadError && (
+              <div className="rounded-md border border-red-500/40 bg-red-500/10 px-3 py-2 text-sm text-red-200">
+                {sidePanelUploadError}
+              </div>
+            )}
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={closeSidePanelUpload} disabled={sidePanelUploading}>
+              Cancel
+            </Button>
+            <Button onClick={handleSidePanelUploadConfirm} disabled={sidePanelUploading}>
+              {sidePanelUploading ? (
+                <>
+                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                  Uploading...
+                </>
+              ) : (
+                "Upload"
+              )}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       <AlertDialog
         open={activeBulkAction === "delete"}
