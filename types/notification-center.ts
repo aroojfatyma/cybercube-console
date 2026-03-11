@@ -1,42 +1,106 @@
 /**
  * Notification Center types and constants (CubeX & CubeSight).
- * Events and delivery methods per product spec.
+ * Aligned with drp-be notification-center (platform, channel, orgScopeType, event keys).
  */
 
-export type NotificationPlatform = "CubeX" | "CubeSight"
+/** Display label for platform (UI) */
+export type NotificationPlatform = "CubeX" | "CubeSight" | "CubeIntel"
+
+/** Backend enum values (drp-be) */
+export const NOTIFICATION_PLATFORM_BACKEND = {
+  CUBEX: "CUBEX",
+  CUBESIGHT: "CUBESIGHT",
+  CUBEINTEL: "CUBEINTEL",
+} as const
+export type NotificationPlatformBackend = (typeof NOTIFICATION_PLATFORM_BACKEND)[keyof typeof NOTIFICATION_PLATFORM_BACKEND]
+
+/** Map backend platform to display label */
+export const PLATFORM_TO_LABEL: Record<string, NotificationPlatform> = {
+  CUBEX: "CubeX",
+  CUBESIGHT: "CubeSight",
+  CUBEINTEL: "CubeIntel",
+}
+
+/** Map display label to backend platform */
+export const LABEL_TO_PLATFORM: Record<NotificationPlatform, string> = {
+  CubeX: "CUBEX",
+  CubeSight: "CUBESIGHT",
+  CubeIntel: "CUBEINTEL",
+}
 
 export type DeliveryMethod = "In-App" | "Email"
 
+/** Backend channel enum */
+export const NOTIFICATION_CHANNEL_BACKEND = { IN_APP: "IN_APP", EMAIL: "EMAIL" } as const
+export const CHANNEL_TO_BACKEND: Record<DeliveryMethod, string> = {
+  "In-App": "IN_APP",
+  Email: "EMAIL",
+}
+export const BACKEND_TO_CHANNEL: Record<string, DeliveryMethod> = {
+  IN_APP: "In-App",
+  EMAIL: "Email",
+}
+
+/** Backend org scope (drp-be) */
+export const ORG_SCOPE_BACKEND = { ALL: "ALL", SELECTED: "SELECTED" } as const
+
 export interface NotificationEventOption {
   id: string
+  key: string
   label: string
   description: string
   /** Internal-only events are hidden from client users */
   internalOnly?: boolean
 }
 
-/** CubeX events: client-facing + internal-only */
-export const CUBEX_EVENTS: NotificationEventOption[] = [
-  // Client & Internal
-  { id: "cx-new-incident", label: "New incident detected", description: "New incident created in Threat Hub." },
-  { id: "cx-high-severity", label: "High severity incident detected", description: "Incident severity = High or Critical." },
-  { id: "cx-awaiting-feedback", label: "Incident awaiting feedback", description: "Incident status = Awaiting Client Feedback." },
-  { id: "cx-wip", label: "Incident moved to work in progress (WIP)", description: "Incident status changed to WIP." },
-  { id: "cx-takedown-complete", label: "Takedown completed", description: "Takedown request marked Completed." },
-  { id: "cx-closed", label: "Incident closed", description: "Incident status changed to Closed." },
-  // Internal only
-  { id: "cx-takedown-request", label: "New takedown request submitted", description: "A user submits a takedown request.", internalOnly: true },
-  { id: "cx-custom-analysis", label: "New custom analysis request", description: "A custom analysis request is created.", internalOnly: true },
-  { id: "cx-comment", label: "New comment added", description: "Comment added to a finding or incident.", internalOnly: true },
+/** Build event option from backend catalog item (key, label, internalOnly) */
+export function eventFromCatalog(item: { key: string; label: string; internalOnly?: boolean }): NotificationEventOption {
+  return {
+    id: item.key,
+    key: item.key,
+    label: item.label,
+    description: item.label,
+    internalOnly: item.internalOnly,
+  }
+}
+
+/** Fallback CubeX events when catalog not loaded (backend event-catalog keys) */
+export const CUBEX_EVENTS_FALLBACK: NotificationEventOption[] = [
+  { id: "NEW_INCIDENT_DETECTED", key: "NEW_INCIDENT_DETECTED", label: "New Incident Detected", description: "New incident created in Threat Hub." },
+  { id: "HIGH_SEVERITY_INCIDENT", key: "HIGH_SEVERITY_INCIDENT", label: "High Severity Incident Detected", description: "Incident severity = High or Critical." },
+  { id: "INCIDENT_AWAITING_FEEDBACK", key: "INCIDENT_AWAITING_FEEDBACK", label: "Incident Awaiting Feedback", description: "Incident status = Awaiting Client Feedback." },
+  { id: "INCIDENT_MOVED_TO_WIP", key: "INCIDENT_MOVED_TO_WIP", label: "Incident Moved to Work in Progress", description: "Incident status changed to WIP." },
+  { id: "TAKEDOWN_COMPLETED", key: "TAKEDOWN_COMPLETED", label: "Takedown Completed", description: "Takedown request marked Completed." },
+  { id: "INCIDENT_CLOSED", key: "INCIDENT_CLOSED", label: "Incident Closed", description: "Incident status changed to Closed." },
+  { id: "NEW_TAKEDOWN_REQUEST", key: "NEW_TAKEDOWN_REQUEST", label: "New Takedown Request Submitted", description: "A user submits a takedown request.", internalOnly: true },
+  { id: "NEW_CUSTOM_ANALYSIS_REQUEST", key: "NEW_CUSTOM_ANALYSIS_REQUEST", label: "New Custom Analysis Request", description: "A custom analysis request is created.", internalOnly: true },
+  { id: "NEW_COMMENT_ADDED", key: "NEW_COMMENT_ADDED", label: "New Comment Added", description: "Comment added to a finding or incident.", internalOnly: true },
+  { id: "NEW_LEAKS_FOUND", key: "NEW_LEAKS_FOUND", label: "New Leaks Found", description: "Newly exposed data discovered." },
 ]
 
-/** CubeSight events (all client-visible) */
-export const CUBESIGHT_EVENTS: NotificationEventOption[] = [
-  { id: "cs-asset-new", label: "New asset discovered", description: "New asset detected during discovery." },
-  { id: "cs-issue-new", label: "New issue identified", description: "New issue detected during scanning." },
-  { id: "cs-issue-high", label: "High severity issue identified", description: "Issue severity = High or Critical." },
-  { id: "cs-issue-resolved", label: "Issue resolved", description: "Issue status changed to Resolved." },
+/** Fallback CubeSight events (backend keys) */
+export const CUBESIGHT_EVENTS_FALLBACK: NotificationEventOption[] = [
+  { id: "NEW_ASSET_DISCOVERED", key: "NEW_ASSET_DISCOVERED", label: "New Asset Discovered", description: "New asset detected during discovery." },
+  { id: "NEW_ISSUE_IDENTIFIED", key: "NEW_ISSUE_IDENTIFIED", label: "New Issue Identified", description: "New issue detected during scanning." },
+  { id: "HIGH_SEVERITY_ISSUE", key: "HIGH_SEVERITY_ISSUE", label: "High Severity Issue Identified", description: "Issue severity = High or Critical." },
+  { id: "ISSUE_RESOLVED", key: "ISSUE_RESOLVED", label: "Issue Resolved", description: "Issue status changed to Resolved." },
+  { id: "NEW_ASSIGNMENT", key: "NEW_ASSIGNMENT", label: "New Assignment", description: "Remediation workflow assigned." },
 ]
+
+/** Fallback CubeIntel events (backend keys) */
+export const CUBEINTEL_EVENTS_FALLBACK: NotificationEventOption[] = [
+  { id: "NEW_CLAIMS", key: "NEW_CLAIMS", label: "New Claims", description: "New claims detected." },
+]
+
+/** Map backend eventKey to display label (for inbox items) */
+const _ALL_EVENT_OPTIONS = [
+  ...CUBEX_EVENTS_FALLBACK,
+  ...CUBESIGHT_EVENTS_FALLBACK,
+  ...CUBEINTEL_EVENTS_FALLBACK,
+] as const
+export const EVENT_KEY_TO_LABEL: Record<string, string> = Object.fromEntries(
+  _ALL_EVENT_OPTIONS.map((e) => [e.key, e.label])
+)
 
 export const DELIVERY_METHODS: { id: DeliveryMethod; label: string }[] = [
   { id: "In-App", label: "In-App" },
@@ -44,6 +108,19 @@ export const DELIVERY_METHODS: { id: DeliveryMethod; label: string }[] = [
 ]
 
 export const ALL_ORGANIZATIONS_VALUE = "__all_organizations__"
+
+/** Backend notification rule (drp-be entity) */
+export interface NotificationRuleApi {
+  id: string
+  platform: string
+  orgScopeType: string
+  orgIds: number[]
+  events: string[]
+  channels: string[]
+  isEnabled: boolean
+  createdAt?: string
+  updatedAt?: string
+}
 
 /** Rule as configured by user (UI shape; persistence is backend) */
 export interface NotificationRuleDraft {

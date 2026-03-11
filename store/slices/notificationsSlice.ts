@@ -67,6 +67,11 @@ export const notificationsSlice = createSlice({
         state.items = state.items.filter((i) => i.id !== action.payload)
       }
     },
+    /** Replace items and unread count (e.g. after fetching inbox from API) */
+    setNotifications: (state, action: PayloadAction<{ items: NotificationItem[]; unreadCount: number }>) => {
+      state.items = action.payload.items.slice(0, MAX_RECENT)
+      state.unreadCount = action.payload.unreadCount
+    },
     clearNotifications: () => initialState,
   },
 })
@@ -77,6 +82,7 @@ export const {
   markAsRead,
   markAsUnread,
   removeNotification,
+  setNotifications,
   clearNotifications,
 } = notificationsSlice.actions
 export default notificationsSlice.reducer

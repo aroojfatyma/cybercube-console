@@ -415,7 +415,9 @@ class ApiClient {
     const isOrganizationsEndpoint = endpoint === '/organizations' || 
                                     endpoint.startsWith('/organizations/') ||
                                     url.includes('/organizations') && !url.includes('/organizations/threats') && !url.includes('/organizations/incidents')
-    if (orgId && (method === 'GET' || !method) && !isOrganizationsEndpoint) {
+    // Skip org_id for notifications (user-scoped, not org-scoped)
+    const isNotificationsEndpoint = endpoint.startsWith('/notifications')
+    if (orgId && (method === 'GET' || !method) && !isOrganizationsEndpoint && !isNotificationsEndpoint) {
       const separator = url.includes('?') ? '&' : '?'
       url = `${url}${separator}org_id=${encodeURIComponent(orgId)}`
     }
@@ -467,8 +469,8 @@ class ApiClient {
       }
     }
 
-    // Add org_id to request body for POST, PUT, PATCH requests
-    if (orgId && body && (method === 'POST' || method === 'PUT' || method === 'PATCH')) {
+    // Add org_id to request body for POST, PUT, PATCH requests (skip for notifications)
+    if (orgId && body && (method === 'POST' || method === 'PUT' || method === 'PATCH') && !isNotificationsEndpoint) {
       try {
         const bodyObj = typeof body === 'string' ? JSON.parse(body) : body
         // Only add org_id if not already present
@@ -479,7 +481,7 @@ class ApiClient {
         // If body is not JSON, create new body with org_id
         body = JSON.stringify({ org_id: orgId })
       }
-    } else if (orgId && (method === 'POST' || method === 'PUT' || method === 'PATCH')) {
+    } else if (orgId && (method === 'POST' || method === 'PUT' || method === 'PATCH') && !isNotificationsEndpoint) {
       // If no body exists, create one with org_id
       body = JSON.stringify({ org_id: orgId })
     }
@@ -1083,6 +1085,94 @@ class ApiClient {
 
   async deleteSocialMediaProfile(id: number): Promise<ApiResponse<void>> {
     return this.delete(`/cs-social-media-profiles/${id}`)
+  }
+
+  // ==================== Notification Center (drp-be) ====================
+
+  /** GET /notifications/rules — list notification rules for current user */
+  async getNotificationRules(limit = 50, offset = 0): Promise<ApiResponse<{ rules: any[]; total: number }>> {
+    return this.get(`/notifications/rules?limit=${limit}&offset=${offset}`, undefined, true)
+  }
+
+  /** POST /notifications/rules — create a notification rule */
+  async createNotificationRule(body: {
+    platform: string
+    orgScopeType: string
+    orgIds?: number[]
+    events: string[]
+    channels: string[]
+    isEnabled?: boolean
+  }): Promise<ApiResponse<any>> {
+    return this.post('/notifications/rules', body, undefined, true)
+  }
+
+  /** PUT /notifications/rules/:id — update a notification rule */
+  async updateNotificationRule(id: string, body: Record<string, unknown>): Promise<ApiResponse<any>> {
+    return this.put(`/notifications/rules/${id}`, body, undefined, true)
+  }
+
+  /** DELETE /notifications/rules/:id — delete a notification rule */
+  async deleteNotificationRule(id: string): Promise<ApiResponse<{ ok: boolean }>> {
+    return this.delete(`/notifications/rules/${id}`, undefined, true)
+  }
+
+  /** PATCH /notifications/rules/:id/toggle — enable/disable a rule */
+  async toggleNotificationRule(id: string, isEnabled: boolean): Promise<ApiResponse<any>> {
+    return this.patch(`/notifications/rules/${id}/toggle`, { isEnabled }, undefined, true)
+  }
+
+  /** GET /notifications — list inbox notifications (query: platform?, orgId?, isRead?, from?, to?, search?, limit?, offset?) */
+  async getNotifications(query?: {
+    platform?: string
+    orgId?: number
+    isRead?: boolean
+    from?: string
+    to?: string
+    search?: string
+    limit?: number
+    offset?: number
+  }): Promise<ApiResponse<{ items: any[]; total: number; limit: number; offset: number }>> {
+    const params = new URLSearchParams()
+    if (query?.platform) params.append('platform', query.platform)
+    if (query?.orgId != null) params.append('orgId', String(query.orgId))
+    if (query?.isRead !== undefined) params.append('isRead', String(query.isRead))
+    if (query?.from) params.append('from', query.from)
+    if (query?.to) params.append('to', query.to)
+    if (query?.search) params.append('search', query.search)
+    if (query?.limit != null) params.append('limit', String(query.limit))
+    if (query?.offset != null) params.append('offset', String(query.offset))
+    const qs = params.toString()
+    return this.get(`/notifications${qs ? `?${qs}` : ''}`, undefined, true)
+  }
+
+  /** GET /notifications/unread-count — unread count */
+  async getNotificationUnreadCount(): Promise<ApiResponse<{ count: number }>> {
+    return this.get('/notifications/unread-count', undefined, true)
+  }
+
+  /** PATCH /notifications/read-all — mark all as read */
+  async markAllNotificationsRead(): Promise<ApiResponse<{ count: number }>> {
+    return this.patch('/notifications/read-all', {}, undefined, true)
+  }
+
+  /** PATCH /notifications/:id/read — mark one as read */
+  async markNotificationRead(id: string): Promise<ApiResponse<any>> {
+    return this.patch(`/notifications/${id}/read`, {}, undefined, true)
+  }
+
+  /** DELETE /notifications/:id — soft delete a notification */
+  async deleteNotification(id: string): Promise<ApiResponse<{ ok: boolean }>> {
+    return this.delete(`/notifications/${id}`, undefined, true)
+  }
+
+  /** GET /notifications/catalog?platform= — event catalog for platform (filtered by role) */
+  async getNotificationCatalog(platform: string): Promise<ApiResponse<{ platform: string; events: { key: string; label: string; internalOnly?: boolean }[] }>> {
+    return this.get(`/notifications/catalog?platform=${encodeURIComponent(platform)}`, undefined, true)
+  }
+
+  /** GET /notifications/me/organizations — organizations for notification rule scope */
+  async getNotificationMeOrganizations(): Promise<ApiResponse<{ id: number; org_id: string; brandName: string }[]>> {
+    return this.get('/notifications/me/organizations', undefined, true)
   }
 }
 
