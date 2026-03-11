@@ -1,18 +1,12 @@
 "use client"
 
-import { useMemo, useState } from "react"
+import { useMemo, useState, useEffect } from "react"
+import { useSearchParams } from "next/navigation"
+import { toast } from "sonner"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Checkbox } from "@/components/ui/checkbox"
-import { Input } from "@/components/ui/input"
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select"
 import { Switch } from "@/components/ui/switch"
 import {
   Table,
@@ -24,40 +18,24 @@ import {
 } from "@/components/ui/table"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { cn } from "@/lib/utils"
-import { Bell, BellRing, Mail, Shield, Database, User, ListChecks } from "lucide-react"
+import { Bell, BellRing, Mail, Shield, Database, User, ListChecks, Loader2, Trash2, CheckCheck } from "lucide-react"
 import { usePermissions } from "@/hooks/use-permissions"
-import { useOrganizations } from "@/hooks/use-organizations"
+import { useNotificationRules } from "@/hooks/use-notification-rules"
+import { useNotificationCatalog } from "@/hooks/use-notification-catalog"
+import { useNotificationMeOrganizations } from "@/hooks/use-notification-me-organizations"
+import { useNotificationInbox } from "@/hooks/use-notification-inbox"
 import {
-  CUBEX_EVENTS,
-  CUBESIGHT_EVENTS,
   DELIVERY_METHODS,
   ALL_ORGANIZATIONS_VALUE,
+  PLATFORM_TO_LABEL,
+  LABEL_TO_PLATFORM,
+  CHANNEL_TO_BACKEND,
+  BACKEND_TO_CHANNEL,
   type NotificationPlatform,
   type DeliveryMethod,
-  type NotificationRuleDraft,
+  type NotificationEventOption,
 } from "@/types/notification-center"
-
-// Mock rules (replace with API when backend is ready)
-const MOCK_RULES: (NotificationRuleDraft & { id: string; name: string })[] = [
-  {
-    id: "NR-102",
-    name: "CubeX Critical Incidents",
-    platform: "CubeX",
-    eventIds: ["cx-new-incident", "cx-high-severity"],
-    organizationScope: [ALL_ORGANIZATIONS_VALUE],
-    deliveryMethods: ["Email", "In-App"],
-    enabled: true,
-  },
-  {
-    id: "NR-118",
-    name: "CubeSight Exposure Alerts",
-    platform: "CubeSight",
-    eventIds: ["cs-asset-new", "cs-issue-new"],
-    organizationScope: [],
-    deliveryMethods: ["In-App"],
-    enabled: false,
-  },
-]
+import { getMessageForNotification } from "@/lib/notification-message"
 
 const STEPS = [
   { label: "Select Platform", desc: "Choose CubeX or CubeSight." },
@@ -67,58 +45,94 @@ const STEPS = [
   { label: "Save Rule", desc: "Confirm and save." },
 ]
 
-function getEventsForPlatform(
-  platform: NotificationPlatform,
-  isInternal: boolean
-): typeof CUBEX_EVENTS | typeof CUBESIGHT_EVENTS {
-  const list = platform === "CubeX" ? CUBEX_EVENTS : CUBESIGHT_EVENTS
-  if (isInternal) return list
-  return list.filter((e) => !("internalOnly" in e) || !e.internalOnly) as typeof list
+function ruleDisplayName(rule: { platform: string; events: string[] }, eventLabels: Map<string, string>): string {
+  const platformLabel = PLATFORM_TO_LABEL[rule.platform] ?? rule.platform
+  const firstLabel = rule.events[0] ? (eventLabels.get(rule.events[0]) ?? rule.events[0]) : "Events"
+  return `${platformLabel} – ${firstLabel}`
 }
 
 export default function GlobalNotificationsPage() {
   const { isInternal } = usePermissions()
-  const { organizations } = useOrganizations()
-
+  const {
+    rules,
+    total,
+    loading: rulesLoading,
+    error: rulesError,
+    createRule,
+    deleteRule,
+    toggleRule,
+  } = useNotificationRules()
+  const { organizations: meOrgs, loading: orgsLoading } = useNotificationMeOrganizations()
+  const { events: eventsForPlatform, loading: catalogLoadingCubeX } = useNotificationCatalog("CubeX", isInternal)
+  const { events: eventsCubeSight, loading: catalogLoadingCubeSight } = useNotificationCatalog("CubeSight", isInternal)
+  const searchParams = useSearchParams()
   const [activeTab, setActiveTab] = useState("settings")
+  useEffect(() => {
+    const tab = searchParams.get("tab")
+    if (tab === "inbox") setActiveTab("inbox")
+  }, [searchParams])
   const [stepIndex, setStepIndex] = useState(0)
   const [platform, setPlatform] = useState<NotificationPlatform>("CubeX")
+
+  const eventsByPlatform = useMemo(
+    () => ({ CubeX: eventsForPlatform, CubeSight: eventsCubeSight, CubeIntel: [] as NotificationEventOption[] }),
+    [eventsForPlatform, eventsCubeSight]
+  )
+  const catalogLoading = platform === "CubeX" ? catalogLoadingCubeX : catalogLoadingCubeSight
   const [selectedEventIds, setSelectedEventIds] = useState<Record<string, boolean>>({})
   const [organizationScope, setOrganizationScope] = useState<string[]>(() => [])
   const [deliveryMethods, setDeliveryMethods] = useState<Record<DeliveryMethod, boolean>>({
     "In-App": true,
     Email: true,
   })
+  const [saving, setSaving] = useState(false)
+  const [togglingId, setTogglingId] = useState<string | null>(null)
+  const [deletingId, setDeletingId] = useState<string | null>(null)
 
-  const eventsForPlatform = useMemo(
-    () => getEventsForPlatform(platform, isInternal),
-    [platform, isInternal]
-  )
+  const {
+    items: inboxItems,
+    total: inboxTotal,
+    unreadCount: inboxUnread,
+    loading: inboxLoading,
+    error: inboxError,
+    refetch: refetchInbox,
+    markAllRead: markAllInboxRead,
+    markRead: markInboxRead,
+    deleteNotification: deleteInboxNotification,
+  } = useNotificationInbox({ limit: 50 })
+
+  const eventsForCurrentPlatform = eventsByPlatform[platform] ?? []
+  const orgIdToName = useMemo(() => {
+    const m = new Map<number, string>()
+    for (const o of meOrgs) m.set(o.id, o.brandName)
+    return m
+  }, [meOrgs])
   const orgOptions = useMemo(() => {
-    if (isInternal) {
-      return [
-        { id: ALL_ORGANIZATIONS_VALUE, name: "All Organizations" },
-        ...organizations.map((o) => ({ id: o.id, name: o.name })),
-      ]
-    }
-    return organizations.map((o) => ({ id: o.id, name: o.name }))
-  }, [isInternal, organizations])
+    const list = meOrgs.map((o) => ({ id: String(o.id), name: o.brandName }))
+    if (isInternal) return [{ id: ALL_ORGANIZATIONS_VALUE, name: "All Organizations" }, ...list]
+    return list
+  }, [isInternal, meOrgs])
 
   const effectiveOrgScope =
     isInternal && organizationScope.length === 0 ? [ALL_ORGANIZATIONS_VALUE] : organizationScope
 
   const selectedEventLabels = useMemo(
     () =>
-      eventsForPlatform
-        .filter((e) => selectedEventIds[e.id])
-        .map((e) => e.label),
-    [eventsForPlatform, selectedEventIds]
+      eventsForCurrentPlatform
+        .filter((e: NotificationEventOption) => selectedEventIds[e.id])
+        .map((e: NotificationEventOption) => e.label),
+    [eventsForCurrentPlatform, selectedEventIds]
   )
 
+  const eventKeyToLabel = useMemo(() => {
+    const m = new Map<string, string>()
+    Object.values(eventsByPlatform).flat().forEach((e) => m.set(e.id, e.label))
+    return m
+  }, [eventsByPlatform])
+
   const scopeLabel = useMemo(() => {
-    const scope = effectiveOrgScope
-    if (scope.includes(ALL_ORGANIZATIONS_VALUE)) return "All Organizations"
-    const names = scope
+    if (effectiveOrgScope.includes(ALL_ORGANIZATIONS_VALUE)) return "All Organizations"
+    const names = effectiveOrgScope
       .map((id) => orgOptions.find((o) => o.id === id)?.name)
       .filter(Boolean)
     return names.length ? names.join(", ") : "—"
@@ -126,8 +140,7 @@ export default function GlobalNotificationsPage() {
 
   const deliveryLabel = useMemo(
     () =>
-      (DELIVERY_METHODS.filter((d) => deliveryMethods[d.id])).map((d) => d.label).join(", ") ||
-      "—",
+      DELIVERY_METHODS.filter((d) => deliveryMethods[d.id]).map((d) => d.label).join(", ") || "—",
     [deliveryMethods]
   )
 
@@ -138,9 +151,44 @@ export default function GlobalNotificationsPage() {
     setDeliveryMethods({ "In-App": true, Email: true })
   }
 
-  const handleSaveRule = () => {
-    // TODO: call API to save rule; for now just close builder
+  const handleSaveRule = async () => {
+    const eventKeys = eventsForCurrentPlatform.filter((e) => selectedEventIds[e.id]).map((e) => e.id)
+    if (eventKeys.length === 0 || (!deliveryMethods["In-App"] && !deliveryMethods.Email) || effectiveOrgScope.length === 0) {
+      return
+    }
+    setSaving(true)
+    const isAllOrgs = effectiveOrgScope.includes(ALL_ORGANIZATIONS_VALUE)
+    const orgIds = isAllOrgs ? undefined : effectiveOrgScope.map((id) => Number(id)).filter((n) => !Number.isNaN(n))
+    const err = await createRule({
+      platform: LABEL_TO_PLATFORM[platform],
+      orgScopeType: isAllOrgs ? "ALL" : "SELECTED",
+      orgIds,
+      events: eventKeys,
+      channels: DELIVERY_METHODS.filter((d) => deliveryMethods[d.id]).map((d) => CHANNEL_TO_BACKEND[d.id]),
+      isEnabled: true,
+    })
+    setSaving(false)
+    if (err.error) {
+      toast.error(err.error)
+      return
+    }
+    toast.success("Rule created")
     resetRuleBuilder()
+  }
+
+  const handleToggle = async (id: string, current: boolean) => {
+    setTogglingId(id)
+    const err = await toggleRule(id, !current)
+    setTogglingId(null)
+    if (err.error) toast.error(err.error)
+  }
+
+  const handleDelete = async (id: string) => {
+    setDeletingId(id)
+    const err = await deleteRule(id)
+    setDeletingId(null)
+    if (err.error) toast.error(err.error)
+    else toast.success("Rule deleted")
   }
 
   return (
@@ -168,7 +216,7 @@ export default function GlobalNotificationsPage() {
             Notification Settings
           </TabsTrigger>
           <TabsTrigger
-            value="preferences"
+            value="inbox"
             className="rounded-md px-4 data-[state=active]:bg-background data-[state=active]:shadow-sm data-[state=active]:border data-[state=active]:border-border data-[state=active]:font-semibold data-[state=active]:text-foreground"
           >
             My Notifications
@@ -203,7 +251,16 @@ export default function GlobalNotificationsPage() {
               </div>
             </CardHeader>
             <CardContent className="p-0">
-              {MOCK_RULES.length === 0 ? (
+              {rulesError && (
+                <div className="px-6 py-4 text-sm text-destructive bg-destructive/10 border-b">
+                  {rulesError}
+                </div>
+              )}
+              {rulesLoading ? (
+                <div className="flex items-center justify-center py-16 px-6">
+                  <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
+                </div>
+              ) : rules.length === 0 ? (
                 <div className="flex flex-col items-center justify-center py-16 px-6 text-center">
                   <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-muted/50 text-muted-foreground mb-4">
                     <ListChecks className="h-6 w-6" />
@@ -234,63 +291,83 @@ export default function GlobalNotificationsPage() {
                         <TableHead className="font-medium min-w-[140px] py-3.5">Organizations</TableHead>
                         <TableHead className="font-medium w-[120px] py-3.5">Delivery</TableHead>
                         <TableHead className="font-medium w-[110px] py-3.5 text-right">Status</TableHead>
+                        <TableHead className="w-[80px] py-3.5" />
                       </TableRow>
                     </TableHeader>
                     <TableBody>
-                      {MOCK_RULES.map((rule) => (
-                        <TableRow key={rule.id} className="group border-b transition-colors hover:bg-muted/20">
-                          <TableCell className="py-4 align-top">
-                            <p className="font-medium text-foreground">{rule.name}</p>
-                            <p className="text-xs text-muted-foreground mt-0.5 font-mono">{rule.id}</p>
-                          </TableCell>
-                          <TableCell className="py-4 align-top">
-                            <Badge variant={rule.platform === "CubeX" ? "default" : "secondary"} className="font-normal">
-                              {rule.platform}
-                            </Badge>
-                          </TableCell>
-                          <TableCell className="py-4 align-top">
-                            <div className="flex flex-wrap gap-1.5">
-                              {rule.eventIds.map((eid) => {
-                                const ev =
-                                  rule.platform === "CubeX"
-                                    ? CUBEX_EVENTS.find((e) => e.id === eid)
-                                    : CUBESIGHT_EVENTS.find((e) => e.id === eid)
-                                return (
+                      {rules.map((rule) => {
+                        const platformLabel = PLATFORM_TO_LABEL[rule.platform] ?? rule.platform
+                        const orgLabel =
+                          rule.orgScopeType === "ALL"
+                            ? "All Organizations"
+                            : rule.orgIds?.length
+                              ? rule.orgIds
+                                  .map((id) => meOrgs.find((o) => o.id === id)?.brandName ?? id)
+                                  .join(", ")
+                              : "—"
+                        const channels = (rule.channels ?? []).map((c) => BACKEND_TO_CHANNEL[c] ?? c)
+                        const isToggling = togglingId === rule.id
+                        const isDeleting = deletingId === rule.id
+                        return (
+                          <TableRow key={rule.id} className="group border-b transition-colors hover:bg-muted/20">
+                            <TableCell className="py-4 align-top">
+                              <p className="font-medium text-foreground">{ruleDisplayName(rule, eventKeyToLabel)}</p>
+                              <p className="text-xs text-muted-foreground mt-0.5 font-mono">{rule.id.slice(0, 8)}</p>
+                            </TableCell>
+                            <TableCell className="py-4 align-top">
+                              <Badge variant={rule.platform === "CUBEX" ? "default" : "secondary"} className="font-normal">
+                                {platformLabel}
+                              </Badge>
+                            </TableCell>
+                            <TableCell className="py-4 align-top">
+                              <div className="flex flex-wrap gap-1.5">
+                                {(rule.events ?? []).map((eid) => (
                                   <Badge key={eid} variant="outline" className="font-normal text-xs">
-                                    {ev?.label ?? eid}
+                                    {eventKeyToLabel.get(eid) ?? eid}
                                   </Badge>
-                                )
-                              })}
-                            </div>
-                          </TableCell>
-                          <TableCell className="py-4 align-top text-muted-foreground text-sm max-w-[200px]">
-                            <span className="truncate block" title={rule.organizationScope.includes(ALL_ORGANIZATIONS_VALUE) ? "All Organizations" : rule.organizationScope.map((id) => orgOptions.find((o) => o.id === id)?.name ?? id).join(", ")}>
-                              {rule.organizationScope.includes(ALL_ORGANIZATIONS_VALUE)
-                                ? "All Organizations"
-                                : rule.organizationScope.length > 0
-                                  ? rule.organizationScope
-                                      .map((id) => orgOptions.find((o) => o.id === id)?.name ?? id)
-                                      .join(", ")
-                                  : "—"}
-                            </span>
-                          </TableCell>
-                          <TableCell className="py-4 align-top">
-                            <div className="flex flex-wrap gap-1">
-                              {rule.deliveryMethods.map((ch) => (
-                                <Badge key={ch} variant="outline" className="font-normal text-xs">
-                                  {ch}
-                                </Badge>
-                              ))}
-                            </div>
-                          </TableCell>
-                          <TableCell className="py-4 align-top text-right">
-                            <div className="flex items-center justify-end gap-2">
-                              <Switch defaultChecked={rule.enabled ?? true} />
-                              <span className="text-xs text-muted-foreground tabular-nums">{rule.enabled ? "On" : "Off"}</span>
-                            </div>
-                          </TableCell>
-                        </TableRow>
-                      ))}
+                                ))}
+                              </div>
+                            </TableCell>
+                            <TableCell className="py-4 align-top text-muted-foreground text-sm max-w-[200px]">
+                              <span className="truncate block" title={orgLabel}>{orgLabel}</span>
+                            </TableCell>
+                            <TableCell className="py-4 align-top">
+                              <div className="flex flex-wrap gap-1">
+                                {channels.map((ch) => (
+                                  <Badge key={ch} variant="outline" className="font-normal text-xs">
+                                    {ch}
+                                  </Badge>
+                                ))}
+                              </div>
+                            </TableCell>
+                            <TableCell className="py-4 align-top text-right">
+                              <div className="flex items-center justify-end gap-2">
+                                {isToggling ? (
+                                  <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />
+                                ) : (
+                                  <Switch
+                                    checked={rule.isEnabled}
+                                    onCheckedChange={() => handleToggle(rule.id, rule.isEnabled)}
+                                  />
+                                )}
+                                <span className="text-xs text-muted-foreground tabular-nums">{rule.isEnabled ? "On" : "Off"}</span>
+                              </div>
+                            </TableCell>
+                            <TableCell className="py-4 align-top">
+                              <Button
+                                variant="ghost"
+                                size="icon"
+                                className="h-8 w-8 text-destructive hover:text-destructive hover:bg-destructive/10"
+                                onClick={() => handleDelete(rule.id)}
+                                disabled={isDeleting}
+                                aria-label="Delete rule"
+                              >
+                                {isDeleting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Trash2 className="h-4 w-4" />}
+                              </Button>
+                            </TableCell>
+                          </TableRow>
+                        )
+                      })}
                     </TableBody>
                   </Table>
                 </div>
@@ -379,7 +456,11 @@ export default function GlobalNotificationsPage() {
                       ? "Choose All Organizations or one or more specific organizations."
                       : "Select organizations you belong to."}
                   </p>
-                  {orgOptions.length === 0 ? (
+                  {orgsLoading ? (
+                    <div className="flex items-center justify-center py-8">
+                      <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
+                    </div>
+                  ) : orgOptions.length === 0 ? (
                     <div className="rounded-lg border border-dashed bg-muted/10 px-4 py-8 text-center text-sm text-muted-foreground">
                       You don&apos;t have access to any organizations.
                     </div>
@@ -426,8 +507,13 @@ export default function GlobalNotificationsPage() {
                   <p className="text-sm text-muted-foreground">
                     Events depend on platform. {!isInternal && "Only client-visible events are shown."}
                   </p>
+                  {catalogLoading ? (
+                    <div className="flex items-center justify-center py-8">
+                      <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
+                    </div>
+                  ) : (
                   <div className="space-y-1.5 max-h-64 overflow-y-auto pr-1">
-                    {eventsForPlatform.map((event) => (
+                    {eventsForCurrentPlatform.map((event: NotificationEventOption) => (
                       <label
                         key={event.id}
                         className={cn(
@@ -456,6 +542,7 @@ export default function GlobalNotificationsPage() {
                       </label>
                     ))}
                   </div>
+                  )}
                 </div>
               )}
 
@@ -534,14 +621,16 @@ export default function GlobalNotificationsPage() {
                     <Button
                       onClick={handleSaveRule}
                       disabled={
+                        saving ||
                         selectedEventLabels.length === 0 ||
                         (!deliveryMethods["In-App"] && !deliveryMethods.Email) ||
                         effectiveOrgScope.length === 0
                       }
                     >
+                      {saving ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : null}
                       Save rule
                     </Button>
-                    <Button variant="outline" onClick={resetRuleBuilder}>
+                    <Button variant="outline" onClick={resetRuleBuilder} disabled={saving}>
                       Cancel
                     </Button>
                   </div>
@@ -574,131 +663,108 @@ export default function GlobalNotificationsPage() {
           </Card>
         </TabsContent>
 
-        <TabsContent value="preferences" className="mt-0 space-y-6">
+        <TabsContent value="inbox" className="mt-0 space-y-6">
           <Card className="overflow-hidden border shadow-sm">
             <CardHeader className="border-b bg-muted/20 px-6 py-4">
-              <div className="flex items-start gap-3">
-                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
-                  <User className="h-5 w-5" />
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                <div className="flex items-start gap-3">
+                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
+                    <User className="h-5 w-5" />
+                  </div>
+                  <div>
+                    <CardTitle className="text-lg">My Notifications</CardTitle>
+                    <p className="text-sm text-muted-foreground mt-0.5">
+                      All in-app notifications. Open a notification below for details, or manage rules in Notification Settings.
+                    </p>
+                  </div>
                 </div>
-                <div>
-                  <CardTitle className="text-lg">My Notifications</CardTitle>
-                  <p className="text-sm text-muted-foreground mt-0.5">
-                    Mute events, set channel preferences, and configure quiet hours.
-                  </p>
-                </div>
+                {inboxUnread > 0 && (
+                  <Button variant="outline" size="sm" onClick={() => markAllInboxRead()}>
+                    <CheckCheck className="mr-1.5 h-3.5 w-3.5" />
+                    Mark all read
+                  </Button>
+                )}
               </div>
             </CardHeader>
-            <CardContent className="p-6 space-y-8">
-              {/* Mute events */}
-              <div className="rounded-lg border bg-muted/5 p-5 space-y-4">
-                <div>
-                  <p className="text-sm font-medium text-foreground">Mute events</p>
-                  <p className="text-sm text-muted-foreground mt-0.5">
-                    Don’t receive notifications for these events, even if a rule matches.
-                  </p>
+            <CardContent className="p-6">
+              {inboxError && (
+                <div className="rounded-lg border border-destructive/50 bg-destructive/10 px-4 py-3 text-sm text-destructive mb-4">
+                  {inboxError}
                 </div>
-                <div className="space-y-1.5">
-                  {["Incident closed", "Exposure secured", "Issue resolved"].map((event) => (
-                    <label
-                      key={event}
-                      className="flex items-center gap-3 rounded-md border px-3 py-2.5 cursor-pointer hover:bg-muted/30 transition"
-                    >
-                      <Checkbox defaultChecked={false} />
-                      <span className="text-sm font-medium">{event}</span>
-                    </label>
-                  ))}
+              )}
+              {inboxLoading ? (
+                <div className="flex items-center justify-center py-16">
+                  <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
                 </div>
-              </div>
-
-              {/* Channel preferences */}
-              <div className="rounded-lg border bg-muted/5 p-5 space-y-4">
-                <div>
-                  <p className="text-sm font-medium text-foreground">Channel preferences</p>
-                  <p className="text-sm text-muted-foreground mt-0.5">
-                    Turn channels on or off globally. Rules still choose which events to send; this only controls whether each channel is used.
-                  </p>
+              ) : inboxItems.length === 0 ? (
+                <div className="rounded-lg border border-dashed bg-muted/10 px-4 py-12 text-center text-sm text-muted-foreground">
+                  No notifications yet. Create rules in Notification Settings to receive in-app and email alerts.
                 </div>
-                <div className="grid gap-3 sm:grid-cols-2">
-                  <div className="flex items-center justify-between rounded-lg border-2 px-4 py-3 bg-background">
-                    <span className="flex items-center gap-3">
-                      <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-muted">
-                        <BellRing className="h-4 w-4 text-muted-foreground" />
-                      </div>
-                      <span className="font-medium">In-App</span>
-                    </span>
-                    <Switch defaultChecked />
-                  </div>
-                  <div className="flex items-center justify-between rounded-lg border-2 px-4 py-3 bg-background">
-                    <span className="flex items-center gap-3">
-                      <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-muted">
-                        <Mail className="h-4 w-4 text-muted-foreground" />
-                      </div>
-                      <span className="font-medium">Email</span>
-                    </span>
-                    <Switch defaultChecked />
-                  </div>
-                </div>
-                <div className="rounded-md border border-dashed bg-muted/10 px-3 py-2.5 text-xs text-muted-foreground">
-                  <span className="font-medium text-foreground">Digest:</span> Weekly summary on Monday at 09:00 (when enabled).
-                </div>
-              </div>
-
-              {/* Quiet hours */}
-              <div className="rounded-lg border bg-muted/5 p-5 space-y-4">
-                <div>
-                  <p className="text-sm font-medium text-foreground">Quiet hours</p>
-                  <p className="text-sm text-muted-foreground mt-0.5">
-                    Optional window when non-urgent notifications can be batched or delayed.
-                  </p>
-                </div>
-                <div className="grid gap-4 sm:grid-cols-3">
-                  <div className="space-y-2">
-                    <label className="text-xs font-medium text-muted-foreground uppercase tracking-wide">Start</label>
-                    <Select defaultValue="22:00">
-                      <SelectTrigger className="h-10">
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {["20:00", "21:00", "22:00", "23:00"].map((t) => (
-                          <SelectItem key={t} value={t}>{t}</SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </div>
-                  <div className="space-y-2">
-                    <label className="text-xs font-medium text-muted-foreground uppercase tracking-wide">End</label>
-                    <Select defaultValue="06:00">
-                      <SelectTrigger className="h-10">
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {["05:00", "06:00", "07:00", "08:00"].map((t) => (
-                          <SelectItem key={t} value={t}>{t}</SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </div>
-                  <div className="space-y-2">
-                    <label className="text-xs font-medium text-muted-foreground uppercase tracking-wide">During quiet hours</label>
-                    <Select defaultValue="instant">
-                      <SelectTrigger className="h-10">
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="instant">Instant</SelectItem>
-                        <SelectItem value="hourly">Hourly digest</SelectItem>
-                        <SelectItem value="daily">Daily digest</SelectItem>
-                      </SelectContent>
-                    </Select>
-                  </div>
-                </div>
-              </div>
-
-              <div className="flex items-center justify-end gap-2 pt-2 border-t">
-                <Button variant="outline">Cancel</Button>
-                <Button>Save preferences</Button>
-              </div>
+              ) : (
+                <ul className="space-y-2">
+                  {inboxItems.map((item) => {
+                    const resolvedOrg =
+                      item.organizationName ||
+                      (item.orgId != null ? orgIdToName.get(item.orgId) : undefined)
+                    const message = getMessageForNotification(item, {
+                      organizationName: resolvedOrg ?? undefined,
+                    })
+                    return (
+                      <li
+                        key={item.id}
+                        className={cn(
+                          "flex items-start justify-between gap-3 rounded-lg border px-4 py-3 transition-colors hover:bg-muted/30",
+                          !item.read && "bg-primary/5 border-primary/20"
+                        )}
+                      >
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            {item.platform && (
+                              <Badge variant={item.platform === "CubeX" ? "default" : "secondary"} className="text-[10px] font-normal">
+                                {item.platform}
+                              </Badge>
+                            )}
+                            <span className={cn("text-sm font-medium", !item.read && "text-foreground")}>
+                              {item.eventName ?? item.subjectType ?? "Notification"}
+                            </span>
+                          </div>
+                          {message && (
+                            <p className="text-sm text-muted-foreground mt-1">
+                              {message}
+                            </p>
+                          )}
+                          {resolvedOrg && (
+                            <p className="text-xs text-muted-foreground mt-0.5 truncate">
+                              {resolvedOrg}
+                            </p>
+                          )}
+                          <p className="text-xs text-muted-foreground mt-0.5">
+                            {item.receivedAt
+                              ? new Date(item.receivedAt).toLocaleString(undefined, { dateStyle: "short", timeStyle: "short" })
+                              : ""}
+                          </p>
+                        </div>
+                        <div className="flex shrink-0 items-center gap-1">
+                          {!item.read && (
+                            <Button variant="ghost" size="sm" className="h-8 text-xs" onClick={() => markInboxRead(item.id)}>
+                              Mark read
+                            </Button>
+                          )}
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            className="h-8 w-8 text-destructive hover:text-destructive hover:bg-destructive/10"
+                            onClick={() => deleteInboxNotification(item.id)}
+                            aria-label="Delete notification"
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </Button>
+                        </div>
+                      </li>
+                    )
+                  })}
+                </ul>
+              )}
             </CardContent>
           </Card>
         </TabsContent>

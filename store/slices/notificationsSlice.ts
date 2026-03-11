@@ -11,9 +11,15 @@ export type NotificationItem = NotifyPayload & {
   /** Notification Center inbox fields (when present) */
   platform?: NotificationPlatform
   eventName?: string
+  /** Backend eventKey for template lookup (e.g. HIGH_SEVERITY_INCIDENT) */
+  eventKey?: string
+  /** Organization ID from API (numeric); resolve to organizationName via me/organizations list */
+  orgId?: number
   organizationName?: string
   subjectType?: string
   subjectIdOrUrl?: string
+  /** API payload for variable substitution (e.g. severity, status, source) */
+  payload?: Record<string, unknown>
   deepLink?: string
 }
 
@@ -67,6 +73,11 @@ export const notificationsSlice = createSlice({
         state.items = state.items.filter((i) => i.id !== action.payload)
       }
     },
+    /** Replace items and unread count (e.g. after fetching inbox from API) */
+    setNotifications: (state, action: PayloadAction<{ items: NotificationItem[]; unreadCount: number }>) => {
+      state.items = action.payload.items.slice(0, MAX_RECENT)
+      state.unreadCount = action.payload.unreadCount
+    },
     clearNotifications: () => initialState,
   },
 })
@@ -77,6 +88,7 @@ export const {
   markAsRead,
   markAsUnread,
   removeNotification,
+  setNotifications,
   clearNotifications,
 } = notificationsSlice.actions
 export default notificationsSlice.reducer
