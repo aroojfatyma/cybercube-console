@@ -627,20 +627,15 @@ export default function AssetsPage() {
   const [requestRemovalSubmitting, setRequestRemovalSubmitting] = useState(false)
   const [requestRemovalError, setRequestRemovalError] = useState<string | null>(null)
 
-  // Organization list and asset APIs are scoped to the user's subscription's organizations (backend
-  // enforces this). Use selected orgs when set; otherwise use all organizations from the dropdown
-  // (which is already subscription-scoped) so we never request or show data for other orgs.
-  // Memoize so "All" selection gets a stable array reference (sorted) and useAssets cache key is stable.
-  const allOrgIds = useMemo(() => organizations.map((o) => o.id).sort(), [organizations])
+  // When specific org(s) are selected, pass them so API returns only those orgs' assets.
+  // When "All organizations" is selected, pass [] so we do not send org_id in API queries;
+  // the backend returns data for all subscription orgs without requiring an org filter.
   const orgIdsForFiltering = useMemo(() => {
     if (selectedOrgIds && selectedOrgIds.length > 0) {
       return [...selectedOrgIds].sort()
     }
-    if (allOrgIds.length > 0) {
-      return allOrgIds
-    }
-    return undefined
-  }, [selectedOrgIds, allOrgIds])
+    return []
+  }, [selectedOrgIds])
 
   // Fetch assets for all types so we can show counts on every tab (based on selected organization)
   const domainsRes = useAssets({ assetType: "domains", enabled: true, orgIds: orgIdsForFiltering })
