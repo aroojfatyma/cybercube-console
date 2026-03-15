@@ -68,6 +68,7 @@ export default function NewOrganizationPage() {
         domain: formData.domain,
         country: Array.isArray(formData.countries) ? formData.countries.map(String) : [],
         region: Array.isArray(formData.regions) ? formData.regions.map(String) : [],
+        subRegions: Array.isArray(formData.subRegions) ? formData.subRegions.map(String) : [],
         industry: Array.isArray(formData.industries) ? formData.industries.map(String) : [],
         createdBy: createdBy
       }

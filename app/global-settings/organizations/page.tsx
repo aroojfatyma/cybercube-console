@@ -192,11 +192,12 @@ export default function GlobalOrganizationsPage() {
       })
     }
 
-    // Sub-region filter
+    // Sub-region filter (support both camelCase and snake_case from API)
     if (subRegionFilter.length > 0) {
       filtered = filtered.filter((org) => {
-        const orgSubRegions = org.subRegions || []
-        return orgSubRegions.some(subRegion => subRegionFilter.includes(subRegion))
+        const orgSubRegions = org.subRegions ?? (org as { sub_regions?: string[] }).sub_regions ?? []
+        const list = Array.isArray(orgSubRegions) ? orgSubRegions : []
+        return list.some((subRegion: string) => subRegionFilter.includes(subRegion))
       })
     }
 

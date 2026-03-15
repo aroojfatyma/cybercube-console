@@ -87,13 +87,14 @@ export default function EditOrganizationPage() {
           ? org.industry
           : (org.industries || (org.industry ? [org.industry] : []))
         const regions = org.regions || (org.region ? [org.region] : [])
+        const subRegions = org.subRegions ?? (org as { sub_regions?: string[] }).sub_regions ?? []
         setFormData({
           brandName: org.brandName || org.brand_name || org.name || "",
           domain: org.domain || "",
           countries,
           industries,
           regions,
-          subRegions: org.subRegions || [],
+          subRegions: Array.isArray(subRegions) ? subRegions : [],
         })
       } catch (err: any) {
         toast.error(err.message || "Failed to load organization")
@@ -122,6 +123,7 @@ export default function EditOrganizationPage() {
         country: formData.countries.length > 0 ? formData.countries.map(String) : [],
         industry: formData.industries.length > 0 ? formData.industries.map(String) : [],
         region: formData.regions.length > 0 ? formData.regions.map(String) : [],
+        subRegions: formData.subRegions.length > 0 ? formData.subRegions.map(String) : [],
       })
       if (response.error) {
         toast.error(response.error || "Failed to update organization")
