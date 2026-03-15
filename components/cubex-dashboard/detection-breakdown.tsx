@@ -37,8 +37,8 @@ export function DetectionBreakdown({ data = null }: DetectionBreakdownProps) {
 
   return (
     <Card className="glass-card p-5 relative overflow-hidden h-full w-full min-h-0 flex flex-col">
-      <div className="absolute -left-12 -top-12 w-44 h-44 bg-purple/12 rounded-full blur-[70px]" />
-      <div className="absolute -right-12 top-6 w-40 h-40 bg-cyan/12 rounded-full blur-[80px]" />
+      <div className="absolute -left-12 -top-12 w-44 h-44 rounded-full blur-[70px]" style={{ backgroundColor: "rgba(124, 91, 200, 0.12)" }} />
+      <div className="absolute -right-12 top-6 w-40 h-40 rounded-full blur-[80px]" style={{ backgroundColor: "rgba(125, 95, 168, 0.12)" }} />
 
       <div className="relative flex-1 min-h-0 flex flex-col">
         <div className="flex items-center justify-between gap-2 flex-shrink-0">
@@ -54,7 +54,10 @@ export function DetectionBreakdown({ data = null }: DetectionBreakdownProps) {
           {hasData && (
             <>
               <div className="absolute left-2 top-1/2 -translate-y-1/2 z-10">
-                <div className="px-3 py-1 rounded-full bg-white/80 dark:bg-white/10 text-purple-600 dark:text-purple-400 text-sm font-semibold shadow-[0_8px_20px_rgba(122,92,255,0.25)]">
+                <div
+                  className="px-3 py-1 rounded-full bg-white/80 dark:bg-white/10 text-sm font-semibold"
+                  style={{ color: "#7C5BC8", boxShadow: "0 8px 20px rgba(124, 91, 200, 0.25)" }}
+                >
                   {cybercubeValue}%
                 </div>
               </div>
@@ -67,11 +70,11 @@ export function DetectionBreakdown({ data = null }: DetectionBreakdownProps) {
           )}
 
           <div className="relative">
-            <svg width="220" height="220" viewBox="0 0 220 220" className="drop-shadow-[0_20px_40px_rgba(120,105,255,0.2)]">
+            <svg width="220" height="220" viewBox="0 0 220 220" className="drop-shadow-[0_20px_40px_rgba(124,91,200,0.2)]">
               <defs>
                 <linearGradient id="cybercube-gradient-dash" x1="0" y1="0" x2="1" y2="1">
-                  <stop offset="0%" stopColor="oklch(0.62 0.25 285)" />
-                  <stop offset="100%" stopColor="oklch(0.72 0.18 265)" />
+                  <stop offset="0%" stopColor="#7C5BC8" />
+                  <stop offset="100%" stopColor="#7d5fa8" />
                 </linearGradient>
                 <linearGradient id="member-gradient-dash" x1="0" y1="0" x2="1" y2="1">
                   <stop offset="0%" stopColor="#ef3a5f" />
@@ -83,7 +86,7 @@ export function DetectionBreakdown({ data = null }: DetectionBreakdownProps) {
                 cy="110"
                 r={radius}
                 fill="none"
-                stroke="oklch(0.9 0.03 285 / 0.35)"
+                stroke="rgba(125, 95, 168, 0.35)"
                 strokeWidth={strokeWidth}
               />
               <circle
@@ -133,7 +136,7 @@ export function DetectionBreakdown({ data = null }: DetectionBreakdownProps) {
 
         <div className="mt-4 flex items-center justify-center gap-6 text-sm text-muted-foreground">
           <div className="flex items-center gap-2">
-            <span className="w-3 h-3 rounded-full bg-purple-500/80" />
+            <span className="w-3 h-3 rounded-full" style={{ backgroundColor: "rgba(124, 91, 200, 0.8)" }} />
             CyberCube
           </div>
           <div className="flex items-center gap-2">

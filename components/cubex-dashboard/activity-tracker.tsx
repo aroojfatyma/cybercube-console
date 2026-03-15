@@ -11,15 +11,11 @@ export type ActivityMonth = {
 }
 
 const palette = [
-  { color: "oklch(0.7 0.22 285)", glow: "oklch(0.7 0.22 285 / 0.35)" },
-  { color: "oklch(0.68 0.18 285)", glow: "oklch(0.68 0.18 285 / 0.35)" },
-  { color: "oklch(0.88 0.04 285)", glow: "oklch(0.88 0.04 285 / 0.3)" },
-  { color: "oklch(0.92 0.02 285)", glow: "oklch(0.92 0.02 285 / 0.3)" },
-  { color: "oklch(0.7 0.18 200)", glow: "oklch(0.7 0.18 200 / 0.35)" },
-  { color: "oklch(0.85 0.16 95)", glow: "oklch(0.85 0.16 95 / 0.35)" },
-  { color: "oklch(0.82 0.16 70)", glow: "oklch(0.82 0.16 70 / 0.35)" },
-  { color: "oklch(0.78 0.18 45)", glow: "oklch(0.78 0.18 45 / 0.35)" },
-  { color: "oklch(0.72 0.18 25)", glow: "oklch(0.72 0.18 25 / 0.35)" },
+  { color: "#7C5BC8", glow: "rgba(124, 91, 200, 0.35)" },
+  { color: "#7C5BC8", glow: "rgba(124, 91, 200, 0.35)" },
+  { color: "#7C5BC8", glow: "rgba(124, 91, 200, 0.35)" },
+  { color: "#7C5BC8", glow: "rgba(124, 91, 200, 0.35)" },
+  { color: "#7C5BC8", glow: "rgba(124, 91, 200, 0.35)" },
 ]
 
 type ActivityTrackerProps = {
@@ -47,8 +43,8 @@ export function ActivityTracker({ countsByMonth }: ActivityTrackerProps) {
 
   return (
     <Card className="glass-card p-5 relative overflow-hidden h-full w-full min-h-0 flex flex-col">
-      <div className="absolute -left-16 -top-16 w-56 h-56 bg-purple/12 rounded-full blur-[80px]" />
-      <div className="absolute -right-20 top-10 w-52 h-52 bg-cyan/10 rounded-full blur-[90px]" />
+      <div className="absolute -left-16 -top-16 w-56 h-56 rounded-full blur-[80px]" style={{ backgroundColor: "rgba(124, 91, 200, 0.12)" }} />
+      <div className="absolute -right-20 top-10 w-52 h-52 rounded-full blur-[90px]" style={{ backgroundColor: "rgba(125, 95, 168, 0.1)" }} />
 
       <div className="relative flex-1 min-h-0 flex flex-col overflow-hidden">
         <div className="space-y-1 flex-shrink-0">
@@ -88,12 +84,12 @@ export function ActivityTracker({ countsByMonth }: ActivityTrackerProps) {
                         className="relative w-11 min-h-[6px] rounded-[28px] border border-white/60 overflow-hidden mx-auto max-h-full"
                         style={{
                           height: `${height}%`,
-                          background: `linear-gradient(180deg, ${item.color} 0%, ${item.color} 55%, oklch(0.98 0 0 / 0.75) 100%)`,
-                          boxShadow: `0 12px 26px ${item.glow}`,
+                          background: `linear-gradient(180deg, rgba(124, 91, 200, 0.95) 0%, rgba(124, 91, 200, 0.82) 55%, rgba(167, 139, 250, 0.55) 100%)`,
+                          boxShadow: `0 10px 22px ${item.glow}`,
                         }}
                       >
-                        <div className="absolute inset-1 rounded-[22px] bg-gradient-to-br from-white/45 via-white/20 to-transparent" />
-                        <div className="absolute -top-2 left-2 right-2 h-6 rounded-full bg-white/40 blur-[1px]" />
+                        <div className="absolute inset-1 rounded-[22px] bg-gradient-to-br from-[#c4b5fd]/45 via-[#a78bfa]/15 to-transparent" />
+                        <div className="absolute -top-2 left-2 right-2 h-6 rounded-full bg-[#ddd6fe]/40 blur-[1px]" />
                       </div>
                     </div>
                   )

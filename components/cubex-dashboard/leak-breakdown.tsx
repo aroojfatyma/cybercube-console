@@ -8,6 +8,24 @@ const MOCK_LEAKS = {
   infostealer: 58,
 }
 
+const LEAK_PALETTE = {
+  breached: {
+    start: "#7C5BC8",
+    end: "#7d5fa8",
+    color: "#7C5BC8",
+  },
+  card: {
+    start: "#7d5fa8",
+    end: "#362766",
+    color: "#7d5fa8",
+  },
+  infostealer: {
+    start: "#7d5fa8",
+    end: "#362766",
+    color: "#7d5fa8",
+  },
+} as const
+
 export type LeakBreakdownData = {
   breachedCredentials?: number
   cardLeaks?: number
@@ -23,9 +41,9 @@ function useLeakSegments(data: LeakBreakdownData | null) {
   const infostealer = data !== null ? (data.infostealer ?? 0) : MOCK_LEAKS.infostealer
 
   return [
-    { label: ["Breached", "Credentials"], value: breached, gradientId: "leak-cyan" as const },
-    { label: ["Card Leaks"], value: card, gradientId: "leak-purple" as const },
-    { label: ["Infostealer"], value: infostealer, gradientId: "leak-purple" as const },
+    { label: ["Breached", "Credentials"], value: breached, gradientId: "leak-breached" as const },
+    { label: ["Card Leaks"], value: card, gradientId: "leak-card" as const },
+    { label: ["Infostealer"], value: infostealer, gradientId: "leak-infostealer" as const },
   ]
 }
 
@@ -58,7 +76,12 @@ export function LeakBreakdown({ data = null, isLoading = false }: LeakBreakdownP
     const midPercent = accumulated + percent / 2
     const angle = (midPercent / 100) * 360 - 90
     const angleRad = (angle * Math.PI) / 180
-    const color = segment.gradientId === "leak-cyan" ? "var(--chart-2)" : "var(--chart-1)"
+    const color =
+      segment.gradientId === "leak-breached"
+        ? LEAK_PALETTE.breached.color
+        : segment.gradientId === "leak-card"
+          ? LEAK_PALETTE.card.color
+          : LEAK_PALETTE.infostealer.color
     accumulated += percent + gapPercent
     return { ...segment, length, offset, angleRad, color }
   })
@@ -67,11 +90,11 @@ export function LeakBreakdown({ data = null, isLoading = false }: LeakBreakdownP
     <Card className="glass-card p-5 relative overflow-hidden flex flex-col h-full bg-card/50 border-white/5">
       <div
         className="absolute -left-10 -top-10 w-40 h-40 rounded-full blur-[70px] opacity-20"
-        style={{ backgroundColor: "var(--chart-1)" }}
+        style={{ backgroundColor: LEAK_PALETTE.breached.color }}
       />
       <div
         className="absolute -right-10 bottom-6 w-40 h-40 rounded-full blur-[80px] opacity-20"
-        style={{ backgroundColor: "var(--chart-2)" }}
+        style={{ backgroundColor: LEAK_PALETTE.card.color }}
       />
 
       <div className="relative flex flex-col h-full">
@@ -91,13 +114,17 @@ export function LeakBreakdown({ data = null, isLoading = false }: LeakBreakdownP
                 className="drop-shadow-[0_6px_14px_rgba(0,0,0,0.2)]"
               >
                 <defs>
-                  <linearGradient id="leak-purple-dash" x1="0" y1="0" x2="1" y2="1">
-                    <stop offset="0%" stopColor="var(--chart-1)" />
-                    <stop offset="100%" stopColor="var(--primary)" />
+                  <linearGradient id="leak-breached-dash" x1="0" y1="0" x2="1" y2="1">
+                    <stop offset="0%" stopColor={LEAK_PALETTE.breached.start} />
+                    <stop offset="100%" stopColor={LEAK_PALETTE.breached.end} />
                   </linearGradient>
-                  <linearGradient id="leak-cyan-dash" x1="0" y1="0" x2="1" y2="1">
-                    <stop offset="0%" stopColor="var(--chart-2)" />
-                    <stop offset="100%" stopColor="var(--chart-5)" />
+                  <linearGradient id="leak-card-dash" x1="0" y1="0" x2="1" y2="1">
+                    <stop offset="0%" stopColor={LEAK_PALETTE.card.start} />
+                    <stop offset="100%" stopColor={LEAK_PALETTE.card.end} />
+                  </linearGradient>
+                  <linearGradient id="leak-infostealer-dash" x1="0" y1="0" x2="1" y2="1">
+                    <stop offset="0%" stopColor={LEAK_PALETTE.infostealer.start} />
+                    <stop offset="100%" stopColor={LEAK_PALETTE.infostealer.end} />
                   </linearGradient>
                 </defs>
 
@@ -119,7 +146,13 @@ export function LeakBreakdown({ data = null, isLoading = false }: LeakBreakdownP
                     cy={center}
                     r={radius}
                     fill="none"
-                    stroke={segment.gradientId === "leak-cyan" ? "url(#leak-cyan-dash)" : "url(#leak-purple-dash)"}
+                    stroke={
+                      segment.gradientId === "leak-breached"
+                        ? "url(#leak-breached-dash)"
+                        : segment.gradientId === "leak-card"
+                          ? "url(#leak-card-dash)"
+                          : "url(#leak-infostealer-dash)"
+                    }
                     strokeWidth={strokeWidth}
                     strokeDasharray={`${segment.length} ${circumference - segment.length}`}
                     strokeDashoffset={segment.offset}

@@ -84,9 +84,18 @@ export function BrandThreatPulse({ metrics }: BrandThreatPulseProps) {
           }}
         >
         <div className="absolute inset-0 overflow-visible pointer-events-none">
-          <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[520px] h-[520px] bg-gradient-to-br from-amber/12 via-cyan/8 to-purple/16 rounded-full blur-[120px]" />
-          <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[420px] h-[420px] bg-gradient-to-br from-cyan/10 via-purple/10 to-amber/12 rounded-full blur-[100px]" />
-          <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[300px] h-[300px] bg-gradient-to-br from-purple/18 via-amber/12 to-cyan/12 rounded-full blur-[80px]" />
+          <div
+            className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[520px] h-[520px] rounded-full blur-[120px]"
+            style={{ background: "linear-gradient(135deg, rgba(124,91,200,0.12), rgba(125,95,168,0.08), rgba(54,39,102,0.16))" }}
+          />
+          <div
+            className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[420px] h-[420px] rounded-full blur-[100px]"
+            style={{ background: "linear-gradient(135deg, rgba(125,95,168,0.1), rgba(124,91,200,0.1), rgba(22,15,57,0.12))" }}
+          />
+          <div
+            className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[300px] h-[300px] rounded-full blur-[80px]"
+            style={{ background: "linear-gradient(135deg, rgba(124,91,200,0.18), rgba(125,95,168,0.12), rgba(54,39,102,0.12))" }}
+          />
         </div>
 
         {outerRings.map((ring) => (
@@ -96,14 +105,14 @@ export function BrandThreatPulse({ metrics }: BrandThreatPulseProps) {
             style={{
               width: `${ring.size}px`,
               height: `${ring.size}px`,
-              borderColor: `oklch(0.75 0.08 285 / ${ring.opacity})`,
+              borderColor: `rgba(125, 95, 168, ${ring.opacity})`,
               borderWidth: "2px",
             }}
           >
             <div
               className="absolute inset-0 rounded-full"
               style={{
-                boxShadow: `0 0 24px oklch(0.75 0.08 285 / ${ring.opacity * 0.6})`,
+                boxShadow: `0 0 24px rgba(125, 95, 168, ${ring.opacity * 0.6})`,
               }}
             />
           </div>
@@ -134,17 +143,17 @@ export function BrandThreatPulse({ metrics }: BrandThreatPulseProps) {
               className="relative flex items-center justify-center"
               style={{ width: `${iconShellSize}px`, height: `${iconShellSize}px` }}
             >
-              <div className="absolute inset-0 bg-transparent rounded-full shadow-[inset_0_0_40px_rgba(56,189,248,0.1)]" />
+              <div className="absolute inset-0 bg-transparent rounded-full shadow-[inset_0_0_40px_rgba(124,91,200,0.14)]" />
               <svg
                 viewBox="0 0 24 24"
-                className="brand-shield-icon relative z-10 drop-shadow-[0_0_15px_rgba(56,189,248,0.5)]"
+                className="brand-shield-icon relative z-10 drop-shadow-[0_0_15px_rgba(124,91,200,0.5)]"
                 aria-hidden="true"
               >
                 <defs>
                   <linearGradient id="brand-shield-gradient" x1="0" y1="0" x2="1" y2="1">
                     <stop offset="0%" stopColor="oklch(0.98 0 0)" stopOpacity="0.9" />
-                    <stop offset="45%" stopColor="oklch(0.75 0.18 285)" stopOpacity="0.8" />
-                    <stop offset="100%" stopColor="oklch(0.65 0.2 200)" stopOpacity="0.8" />
+                    <stop offset="45%" stopColor="#7d5fa8" stopOpacity="0.82" />
+                    <stop offset="100%" stopColor="#7C5BC8" stopOpacity="0.85" />
                   </linearGradient>
                 </defs>
                 <path
@@ -172,9 +181,9 @@ export function BrandThreatPulse({ metrics }: BrandThreatPulseProps) {
             />
             <defs>
               <linearGradient id="orbit-gradient" x1="0%" y1="0%" x2="100%" y2="100%">
-                <stop offset="0%" stopColor="oklch(0.7 0.22 285)" stopOpacity="0" />
-                <stop offset="50%" stopColor="oklch(0.7 0.22 285)" stopOpacity="1" />
-                <stop offset="100%" stopColor="oklch(0.7 0.22 285)" stopOpacity="0" />
+                <stop offset="0%" stopColor="#7C5BC8" stopOpacity="0" />
+                <stop offset="50%" stopColor="#7C5BC8" stopOpacity="1" />
+                <stop offset="100%" stopColor="#7C5BC8" stopOpacity="0" />
               </linearGradient>
             </defs>
           </svg>
