@@ -9,7 +9,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Input } from "@/components/ui/input"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
-import { Building2, Loader2 } from "lucide-react"
+import { Building2, Loader2, Plus, X } from "lucide-react"
 import { apiClient } from "@/lib/api-client"
 import { toast } from "sonner"
 import { useAuth } from "@/contexts/auth-context"
@@ -39,7 +39,7 @@ export default function NewOrganizationPage() {
   }, [canCreateOrganization, router])
   const [formData, setFormData] = useState({
     brandName: "",
-    domain: "",
+    domains: [""] as string[],
     countries: [] as string[],
     industries: [] as string[],
     regions: [] as string[],
@@ -52,27 +52,32 @@ export default function NewOrganizationPage() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
-    
-    if (!formData.brandName || !formData.domain) {
-      toast.error('Brand name and domain are required')
+
+    const domainList = formData.domains.map((d) => d.trim()).filter(Boolean)
+    if (!formData.brandName) {
+      toast.error("Brand name is required")
+      return
+    }
+    if (domainList.length === 0) {
+      toast.error("At least one domain is required")
       return
     }
 
     setIsLoading(true)
     try {
-      // Get createdBy from user context or default to 1
       const createdBy = user?.id ? Number(user.id) : 1
-      
+
       const orgData = {
         brandName: formData.brandName,
-        domain: formData.domain,
+        domains: domainList,
         country: Array.isArray(formData.countries) ? formData.countries.map(String) : [],
         region: Array.isArray(formData.regions) ? formData.regions.map(String) : [],
+        subRegions: Array.isArray(formData.subRegions) ? formData.subRegions.map(String) : [],
         industry: Array.isArray(formData.industries) ? formData.industries.map(String) : [],
-        createdBy: createdBy
+        createdBy,
       }
-      
-      const response = await apiClient.post('/organizations', orgData)
+
+      const response = await apiClient.post("/organizations", orgData)
       
       if (response.error) {
         toast.error(response.error || 'Failed to create organization')
@@ -125,14 +130,46 @@ export default function NewOrganizationPage() {
               />
             </div>
             <div className="space-y-2 md:col-span-2">
-              <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Brand Domain</p>
-              <Input 
-                placeholder="acme-security.com" 
-                value={formData.domain}
-                onChange={(e) => setFormData(prev => ({ ...prev, domain: e.target.value }))}
-                required
-              />
-              <p className="text-xs text-muted-foreground">Required for organization creation.</p>
+              <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Domains</p>
+              <p className="text-xs text-muted-foreground">At least one domain is required. Add more if needed.</p>
+              <div className="space-y-2">
+                {formData.domains.map((domain, index) => (
+                  <div key={index} className="flex gap-2">
+                    <Input
+                      placeholder="acme-security.com"
+                      value={domain}
+                      onChange={(e) => {
+                        const next = [...formData.domains]
+                        next[index] = e.target.value
+                        setFormData((prev) => ({ ...prev, domains: next }))
+                      }}
+                    />
+                    {formData.domains.length > 1 ? (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon"
+                        aria-label="Remove domain"
+                        onClick={() => {
+                          const next = formData.domains.filter((_, i) => i !== index)
+                          setFormData((prev) => ({ ...prev, domains: next }))
+                        }}
+                      >
+                        <X className="h-4 w-4" />
+                      </Button>
+                    ) : null}
+                  </div>
+                ))}
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setFormData((prev) => ({ ...prev, domains: [...prev.domains, ""] }))}
+                >
+                  <Plus className="mr-2 h-4 w-4" />
+                  Add domain
+                </Button>
+              </div>
             </div>
             <div className="space-y-2 md:col-span-2">
               <Label htmlFor="countries">Countries</Label>

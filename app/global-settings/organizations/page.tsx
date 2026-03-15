@@ -47,6 +47,7 @@ interface Organization {
   domains?: string[]
   status?: string
   subscription?: string
+  assignedSubscriptions?: string[]
   updated?: string
   updatedAt?: string
   createdAt?: string
@@ -192,11 +193,12 @@ export default function GlobalOrganizationsPage() {
       })
     }
 
-    // Sub-region filter
+    // Sub-region filter (support both camelCase and snake_case from API)
     if (subRegionFilter.length > 0) {
       filtered = filtered.filter((org) => {
-        const orgSubRegions = org.subRegions || []
-        return orgSubRegions.some(subRegion => subRegionFilter.includes(subRegion))
+        const orgSubRegions = org.subRegions ?? (org as { sub_regions?: string[] }).sub_regions ?? []
+        const list = Array.isArray(orgSubRegions) ? orgSubRegions : []
+        return list.some((subRegion: string) => subRegionFilter.includes(subRegion))
       })
     }
 
@@ -464,7 +466,11 @@ export default function GlobalOrganizationsPage() {
                       <TableRow key={orgId} className="text-xs sm:text-sm">
                         <TableCell className="font-semibold text-foreground break-words">{orgId}</TableCell>
                         <TableCell className="break-words">{orgName}</TableCell>
-                        <TableCell className="text-muted-foreground break-words">{org.subscription || 'N/A'}</TableCell>
+                        <TableCell className="text-muted-foreground break-words">
+                          {org.assignedSubscriptions?.length
+                            ? org.assignedSubscriptions.join(', ')
+                            : (org.subscription || 'N/A')}
+                        </TableCell>
                         <TableCell>
                           {countries.length > 0 ? (
                             <div className="flex flex-wrap gap-1">

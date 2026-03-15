@@ -13,8 +13,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Separator } from "@/components/ui/separator"
-import { AlertCircle, Calendar, ChevronDown, ChevronLeft, ChevronRight, Download, Eye, FileSearch, Filter, Plus, Search, Trash2 } from "lucide-react"
-import { useCallback, useEffect, useRef, useMemo } from "react"
+import { AlertCircle, Calendar, ChevronDown, ChevronLeft, ChevronRight, Download, Eye, FileSearch, Filter, Loader2, Plus, Search, Trash2 } from "lucide-react"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import Link from "next/link"
 import { useRouter, useSearchParams } from "next/navigation"
 import { useCubeSightUI } from "@/hooks/use-cubesight-ui"
@@ -45,6 +45,7 @@ import {
   setOrgKey,
   removeScansByIds,
   setScansAndTotal,
+  updateScanSeverity,
 } from "@/store/slices/issuesSlice"
 import { store } from "@/store"
 import { apiClient } from "@/lib/api-client"
@@ -56,6 +57,7 @@ import { toast } from "sonner"
 import { scanHasScore } from "./utils"
 
 const SEVERITY_OPTIONS = ["All", "Critical", "High", "Medium", "Low", "Informational"] as const
+const SEVERITY_DROPDOWN_OPTIONS = ["Critical", "High", "Medium", "Low", "Informational"] as const
 const STATUS_OPTIONS = ["All", "Running", "Completed", "Failed"] as const
 
 /** Display label for asset_type in the filter dropdown (e.g. ip → IP, website → Website). */
@@ -319,6 +321,33 @@ export default function IssuesPage() {
   const canEditIssue = isInternalUser
   const canChangeSeverityStatus = isInternalUser
   const canDeleteIssue = isInternalUser
+
+  const [updatingSeverityScanId, setUpdatingSeverityScanId] = useState<number | null>(null)
+
+  const handleSeverityChange = useCallback(
+    async (scanId: number, newSeverity: string) => {
+      setUpdatingSeverityScanId(scanId)
+      try {
+        const res = await fetch(`/api/scans/${scanId}`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json", Accept: "application/json" },
+          body: JSON.stringify({ severity: newSeverity || null }),
+        })
+        const data = await res.json().catch(() => ({}))
+        if (!res.ok) {
+          toast.error(data?.error ?? "Failed to update severity")
+          return
+        }
+        dispatch(updateScanSeverity({ id: scanId, severity: newSeverity || null }))
+        toast.success("Severity updated")
+      } catch (err) {
+        toast.error(err instanceof Error ? err.message : "Failed to update severity")
+      } finally {
+        setUpdatingSeverityScanId(null)
+      }
+    },
+    [dispatch]
+  )
 
   const toggleSelectAll = () => {
     if (selectedIds.length >= paginatedScans.length) {
@@ -766,8 +795,42 @@ export default function IssuesPage() {
                                 )}
                               </TableCell>
                             )}
-                            <TableCell className="bg-muted/20 pl-5 pr-4 py-4 align-top text-sm transition group-hover:bg-muted/40">
-                              {getSeverityBadge(scan.issues_taxonomy?.severity)}
+                            <TableCell
+                              className="bg-muted/20 pl-5 pr-4 py-4 align-top text-sm transition group-hover:bg-muted/40"
+                              onClick={(e) => canChangeSeverityStatus && e.stopPropagation()}
+                            >
+                              {canChangeSeverityStatus ? (
+                                <Select
+                                  value={
+                                    (scan.issues_taxonomy?.severity?.toLowerCase() === "info"
+                                      ? "Informational"
+                                      : scan.issues_taxonomy?.severity) ||
+                                    ""
+                                  }
+                                  onValueChange={(v) => handleSeverityChange(scan.id, v)}
+                                  disabled={updatingSeverityScanId === scan.id}
+                                >
+                                  <SelectTrigger className="h-8 w-[120px] border-muted-foreground/30 bg-background">
+                                    {updatingSeverityScanId === scan.id ? (
+                                      <span className="flex items-center gap-1.5">
+                                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                        Updating…
+                                      </span>
+                                    ) : (
+                                      <SelectValue placeholder="Severity" />
+                                    )}
+                                  </SelectTrigger>
+                                  <SelectContent>
+                                    {SEVERITY_DROPDOWN_OPTIONS.map((sev) => (
+                                      <SelectItem key={sev} value={sev}>
+                                        {sev}
+                                      </SelectItem>
+                                    ))}
+                                  </SelectContent>
+                                </Select>
+                              ) : (
+                                getSeverityBadge(scan.issues_taxonomy?.severity)
+                              )}
                             </TableCell>
                             <TableCell className="bg-muted/20 pl-5 pr-4 py-4 align-top text-sm transition group-hover:bg-muted/40 overflow-hidden">
                               <div className="min-w-0 overflow-hidden truncate max-w-[120px]" title={scan.issues_taxonomy?.issue_type}>
