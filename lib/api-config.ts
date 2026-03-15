@@ -8,10 +8,10 @@
  */
 
 export const API_CONFIG = {
-  baseURL: process.env.NEXT_PUBLIC_API_URL || 'http://13.60.179.238',
+  baseURL: process.env.NEXT_PUBLIC_API_URL || 'http://13.60.45.212',
   portalBaseURL: 'https://portal.attackmetricx.com',
   /** drp-be: auth, orgs, dashboard asset counts, subscriptions */
-  defaultBaseURL: 'http://13.60.179.238', // Always use this for non-login/organization-limitations endpoints
+  defaultBaseURL: 'http://13.60.45.212', // Always use this for non-login/organization-limitations endpoints
   /** jobs-server: scans API (GET/DELETE /scans, run-by-targets, jobs). Override with JOBS_SERVER_URL. */
   scansApiBaseURL: process.env.JOBS_SERVER_URL || 'http://13.49.137.39:3000',
   timeout: 180000, // 3 minutes
@@ -28,7 +28,7 @@ export const API_CONFIG = {
 /**
  * Get the appropriate base URL based on the endpoint path
  * Login and organization-limitations endpoints use portal.attackmetricx.com
- * All other endpoints ALWAYS use http://13.60.179.238 (ignoring env var override)
+ * All other endpoints ALWAYS use http://13.60.45.212 (ignoring env var override)
  */
 const getBaseUrlForPath = (path: string): string => {
   const lowerPath = path.toLowerCase()
