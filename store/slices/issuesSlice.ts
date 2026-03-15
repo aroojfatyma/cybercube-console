@@ -244,6 +244,26 @@ const issuesSlice = createSlice({
       state.scans = action.payload.scans
       state.total = action.payload.total
     },
+    updateScanSeverity: (state, action: PayloadAction<{ id: number; severity: string | null }>) => {
+      const { id, severity } = action.payload
+      const scan = state.scans.find((s) => s.id === id)
+      if (scan) {
+        if (scan.issues_taxonomy) {
+          scan.issues_taxonomy = { ...scan.issues_taxonomy, severity: severity ?? undefined }
+        } else {
+          scan.issues_taxonomy = {
+            id: 0,
+            issue_key: '',
+            issue_name: '',
+            severity: severity ?? undefined,
+            exposure_vector: undefined,
+            exposure_domain: undefined,
+            issue_type: undefined,
+            asset_input: undefined,
+          } as Scan['issues_taxonomy']
+        }
+      }
+    },
   },
   extraReducers: (builder) => {
     builder
@@ -291,6 +311,7 @@ export const {
   setOrgKey,
   removeScansByIds,
   setScansAndTotal,
+  updateScanSeverity,
 } = issuesSlice.actions
 
 export default issuesSlice.reducer
