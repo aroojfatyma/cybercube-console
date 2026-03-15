@@ -47,6 +47,7 @@ interface Organization {
   domains?: string[]
   status?: string
   subscription?: string
+  assignedSubscriptions?: string[]
   updated?: string
   updatedAt?: string
   createdAt?: string
@@ -465,7 +466,11 @@ export default function GlobalOrganizationsPage() {
                       <TableRow key={orgId} className="text-xs sm:text-sm">
                         <TableCell className="font-semibold text-foreground break-words">{orgId}</TableCell>
                         <TableCell className="break-words">{orgName}</TableCell>
-                        <TableCell className="text-muted-foreground break-words">{org.subscription || 'N/A'}</TableCell>
+                        <TableCell className="text-muted-foreground break-words">
+                          {org.assignedSubscriptions?.length
+                            ? org.assignedSubscriptions.join(', ')
+                            : (org.subscription || 'N/A')}
+                        </TableCell>
                         <TableCell>
                           {countries.length > 0 ? (
                             <div className="flex flex-wrap gap-1">
