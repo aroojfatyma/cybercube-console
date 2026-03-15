@@ -131,6 +131,7 @@ export default function EditOrganizationPage() {
         toast.success("Organization updated successfully")
         dispatch(clearCacheByPattern({ pattern: "/api/organizations" }))
         dispatch(clearCacheByPattern({ pattern: `/api/organizations/${id}` }))
+        dispatch(clearCacheByPattern({ pattern: `/api/organizations/${id}/domains` }))
         refetchOrganizations()
         dispatch(clearDashboardCache())
         router.push(`/global-settings/organizations/${id}?updated=1`)
@@ -184,14 +185,20 @@ export default function EditOrganizationPage() {
               />
             </div>
             <div className="space-y-2 md:col-span-2">
-              <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Brand Domain</p>
+              <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Brand Domain (primary)</p>
               <Input
                 placeholder="acme-security.com"
                 value={formData.domain}
                 onChange={(e) => setFormData((prev) => ({ ...prev, domain: e.target.value }))}
                 required
               />
-              <p className="text-xs text-muted-foreground">Required for organization.</p>
+              <p className="text-xs text-muted-foreground">
+                Primary domain for this organization. You can add more domains on the organization page under{" "}
+                <Link href={`/global-settings/organizations/${id}?tab=domains`} className="underline hover:no-underline">
+                  Domains & Brand Names
+                </Link>
+                .
+              </p>
             </div>
             <div className="space-y-2 md:col-span-2">
               <Label htmlFor="countries">Countries</Label>
