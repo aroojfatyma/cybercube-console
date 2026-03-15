@@ -18,7 +18,9 @@ import { Input } from "@/components/ui/input"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { useToast } from "@/components/ui/use-toast"
+import { useOrganizations } from "@/hooks/use-organizations"
 import { useThreatHubUI } from "@/hooks/use-threat-hub-ui"
+import { matchesSelectedOrganization } from "@/lib/cubex-org-ids"
 import { cn } from "@/lib/utils"
 import { ExternalLink, Eye, X } from "lucide-react"
 
@@ -104,6 +106,7 @@ const riskOptions = ["All Risk", "Low", "Medium", "High"]
 
 export default function SentimentAnalysisPage() {
   const { toast } = useToast()
+  const { organizations } = useOrganizations()
   const { selectedOrganizations } = useThreatHubUI()
   const [searchQuery, setSearchQuery] = useState("")
   const [platformFilter, setPlatformFilter] = useState("All Platforms")
@@ -123,9 +126,11 @@ export default function SentimentAnalysisPage() {
 
   const filteredMentions = useMemo(() => {
     const normalized = searchQuery.trim().toLowerCase()
+    const selectedOrgIds = organizations
+      .filter((org) => matchesSelectedOrganization(org, selectedOrganizations))
+      .map((org) => org.id)
     return sentimentMentions.filter((mention) => {
-      const matchesOrg =
-        selectedOrganizations.length === 0 || selectedOrganizations.includes(mention.orgId)
+      const matchesOrg = selectedOrgIds.length === 0 || selectedOrgIds.includes(mention.orgId)
       const matchesPlatform = platformFilter === "All Platforms" || mention.platform === platformFilter
       const matchesSentiment = sentimentFilter === "All Sentiment" || mention.sentiment === sentimentFilter
       const matchesRisk = riskFilter === "All Risk" || mention.risk === riskFilter
@@ -138,7 +143,7 @@ export default function SentimentAnalysisPage() {
         mentionDate >= new Date(dateRange.from) && mentionDate <= new Date(dateRange.to)
       return matchesOrg && matchesPlatform && matchesSentiment && matchesRisk && matchesSearch && matchesDate
     })
-  }, [dateRange.from, dateRange.to, platformFilter, riskFilter, searchQuery, selectedOrganizations, sentimentFilter])
+  }, [dateRange.from, dateRange.to, organizations, platformFilter, riskFilter, searchQuery, selectedOrganizations, sentimentFilter])
 
   const sentimentCounts = useMemo(() => {
     const base = { Negative: 0, Neutral: 0, Positive: 0 }

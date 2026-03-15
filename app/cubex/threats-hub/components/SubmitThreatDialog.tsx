@@ -16,7 +16,9 @@ import {
 import { Input } from "@/components/ui/input"
 import { SearchableOrganizationSelect } from "@/components/searchable-organization-select"
 import { Textarea } from "@/components/ui/textarea"
+import { useOrganizations } from "@/hooks/use-organizations"
 import { useThreatHubUI } from "@/hooks/use-threat-hub-ui"
+import { findOrganizationBySelectedId } from "@/lib/cubex-org-ids"
 import { apiClient } from "@/lib/api-client"
 import { isValidEmail, isValidUrl } from "@/app/cubex/workspace/utils/finding-validators"
 
@@ -41,9 +43,13 @@ function isValidIndicator(raw: string): boolean {
 }
 
 export function SubmitThreatDialog({ organizationOptions }: { organizationOptions: OrganizationOption[] }) {
+  const { organizations } = useOrganizations()
   const { selectedOrganizations } = useThreatHubUI()
 
-  const selectedOrgIdFromContext = selectedOrganizations.length === 1 ? selectedOrganizations[0] : null
+  const selectedOrgIdFromContext =
+    selectedOrganizations.length === 1
+      ? findOrganizationBySelectedId(organizations, selectedOrganizations[0])?.id ?? null
+      : null
   const selectedOrgNameFromContext = useMemo(() => {
     if (!selectedOrgIdFromContext) return null
     return organizationOptions.find((o) => o.id === selectedOrgIdFromContext)?.name ?? null

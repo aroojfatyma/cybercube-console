@@ -34,7 +34,12 @@ export function CubeXTopHeader() {
         <div className="flex items-center justify-end gap-1 sm:gap-2 min-w-[220px] shrink-0">
           <div className="hidden min-w-[220px] md:flex">
             <OrganizationMultiSelect
-              organizations={organizations.map((org) => ({ id: org.id, name: org.name }))}
+              organizations={organizations
+                .map((org) => ({
+                  id: org.numericId ?? Number(org.id),
+                  name: org.name,
+                }))
+                .filter((o) => Number.isFinite(o.id))}
               selectedIds={selectedOrganizations}
               onChange={setSelectedOrganizations}
               onRefetch={refetchOrganizations}

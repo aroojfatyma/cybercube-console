@@ -8,8 +8,27 @@
  * Identifiers page does not use this (has its own "all orgs" logic).
  */
 
-export type OrgWithId = { id: string }
 export type OrgWithNumericId = { id: string; numericId?: number }
+
+export function getResolvedNumericOrgId(org: OrgWithNumericId): number | null {
+  const numericId = org.numericId ?? Number(org.id)
+  return Number.isFinite(numericId) ? numericId : null
+}
+
+export function matchesSelectedOrganization(
+  org: OrgWithNumericId,
+  selectedOrganizations: number[]
+): boolean {
+  const numericId = getResolvedNumericOrgId(org)
+  return numericId != null && selectedOrganizations.includes(numericId)
+}
+
+export function findOrganizationBySelectedId<T extends OrgWithNumericId>(
+  organizations: T[],
+  selectedOrganizationId: number
+): T | undefined {
+  return organizations.find((org) => getResolvedNumericOrgId(org) === selectedOrganizationId)
+}
 
 /**
  * Returns the numeric organization ID for use in workspace GET endpoints (e.g. /domain-watch/impersonated-domains/organization/:organizationId).
@@ -20,10 +39,7 @@ export function getNumericOrgId(
   orgIdHash: string
 ): number | null {
   const org = organizations.find((o) => o.id === orgIdHash)
-  if (org?.numericId != null && Number.isFinite(org.numericId)) {
-    return org.numericId
-  }
-  return null
+  return org ? getResolvedNumericOrgId(org) : null
 }
 
 /**
@@ -32,11 +48,13 @@ export function getNumericOrgId(
  * - When none are selected (header shows "All organizations"): returns first org only (fast, single-org data).
  */
 export function getOrgIdsToFetch(
-  organizations: OrgWithId[],
-  selectedOrganizations: string[]
+  organizations: OrgWithNumericId[],
+  selectedOrganizations: number[]
 ): string[] {
   if (selectedOrganizations.length > 0) {
     return selectedOrganizations
+      .map((selectedOrganizationId) => findOrganizationBySelectedId(organizations, selectedOrganizationId)?.id ?? null)
+      .filter((orgId): orgId is string => orgId != null)
   }
   return organizations[0] ? [organizations[0].id] : []
 }

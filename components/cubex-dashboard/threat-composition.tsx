@@ -16,7 +16,7 @@ const chartColors = ["#7C5BC8"]
 
 type ThreatCompositionProps = {
   items: ThreatCompositionItem[]
-  baseLinkParams: { orgIds?: string[]; from?: string; to?: string }
+  baseLinkParams: { orgIds?: Array<string | number>; from?: string; to?: string }
 }
 
 export function ThreatComposition({ items, baseLinkParams }: ThreatCompositionProps) {

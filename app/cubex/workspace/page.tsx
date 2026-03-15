@@ -25,6 +25,7 @@ import { useFakeLocation } from "@/hooks/use-fake-location"
 import { useMalware } from "@/hooks/use-malware"
 import { WorkspaceApiOptionsProvider } from "@/contexts/workspace-api-options"
 import { apiClient } from "@/lib/api-client"
+import { matchesSelectedOrganization } from "@/lib/cubex-org-ids"
 import {
   addPromotedIncident,
   enablePreAuthorizationRules,
@@ -220,7 +221,7 @@ function WorkspacePageContent() {
   // When none selected (header "All organizations"): show no orgs in dropdown. Otherwise filter to selected.
   const availableOrganizations = useMemo(() => {
     if (selectedOrganizations.length > 0) {
-      return organizations.filter((org) => selectedOrganizations.includes(org.id))
+      return organizations.filter((org) => matchesSelectedOrganization(org, selectedOrganizations))
     }
     return []
   }, [organizations, selectedOrganizations])

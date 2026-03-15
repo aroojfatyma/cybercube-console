@@ -4,32 +4,37 @@ import { createContext, type ReactNode, useContext, useMemo, useState, useEffect
 
 const SHARED_SELECTED_ORGS_STORAGE_KEY = "shared.selectedOrganizations"
 
+function normalizeToNumberIds(parsed: unknown): number[] {
+  if (!Array.isArray(parsed)) return []
+  return parsed
+    .map((id) => (typeof id === "number" && !Number.isNaN(id) ? id : Number(id)))
+    .filter((n) => !Number.isNaN(n))
+}
+
 type ThreatHubUIContextValue = {
-  selectedOrganizations: string[]
-  setSelectedOrganizations: (ids: string[]) => void
+  selectedOrganizations: number[]
+  setSelectedOrganizations: (ids: number[]) => void
 }
 
 const ThreatHubUIContext = createContext<ThreatHubUIContextValue | undefined>(undefined)
 
 export function ThreatHubUIProvider({ children }: { children: ReactNode }) {
-  // Initialize from localStorage synchronously to avoid race conditions
-  const getInitialSelectedOrganizations = (): string[] => {
-    if (typeof window === "undefined") return []
+  const [selectedOrganizations, setSelectedOrganizations] = useState<number[]>([])
+
+  // Load persisted selected organizations from localStorage on mount (same key as CubeSight)
+  useEffect(() => {
+    if (typeof window === "undefined") return
     try {
       const stored = window.localStorage.getItem(SHARED_SELECTED_ORGS_STORAGE_KEY)
       if (stored) {
-        const parsed = JSON.parse(stored) as string[]
-        if (Array.isArray(parsed) && parsed.length > 0) {
-          return parsed
-        }
+        const parsed = JSON.parse(stored) as unknown
+        const ids = normalizeToNumberIds(parsed)
+        if (ids.length > 0) setSelectedOrganizations(ids)
       }
     } catch (error) {
       console.error("Failed to load selected organizations", error)
     }
-    return []
-  }
-
-  const [selectedOrganizations, setSelectedOrganizations] = useState<string[]>(getInitialSelectedOrganizations)
+  }, [])
 
   // Persist selected organizations to localStorage
   useEffect(() => {
@@ -40,9 +45,8 @@ export function ThreatHubUIProvider({ children }: { children: ReactNode }) {
       window.localStorage.removeItem(SHARED_SELECTED_ORGS_STORAGE_KEY)
     }
     
-    // Dispatch custom event to sync with other components
-    window.dispatchEvent(new CustomEvent('organizations-selection-changed', {
-      detail: { selectedOrganizations }
+    window.dispatchEvent(new CustomEvent("organizations-selection-changed", {
+      detail: { selectedOrganizations },
     }))
   }, [selectedOrganizations])
 
@@ -53,10 +57,9 @@ export function ThreatHubUIProvider({ children }: { children: ReactNode }) {
     const handleStorageChange = (e: StorageEvent) => {
       if (e.key === SHARED_SELECTED_ORGS_STORAGE_KEY) {
         try {
-          const newValue = e.newValue ? JSON.parse(e.newValue) as string[] : []
-          if (Array.isArray(newValue)) {
-            setSelectedOrganizations(newValue)
-          }
+          const newValue = e.newValue ? (JSON.parse(e.newValue) as unknown) : []
+          const ids = normalizeToNumberIds(newValue)
+          setSelectedOrganizations(ids)
         } catch (error) {
           console.error("Failed to parse storage change", error)
         }
@@ -67,24 +70,23 @@ export function ThreatHubUIProvider({ children }: { children: ReactNode }) {
     const handleCustomChange = (e: CustomEvent) => {
       if (e.detail?.selectedOrganizations) {
         const newOrgs = e.detail.selectedOrganizations
-        // Only update if different to prevent infinite loops
         if (JSON.stringify(newOrgs) !== JSON.stringify(selectedOrganizations)) {
-          setSelectedOrganizations(newOrgs)
+          setSelectedOrganizations(Array.isArray(newOrgs) ? normalizeToNumberIds(newOrgs) : [])
         }
       }
     }
 
-    window.addEventListener('storage', handleStorageChange)
-    window.addEventListener('organizations-selection-changed', handleCustomChange as EventListener)
-    
+    window.addEventListener("storage", handleStorageChange)
+    window.addEventListener("organizations-selection-changed", handleCustomChange as EventListener)
+
     return () => {
-      window.removeEventListener('storage', handleStorageChange)
-      window.removeEventListener('organizations-selection-changed', handleCustomChange as EventListener)
+      window.removeEventListener("storage", handleStorageChange)
+      window.removeEventListener("organizations-selection-changed", handleCustomChange as EventListener)
     }
   }, [selectedOrganizations])
 
-  const handleSetSelectedOrganizations = useCallback((ids: string[]) => {
-    setSelectedOrganizations(ids)
+  const handleSetSelectedOrganizations = useCallback((ids: number[]) => {
+    setSelectedOrganizations(normalizeToNumberIds(ids))
   }, [])
 
   const value = useMemo(

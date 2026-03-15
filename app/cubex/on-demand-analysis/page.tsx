@@ -18,6 +18,7 @@ import { useToast } from "@/components/ui/use-toast"
 import { useOrganizations } from "@/hooks/use-organizations"
 import { useThreatHubUI } from "@/hooks/use-threat-hub-ui"
 import { apiClient } from "@/lib/api-client"
+import { matchesSelectedOrganization } from "@/lib/cubex-org-ids"
 import { cn } from "@/lib/utils"
 import { ChevronDown, ChevronRight, Download, Eye, FileText, Image as ImageIcon, Link2, Mail, MessageSquareText, Upload, X } from "lucide-react"
 
@@ -229,20 +230,21 @@ export default function OnDemandAnalysisPage() {
 
   const availableOrganizations = useMemo(() => {
     if (selectedOrganizations.length > 0) {
-      return organizations.filter((org) => selectedOrganizations.includes(org.id))
+      return organizations.filter((org) => matchesSelectedOrganization(org, selectedOrganizations))
     }
     return organizations
   }, [organizations, selectedOrganizations])
 
+  const selectedOrgIds = useMemo(() => {
+    if (selectedOrganizations.length === 0) return []
+    return availableOrganizations.map((org) => org.id)
+  }, [availableOrganizations, selectedOrganizations])
+
   const orgIdsToFetch = useMemo(() => {
-    if (selectedOrganizations.length > 0) {
-      return availableOrganizations
-        .filter((org) => selectedOrganizations.includes(org.id))
-        .map((org) => org.id)
-    }
+    if (selectedOrgIds.length > 0) return selectedOrgIds
     if (isInternalUser) return []
     return availableOrganizations.map((org) => org.id)
-  }, [availableOrganizations, isInternalUser, selectedOrganizations])
+  }, [availableOrganizations, isInternalUser, selectedOrgIds])
 
   const fetchAllOrgs = isInternalUser
 
@@ -326,8 +328,8 @@ export default function OnDemandAnalysisPage() {
     const normalized = searchQuery.trim().toLowerCase()
     return requests.filter((request) => {
       const matchesOrg =
-        selectedOrganizations.length === 0 ||
-        selectedOrganizations.some((sid) => normalizeOrgId(sid) === normalizeOrgId(request.orgId))
+        selectedOrgIds.length === 0 ||
+        selectedOrgIds.some((orgId) => normalizeOrgId(orgId) === normalizeOrgId(request.orgId))
       const matchesStatus = statusFilter === "All Status" || request.status === statusFilter
       const matchesType = typeFilter === "All Types" || request.type === typeFilter
       const matchesPriority = priorityFilter === "All Priority" || request.priority === priorityFilter
@@ -340,7 +342,7 @@ export default function OnDemandAnalysisPage() {
         requestDate >= new Date(dateRange.from) && requestDate <= new Date(dateRange.to)
       return matchesOrg && matchesStatus && matchesType && matchesPriority && matchesSearch && matchesDate
     })
-  }, [dateRange.from, dateRange.to, priorityFilter, requests, searchQuery, selectedOrganizations, statusFilter, typeFilter])
+  }, [dateRange.from, dateRange.to, priorityFilter, requests, searchQuery, selectedOrgIds, statusFilter, typeFilter])
 
   const selectedRequest =
     filteredRequests.find((request) => request.id === selectedRequestId) ?? filteredRequests[0]

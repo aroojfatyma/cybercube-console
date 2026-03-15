@@ -22,7 +22,7 @@ const severityColor: Record<string, string> = {
 type LatestIncidentsProps = {
   incidents: LatestIncidentItem[]
   viewAllHref: string
-  baseLinkParams: { orgIds?: string[]; from?: string; to?: string }
+  baseLinkParams: { orgIds?: Array<string | number>; from?: string; to?: string }
 }
 
 export function LatestIncidents({ incidents, viewAllHref, baseLinkParams }: LatestIncidentsProps) {

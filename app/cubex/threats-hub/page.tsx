@@ -38,6 +38,7 @@ import { exportIncidentsToXlsx } from "@/app/cubex/threats-hub/utils/exportIncid
 import { getIncidentTypeDescription } from "@/lib/incident-type-descriptions"
 import { apiClient } from "@/lib/api-client"
 import { extractArrayData } from "@/lib/api-utils"
+import { matchesSelectedOrganization } from "@/lib/cubex-org-ids"
 import { isCreditLimitError } from "@/lib/credit-constants"
 import { getAuthToken } from "@/lib/utils"
 import { useAppSelector } from "@/store/hooks"
@@ -529,18 +530,26 @@ export default function ThreatsHubPage() {
 
   const selectedOrganizationNames = useMemo(
     () =>
-      selectedOrganizations
+      organizations
+        .filter((org) => matchesSelectedOrganization(org, selectedOrganizations))
+        .map((org) => org.id)
         .map((id) => organizationNameById.get(id))
         .filter((name): name is string => Boolean(name)),
-    [organizationNameById, selectedOrganizations],
+    [organizationNameById, organizations, selectedOrganizations],
   )
 
   /** Org to show in Pre-Auth: current selection, or first selected when multiple are selected. */
   const effectivePreAuthOrgId = useMemo(() => {
-    if (selectedOrganizations.length > 0) return selectedOrganizations[0]
+    if (selectedOrganizations.length > 0) {
+      return (
+        organizations.find((org) => matchesSelectedOrganization(org, [selectedOrganizations[0]]))?.id ??
+        organizationOptions[0]?.id ??
+        ""
+      )
+    }
     if (selectedOrganizationId) return selectedOrganizationId
     return organizationOptions[0]?.id ?? ""
-  }, [selectedOrganizations, selectedOrganizationId, organizationOptions])
+  }, [selectedOrganizations, selectedOrganizationId, organizationOptions, organizations])
 
   const stats = useMemo(
     () => ({
@@ -661,6 +670,9 @@ export default function ThreatsHubPage() {
 
   const filteredIncidents = useMemo(() => {
     const normalizedQuery = debouncedGlobalSearchQuery.trim().toLowerCase()
+    const selectedOrgIds = organizations
+      .filter((org) => matchesSelectedOrganization(org, selectedOrganizations))
+      .map((org) => org.id)
     const normalizedIncidentId = normalizedQuery.startsWith("inc-")
       ? normalizedQuery.replace("inc-", "")
       : normalizedQuery
@@ -704,7 +716,7 @@ export default function ThreatsHubPage() {
       const matchesSource = sourceFilter === "all" || incident.source === sourceFilter
       const matchesOrganization =
         selectedOrganizations.length === 0 ||
-        selectedOrganizations.includes(incident.organizationId) ||
+        selectedOrgIds.includes(incident.organizationId) ||
         selectedOrganizationNames.includes(incident.organizationName)
       const matchesDate =
         dateFilterMode === "custom"
@@ -737,6 +749,7 @@ export default function ThreatsHubPage() {
     dateFilterMode,
     customStartDate,
     customEndDate,
+    organizations,
     selectedOrganizations,
     selectedOrganizationNames,
   ])
@@ -871,7 +884,10 @@ export default function ThreatsHubPage() {
     const qParam = searchParams.get("q")
 
     if (orgIdsParam) {
-      const parsed = orgIdsParam.split(",").map((id) => id.trim()).filter(Boolean)
+      const parsed = orgIdsParam
+        .split(",")
+        .map((id) => Number(id.trim()))
+        .filter((id) => Number.isFinite(id))
       if (parsed.length > 0) {
         setSelectedOrganizations(parsed)
       }

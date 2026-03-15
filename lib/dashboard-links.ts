@@ -1,6 +1,6 @@
 type DashboardLinkParams = {
   page: "threat-hub" | "workspace"
-  orgIds?: string[]
+  orgIds?: Array<string | number>
   from?: string
   to?: string
   status?: string

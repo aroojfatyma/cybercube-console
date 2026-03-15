@@ -21,7 +21,9 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { useToast } from "@/components/ui/use-toast"
 import { CubeXLeaksTabs } from "@/components/cubex-leaks-tabs"
+import { useOrganizations } from "@/hooks/use-organizations"
 import { useThreatHubUI } from "@/hooks/use-threat-hub-ui"
+import { matchesSelectedOrganization } from "@/lib/cubex-org-ids"
 import { cn } from "@/lib/utils"
 import { Copy, Download, Eye, EyeOff, FileJson, X, ChevronLeft, ChevronRight, ArrowUp, ArrowDown, ArrowUpDown } from "lucide-react"
 
@@ -112,6 +114,7 @@ const formatCardNumber = (cardNumber: string) => {
 
 export default function CardLeaksPage() {
   const { toast } = useToast()
+  const { organizations } = useOrganizations()
   const { selectedOrganizations } = useThreatHubUI()
   const [records, setRecords] = useState<CardLeakRecord[]>([])
   const [searchQuery, setSearchQuery] = useState("")
@@ -147,13 +150,16 @@ export default function CardLeaksPage() {
 
   const filteredRecords = useMemo(() => {
     const normalized = searchQuery.trim().toLowerCase()
+    const selectedOrgIds = organizations
+      .filter((org) => matchesSelectedOrganization(org, selectedOrganizations))
+      .map((org) => org.id)
     const filtered = records.filter((record) => {
       // For mock data: if orgId doesn't exist or is undefined, show for all orgs
       // For real data: filter by selected organizations
       const matchesOrg =
         !record.orgId || // Mock data without orgId shows for all
-        selectedOrganizations.length === 0 || 
-        selectedOrganizations.includes(record.orgId)
+        selectedOrgIds.length === 0 ||
+        selectedOrgIds.includes(record.orgId)
       const matchesStatus = statusFilter === "All Status" || record.status === statusFilter
       const matchesSearch =
         !normalized ||
@@ -233,7 +239,7 @@ export default function CardLeaksPage() {
     })
     
     return sorted
-  }, [records, searchQuery, selectedOrganizations, statusFilter, sortColumn, sortDirection])
+  }, [organizations, records, searchQuery, selectedOrganizations, statusFilter, sortColumn, sortDirection])
 
   // Apply client-side pagination to filtered records
   const paginatedRecords = useMemo(() => {

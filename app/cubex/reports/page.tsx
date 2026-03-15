@@ -12,6 +12,7 @@ import { useOrganizations } from "@/hooks/use-organizations"
 import { useThreatHubUI } from "@/hooks/use-threat-hub-ui"
 import { useThreats, type Incident } from "@/hooks/use-threats"
 import { useToast } from "@/components/ui/use-toast"
+import { matchesSelectedOrganization } from "@/lib/cubex-org-ids"
 import { Building2, CalendarClock, FileText, Globe, Mail, TimerReset } from "lucide-react"
 
 const incidentTypeDisplayLabels: Record<string, string> = {
@@ -78,7 +79,7 @@ export default function CubeXReportsPage() {
   const [confirmScheduleOpen, setConfirmScheduleOpen] = useState(false)
 
   const reportOrgs = useMemo(
-    () => organizations.filter((org) => selectedOrganizations.includes(org.id)),
+    () => organizations.filter((org) => matchesSelectedOrganization(org, selectedOrganizations)),
     [organizations, selectedOrganizations],
   )
 

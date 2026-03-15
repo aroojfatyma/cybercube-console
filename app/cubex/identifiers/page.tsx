@@ -20,6 +20,7 @@ import { useToast } from "@/components/ui/use-toast"
 import { store } from "@/store"
 import { clearCacheByPattern } from "@/store/slices/apiCacheSlice"
 import { cn, getAuthToken } from "@/lib/utils"
+import { findOrganizationBySelectedId, matchesSelectedOrganization } from "@/lib/cubex-org-ids"
 import {
   AlertTriangle,
   Bug,
@@ -837,7 +838,7 @@ export default function IdentifiersPage() {
 
   const availableOrganizations = useMemo(() => {
     if (selectedOrganizations.length > 0) {
-      return organizations.filter((org) => selectedOrganizations.includes(org.id))
+      return organizations.filter((org) => matchesSelectedOrganization(org, selectedOrganizations))
     }
     return organizations
   }, [organizations, selectedOrganizations])
@@ -965,9 +966,7 @@ export default function IdentifiersPage() {
 
   const orgIdsToFetch = useMemo(() => {
     if (selectedOrganizations.length > 0) {
-      return availableOrganizations
-        .filter((org) => selectedOrganizations.includes(org.id))
-        .map((org) => org.id)
+      return availableOrganizations.map((org) => org.id)
     }
     // "All organizations" behavior:
     // - internal/system users: single all-org request (orgIdsToFetch = [])
@@ -1951,7 +1950,7 @@ export default function IdentifiersPage() {
 
   const generationTargetOrganization = useMemo(() => {
     if (selectedOrganizations.length > 0) {
-      return organizations.find((org) => org.id === selectedOrganizations[0]) ?? availableOrganizations[0]
+      return findOrganizationBySelectedId(organizations, selectedOrganizations[0]) ?? availableOrganizations[0]
     }
     if (selectedOrganizationId) {
       return organizations.find((org) => org.id === selectedOrganizationId) ?? availableOrganizations[0]
