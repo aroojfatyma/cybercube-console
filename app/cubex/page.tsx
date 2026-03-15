@@ -37,6 +37,7 @@ import {
 } from "@/components/cubex-dashboard"
 import { useLeakCounts } from "@/hooks/use-leak-counts"
 import { useWorkspaceMonitoringCount } from "@/hooks/use-workspace-monitoring-count"
+import { findOrganizationBySelectedId } from "@/lib/cubex-org-ids"
 // Type distribution chart colors (categories mapped from incident.type)
 const typeDistributionColors: Record<string, string> = {
   "Social Media": "#8b5cf6",
@@ -46,6 +47,14 @@ const typeDistributionColors: Record<string, string> = {
 }
 
 const incidentTypeColors = ["#8b5cf6", "#06b6d4", "#10b981", "#f59e0b", "#ec4899"]
+
+type IncidentTypeDistributionItem = {
+  rawType: string
+  name: string
+  value: number
+  count: number
+  color: string
+}
 
 const incidentTypeDisplayLabels: Record<string, string> = {
   "brand-impersonation": "Brand Impersonation",
@@ -239,7 +248,7 @@ export default function CubeXDashboardPage() {
     const total = filteredIncidents.length
     if (total === 0) {
       return [
-        { name: "No Data", value: 100, count: 0, color: "#94a3b8" },
+        { name: "No Data", value: 100, count: 0, color: "#94a3b8", rawType: "No Data" },
       ]
     }
 
@@ -279,7 +288,7 @@ export default function CubeXDashboardPage() {
   }, [filteredIncidents])
 
   // Calculate the top incident types for the Incident Distribution card.
-  const actualTypeDistribution = useMemo(() => {
+  const actualTypeDistribution = useMemo<IncidentTypeDistributionItem[]>(() => {
     const typeCounts: Record<string, number> = {}
     filteredIncidents.forEach((incident) => {
       const type = incident.type?.trim() || "Unknown"
@@ -289,7 +298,7 @@ export default function CubeXDashboardPage() {
     const total = filteredIncidents.length
     if (total === 0) {
       return [
-        { name: "No Data", value: 100, count: 0, color: "#94a3b8" },
+        { rawType: "No Data", name: "No Data", value: 100, count: 0, color: "#94a3b8" },
       ]
     }
 
@@ -532,7 +541,7 @@ export default function CubeXDashboardPage() {
   // Get selected organization name
   const selectedOrgName = useMemo(() => {
     if (selectedOrganizations.length === 1) {
-      const org = organizations.find((o) => o.id === selectedOrganizations[0])
+      const org = findOrganizationBySelectedId(organizations, selectedOrganizations[0])
       return org?.name || null
     }
     return null
