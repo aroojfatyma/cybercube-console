@@ -37,7 +37,12 @@ export const TopHeader = memo(function TopHeader() {
         <div className="flex items-center justify-end gap-1 sm:gap-2 min-w-0 flex-shrink-0 md:min-w-[140px] lg:min-w-[180px]">
           <div className="hidden md:flex min-w-0 flex-1 max-w-[160px] lg:max-w-[200px] xl:max-w-[240px]">
             <OrganizationMultiSelect
-              organizations={organizations.map((org) => ({ id: org.id, name: org.name }))}
+              organizations={organizations
+                .map((org) => ({
+                  id: org.numericId ?? Number(org.id),
+                  name: org.name,
+                }))
+                .filter((o) => Number.isFinite(o.id))}
               selectedIds={selectedOrganizations}
               onChange={setSelectedOrganizations}
               onRefetch={refetchOrganizations}

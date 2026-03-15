@@ -90,8 +90,10 @@ export default function IssuesPage() {
   const orgKey = useMemo(() => {
     if (selectedOrganizations.length !== 1) return ""
     const selectedId = selectedOrganizations[0]
-    const org = organizations.find((o) => o.id === selectedId || String(o.numericId) === selectedId)
-    const num = org?.numericId ?? (Number.isFinite(Number(selectedId)) ? Number(selectedId) : null)
+    const org = organizations.find(
+      (o) => o.numericId === selectedId || String(o.id) === String(selectedId)
+    )
+    const num = org?.numericId ?? (typeof selectedId === "number" && Number.isFinite(selectedId) ? selectedId : null)
     return num != null && Number.isFinite(num) ? String(num) : ""
   }, [selectedOrganizations, organizations])
 
@@ -113,7 +115,7 @@ export default function IssuesPage() {
       for (const sel of selectedOrganizations) {
         set.add(String(sel).trim())
         const org = organizations.find(
-          (o) => o.id === sel || String(o.numericId) === sel || String(o.id) === String(sel)
+          (o) => o.numericId === sel || String(o.id) === String(sel)
         )
         if (org?.id != null) set.add(String(org.id))
         if (org?.numericId != null) set.add(String(org.numericId))

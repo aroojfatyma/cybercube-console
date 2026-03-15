@@ -240,7 +240,7 @@ const columnsByType: Record<AssetTypeId, ColumnDef[]> = {
     { key: "identity", label: "Website URL", className: "w-[320px]" },
     { key: "organization", label: "Organization", className: "w-[200px] min-w-[180px]" },
     { key: "domain", label: "Domain", className: "w-[240px] min-w-[240px]" },
-    { key: "orgId", label: "Organization ID", className: "w-[180px] min-w-[180px]" },
+    { key: "organizationId", label: "Organization ID", className: "w-[180px] min-w-[180px]" },
     { key: "firstSeen", label: "First Seen", className: "w-[140px] min-w-[140px]" },
     { key: "lastSeen", label: "Last Seen", className: "w-[140px] min-w-[140px]" },
   ],
@@ -623,12 +623,12 @@ export default function AssetsPage() {
   const [requestAdditionError, setRequestAdditionError] = useState<string | null>(null)
 
   const [requestRemovalOpen, setRequestRemovalOpen] = useState(false)
-  const [assetToRequestRemoval, setAssetToRequestRemoval] = useState<{ id: string; name: string; orgId?: string } | null>(null)
+  const [assetToRequestRemoval, setAssetToRequestRemoval] = useState<{ id: string; name: string; organizationId?: number } | null>(null)
   const [requestRemovalSubmitting, setRequestRemovalSubmitting] = useState(false)
   const [requestRemovalError, setRequestRemovalError] = useState<string | null>(null)
 
   // When specific org(s) are selected, pass them so API returns only those orgs' assets.
-  // When "All organizations" is selected, pass [] so we do not send org_id in API queries;
+  // When "All organizations" is selected, pass [] so we do not send organization_id in API queries;
   // the backend returns data for all subscription orgs without requiring an org filter.
   const orgIdsForFiltering = useMemo(() => {
     if (selectedOrgIds && selectedOrgIds.length > 0) {
@@ -695,10 +695,10 @@ export default function AssetsPage() {
   const [pageLoading, setPageLoading] = useState(false)
   const [currentPage, setCurrentPage] = useState(1)
 
-  // Always pass org_id when we have subscription-scoped org list (backend accepts comma-separated).
+  // Always pass organization_id when we have subscription-scoped org list (backend accepts comma-separated).
   // This ensures asset APIs return only the 3 orgs in the dropdown, not all organizations.
   const orgIdForApi =
-    orgIdsForFiltering && orgIdsForFiltering.length > 0 ? orgIdsForFiltering.join(',') : undefined
+    orgIdsForFiltering && orgIdsForFiltering.length > 0 ? orgIdsForFiltering.map(String).join(",") : undefined
   const isMultiOrg = Boolean(orgIdsForFiltering && orgIdsForFiltering.length > 1)
 
   useEffect(() => {
@@ -849,29 +849,30 @@ export default function AssetsPage() {
   const orgIdForRequest = selectedOrgIds && selectedOrgIds.length > 0 ? selectedOrgIds[0] : undefined
   const handleRequestAdditionOpen = useCallback(() => {
     setRequestAdditionDomain("")
-    setRequestAdditionOrgId(orgIdForRequest ?? "")
+    setRequestAdditionOrgId(orgIdForRequest != null ? String(orgIdForRequest) : "")
     setRequestAdditionError(null)
     setRequestAdditionOpen(true)
   }, [orgIdForRequest])
   const handleRequestAdditionSubmit = useCallback(async () => {
     const domain = requestAdditionDomain.trim()
-    const org_id = requestAdditionOrgId.trim() || orgIdForRequest
+    const orgIdStr = requestAdditionOrgId.trim() || (orgIdForRequest != null ? String(orgIdForRequest) : "")
     if (!domain) {
       setRequestAdditionError("Domain name is required")
       return
     }
-    if (!org_id) {
+    if (!orgIdStr) {
       setRequestAdditionError("Organization is required")
       return
     }
+    const organizationId = Number(orgIdStr) || orgIdStr
     setRequestAdditionSubmitting(true)
     setRequestAdditionError(null)
     try {
       const res = await apiClient.createAssetRequest({
         type: "add",
         assetType: "domains",
-        payload: { domain_name: domain, org_id },
-        org_id,
+        payload: { domain_name: domain, organization_id: organizationId },
+        organization_id: organizationId,
       })
       if (res.error) {
         setRequestAdditionError(res.error)
@@ -887,15 +888,15 @@ export default function AssetsPage() {
     }
   }, [requestAdditionDomain, requestAdditionOrgId, orgIdForRequest, refetchAssets])
 
-  const handleRequestRemovalClick = useCallback((assetId: string, assetName: string, rowOrgId?: string) => {
-    setAssetToRequestRemoval({ id: assetId, name: assetName, orgId: rowOrgId })
+  const handleRequestRemovalClick = useCallback((assetId: string, assetName: string, rowOrganizationId?: number) => {
+    setAssetToRequestRemoval({ id: assetId, name: assetName, organizationId: rowOrganizationId })
     setRequestRemovalError(null)
     setRequestRemovalOpen(true)
   }, [])
   const handleRequestRemovalConfirm = useCallback(async () => {
     if (!assetToRequestRemoval) return
-    const org_id = assetToRequestRemoval.orgId || orgIdForRequest
-    if (!org_id) {
+    const organizationId = assetToRequestRemoval.organizationId ?? orgIdForRequest
+    if (organizationId == null) {
       setRequestRemovalError("Organization is required for removal request")
       return
     }
@@ -906,7 +907,7 @@ export default function AssetsPage() {
         type: "remove",
         assetType: activeType,
         assetId: parseInt(assetToRequestRemoval.id, 10),
-        org_id,
+        organization_id: organizationId,
       })
       if (res.error) {
         setRequestRemovalError(res.error)
@@ -1738,7 +1739,7 @@ const AssetTableRow = React.memo(({
   activeType: AssetTypeId
   onRowClick: (row: AssetRow) => void
   onDeleteClick: (assetId: string, assetName: string) => void
-  onRequestRemovalClick: (assetId: string, assetName: string, rowOrgId?: string) => void
+  onRequestRemovalClick: (assetId: string, assetName: string, rowOrganizationId?: number) => void
   canEdit: boolean
   canDelete: boolean
   canRequestRemoval: boolean
@@ -1762,8 +1763,8 @@ const AssetTableRow = React.memo(({
 
   const handleRequestRemovalClick = useCallback((event: React.MouseEvent) => {
     event.stopPropagation()
-    const rowOrgId = (row as any).orgId
-    onRequestRemovalClick(row.id, row.name, rowOrgId)
+    const rowOrganizationId = (row as any).organizationId ?? ((row as any).orgId != null ? Number((row as any).orgId) : undefined)
+    onRequestRemovalClick(row.id, row.name, rowOrganizationId)
   }, [onRequestRemovalClick, row.id, row.name, row])
 
   return (
@@ -2000,6 +2001,11 @@ function renderCell(row: AssetRow, key: string, activeType: AssetTypeId) {
         {org}
       </span>
     )
+  }
+  if (key === "organizationId") {
+    const orgId = (row as any).organizationId ?? (row as any).orgId
+    const display = orgId != null && orgId !== "" ? String(orgId) : "-"
+    return <span className="text-sm text-foreground font-mono">{display}</span>
   }
   if (key === "creationDate") {
     const creationDate = typeof row.creationDate === "string" ? row.creationDate : ""

@@ -400,7 +400,7 @@ class ApiClient {
     }
 
     // Handle organization ID (opt-in when skipOrgId=false)
-    // Skip org_id for auth-related endpoints
+    // Skip organization_id for auth-related endpoints
     const isAuthEndpoint = endpoint.startsWith('/auth/') || 
                            endpoint.startsWith('/api/auth/') ||
                            endpoint.startsWith('/api/login') ||
@@ -408,18 +408,18 @@ class ApiClient {
                            endpoint.includes('/auth/totp')
     
     const shouldSkipOrgId = skipOrgId || isAuthEndpoint
-    const orgId = shouldSkipOrgId ? null : this.getCurrentOrgId()
+    const rawOrgId = shouldSkipOrgId ? null : this.getCurrentOrgId()
+    // Backend expects organization_id as numeric id only (not org_id string). Only use when value is numeric.
+    const orgId = rawOrgId != null && /^\d+$/.test(String(rawOrgId).trim()) ? String(rawOrgId).trim() : null
 
-    // Add org_id to query parameters for GET requests
-    // Skip org_id for organizations endpoints (to get all organizations)
+    // Add organization_id to query parameters for GET requests
     const isOrganizationsEndpoint = endpoint === '/organizations' || 
                                     endpoint.startsWith('/organizations/') ||
                                     url.includes('/organizations') && !url.includes('/organizations/threats') && !url.includes('/organizations/incidents')
-    // Skip org_id for notifications (user-scoped, not org-scoped)
     const isNotificationsEndpoint = endpoint.startsWith('/notifications')
     if (orgId && (method === 'GET' || !method) && !isOrganizationsEndpoint && !isNotificationsEndpoint) {
       const separator = url.includes('?') ? '&' : '?'
-      url = `${url}${separator}org_id=${encodeURIComponent(orgId)}`
+      url = `${url}${separator}organization_id=${encodeURIComponent(orgId)}`
     }
     
     // Create cache key for request deduplication (only for GET requests)
@@ -469,21 +469,18 @@ class ApiClient {
       }
     }
 
-    // Add org_id to request body for POST, PUT, PATCH requests (skip for notifications)
+    // Add organization_id to request body (numeric id only; do not use org_id string)
     if (orgId && body && (method === 'POST' || method === 'PUT' || method === 'PATCH') && !isNotificationsEndpoint) {
       try {
         const bodyObj = typeof body === 'string' ? JSON.parse(body) : body
-        // Only add org_id if not already present
-        if (!bodyObj.org_id && !bodyObj.organizationId && !bodyObj.organization_id) {
-          body = JSON.stringify({ ...bodyObj, org_id: orgId })
+        if (!bodyObj.organization_id && !bodyObj.organizationId && !bodyObj.org_id) {
+          body = JSON.stringify({ ...bodyObj, organization_id: Number(orgId) || orgId })
         }
       } catch (error) {
-        // If body is not JSON, create new body with org_id
-        body = JSON.stringify({ org_id: orgId })
+        body = JSON.stringify({ organization_id: Number(orgId) || orgId })
       }
     } else if (orgId && (method === 'POST' || method === 'PUT' || method === 'PATCH') && !isNotificationsEndpoint) {
-      // If no body exists, create one with org_id
-      body = JSON.stringify({ org_id: orgId })
+      body = JSON.stringify({ organization_id: Number(orgId) || orgId })
     }
 
     // Create the request with retry logic
@@ -608,10 +605,14 @@ class ApiClient {
 
   // ==================== Asset APIs ====================
 
-  /** Build query string for asset list (org_id, page, limit). Backend returns { data, total, page, limit }. */
+  /** Build query string for asset list (organization_id = numeric id only, page, limit). Backend expects numeric string per organization_id. */
   private assetListQuery(orgId?: string, pagination?: { page?: number; limit?: number }): string {
     const params = new URLSearchParams()
-    if (orgId) params.append('org_id', orgId)
+    if (orgId) {
+      // Backend expects each organization_id as a single numeric string; support multiple by repeating the param
+      const ids = orgId.split(',').map((s) => s.trim()).filter((s) => /^\d+$/.test(s))
+      ids.forEach((id) => params.append('organization_id', id))
+    }
     if (pagination?.page != null) params.append('page', String(pagination.page))
     if (pagination?.limit != null) params.append('limit', String(pagination.limit))
     const q = params.toString()
@@ -621,7 +622,7 @@ class ApiClient {
   /** Fetch any asset list endpoint with page/limit and return normalized { data, total }. */
   private async getAssetListWithTotal(endpoint: string, orgId?: string): Promise<ApiResponse<any[]>> {
     const query = this.assetListQuery(orgId, { page: 1, limit: 100 })
-    // Skip get() adding org_id: we already put org_id in query when needed; avoid duplicate from getCurrentOrgId()
+    // Skip get() adding organization_id: we already put organization_id in query when needed; avoid duplicate from getCurrentOrgId()
     const res = await this.get<PaginatedAssetsResponse | any[]>(`${endpoint}${query}`, undefined, true)
     if (res.error || res.data === undefined) return res as ApiResponse<any[]>
     const normalized = this.normalizeAssetListResponse(res.data)
@@ -636,7 +637,7 @@ class ApiClient {
     limit: number = 50
   ): Promise<ApiResponse<PaginatedAssetsResponse>> {
     const query = this.assetListQuery(orgId, { page, limit })
-    // Skip get() adding org_id: we already put org_id in query when needed; avoid duplicate from getCurrentOrgId()
+    // Skip get() adding organization_id: we already put organization_id in query when needed; avoid duplicate from getCurrentOrgId()
     const res = await this.get<PaginatedAssetsResponse | any[]>(`${endpoint}${query}`, undefined, true)
     if (res.error) return res as ApiResponse<PaginatedAssetsResponse>
     const normalized = this.normalizeAssetListResponse(res.data)
@@ -717,7 +718,7 @@ class ApiClient {
     const queryParams = new URLSearchParams()
     queryParams.append('domain', domain)
     if (orgId) {
-      queryParams.append('org_id', orgId)
+      queryParams.append('organization_id', orgId)
     }
     return this.get(`/cs-domains/scan/complete?${queryParams.toString()}`, undefined, true)
   }
@@ -728,11 +729,9 @@ class ApiClient {
 
   // Website discovery (domain -> discover websites)
   async discoverWebsites(domain: string, orgId?: string): Promise<ApiResponse<any>> {
-    // Backend expects domain (and optional org_id) as query parameters on the POST.
     const qs = new URLSearchParams()
     qs.append('domain', domain)
-    if (orgId) qs.append('org_id', orgId)
-    // POST with empty body; skipOrgId=true to avoid auto-injecting org_id into body
+    if (orgId) qs.append('organization_id', orgId)
     return this.post(`/cs-domains/websites/discover?${qs.toString()}`, {}, undefined, true)
   }
 
@@ -742,15 +741,15 @@ class ApiClient {
     assetType: string
     payload?: Record<string, unknown>
     assetId?: number
-    org_id?: string
+    organization_id?: string | number
   }): Promise<ApiResponse<any>> {
     return this.post('/asset-requests', body)
   }
 
-  async getAssetRequests(params?: { status?: string; org_id?: string }): Promise<ApiResponse<any[]>> {
+  async getAssetRequests(params?: { status?: string; organization_id?: string | number }): Promise<ApiResponse<any[]>> {
     const qs = new URLSearchParams()
     if (params?.status) qs.append('status', params.status)
-    if (params?.org_id) qs.append('org_id', params.org_id)
+    if (params?.organization_id != null) qs.append('organization_id', String(params.organization_id))
     const query = qs.toString() ? `?${qs.toString()}` : ''
     return this.get(`/asset-requests${query}`)
   }
@@ -824,7 +823,7 @@ class ApiClient {
     const queryParams = new URLSearchParams()
     queryParams.append('domain', hostname)
     if (orgId) {
-      queryParams.append('org_id', orgId)
+      queryParams.append('organization_id', orgId)
     }
     return this.get(`/cs-hostnames/scan/complete?${queryParams.toString()}`, undefined, true)
   }
@@ -859,7 +858,7 @@ class ApiClient {
     const queryParams = new URLSearchParams()
     queryParams.append('ip', ip)
     if (orgId) {
-      queryParams.append('org_id', orgId)
+      queryParams.append('organization_id', orgId)
     }
     return this.get(`/cs-ips/scan/complete?${queryParams.toString()}`, undefined, true)
   }
@@ -894,7 +893,7 @@ class ApiClient {
     const queryParams = new URLSearchParams()
     queryParams.append('ip', ip)
     if (orgId) {
-      queryParams.append('org_id', orgId)
+      queryParams.append('organization_id', orgId)
     }
     return this.get(`/cs-open-ports/scan/complete?${queryParams.toString()}`, undefined, true)
   }
@@ -929,7 +928,7 @@ class ApiClient {
     const queryParams = new URLSearchParams()
     queryParams.append('domain', domain)
     if (orgId) {
-      queryParams.append('org_id', orgId)
+      queryParams.append('organization_id', orgId)
     }
     return this.get(`/cs-certificates/scan/complete?${queryParams.toString()}`, undefined, true)
   }

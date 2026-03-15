@@ -273,17 +273,13 @@ function NewIssueForm() {
     selectedOrganizations.length === 1
       ? allOrgsWithId.filter(
           (o) =>
-            o.id === selectedOrganizations[0] ||
-            String(o.numericId) === selectedOrganizations[0] ||
+            o.numericId === selectedOrganizations[0] ||
             String(o.id) === String(selectedOrganizations[0])
         )
       : selectedOrganizations.length > 1
         ? allOrgsWithId.filter((o) =>
             selectedOrganizations.some(
-              (sel) =>
-                o.id === sel ||
-                String(o.numericId) === sel ||
-                String(o.id) === String(sel)
+              (sel) => o.numericId === sel || String(o.id) === String(sel)
             )
           )
         : allOrgsWithId
@@ -291,8 +287,7 @@ function NewIssueForm() {
     selectedOrganizations.length >= 1
       ? orgOptions.find(
           (o) =>
-            o.id === selectedOrganizations[0] ||
-            String(o.numericId) === selectedOrganizations[0] ||
+            o.numericId === selectedOrganizations[0] ||
             String(o.id) === String(selectedOrganizations[0])
         ) ?? orgOptions[0]
       : orgOptions[0]

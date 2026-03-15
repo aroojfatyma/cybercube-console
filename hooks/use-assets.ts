@@ -23,7 +23,8 @@ interface UseAssetsOptions {
   assetType: AssetType
   enabled?: boolean
   orgId?: string // Deprecated: use orgIds instead
-  orgIds?: string[] // Array of organization IDs. If empty or undefined, show all organizations
+  /** Numeric organization IDs (e.g. organization.id). If empty or undefined, show all organizations. */
+  orgIds?: number[]
 }
 
 interface UseAssetsReturn<T = any> {
@@ -40,7 +41,7 @@ interface UseAssetsReturn<T = any> {
 }
 
 // Asset list APIs return only assets for the authenticated user's subscription organizations (backend
-// enforces this via findAllForUser). Optional org_id further restricts to a subset of those orgs.
+// enforces this via findAllForUser). Optional organization_id further restricts to a subset of those orgs.
 
 // Map asset types to API endpoints
 const getApiEndpoint = (assetType: AssetType): string => {
@@ -177,14 +178,16 @@ export function useAssets<T = any>(options: UseAssetsOptions): UseAssetsReturn<T
   const { assetType, enabled = true, orgId, orgIds } = options
   const dispatch = useAppDispatch()
   
-  // Memoize selectedOrgIds to prevent unnecessary re-fetches when array reference changes but values are the same
-  // Use orgIds if provided, otherwise fall back to orgId (for backward compatibility)
+  // Memoize selectedOrgIds (numeric). Empty array = show all orgs (no organization_id in API).
   const selectedOrgIds = useMemo(() => {
     if (orgIds !== undefined) {
-      // If orgIds is an empty array, return undefined (show all)
       return orgIds.length > 0 ? orgIds : undefined
     }
-    return orgId ? [orgId] : undefined
+    if (orgId != null && orgId !== "") {
+      const n = Number(orgId)
+      return !Number.isNaN(n) ? [n] : undefined
+    }
+    return undefined
   }, [orgIds, orgId])
   
   // Get cached data from Redux (same org or same set of orgs = cache key match = use cache, no refetch)
@@ -238,10 +241,11 @@ export function useAssets<T = any>(options: UseAssetsOptions): UseAssetsReturn<T
     dispatch(setAssetsError({ assetType, error: null, orgIds: selectedOrgIds }))
 
     try {
-      // Always pass org_id when we have a list (subscription-scoped orgs from dropdown). Backend accepts
-      // comma-separated org_id. This ensures we only get assets for the 3 orgs in the dropdown, not all orgs.
+      // Pass comma-separated org ids when filtering by orgs. Backend accepts organization_id query param.
       const orgIdForApi =
-        selectedOrgIds && selectedOrgIds.length > 0 ? selectedOrgIds.join(',') : undefined
+        selectedOrgIds && selectedOrgIds.length > 0
+          ? selectedOrgIds.map(String).join(",")
+          : undefined
       const apiMethods = getApiMethods(assetType, orgIdForApi)
       const response = await apiMethods.getAll()
       
@@ -253,7 +257,7 @@ export function useAssets<T = any>(options: UseAssetsOptions): UseAssetsReturn<T
         // Capture total from API when present (paginated response)
         const apiTotal = (response as { total?: number }).total
 
-        // Handle different response structures. Backend already filters by org_id when we pass it.
+        // Handle different response structures. Backend already filters by organization_id when we pass it.
         let rawData = response.data
         if (typeof rawData === 'object' && rawData !== null && !Array.isArray(rawData) && 'data' in rawData) {
           rawData = (rawData as any).data
@@ -299,9 +303,12 @@ export function useAssets<T = any>(options: UseAssetsOptions): UseAssetsReturn<T
     try {
       // Get API methods inside the callback
       const apiMethods = getApiMethods(assetType)
-      // Add org_id if provided (use first orgId from orgIds if available, otherwise fall back to orgId)
-      const orgIdToUse = selectedOrgIds && selectedOrgIds.length > 0 ? selectedOrgIds[0] : orgId
-      const dataWithOrg = orgIdToUse ? { ...createData, org_id: orgIdToUse } : createData
+      // Add organization_id if provided (numeric; backend expects organization_id)
+      const orgIdToUse = selectedOrgIds?.length ? selectedOrgIds[0] : (orgId != null && orgId !== "" ? Number(orgId) : undefined)
+      const dataWithOrg =
+        orgIdToUse != null && !Number.isNaN(orgIdToUse)
+          ? { ...createData, organization_id: orgIdToUse }
+          : createData
       
       const response = await apiMethods.create(dataWithOrg)
       
