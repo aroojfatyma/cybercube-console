@@ -605,13 +605,21 @@ class ApiClient {
 
   // ==================== Asset APIs ====================
 
-  /** Build query string for asset list (organization_id = numeric id only, page, limit). Backend expects numeric string per organization_id. */
+  /**
+   * Build query string for asset list.
+   * When all organizations are selected: pass no orgId → no organization param (backend returns all allowed).
+   * Single org: organization_id=104. Multiple: organization_ids=104,138.
+   */
   private assetListQuery(orgId?: string, pagination?: { page?: number; limit?: number }): string {
     const params = new URLSearchParams()
-    if (orgId) {
-      // Backend expects each organization_id as a single numeric string; support multiple by repeating the param
+    if (orgId != null && orgId !== '') {
       const ids = orgId.split(',').map((s) => s.trim()).filter((s) => /^\d+$/.test(s))
-      ids.forEach((id) => params.append('organization_id', id))
+      if (ids.length === 1) {
+        params.append('organization_id', ids[0])
+      } else if (ids.length > 1) {
+        params.append('organization_ids', ids.join(','))
+      }
+      // ids.length === 0: "all" or invalid → add no org param (same as no orgId)
     }
     if (pagination?.page != null) params.append('page', String(pagination.page))
     if (pagination?.limit != null) params.append('limit', String(pagination.limit))

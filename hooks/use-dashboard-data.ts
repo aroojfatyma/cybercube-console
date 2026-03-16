@@ -34,10 +34,18 @@ export function useDashboardData(): {
 
   // orgKey = comma-separated org_id for drp-be (so counts match selected orgs). Empty = all subscription orgs (client sees only their orgs).
   // orgKeyNumeric = comma-separated numeric ids for jobs-server issues. Sorted for stable cache key.
+  // selectedOrganizations are numeric ids; match by numericId or by id when selectedId is string (e.g. org_id hash).
   const { orgKey, orgKeyNumeric } = useMemo(() => {
     if (selectedOrganizations.length === 0) return { orgKey: "", orgKeyNumeric: undefined as string | undefined }
     const matchedOrgs = selectedOrganizations
-      .map((selectedId) => organizations.find((o) => o.id === selectedId || String(o.numericId) === selectedId))
+      .map((selectedId) =>
+        organizations.find(
+          (o) =>
+            o.numericId === selectedId ||
+            String(o.numericId) === String(selectedId) ||
+            o.id === String(selectedId)
+        )
+      )
       .filter((o): o is NonNullable<typeof o> => o != null)
     const ids = [...new Set(matchedOrgs.map((o) => o.id).filter(Boolean))].sort()
     const numericIds = [...new Set(matchedOrgs.map((o) => o.numericId).filter((n): n is number => n != null && Number.isFinite(n)))].sort((a, b) => a - b)
