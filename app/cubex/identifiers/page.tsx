@@ -1981,13 +1981,30 @@ export default function IdentifiersPage() {
 
     setIsGeneratingIdentifiers(true)
     try {
+      let countryName = ""
+      if (typeof targetOrg.numericId === "number" && Number.isFinite(targetOrg.numericId)) {
+        const orgDetailRes = await apiClient.get<{
+          country?: string | string[]
+          countries?: string[]
+        }>(`/organizations/${targetOrg.numericId}`)
+        if (!orgDetailRes.error && orgDetailRes.data) {
+          const detail = orgDetailRes.data
+          const countryValues = Array.isArray(detail.country)
+            ? detail.country
+            : (detail.countries || (detail.country ? [detail.country] : []))
+          countryName = countryValues
+            .map((value) => String(value).trim())
+            .find(Boolean) ?? ""
+        }
+      }
+
       const generatedRes = await apiClient.post<{ generated?: GeneratedIdentifiersAiResponse }>(
         "/cubex/identifiers/generate",
         {
           brandName: targetOrg.name.trim(),
           domain: targetOrg.primaryDomain.trim(),
           industry: targetOrg.industry && targetOrg.industry !== "Unknown" ? targetOrg.industry : "",
-          country: "",
+          country: countryName,
           localBrandName: "",
         }
       )
