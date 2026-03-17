@@ -11,7 +11,8 @@ import { AuthGuard } from "@/components/auth/auth-guard"
 import { ReduxProvider } from "@/components/providers/redux-provider"
 import { NotificationsSocketProvider } from "@/components/notifications-socket-provider"
 import { CacheWarmup } from "@/components/cache-warmup"
-import { Toaster } from "@/components/ui/sonner"
+import { Toaster as SonnerToaster } from "@/components/ui/sonner"
+import { Toaster as RadixToaster } from "@/components/ui/toaster"
 import "./globals.css"
 
 const geist = Geist({
@@ -22,7 +23,7 @@ const geist = Geist({
 })
 
 export const metadata: Metadata = {
-  title: "EASM Platform - External Attack Surface Management",
+  title: "CyberCube - Home Page",
   description: "Comprehensive security dashboard for managing your external attack surface",
   generator: "v0.app",
   viewport: {
@@ -82,7 +83,8 @@ export default function RootLayout({
             </AuthProvider>
           </ReduxProvider>
         </ThemeProvider>
-        <Toaster />
+        <SonnerToaster />
+        <RadixToaster />
       </body>
     </html>
   )

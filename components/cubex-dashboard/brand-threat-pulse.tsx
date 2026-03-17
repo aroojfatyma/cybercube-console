@@ -83,21 +83,6 @@ export function BrandThreatPulse({ metrics }: BrandThreatPulseProps) {
             height: `${contentSize}px`,
           }}
         >
-        <div className="absolute inset-0 overflow-visible pointer-events-none">
-          <div
-            className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[520px] h-[520px] rounded-full blur-[120px]"
-            style={{ background: "linear-gradient(135deg, rgba(124,91,200,0.12), rgba(125,95,168,0.08), rgba(54,39,102,0.16))" }}
-          />
-          <div
-            className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[420px] h-[420px] rounded-full blur-[100px]"
-            style={{ background: "linear-gradient(135deg, rgba(125,95,168,0.1), rgba(124,91,200,0.1), rgba(22,15,57,0.12))" }}
-          />
-          <div
-            className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[300px] h-[300px] rounded-full blur-[80px]"
-            style={{ background: "linear-gradient(135deg, rgba(124,91,200,0.18), rgba(125,95,168,0.12), rgba(54,39,102,0.12))" }}
-          />
-        </div>
-
         {outerRings.map((ring) => (
           <div
             key={ring.size}
@@ -108,45 +93,30 @@ export function BrandThreatPulse({ metrics }: BrandThreatPulseProps) {
               borderColor: `rgba(125, 95, 168, ${ring.opacity})`,
               borderWidth: "2px",
             }}
-          >
-            <div
-              className="absolute inset-0 rounded-full"
-              style={{
-                boxShadow: `0 0 24px rgba(125, 95, 168, ${ring.opacity * 0.6})`,
-              }}
-            />
-          </div>
+          />
         ))}
-
-        <div className="absolute inset-0 z-5 pointer-events-none">
-          <div className="pulse-blob-field">
-            <div className="pulse-blob-orbit pulse-blob-orbit--a">
-              <div className="pulse-blob pulse-blob--a" />
-            </div>
-            <div className="pulse-blob-orbit pulse-blob-orbit--b">
-              <div className="pulse-blob pulse-blob--b" />
-            </div>
-            <div className="pulse-blob-orbit pulse-blob-orbit--c">
-              <div className="pulse-blob pulse-blob--c" />
-            </div>
-            <div className="pulse-blob-glow" />
-          </div>
-        </div>
 
         <div className="absolute inset-0 z-10 pointer-events-none">
           <div
             className="absolute top-1/2 left-1/2 flex items-center justify-center -translate-x-1/2 -translate-y-1/2"
             style={{ width: `${coreRingSize}px`, height: `${coreRingSize}px` }}
           >
-            <div className="absolute inset-0 rounded-full border border-white/10" />
+            <div className="absolute inset-0 rounded-full border border-[#7C5BC8]/30 animate-ping" />
+            <div
+              className="absolute rounded-full border border-[#7C5BC8]/25"
+              style={{
+                width: "84%",
+                height: "84%",
+                animation: "pulse 2.8s ease-in-out infinite",
+              }}
+            />
             <div
               className="relative flex items-center justify-center"
               style={{ width: `${iconShellSize}px`, height: `${iconShellSize}px` }}
             >
-              <div className="absolute inset-0 bg-transparent rounded-full shadow-[inset_0_0_40px_rgba(124,91,200,0.14)]" />
               <svg
                 viewBox="0 0 24 24"
-                className="brand-shield-icon relative z-10 drop-shadow-[0_0_15px_rgba(124,91,200,0.5)]"
+                className="brand-shield-icon relative z-10"
                 aria-hidden="true"
               >
                 <defs>
@@ -198,19 +168,11 @@ export function BrandThreatPulse({ metrics }: BrandThreatPulseProps) {
 
           const pill = (
             <div
-              className="glass-card px-6 py-3.5 rounded-full border-2 shadow-2xl relative overflow-hidden cursor-pointer hover:scale-105 transition-all duration-[300ms]"
+              className="glass-card px-6 py-3.5 rounded-full border-2 relative overflow-hidden cursor-pointer hover:scale-105 transition-all duration-[300ms]"
               style={{
                 borderColor: metric.glowColor,
-                boxShadow: `0 0 20px ${metric.glowColor}40, 0 10px 40px -10px ${metric.glowColor}60`,
               }}
             >
-              <div
-                className="absolute inset-0 opacity-0 group-hover:opacity-100 rounded-full transition-opacity duration-[350ms]"
-                style={{
-                  boxShadow: `inset 0 0 20px ${metric.glowColor}30`,
-                  background: `linear-gradient(135deg, ${metric.glowColor}10, transparent)`,
-                }}
-              />
               <div className="flex items-center gap-3 relative z-10">
                 <div className="text-3xl font-medium tracking-tight shrink-0" style={{ color: metric.glowColor }}>
                   {metric.value}

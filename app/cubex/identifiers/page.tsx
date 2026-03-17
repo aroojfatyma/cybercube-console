@@ -7,6 +7,7 @@ import { apiClient } from "@/lib/api-client"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
+import { Checkbox } from "@/components/ui/checkbox"
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import { SearchableOrganizationSelect } from "@/components/searchable-organization-select"
@@ -913,11 +914,13 @@ export default function IdentifiersPage() {
   /** Pending delete for confirmation modal: keyword (identifier) or VVIP profile. */
   const [deleteTarget, setDeleteTarget] = useState<
     | { type: "keyword"; id: string; label?: string }
+    | { type: "keyword-bulk"; ids: string[]; count: number }
     | { type: "vvip"; id: string; name: string }
     | null
   >(null)
   const [isDeleting, setIsDeleting] = useState(false)
   const [deleteError, setDeleteError] = useState<string | null>(null)
+  const [selectedKeywordIds, setSelectedKeywordIds] = useState<Set<string>>(new Set())
   /** Inline validation errors for the keyword/identifier form (value, organization, customTime). */
   const [keywordFormErrors, setKeywordFormErrors] = useState<Record<string, string>>({})
   /** Inline validation errors for the VVIP form (name, title, organization, etc.). */
@@ -925,6 +928,8 @@ export default function IdentifiersPage() {
   /** Regex subsection: sample text for "Test this pattern" and last result. */
   const [regexTestSample, setRegexTestSample] = useState("")
   const [regexTestResult, setRegexTestResult] = useState<"matches" | "no-match" | "invalid" | null>(null)
+  const [currentPage, setCurrentPage] = useState(1)
+  const [itemsPerPage, setItemsPerPage] = useState(10)
 
   const [profileUserType, setProfileUserType] = useState<string | null>(null)
   const [isProfileResolved, setIsProfileResolved] = useState(false)
@@ -1203,6 +1208,66 @@ export default function IdentifiersPage() {
       return matchesStatus && matchesSearch && matchesDate
     })
   }, [dateRange.from, dateRange.to, isVvip, keywordSearch, statusFilter, vvipProfiles])
+
+  const totalItems = isVvip ? filteredProfiles.length : filteredKeywords.length
+  const totalPages = Math.max(1, Math.ceil(totalItems / itemsPerPage))
+  const startIndex = (currentPage - 1) * itemsPerPage
+  const endIndex = startIndex + itemsPerPage
+  const paginatedKeywords = useMemo(
+    () => filteredKeywords.slice(startIndex, endIndex),
+    [endIndex, filteredKeywords, startIndex]
+  )
+  const paginatedProfiles = useMemo(
+    () => filteredProfiles.slice(startIndex, endIndex),
+    [endIndex, filteredProfiles, startIndex]
+  )
+  const startItem = totalItems === 0 ? 0 : startIndex + 1
+  const endItem = Math.min(endIndex, totalItems)
+  const allPageKeywordsSelected =
+    paginatedKeywords.length > 0 && paginatedKeywords.every((entry) => selectedKeywordIds.has(entry.id))
+  const somePageKeywordsSelected =
+    paginatedKeywords.some((entry) => selectedKeywordIds.has(entry.id)) && !allPageKeywordsSelected
+
+  useEffect(() => {
+    setCurrentPage(1)
+  }, [
+    activeSection,
+    resolvedActiveSubsection,
+    isVvip,
+    isLogos,
+    keywordSearch,
+    statusFilter,
+    addedByFilter,
+    matchTypeFilter,
+    dateRange.from,
+    dateRange.to,
+    itemsPerPage,
+  ])
+
+  useEffect(() => {
+    if (currentPage > totalPages) {
+      setCurrentPage(totalPages)
+    }
+  }, [currentPage, totalPages])
+
+  useEffect(() => {
+    setSelectedKeywordIds(new Set())
+  }, [
+    activeSection,
+    resolvedActiveSubsection,
+    isVvip,
+    isLogos,
+    keywordSearch,
+    statusFilter,
+    addedByFilter,
+    matchTypeFilter,
+    dateRange.from,
+    dateRange.to,
+    currentPage,
+    itemsPerPage,
+  ])
+
+  const paginationLabel = isVvip ? "profiles" : isLogos ? "logo variants" : "keywords"
 
   const openKeywordModal = (entry?: KeywordEntry) => {
     setKeywordFormErrors({})
@@ -1574,6 +1639,16 @@ export default function IdentifiersPage() {
     setDeleteTarget({ type: "keyword", id: entry.id, label: entry.value || entry.id })
   }
 
+  const requestBulkKeywordDelete = () => {
+    if (selectedKeywordIds.size === 0) return
+    setDeleteError(null)
+    setDeleteTarget({
+      type: "keyword-bulk",
+      ids: Array.from(selectedKeywordIds),
+      count: selectedKeywordIds.size,
+    })
+  }
+
   const requestVvipDelete = (profile: VvipProfile) => {
     setDeleteError(null)
     setDeleteTarget({ type: "vvip", id: profile.id, name: profile.name })
@@ -1584,26 +1659,68 @@ export default function IdentifiersPage() {
     setIsDeleting(true)
     setDeleteError(null)
     try {
-      const url =
-        deleteTarget.type === "keyword"
-          ? `/cubex/identifiers/${deleteTarget.id}`
-          : `/cubex/vvip-profiles/${deleteTarget.id}`
-      const res = await apiClient.delete<{ deleted?: boolean }>(url)
-      if (res.error) {
-        setDeleteError(getApiError(res))
-      } else {
-        if (deleteTarget.type === "keyword") {
+      if (deleteTarget.type === "keyword-bulk") {
+        const results = await Promise.all(
+          deleteTarget.ids.map(async (id) => {
+            const res = await apiClient.delete<{ deleted?: boolean }>(`/cubex/identifiers/${id}`)
+            return { id, res }
+          })
+        )
+        const deletedIds = results.filter(({ res }) => !res.error).map(({ id }) => id)
+        const failedResults = results.filter(({ res }) => res.error)
+
+        if (deletedIds.length > 0) {
           store.dispatch(clearCacheByPattern({ pattern: "cubex/identifiers" }))
           setKeywordStore((prev) => ({
             ...prev,
-            [activeType]: (prev[activeType] ?? []).filter((e) => e.id !== deleteTarget.id),
+            [activeType]: (prev[activeType] ?? []).filter((e) => !deletedIds.includes(e.id)),
           }))
-          toast({ title: "Keyword removed", description: "Keyword permanently deleted." })
-        } else {
-          setVvipProfiles((prev) => prev.filter((p) => p.id !== deleteTarget.id))
-          toast({ title: "Profile removed", description: "VVIP profile permanently deleted." })
+          setSelectedKeywordIds(new Set())
         }
-        setDeleteTarget(null)
+
+        if (failedResults.length === 0) {
+          toast({
+            title: "Identifiers removed",
+            description: `${deletedIds.length} identifier${deletedIds.length === 1 ? "" : "s"} permanently deleted.`,
+          })
+          setDeleteTarget(null)
+        } else if (deletedIds.length > 0) {
+          toast({
+            title: "Bulk delete partially completed",
+            description: `${deletedIds.length} deleted, ${failedResults.length} failed.`,
+            variant: "destructive",
+          })
+          setDeleteTarget(null)
+        } else {
+          setDeleteError(getApiError(failedResults[0].res))
+        }
+      } else {
+        const url =
+          deleteTarget.type === "keyword"
+            ? `/cubex/identifiers/${deleteTarget.id}`
+            : `/cubex/vvip-profiles/${deleteTarget.id}`
+        const res = await apiClient.delete<{ deleted?: boolean }>(url)
+        if (res.error) {
+          setDeleteError(getApiError(res))
+        } else {
+          if (deleteTarget.type === "keyword") {
+            store.dispatch(clearCacheByPattern({ pattern: "cubex/identifiers" }))
+            setKeywordStore((prev) => ({
+              ...prev,
+              [activeType]: (prev[activeType] ?? []).filter((e) => e.id !== deleteTarget.id),
+            }))
+            setSelectedKeywordIds((prev) => {
+              const next = new Set(prev)
+              next.delete(deleteTarget.id)
+              return next
+            })
+            toast({ title: "Keyword removed", description: "Keyword permanently deleted." })
+          } else {
+            setVvipProfiles((prev) => prev.filter((p) => p.id !== deleteTarget.id))
+            toast({ title: "Profile removed", description: "VVIP profile permanently deleted." })
+          }
+          setDeleteTarget(null)
+        }
       }
     } catch (err) {
       setDeleteError(err instanceof Error ? err.message : "Failed to delete")
@@ -1973,7 +2090,7 @@ export default function IdentifiersPage() {
     if (!targetOrg.name?.trim() || !targetOrg.primaryDomain?.trim()) {
       toast({
         title: "Missing organization data",
-        description: "The selected organization must have a brand name and domain before generation can run.",
+        description: "The selected organization must have a domain before generation can run.",
         variant: "destructive",
       })
       return
@@ -1981,13 +2098,30 @@ export default function IdentifiersPage() {
 
     setIsGeneratingIdentifiers(true)
     try {
+      let countryName = ""
+      if (typeof targetOrg.numericId === "number" && Number.isFinite(targetOrg.numericId)) {
+        const orgDetailRes = await apiClient.get<{
+          country?: string | string[]
+          countries?: string[]
+        }>(`/organizations/${targetOrg.numericId}`)
+        if (!orgDetailRes.error && orgDetailRes.data) {
+          const detail = orgDetailRes.data
+          const countryValues = Array.isArray(detail.country)
+            ? detail.country
+            : (detail.countries || (detail.country ? [detail.country] : []))
+          countryName = countryValues
+            .map((value) => String(value).trim())
+            .find(Boolean) ?? ""
+        }
+      }
+
       const generatedRes = await apiClient.post<{ generated?: GeneratedIdentifiersAiResponse }>(
         "/cubex/identifiers/generate",
         {
           brandName: targetOrg.name.trim(),
           domain: targetOrg.primaryDomain.trim(),
           industry: targetOrg.industry && targetOrg.industry !== "Unknown" ? targetOrg.industry : "",
-          country: "",
+          country: countryName,
           localBrandName: "",
         }
       )
@@ -2418,7 +2552,7 @@ export default function IdentifiersPage() {
                   </Tooltip>
                 </div>
                 <div className="grid grid-cols-1 gap-4">
-                  {filteredProfiles.map((profile) => (
+                  {paginatedProfiles.map((profile) => (
                     <Card key={profile.id} className="border-2 border-border bg-muted/20 shadow-sm">
                       <CardContent className="p-4">
                         <div className="flex gap-6">
@@ -2662,6 +2796,54 @@ export default function IdentifiersPage() {
                     </Card>
                   ))}
                 </div>
+                {totalItems > 0 && (
+                  <div className="flex flex-col items-center justify-between gap-4 border-t border-border pt-4 sm:flex-row">
+                    <div className="flex items-center gap-2">
+                      <span className="text-sm text-muted-foreground">Show</span>
+                      <Select
+                        value={itemsPerPage.toString()}
+                        onValueChange={(value) => setItemsPerPage(parseInt(value, 10))}
+                      >
+                        <SelectTrigger className="h-8 w-20 text-sm">
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="10">10</SelectItem>
+                          <SelectItem value="25">25</SelectItem>
+                          <SelectItem value="50">50</SelectItem>
+                          <SelectItem value="100">100</SelectItem>
+                        </SelectContent>
+                      </Select>
+                      <span className="text-sm text-muted-foreground">{paginationLabel} per page</span>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <span className="text-sm text-muted-foreground">
+                        Showing {startItem}-{endItem} of {totalItems.toLocaleString()}{" "}
+                        {paginationLabel.charAt(0).toUpperCase() + paginationLabel.slice(1)}
+                      </span>
+                      <Button
+                        onClick={() => setCurrentPage((prev) => Math.max(1, prev - 1))}
+                        disabled={currentPage === 1}
+                        variant="outline"
+                        className="h-8 px-3 text-sm sm:px-4"
+                      >
+                        Previous
+                      </Button>
+                      <div className="flex items-center gap-1 px-2 sm:gap-2 sm:px-4">
+                        <span className="text-sm text-muted-foreground">Page</span>
+                        <span className="text-sm font-medium text-foreground">{currentPage}</span>
+                        <span className="text-sm text-muted-foreground">of {totalPages}</span>
+                      </div>
+                      <Button
+                        onClick={() => setCurrentPage((prev) => Math.min(totalPages, prev + 1))}
+                        disabled={currentPage === totalPages}
+                        className="h-8 px-3 text-sm sm:px-4"
+                      >
+                        Next
+                      </Button>
+                    </div>
+                  </div>
+                )}
               </div>
             ) : isLogos ? (
               <div className="space-y-4">
@@ -2672,7 +2854,7 @@ export default function IdentifiersPage() {
                   </Button>
                 </div>
                 <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-                  {filteredKeywords.map((entry) => (
+                  {paginatedKeywords.map((entry) => (
                     <Card key={entry.id} className="border-2 border-border bg-muted/20 shadow-sm">
                       <CardContent className="p-4">
                         <div className="flex gap-4">
@@ -2760,6 +2942,54 @@ export default function IdentifiersPage() {
                     </p>
                   )}
                 </div>
+                {totalItems > 0 && (
+                  <div className="flex flex-col items-center justify-between gap-4 border-t border-border pt-4 sm:flex-row">
+                    <div className="flex items-center gap-2">
+                      <span className="text-sm text-muted-foreground">Show</span>
+                      <Select
+                        value={itemsPerPage.toString()}
+                        onValueChange={(value) => setItemsPerPage(parseInt(value, 10))}
+                      >
+                        <SelectTrigger className="h-8 w-20 text-sm">
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="10">10</SelectItem>
+                          <SelectItem value="25">25</SelectItem>
+                          <SelectItem value="50">50</SelectItem>
+                          <SelectItem value="100">100</SelectItem>
+                        </SelectContent>
+                      </Select>
+                      <span className="text-sm text-muted-foreground">{paginationLabel} per page</span>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <span className="text-sm text-muted-foreground">
+                        Showing {startItem}-{endItem} of {totalItems.toLocaleString()}{" "}
+                        {paginationLabel.charAt(0).toUpperCase() + paginationLabel.slice(1)}
+                      </span>
+                      <Button
+                        onClick={() => setCurrentPage((prev) => Math.max(1, prev - 1))}
+                        disabled={currentPage === 1}
+                        variant="outline"
+                        className="h-8 px-3 text-sm sm:px-4"
+                      >
+                        Previous
+                      </Button>
+                      <div className="flex items-center gap-1 px-2 sm:gap-2 sm:px-4">
+                        <span className="text-sm text-muted-foreground">Page</span>
+                        <span className="text-sm font-medium text-foreground">{currentPage}</span>
+                        <span className="text-sm text-muted-foreground">of {totalPages}</span>
+                      </div>
+                      <Button
+                        onClick={() => setCurrentPage((prev) => Math.min(totalPages, prev + 1))}
+                        disabled={currentPage === totalPages}
+                        className="h-8 px-3 text-sm sm:px-4"
+                      >
+                        Next
+                      </Button>
+                    </div>
+                  </div>
+                )}
               </div>
             ) : (
               <div className="flex min-h-0 flex-1 flex-col gap-4">
@@ -2783,34 +3013,60 @@ export default function IdentifiersPage() {
                                     ? "Package IDs"
                                     : "Keywords"}
                   </p>
-                  <Button size="sm" onClick={() => openKeywordModal()}>
-                    {activeSection === "Data Exposure"
-                      ? isDataExposureDevProfiles
-                        ? "Add Profile"
-                        : "Add Keyword"
-                      : activeSection === "Fake Ads"
-                        ? "Add Keyword"
-                        : isLeaksHostnames
-                          ? "Add Domain"
-                          : isLeaksBins
-                            ? "Add Bin"
-                            : isMaliciousSitesTitles
-                              ? "Add Title"
-                              : isMaliciousSitesPhrases
-                                ? "Add Phrase"
-                                : isMaliciousSitesFavicons
-                                  ? "Add Favicon"
-                                  : isDomainWatchRegexTab
-                                    ? "Add Regex"
-                                    : isRogueApps
-                                      ? "Add Package"
-                                      : "Add Keyword"}
-                  </Button>
+                  <div className="flex items-center gap-2">
+                    {canEditIdentifiers && selectedKeywordIds.size > 0 && (
+                      <Button size="sm" variant="destructive" onClick={requestBulkKeywordDelete}>
+                        Delete Selected
+                      </Button>
+                    )}
+                    <Button size="sm" onClick={() => openKeywordModal()}>
+                      {activeSection === "Data Exposure"
+                        ? isDataExposureDevProfiles
+                          ? "Add Profile"
+                          : "Add Keyword"
+                        : activeSection === "Fake Ads"
+                          ? "Add Keyword"
+                          : isLeaksHostnames
+                            ? "Add Domain"
+                            : isLeaksBins
+                              ? "Add Bin"
+                              : isMaliciousSitesTitles
+                                ? "Add Title"
+                                : isMaliciousSitesPhrases
+                                  ? "Add Phrase"
+                                  : isMaliciousSitesFavicons
+                                    ? "Add Favicon"
+                                    : isDomainWatchRegexTab
+                                      ? "Add Regex"
+                                      : isRogueApps
+                                        ? "Add Package"
+                                        : "Add Keyword"}
+                    </Button>
+                  </div>
                 </div>
                 <div className="min-h-0 flex-1 overflow-y-auto overflow-x-auto">
                   <Table className="w-full min-w-[800px]">
                     <TableHeader>
                       <TableRow className="text-xs text-muted-foreground">
+                        {canEditIdentifiers && (
+                          <TableHead className="w-[1.75rem] min-w-[1.75rem] px-1">
+                            <Checkbox
+                              checked={allPageKeywordsSelected ? true : somePageKeywordsSelected ? "indeterminate" : false}
+                              onCheckedChange={(checked) => {
+                                setSelectedKeywordIds((prev) => {
+                                  const next = new Set(prev)
+                                  if (checked === true) {
+                                    paginatedKeywords.forEach((entry) => next.add(entry.id))
+                                  } else {
+                                    paginatedKeywords.forEach((entry) => next.delete(entry.id))
+                                  }
+                                  return next
+                                })
+                              }}
+                              aria-label="Select all identifiers on this page"
+                            />
+                          </TableHead>
+                        )}
                         <TableHead className="min-w-[120px] max-w-[240px] whitespace-normal break-words">
                           {activeSection === "Data Exposure"
                             ? isDataExposureDevProfiles
@@ -2852,7 +3108,7 @@ export default function IdentifiersPage() {
                       </TableRow>
                     </TableHeader>
                     <TableBody>
-                      {filteredKeywords.map((entry) => {
+                      {paginatedKeywords.map((entry) => {
                         const signal = getResultSignal(entry)
                         const config = signal ? signalConfig[signal] : null
                         return (
@@ -2860,6 +3116,22 @@ export default function IdentifiersPage() {
                           key={entry.id}
                           className="text-sm"
                         >
+                          {canEditIdentifiers && (
+                            <TableCell className="w-[1.75rem] min-w-[1.75rem] px-1 align-top">
+                              <Checkbox
+                                checked={selectedKeywordIds.has(entry.id)}
+                                onCheckedChange={(checked) => {
+                                  setSelectedKeywordIds((prev) => {
+                                    const next = new Set(prev)
+                                    if (checked === true) next.add(entry.id)
+                                    else next.delete(entry.id)
+                                    return next
+                                  })
+                                }}
+                                aria-label={`Select ${entry.value}`}
+                              />
+                            </TableCell>
+                          )}
                           <TableCell className="font-mono text-xs text-foreground align-top min-w-[120px] max-w-[240px]">
                             <div className="min-w-0 max-w-full break-words whitespace-normal">{entry.value}</div>
                           </TableCell>
@@ -3004,6 +3276,7 @@ export default function IdentifiersPage() {
                           <TableCell
                             colSpan={
                               10 +
+                              (canEditIdentifiers ? 1 : 0) +
                               (showsLocationColumn ? 1 : 0) +
                               (isRogueApps ? 1 : 0) +
                               (isInternalUser ? 1 : 0)
@@ -3017,6 +3290,54 @@ export default function IdentifiersPage() {
                     </TableBody>
                   </Table>
                 </div>
+                {totalItems > 0 && (
+                  <div className="flex flex-col items-center justify-between gap-4 border-t border-border pt-4 sm:flex-row">
+                    <div className="flex items-center gap-2">
+                      <span className="text-sm text-muted-foreground">Show</span>
+                      <Select
+                        value={itemsPerPage.toString()}
+                        onValueChange={(value) => setItemsPerPage(parseInt(value, 10))}
+                      >
+                        <SelectTrigger className="h-8 w-20 text-sm">
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="10">10</SelectItem>
+                          <SelectItem value="25">25</SelectItem>
+                          <SelectItem value="50">50</SelectItem>
+                          <SelectItem value="100">100</SelectItem>
+                        </SelectContent>
+                      </Select>
+                      <span className="text-sm text-muted-foreground">{paginationLabel} per page</span>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <span className="text-sm text-muted-foreground">
+                        Showing {startItem}-{endItem} of {totalItems.toLocaleString()}{" "}
+                        {paginationLabel.charAt(0).toUpperCase() + paginationLabel.slice(1)}
+                      </span>
+                      <Button
+                        onClick={() => setCurrentPage((prev) => Math.max(1, prev - 1))}
+                        disabled={currentPage === 1}
+                        variant="outline"
+                        className="h-8 px-3 text-sm sm:px-4"
+                      >
+                        Previous
+                      </Button>
+                      <div className="flex items-center gap-1 px-2 sm:gap-2 sm:px-4">
+                        <span className="text-sm text-muted-foreground">Page</span>
+                        <span className="text-sm font-medium text-foreground">{currentPage}</span>
+                        <span className="text-sm text-muted-foreground">of {totalPages}</span>
+                      </div>
+                      <Button
+                        onClick={() => setCurrentPage((prev) => Math.min(totalPages, prev + 1))}
+                        disabled={currentPage === totalPages}
+                        className="h-8 px-3 text-sm sm:px-4"
+                      >
+                        Next
+                      </Button>
+                    </div>
+                  </div>
+                )}
               </div>
             )}
           </CardContent>
@@ -3830,11 +4151,17 @@ export default function IdentifiersPage() {
           }
         }}
         onConfirm={handleConfirmDelete}
-        title="Delete?"
-        description="This cannot be undone."
+        title={deleteTarget?.type === "keyword-bulk" ? "Delete selected identifiers?" : "Delete?"}
+        description={
+          deleteTarget?.type === "keyword-bulk"
+            ? `This cannot be undone. This will permanently delete ${deleteTarget.count} selected identifier${deleteTarget.count === 1 ? "" : "s"} from this page.`
+            : "This cannot be undone."
+        }
         itemName={
           deleteTarget?.type === "keyword"
             ? deleteTarget.label
+            : deleteTarget?.type === "keyword-bulk"
+              ? undefined
             : deleteTarget?.type === "vvip"
               ? deleteTarget.name
               : undefined

@@ -929,5 +929,5 @@
 .cubex-dashboard-content .brand-shield-icon {
   width: 88px;
   height: 88px;
-  filter: drop-shadow(0 0 12px oklch(0.8 0.14 285 / 0.55));
+  filter: none;
 }
