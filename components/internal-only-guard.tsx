@@ -9,7 +9,7 @@ import { apiClient } from "@/lib/api-client"
  */
 export function InternalOnlyGuard({
   children,
-  redirectTo = "/issues",
+  redirectTo = "/cubesight/findings",
 }: {
   children: React.ReactNode
   redirectTo?: string

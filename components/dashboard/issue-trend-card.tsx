@@ -25,7 +25,7 @@ export function IssueTrendCard() {
           </div>
         </div>
         <Link
-          href="/issues"
+          href="/cubesight/findings"
           className="text-xs text-primary hover:underline shrink-0 flex items-center gap-0.5"
         >
           View

@@ -25,7 +25,7 @@ export function KeyMetricsCard({
           Key metrics
         </h3>
         <Link
-          href="/issues"
+          href="/cubesight/findings"
           className="text-[9px] sm:text-[10px] md:text-xs text-primary hover:underline shrink-0 flex items-center gap-0.5"
         >
           View all
@@ -35,7 +35,7 @@ export function KeyMetricsCard({
 
       <div className="grid grid-cols-2 gap-2 sm:gap-3 flex-1 min-h-0 content-start">
         <Link
-          href="/assets"
+          href="/cubesight/assets"
           className="rounded-xl border border-border/50 bg-secondary/30 p-2.5 sm:p-3 hover:bg-secondary/50 hover:border-primary/20 transition-all min-w-0"
         >
           <div className="flex items-center gap-2 mb-1">
@@ -48,7 +48,7 @@ export function KeyMetricsCard({
         </Link>
 
         <Link
-          href="/issues"
+          href="/cubesight/findings"
           className="rounded-xl border border-border/50 bg-secondary/30 p-2.5 sm:p-3 hover:bg-secondary/50 hover:border-primary/20 transition-all min-w-0"
         >
           <div className="flex items-center gap-2 mb-1">
@@ -61,7 +61,7 @@ export function KeyMetricsCard({
         </Link>
 
         <Link
-          href="/issues?severity=Critical"
+          href="/cubesight/findings?severity=Critical"
           className="rounded-xl border border-border/50 bg-secondary/30 p-2.5 sm:p-3 hover:bg-secondary/50 hover:border-destructive/30 transition-all min-w-0"
         >
           <div className="flex items-center gap-2 mb-1">
@@ -74,7 +74,7 @@ export function KeyMetricsCard({
         </Link>
 
         <Link
-          href="/issues"
+          href="/cubesight/findings"
           className="rounded-xl border border-border/50 bg-secondary/30 p-2.5 sm:p-3 hover:bg-secondary/50 hover:border-primary/20 transition-all min-w-0"
         >
           <div className="flex items-center gap-2 mb-1">
