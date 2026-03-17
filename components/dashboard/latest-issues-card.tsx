@@ -51,7 +51,7 @@ export function LatestIssuesCard() {
   return (
     <div className="dashboard-card h-full animate-fade-in-up delay-400 flex flex-col">
       <div className="flex items-center justify-between mb-6">
-        <Link href="/issues" className="flex items-center gap-2 group/title">
+        <Link href="/cubesight/findings" className="flex items-center gap-2 group/title">
           <div className="p-1.5 bg-primary/10 rounded-md">
             <TrendingUp className="w-4 h-4 text-primary" />
           </div>
@@ -75,7 +75,7 @@ export function LatestIssuesCard() {
             <p className="text-xs text-muted-foreground">No findings yet. Run a scan from Global Settings → Organization.</p>
           ) : (
             items.map((item) => (
-              <Link key={item.key} href="/issues" className="block space-y-1.5 group hover:opacity-90 transition-opacity">
+              <Link key={item.key} href="/cubesight/findings" className="block space-y-1.5 group hover:opacity-90 transition-opacity">
                 <div className="flex items-center justify-between text-xs">
                   <span className="text-muted-foreground group-hover:text-foreground transition-colors">{item.label}</span>
                   <span className="font-semibold text-foreground">{item.value.toLocaleString()}</span>
@@ -95,7 +95,7 @@ export function LatestIssuesCard() {
       <div className="mt-4 pt-4 border-t border-border/40 flex items-center justify-between text-xs">
         <span className="text-muted-foreground">Total findings</span>
         <Link
-          href="/issues"
+          href="/cubesight/findings"
           className="flex items-center gap-1 text-primary font-medium hover:underline"
         >
           <span>{`${totalDisplay.toLocaleString()} scan${totalDisplay === 1 ? "" : "s"}`}</span>
