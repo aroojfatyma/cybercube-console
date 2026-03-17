@@ -105,8 +105,8 @@ export function BrandThreatPulse({ metrics }: BrandThreatPulseProps) {
             <div
               className="absolute rounded-full border border-[#7C5BC8]/25"
               style={{
-                width: "72%",
-                height: "72%",
+                width: "84%",
+                height: "84%",
                 animation: "pulse 2.8s ease-in-out infinite",
               }}
             />
