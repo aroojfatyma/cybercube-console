@@ -1973,7 +1973,7 @@ export default function IdentifiersPage() {
     if (!targetOrg.name?.trim() || !targetOrg.primaryDomain?.trim()) {
       toast({
         title: "Missing organization data",
-        description: "The selected organization must have a brand name and domain before generation can run.",
+        description: "The selected organization must have a domain before generation can run.",
         variant: "destructive",
       })
       return
