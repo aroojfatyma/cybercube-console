@@ -56,6 +56,7 @@ interface Subscription {
 const statusVariant = (status: string) => {
   if (status === "Active") return "default"
   if (status === "Draft") return "secondary"
+  if (status === "PoC") return "secondary"
   if (status === "Suspended") return "destructive"
   if (status === "Expired" || status === "Closed") return "outline"
   return "outline"
@@ -202,7 +203,10 @@ export default function GlobalSubscriptionsPage() {
         (sub.id || '').toString().toLowerCase().includes(query) ||
         (sub.orgNames || []).some((org) => org.toLowerCase().includes(query)) ||
         (sub.domainList || []).some((domain) => domain.toLowerCase().includes(query))
-      const matchesStatus = statusFilter === "All" || sub.status === statusFilter
+      const subStatus = (sub.status ?? '').trim()
+      const matchesStatus =
+        statusFilter === "All" ||
+        (subStatus !== '' && subStatus.toLowerCase() === statusFilter.toLowerCase())
       return matchesQuery && matchesStatus
     })
   }, [searchQuery, statusFilter, subscriptions])
@@ -290,7 +294,7 @@ export default function GlobalSubscriptionsPage() {
                 <SelectValue placeholder="Filter status" />
               </SelectTrigger>
               <SelectContent>
-                {["All", "Draft", "Active", "Expired", "Suspended", "Closed"].map((status) => (
+                {["All", "Draft", "Active", "Pending", "PoC", "Expired", "Closed"].map((status) => (
                   <SelectItem key={status} value={status}>
                     {status}
                   </SelectItem>
