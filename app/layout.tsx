@@ -23,7 +23,7 @@ const geist = Geist({
 })
 
 export const metadata: Metadata = {
-  title: "EASM Platform - External Attack Surface Management",
+  title: "CyberCube - Home Page",
   description: "Comprehensive security dashboard for managing your external attack surface",
   generator: "v0.app",
   viewport: {

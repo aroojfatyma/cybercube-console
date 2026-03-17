@@ -18,6 +18,10 @@ export default function CubeXLayout({ children }: { children: React.ReactNode })
   const { isInternal } = usePermissions()
   const { allowedByProduct, isLoading: accessLoading } = useSubscriptionModuleAccess()
 
+  useEffect(() => {
+    document.title = "CyberCube | Digital Risk Protection"
+  }, [])
+
   // Redirect to home only for client users who do not have CubeX (DRP) access; internal users can access all
   useEffect(() => {
     if (authLoading || accessLoading || !isAuthenticated || isInternal) return
