@@ -43,12 +43,12 @@ function FlowNode({
 }
 
 const FLOW_NODE_CONFIG = [
-  { label: "Total Issues", colorVar: "var(--primary)", key: "total" as const, href: "/issues" },
-  { label: "Critical", colorVar: "var(--destructive)", key: "critical" as const, href: "/issues?severity=Critical" },
-  { label: "High", colorVar: "var(--chart-5)", key: "high" as const, href: "/issues?severity=High" },
-  { label: "Medium", colorVar: "var(--chart-4)", key: "medium" as const, href: "/issues?severity=Medium" },
-  { label: "Low", colorVar: "var(--chart-2)", key: "low" as const, href: "/issues?severity=Low" },
-  { label: "Info", colorVar: "var(--muted-foreground)", key: "info" as const, href: "/issues?severity=Informational" },
+  { label: "Total Issues", colorVar: "var(--primary)", key: "total" as const, href: "/cubesight/findings" },
+  { label: "Critical", colorVar: "var(--destructive)", key: "critical" as const, href: "/cubesight/findings?severity=Critical" },
+  { label: "High", colorVar: "var(--chart-5)", key: "high" as const, href: "/cubesight/findings?severity=High" },
+  { label: "Medium", colorVar: "var(--chart-4)", key: "medium" as const, href: "/cubesight/findings?severity=Medium" },
+  { label: "Low", colorVar: "var(--chart-2)", key: "low" as const, href: "/cubesight/findings?severity=Low" },
+  { label: "Info", colorVar: "var(--muted-foreground)", key: "info" as const, href: "/cubesight/findings?severity=Informational" },
 ]
 
 export function NetworkViz() {

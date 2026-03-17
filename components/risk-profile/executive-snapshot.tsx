@@ -74,7 +74,7 @@ export function ExecutiveSnapshot({
           <div className="flex items-center justify-between mb-3">
             <h4 className="text-xs font-medium uppercase tracking-wider text-muted-foreground">Top 3 Risks Detected</h4>
             <Link
-              href="/issues"
+              href="/cubesight/findings"
               className="text-xs font-medium text-primary hover:text-primary/90 flex items-center gap-1 transition-colors group/btn"
             >
               View All <ArrowRight className="h-3 w-3 group-hover/btn:translate-x-0.5 transition-transform" />

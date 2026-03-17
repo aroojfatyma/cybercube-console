@@ -21,7 +21,7 @@ export function RemediationCard() {
             Remediation performance
           </h3>
           <Link
-            href="/issues"
+            href="/cubesight/findings"
             className="text-xs text-primary hover:underline shrink-0 flex items-center gap-0.5"
           >
             Issues
@@ -31,7 +31,7 @@ export function RemediationCard() {
 
         <div className="grid grid-cols-2 gap-4 border-b border-border/40 pb-4 mb-4">
           <Link
-            href="/issues?status=running"
+            href="/cubesight/findings?status=running"
             className="min-w-0 rounded-lg p-1 -m-1 hover:bg-muted/50 transition-colors"
           >
             <div className="flex items-center gap-2 text-muted-foreground text-xs mb-0.5">
@@ -43,7 +43,7 @@ export function RemediationCard() {
             </div>
           </Link>
           <Link
-            href="/issues"
+            href="/cubesight/findings"
             className="pl-4 border-l border-border/40 min-w-0 rounded-lg p-1 -m-1 hover:bg-muted/50 transition-colors"
           >
             <div className="text-muted-foreground text-xs mb-0.5 flex items-center gap-2">

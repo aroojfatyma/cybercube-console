@@ -91,45 +91,45 @@ const navGroups: { title: string; items: NavItem[] }[] = [
   {
     title: "Dashboard",
     items: [
-      { icon: LayoutDashboard, label: "Dashboard", href: "/cubesight", moduleKey: "dashboard" },
+      { icon: LayoutDashboard, label: "Dashboard", href: "/cubesight/dashboard", moduleKey: "dashboard" },
     ],
   },
   {
     title: "Attack Surface",
     items: [
-      { icon: Server, label: "Assets", href: "/assets", moduleKey: "assets" },
-      { icon: Cpu, label: "Technologies", href: "/technologies", moduleKey: "technologies" },
+      { icon: Server, label: "Assets", href: "/cubesight/assets", moduleKey: "assets" },
+      { icon: Cpu, label: "Technologies", href: "/cubesight/technologies", moduleKey: "technologies" },
     ],
   },
   {
     title: "Risk & Exposure",
     items: [
-      { icon: AlertTriangle, label: "Findings", href: "/issues", moduleKey: "issues" },
-      { icon: LineChart, label: "Risk Profile", href: "/risk-profile", moduleKey: "risk_profile" },
-      { icon: ClipboardCheck, label: "Remediation", href: "/remediation", moduleKey: "remediation" },
+      { icon: AlertTriangle, label: "Findings", href: "/cubesight/findings", moduleKey: "issues" },
+      { icon: LineChart, label: "Risk Profile", href: "/cubesight/risk-profile", moduleKey: "risk_profile" },
+      { icon: ClipboardCheck, label: "Remediation", href: "/cubesight/remediation", moduleKey: "remediation" },
     ],
   },
   {
     title: "Exposure Monitoring",
     items: [
-      { icon: Activity, label: "Uptime Monitoring", href: "/monitoring", moduleKey: "uptime_monitoring" },
-      { icon: Globe2, label: "DNS Monitoring", href: "/dns", moduleKey: "dns_monitoring" },
-      { icon: Eye, label: "Defacement Monitoring", href: "/defacement", moduleKey: "defacement_monitoring" },
-      { icon: TrendingUp, label: "Emerging Risks", href: "/emerging-risks", moduleKey: "emerging_risks" },
+      { icon: Activity, label: "Uptime Monitoring", href: "/cubesight/uptime-monitoring", moduleKey: "uptime_monitoring" },
+      { icon: Globe2, label: "DNS Monitoring", href: "/cubesight/dns-monitoring", moduleKey: "dns_monitoring" },
+      { icon: Eye, label: "Defacement Monitoring", href: "/cubesight/defacement-monitoring", moduleKey: "defacement_monitoring" },
+      { icon: TrendingUp, label: "Emerging Risks", href: "/cubesight/emerging-risks", moduleKey: "emerging_risks" },
     ],
   },
   {
     title: "Governance",
     items: [
-      { icon: ShieldAlert, label: "Vendor Risk", href: "/vendor-risk", moduleKey: "vendor_risk" },
-      { icon: ShieldCheck, label: "Compliance", href: "/compliance", moduleKey: "compliance" },
-      { icon: FileBarChart, label: "Risk Reports", href: "/reports", moduleKey: "risk_reports" },
+      { icon: ShieldAlert, label: "Vendor Risk", href: "/cubesight/vendor-risk", moduleKey: "vendor_risk" },
+      { icon: ShieldCheck, label: "Compliance", href: "/cubesight/compliance", moduleKey: "compliance" },
+      { icon: FileBarChart, label: "Risk Reports", href: "/cubesight/risk-reports", moduleKey: "risk_reports" },
     ],
   },
   {
     title: "Reporting",
     items: [
-      { icon: FileText, label: "Reporting", href: "/reporting", moduleKey: "reporting" },
+      { icon: FileText, label: "Reporting", href: "/cubesight/reporting", moduleKey: "reporting" },
     ],
   },
 ]
