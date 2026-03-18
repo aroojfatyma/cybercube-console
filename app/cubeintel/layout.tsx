@@ -18,6 +18,10 @@ export default function CubeIntelLayout({ children }: { children: React.ReactNod
 
   const isNewsRoute = typeof pathname === "string" && pathname.startsWith("/cubeintel/news")
 
+  useEffect(() => {
+    document.title = "CyberCube | Cyber Threat Intelligence"
+  }, [])
+
   // Redirect only for client users without CubeIntel access; internal users can access all.
   // Skip redirect for news routes so feed and article pages can load without subscription gate.
   useEffect(() => {

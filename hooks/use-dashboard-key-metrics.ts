@@ -3,9 +3,9 @@
 import { useEffect, useState, useMemo } from "react"
 import { useCubeSightUI } from "@/hooks/use-cubesight-ui"
 import { useOrganizations } from "@/hooks/use-organizations"
-import { getCachedScansOrDeriveFromAll, getOrFetchScans, setCachedScans } from "@/app/issues/scans-cache"
-import type { Scan } from "@/app/issues/types"
-import { scanHasScore } from "@/app/issues/utils"
+import { getCachedScansOrDeriveFromAll, getOrFetchScans, setCachedScans } from "@/app/cubesight/findings/scans-cache"
+import type { Scan } from "@/app/cubesight/findings/types"
+import { scanHasScore } from "@/app/cubesight/findings/utils"
 
 export type KeyMetrics = {
   /** Total finding/scan count */
