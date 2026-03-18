@@ -911,6 +911,8 @@ export default function IdentifiersPage() {
   const [sectionStatusOverrides, setSectionStatusOverrides] = useState<Record<string, "Active" | "Paused">>({})
   /** True while refetching the current section (identifiers or VVIP). */
   const [isRefreshingSection, setIsRefreshingSection] = useState(false)
+  /** True while the main identifiers/VVIP dataset is loading for the current org scope. */
+  const [isLoadingIdentifiersData, setIsLoadingIdentifiersData] = useState(true)
   /** Pending delete for confirmation modal: keyword (identifier) or VVIP profile. */
   const [deleteTarget, setDeleteTarget] = useState<
     | { type: "keyword"; id: string; label?: string }
@@ -985,51 +987,64 @@ export default function IdentifiersPage() {
 
   useEffect(() => {
     if (!isProfileResolved) return
-    if (fetchAllOrgs) {
-      let cancelled = false
-      const baseEmpty = emptyKeywordStore()
-      apiClient.get<{ identifiersByType?: Record<string, KeywordEntry[]> }>("/cubex/identifiers")
-        .then((res) => {
-          if (cancelled) return
-          if (res.error || !res.data) {
-            setKeywordStore(baseEmpty)
-            return
-          }
-          const byType = (res.data as { identifiersByType?: Record<string, KeywordEntry[]> }).identifiersByType
-          setKeywordStore(byType && typeof byType === "object" ? mergeByIdentifiers(baseEmpty, byType) : baseEmpty)
-        })
-        .catch(() => setKeywordStore(baseEmpty))
-      apiClient.get<{ profiles?: VvipProfile[] }>("/cubex/vvip-profiles")
-        .then((res) => {
-          if (cancelled) return
-          if (res.error || !res.data) {
-            setVvipProfiles([])
-            return
-          }
-          const profiles = (res.data as { profiles?: VvipProfile[] }).profiles
-          setVvipProfiles(Array.isArray(profiles) ? profiles : [])
-        })
-        .catch(() => setVvipProfiles([]))
-      return () => { cancelled = true }
-    }
-
-    if (orgIdsToFetch.length === 0) {
-      setKeywordStore(emptyKeywordStore())
-      setVvipProfiles([])
-      return
-    }
     let cancelled = false
     const baseEmpty = emptyKeywordStore()
-    Promise.all(
-      orgIdsToFetch.map((orgId) =>
-        apiClient.get<{ identifiersByType?: Record<string, KeywordEntry[]> }>(
-          `/cubex/identifiers?${new URLSearchParams({ organizationId: orgId })}`
-        )
-      )
-    )
-      .then((responses) => {
+
+    const loadIdentifiersData = async () => {
+      setIsLoadingIdentifiersData(true)
+
+      try {
+        if (fetchAllOrgs) {
+          const [identifiersRes, profilesRes] = await Promise.all([
+            apiClient.get<{ identifiersByType?: Record<string, KeywordEntry[]> }>("/cubex/identifiers"),
+            apiClient.get<{ profiles?: VvipProfile[] }>("/cubex/vvip-profiles"),
+          ])
+
+          if (cancelled) return
+
+          if (identifiersRes.error || !identifiersRes.data) {
+            setKeywordStore(baseEmpty)
+          } else {
+            const byType = (identifiersRes.data as { identifiersByType?: Record<string, KeywordEntry[]> }).identifiersByType
+            setKeywordStore(byType && typeof byType === "object" ? mergeByIdentifiers(baseEmpty, byType) : baseEmpty)
+          }
+
+          if (profilesRes.error || !profilesRes.data) {
+            setVvipProfiles([])
+          } else {
+            const profiles = (profilesRes.data as { profiles?: VvipProfile[] }).profiles
+            setVvipProfiles(Array.isArray(profiles) ? profiles : [])
+          }
+
+          return
+        }
+
+        if (orgIdsToFetch.length === 0) {
+          setKeywordStore(emptyKeywordStore())
+          setVvipProfiles([])
+          return
+        }
+
+        const [identifierResponses, profileResponses] = await Promise.all([
+          Promise.all(
+            orgIdsToFetch.map((orgId) =>
+              apiClient.get<{ identifiersByType?: Record<string, KeywordEntry[]> }>(
+                `/cubex/identifiers?${new URLSearchParams({ organizationId: orgId })}`
+              )
+            )
+          ),
+          Promise.all(
+            orgIdsToFetch.map((orgId) =>
+              apiClient.get<{ profiles?: VvipProfile[] }>(
+                `/cubex/vvip-profiles?${new URLSearchParams({ organizationId: orgId })}`
+              )
+            )
+          ),
+        ])
+
         if (cancelled) return
-        const merged = responses.reduce<Record<string, KeywordEntry[]>>(
+
+        const merged = identifierResponses.reduce<Record<string, KeywordEntry[]>>(
           (acc, res) => {
             if (res.error || !res.data) return acc
             const byType = (res.data as { identifiersByType?: Record<string, KeywordEntry[]> }).identifiersByType
@@ -1039,27 +1054,21 @@ export default function IdentifiersPage() {
           { ...baseEmpty }
         )
         setKeywordStore(merged)
-      })
-      .catch(() => setKeywordStore(baseEmpty))
 
-    Promise.all(
-      orgIdsToFetch.map((orgId) =>
-        apiClient.get<{ profiles?: VvipProfile[] }>(
-          `/cubex/vvip-profiles?${new URLSearchParams({ organizationId: orgId })}`
-        )
-      )
-    )
-      .then((responses) => {
-        if (cancelled) return
-        const allProfiles = responses.flatMap((res) => {
+        const allProfiles = profileResponses.flatMap((res) => {
           if (res.error || !res.data) return []
           const profiles = (res.data as { profiles?: VvipProfile[] }).profiles
           return Array.isArray(profiles) ? profiles : []
         })
         setVvipProfiles(allProfiles)
-      })
-      .catch(() => setVvipProfiles([]))
+      } finally {
+        if (!cancelled) {
+          setIsLoadingIdentifiersData(false)
+        }
+      }
+    }
 
+    loadIdentifiersData()
     return () => { cancelled = true }
   }, [fetchAllOrgs, isProfileResolved, orgIdsToFetch.join(",")])
 
@@ -1221,6 +1230,7 @@ export default function IdentifiersPage() {
     () => filteredProfiles.slice(startIndex, endIndex),
     [endIndex, filteredProfiles, startIndex]
   )
+  const showIdentifiersLoading = isLoadingIdentifiersData && totalItems === 0
   const startItem = totalItems === 0 ? 0 : startIndex + 1
   const endItem = Math.min(endIndex, totalItems)
   const allPageKeywordsSelected =
@@ -2552,7 +2562,15 @@ export default function IdentifiersPage() {
                   </Tooltip>
                 </div>
                 <div className="grid grid-cols-1 gap-4">
-                  {paginatedProfiles.map((profile) => (
+                  {showIdentifiersLoading ? (
+                    <div className="flex min-h-[320px] items-center justify-center">
+                      <div className="flex items-center gap-2 text-sm text-muted-foreground">
+                        <Loader2 className="h-4 w-4 animate-spin" />
+                        <span>Loading identifiers...</span>
+                      </div>
+                    </div>
+                  ) : (
+                    paginatedProfiles.map((profile) => (
                     <Card key={profile.id} className="border-2 border-border bg-muted/20 shadow-sm">
                       <CardContent className="p-4">
                         <div className="flex gap-6">
@@ -2794,7 +2812,8 @@ export default function IdentifiersPage() {
                         </div>
                       </CardContent>
                     </Card>
-                  ))}
+                    ))
+                  )}
                 </div>
                 {totalItems > 0 && (
                   <div className="flex flex-col items-center justify-between gap-4 border-t border-border pt-4 sm:flex-row">
@@ -3108,170 +3127,7 @@ export default function IdentifiersPage() {
                       </TableRow>
                     </TableHeader>
                     <TableBody>
-                      {paginatedKeywords.map((entry) => {
-                        const signal = getResultSignal(entry)
-                        const config = signal ? signalConfig[signal] : null
-                        return (
-                        <TableRow
-                          key={entry.id}
-                          className="text-sm"
-                        >
-                          {canEditIdentifiers && (
-                            <TableCell className="w-[1.75rem] min-w-[1.75rem] px-1 align-top">
-                              <Checkbox
-                                checked={selectedKeywordIds.has(entry.id)}
-                                onCheckedChange={(checked) => {
-                                  setSelectedKeywordIds((prev) => {
-                                    const next = new Set(prev)
-                                    if (checked === true) next.add(entry.id)
-                                    else next.delete(entry.id)
-                                    return next
-                                  })
-                                }}
-                                aria-label={`Select ${entry.value}`}
-                              />
-                            </TableCell>
-                          )}
-                          <TableCell className="font-mono text-xs text-foreground align-top min-w-[120px] max-w-[240px]">
-                            <div className="min-w-0 max-w-full break-words whitespace-normal">{entry.value}</div>
-                          </TableCell>
-                          <TableCell className="text-xs text-muted-foreground min-w-[5.5rem]">
-                            {resolveOrgName(entry.organizationId, entry.organization, availableOrganizations, organizations) || "—"}
-                          </TableCell>
-                          <TableCell className="text-xs text-muted-foreground min-w-[4.5rem]">
-                            {entry.addedBy ?? "—"}
-                          </TableCell>
-                          {showsLocationColumn && (
-                            <TableCell className="text-xs text-muted-foreground min-w-[4rem]">{entry.location ?? "—"}</TableCell>
-                          )}
-                          {isRogueApps && (
-                            <TableCell className="text-xs text-muted-foreground min-w-[5rem] max-w-[140px] truncate" title={entry.legitAppUrl}>
-                              {entry.legitAppUrl ?? "—"}
-                            </TableCell>
-                          )}
-                          {supportsKeywordTypes && (
-                            <TableCell className="min-w-[4.5rem]">
-                              <Badge variant="outline">{entry.keywordType ?? "Keyword"}</Badge>
-                            </TableCell>
-                          )}
-                          {isDomainImpersonation && (
-                            <TableCell className="min-w-[4.5rem]">{entry.matchType}</TableCell>
-                          )}
-                          {!supportsKeywordTypes && !isDomainImpersonation && !isFakeAds && !isFakeLocation && !isLeaks && !isRogueApps && <TableCell className="min-w-[4.5rem]">{entry.matchType}</TableCell>}
-                          <TableCell className="text-xs text-muted-foreground min-w-[6rem]">
-                            {entry.resultsBreakdown
-                              ? `${entry.resultsBreakdown.threats} threats / ${entry.resultsBreakdown.noise} noise`
-                              : "—"}
-                          </TableCell>
-                          <TableCell className="min-w-[3rem] w-0">
-                            {config ? (() => {
-                              const SignalIcon = config.Icon
-                              return (
-                                <Tooltip>
-                                  <TooltipTrigger asChild>
-                                    <span className="inline-flex items-center gap-1" title={config.meaning}>
-                                      <SignalIcon className={cn("h-4 w-4 shrink-0", config.iconClass)} aria-hidden />
-                                      <span className="sr-only">{config.label}</span>
-                                    </span>
-                                  </TooltipTrigger>
-                                  <TooltipContent>
-                                    <p className="font-medium">{config.label}</p>
-                                    <p className="text-xs text-muted-foreground">{config.meaning}</p>
-                                  </TooltipContent>
-                                </Tooltip>
-                              )
-                            })() : (
-                              <span className="text-muted-foreground">—</span>
-                            )}
-                          </TableCell>
-                          {supportsPlatformScanConfig ? (
-                            <TableCell className="min-w-[7rem]">
-                              {canEditIdentifiers ? (
-                                <div className="flex items-center gap-1.5">
-                                  <Button
-                                    size="sm"
-                                    variant="outline"
-                                    className="h-8 gap-1.5"
-                                    onClick={() => openScanConfig("keyword", entry.id)}
-                                  >
-                                    <Settings2 className="h-3.5 w-3.5" />
-                                    Configure
-                                  </Button>
-                                  {entry.scanConfig && Object.keys(entry.scanConfig).filter((k) => entry.scanConfig![k]).length > 0 && (
-                                    <Tooltip>
-                                      <TooltipTrigger asChild>
-                                        <span className="inline-flex shrink-0 text-muted-foreground hover:text-foreground" aria-label="Scan schedule configured">
-                                          <Clock className="h-4 w-4" />
-                                        </span>
-                                      </TooltipTrigger>
-                                      <TooltipContent side="left" className="max-w-[240px]">
-                                        {formatScanConfigTooltip(entry.scanConfig)}
-                                      </TooltipContent>
-                                    </Tooltip>
-                                  )}
-                                </div>
-                              ) : (
-                                <span className="text-xs text-muted-foreground">{formatFrequency(entry.frequency, entry.customTime)}</span>
-                              )}
-                            </TableCell>
-                          ) : (
-                            <TableCell className="min-w-[5rem]">{formatFrequency(entry.frequency, entry.customTime)}</TableCell>
-                          )}
-                          <TableCell className="min-w-[4.5rem]">
-                            <div className="flex items-center gap-2">
-                              <span className="text-xs text-muted-foreground whitespace-nowrap">
-                                {entry.status}
-                              </span>
-                              {canEditIdentifiers && entry.status !== "Under Review" && (
-                                <Switch
-                                  checked={entry.status === "Active"}
-                                  onCheckedChange={(checked) =>
-                                    updateKeywordStatus(entry.id, checked ? "Active" : "Inactive")
-                                  }
-                                />
-                              )}
-                            </div>
-                          </TableCell>
-                          <TableCell className="text-xs text-muted-foreground min-w-[5rem]">
-                            {entry.updatedAt ?? "—"}
-                          </TableCell>
-                          {isInternalUser && (
-                            <TableCell className="text-right min-w-[5rem]">
-                              {canEditIdentifiers ? (
-                                <div className="flex justify-end gap-0">
-                                  {entry.status === "Under Review" && (
-                                    <Tooltip>
-                                      <TooltipTrigger asChild>
-                                        <Button size="icon" variant="ghost" className="h-7 w-7 p-0 text-emerald-600 hover:text-emerald-800 dark:text-emerald-400 dark:hover:text-emerald-200 hover:bg-transparent dark:hover:bg-transparent" onClick={() => approveKeyword(entry.id)} aria-label="Approve">
-                                          <CheckCircle className="h-4 w-4" />
-                                        </Button>
-                                      </TooltipTrigger>
-                                      <TooltipContent>Approve</TooltipContent>
-                                    </Tooltip>
-                                  )}
-                                  <Tooltip>
-                                    <TooltipTrigger asChild>
-                                      <Button size="icon" variant="ghost" className="h-7 w-7 p-0 text-blue-600 hover:text-blue-800 dark:text-blue-400 dark:hover:text-blue-200 hover:bg-transparent dark:hover:bg-transparent" onClick={() => openKeywordModal(entry)} aria-label="Edit">
-                                        <Edit className="h-4 w-4" />
-                                      </Button>
-                                    </TooltipTrigger>
-                                    <TooltipContent>Edit</TooltipContent>
-                                  </Tooltip>
-                                  <Tooltip>
-                                    <TooltipTrigger asChild>
-                                      <Button size="icon" variant="ghost" className="h-7 w-7 p-0 text-red-600 hover:text-red-800 dark:text-red-400 dark:hover:text-red-200 hover:bg-transparent dark:hover:bg-transparent" onClick={() => requestKeywordDelete(entry)} aria-label="Remove">
-                                        <Trash2 className="h-4 w-4" />
-                                      </Button>
-                                    </TooltipTrigger>
-                                    <TooltipContent>Remove</TooltipContent>
-                                  </Tooltip>
-                                </div>
-                              ) : null}
-                            </TableCell>
-                          )}
-                        </TableRow>
-                      )})}
-                      {filteredKeywords.length === 0 && (
+                      {showIdentifiersLoading ? (
                         <TableRow>
                           <TableCell
                             colSpan={
@@ -3281,11 +3137,196 @@ export default function IdentifiersPage() {
                               (isRogueApps ? 1 : 0) +
                               (isInternalUser ? 1 : 0)
                             }
-                            className="py-6 text-center text-xs text-muted-foreground"
+                            className="py-10 text-center text-xs text-muted-foreground"
                           >
-                            No keywords configured for this incident type.
+                            <div className="flex items-center justify-center gap-2">
+                              <Loader2 className="h-4 w-4 animate-spin" />
+                              <span>Loading identifiers...</span>
+                            </div>
                           </TableCell>
                         </TableRow>
+                      ) : (
+                        <>
+                          {paginatedKeywords.map((entry) => {
+                            const signal = getResultSignal(entry)
+                            const config = signal ? signalConfig[signal] : null
+                            return (
+                            <TableRow
+                              key={entry.id}
+                              className="text-sm"
+                            >
+                              {canEditIdentifiers && (
+                                <TableCell className="w-[1.75rem] min-w-[1.75rem] px-1 align-top">
+                                  <Checkbox
+                                    checked={selectedKeywordIds.has(entry.id)}
+                                    onCheckedChange={(checked) => {
+                                      setSelectedKeywordIds((prev) => {
+                                        const next = new Set(prev)
+                                        if (checked === true) next.add(entry.id)
+                                        else next.delete(entry.id)
+                                        return next
+                                      })
+                                    }}
+                                    aria-label={`Select ${entry.value}`}
+                                  />
+                                </TableCell>
+                              )}
+                              <TableCell className="font-mono text-xs text-foreground align-top min-w-[120px] max-w-[240px]">
+                                <div className="min-w-0 max-w-full break-words whitespace-normal">{entry.value}</div>
+                              </TableCell>
+                              <TableCell className="text-xs text-muted-foreground min-w-[5.5rem]">
+                                {resolveOrgName(entry.organizationId, entry.organization, availableOrganizations, organizations) || "—"}
+                              </TableCell>
+                              <TableCell className="text-xs text-muted-foreground min-w-[4.5rem]">
+                                {entry.addedBy ?? "—"}
+                              </TableCell>
+                              {showsLocationColumn && (
+                                <TableCell className="text-xs text-muted-foreground min-w-[4rem]">{entry.location ?? "—"}</TableCell>
+                              )}
+                              {isRogueApps && (
+                                <TableCell className="text-xs text-muted-foreground min-w-[5rem] max-w-[140px] truncate" title={entry.legitAppUrl}>
+                                  {entry.legitAppUrl ?? "—"}
+                                </TableCell>
+                              )}
+                              {supportsKeywordTypes && (
+                                <TableCell className="min-w-[4.5rem]">
+                                  <Badge variant="outline">{entry.keywordType ?? "Keyword"}</Badge>
+                                </TableCell>
+                              )}
+                              {isDomainImpersonation && (
+                                <TableCell className="min-w-[4.5rem]">{entry.matchType}</TableCell>
+                              )}
+                              {!supportsKeywordTypes && !isDomainImpersonation && !isFakeAds && !isFakeLocation && !isLeaks && !isRogueApps && <TableCell className="min-w-[4.5rem]">{entry.matchType}</TableCell>}
+                              <TableCell className="text-xs text-muted-foreground min-w-[6rem]">
+                                {entry.resultsBreakdown
+                                  ? `${entry.resultsBreakdown.threats} threats / ${entry.resultsBreakdown.noise} noise`
+                                  : "—"}
+                              </TableCell>
+                              <TableCell className="min-w-[3rem] w-0">
+                                {config ? (() => {
+                                  const SignalIcon = config.Icon
+                                  return (
+                                    <Tooltip>
+                                      <TooltipTrigger asChild>
+                                        <span className="inline-flex items-center gap-1" title={config.meaning}>
+                                          <SignalIcon className={cn("h-4 w-4 shrink-0", config.iconClass)} aria-hidden />
+                                          <span className="sr-only">{config.label}</span>
+                                        </span>
+                                      </TooltipTrigger>
+                                      <TooltipContent>
+                                        <p className="font-medium">{config.label}</p>
+                                        <p className="text-xs text-muted-foreground">{config.meaning}</p>
+                                      </TooltipContent>
+                                    </Tooltip>
+                                  )
+                                })() : (
+                                  <span className="text-muted-foreground">—</span>
+                                )}
+                              </TableCell>
+                              {supportsPlatformScanConfig ? (
+                                <TableCell className="min-w-[7rem]">
+                                  {canEditIdentifiers ? (
+                                    <div className="flex items-center gap-1.5">
+                                      <Button
+                                        size="sm"
+                                        variant="outline"
+                                        className="h-8 gap-1.5"
+                                        onClick={() => openScanConfig("keyword", entry.id)}
+                                      >
+                                        <Settings2 className="h-3.5 w-3.5" />
+                                        Configure
+                                      </Button>
+                                      {entry.scanConfig && Object.keys(entry.scanConfig).filter((k) => entry.scanConfig![k]).length > 0 && (
+                                        <Tooltip>
+                                          <TooltipTrigger asChild>
+                                            <span className="inline-flex shrink-0 text-muted-foreground hover:text-foreground" aria-label="Scan schedule configured">
+                                              <Clock className="h-4 w-4" />
+                                            </span>
+                                          </TooltipTrigger>
+                                          <TooltipContent side="left" className="max-w-[240px]">
+                                            {formatScanConfigTooltip(entry.scanConfig)}
+                                          </TooltipContent>
+                                        </Tooltip>
+                                      )}
+                                    </div>
+                                  ) : (
+                                    <span className="text-xs text-muted-foreground">{formatFrequency(entry.frequency, entry.customTime)}</span>
+                                  )}
+                                </TableCell>
+                              ) : (
+                                <TableCell className="min-w-[5rem]">{formatFrequency(entry.frequency, entry.customTime)}</TableCell>
+                              )}
+                              <TableCell className="min-w-[4.5rem]">
+                                <div className="flex items-center gap-2">
+                                  <span className="text-xs text-muted-foreground whitespace-nowrap">
+                                    {entry.status}
+                                  </span>
+                                  {canEditIdentifiers && entry.status !== "Under Review" && (
+                                    <Switch
+                                      checked={entry.status === "Active"}
+                                      onCheckedChange={(checked) =>
+                                        updateKeywordStatus(entry.id, checked ? "Active" : "Inactive")
+                                      }
+                                    />
+                                  )}
+                                </div>
+                              </TableCell>
+                              <TableCell className="text-xs text-muted-foreground min-w-[5rem]">
+                                {entry.updatedAt ?? "—"}
+                              </TableCell>
+                              {isInternalUser && (
+                                <TableCell className="text-right min-w-[5rem]">
+                                  {canEditIdentifiers ? (
+                                    <div className="flex justify-end gap-0">
+                                      {entry.status === "Under Review" && (
+                                        <Tooltip>
+                                          <TooltipTrigger asChild>
+                                            <Button size="icon" variant="ghost" className="h-7 w-7 p-0 text-emerald-600 hover:text-emerald-800 dark:text-emerald-400 dark:hover:text-emerald-200 hover:bg-transparent dark:hover:bg-transparent" onClick={() => approveKeyword(entry.id)} aria-label="Approve">
+                                              <CheckCircle className="h-4 w-4" />
+                                            </Button>
+                                          </TooltipTrigger>
+                                          <TooltipContent>Approve</TooltipContent>
+                                        </Tooltip>
+                                      )}
+                                      <Tooltip>
+                                        <TooltipTrigger asChild>
+                                          <Button size="icon" variant="ghost" className="h-7 w-7 p-0 text-blue-600 hover:text-blue-800 dark:text-blue-400 dark:hover:text-blue-200 hover:bg-transparent dark:hover:bg-transparent" onClick={() => openKeywordModal(entry)} aria-label="Edit">
+                                            <Edit className="h-4 w-4" />
+                                          </Button>
+                                        </TooltipTrigger>
+                                        <TooltipContent>Edit</TooltipContent>
+                                      </Tooltip>
+                                      <Tooltip>
+                                        <TooltipTrigger asChild>
+                                          <Button size="icon" variant="ghost" className="h-7 w-7 p-0 text-red-600 hover:text-red-800 dark:text-red-400 dark:hover:text-red-200 hover:bg-transparent dark:hover:bg-transparent" onClick={() => requestKeywordDelete(entry)} aria-label="Remove">
+                                            <Trash2 className="h-4 w-4" />
+                                          </Button>
+                                        </TooltipTrigger>
+                                        <TooltipContent>Remove</TooltipContent>
+                                      </Tooltip>
+                                    </div>
+                                  ) : null}
+                                </TableCell>
+                              )}
+                            </TableRow>
+                          )})}
+                          {filteredKeywords.length === 0 && (
+                            <TableRow>
+                              <TableCell
+                                colSpan={
+                                  10 +
+                                  (canEditIdentifiers ? 1 : 0) +
+                                  (showsLocationColumn ? 1 : 0) +
+                                  (isRogueApps ? 1 : 0) +
+                                  (isInternalUser ? 1 : 0)
+                                }
+                                className="py-6 text-center text-xs text-muted-foreground"
+                              >
+                                No keywords configured for this incident type.
+                              </TableCell>
+                            </TableRow>
+                          )}
+                        </>
                       )}
                     </TableBody>
                   </Table>

@@ -4,7 +4,7 @@ import { useRouter } from "next/navigation"
 import Link from "next/link"
 import { Card } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
-import { AlertTriangle, ChevronRight } from "lucide-react"
+import { AlertTriangle, ChevronRight, Loader2 } from "lucide-react"
 
 export type LatestIncidentItem = {
   id: string
@@ -23,9 +23,10 @@ type LatestIncidentsProps = {
   incidents: LatestIncidentItem[]
   viewAllHref: string
   baseLinkParams: { orgIds?: Array<string | number>; from?: string; to?: string }
+  isLoading?: boolean
 }
 
-export function LatestIncidents({ incidents, viewAllHref, baseLinkParams }: LatestIncidentsProps) {
+export function LatestIncidents({ incidents, viewAllHref, baseLinkParams, isLoading = false }: LatestIncidentsProps) {
   const router = useRouter()
 
   return (
@@ -36,8 +37,17 @@ export function LatestIncidents({ incidents, viewAllHref, baseLinkParams }: Late
       </div>
 
       <div className="space-y-2 flex-1">
-        {incidents.length === 0 ? (
-          <p className="text-sm text-muted-foreground py-4">No recent incidents</p>
+        {isLoading ? (
+          <div className="flex h-full min-h-[180px] items-center justify-center">
+            <div className="flex items-center gap-2 text-sm text-muted-foreground">
+              <Loader2 className="h-4 w-4 animate-spin" />
+              <span>Loading...</span>
+            </div>
+          </div>
+        ) : incidents.length === 0 ? (
+          <div className="flex h-full min-h-[180px] items-center justify-center text-center">
+            <p className="text-sm text-muted-foreground">No recent incidents</p>
+          </div>
         ) : (
           incidents.map((incident) => (
             <div

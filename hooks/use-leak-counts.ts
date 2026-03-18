@@ -19,6 +19,7 @@ export function useLeakCounts(): {
 } {
   const { organizations } = useOrganizations()
   const { selectedOrganizations } = useThreatHubUI()
+  const isAllOrganizationsMode = selectedOrganizations.length === 0
   const [data, setData] = useState<LeakBreakdownData | null>(null)
   const [isLoading, setIsLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
@@ -45,42 +46,62 @@ export function useLeakCounts(): {
     setError(null)
 
     try {
-      // Same APIs as CubeX leaks section: breach total per org, infostealer summary per org
-      const [breachTotals, infostealerSummary] = await Promise.allSettled([
-        Promise.all(
-          orgIds.map((orgId) =>
-            breachService
-              .getBreaches({ orgId, page: 1, limit: 1 })
-              .then((r) => r.total)
-              .catch(() => 0)
-          )
-        ),
-        Promise.all(
-          orgIds.map((orgId) =>
-            infostealerService.getSummary(orgId).catch(() => ({
-              EMPLOYEE: 0,
-              THIRD_PARTY: 0,
-              CUSTOMER: 0,
-            }))
-          )
-        ),
-      ])
-
-      // Only apply result if this is still the latest fetch (avoid stale response overwriting new data)
-      if (fetchIdRef.current !== thisFetchId) return
-
       let breachedCredentials = 0
-      if (breachTotals.status === "fulfilled") {
-        breachedCredentials = breachTotals.value.reduce((a, b) => a + b, 0)
-      }
-
       let infostealer = 0
-      if (infostealerSummary.status === "fulfilled") {
-        infostealer = infostealerSummary.value.reduce((sum, counts) => {
-          return sum + (counts.EMPLOYEE ?? 0) + (counts.THIRD_PARTY ?? 0) + (counts.CUSTOMER ?? 0)
-        }, 0)
-      }
 
+      if (isAllOrganizationsMode) {
+        const [breachesResult, infostealerResult] = await Promise.allSettled([
+          breachService.getBreaches({ page: 1, limit: 1 }),
+          infostealerService.getSummary(),
+        ])
+
+        if (fetchIdRef.current !== thisFetchId) return
+
+        if (breachesResult.status === "fulfilled") {
+          breachedCredentials = breachesResult.value.total
+        }
+
+        if (infostealerResult.status === "fulfilled") {
+          infostealer =
+            (infostealerResult.value.EMPLOYEE ?? 0) +
+            (infostealerResult.value.THIRD_PARTY ?? 0) +
+            (infostealerResult.value.CUSTOMER ?? 0)
+        }
+      } else {
+        // Same APIs as CubeX leaks section: breach total per org, infostealer summary per org
+        const [breachTotals, infostealerSummary] = await Promise.allSettled([
+          Promise.all(
+            orgIds.map((orgId) =>
+              breachService
+                .getBreaches({ orgId, page: 1, limit: 1 })
+                .then((r) => r.total)
+                .catch(() => 0)
+            )
+          ),
+          Promise.all(
+            orgIds.map((orgId) =>
+              infostealerService.getSummary(orgId).catch(() => ({
+                EMPLOYEE: 0,
+                THIRD_PARTY: 0,
+                CUSTOMER: 0,
+              }))
+            )
+          ),
+        ])
+
+        if (fetchIdRef.current !== thisFetchId) return
+
+        if (breachTotals.status === "fulfilled") {
+          breachedCredentials = breachTotals.value.reduce((a, b) => a + b, 0)
+        }
+
+        if (infostealerSummary.status === "fulfilled") {
+          infostealer = infostealerSummary.value.reduce((sum, counts) => {
+            return sum + (counts.EMPLOYEE ?? 0) + (counts.THIRD_PARTY ?? 0) + (counts.CUSTOMER ?? 0)
+          }, 0)
+        }
+      }
+      
       // Card Leaks: no dedicated API in CubeX leaks yet; use 0 so breakdown reflects only leaks-section data
       setData({
         breachedCredentials,
@@ -96,7 +117,7 @@ export function useLeakCounts(): {
         setIsLoading(false)
       }
     }
-  }, [orgIds])
+  }, [isAllOrganizationsMode, orgIds])
 
   useEffect(() => {
     fetchCounts()

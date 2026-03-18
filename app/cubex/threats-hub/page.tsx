@@ -256,6 +256,44 @@ function parseLocalDateInput(value: string): Date | null {
   return new Date(year, monthIndex, day)
 }
 
+function formatDateForThreatsApi(date: Date): string {
+  const pad2 = (value: number) => String(value).padStart(2, "0")
+  return `${date.getFullYear()}-${pad2(date.getMonth() + 1)}-${pad2(date.getDate())}`
+}
+
+function getThreatsApiDateRange(
+  mode: DateFilterMode,
+  customStartDate: string,
+  customEndDate: string,
+): { createdAtStart?: string; createdAtEnd?: string } {
+  const now = new Date()
+
+  if (mode === "custom") {
+    const nextRange: { createdAtStart?: string; createdAtEnd?: string } = {}
+    if (customStartDate) nextRange.createdAtStart = customStartDate
+    if (customEndDate) nextRange.createdAtEnd = customEndDate
+    return nextRange
+  }
+
+  const from = new Date(now)
+  if (mode === "last24") {
+    from.setHours(now.getHours() - 24)
+  } else if (mode === "last7") {
+    from.setDate(now.getDate() - 7)
+  } else if (mode === "last30") {
+    from.setDate(now.getDate() - 30)
+  } else if (mode === "last90") {
+    from.setDate(now.getDate() - 90)
+  } else {
+    from.setDate(now.getDate() - 365)
+  }
+
+  return {
+    createdAtStart: formatDateForThreatsApi(from),
+    createdAtEnd: formatDateForThreatsApi(now),
+  }
+}
+
 const columnOptions: Array<{ key: ColumnKey; label: string }> = [
   { key: "type", label: "Type" },
   { key: "tags", label: "Tags" },
@@ -364,7 +402,10 @@ export default function ThreatsHubPage() {
   const searchParams = useSearchParams()
   const { organizations, selectedOrganizationId } = useOrganizations()
   const { selectedOrganizations, setSelectedOrganizations } = useThreatHubUI()
-  const { incidents: incidentRows, isLoading, error, refetch } = useThreats()
+  const isAllOrganizationsMode = selectedOrganizations.length === 0
+  const [currentPage, setCurrentPage] = useState<number>(1)
+  const [pageInput, setPageInput] = useState("1")
+  const [itemsPerPage, setItemsPerPage] = useThreatsHubItemsPerPage()
   const [mounted, setMounted] = useState(false)
   
   // Track client-side mount to prevent hydration mismatches for client-only data
@@ -373,14 +414,6 @@ export default function ThreatsHubPage() {
   }, [])
   const [activeIncidentId, setActiveIncidentId] = useState("")
   
-  // Update activeIncidentId when incidentRows changes
-  useEffect(() => {
-    if (incidentRows.length > 0 && (!activeIncidentId || !incidentRows.find(inc => inc.id === activeIncidentId))) {
-      setActiveIncidentId(incidentRows[0].id)
-    } else if (incidentRows.length === 0) {
-      setActiveIncidentId("")
-    }
-  }, [incidentRows, activeIncidentId])
   const [selectedIncidentIds, setSelectedIncidentIds] = useState<string[]>([])
   const [globalSearchQuery, setGlobalSearchQuery] = useState("")
   const [debouncedGlobalSearchQuery, setDebouncedGlobalSearchQuery] = useState("")
@@ -391,6 +424,67 @@ export default function ThreatsHubPage() {
   const [dateFilterMode, setDateFilterMode] = useState<DateFilterMode>("last365")
   const [customStartDate, setCustomStartDate] = useState("")
   const [customEndDate, setCustomEndDate] = useState("")
+  const debouncedAllOrgSearchQuery = debouncedGlobalSearchQuery.trim()
+  const allOrgSearchLooksLikeId =
+    debouncedAllOrgSearchQuery.toLowerCase().startsWith("inc-") ||
+    debouncedAllOrgSearchQuery.toLowerCase().startsWith("fnd-")
+  const supportsServerSourceFilter =
+    sourceFilter === "CyberCube" || sourceFilter === "Member submitted"
+  const allOrgDateRange = useMemo(
+    () => getThreatsApiDateRange(dateFilterMode, customStartDate, customEndDate),
+    [dateFilterMode, customStartDate, customEndDate],
+  )
+  const allOrgQueryParams = useMemo(() => {
+    const nextParams: Record<string, string> = {}
+
+    if (statusFilter !== "all") {
+      nextParams.threatStatus = threatStatusToApiFormat(statusFilter)
+    }
+
+    if (severityFilter !== "all") {
+      nextParams.severity = severityToApiFormat(severityFilter)
+    }
+
+    if (sourceFilter !== "all" && supportsServerSourceFilter) {
+      nextParams.reportedBy = sourceFilter
+    }
+
+    if (debouncedAllOrgSearchQuery && !allOrgSearchLooksLikeId) {
+      nextParams.matchedKeyword = debouncedAllOrgSearchQuery
+    }
+
+    if (allOrgDateRange.createdAtStart) {
+      nextParams.createdAtStart = allOrgDateRange.createdAtStart
+    }
+
+    if (allOrgDateRange.createdAtEnd) {
+      nextParams.createdAtEnd = allOrgDateRange.createdAtEnd
+    }
+
+    return nextParams
+  }, [
+    allOrgDateRange.createdAtEnd,
+    allOrgDateRange.createdAtStart,
+    allOrgSearchLooksLikeId,
+    debouncedAllOrgSearchQuery,
+    severityFilter,
+    sourceFilter,
+    statusFilter,
+    supportsServerSourceFilter,
+  ])
+  const threatHookOptions = useMemo(
+    () =>
+      isAllOrganizationsMode
+        ? {
+            enableUnscopedAllOrganizations: true,
+            allOrganizationsQueryParams: allOrgQueryParams,
+          }
+        : {
+            enableUnscopedAllOrganizations: true,
+          },
+    [allOrgQueryParams, isAllOrganizationsMode],
+  )
+  const { incidents: incidentRows, isLoading, error, refetch } = useThreats(threatHookOptions)
   const [isSidePanelOpen, setIsSidePanelOpen] = useState(false)
   const [activeSidePanelTab, setActiveSidePanelTab] = useState("details")
   const [activeScreenshot, setActiveScreenshot] = useState("")
@@ -403,9 +497,6 @@ export default function ThreatsHubPage() {
     severity: true,
     status: true,
   })
-  const [currentPage, setCurrentPage] = useState<number>(1)
-  const [pageInput, setPageInput] = useState("1")
-  const [itemsPerPage, setItemsPerPage] = useThreatsHubItemsPerPage()
   const [preAuthDrawerOpen, setPreAuthDrawerOpen] = useState(false)
   const [preAuthOrgId, setPreAuthOrgId] = useState<string>("")
   const [preAuthRules, setPreAuthRules] = useState<Record<string, boolean>>({})
@@ -453,6 +544,15 @@ export default function ThreatsHubPage() {
   const commentsEndRef = useRef<HTMLDivElement | null>(null)
   const currentUser = useAppSelector((state) => state.auth?.user ?? null)
   const [profileUserType, setProfileUserType] = useState<string | null>(null)
+  // Update activeIncidentId when incidentRows changes
+  useEffect(() => {
+    if (incidentRows.length > 0 && (!activeIncidentId || !incidentRows.find(inc => inc.id === activeIncidentId))) {
+      setActiveIncidentId(incidentRows[0].id)
+    } else if (incidentRows.length === 0) {
+      setActiveIncidentId("")
+    }
+  }, [incidentRows, activeIncidentId])
+
   useEffect(() => {
     let cancelled = false
     apiClient.get<{ userType?: string }>("/auth/profile").then((res) => {
@@ -668,6 +768,14 @@ export default function ThreatsHubPage() {
     return ["all", ...Array.from(unique)]
   }, [incidentRows, sourceFilter])
 
+  const hasClientOnlyAllOrganizationsFilter =
+    isAllOrganizationsMode &&
+    (
+      typeFilter !== "all" ||
+      (debouncedAllOrgSearchQuery.length > 0 && allOrgSearchLooksLikeId) ||
+      (sourceFilter !== "all" && !supportsServerSourceFilter)
+    )
+
   const filteredIncidents = useMemo(() => {
     const normalizedQuery = debouncedGlobalSearchQuery.trim().toLowerCase()
     const selectedOrgIds = organizations
@@ -706,20 +814,31 @@ export default function ThreatsHubPage() {
       const hasValidIncidentDate = !Number.isNaN(incidentDateMs)
       const matchesQuery =
         !normalizedQuery ||
-        (incident.url && incident.url.toLowerCase().includes(normalizedQuery)) ||
-        (incident.id && incident.id.toLowerCase().includes(normalizedIncidentId)) ||
-        (incident.findingId && String(incident.findingId).toLowerCase().includes(normalizedQuery)) ||
-        (incident.title && incident.title.toLowerCase().includes(normalizedQuery))
-      const matchesStatus = statusFilter === "all" || incident.status === statusFilter
-      const matchesSeverity = severityFilter === "all" || incident.severity === severityFilter
+        (
+          isAllOrganizationsMode && !allOrgSearchLooksLikeId
+            ? true
+            : (
+                (incident.url && incident.url.toLowerCase().includes(normalizedQuery)) ||
+                (incident.id && incident.id.toLowerCase().includes(normalizedIncidentId)) ||
+                (incident.findingId && String(incident.findingId).toLowerCase().includes(normalizedQuery)) ||
+                (incident.title && incident.title.toLowerCase().includes(normalizedQuery))
+              )
+        )
+      const matchesStatus = isAllOrganizationsMode || statusFilter === "all" || incident.status === statusFilter
+      const matchesSeverity = isAllOrganizationsMode || severityFilter === "all" || incident.severity === severityFilter
       const matchesType = typeFilter === "all" || incident.type === typeFilter
-      const matchesSource = sourceFilter === "all" || incident.source === sourceFilter
+      const matchesSource =
+        isAllOrganizationsMode && supportsServerSourceFilter
+          ? true
+          : sourceFilter === "all" || incident.source === sourceFilter
       const matchesOrganization =
         selectedOrganizations.length === 0 ||
         selectedOrgIds.includes(incident.organizationId) ||
         selectedOrganizationNames.includes(incident.organizationName)
       const matchesDate =
-        dateFilterMode === "custom"
+        isAllOrganizationsMode
+          ? true
+          : dateFilterMode === "custom"
           ? hasValidIncidentDate &&
             (!customStartMs || incidentDateMs >= customStartMs) &&
             (!customEndMs || incidentDateMs <= customEndMs)
@@ -752,9 +871,12 @@ export default function ThreatsHubPage() {
     organizations,
     selectedOrganizations,
     selectedOrganizationNames,
+    allOrgSearchLooksLikeId,
+    isAllOrganizationsMode,
+    supportsServerSourceFilter,
   ])
 
-  // Pagination calculations (similar to workspace table)
+  // Pagination calculations (selected-org mode stays client-side; all-org mode uses backend page/limit)
   const totalIncidents = filteredIncidents.length
   const totalPages = Math.ceil(totalIncidents / itemsPerPage)
   const startIndex = (currentPage - 1) * itemsPerPage
@@ -764,15 +886,60 @@ export default function ThreatsHubPage() {
     [filteredIncidents, startIndex, endIndex],
   )
 
-  // Reset to page 1 and clear selections when filters change or items per page changes
+  useEffect(() => {
+    if (isAllOrganizationsMode) {
+      setSelectedIncidentIds([])
+      return
+    }
+
+    setCurrentPage(1)
+    setPageInput("1")
+    setSelectedIncidentIds([])
+  }, [filteredIncidents.length, itemsPerPage, isAllOrganizationsMode])
+
+  useEffect(() => {
+    if (!isAllOrganizationsMode) {
+      return
+    }
+
+    setSelectedIncidentIds([])
+  }, [currentPage, itemsPerPage, isAllOrganizationsMode])
+
+  useEffect(() => {
+    if (!isAllOrganizationsMode) {
+      return
+    }
+
+    setCurrentPage(1)
+    setPageInput("1")
+    setSelectedIncidentIds([])
+  }, [
+    isAllOrganizationsMode,
+    debouncedGlobalSearchQuery,
+    statusFilter,
+    severityFilter,
+    typeFilter,
+    sourceFilter,
+    dateFilterMode,
+    customStartDate,
+    customEndDate,
+  ])
+
   useEffect(() => {
     setCurrentPage(1)
     setPageInput("1")
     setSelectedIncidentIds([])
-  }, [filteredIncidents.length, itemsPerPage])
+  }, [isAllOrganizationsMode])
 
   const startItem = totalIncidents === 0 ? 0 : startIndex + 1
-  const endItem = Math.min(endIndex, totalIncidents)
+  const endItem = totalIncidents === 0 ? 0 : Math.min(startIndex + paginatedIncidents.length, totalIncidents)
+
+  useEffect(() => {
+    const maxPages = Math.max(1, totalPages || 1)
+    if (currentPage > maxPages) {
+      setCurrentPage(maxPages)
+    }
+  }, [currentPage, totalPages])
 
   // Sync pageInput with currentPage (leaks-style pagination input)
   useEffect(() => {
@@ -1789,7 +1956,7 @@ export default function ThreatsHubPage() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-3">
           <h1 className="text-3xl font-bold text-balance">Threats Hub</h1>
-          <Badge variant="secondary">{incidentRows.length} Incidents</Badge>
+          <Badge variant="secondary">{(isAllOrganizationsMode ? totalIncidents : incidentRows.length).toLocaleString()} Incidents</Badge>
           <span
             className={
               statusFilter !== "Awaiting Feedback" && awaitingFeedbackCount > 0
@@ -1869,7 +2036,9 @@ export default function ThreatsHubPage() {
           <div>
             <CardTitle>Active Incidents</CardTitle>
             <p className="text-sm text-muted-foreground">
-              Showing {paginatedIncidents.length} of {totalIncidents} incidents
+              {totalIncidents === 0
+                ? "Showing 0 of 0 incidents"
+                : `Showing ${startItem}-${endItem} of ${totalIncidents} incidents`}
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-3">
@@ -2160,7 +2329,14 @@ export default function ThreatsHubPage() {
           </div>
           {filteredIncidents.length === 0 ? (
             <div className="rounded-lg border border-dashed border-border bg-muted/30 p-6 text-center text-sm text-muted-foreground">
-              No incidents match the current filters. Try clearing or adjusting filters.
+              {isLoading && incidentRows.length === 0 ? (
+                <div className="flex items-center justify-center gap-2">
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                  <span>Loading threats...</span>
+                </div>
+              ) : (
+                "No incidents match the current filters. Try clearing or adjusting filters."
+              )}
             </div>
           ) : (
             <>

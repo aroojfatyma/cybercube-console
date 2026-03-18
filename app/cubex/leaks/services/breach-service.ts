@@ -44,7 +44,7 @@ const mapApiResponseToBreachRecord = (apiBreach: ApiBreachResponse, existingDate
 }
 
 export interface GetBreachesParams {
-  orgId: string
+  orgId?: string | null
   page?: number
   limit?: number
 }
@@ -59,9 +59,10 @@ export interface BreachesResponse {
 export const breachService = {
   async getBreaches(params: GetBreachesParams): Promise<BreachesResponse> {
     const { orgId, page = 1, limit = PAGE_SIZE } = params
-    // Format: /breaches/organization/{orgId}?page=1&limit=100
-    const endpoint = `breaches/organization/${orgId}?page=${page}&limit=${limit}`
-    // Use skipOrgId=true since orgId is in the path
+    const endpoint = orgId
+      ? `breaches/organization/${orgId}?page=${page}&limit=${limit}`
+      : `breaches?page=${page}&limit=${limit}`
+    // Use skipOrgId=true since orgId is in the path or intentionally omitted
     const response = await apiClient.get<any>(endpoint, undefined, true)
     
     if (response.error) {

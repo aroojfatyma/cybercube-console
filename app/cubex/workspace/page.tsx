@@ -144,6 +144,10 @@ function WorkspacePageContent() {
   const { toast } = useToast()
   const { organizations, selectedOrganizationId } = useOrganizations()
   const { selectedOrganizations } = useThreatHubUI()
+  const [activeSection, setActiveSection] = useState(workspaceSections[0].label)
+  const [activeSubsection, setActiveSubsection] = useState("")
+  const [serverCurrentPage, setServerCurrentPage] = useState(1)
+  const [serverItemsPerPage, setServerItemsPerPage] = useState(10)
   const [profileUserType, setProfileUserType] = useState<string | null>(null)
   useEffect(() => {
     let cancelled = false
@@ -155,23 +159,135 @@ function WorkspacePageContent() {
   }, [])
   const isClientUser = profileUserType != null && String(profileUserType).toLowerCase() === "client"
   const canEditFindings = !isClientUser
+  const isAllOrganizationsMode = selectedOrganizations.length === 0
+
+  const currentSection = useMemo(
+    () => workspaceSections.find((section) => section.label === activeSection) ?? workspaceSections[0],
+    [activeSection],
+  )
+
+  const availableSubsections = currentSection.subsections.length
+    ? currentSection.subsections
+    : [currentSection.label]
+
+  const resolvedActiveSubsection = activeSubsection || availableSubsections[0]
+  const domainWatchOptions = useMemo(
+    () =>
+      isAllOrganizationsMode
+        ? {
+            enabled: activeSection === "Domain Watch",
+            currentPage: serverCurrentPage,
+            itemsPerPage: serverItemsPerPage,
+          }
+        : undefined,
+    [activeSection, isAllOrganizationsMode, serverCurrentPage, serverItemsPerPage],
+  )
+  const subsectionScopedOptions = useMemo(
+    () =>
+      isAllOrganizationsMode
+        ? {
+            currentPage: serverCurrentPage,
+            itemsPerPage: serverItemsPerPage,
+            activeSubsection: resolvedActiveSubsection,
+          }
+        : undefined,
+    [isAllOrganizationsMode, resolvedActiveSubsection, serverCurrentPage, serverItemsPerPage],
+  )
+  const singleSectionOptions = useMemo(
+    () =>
+      isAllOrganizationsMode
+        ? {
+            currentPage: serverCurrentPage,
+            itemsPerPage: serverItemsPerPage,
+          }
+        : undefined,
+    [isAllOrganizationsMode, serverCurrentPage, serverItemsPerPage],
+  )
+  const socialMediaOptions = useMemo(
+    () =>
+      subsectionScopedOptions
+        ? { ...subsectionScopedOptions, enabled: activeSection === "Social Media" }
+        : undefined,
+    [activeSection, subsectionScopedOptions],
+  )
+  const dataExposureOptions = useMemo(
+    () =>
+      subsectionScopedOptions
+        ? { ...subsectionScopedOptions, enabled: activeSection === "Data Exposure" }
+        : undefined,
+    [activeSection, subsectionScopedOptions],
+  )
+  const maliciousSitesOptions = useMemo(
+    () =>
+      subsectionScopedOptions
+        ? { ...subsectionScopedOptions, enabled: activeSection === "Malicious Sites" }
+        : undefined,
+    [activeSection, subsectionScopedOptions],
+  )
+  const fakeAdsOptions = useMemo(
+    () =>
+      subsectionScopedOptions
+        ? { ...subsectionScopedOptions, enabled: activeSection === "Fake Ads" }
+        : undefined,
+    [activeSection, subsectionScopedOptions],
+  )
+  const fakeHiringOptions = useMemo(
+    () =>
+      singleSectionOptions
+        ? { ...singleSectionOptions, enabled: activeSection === "Fake Hiring" }
+        : undefined,
+    [activeSection, singleSectionOptions],
+  )
+  const rogueAppsOptions = useMemo(
+    () =>
+      singleSectionOptions
+        ? { ...singleSectionOptions, enabled: activeSection === "Rogue Apps" }
+        : undefined,
+    [activeSection, singleSectionOptions],
+  )
+  const leadGenerationOptions = useMemo(
+    () =>
+      singleSectionOptions
+        ? { ...singleSectionOptions, enabled: activeSection === "Lead Generation" }
+        : undefined,
+    [activeSection, singleSectionOptions],
+  )
+  const emailFraudOptions = useMemo(
+    () =>
+      singleSectionOptions
+        ? { ...singleSectionOptions, enabled: activeSection === "Email Fraud" }
+        : undefined,
+    [activeSection, singleSectionOptions],
+  )
+  const fakeLocationOptions = useMemo(
+    () =>
+      singleSectionOptions
+        ? { ...singleSectionOptions, enabled: activeSection === "Fake Location" }
+        : undefined,
+    [activeSection, singleSectionOptions],
+  )
+  const malwareOptions = useMemo(
+    () =>
+      singleSectionOptions
+        ? { ...singleSectionOptions, enabled: activeSection === "Malware" }
+        : undefined,
+    [activeSection, singleSectionOptions],
+  )
   
   // API hooks
-  const { findings: domainWatchFindings, isLoading: isLoadingDomainWatch, refetch: refetchDomainWatch } = useDomainWatch()
-  const { findings: socialMediaFindings, isLoading: isLoadingSocialMedia, refetch: refetchSocialMedia } = useSocialMedia()
-  const { findings: dataExposureFindings, isLoading: isLoadingDataExposure, refetch: refetchDataExposure } = useDataExposure()
-  const { findings: maliciousSitesFindings, isLoading: isLoadingMaliciousSites, refetch: refetchMaliciousSites } = useMaliciousSites()
-  const { findings: fakeAdsFindings, isLoading: isLoadingFakeAds, refetch: refetchFakeAds } = useFakeAds()
-  const { findings: fakeHiringFindings, isLoading: isLoadingFakeHiring, refetch: refetchFakeHiring } = useFakeHiring()
-  const { findings: rogueAppsFindings, isLoading: isLoadingRogueApps, refetch: refetchRogueApps } = useRogueApps()
-  const { findings: leadGenerationFindings, isLoading: isLoadingLeadGeneration, refetch: refetchLeadGeneration } = useLeadGeneration()
-  const { findings: emailFraudFindings, isLoading: isLoadingEmailFraud, refetch: refetchEmailFraud } = useEmailFraud()
-  const { findings: fakeLocationFindings, isLoading: isLoadingFakeLocation, refetch: refetchFakeLocation } = useFakeLocation()
-  const { findings: malwareFindings, isLoading: isLoadingMalware, refetch: refetchMalware } = useMalware()
+  const { findings: domainWatchFindings, isLoading: isLoadingDomainWatch, refetch: refetchDomainWatch, totalItems: domainWatchTotalItems } = useDomainWatch(domainWatchOptions)
+  const { findings: socialMediaFindings, isLoading: isLoadingSocialMedia, refetch: refetchSocialMedia, totalItems: socialMediaTotalItems } = useSocialMedia(socialMediaOptions)
+  const { findings: dataExposureFindings, isLoading: isLoadingDataExposure, refetch: refetchDataExposure, totalItems: dataExposureTotalItems } = useDataExposure(dataExposureOptions)
+  const { findings: maliciousSitesFindings, isLoading: isLoadingMaliciousSites, refetch: refetchMaliciousSites, totalItems: maliciousSitesTotalItems } = useMaliciousSites(maliciousSitesOptions)
+  const { findings: fakeAdsFindings, isLoading: isLoadingFakeAds, refetch: refetchFakeAds, totalItems: fakeAdsTotalItems } = useFakeAds(fakeAdsOptions)
+  const { findings: fakeHiringFindings, isLoading: isLoadingFakeHiring, refetch: refetchFakeHiring, totalItems: fakeHiringTotalItems } = useFakeHiring(fakeHiringOptions)
+  const { findings: rogueAppsFindings, isLoading: isLoadingRogueApps, refetch: refetchRogueApps, totalItems: rogueAppsTotalItems } = useRogueApps(rogueAppsOptions)
+  const { findings: leadGenerationFindings, isLoading: isLoadingLeadGeneration, refetch: refetchLeadGeneration, totalItems: leadGenerationTotalItems } = useLeadGeneration(leadGenerationOptions)
+  const { findings: emailFraudFindings, isLoading: isLoadingEmailFraud, refetch: refetchEmailFraud, totalItems: emailFraudTotalItems } = useEmailFraud(emailFraudOptions)
+  const { findings: fakeLocationFindings, isLoading: isLoadingFakeLocation, refetch: refetchFakeLocation, totalItems: fakeLocationTotalItems } = useFakeLocation(fakeLocationOptions)
+  const { findings: malwareFindings, isLoading: isLoadingMalware, refetch: refetchMalware, totalItems: malwareTotalItems } = useMalware(malwareOptions)
 
   // State
-  const [activeSection, setActiveSection] = useState(workspaceSections[0].label)
-  const [activeSubsection, setActiveSubsection] = useState("")
   const [selectedFindingId, setSelectedFindingId] = useState("")
   const [isDetailsOpen, setIsDetailsOpen] = useState(false)
   const [showDialog, setShowDialog] = useState(false)
@@ -206,17 +322,6 @@ function WorkspacePageContent() {
   const [appliedOrgIds, setAppliedOrgIds] = useState<string[]>([])
   const [appliedDateRange, setAppliedDateRange] = useState<{ from?: string; to?: string }>({})
   const [appliedCategory, setAppliedCategory] = useState<string>("")
-
-  const currentSection = useMemo(
-    () => workspaceSections.find((section) => section.label === activeSection) ?? workspaceSections[0],
-    [activeSection],
-  )
-
-  const availableSubsections = currentSection.subsections.length
-    ? currentSection.subsections
-    : [currentSection.label]
-
-  const resolvedActiveSubsection = activeSubsection || availableSubsections[0]
 
   // When none selected (header "All organizations"): show no orgs in dropdown. Otherwise filter to selected.
   const availableOrganizations = useMemo(() => {
@@ -448,6 +553,23 @@ function WorkspacePageContent() {
     })
   }, [baseFilteredFindings, statusFilter, statusOverrides])
 
+  const totalItemsBySection: Record<string, number> = {
+    "Domain Watch": domainWatchTotalItems,
+    "Social Media": socialMediaTotalItems,
+    "Data Exposure": dataExposureTotalItems,
+    "Malicious Sites": maliciousSitesTotalItems,
+    "Fake Ads": fakeAdsTotalItems,
+    "Fake Hiring": fakeHiringTotalItems,
+    "Rogue Apps": rogueAppsTotalItems,
+    "Lead Generation": leadGenerationTotalItems,
+    "Email Fraud": emailFraudTotalItems,
+    "Fake Location": fakeLocationTotalItems,
+    "Malware": malwareTotalItems,
+  }
+  const currentSectionTotalItems = isAllOrganizationsMode
+    ? totalItemsBySection[currentSection.label] ?? filteredActiveFindings.length
+    : filteredActiveFindings.length
+
   // Sort findings based on selected column and direction
   const sortedFindings = useMemo(() => {
     const sorted = [...filteredActiveFindings]
@@ -644,6 +766,20 @@ function WorkspacePageContent() {
       setSelectedFindingId(sortedFindings[0].id)
     }
   }, [sortedFindings, selectedFindingId])
+
+  useEffect(() => {
+    if (isAllOrganizationsMode) {
+      setServerCurrentPage(1)
+    }
+  }, [activeSection, resolvedActiveSubsection, isAllOrganizationsMode])
+
+  useEffect(() => {
+    if (!isAllOrganizationsMode) return
+    const totalPages = Math.max(1, Math.ceil(currentSectionTotalItems / serverItemsPerPage))
+    if (serverCurrentPage > totalPages) {
+      setServerCurrentPage(totalPages)
+    }
+  }, [currentSectionTotalItems, isAllOrganizationsMode, serverCurrentPage, serverItemsPerPage])
   
   // Fetch domain details when Domain Watch finding is selected
   useEffect(() => {
@@ -1720,6 +1856,15 @@ function WorkspacePageContent() {
                     setSortDirection(direction)
                   }}
                   canEdit={canEditFindings}
+                  paginationMode={isAllOrganizationsMode ? "server" : "client"}
+                  currentPage={serverCurrentPage}
+                  itemsPerPage={serverItemsPerPage}
+                  totalItems={currentSectionTotalItems}
+                  onPageChange={setServerCurrentPage}
+                  onItemsPerPageChange={(value) => {
+                    setServerItemsPerPage(value)
+                    setServerCurrentPage(1)
+                  }}
                 />
               </div>
             </CardContent>

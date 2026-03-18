@@ -38,11 +38,17 @@ export type FakeLocationFinding = {
   }
 }
 
+type WorkspaceFetchOptions = {
+  enabled?: boolean
+  currentPage?: number
+  itemsPerPage?: number
+}
 
-export function useFakeLocation() {
+export function useFakeLocation(options?: WorkspaceFetchOptions) {
   const { organizations } = useOrganizations()
   const { selectedOrganizations } = useThreatHubUI()
   const [findings, setFindings] = useState<FakeLocationFinding[]>([])
+  const [totalItems, setTotalItems] = useState(0)
   const [isLoading, setIsLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const fetchingRef = useRef(false)
@@ -56,6 +62,13 @@ export function useFakeLocation() {
       return
     }
     
+    if (selectedOrganizations.length === 0 && options && !options.enabled) {
+      setFindings([])
+      setTotalItems(0)
+      setIsLoading(false)
+      return
+    }
+
     // When none selected (header "All organizations"): fetch all orgs. Otherwise use selected.
     const orgsToFetch = getOrgIdsToFetch(organizations, selectedOrganizations)
     if (orgsToFetch.length === 0) return
@@ -64,6 +77,18 @@ export function useFakeLocation() {
     setError(null)
     
     try {
+      let allFindings: any[] = []
+
+      if (selectedOrganizations.length === 0 && options?.enabled) {
+        const page = options.currentPage ?? 1
+        const limit = options.itemsPerPage ?? 10
+        const response = await apiClient.get<any>(`/incidents/fake-location?page=${page}&limit=${limit}`, undefined, true)
+        if (response.error) {
+          throw new Error(response.error)
+        }
+        allFindings = extractArrayData(response)
+        setTotalItems(response.data?.total ?? allFindings.length)
+      } else {
       // Fetch fake location findings for all selected organizations
       const allFindingsPromises = orgsToFetch.map(async (orgIdHash) => {
         // CubeX workspace page only: use numeric org ID in GET path; other pages use general endpoint + client filter
@@ -127,7 +152,9 @@ export function useFakeLocation() {
       
       // Wait for all requests to complete
       const allFindingsArrays = await Promise.all(allFindingsPromises)
-      const allFindings = allFindingsArrays.flat()
+      allFindings = allFindingsArrays.flat()
+      setTotalItems(allFindings.length)
+      }
       
       // Transform API response to match our finding structure
       const transformedFindings: FakeLocationFinding[] = allFindings.map((finding: any) => {
@@ -230,11 +257,12 @@ export function useFakeLocation() {
     } catch (err: any) {
       setError(err.message || "Failed to fetch fake location data")
       setFindings([])
+      setTotalItems(0)
     } finally {
       setIsLoading(false)
       fetchingRef.current = false
     }
-  }, [selectedOrganizations, organizations, useNumericOrgIdInGet])
+  }, [selectedOrganizations, organizations, options, useNumericOrgIdInGet])
 
   // Fetch when organization is selected or organizations are loaded
   useEffect(() => {
@@ -253,6 +281,7 @@ export function useFakeLocation() {
 
   return {
     findings,
+    totalItems,
     isLoading,
     error,
     refetch: () => fetchFakeLocation(true), // Force refetch to bypass guard
