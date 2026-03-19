@@ -3,6 +3,8 @@ import chromium from "@sparticuz/chromium"
 
 export type HtmlToPdfOptions = {
   landscape?: boolean
+  /** Wait for webfonts (e.g. Cairo for Arabic PDF). */
+  waitForFonts?: boolean
 }
 
 const pdfOptions = {
@@ -20,13 +22,19 @@ export async function htmlToPdfBuffer(
   html: string,
   options: HtmlToPdfOptions = {},
 ): Promise<Buffer> {
-  const { landscape = false } = options
+  const { landscape = false, waitForFonts = false } = options
   const browser = await launchBrowser()
   try {
     const page = await browser.newPage()
-    await page.setContent(html, {
-      waitUntil: "domcontentloaded",
-    })
+    await page.setContent(html, { waitUntil: "domcontentloaded" })
+    if (waitForFonts) {
+      try {
+        await page.evaluate(() => document.fonts?.ready)
+      } catch {
+        //
+      }
+      await new Promise((r) => setTimeout(r, 2500))
+    }
     const pdf = await page.pdf({
       ...pdfOptions,
       landscape,
