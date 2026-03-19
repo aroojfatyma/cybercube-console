@@ -76,7 +76,14 @@ export function buildExecutiveSummaryHtmlArabic(data: ExecutiveSummaryData): str
         * { margin: 0; padding: 0; box-sizing: border-box; }
         @page { size: A4; margin: 0; }
         body { font-family: 'Cairo', 'Segoe UI', Tahoma, sans-serif; background: #F7F8FB; color: #111827; line-height: 1.6; text-align: right; }
-        .page { width: 210mm; min-height: 297mm; background: #F7F8FB; page-break-after: always; position: relative; }
+        /* No page-break-after on last sheet — avoids blank third page in PDF */
+        .page { width: 210mm; background: #F7F8FB; position: relative; }
+        /* No trailing page-break; min-height + absolute footer = same pattern as English */
+        .page.dashboard-page {
+            page-break-after: auto;
+            min-height: 297mm;
+            box-sizing: border-box;
+        }
         .cover-page { width: 210mm; height: 297mm; background: linear-gradient(135deg, #f8f9fc 0%, #f0f1f7 100%); position: relative; overflow: hidden; display: flex; flex-direction: column; justify-content: center; padding: 40px 40px 30px 40px; }
         .cover-logo { position: absolute; top: 40px; right: 40px; width: 200px; height: auto; }
         .cover-decorations { position: absolute; top: 0; left: 0; width: 70%; height: 100%; opacity: 1; pointer-events: none; transform: scaleX(-1); }
@@ -94,45 +101,56 @@ export function buildExecutiveSummaryHtmlArabic(data: ExecutiveSummaryData): str
         .cover-footer { position: absolute; bottom: 30px; left: 40px; right: 40px; z-index: 10; display: flex; justify-content: space-between; align-items: center; flex-direction: row-reverse; }
         .cover-period { font-size: 16px; color: #6B7280; font-weight: 600; }
         .cover-generated { font-size: 14px; color: #6B7280; }
-        .dashboard-page { padding: 20mm; padding-bottom: 35mm; position: relative; min-height: 297mm; }
-        .kpi-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-bottom: 16px; align-items: stretch; }
-        .kpi-card { background: white; border-radius: 12px; padding: 16px; min-height: 100px; display: flex; flex-direction: column; justify-content: center; text-align: right; }
+        .dashboard-page { padding: 14mm 16mm 30mm; position: relative; box-sizing: border-box; }
+        .kpi-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-bottom: 12px; align-items: stretch; }
+        .kpi-card { background: white; border-radius: 12px; padding: 12px 14px; min-height: 0; display: flex; flex-direction: column; justify-content: center; text-align: right; }
         .kpi-label { font-size: 11px; color: #6B7280; font-weight: 700; margin-bottom: 6px; line-height: 1.4; }
-        .kpi-value { font-size: 32px; font-weight: 800; color: #160f39; line-height: 1; direction: ltr; text-align: right; }
+        .kpi-value { font-size: 28px; font-weight: 800; color: #160f39; line-height: 1; direction: ltr; text-align: right; }
         .kpi-trend { font-size: 11px; color: #7d5fa8; margin-top: 6px; font-weight: 500; }
-        .section-title { font-size: 14px; font-weight: 800; color: #160f39; margin-bottom: 6px; margin-top: 12px; text-align: right; }
-        .ai-summary { background: linear-gradient(135deg, #362766 0%, #7d5fa8 100%); border-radius: 12px; padding: 16px; color: white; margin-bottom: 16px; }
-        .ai-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; flex-direction: row-reverse; gap: 8px; }
+        .section-title { font-size: 14px; font-weight: 800; color: #160f39; margin-bottom: 5px; margin-top: 10px; text-align: right; }
+        .ai-summary { background: linear-gradient(135deg, #362766 0%, #7d5fa8 100%); border-radius: 12px; padding: 13px 14px; color: white; margin-bottom: 12px; }
+        .ai-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 7px; flex-direction: row-reverse; gap: 8px; }
         .ai-title { font-size: 15px; font-weight: 800; }
         .confidence-badge { padding: 6px 14px; background: rgba(255,255,255,0.2); border-radius: 20px; font-size: 11px; font-weight: 700; white-space: nowrap; }
-        .ai-body { font-size: 12px; line-height: 1.75; white-space: pre-wrap; text-align: right; direction: rtl; unicode-bidi: embed; }
-        .ai-body strong { font-weight: 800; display: block; margin-top: 10px; margin-bottom: 4px; }
+        .ai-body { font-size: 11px; line-height: 1.55; white-space: pre-wrap; text-align: right; direction: rtl; unicode-bidi: embed; }
+        .ai-body strong { font-weight: 800; display: block; margin-top: 7px; margin-bottom: 3px; }
         .ai-body strong:first-child { margin-top: 0; }
-        .ai-timestamp { font-size: 11px; opacity: 0.85; margin-top: 12px; direction: ltr; text-align: left; }
-        .threat-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 16px; }
-        .card { background: white; border-radius: 12px; padding: 12px; min-height: 220px; display: flex; flex-direction: column; page-break-inside: avoid; text-align: right; }
-        .card-title { font-size: 13px; font-weight: 800; color: #160f39; margin-bottom: 12px; }
-        .severity-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-top: 12px; }
-        .severity-card { background: white; border-radius: 8px; padding: 10px; text-align: center; }
+        .ai-timestamp { font-size: 10px; opacity: 0.85; margin-top: 10px; direction: ltr; text-align: left; }
+        .threat-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 12px; }
+        .card { background: white; border-radius: 12px; padding: 11px; min-height: 0; display: flex; flex-direction: column; page-break-inside: avoid; text-align: right; }
+        .card-title { font-size: 13px; font-weight: 800; color: #160f39; margin-bottom: 9px; }
+        .severity-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 7px; margin-top: 10px; }
+        .severity-card { background: white; border-radius: 8px; padding: 9px; text-align: center; }
         .severity-card.critical { background: rgba(239, 58, 95, 0.05); }
         .severity-card.high { background: rgba(255, 107, 107, 0.05); }
         .severity-card.medium { background: rgba(255, 169, 77, 0.05); }
         .severity-card.low { background: rgba(81, 207, 102, 0.05); }
         .severity-label { font-size: 10px; font-weight: 700; color: #6B7280; margin-bottom: 6px; }
-        .severity-value { font-size: 24px; font-weight: 800; color: #160f39; direction: ltr; }
-        .bar-chart { margin: 16px 0; }
-        .bar-item { display: flex; align-items: center; margin-bottom: 12px; flex-direction: row; direction: rtl; }
+        .severity-value { font-size: 22px; font-weight: 800; color: #160f39; direction: ltr; }
+        .bar-chart { margin: 10px 0; }
+        .bar-item { display: flex; align-items: center; margin-bottom: 8px; flex-direction: row; direction: rtl; }
         .bar-label { flex: 0 0 130px; font-size: 11px; color: #6B7280; font-weight: 600; text-align: right; padding-left: 8px; }
-        .bar-track { flex: 1; height: 24px; background: #F7F8FB; border-radius: 6px; overflow: hidden; margin: 0 8px; }
+        .bar-track { flex: 1; height: 20px; background: #F7F8FB; border-radius: 6px; overflow: hidden; margin: 0 6px; }
         .bar-fill { height: 100%; background: linear-gradient(-90deg, #362766, #7d5fa8); border-radius: 6px; margin-right: auto; margin-left: 0; }
         .bar-value { flex: 0 0 36px; text-align: left; font-size: 13px; font-weight: 800; color: #160f39; direction: ltr; }
-        .donut-container { display: flex; justify-content: center; align-items: center; padding: 10px 0; flex-direction: row-reverse; gap: 16px; }
+        .donut-container { display: flex; justify-content: center; align-items: center; padding: 6px 0; flex-direction: row-reverse; gap: 12px; }
         .donut-legend { margin: 0; }
-        .legend-item { display: flex; align-items: center; margin: 8px 0; font-size: 12px; flex-direction: row-reverse; justify-content: flex-start; gap: 8px; }
+        .legend-item { display: flex; align-items: center; margin: 5px 0; font-size: 11px; flex-direction: row-reverse; justify-content: flex-start; gap: 8px; }
         .legend-color { width: 16px; height: 16px; border-radius: 3px; flex-shrink: 0; }
         .legend-label { color: #6B7280; font-weight: 600; }
         .legend-value { font-weight: 800; color: #160f39; direction: ltr; }
-        .footer { position: absolute; bottom: 20px; left: 20mm; right: 20mm; padding-top: 16px; border-top: 2px solid #362766; display: flex; justify-content: space-between; align-items: center; flex-direction: row-reverse; }
+        .footer {
+            position: absolute;
+            bottom: 18px;
+            left: 16mm;
+            right: 16mm;
+            padding-top: 12px;
+            border-top: 2px solid #362766;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            flex-direction: row-reverse;
+        }
         .confidential { font-size: 10px; color: #6B7280; font-weight: 700; }
         .footer-brand { font-size: 14px; font-weight: 800; color: #160f39; }
     </style>
@@ -208,7 +226,7 @@ export function buildExecutiveSummaryHtmlArabic(data: ExecutiveSummaryData): str
                             <div class="legend-color" style="background: #362766"></div>
                         </div>
                     </div>
-                    <svg width="140" height="140" viewBox="0 0 140 140">
+                    <svg width="120" height="120" viewBox="0 0 140 140">
                         <circle cx="70" cy="70" r="50" fill="none" stroke="#362766" stroke-width="25" stroke-dasharray="${dash1}" transform="rotate(-90 70 70)"/>
                         <circle cx="70" cy="70" r="50" fill="none" stroke="#7d5fa8" stroke-width="25" stroke-dasharray="${dash2}" stroke-dashoffset="${offset2}" transform="rotate(-90 70 70)"/>
                         <text x="70" y="70" text-anchor="middle" dy="7" font-size="24" font-weight="800" fill="#160f39">${donutTotal.toLocaleString("en-US")}</text>
