@@ -51,6 +51,7 @@ export default function LeaksPage() {
   }, [])
   const isInternalUser = profileUserType != null && String(profileUserType).toLowerCase() === "internal"
   const canRescanLeaks = isInternalUser
+  const useAllOrgReadMode = selectedOrganizations.length === 0
 
   // When none selected (header "All organizations"): fetch all orgs. Otherwise use selected.
   const orgsToFetch = useMemo(
@@ -133,17 +134,13 @@ export default function LeaksPage() {
     setIsLoading(true)
     
     try {
-      // Fetch logs for all selected organizations
-      // The API supports comma-separated orgId values
-      const orgIdParam = orgsToFetch.join(',')
-      
       const response = await infostealerService.getLogs({
         type: selectedCategory,
         page,
         limit: pageSize,
         status: statusFilter,
         search: debouncedSearch,
-        orgId: orgIdParam,
+        orgId: useAllOrgReadMode ? undefined : orgsToFetch.join(','),
       })
 
       setLogs(response.items)
@@ -165,7 +162,7 @@ export default function LeaksPage() {
       setIsLoading(false)
       fetchingRef.current = false
     }
-  }, [orgsToFetch, selectedCategory, page, pageSize, statusFilter, debouncedSearch, toast])
+  }, [orgsToFetch, selectedCategory, page, pageSize, statusFilter, debouncedSearch, toast, useAllOrgReadMode])
 
   // Fetch summary counts function
   const fetchSummary = useCallback(async () => {
@@ -174,27 +171,30 @@ export default function LeaksPage() {
     }
 
     try {
-      // Fetch summaries for all selected organizations separately and aggregate counts
-      // This ensures accurate counts across all organizations
-      const summaryPromises = orgsToFetch.map(orgId => 
-        infostealerService.getSummary(orgId).catch(() => ({
-          EMPLOYEE: 0,
-          THIRD_PARTY: 0,
-          CUSTOMER: 0,
-        }))
-      )
-      
-      const summaries = await Promise.all(summaryPromises)
-      
-      // Aggregate counts across all organizations
-      const aggregatedCounts = summaries.reduce((acc, summary) => {
-        acc.EMPLOYEE += summary.EMPLOYEE || 0
-        acc.THIRD_PARTY += summary.THIRD_PARTY || 0
-        acc.CUSTOMER += summary.CUSTOMER || 0
-        return acc
-      }, { EMPLOYEE: 0, THIRD_PARTY: 0, CUSTOMER: 0 })
-      
-      setCounts(aggregatedCounts)
+      if (useAllOrgReadMode) {
+        const summary = await infostealerService.getSummary()
+        setCounts(summary)
+      } else {
+        // Fetch summaries for all selected organizations separately and aggregate counts
+        const summaryPromises = orgsToFetch.map(orgId =>
+          infostealerService.getSummary(orgId).catch(() => ({
+            EMPLOYEE: 0,
+            THIRD_PARTY: 0,
+            CUSTOMER: 0,
+          }))
+        )
+
+        const summaries = await Promise.all(summaryPromises)
+
+        const aggregatedCounts = summaries.reduce((acc, summary) => {
+          acc.EMPLOYEE += summary.EMPLOYEE || 0
+          acc.THIRD_PARTY += summary.THIRD_PARTY || 0
+          acc.CUSTOMER += summary.CUSTOMER || 0
+          return acc
+        }, { EMPLOYEE: 0, THIRD_PARTY: 0, CUSTOMER: 0 })
+
+        setCounts(aggregatedCounts)
+      }
     } catch (error) {
       console.error("Failed to load summary:", error)
       setCounts({
@@ -203,7 +203,7 @@ export default function LeaksPage() {
         CUSTOMER: 0,
       })
     }
-  }, [orgsToFetch])
+  }, [orgsToFetch, useAllOrgReadMode])
 
   // Save pageSize to localStorage whenever it changes
   useEffect(() => {
@@ -236,7 +236,6 @@ export default function LeaksPage() {
 
     fetchingRef.current = true
     setIsLoadingMore(true)
-    const orgIdParam = orgsToFetch.join(',')
     const allPages: InfostealerLog[] = []
     let totalPages = 1
 
@@ -248,7 +247,7 @@ export default function LeaksPage() {
         limit: pageSize,
         status: statusFilter,
         search: debouncedSearch,
-        orgId: orgIdParam,
+        orgId: useAllOrgReadMode ? undefined : orgsToFetch.join(','),
       })
 
       allPages.push(...firstResponse.items)
@@ -264,7 +263,7 @@ export default function LeaksPage() {
             limit: pageSize,
             status: statusFilter,
             search: debouncedSearch,
-            orgId: orgIdParam,
+            orgId: useAllOrgReadMode ? undefined : orgsToFetch.join(','),
           })
         )
 
@@ -282,7 +281,7 @@ export default function LeaksPage() {
       setIsLoadingMore(false)
       fetchingRef.current = false
     }
-  }, [orgsToFetch, selectedCategory, pageSize, statusFilter, debouncedSearch])
+  }, [orgsToFetch, selectedCategory, pageSize, statusFilter, debouncedSearch, useAllOrgReadMode])
 
   // Fetch all pages when domain filter is applied
   const fetchAllPagesForDomain = useCallback(async () => {
@@ -298,7 +297,6 @@ export default function LeaksPage() {
 
     fetchingRef.current = true
     setIsLoadingMore(true)
-    const orgIdParam = orgsToFetch.join(',')
     const allPages: InfostealerLog[] = []
     let totalPages = 1
 
@@ -310,7 +308,7 @@ export default function LeaksPage() {
         limit: pageSize,
         status: statusFilter,
         search: debouncedSearch,
-        orgId: orgIdParam,
+        orgId: useAllOrgReadMode ? undefined : orgsToFetch.join(','),
       })
 
       allPages.push(...firstResponse.items)
@@ -326,7 +324,7 @@ export default function LeaksPage() {
             limit: pageSize,
             status: statusFilter,
             search: debouncedSearch,
-            orgId: orgIdParam,
+            orgId: useAllOrgReadMode ? undefined : orgsToFetch.join(','),
           })
         )
 
@@ -348,7 +346,7 @@ export default function LeaksPage() {
       setIsLoadingMore(false)
       fetchingRef.current = false
     }
-  }, [orgsToFetch, selectedCategory, pageSize, statusFilter, debouncedSearch, domainFilter, toast])
+  }, [orgsToFetch, selectedCategory, pageSize, statusFilter, debouncedSearch, domainFilter, toast, useAllOrgReadMode])
 
   // Fetch logs whenever filters change or org changes
   useEffect(() => {

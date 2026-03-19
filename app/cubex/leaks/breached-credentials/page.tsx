@@ -104,6 +104,7 @@ export default function BreachedCredentialsPage() {
   const { toast } = useToast()
   const { selectedOrganizations } = useThreatHubUI()
   const { organizations } = useOrganizations()
+  const useAllOrgReadMode = selectedOrganizations.length === 0
   
   // When none selected (header "All organizations"): fetch all orgs. Otherwise use selected.
   const orgsToFetch = useMemo(
@@ -170,24 +171,34 @@ export default function BreachedCredentialsPage() {
     setError(null)
     
     try {
-      // Fetch current page from each organization separately and merge results
-      // Since the endpoint uses path parameter, we need separate calls for each org
-      const allBreachesPromises = orgsToFetch.map(orgId =>
-        breachService.getBreaches({
-          orgId,
+      let allBreaches: BreachRecord[] = []
+      let totalCount = 0
+
+      if (useAllOrgReadMode) {
+        const response = await breachService.getBreaches({
           page: currentPage,
           limit: pageSize,
-        }).catch((err) => {
-          console.error(`Failed to fetch breaches for org ${orgId}:`, err)
-          return { items: [], total: 0, page: currentPage, pageSize }
         })
-      )
-      
-      const allResponses = await Promise.all(allBreachesPromises)
-      
-      // Merge breaches from all organizations
-      const allBreaches = allResponses.flatMap(response => response.items)
-      const totalCount = allResponses.reduce((sum, response) => sum + response.total, 0)
+        allBreaches = response.items
+        totalCount = response.total
+      } else {
+        // Fetch current page from each organization separately and merge results
+        const allBreachesPromises = orgsToFetch.map(orgId =>
+          breachService.getBreaches({
+            orgId,
+            page: currentPage,
+            limit: pageSize,
+          }).catch((err) => {
+            console.error(`Failed to fetch breaches for org ${orgId}:`, err)
+            return { items: [], total: 0, page: currentPage, pageSize }
+          })
+        )
+        
+        const allResponses = await Promise.all(allBreachesPromises)
+        
+        allBreaches = allResponses.flatMap(response => response.items)
+        totalCount = allResponses.reduce((sum, response) => sum + response.total, 0)
+      }
       
       // Sort by date (newest first) or by ID (descending)
       const sortedBreaches = allBreaches.sort((a, b) => {
@@ -219,7 +230,7 @@ export default function BreachedCredentialsPage() {
       setIsLoading(false)
       fetchingRef.current = false
     }
-  }, [orgsToFetch, currentPage, pageSize, toast])
+  }, [orgsToFetch, currentPage, pageSize, toast, useAllOrgReadMode])
 
   // Fetch all pages for dropdown (always fetch to populate source list)
   const fetchAllPagesForDropdown = useCallback(async () => {
@@ -238,21 +249,32 @@ export default function BreachedCredentialsPage() {
     let totalPages = 1
 
     try {
-      // First fetch to get total count
-      const firstPromises = orgsToFetch.map(orgId =>
-        breachService.getBreaches({
-          orgId,
+      let firstBreaches: BreachRecord[] = []
+      let totalCount = 0
+
+      if (useAllOrgReadMode) {
+        const firstResponse = await breachService.getBreaches({
           page: 1,
           limit: pageSize,
-        }).catch((err) => {
-          console.error(`Failed to fetch breaches for org ${orgId}:`, err)
-          return { items: [], total: 0, page: 1, pageSize }
         })
-      )
+        firstBreaches = firstResponse.items
+        totalCount = firstResponse.total
+      } else {
+        const firstPromises = orgsToFetch.map(orgId =>
+          breachService.getBreaches({
+            orgId,
+            page: 1,
+            limit: pageSize,
+          }).catch((err) => {
+            console.error(`Failed to fetch breaches for org ${orgId}:`, err)
+            return { items: [], total: 0, page: 1, pageSize }
+          })
+        )
 
-      const firstResponses = await Promise.all(firstPromises)
-      const firstBreaches = firstResponses.flatMap(response => response.items)
-      const totalCount = firstResponses.reduce((sum, response) => sum + response.total, 0)
+        const firstResponses = await Promise.all(firstPromises)
+        firstBreaches = firstResponses.flatMap(response => response.items)
+        totalCount = firstResponses.reduce((sum, response) => sum + response.total, 0)
+      }
       
       allPages.push(...firstBreaches)
       totalPages = Math.ceil(totalCount / pageSize)
@@ -260,18 +282,28 @@ export default function BreachedCredentialsPage() {
       // Fetch remaining pages in parallel
       if (totalPages > 1) {
         const remainingPages = Array.from({ length: totalPages - 1 }, (_, i) => i + 2)
-        const pagePromises = remainingPages.flatMap(pageNum =>
-          orgsToFetch.map(orgId =>
-            breachService.getBreaches({
-              orgId,
-              page: pageNum,
-              limit: pageSize,
-            }).catch((err) => {
-              console.error(`Failed to fetch breaches for org ${orgId}, page ${pageNum}:`, err)
-              return { items: [], total: 0, page: pageNum, pageSize }
-            })
-          )
-        )
+        const pagePromises = useAllOrgReadMode
+          ? remainingPages.map(pageNum =>
+              breachService.getBreaches({
+                page: pageNum,
+                limit: pageSize,
+              }).catch((err) => {
+                console.error(`Failed to fetch breaches page ${pageNum}:`, err)
+                return { items: [], total: 0, page: pageNum, pageSize }
+              })
+            )
+          : remainingPages.flatMap(pageNum =>
+              orgsToFetch.map(orgId =>
+                breachService.getBreaches({
+                  orgId,
+                  page: pageNum,
+                  limit: pageSize,
+                }).catch((err) => {
+                  console.error(`Failed to fetch breaches for org ${orgId}, page ${pageNum}:`, err)
+                  return { items: [], total: 0, page: pageNum, pageSize }
+                })
+              )
+            )
 
         const responses = await Promise.all(pagePromises)
         responses.forEach(response => {
@@ -295,7 +327,7 @@ export default function BreachedCredentialsPage() {
       setIsLoadingMore(false)
       fetchingRef.current = false
     }
-  }, [orgsToFetch, pageSize])
+  }, [orgsToFetch, pageSize, useAllOrgReadMode])
 
   // Fetch all pages when source filter is applied
   const fetchAllPagesForSource = useCallback(async () => {
@@ -315,21 +347,32 @@ export default function BreachedCredentialsPage() {
     let totalPages = 1
 
     try {
-      // First fetch to get total count
-      const firstPromises = orgsToFetch.map(orgId =>
-        breachService.getBreaches({
-          orgId,
+      let firstBreaches: BreachRecord[] = []
+      let totalCount = 0
+
+      if (useAllOrgReadMode) {
+        const firstResponse = await breachService.getBreaches({
           page: 1,
           limit: pageSize,
-        }).catch((err) => {
-          console.error(`Failed to fetch breaches for org ${orgId}:`, err)
-          return { items: [], total: 0, page: 1, pageSize }
         })
-      )
+        firstBreaches = firstResponse.items
+        totalCount = firstResponse.total
+      } else {
+        const firstPromises = orgsToFetch.map(orgId =>
+          breachService.getBreaches({
+            orgId,
+            page: 1,
+            limit: pageSize,
+          }).catch((err) => {
+            console.error(`Failed to fetch breaches for org ${orgId}:`, err)
+            return { items: [], total: 0, page: 1, pageSize }
+          })
+        )
 
-      const firstResponses = await Promise.all(firstPromises)
-      const firstBreaches = firstResponses.flatMap(response => response.items)
-      const totalCount = firstResponses.reduce((sum, response) => sum + response.total, 0)
+        const firstResponses = await Promise.all(firstPromises)
+        firstBreaches = firstResponses.flatMap(response => response.items)
+        totalCount = firstResponses.reduce((sum, response) => sum + response.total, 0)
+      }
       
       allPages.push(...firstBreaches)
       totalPages = Math.ceil(totalCount / pageSize)
@@ -337,18 +380,28 @@ export default function BreachedCredentialsPage() {
       // Fetch remaining pages in parallel
       if (totalPages > 1) {
         const remainingPages = Array.from({ length: totalPages - 1 }, (_, i) => i + 2)
-        const pagePromises = remainingPages.flatMap(pageNum =>
-          orgsToFetch.map(orgId =>
-            breachService.getBreaches({
-              orgId,
-              page: pageNum,
-              limit: pageSize,
-            }).catch((err) => {
-              console.error(`Failed to fetch breaches for org ${orgId}, page ${pageNum}:`, err)
-              return { items: [], total: 0, page: pageNum, pageSize }
-            })
-          )
-        )
+        const pagePromises = useAllOrgReadMode
+          ? remainingPages.map(pageNum =>
+              breachService.getBreaches({
+                page: pageNum,
+                limit: pageSize,
+              }).catch((err) => {
+                console.error(`Failed to fetch breaches page ${pageNum}:`, err)
+                return { items: [], total: 0, page: pageNum, pageSize }
+              })
+            )
+          : remainingPages.flatMap(pageNum =>
+              orgsToFetch.map(orgId =>
+                breachService.getBreaches({
+                  orgId,
+                  page: pageNum,
+                  limit: pageSize,
+                }).catch((err) => {
+                  console.error(`Failed to fetch breaches for org ${orgId}, page ${pageNum}:`, err)
+                  return { items: [], total: 0, page: pageNum, pageSize }
+                })
+              )
+            )
 
         const responses = await Promise.all(pagePromises)
         responses.forEach(response => {
@@ -376,7 +429,7 @@ export default function BreachedCredentialsPage() {
       setIsLoadingMore(false)
       fetchingRef.current = false
     }
-  }, [orgsToFetch, pageSize, sourceFilter, toast])
+  }, [orgsToFetch, pageSize, sourceFilter, toast, useAllOrgReadMode])
 
   // Fetch breaches when dependencies change
   useEffect(() => {

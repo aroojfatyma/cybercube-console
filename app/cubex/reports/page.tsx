@@ -215,6 +215,7 @@ export default function CubeXReportsPage() {
           periodEnd,
           timeRangeLabel: timeRange,
           format: "pdf",
+          language,
         }),
       })
       if (!res.ok) {

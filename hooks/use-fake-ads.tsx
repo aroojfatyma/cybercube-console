@@ -41,11 +41,18 @@ export type FakeAdsFinding = {
   }
 }
 
+type WorkspaceFetchOptions = {
+  enabled?: boolean
+  currentPage?: number
+  itemsPerPage?: number
+  activeSubsection?: string
+}
 
-export function useFakeAds() {
+export function useFakeAds(options?: WorkspaceFetchOptions) {
   const { organizations } = useOrganizations()
   const { selectedOrganizations } = useThreatHubUI()
   const [findings, setFindings] = useState<FakeAdsFinding[]>([])
+  const [totalItems, setTotalItems] = useState(0)
   const [isLoading, setIsLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const fetchingRef = useRef(false)
@@ -58,6 +65,13 @@ export function useFakeAds() {
     if (!force && (fetchingRef.current || organizations.length === 0)) {
       return
     }
+
+    if (selectedOrganizations.length === 0 && options && !options.enabled) {
+      setFindings([])
+      setTotalItems(0)
+      setIsLoading(false)
+      return
+    }
     
     // When none selected (header "All organizations"): fetch all orgs. Otherwise use selected.
     const orgsToFetch = getOrgIdsToFetch(organizations, selectedOrganizations)
@@ -67,6 +81,101 @@ export function useFakeAds() {
     setError(null)
     
     try {
+      if (selectedOrganizations.length === 0 && options?.enabled) {
+        const subsection = options.activeSubsection === "Google Ads" ? "Google Ads" : "Social Media Ads"
+        const page = options.currentPage ?? 1
+        const limit = options.itemsPerPage ?? 10
+        const endpointBase = subsection === "Google Ads" ? "/malvertising/google-ads" : "/malvertising/social-media-ads"
+        const response = await apiClient.get<any>(`${endpointBase}?page=${page}&limit=${limit}`, undefined, true)
+        if (response.error) {
+          throw new Error(response.error)
+        }
+
+        const allAds = extractArrayData(response).map((ad: any) => ({ ...ad, _subsection: subsection }))
+        const transformedFindings: FakeAdsFinding[] = allAds.map((ad: any) => {
+          const fallbackDate = '2025-01-01T00:00:00.000Z'
+          const detectedAtDate = getSafeDate(ad, 'detectionDate', 'detectedAt', 'firstSeen', 'createdAt', 'date', 'created') || fallbackDate
+          const modifiedAtDate = getSafeDate(ad, 'updatedAt', 'modifiedAt', 'lastSeen', 'detectionDate', 'detectedAt', 'createdAt', 'date', 'updated') || detectedAtDate
+          const displayDate = getSafeDate(ad, 'createdAt', 'detectionDate', 'detectedAt', 'firstSeen', 'date', 'created') || detectedAtDate
+
+          const formatDateTime = (dateStr: string): string => {
+            try {
+              const date = new Date(dateStr)
+              const year = date.getFullYear()
+              const month = String(date.getMonth() + 1).padStart(2, '0')
+              const day = String(date.getDate()).padStart(2, '0')
+              const hours = String(date.getHours()).padStart(2, '0')
+              const minutes = String(date.getMinutes()).padStart(2, '0')
+              const seconds = String(date.getSeconds()).padStart(2, '0')
+              return `${year}-${month}-${day} ${hours}:${minutes}:${seconds}`
+            } catch {
+              return dateStr
+            }
+          }
+
+          const adOrgId = ad.organization?.org_id || ad.organization?.organization_id || ad.organization?.id || ad.organizationId
+          const org = adOrgId ? organizations.find(o => o.id === adOrgId) : null
+
+          const createHash = (str: string): string => {
+            let hash = 0
+            for (let i = 0; i < str.length; i++) {
+              const char = str.charCodeAt(i)
+              hash = ((hash << 5) - hash) + char
+              hash = hash & hash
+            }
+            return Math.abs(hash).toString(36)
+          }
+
+          const adKey = `${ad.adUrl || ad.url || 'unknown'}-${ad.createdAt || ad.detectionDate || 'no-date'}-${ad.id || 'no-id'}`
+          const fallbackId = ad.id ? `FND-${String(ad.id)}` : `FND-${createHash(adKey)}`
+          const fallbackFindingId = ad.findingId
+            ? `FND-${String(ad.findingId)}`
+            : ad.id
+              ? `FND-${String(ad.id)}`
+              : `FND-${createHash(adKey)}`
+
+          const adUrl = ad.adUrl || ad.url || ""
+          const destinationUrl = ad.destinationUrl || ""
+          const adTitle = ad.title || ad.platform || (ad._subsection === "Social Media Ads" ? "Social Media Ad" : "Google Ad")
+          const evidenceText = ad.description || ad.summary || ad.evidence || "No description available"
+          const tags = ad.tags || ad.metadata?.tags || []
+          const platform = ad.platform || (ad._subsection === "Social Media Ads" ? "Social Media" : "Google")
+
+          return {
+            id: String(ad.incidentId || ad.id || fallbackId),
+            findingId: String(ad.findingId || ad.id || fallbackFindingId),
+            public_id: ad.public_id || ad.publicId || undefined,
+            section: "Fake Ads" as const,
+            subsection: (ad._subsection || "Social Media Ads") as "Social Media Ads" | "Google Ads",
+            title: adTitle,
+            url: adUrl,
+            destinationUrl: destinationUrl || undefined,
+            severity: normalizeSeverity(ad.severity, "Low"),
+            status: normalizeStatus(ad.status || ""),
+            source: ad.source || "CyberCube",
+            created: formatDateTime(displayDate),
+            modified: formatDateTime(modifiedAtDate),
+            evidence: {
+              screenshots: [],
+              text: evidenceText,
+            },
+            metadata: {
+              platform,
+              type: ad._subsection || "Fake Ad",
+              tags: Array.isArray(tags) ? tags : [],
+              keyword: ad.keyword || undefined,
+              matching: ad.matching || undefined,
+            },
+            notes: ad.notes || ad.analystNotes || "",
+            organization: org ? { id: org.id, name: org.name } : undefined,
+          }
+        })
+
+        setFindings(transformedFindings)
+        setTotalItems(response.data?.total ?? transformedFindings.length)
+        return
+      }
+
       // Fetch both Social Media Ads and Google Ads for all selected organizations
       const allAdsPromises = orgsToFetch.flatMap(async (orgIdHash) => {
         // CubeX workspace page only: use numeric org ID in GET path; other pages use general endpoint + client filter
@@ -265,14 +374,16 @@ export function useFakeAds() {
       })
       
       setFindings(transformedFindings)
+      setTotalItems(transformedFindings.length)
     } catch (err: any) {
       setError(err.message || "Failed to fetch fake ads data")
       setFindings([])
+      setTotalItems(0)
     } finally {
       setIsLoading(false)
       fetchingRef.current = false
     }
-  }, [selectedOrganizations, organizations, useNumericOrgIdInGet])
+  }, [selectedOrganizations, organizations, options, useNumericOrgIdInGet])
 
   // Fetch when organization is selected or organizations are loaded
   useEffect(() => {
@@ -291,6 +402,7 @@ export function useFakeAds() {
 
   return {
     findings,
+    totalItems,
     isLoading,
     error,
     refetch: () => fetchFakeAds(true), // Force refetch to bypass guard

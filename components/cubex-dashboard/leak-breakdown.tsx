@@ -1,6 +1,7 @@
 "use client"
 
 import { Card } from "@/components/ui/card"
+import { Loader2 } from "lucide-react"
 
 const MOCK_LEAKS = {
   breachedCredentials: 65,
@@ -104,7 +105,10 @@ export function LeakBreakdown({ data = null, isLoading = false }: LeakBreakdownP
 
         <div className="relative flex-1 flex items-center justify-center min-h-[280px]">
           {isLoading ? (
-            <div className="text-sm text-muted-foreground">Loading...</div>
+            <div className="flex items-center gap-2 text-sm text-muted-foreground">
+              <Loader2 className="h-4 w-4 animate-spin" />
+              <span>Loading...</span>
+            </div>
           ) : (
             <div className="relative">
               <svg
