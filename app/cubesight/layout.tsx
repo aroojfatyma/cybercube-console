@@ -15,10 +15,6 @@ export default function CubeSightLayout({ children }: { children: React.ReactNod
   const { isInternal } = usePermissions()
   const { allowedByProduct, isLoading: accessLoading } = useSubscriptionModuleAccess()
 
-  useEffect(() => {
-    document.title = "CyberCube | External Attack Surface Management"
-  }, [])
-
   // Redirect to home only for client users who do not have CubeSight (EASM) access; internal users can access all
   useEffect(() => {
     if (authLoading || accessLoading || !isAuthenticated || isInternal) return

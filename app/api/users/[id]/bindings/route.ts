@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { API_CONFIG } from '@/lib/api-config'
+import { getApiUrl } from '@/lib/api-config'
 import { safeFetch } from '@/lib/api-utils'
 
 export async function GET(
@@ -17,7 +17,7 @@ export async function GET(
       )
     }
 
-    const { data, status } = await safeFetch(`${API_CONFIG.baseURL}/users/${id}/bindings`, {
+    const { data, status } = await safeFetch(getApiUrl(`/users/${id}/bindings`), {
       method: 'GET',
       headers: {
         'Authorization': authHeader,
@@ -33,7 +33,7 @@ export async function GET(
     console.error('User bindings GET route error:', {
       message: error.message,
       stack: error.stack,
-      apiUrl: API_CONFIG.baseURL,
+      apiUrl: getApiUrl('/users'),
     })
     return NextResponse.json(
       { error: error.message || 'Internal server error' },
@@ -58,7 +58,7 @@ export async function POST(
       )
     }
 
-    const { data, status } = await safeFetch(`${API_CONFIG.baseURL}/users/${id}/bindings`, {
+    const { data, status } = await safeFetch(getApiUrl(`/users/${id}/bindings`), {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -76,7 +76,7 @@ export async function POST(
     console.error('User bindings POST route error:', {
       message: error.message,
       stack: error.stack,
-      apiUrl: API_CONFIG.baseURL,
+      apiUrl: getApiUrl('/users'),
     })
     return NextResponse.json(
       { error: error.message || 'Internal server error' },

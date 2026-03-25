@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { API_CONFIG } from '@/lib/api-config'
+import { getApiUrl } from '@/lib/api-config'
 import { safeFetch } from '@/lib/api-utils'
 
 export async function DELETE(
@@ -18,7 +18,7 @@ export async function DELETE(
     }
 
     const { data, status } = await safeFetch(
-      `${API_CONFIG.baseURL}/users/bindings/${bindingId}`,
+      getApiUrl(`/users/bindings/${bindingId}`),
       {
         method: 'DELETE',
         headers: {
@@ -39,7 +39,7 @@ export async function DELETE(
     console.error('User binding DELETE route error:', {
       message: error.message,
       stack: error.stack,
-      apiUrl: API_CONFIG.baseURL,
+      apiUrl: getApiUrl('/users'),
     })
     return NextResponse.json(
       { error: error.message || 'Internal server error' },

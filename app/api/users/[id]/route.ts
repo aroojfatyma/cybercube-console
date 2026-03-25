@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { API_CONFIG } from '@/lib/api-config'
+import { getApiUrl } from '@/lib/api-config'
 import { safeFetch } from '@/lib/api-utils'
 
 export async function GET(
@@ -18,7 +18,7 @@ export async function GET(
       )
     }
 
-    const { data, status } = await safeFetch(`${API_CONFIG.baseURL}/users/${id}`, {
+    const { data, status } = await safeFetch(getApiUrl(`/users/${id}`), {
       method: 'GET',
       headers: {
         'Content-Type': 'application/json',
@@ -31,7 +31,7 @@ export async function GET(
     console.error('User GET route error:', {
       message: error.message,
       stack: error.stack,
-      apiUrl: API_CONFIG.baseURL,
+      apiUrl: getApiUrl('/users'),
     })
     return NextResponse.json(
       { error: error.message || 'Internal server error' },
@@ -57,7 +57,7 @@ export async function PATCH(
       )
     }
 
-    const { data, status } = await safeFetch(`${API_CONFIG.baseURL}/users/${id}`, {
+    const { data, status } = await safeFetch(getApiUrl(`/users/${id}`), {
       method: 'PATCH',
       headers: {
         'Content-Type': 'application/json',
@@ -71,7 +71,7 @@ export async function PATCH(
     console.error('User PATCH route error:', {
       message: error.message,
       stack: error.stack,
-      apiUrl: API_CONFIG.baseURL,
+      apiUrl: getApiUrl('/users'),
     })
     return NextResponse.json(
       { error: error.message || 'Internal server error' },
@@ -96,7 +96,7 @@ export async function DELETE(
       )
     }
 
-    const { data, status, response } = await safeFetch(`${API_CONFIG.baseURL}/users/${id}`, {
+    const { data, status, response } = await safeFetch(getApiUrl(`/users/${id}`), {
       method: 'DELETE',
       headers: {
         'Content-Type': 'application/json',
@@ -122,7 +122,7 @@ export async function DELETE(
     console.error('User DELETE route error:', {
       message: error.message,
       stack: error.stack,
-      apiUrl: API_CONFIG.baseURL,
+      apiUrl: getApiUrl('/users'),
     })
     return NextResponse.json(
       { error: error.message || 'Internal server error' },
