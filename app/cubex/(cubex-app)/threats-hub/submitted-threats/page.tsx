@@ -48,7 +48,7 @@ import { useThreatHubUI } from "@/hooks/use-threat-hub-ui"
 import { getOrgIdsToFetch } from "@/lib/cubex-org-ids"
 import { apiClient } from "@/lib/api-client"
 import { extractArrayData } from "@/lib/api-utils"
-import { isValidEmail } from "@/app/cubex/workspace/utils/finding-validators"
+import { isValidEmail } from "@/app/cubex/(cubex-app)/workspace/utils/finding-validators"
 
 type SubmittedThreatRow = {
   apiId: string

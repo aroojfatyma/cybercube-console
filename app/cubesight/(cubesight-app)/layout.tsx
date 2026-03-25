@@ -9,15 +9,11 @@ import { useAuth } from "@/contexts/auth-context"
 import { useSubscriptionModuleAccess, hasPlatformAccess } from "@/hooks/use-subscription-module-access"
 import { usePermissions } from "@/hooks/use-permissions"
 
-export default function CubeSightLayout({ children }: { children: React.ReactNode }) {
+export default function CubeSightClientLayout({ children }: { children: React.ReactNode }) {
   const router = useRouter()
   const { isAuthenticated, isLoading: authLoading } = useAuth()
   const { isInternal } = usePermissions()
   const { allowedByProduct, isLoading: accessLoading } = useSubscriptionModuleAccess()
-
-  useEffect(() => {
-    document.title = "CyberCube | External Attack Surface Management"
-  }, [])
 
   // Redirect to home only for client users who do not have CubeSight (EASM) access; internal users can access all
   useEffect(() => {

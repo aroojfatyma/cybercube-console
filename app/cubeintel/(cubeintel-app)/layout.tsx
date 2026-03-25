@@ -9,7 +9,7 @@ import { useAuth } from "@/contexts/auth-context"
 import { useSubscriptionModuleAccess, hasPlatformAccess } from "@/hooks/use-subscription-module-access"
 import { usePermissions } from "@/hooks/use-permissions"
 
-export default function CubeIntelLayout({ children }: { children: React.ReactNode }) {
+export default function CubeIntelClientLayout({ children }: { children: React.ReactNode }) {
   const router = useRouter()
   const pathname = usePathname()
   const { isAuthenticated, isLoading: authLoading } = useAuth()
@@ -17,10 +17,6 @@ export default function CubeIntelLayout({ children }: { children: React.ReactNod
   const { allowedByProduct, isLoading: accessLoading } = useSubscriptionModuleAccess()
 
   const isNewsRoute = typeof pathname === "string" && pathname.startsWith("/cubeintel/news")
-
-  useEffect(() => {
-    document.title = "CyberCube | Cyber Threat Intelligence"
-  }, [])
 
   // Redirect only for client users without CubeIntel access; internal users can access all.
   // Skip redirect for news routes so feed and article pages can load without subscription gate.
