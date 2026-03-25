@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
 import { getAuthTokenFromRequest } from "@/lib/auth-utils"
-import type { IncidentForExport } from "@/app/cubex/threats-hub/utils/exportIncidents"
-import { HEADERS, rowFromIncident } from "@/app/cubex/threats-hub/utils/exportIncidents"
+import type { IncidentForExport } from "@/app/cubex/(cubex-app)/threats-hub/utils/exportIncidents"
+import { HEADERS, rowFromIncident } from "@/app/cubex/(cubex-app)/threats-hub/utils/exportIncidents"
 import { getIncidentTypeDescription } from "@/lib/incident-type-descriptions"
 import * as XLSX from "xlsx"
 

@@ -1,8 +1,10 @@
+"use client"
+
 import type React from "react"
 import { GlobalSettingsSidebar } from "@/components/global-settings-sidebar"
 import { GlobalSettingsBreadcrumb } from "@/components/global-settings-breadcrumb"
 
-export default function GlobalSettingsLayout({ children }: { children: React.ReactNode }) {
+export default function GlobalSettingsClientLayout({ children }: { children: React.ReactNode }) {
   return (
     <div className="flex min-h-screen overflow-x-hidden">
       <GlobalSettingsSidebar />

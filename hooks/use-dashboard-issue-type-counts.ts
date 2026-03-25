@@ -3,9 +3,9 @@
 import { useEffect, useState, useMemo } from "react"
 import { useCubeSightUI } from "@/hooks/use-cubesight-ui"
 import { useOrganizations } from "@/hooks/use-organizations"
-import { getCachedScansOrDeriveFromAll, getOrFetchScans, setCachedScans } from "@/app/cubesight/findings/scans-cache"
-import type { Scan } from "@/app/cubesight/findings/types"
-import { scanHasScore } from "@/app/cubesight/findings/utils"
+import { getCachedScansOrDeriveFromAll, getOrFetchScans, setCachedScans } from "@/app/cubesight/(cubesight-app)/findings/scans-cache"
+import type { Scan } from "@/app/cubesight/(cubesight-app)/findings/types"
+import { scanHasScore } from "@/app/cubesight/(cubesight-app)/findings/utils"
 
 /**
  * Returns live issue (scan/finding) counts grouped by issue type for the dashboard.

@@ -12,7 +12,7 @@ import { apiClient } from "@/lib/api-client"
 import { extractArrayData } from "@/lib/api-utils"
 import { useAuth } from "@/contexts/auth-context"
 
-export default function CubeXLayout({ children }: { children: React.ReactNode }) {
+export default function CubeXClientLayout({ children }: { children: React.ReactNode }) {
   const router = useRouter()
   const { isAuthenticated, isLoading: authLoading } = useAuth()
   const { isInternal } = usePermissions()

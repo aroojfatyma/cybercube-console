@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect } from "react"
+import { useLayoutEffect, useEffect } from "react"
 import { usePathname } from "next/navigation"
 
 const DEFAULT_TITLE = "CyberCube - Home Page"
@@ -32,10 +32,42 @@ function getTitleForPath(pathname: string | null): string {
 
 export function RouteTitleManager() {
   const pathname = usePathname()
+  const title = getTitleForPath(pathname)
 
+  // Run synchronously before paint so we beat the first paint with the wrong title when possible.
+  useLayoutEffect(() => {
+    document.title = title
+  }, [title])
+
+  // Next.js may re-apply root layout metadata title after layout effects; correct again after paint.
   useEffect(() => {
-    document.title = getTitleForPath(pathname)
-  }, [pathname])
+    document.title = title
+    const id = requestAnimationFrame(() => {
+      document.title = title
+    })
+    return () => cancelAnimationFrame(id)
+  }, [title])
+
+  // If something (e.g. root metadata sync) resets <title> to the home string while the URL is still
+  // a module route, put the correct title back. Segment metadata should prevent this; this is a safety net.
+  useEffect(() => {
+    if (title === DEFAULT_TITLE) return
+
+    const titleNode = document.querySelector("title")
+    if (!titleNode) return
+
+    const fixIfWrong = () => {
+      if (document.title === DEFAULT_TITLE) {
+        document.title = title
+      }
+    }
+
+    const observer = new MutationObserver(fixIfWrong)
+    observer.observe(titleNode, { childList: true, characterData: true, subtree: true })
+    fixIfWrong()
+
+    return () => observer.disconnect()
+  }, [title])
 
   return null
 }

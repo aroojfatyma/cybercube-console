@@ -1,5 +1,5 @@
 import { createSlice, createAsyncThunk, PayloadAction } from '@reduxjs/toolkit'
-import type { Scan } from '@/app/cubesight/findings/types'
+import type { Scan } from '@/app/cubesight/(cubesight-app)/findings/types'
 
 export type IssuesFilters = {
   assetSearch: string

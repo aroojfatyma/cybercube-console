@@ -9,7 +9,7 @@ import { useAuth } from "@/contexts/auth-context"
 import { useSubscriptionModuleAccess, hasPlatformAccess } from "@/hooks/use-subscription-module-access"
 import { usePermissions } from "@/hooks/use-permissions"
 
-export default function CubeIntelLayout({ children }: { children: React.ReactNode }) {
+export default function CubeIntelClientLayout({ children }: { children: React.ReactNode }) {
   const router = useRouter()
   const pathname = usePathname()
   const { isAuthenticated, isLoading: authLoading } = useAuth()

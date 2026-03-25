@@ -1,8 +1,8 @@
 "use client"
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
-import { breachService } from "@/app/cubex/leaks/services/breach-service"
-import { infostealerService } from "@/app/cubex/leaks/services/infostealer-service"
+import { breachService } from "@/app/cubex/(cubex-app)/leaks/services/breach-service"
+import { infostealerService } from "@/app/cubex/(cubex-app)/leaks/services/infostealer-service"
 import { useOrganizations } from "@/hooks/use-organizations"
 import { useThreatHubUI } from "@/hooks/use-threat-hub-ui"
 import type { LeakBreakdownData } from "@/components/cubex-dashboard"

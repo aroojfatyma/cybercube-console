@@ -69,7 +69,6 @@ export default function RootLayout({
           <ReduxProvider>
             <AuthProvider>
               <AuthGuard>
-                <RouteTitleManager />
                 <NotificationsSocketProvider />
                 <OrganizationsProvider>
                   <CubeSightUIProvider>
@@ -81,6 +80,8 @@ export default function RootLayout({
                     </CacheWarmup>
                   </CubeSightUIProvider>
                 </OrganizationsProvider>
+                {/* After page subtree so title updates run after Next metadata; avoids home title flash between modules */}
+                <RouteTitleManager />
               </AuthGuard>
             </AuthProvider>
           </ReduxProvider>
