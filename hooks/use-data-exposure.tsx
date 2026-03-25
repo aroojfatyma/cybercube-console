@@ -38,11 +38,18 @@ export type DataExposureFinding = {
   }
 }
 
+type WorkspaceFetchOptions = {
+  enabled?: boolean
+  currentPage?: number
+  itemsPerPage?: number
+  activeSubsection?: string
+}
 
-export function useDataExposure() {
+export function useDataExposure(options?: WorkspaceFetchOptions) {
   const { organizations } = useOrganizations()
   const { selectedOrganizations } = useThreatHubUI()
   const [findings, setFindings] = useState<DataExposureFinding[]>([])
+  const [totalItems, setTotalItems] = useState(0)
   const [isLoading, setIsLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const fetchingRef = useRef(false)
@@ -55,6 +62,13 @@ export function useDataExposure() {
     if (!force && (fetchingRef.current || organizations.length === 0)) {
       return
     }
+
+    if (selectedOrganizations.length === 0 && options && !options.enabled) {
+      setFindings([])
+      setTotalItems(0)
+      setIsLoading(false)
+      return
+    }
     
     // When none selected (header "All organizations"): fetch all orgs. Otherwise use selected.
     const orgsToFetch = getOrgIdsToFetch(organizations, selectedOrganizations)
@@ -65,6 +79,118 @@ export function useDataExposure() {
     setError(null)
     
     try {
+      if (selectedOrganizations.length === 0 && options?.enabled) {
+        const subsection = options.activeSubsection || "Exposed Docs"
+        const page = options.currentPage ?? 1
+        const limit = options.itemsPerPage ?? 10
+        const endpointMap: Record<string, string> = {
+          "Exposed Docs": "/data-exposure/exposed-docs",
+          "Exposed Emails": "/data-exposure/exposed-emails",
+          "Exposed Tokens": "/data-exposure/exposed-tokens",
+          "Exposed Repositories": "/data-exposure/exposed-repos",
+          "Exposed Buckets": "/data-exposure/exposed-buckets",
+          "Exposed Pastes": "/data-exposure/exposed-pastes",
+        }
+        const endpointBase = endpointMap[subsection] || "/data-exposure/exposed-docs"
+        const response = await apiClient.get<any>(`${endpointBase}?page=${page}&limit=${limit}`, undefined, true)
+        if (response.error) {
+          throw new Error(response.error)
+        }
+
+        const allRawFindings = extractArrayData(response).map((item: any) => ({ ...item, _subsection: subsection }))
+        const allFindings: DataExposureFinding[] = allRawFindings.map((item: any) => {
+          const subsectionName = item._subsection as "Exposed Docs" | "Exposed Emails" | "Exposed Tokens" | "Exposed Repositories" | "Exposed Buckets" | "Exposed Pastes"
+
+          let itemId: string
+          if (item.id) {
+            itemId = String(item.id)
+          } else {
+            const prefix = subsectionName === "Exposed Docs" ? "DOC"
+              : subsectionName === "Exposed Emails" ? "EMAIL"
+              : subsectionName === "Exposed Tokens" ? "TOKEN"
+              : subsectionName === "Exposed Repositories" ? "REPO"
+              : subsectionName === "Exposed Buckets" ? "BUCKET"
+              : "PASTE"
+
+            const urlField = subsectionName === "Exposed Repositories" ? item.repositoryUrl
+              : subsectionName === "Exposed Buckets" ? item.bucketUrl
+              : subsectionName === "Exposed Pastes" ? item.pasteUrl
+              : subsectionName === "Exposed Emails" ? item.email
+              : item.url
+
+            itemId = `${prefix}-${(urlField || "").replace(/[^a-zA-Z0-9]/g, "").substring(0, 8).toUpperCase() || "UNKNOWN"}`
+          }
+
+          const itemOrgId = item.organization?.org_id || item.organization?.organization_id || item.organization?.id || item.organizationId
+          const org = itemOrgId ? organizations.find(o => o.id === itemOrgId) : null
+
+          const fallbackDate = '2025-01-01T00:00:00.000Z'
+          const createdDate = getSafeDate(item, "discoveryDate", "created", "createdAt", "detectedAt") || fallbackDate
+          const modifiedDate = getSafeDate(item, "updatedAt", "modified", "updated") || createdDate
+          const created = formatDate(createdDate)
+          const modified = formatDate(modifiedDate)
+
+          let title: string
+          let url: string
+
+          if (subsectionName === "Exposed Docs") {
+            title = item.title || item.filename || item.url || "Exposed Document"
+            url = item.url || ""
+          } else if (subsectionName === "Exposed Emails") {
+            title = item.title || item.url || "Exposed Email"
+            url = item.url || ""
+          } else if (subsectionName === "Exposed Tokens") {
+            title = item.title || item.tokenType || "Exposed Token"
+            url = item.url || ""
+          } else if (subsectionName === "Exposed Repositories") {
+            title = item.title || item.repositoryUrl || "Exposed Repository"
+            url = item.repositoryUrl || item.url || ""
+          } else if (subsectionName === "Exposed Buckets") {
+            title = item.title || item.bucketUrl || "Exposed Bucket"
+            url = item.bucketUrl || item.url || ""
+          } else {
+            title = item.title || item.pasteUrl || "Exposed Paste"
+            url = item.pasteUrl || item.url || ""
+          }
+
+          const platform = subsectionName === "Exposed Repositories" ? "Git"
+            : subsectionName === "Exposed Buckets" ? "Cloud Storage"
+            : subsectionName === "Exposed Pastes" ? "Pastebin"
+            : item.platform || "Web"
+
+          return {
+            id: itemId,
+            findingId: `FND-${itemId}`,
+            public_id: item.public_id || item.publicId || undefined,
+            section: "Data Exposure" as const,
+            subsection: subsectionName,
+            title,
+            url,
+            severity: normalizeSeverity(item.severity, "Medium"),
+            status: normalizeStatus(item.status),
+            source: item.source || "External",
+            created,
+            modified,
+            evidence: {
+              screenshots: item.screenshot ? [item.screenshot] : [],
+              text: item.description || item.summary || "",
+            },
+            metadata: {
+              platform,
+              type: subsectionName,
+              tags: item.tags || [],
+            },
+            notes: item.notes || "",
+            organization: org ? { id: org.id, name: org.name } : undefined,
+            email: subsectionName === "Exposed Emails" ? (item.email !== null && item.email !== undefined ? item.email : null) : undefined,
+          }
+        })
+
+        setFindings(allFindings)
+        setTotalItems(response.data?.total ?? allFindings.length)
+        return
+      }
+
       // Fetch all six types: Docs, Emails, Tokens, Repos, Buckets, Pastes
       // Use robust approach: try org-specific endpoints when numeric ID available, fallback to general + client-side filtering
       const allFindingsPromises = orgsToFetch.map(async (orgIdHash) => {
@@ -284,14 +410,16 @@ export function useDataExposure() {
       })
       
       setFindings(allFindings)
+      setTotalItems(allFindings.length)
     } catch (err: any) {
       setError(err?.message || "Failed to fetch data exposure findings")
       setFindings([])
+      setTotalItems(0)
     } finally {
       setIsLoading(false)
       fetchingRef.current = false
     }
-  }, [organizations, selectedOrganizations, useNumericOrgIdInGet])
+  }, [organizations, options, selectedOrganizations, useNumericOrgIdInGet])
 
   // Initial fetch on mount and when dependencies change
   useEffect(() => {
@@ -314,6 +442,7 @@ export function useDataExposure() {
 
   return {
     findings,
+    totalItems,
     isLoading,
     error,
     refetch: () => fetchDataExposure(true), // Force refetch to bypass guard

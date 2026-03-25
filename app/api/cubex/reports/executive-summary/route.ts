@@ -6,6 +6,11 @@ import {
   buildExecutiveSummaryHtml,
   type ExecutiveSummaryData,
 } from "@/lib/reports/executive-summary-template"
+import { buildExecutiveSummaryHtmlArabic } from "@/lib/reports/executive-summary-template-ar"
+import {
+  incidentDistributionLabelToAr,
+  timeRangeToArabic,
+} from "@/lib/reports/report-ar-labels"
 import { htmlToPdfBuffer } from "@/lib/reports/html-to-pdf"
 
 type DashboardDataPayload = {
@@ -51,6 +56,7 @@ export async function POST(request: NextRequest) {
       periodEnd,
       timeRangeLabel,
       format,
+      language,
     }: {
       dashboardData: DashboardDataPayload
       orgName: string
@@ -58,7 +64,11 @@ export async function POST(request: NextRequest) {
       periodEnd: string
       timeRangeLabel: string
       format?: "pdf"
+      language?: string
     } = body
+
+    const isArabic =
+      language === "Arabic" || language === "ar" || language === "العربية"
 
     if (!dashboardData || !orgName) {
       return NextResponse.json(
@@ -80,13 +90,16 @@ export async function POST(request: NextRequest) {
       },
     } = dashboardData
 
-    let aiSummaryText = "No insights available for this period."
+    let aiSummaryText = isArabic
+      ? "لا تتوفر رؤى لهذه الفترة."
+      : "No insights available for this period."
     try {
       aiSummaryText = await generateBrandProtectionSummary({
         dashboardData,
         brandName: orgName,
         periodStart: periodStart || new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10),
         periodEnd: periodEnd || new Date().toISOString().slice(0, 10),
+        outputLanguage: isArabic ? "ar" : "en",
       })
     } catch (e) {
       console.warn("AI summary generation failed:", e)
@@ -104,7 +117,7 @@ export async function POST(request: NextRequest) {
       .sort((a, b) => (b[1] as number) - (a[1] as number))
       .slice(0, 4)
       .map(([label, value]) => ({
-        label,
+        label: isArabic ? incidentDistributionLabelToAr(label) : label,
         value: value as number,
         widthPercent: maxCount > 0 ? ((value as number) / maxCount) * 100 : 0,
       }))
@@ -114,17 +127,26 @@ export async function POST(request: NextRequest) {
     const detectionMember = detectionTotal - detectionCyberCube
 
     const now = new Date()
-    const generatedDate = now.toLocaleDateString("en-US", {
-      year: "numeric",
-      month: "long",
-      day: "numeric",
-    })
-    const aiTimestamp = `Last updated: ${now.toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" })} ${now.toTimeString().slice(0, 5)} UTC`
+    const generatedDate = isArabic
+      ? now.toLocaleDateString("ar-SA", {
+          year: "numeric",
+          month: "long",
+          day: "numeric",
+        })
+      : now.toLocaleDateString("en-US", {
+          year: "numeric",
+          month: "long",
+          day: "numeric",
+        })
+    const aiTimestamp = isArabic
+      ? `آخر تحديث: ${now.toLocaleString("ar-SA", { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" })} UTC`
+      : `Last updated: ${now.toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" })} ${now.toTimeString().slice(0, 5)} UTC`
 
+    const periodLabelResolved = timeRangeLabel || "Last 30 days"
     const templateData: ExecutiveSummaryData = {
       logoDataUri: getLogoDataUri(),
       orgName: orgName || "Organization",
-      periodLabel: timeRangeLabel || "Last 30 days",
+      periodLabel: isArabic ? timeRangeToArabic(periodLabelResolved) : periodLabelResolved,
       generatedDate,
       totalIncidents,
       totalTakedown,
@@ -144,11 +166,14 @@ export async function POST(request: NextRequest) {
       severityLow: severityDistribution.low ?? 0,
     }
 
-    const html = buildExecutiveSummaryHtml(templateData)
+    const html = isArabic
+      ? buildExecutiveSummaryHtmlArabic(templateData)
+      : buildExecutiveSummaryHtml(templateData)
 
     if (format === "pdf") {
-      const pdfBuffer = await htmlToPdfBuffer(html)
-      const filename = `cubex-executive-summary-${orgName.replace(/[^a-z0-9]/gi, "-").toLowerCase()}-${periodStart}.pdf`
+      const pdfBuffer = await htmlToPdfBuffer(html, { waitForFonts: isArabic })
+      const base = `cubex-executive-summary-${orgName.replace(/[^a-z0-9]/gi, "-").toLowerCase()}-${periodStart}`
+      const filename = isArabic ? `${base}-ar.pdf` : `${base}.pdf`
       return new NextResponse(pdfBuffer, {
         status: 200,
         headers: {

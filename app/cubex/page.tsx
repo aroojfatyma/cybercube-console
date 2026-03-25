@@ -103,8 +103,7 @@ export default function CubeXDashboardPage() {
   const { toast } = useToast()
   const { organizations, selectedOrganizationId } = useOrganizations()
   const { selectedOrganizations } = useThreatHubUI()
-  const { incidents, isLoading } = useThreats()
-  const leakCounts = useLeakCounts()
+  const isAllOrganizationsMode = selectedOrganizations.length === 0
   const [mounted, setMounted] = useState(false)
   const [isAISummaryOpen, setIsAISummaryOpen] = useState(false)
   const [aiSummary, setAiSummary] = useState<string>("")
@@ -119,8 +118,73 @@ export default function CubeXDashboardPage() {
     setMounted(true)
   }, [])
 
+  // Calculate date range for links and all-org fetches based on date filter
+  // Only calculate after mount to prevent hydration mismatches
+  const { fromDate, toDate } = useMemo(() => {
+    if (!mounted) {
+      const defaultTo = new Date()
+      const defaultFrom = new Date()
+      defaultFrom.setDate(defaultTo.getDate() - 365)
+      return {
+        fromDate: defaultFrom.toISOString().slice(0, 10),
+        toDate: defaultTo.toISOString().slice(0, 10),
+      }
+    }
+
+    const now = new Date()
+    const format = (date: Date) => date.toISOString().slice(0, 10)
+
+    if (dateFilterMode === "custom") {
+      return {
+        fromDate: customStartDate || format(new Date(now.getTime() - 365 * 24 * 60 * 60 * 1000)),
+        toDate: customEndDate || format(now),
+      }
+    } else if (dateFilterMode === "last24") {
+      const from = new Date(now)
+      from.setHours(now.getHours() - 24)
+      return { fromDate: format(from), toDate: format(now) }
+    } else if (dateFilterMode === "last7") {
+      const from = new Date(now)
+      from.setDate(now.getDate() - 7)
+      return { fromDate: format(from), toDate: format(now) }
+    } else if (dateFilterMode === "last30") {
+      const from = new Date(now)
+      from.setDate(now.getDate() - 30)
+      return { fromDate: format(from), toDate: format(now) }
+    } else if (dateFilterMode === "last90") {
+      const from = new Date(now)
+      from.setDate(now.getDate() - 90)
+      return { fromDate: format(from), toDate: format(now) }
+    } else {
+      const from = new Date(now)
+      from.setDate(now.getDate() - 365)
+      return { fromDate: format(from), toDate: format(now) }
+    }
+  }, [mounted, dateFilterMode, customStartDate, customEndDate])
+
+  const dashboardThreatHookOptions = useMemo(
+    () =>
+      isAllOrganizationsMode
+        ? {
+            enableUnscopedAllOrganizations: true,
+            allOrganizationsQueryParams: {
+              createdAtStart: fromDate,
+              createdAtEnd: toDate,
+            },
+          }
+        : undefined,
+    [fromDate, isAllOrganizationsMode, toDate],
+  )
+
+  const { incidents, isLoading } = useThreats(dashboardThreatHookOptions)
+  const leakCounts = useLeakCounts()
+
   // Filter incidents based on date filter
   const filteredIncidents = useMemo(() => {
+    if (isAllOrganizationsMode) {
+      return incidents
+    }
+
     const now = new Date()
     const startOfDay = (date: Date) => new Date(date.getFullYear(), date.getMonth(), date.getDate())
     const endOfDay = (date: Date) => new Date(date.getFullYear(), date.getMonth(), date.getDate(), 23, 59, 59, 999)
@@ -192,7 +256,7 @@ export default function CubeXDashboardPage() {
       
       return true // No filter
     })
-  }, [incidents, dateFilterMode, customStartDate, customEndDate])
+  }, [incidents, isAllOrganizationsMode, dateFilterMode, customStartDate, customEndDate])
 
   // Calculate stats from filtered incidents
   const totalIncidents = filteredIncidents.length
@@ -368,52 +432,6 @@ export default function CubeXDashboardPage() {
   }, [filteredIncidents])
 
   const takedownCompletedCount = statusCards.find((status) => status.label === "Takedown Completed")?.value ?? 0
-
-  // Calculate date range for links based on date filter
-  // Only calculate after mount to prevent hydration mismatches
-  const { fromDate, toDate } = useMemo(() => {
-    if (!mounted) {
-      // Return stable default values during SSR (1 year default)
-      const defaultTo = new Date()
-      const defaultFrom = new Date()
-      defaultFrom.setDate(defaultTo.getDate() - 365)
-      return {
-        fromDate: defaultFrom.toISOString().slice(0, 10),
-        toDate: defaultTo.toISOString().slice(0, 10),
-      }
-    }
-
-    const now = new Date()
-    const format = (date: Date) => date.toISOString().slice(0, 10)
-    
-    if (dateFilterMode === "custom") {
-      return {
-        fromDate: customStartDate || format(new Date(now.getTime() - 365 * 24 * 60 * 60 * 1000)),
-        toDate: customEndDate || format(now),
-      }
-    } else if (dateFilterMode === "last24") {
-      const from = new Date(now)
-      from.setHours(now.getHours() - 24)
-      return { fromDate: format(from), toDate: format(now) }
-    } else if (dateFilterMode === "last7") {
-      const from = new Date(now)
-      from.setDate(now.getDate() - 7)
-      return { fromDate: format(from), toDate: format(now) }
-    } else if (dateFilterMode === "last30") {
-      const from = new Date(now)
-      from.setDate(now.getDate() - 30)
-      return { fromDate: format(from), toDate: format(now) }
-    } else if (dateFilterMode === "last90") {
-      const from = new Date(now)
-      from.setDate(now.getDate() - 90)
-      return { fromDate: format(from), toDate: format(now) }
-    } else {
-      // last365 (1 year, default)
-      const from = new Date(now)
-      from.setDate(now.getDate() - 365)
-      return { fromDate: format(from), toDate: format(now) }
-    }
-  }, [mounted, dateFilterMode, customStartDate, customEndDate])
 
   const { count: workspaceMonitoringCount } = useWorkspaceMonitoringCount(fromDate, toDate)
 
@@ -729,10 +747,10 @@ export default function CubeXDashboardPage() {
         <div className="grid grid-cols-1 gap-6 items-stretch lg:min-h-[72vh] lg:grid-cols-[minmax(320px,26%)_1fr_minmax(320px,26%)]">
           <div className="flex flex-col gap-5 order-2 lg:order-1 w-full min-w-0 lg:min-w-[320px] lg:min-h-0">
             <div className="w-full min-w-0 lg:min-w-[320px] max-w-full min-h-[260px] flex-1 min-h-0 rounded-lg overflow-hidden">
-              <ThreatComposition items={threatCompositionItems} baseLinkParams={baseLinkParams} />
+              <ThreatComposition items={threatCompositionItems} baseLinkParams={baseLinkParams} isLoading={isLoading} />
             </div>
             <div className="w-full min-w-0 lg:min-w-[320px] max-w-full min-h-[260px] flex-1 min-h-0 rounded-lg overflow-hidden">
-              <ActivityTracker countsByMonth={activityCountsByMonth} />
+              <ActivityTracker countsByMonth={activityCountsByMonth} isLoading={isLoading} />
             </div>
           </div>
 
@@ -768,6 +786,7 @@ export default function CubeXDashboardPage() {
             incidents={latestForList}
             viewAllHref={threatHubBaseLink}
             baseLinkParams={baseLinkParams}
+            isLoading={isLoading}
           />
         </div>
       </div>

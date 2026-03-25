@@ -14,12 +14,14 @@ function normalizeToNumberIds(parsed: unknown): number[] {
 type ThreatHubUIContextValue = {
   selectedOrganizations: number[]
   setSelectedOrganizations: (ids: number[]) => void
+  hasHydratedSelectedOrganizations: boolean
 }
 
 const ThreatHubUIContext = createContext<ThreatHubUIContextValue | undefined>(undefined)
 
 export function ThreatHubUIProvider({ children }: { children: ReactNode }) {
   const [selectedOrganizations, setSelectedOrganizations] = useState<number[]>([])
+  const [hasHydratedSelectedOrganizations, setHasHydratedSelectedOrganizations] = useState(false)
 
   // Load persisted selected organizations from localStorage on mount (same key as CubeSight)
   useEffect(() => {
@@ -33,6 +35,8 @@ export function ThreatHubUIProvider({ children }: { children: ReactNode }) {
       }
     } catch (error) {
       console.error("Failed to load selected organizations", error)
+    } finally {
+      setHasHydratedSelectedOrganizations(true)
     }
   }, [])
 
@@ -93,8 +97,9 @@ export function ThreatHubUIProvider({ children }: { children: ReactNode }) {
     () => ({
       selectedOrganizations,
       setSelectedOrganizations: handleSetSelectedOrganizations,
+      hasHydratedSelectedOrganizations,
     }),
-    [selectedOrganizations, handleSetSelectedOrganizations],
+    [selectedOrganizations, handleSetSelectedOrganizations, hasHydratedSelectedOrganizations],
   )
 
   return <ThreatHubUIContext.Provider value={value}>{children}</ThreatHubUIContext.Provider>

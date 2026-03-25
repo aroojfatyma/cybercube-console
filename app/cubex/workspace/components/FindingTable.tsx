@@ -8,7 +8,7 @@ import { Checkbox } from "@/components/ui/checkbox"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { cn } from "@/lib/utils"
-import { Edit, Trash2, X, ArrowUp, ArrowDown, ArrowUpDown } from "lucide-react"
+import { Edit, Trash2, X, ArrowUp, ArrowDown, ArrowUpDown, Loader2 } from "lucide-react"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { severityMap, statusOptions, severityToApiMap } from "../utils/finding-helpers"
 import { extractDomainFromUrl, normalizeUrl } from "../utils/finding-transformers"
@@ -39,6 +39,12 @@ type FindingTableProps = {
   onSortChange: (column: "Finding" | "Severity" | "Status" | "Created" | "Last Modified", direction: "asc" | "desc") => void
   /** When false (e.g. client read-only), hide Add/Edit/Delete/status change and bulk actions */
   canEdit?: boolean
+  paginationMode?: "client" | "server"
+  currentPage?: number
+  itemsPerPage?: number
+  totalItems?: number
+  onPageChange?: (page: number) => void
+  onItemsPerPageChange?: (itemsPerPage: number) => void
 }
 
 export function FindingTable({
@@ -64,27 +70,40 @@ export function FindingTable({
   sortDirection,
   onSortChange,
   canEdit = true,
+  paginationMode = "client",
+  currentPage: controlledCurrentPage,
+  itemsPerPage: controlledItemsPerPage,
+  totalItems,
+  onPageChange,
+  onItemsPerPageChange,
 }: FindingTableProps) {
   const [selectedFindingIds, setSelectedFindingIds] = useState<Set<string>>(new Set())
   const [bulkSeverity, setBulkSeverity] = useState<string>("")
   const [bulkStatus, setBulkStatus] = useState<string>("")
-  const [currentPage, setCurrentPage] = useState<number>(1)
-  const [itemsPerPage, setItemsPerPage] = useState<number>(10)
+  const [clientCurrentPage, setClientCurrentPage] = useState<number>(1)
+  const [clientItemsPerPage, setClientItemsPerPage] = useState<number>(10)
+  const currentPage = paginationMode === "server" ? (controlledCurrentPage ?? 1) : clientCurrentPage
+  const itemsPerPage = paginationMode === "server" ? (controlledItemsPerPage ?? 10) : clientItemsPerPage
 
   // Pagination calculations (must be before any code that uses paginatedFindings)
-  const totalFindings = findings.length
+  const totalFindings = paginationMode === "server" ? (totalItems ?? findings.length) : findings.length
   const totalPages = Math.ceil(totalFindings / itemsPerPage)
   const startIndex = (currentPage - 1) * itemsPerPage
   const endIndex = startIndex + itemsPerPage
   const paginatedFindings = useMemo(() => {
+    if (paginationMode === "server") {
+      return findings
+    }
     return findings.slice(startIndex, endIndex)
-  }, [findings, startIndex, endIndex])
+  }, [findings, paginationMode, startIndex, endIndex])
 
   // Reset to page 1 and clear selections when findings change or items per page changes
   useEffect(() => {
-    setCurrentPage(1)
+    if (paginationMode === "client") {
+      setClientCurrentPage(1)
+    }
     setSelectedFindingIds(new Set())
-  }, [findings.length, itemsPerPage])
+  }, [findings.length, itemsPerPage, paginationMode])
 
   const startItem = totalFindings === 0 ? 0 : startIndex + 1
   const endItem = Math.min(endIndex, totalFindings)
@@ -208,7 +227,10 @@ export function FindingTable({
   if (isLoading) {
     return (
       <div className="rounded-lg border border-dashed border-border bg-muted/30 p-4 text-xs text-muted-foreground">
-        Loading findings...
+        <div className="flex items-center gap-2">
+          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+          <span>Loading findings...</span>
+        </div>
       </div>
     )
   }
@@ -609,7 +631,14 @@ export function FindingTable({
                 <span className="text-sm text-muted-foreground">Show</span>
                 <Select
                   value={itemsPerPage.toString()}
-                  onValueChange={(value) => setItemsPerPage(parseInt(value))}
+                  onValueChange={(value) => {
+                    const parsed = parseInt(value, 10)
+                    if (paginationMode === "server") {
+                      onItemsPerPageChange?.(parsed)
+                    } else {
+                      setClientItemsPerPage(parsed)
+                    }
+                  }}
                 >
                   <SelectTrigger className="w-20 h-8 text-sm">
                     <SelectValue />
@@ -628,7 +657,14 @@ export function FindingTable({
                   Showing {startItem}-{endItem} of {totalFindings.toLocaleString()} Findings
                 </span>
                 <Button
-                  onClick={() => setCurrentPage((prev) => Math.max(1, prev - 1))}
+                  onClick={() => {
+                    const nextPage = Math.max(1, currentPage - 1)
+                    if (paginationMode === "server") {
+                      onPageChange?.(nextPage)
+                    } else {
+                      setClientCurrentPage(nextPage)
+                    }
+                  }}
                   disabled={currentPage === 1 || isLoading}
                   variant="outline"
                   className="text-sm px-3 sm:px-4 h-8"
@@ -641,7 +677,14 @@ export function FindingTable({
                   <span className="text-sm text-muted-foreground">of {totalPages}</span>
                 </div>
                 <Button
-                  onClick={() => setCurrentPage((prev) => Math.min(totalPages, prev + 1))}
+                  onClick={() => {
+                    const nextPage = Math.min(totalPages, currentPage + 1)
+                    if (paginationMode === "server") {
+                      onPageChange?.(nextPage)
+                    } else {
+                      setClientCurrentPage(nextPage)
+                    }
+                  }}
                   disabled={currentPage === totalPages || isLoading}
                   className="text-sm px-3 sm:px-4 h-8"
                 >

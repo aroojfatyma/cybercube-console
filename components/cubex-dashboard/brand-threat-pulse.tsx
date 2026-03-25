@@ -168,7 +168,7 @@ export function BrandThreatPulse({ metrics }: BrandThreatPulseProps) {
 
           const pill = (
             <div
-              className="glass-card px-6 py-3.5 rounded-full border-2 relative overflow-hidden cursor-pointer hover:scale-105 transition-all duration-[300ms]"
+              className="glass-card px-3 py-2 rounded-full border-2 relative overflow-hidden cursor-pointer hover:scale-105 transition-all duration-[300ms]"
               style={{
                 borderColor: metric.glowColor,
               }}
