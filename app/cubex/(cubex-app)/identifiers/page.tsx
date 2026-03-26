@@ -52,7 +52,7 @@ import {
   X,
 } from "lucide-react"
 import { DeleteConfirmationModal } from "@/components/shared/delete-confirmation-modal"
-import { isValidEmail } from "@/app/cubex/workspace/utils/finding-validators"
+import { isValidEmail } from "@/app/cubex/(cubex-app)/workspace/utils/finding-validators"
 import { IdentifiersSidebar, type IdentifierSection } from "./components/IdentifiersSidebar"
 
 type ScanFrequency = "Every Hour" | "Daily" | "Weekly" | "Monthly" | "Custom"

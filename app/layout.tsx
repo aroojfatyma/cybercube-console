@@ -11,6 +11,7 @@ import { AuthGuard } from "@/components/auth/auth-guard"
 import { ReduxProvider } from "@/components/providers/redux-provider"
 import { NotificationsSocketProvider } from "@/components/notifications-socket-provider"
 import { CacheWarmup } from "@/components/cache-warmup"
+import { RouteTitleManager } from "@/components/route-title-manager"
 import { Toaster as SonnerToaster } from "@/components/ui/sonner"
 import { Toaster as RadixToaster } from "@/components/ui/toaster"
 import "./globals.css"
@@ -60,7 +61,7 @@ export default function RootLayout({
       <body className={`${geist.variable} font-sans antialiased`} suppressHydrationWarning>
         <ThemeProvider
           attribute="class"
-          defaultTheme="cyber-cube"
+          defaultTheme="dark"
           enableSystem={false}
           themes={["dark", "cyber-light", "cyber-cube"]}
           disableTransitionOnChange
@@ -79,6 +80,8 @@ export default function RootLayout({
                     </CacheWarmup>
                   </CubeSightUIProvider>
                 </OrganizationsProvider>
+                {/* After page subtree so title updates run after Next metadata; avoids home title flash between modules */}
+                <RouteTitleManager />
               </AuthGuard>
             </AuthProvider>
           </ReduxProvider>

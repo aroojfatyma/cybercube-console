@@ -20,7 +20,7 @@ import { useOrganizations } from "@/hooks/use-organizations"
 import { useThreatHubUI } from "@/hooks/use-threat-hub-ui"
 import { findOrganizationBySelectedId } from "@/lib/cubex-org-ids"
 import { apiClient } from "@/lib/api-client"
-import { isValidEmail, isValidUrl } from "@/app/cubex/workspace/utils/finding-validators"
+import { isValidEmail, isValidUrl } from "@/app/cubex/(cubex-app)/workspace/utils/finding-validators"
 
 export type OrganizationOption = { id: string; name: string }
 

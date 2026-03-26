@@ -13,7 +13,7 @@ import { useEmailFraud } from "@/hooks/use-email-fraud"
 import { useFakeLocation } from "@/hooks/use-fake-location"
 import { useMalware } from "@/hooks/use-malware"
 import { useThreatHubUI } from "@/hooks/use-threat-hub-ui"
-import { apiToStatusMap } from "@/app/cubex/workspace/utils/finding-helpers"
+import { apiToStatusMap } from "@/app/cubex/(cubex-app)/workspace/utils/finding-helpers"
 import { apiClient } from "@/lib/api-client"
 import { extractArrayData } from "@/lib/api-utils"
 

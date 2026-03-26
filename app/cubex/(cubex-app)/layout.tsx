@@ -12,15 +12,11 @@ import { apiClient } from "@/lib/api-client"
 import { extractArrayData } from "@/lib/api-utils"
 import { useAuth } from "@/contexts/auth-context"
 
-export default function CubeXLayout({ children }: { children: React.ReactNode }) {
+export default function CubeXClientLayout({ children }: { children: React.ReactNode }) {
   const router = useRouter()
   const { isAuthenticated, isLoading: authLoading } = useAuth()
   const { isInternal } = usePermissions()
   const { allowedByProduct, isLoading: accessLoading } = useSubscriptionModuleAccess()
-
-  useEffect(() => {
-    document.title = "CyberCube | Digital Risk Protection"
-  }, [])
 
   // Redirect to home only for client users who do not have CubeX (DRP) access; internal users can access all
   useEffect(() => {
