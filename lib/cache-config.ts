@@ -68,6 +68,7 @@ export const ENDPOINT_CACHE_MAP: Record<string, CacheType> = {
   '/info-stealer/summary': CacheType.SHORT,
   // Job status polling - must not cache so each poll gets fresh status and we can see "finished"
   '/api/proxy/info-stealer/populate/status': CacheType.NO_CACHE,
+  '/api/proxy/breaches/sync/job': CacheType.NO_CACHE,
 }
 
 /**

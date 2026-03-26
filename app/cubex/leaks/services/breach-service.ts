@@ -56,6 +56,29 @@ export interface BreachesResponse {
   pageSize: number
 }
 
+export interface BreachSyncStartResponse {
+  message?: string
+  org_id?: string
+  jobId?: string
+}
+
+export interface BreachSyncStatusResponse {
+  job?: {
+    jobId?: string
+    orgId?: string
+    status?: string
+    error?: string | null
+    metadata?: {
+      totalBreaches?: number
+      savedBreaches?: number
+      domain?: string
+    }
+    createdAt?: string
+    completedAt?: string
+  }
+  breaches?: ApiBreachResponse[]
+}
+
 export const breachService = {
   async getBreaches(params: GetBreachesParams): Promise<BreachesResponse> {
     const { orgId, page = 1, limit = PAGE_SIZE } = params
@@ -129,5 +152,41 @@ export const breachService = {
     }
 
     return response.data
+  },
+
+  async startSync(orgId: string): Promise<BreachSyncStartResponse> {
+    const endpoint = `/breaches/sync/${encodeURIComponent(orgId)}`
+    const response = await apiClient.post<BreachSyncStartResponse>(
+      endpoint,
+      undefined,
+      undefined,
+      true
+    )
+
+    if (response.error) {
+      throw new Error(response.error)
+    }
+
+    return response.data ?? {
+      message: "Breach sync started",
+      org_id: orgId,
+    }
+  },
+
+  async getSyncStatus(
+    jobId: string
+  ): Promise<{ data?: BreachSyncStatusResponse; status?: number; error?: string }> {
+    const endpoint = `/breaches/sync/job/${encodeURIComponent(jobId)}`
+    const response = await apiClient.get<BreachSyncStatusResponse>(
+      endpoint,
+      undefined,
+      true
+    )
+
+    return {
+      data: response.data,
+      status: response.status,
+      error: response.error,
+    }
   },
 }

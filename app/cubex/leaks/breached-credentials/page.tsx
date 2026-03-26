@@ -22,11 +22,14 @@ import { useToast } from "@/components/ui/use-toast"
 import { CubeXLeaksTabs } from "@/components/cubex-leaks-tabs"
 import { useThreatHubUI } from "@/hooks/use-threat-hub-ui"
 import { useOrganizations } from "@/hooks/use-organizations"
-import { getOrgIdsToFetch } from "@/lib/cubex-org-ids"
+import { findOrganizationBySelectedId, getOrgIdsToFetch } from "@/lib/cubex-org-ids"
+import { apiClient } from "@/lib/api-client"
 import { cn } from "@/lib/utils"
-import { Copy, Download, Eye, EyeOff, FileJson, X, Loader2, ChevronLeft, ChevronRight, Check, ArrowUp, ArrowDown, ArrowUpDown } from "lucide-react"
+import { Copy, Download, Eye, EyeOff, FileJson, X, Loader2, ChevronLeft, ChevronRight, Check, ArrowUp, ArrowDown, ArrowUpDown, RefreshCw } from "lucide-react"
 import { breachService } from "../services/breach-service"
 import { BreachRecord } from "@/types/leaks"
+import { store } from "@/store"
+import { clearCacheByPattern } from "@/store/slices/apiCacheSlice"
 
 // Status mapping between UI and API
 const statusMap: Record<string, BreachRecord["status"]> = {
@@ -104,6 +107,19 @@ export default function BreachedCredentialsPage() {
   const { toast } = useToast()
   const { selectedOrganizations } = useThreatHubUI()
   const { organizations } = useOrganizations()
+  const [profileUserType, setProfileUserType] = useState<string | null>(null)
+  useEffect(() => {
+    let cancelled = false
+    apiClient.get<{ userType?: string }>("/auth/profile").then((res) => {
+      if (cancelled || res.error) return
+      setProfileUserType((res.data as { userType?: string })?.userType ?? null)
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [])
+  const isInternalUser = profileUserType != null && String(profileUserType).toLowerCase() === "internal"
+  const canRefreshBreaches = isInternalUser
   const useAllOrgReadMode = selectedOrganizations.length === 0
   
   // When none selected (header "All organizations"): fetch all orgs. Otherwise use selected.
@@ -111,6 +127,15 @@ export default function BreachedCredentialsPage() {
     () => getOrgIdsToFetch(organizations, selectedOrganizations),
     [organizations, selectedOrganizations]
   )
+  const selectedRefreshOrg = useMemo(() => {
+    if (selectedOrganizations.length !== 1) {
+      return null
+    }
+    return findOrganizationBySelectedId(organizations, selectedOrganizations[0]) ?? null
+  }, [organizations, selectedOrganizations])
+  const refreshOrgId = selectedRefreshOrg?.id ?? null
+  const refreshOrgName = selectedRefreshOrg?.name ?? refreshOrgId
+  const canStartRefresh = canRefreshBreaches && refreshOrgId != null
 
   // State for data
   const [breachRecords, setBreachRecords] = useState<BreachRecord[]>([])
@@ -156,9 +181,14 @@ export default function BreachedCredentialsPage() {
   const [drawerPasswordVisible, setDrawerPasswordVisible] = useState(false)
   const [jsonCopied, setJsonCopied] = useState(false)
   const [updatingStatusIds, setUpdatingStatusIds] = useState<Record<string, boolean>>({})
+  const [isRefreshing, setIsRefreshing] = useState(false)
+  const [refreshStatusText, setRefreshStatusText] = useState<string | null>(null)
   
   const fetchingRef = useRef(false)
   const prevSourceFilterRef = useRef<string>("all")
+  const POLL_INTERVAL_MS = 3000
+  const MAX_POLL_MS = 10 * 60 * 1000
+  const MAX_CONSECUTIVE_ERRORS = 3
 
   // Fetch breaches from API with server-side pagination
   const fetchBreaches = useCallback(async () => {
@@ -822,6 +852,154 @@ export default function BreachedCredentialsPage() {
     )
   }
 
+  const handleRefresh = useCallback(async () => {
+    if (!refreshOrgId || isRefreshing) {
+      return
+    }
+
+    setIsRefreshing(true)
+    setRefreshStatusText("Starting sync...")
+
+    try {
+      const result = await breachService.startSync(refreshOrgId)
+      const jobId = result.jobId
+      const orgLabel = refreshOrgName || refreshOrgId
+
+      if (!jobId) {
+        toast({
+          title: "Refresh started",
+          description:
+            result.message ?? `Breach sync started for ${orgLabel}. Records may update shortly.`,
+        })
+        setRefreshStatusText("Refreshing records...")
+        store.dispatch(clearCacheByPattern({ pattern: "/breaches" }))
+        await fetchBreaches()
+        if (sourceFilter === "all") {
+          await fetchAllPagesForDropdown()
+        } else {
+          await fetchAllPagesForSource()
+        }
+        return
+      }
+
+      toast({
+        title: "Refresh started",
+        description: `Syncing breached credentials for ${orgLabel}.`,
+      })
+
+      const start = Date.now()
+      let pollResult: "done" | "failed" | "timeout" | "error" = "timeout"
+      let consecutiveErrors = 0
+      let failureMessage: string | null = null
+
+      while (Date.now() - start < MAX_POLL_MS) {
+        const res = await breachService.getSyncStatus(jobId)
+        const job = res.data?.job
+        const status = String(job?.status ?? "").toLowerCase()
+        const metadata = job?.metadata
+
+        if (metadata?.savedBreaches != null || metadata?.totalBreaches != null) {
+          const saved = metadata.savedBreaches ?? 0
+          const total = metadata.totalBreaches ?? 0
+          setRefreshStatusText(`Syncing... saved ${saved} of ${total} breach records`)
+        } else {
+          setRefreshStatusText("Syncing breached credentials...")
+        }
+
+        if (res.error) {
+          consecutiveErrors += 1
+          if (consecutiveErrors >= MAX_CONSECUTIVE_ERRORS) {
+            failureMessage = res.error
+            pollResult = "error"
+            break
+          }
+          await new Promise((resolve) => setTimeout(resolve, POLL_INTERVAL_MS))
+          continue
+        }
+
+        consecutiveErrors = 0
+
+        if (status === "failed" || status === "error" || status === "cancelled") {
+          failureMessage = job?.error ?? "Breach sync failed."
+          pollResult = "failed"
+          break
+        }
+
+        if (status && !["pending", "queued", "running", "processing"].includes(status)) {
+          pollResult = "done"
+          break
+        }
+
+        await new Promise((resolve) => setTimeout(resolve, POLL_INTERVAL_MS))
+      }
+
+      store.dispatch(clearCacheByPattern({ pattern: "/breaches" }))
+
+      if (pollResult === "done") {
+        setRefreshStatusText("Refreshing records...")
+        await fetchBreaches()
+        if (sourceFilter === "all") {
+          await fetchAllPagesForDropdown()
+        } else {
+          await fetchAllPagesForSource()
+        }
+        toast({
+          title: "Refresh complete",
+          description: `Breached credentials updated for ${orgLabel}.`,
+        })
+      } else if (pollResult === "failed") {
+        toast({
+          title: "Refresh failed",
+          description: failureMessage ?? "Breach sync failed.",
+          variant: "destructive",
+        })
+      } else if (pollResult === "error") {
+        toast({
+          title: "Refresh status check failed",
+          description: failureMessage ?? "Could not verify sync status. Refreshing records anyway.",
+          variant: "destructive",
+        })
+        setRefreshStatusText("Refreshing records...")
+        await fetchBreaches()
+        if (sourceFilter === "all") {
+          await fetchAllPagesForDropdown()
+        } else {
+          await fetchAllPagesForSource()
+        }
+      } else {
+        toast({
+          title: "Refresh taking longer",
+          description: "Sync is still running. Refreshing current records.",
+        })
+        setRefreshStatusText("Refreshing records...")
+        await fetchBreaches()
+        if (sourceFilter === "all") {
+          await fetchAllPagesForDropdown()
+        } else {
+          await fetchAllPagesForSource()
+        }
+      }
+    } catch (err) {
+      toast({
+        title: "Error",
+        description: err instanceof Error ? err.message : "Failed to refresh breached credentials",
+        variant: "destructive",
+      })
+    } finally {
+      setIsRefreshing(false)
+      setRefreshStatusText(null)
+    }
+  }, [
+    fetchAllPagesForDropdown,
+    fetchAllPagesForSource,
+    fetchBreaches,
+    isRefreshing,
+    refreshOrgId,
+    refreshOrgName,
+    sourceFilter,
+    toast,
+  ])
+
   return (
     <div className="space-y-6">
       <div className="space-y-3">
@@ -830,16 +1008,44 @@ export default function BreachedCredentialsPage() {
             <h1 className="text-3xl font-bold text-balance">Breached Credentials</h1>
             <p className="text-sm text-muted-foreground">Monitor and manage credential breaches.</p>
           </div>
-          <Button
-            size="sm"
-            variant="outline"
-            className="bg-transparent"
-            onClick={() => toast({ title: "Export started", description: "Preparing breach report export." })}
-          >
-            <Download className="mr-2 h-4 w-4" />
-            Export
-          </Button>
+          <div className="flex gap-2">
+            {canRefreshBreaches && (
+              <Button
+                size="sm"
+                variant="outline"
+                className="bg-transparent"
+                type="button"
+                disabled={!canStartRefresh || isRefreshing}
+                onClick={handleRefresh}
+              >
+                {isRefreshing ? (
+                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                ) : (
+                  <RefreshCw className="mr-2 h-4 w-4" />
+                )}
+                {isRefreshing ? "Syncing..." : "Refresh"}
+              </Button>
+            )}
+            <Button
+              size="sm"
+              variant="outline"
+              className="bg-transparent"
+              onClick={() => toast({ title: "Export started", description: "Preparing breach report export." })}
+            >
+              <Download className="mr-2 h-4 w-4" />
+              Export
+            </Button>
+          </div>
         </div>
+        {canRefreshBreaches && (
+          <p className="text-xs text-muted-foreground">
+            {isRefreshing
+              ? refreshStatusText ?? "Syncing breached credentials..."
+              : !canStartRefresh
+              ? "Select exactly one organization to refresh breached credentials."
+              : "Refresh syncs the latest breached-credential data for the selected organization."}
+          </p>
+        )}
         <CubeXLeaksTabs />
       </div>
 
