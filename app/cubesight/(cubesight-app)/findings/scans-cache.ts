@@ -3,8 +3,8 @@ import { itemBelongsToOrgIds } from "@/lib/item-org-match"
 
 const cache = new Map<string, Scan[]>()
 
-/** In-flight request for full scans list; shared so multiple hooks don't each call /api/scans. */
-let scansPromise: Promise<Scan[]> | null = null
+/** In-flight full-list fetches keyed by org query string (same as findings orgKey). */
+const inflightByOrgKey = new Map<string, Promise<Scan[]>>()
 
 function parseScansResponse(data: unknown): Scan[] {
   if (Array.isArray(data)) return data as Scan[]
@@ -15,25 +15,76 @@ function parseScansResponse(data: unknown): Scan[] {
   return []
 }
 
+function parseOrgKeyToIdSet(orgKey: string): Set<string> {
+  return new Set(
+    orgKey
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean)
+      .map((id) => id.toLowerCase())
+  )
+}
+
+/** True if every id in `wanted` appears in `cachedKey` (comma-separated org ids). */
+function cachedKeyCoversOrgKey(cachedKey: string, wantedKey: string): boolean {
+  if (!wantedKey || !cachedKey) return false
+  const wanted = parseOrgKeyToIdSet(wantedKey)
+  const cached = parseOrgKeyToIdSet(cachedKey)
+  if (wanted.size === 0) return false
+  for (const id of wanted) {
+    if (!cached.has(id)) return false
+  }
+  return true
+}
+
+/** Fetch all pages of scans with findings for the given org_id list (subscription or subset). */
+async function fetchAllScansPages(orgKey: string): Promise<Scan[]> {
+  if (!orgKey) return []
+  const all: Scan[] = []
+  let page = 1
+  let total = Infinity
+  while (all.length < total) {
+    const params = new URLSearchParams({
+      has_findings: "true",
+      page: String(page),
+      limit: "100",
+    })
+    params.set("org_id", orgKey)
+    const res = await fetch(`/api/scans?${params.toString()}`, {
+      method: "GET",
+      headers: { Accept: "application/json" },
+      cache: "default",
+    })
+    const data = await res.json().catch(() => ({}))
+    const rawList = parseScansResponse(data)
+    total = typeof data?.total === "number" ? data.total : rawList.length
+    all.push(...rawList)
+    if (rawList.length === 0) break
+    page++
+  }
+  return all
+}
+
 /**
- * Fetch scans once; concurrent callers share the same promise so /api/scans is only called once.
- * Fills cache when resolved. Call this from hooks instead of raw fetch to avoid duplicate requests.
+ * Fetch full scans list for an org query key; concurrent callers share one promise per key.
+ * Pass the same comma-separated org_id string as findings (subscription-wide or selected orgs).
  */
-export function getOrFetchScans(): Promise<Scan[]> {
-  const cached = getCachedScans("")
+export function getOrFetchScans(orgKey: string): Promise<Scan[]> {
+  if (!orgKey) return Promise.resolve([])
+  const cached = getCachedScans(orgKey)
   if (cached != null) return Promise.resolve(cached)
-  if (scansPromise != null) return scansPromise
-  scansPromise = fetch("/api/scans", { method: "GET", headers: { Accept: "application/json" }, cache: "default" })
-    .then((res) => res.json().catch(() => ({})))
-    .then((data) => {
-      const list = parseScansResponse(data)
-      setCachedScans("", list)
+  const existing = inflightByOrgKey.get(orgKey)
+  if (existing != null) return existing
+  const p = fetchAllScansPages(orgKey)
+    .then((list) => {
+      setCachedScans(orgKey, list)
       return list
     })
     .finally(() => {
-      scansPromise = null
+      inflightByOrgKey.delete(orgKey)
     })
-  return scansPromise
+  inflightByOrgKey.set(orgKey, p)
+  return p
 }
 
 export function getCachedScans(orgKey: string): Scan[] | null {
@@ -51,24 +102,26 @@ export function clearCachedScans(orgKey?: string): void {
   } else {
     cache.clear()
   }
-  scansPromise = null
+  inflightByOrgKey.clear()
 }
 
 /**
- * Return cached scans for orgKey, or derive from "all" cache when we have it.
- * Avoids refetch when org changes and we already have all-orgs data.
- * Uses all possible org id fields (orgId, org_id, organization_id, organization?.id, etc.) so
- * a match on any non-null field counts.
+ * Return cached scans for orgKey, or derive from a superset cache entry (e.g. subscription "1,2,3" → subset "1").
  */
 export function getCachedScansOrDeriveFromAll(orgKey: string): Scan[] | null {
+  if (!orgKey) return null
   const direct = getCachedScans(orgKey)
   if (direct != null) return direct
-  if (!orgKey) return null
-  const all = getCachedScans("")
-  if (all == null || all.length === 0) return null
-  const filtered = all.filter((s) => itemBelongsToOrgIds(s as Record<string, unknown>, [orgKey]))
-  setCachedScans(orgKey, filtered)
-  return filtered
+  const wantedIds = orgKey.includes(",") ? orgKey.split(",").map((s) => s.trim()).filter(Boolean) : [orgKey]
+  for (const [cachedKey, list] of cache.entries()) {
+    if (cachedKey === orgKey || list.length === 0) continue
+    if (cachedKeyCoversOrgKey(cachedKey, orgKey)) {
+      const filtered = list.filter((s) => itemBelongsToOrgIds(s as Record<string, unknown>, wantedIds))
+      setCachedScans(orgKey, filtered)
+      return filtered
+    }
+  }
+  return null
 }
 
 export function getCachedScanById(id: string | number): Scan | null {
