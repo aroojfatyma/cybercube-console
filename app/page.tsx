@@ -353,9 +353,6 @@ export default function LandingPage() {
           <footer className="w-full border-t border-white/10 pt-4 sm:pt-6 text-[10px] sm:text-xs text-muted-foreground">
             <div className="flex flex-col sm:flex-row items-center justify-end gap-2 sm:gap-3">
               <div className="flex flex-wrap items-center justify-center gap-2 sm:gap-3">
-                <Link href="/documentation" className="hover:text-foreground">
-                  Documentation
-                </Link>
                 <span className="opacity-50">Status</span>
                 <span className="opacity-50">Support</span>
               </div>
