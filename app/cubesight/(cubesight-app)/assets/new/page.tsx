@@ -50,23 +50,28 @@ const assetTypes: { id: AssetType; label: string }[] = [
 export default function NewAssetPage() {
   const router = useRouter()
   const { selectedOrganization, selectedOrganizationId, organizations } = useOrganizations()
-  const { selectedOrganizations: selectedOrgIds, explicitAllOrganizations } = useCubeSightUI()
+  const { selectedOrganizations: selectedOrgIds } = useCubeSightUI()
   const [assetType, setAssetType] = useState<AssetType>("domains")
   const [formData, setFormData] = useState<Record<string, any>>({})
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [selectedOrgForAsset, setSelectedOrgForAsset] = useState<string>("")
   
-  const isAllSelected = explicitAllOrganizations && organizations.length > 0
-
+  // Check if "All" is selected
+  // "All organizations" is selected when selectedOrgIds is empty array (from OrganizationMultiSelect)
+  // When "All" is selected in OrganizationMultiSelect, it sets selectedIds to [] (empty array)
+  // When specific orgs are selected, selectedOrgIds = [id1, id2, ...]
+  const isAllSelected = selectedOrgIds.length === 0 && organizations.length > 0
+  
+  // Get organizations to show in dropdown
+  // If "All" is selected, show all organizations (excluding "All organizations" option)
+  // Otherwise, show only the selected organizations
   const organizationsForDropdown = useMemo(() => {
     if (isAllSelected) {
+      // If "All" is selected, show all organizations
       return organizations
     } else if (selectedOrgIds.length > 0) {
-      return organizations.filter(
-        (org) =>
-          (org.numericId != null && selectedOrgIds.includes(org.numericId)) ||
-          selectedOrgIds.some((id) => String(org.id) === String(id)),
-      )
+      // If specific organizations are selected via multi-select, filter by IDs
+      return organizations.filter((org) => selectedOrgIds.includes(org.id))
     } else if (selectedOrganization) {
       // If single organization is selected via the old method
       return [selectedOrganization]

@@ -586,7 +586,7 @@ export default function AssetsPage() {
   const router = useRouter()
   const searchParams = useSearchParams()
   const { organizations, selectedOrganization, selectedOrganizationId } = useOrganizations()
-  const { selectedOrganizations: selectedOrgIds, explicitAllOrganizations } = useCubeSightUI()
+  const { selectedOrganizations: selectedOrgIds } = useCubeSightUI()
   const [activeType, setActiveType] = useState<AssetTypeId>("domains")
   const [profileUserType, setProfileUserType] = useState<string | null>(null)
 
@@ -634,23 +634,15 @@ export default function AssetsPage() {
   const [requestRemovalSubmitting, setRequestRemovalSubmitting] = useState(false)
   const [requestRemovalError, setRequestRemovalError] = useState<string | null>(null)
 
-  // When specific org(s) are selected in the header, pass numeric ids for organization_id / organization_ids.
-  // When the user explicitly chose "All organizations", pass [] (no filter — all allowed orgs).
-  // When the multi-select is empty but not explicit "all" (fresh load, Redux primary org only), use
-  // selectedOrganization.numericId so refresh/deploy still scopes asset counts to the current org.
+  // When specific org(s) are selected, pass them so API returns only those orgs' assets.
+  // When "All organizations" is selected, pass [] so we do not send organization_id in API queries;
+  // the backend returns data for all subscription orgs without requiring an org filter.
   const orgIdsForFiltering = useMemo(() => {
     if (selectedOrgIds && selectedOrgIds.length > 0) {
       return [...selectedOrgIds].sort()
     }
-    if (explicitAllOrganizations) {
-      return []
-    }
-    const n = selectedOrganization?.numericId
-    if (typeof n === "number" && Number.isFinite(n)) {
-      return [n]
-    }
     return []
-  }, [selectedOrgIds, explicitAllOrganizations, selectedOrganization?.numericId])
+  }, [selectedOrgIds])
 
   // Fetch assets for all types so we can show counts on every tab (based on selected organization)
   const domainsRes = useAssets({ assetType: "domains", enabled: true, orgIds: orgIdsForFiltering })
