@@ -19,6 +19,7 @@ import Link from "next/link"
 import { useRouter, useSearchParams } from "next/navigation"
 import { useCubeSightUI } from "@/hooks/use-cubesight-ui"
 import { useOrganizations } from "@/hooks/use-organizations"
+import { usePermissions } from "@/hooks/use-permissions"
 import { useAppDispatch, useAppSelector } from "@/store/hooks"
 import {
   fetchScans,
@@ -41,14 +42,12 @@ import {
   closeDeleteModal,
   setDeleteError,
   setDeleteLoading,
-  setProfileUserType,
   setOrgKey,
   removeScansByIds,
   setScansAndTotal,
   updateScanSeverity,
 } from "@/store/slices/issuesSlice"
 import { store } from "@/store"
-import { apiClient } from "@/lib/api-client"
 import { cn } from "@/lib/utils"
 import type { Scan } from "./types"
 import { clearCachedScans, getCachedScansOrDeriveFromAll, setCachedScans } from "./scans-cache"
@@ -183,7 +182,8 @@ export default function IssuesPage() {
   const deleteTargetIds = useAppSelector((s) => s.issues.deleteTargetIds)
   const deleteLoading = useAppSelector((s) => s.issues.deleteLoading)
   const deleteError = useAppSelector((s) => s.issues.deleteError)
-  const profileUserType = useAppSelector((s) => s.issues.profileUserType)
+
+  const { isInternal: isInternalUser } = usePermissions()
 
   const organizationsRef = useRef(organizations)
   organizationsRef.current = organizations
@@ -305,27 +305,16 @@ export default function IssuesPage() {
     }
   }, [searchParams, dispatch])
 
-  useEffect(() => {
-    let cancelled = false
-    apiClient.get<{ userType?: string }>("/auth/profile").then((res) => {
-      if (cancelled || res.error) return
-      const userType = (res.data as { userType?: string })?.userType ?? null
-      dispatch(setProfileUserType(userType))
-    })
-    return () => { cancelled = true }
-  }, [dispatch])
-
-  const isInternalUser = profileUserType !== null && String(profileUserType).toLowerCase() === "internal"
-  const isClientUser = profileUserType !== null && String(profileUserType).toLowerCase() === "client"
   const canCreateIssue = isInternalUser
   const canEditIssue = isInternalUser
-  const canChangeSeverityStatus = isInternalUser
+  const canChangeSeverity = isInternalUser
   const canDeleteIssue = isInternalUser
 
   const [updatingSeverityScanId, setUpdatingSeverityScanId] = useState<number | null>(null)
 
   const handleSeverityChange = useCallback(
     async (scanId: number, newSeverity: string) => {
+      if (!isInternalUser) return
       setUpdatingSeverityScanId(scanId)
       try {
         const res = await fetch(`/api/scans/${scanId}`, {
@@ -346,7 +335,7 @@ export default function IssuesPage() {
         setUpdatingSeverityScanId(null)
       }
     },
-    [dispatch]
+    [dispatch, isInternalUser]
   )
 
   const toggleSelectAll = () => {
@@ -797,9 +786,9 @@ export default function IssuesPage() {
                             )}
                             <TableCell
                               className="bg-muted/20 pl-5 pr-4 py-4 align-top text-sm transition group-hover:bg-muted/40"
-                              onClick={(e) => canChangeSeverityStatus && e.stopPropagation()}
+                              onClick={(e) => canChangeSeverity && e.stopPropagation()}
                             >
-                              {canChangeSeverityStatus ? (
+                              {canChangeSeverity ? (
                                 <Select
                                   value={
                                     (scan.issues_taxonomy?.severity?.toLowerCase() === "info"
@@ -829,7 +818,9 @@ export default function IssuesPage() {
                                   </SelectContent>
                                 </Select>
                               ) : (
-                                getSeverityBadge(scan.issues_taxonomy?.severity)
+                                getSeverityBadge(scan.issues_taxonomy?.severity) ?? (
+                                  <Badge variant="outline">—</Badge>
+                                )
                               )}
                             </TableCell>
                             <TableCell className="bg-muted/20 pl-5 pr-4 py-4 align-top text-sm transition group-hover:bg-muted/40 overflow-hidden">
