@@ -86,8 +86,12 @@ async function fetchScansPage(
   page: number,
   allowedOrgIds: string[],
   includeInternalFields?: boolean
-): Promise<{ scans: Scan[]; total: number }> {
-  const params = new URLSearchParams({ issues_only: 'true', page: String(page) })
+): Promise<{ scans: Scan[]; serverTotal: number | null; rawCount: number }> {
+  const params = new URLSearchParams({
+    has_findings: 'true',
+    page: String(page),
+    limit: '100',
+  })
   if (orgKey) params.set('org_id', orgKey)
   if (includeInternalFields) params.set('internal', '1')
   const url = `/api/scans?${params.toString()}`
@@ -113,13 +117,19 @@ async function fetchScansPage(
         ? data.scans
         : []
   const list = filterByOrgIds(rawList, allowedOrgIds)
-  const total = typeof data?.total === 'number' ? data.total : list.length
-  return { scans: list, total }
+  const serverTotal =
+    typeof data?.total === 'number' && Number.isFinite(data.total) ? data.total : null
+  return { scans: list, serverTotal, rawCount: rawList.length }
 }
 
-const ISSUES_PAGE_SIZE = 100
+/** Safety cap so a bad API cannot loop forever. */
+const MAX_SCAN_FETCH_PAGES = 500
 
-/** Fetches all pages of scans automatically and returns the combined list. */
+/**
+ * Fetches all pages of scans. Uses raw row count and server total to decide when to stop — not the
+ * length after `filterByOrgIds` — so client users with "all organizations" still request page 2+
+ * when page 1 is entirely filtered out client-side while the backend returned rows.
+ */
 export const fetchScans = createAsyncThunk<
   { scans: Scan[]; total: number },
   { orgKey: string; allowedOrgIds: string[]; includeInternalFields?: boolean }
@@ -127,14 +137,18 @@ export const fetchScans = createAsyncThunk<
   'issues/fetchScans',
   async ({ orgKey, allowedOrgIds, includeInternalFields }) => {
     const allScans: Scan[] = []
-    let total = 0
+    let serverTotal: number | null = null
+    let cumulativeRaw = 0
     let page = 1
 
-    while (true) {
+    while (page <= MAX_SCAN_FETCH_PAGES) {
       const result = await fetchScansPage(orgKey, page, allowedOrgIds, includeInternalFields)
-      if (page === 1) total = result.total
+      if (page === 1) serverTotal = result.serverTotal
+      cumulativeRaw += result.rawCount
       allScans.push(...result.scans)
-      if (allScans.length >= total || result.scans.length === 0) break
+
+      if (result.rawCount === 0) break
+      if (serverTotal != null && cumulativeRaw >= serverTotal) break
       page++
     }
 

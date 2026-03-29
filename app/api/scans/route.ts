@@ -10,6 +10,18 @@ function stripInternalScanFields<T extends Record<string, unknown>>(scan: T): T 
   return rest as T
 }
 
+/** Validate and normalize org_id for upstream: single ID or comma-separated positive integers. */
+function normalizeOrgIdQueryParam(raw: string): string | null {
+  const trimmed = raw.trim()
+  if (!trimmed) return null
+  const parts = trimmed.split(',').map((s) => s.trim()).filter(Boolean)
+  for (const p of parts) {
+    const n = Number(p)
+    if (!Number.isInteger(n) || n < 1) return null
+  }
+  return parts.join(',')
+}
+
 /** True when request is from an internal user (analyst); then we include source etc. */
 function isInternalRequest(request: NextRequest): boolean {
   return (
@@ -18,123 +30,34 @@ function isInternalRequest(request: NextRequest): boolean {
   )
 }
 
-/** Scan has actual issue (same rule as app/issues/utils: non-empty finding_score). */
-function scanHasScore(scan: { finding_score?: string | number | null }): boolean {
-  const v = scan.finding_score
-  return v != null && String(v).trim() !== ''
-}
-
-/**
- * When issues_only=true: fetch jobs-server until we have collected up to scanLimit items with score, then return the requested UI page slice.
- */
-const ISSUES_ONLY_PAGE_SIZE = 100 // UI: items per page
-const DEFAULT_QUERY_LIMIT = 100 // default max scans to fetch when limit not provided
-const JOBS_SERVER_PAGE_SIZE = 100
-const MAX_SERVER_PAGES = 200 // safety: stop after this many backend pages
-
-async function fetchIssuesOnlyPage(
-  request: NextRequest,
-  orgIdValid: string | null,
-  page: number,
-  scanLimit: number,
-  includeInternalFields: boolean
-): Promise<{ data: unknown[]; total: number; page: number; limit: number }> {
-  const pageNum = Math.max(1, page)
-  const skip = (pageNum - 1) * ISSUES_ONLY_PAGE_SIZE
-  const base = getScansBaseUrl()
-  const path = base.replace(/\/$/, '') + '/scans'
-  const headers: HeadersInit = {
-    Accept: 'application/json',
-    ...(request.headers.get('Authorization') ? { Authorization: request.headers.get('Authorization')! } : {}),
-  }
-  const allWithScore: unknown[] = []
-  let serverPage = 1
-
-  // Call backend page 1, then page 2, then 3, ... until no more data; collect every item with score
-  while (serverPage <= MAX_SERVER_PAGES) {
-    const params = new URLSearchParams()
-    if (orgIdValid != null) params.set('org_id', orgIdValid)
-    params.set('page', String(serverPage))
-    params.set('limit', String(JOBS_SERVER_PAGE_SIZE))
-    const url = `${path}?${params.toString()}`
-    const res = await fetch(url, { method: 'GET', headers, next: { revalidate: 60 } })
-    const data = await res.json().catch(() => ({}))
-    if (!res.ok) {
-      return {
-        data: [],
-        total: 0,
-        page: pageNum,
-        limit: ISSUES_ONLY_PAGE_SIZE,
-      }
-    }
-    const list = Array.isArray(data?.data) ? data.data : Array.isArray(data) ? data : []
-    for (const item of list) {
-      if (scanHasScore(item as { finding_score?: string | number | null })) {
-        const scanItem = item as Record<string, unknown>
-        allWithScore.push(includeInternalFields ? scanItem : stripInternalScanFields(scanItem))
-        if (allWithScore.length >= scanLimit) break
-      }
-    }
-    // Stop when we have enough or backend has no more data.
-    if (list.length === 0 || allWithScore.length >= scanLimit) break
-    serverPage++
-  }
-
-  const pageData = allWithScore.slice(skip, skip + ISSUES_ONLY_PAGE_SIZE)
-  return {
-    data: pageData,
-    total: allWithScore.length,
-    page: pageNum,
-    limit: ISSUES_ONLY_PAGE_SIZE,
-  }
-}
-
 /**
  * Proxy GET /api/scans to the jobs-server scans API.
- * Query params: org_id (optional), page (1-based), limit (default 20, max 100).
- * When issues_only=true: query param limit (default 100) caps how many scans with finding_score are fetched; 100 per UI page.
+ * Query params: org_id (optional, single ID or comma-separated like assets), page (1-based), limit.
+ * When has_findings=true: forwarded to jobs-server as has_findings=true (Findings list); limit defaults to 100, max 100.
+ * Otherwise: limit defaults to 20, max 100.
  * Returns { data, total, page, limit }.
  */
 export async function GET(request: NextRequest) {
   const { searchParams } = request.nextUrl
   const orgIdRaw = searchParams.get('org_id') ?? ''
-  const orgIdNum = orgIdRaw === '' ? NaN : Number(orgIdRaw)
-  const orgIdValid = Number.isInteger(orgIdNum) ? String(orgIdNum) : null
-  const issuesOnly = searchParams.get('issues_only') === 'true' || searchParams.get('issues_only') === '1'
+  const orgIdQuery = normalizeOrgIdQueryParam(orgIdRaw)
+  const hasFindings =
+    searchParams.get('has_findings') === 'true' || searchParams.get('has_findings') === '1'
 
   const includeInternalFields = isInternalRequest(request)
 
-  if (issuesOnly) {
-    try {
-      const pageRaw = searchParams.get('page') ?? '1'
-      const page = Math.max(1, parseInt(pageRaw, 10) || 1)
-      const limitRaw = searchParams.get('limit') ?? String(DEFAULT_QUERY_LIMIT)
-      const queryLimit = Math.max(1, Math.min(500, parseInt(limitRaw, 10) || DEFAULT_QUERY_LIMIT))
-      const body = await fetchIssuesOnlyPage(request, orgIdValid, page, queryLimit, includeInternalFields)
-      return NextResponse.json(body, {
-        status: 200,
-        headers: { 'Cache-Control': 'public, s-maxage=60, stale-while-revalidate=120' },
-      })
-    } catch (err: unknown) {
-      console.error('[api/scans] issues_only fetch error:', err)
-      return NextResponse.json(
-        { error: err instanceof Error ? err.message : 'Failed to fetch issues' },
-        { status: 500 }
-      )
-    }
-  }
-
   const pageRaw = searchParams.get('page') ?? '1'
-  const limitRaw = searchParams.get('limit') ?? '20'
+  const limitRaw = searchParams.get('limit') ?? (hasFindings ? '100' : '20')
   const page = Math.max(1, parseInt(pageRaw, 10) || 1)
-  const limit = Math.min(100, Math.max(1, parseInt(limitRaw, 10) || 20))
+  const limit = Math.min(100, Math.max(1, parseInt(limitRaw, 10) || (hasFindings ? 100 : 20)))
 
   const base = getScansBaseUrl()
   const path = base.replace(/\/$/, '') + '/scans'
   const params = new URLSearchParams()
-  if (orgIdValid != null) params.set('org_id', orgIdValid)
+  if (orgIdQuery != null) params.set('org_id', orgIdQuery)
   params.set('page', String(page))
   params.set('limit', String(limit))
+  if (hasFindings) params.set('has_findings', 'true')
   const url = `${path}?${params.toString()}`
 
   try {

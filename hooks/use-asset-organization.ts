@@ -22,18 +22,21 @@ export function useAssetOrganization(
 ): UseAssetOrganizationReturn {
   const { defaultOrgId } = options
   const { selectedOrganization, organizations } = useOrganizations()
-  const { selectedOrganizations: selectedOrgIds } = useCubeSightUI()
+  const { selectedOrganizations: selectedOrgIds, explicitAllOrganizations } = useCubeSightUI()
   const [selectedOrgForAsset, setSelectedOrgForAsset] = useState<string>(defaultOrgId || "")
 
-  // Check if "All organizations" is selected
-  const isAllSelected = selectedOrgIds.length === 0 && organizations.length > 0
+  const isAllSelected = explicitAllOrganizations && organizations.length > 0
 
   // Get organizations to show in dropdown
   const organizationsForDropdown = useMemo(() => {
     if (isAllSelected) {
       return organizations
     } else if (selectedOrgIds.length > 0) {
-      return organizations.filter((org) => selectedOrgIds.includes(org.id))
+      return organizations.filter(
+        (org) =>
+          (org.numericId != null && selectedOrgIds.includes(org.numericId)) ||
+          selectedOrgIds.some((id) => String(org.id) === String(id)),
+      )
     } else if (selectedOrganization) {
       return [selectedOrganization]
     }
