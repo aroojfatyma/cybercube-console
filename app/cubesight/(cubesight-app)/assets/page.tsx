@@ -591,6 +591,13 @@ export default function AssetsPage() {
   const [profileUserType, setProfileUserType] = useState<string | null>(null)
 
   useEffect(() => {
+    document.documentElement.classList.add("asset-stable-scroll")
+    return () => {
+      document.documentElement.classList.remove("asset-stable-scroll")
+    }
+  }, [])
+
+  useEffect(() => {
     let cancelled = false
     apiClient.get<{ userType?: string }>("/auth/profile").then((res) => {
       if (cancelled || res.error) return
