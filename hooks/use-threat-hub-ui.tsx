@@ -12,6 +12,7 @@ import {
 } from "react"
 
 const SHARED_SELECTED_ORGS_STORAGE_KEY = "shared.selectedOrganizations"
+const EXPLICIT_ALL_ORGS_STORAGE_KEY = "shared.cubesightExplicitAllOrganizations"
 
 function normalizeToNumberIds(parsed: unknown): number[] {
   if (!Array.isArray(parsed)) return []
@@ -50,18 +51,22 @@ export function ThreatHubUIProvider({ children }: { children: ReactNode }) {
     }
   }, [])
 
-  // Persist selected organizations to localStorage
+  // Persist selected organizations to localStorage (clear CubeSight explicit-all flag when we write ids or empty)
   useEffect(() => {
     if (typeof window === "undefined") return
     if (selectedOrganizations.length > 0) {
       window.localStorage.setItem(SHARED_SELECTED_ORGS_STORAGE_KEY, JSON.stringify(selectedOrganizations))
+      window.localStorage.removeItem(EXPLICIT_ALL_ORGS_STORAGE_KEY)
     } else {
       window.localStorage.removeItem(SHARED_SELECTED_ORGS_STORAGE_KEY)
+      window.localStorage.removeItem(EXPLICIT_ALL_ORGS_STORAGE_KEY)
     }
-    
-    window.dispatchEvent(new CustomEvent("organizations-selection-changed", {
-      detail: { selectedOrganizations },
-    }))
+
+    window.dispatchEvent(
+      new CustomEvent("organizations-selection-changed", {
+        detail: { selectedOrganizations, explicitAllOrganizations: false },
+      }),
+    )
   }, [selectedOrganizations])
 
   // Listen for storage changes from other tabs/windows
