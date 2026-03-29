@@ -1,6 +1,15 @@
 "use client"
 
-import { createContext, type ReactNode, useContext, useMemo, useState, useEffect, useCallback } from "react"
+import {
+  createContext,
+  type ReactNode,
+  useContext,
+  useMemo,
+  useState,
+  useEffect,
+  useLayoutEffect,
+  useCallback,
+} from "react"
 
 const SHARED_SELECTED_ORGS_STORAGE_KEY = "shared.selectedOrganizations"
 
@@ -23,8 +32,9 @@ export function ThreatHubUIProvider({ children }: { children: ReactNode }) {
   const [selectedOrganizations, setSelectedOrganizations] = useState<number[]>([])
   const [hasHydratedSelectedOrganizations, setHasHydratedSelectedOrganizations] = useState(false)
 
-  // Load persisted selected organizations from localStorage on mount (same key as CubeSight)
-  useEffect(() => {
+  // useLayoutEffect so state updates before the persist useEffect runs (same key as CubeSight).
+  // Otherwise persist sees [] once and removeItem wipes storage before hydration setState applies.
+  useLayoutEffect(() => {
     if (typeof window === "undefined") return
     try {
       const stored = window.localStorage.getItem(SHARED_SELECTED_ORGS_STORAGE_KEY)

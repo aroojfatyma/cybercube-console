@@ -1,6 +1,15 @@
 "use client"
 
-import { createContext, type ReactNode, useContext, useMemo, useState, useEffect, useCallback } from "react"
+import {
+  createContext,
+  type ReactNode,
+  useContext,
+  useMemo,
+  useState,
+  useEffect,
+  useLayoutEffect,
+  useCallback,
+} from "react"
 
 const SHARED_SELECTED_ORGS_STORAGE_KEY = "shared.selectedOrganizations"
 
@@ -21,8 +30,10 @@ const CubeSightUIContext = createContext<CubeSightUIContextValue | undefined>(un
 export function CubeSightUIProvider({ children }: { children: ReactNode }) {
   const [selectedOrganizations, setSelectedOrganizations] = useState<number[]>([])
 
-  // Load persisted selected organizations from localStorage on mount
-  useEffect(() => {
+  // Hydrate from localStorage before passive effects run. If this were useEffect, the persist
+  // effect below would run in the same flush with stale [] and removeItem — clearing storage
+  // before setState applied (worse under Strict Mode), so Assets counts fetch with no org filter.
+  useLayoutEffect(() => {
     if (typeof window === "undefined") return
     try {
       const stored = window.localStorage.getItem(SHARED_SELECTED_ORGS_STORAGE_KEY)
