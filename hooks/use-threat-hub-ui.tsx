@@ -1,18 +1,8 @@
 "use client"
 
-import {
-  createContext,
-  type ReactNode,
-  useContext,
-  useMemo,
-  useState,
-  useEffect,
-  useLayoutEffect,
-  useCallback,
-} from "react"
+import { createContext, type ReactNode, useContext, useMemo, useState, useEffect, useCallback } from "react"
 
 const SHARED_SELECTED_ORGS_STORAGE_KEY = "shared.selectedOrganizations"
-const EXPLICIT_ALL_ORGS_STORAGE_KEY = "shared.cubesightExplicitAllOrganizations"
 
 function normalizeToNumberIds(parsed: unknown): number[] {
   if (!Array.isArray(parsed)) return []
@@ -33,9 +23,8 @@ export function ThreatHubUIProvider({ children }: { children: ReactNode }) {
   const [selectedOrganizations, setSelectedOrganizations] = useState<number[]>([])
   const [hasHydratedSelectedOrganizations, setHasHydratedSelectedOrganizations] = useState(false)
 
-  // useLayoutEffect so state updates before the persist useEffect runs (same key as CubeSight).
-  // Otherwise persist sees [] once and removeItem wipes storage before hydration setState applies.
-  useLayoutEffect(() => {
+  // Load persisted selected organizations from localStorage on mount (same key as CubeSight)
+  useEffect(() => {
     if (typeof window === "undefined") return
     try {
       const stored = window.localStorage.getItem(SHARED_SELECTED_ORGS_STORAGE_KEY)
@@ -51,22 +40,18 @@ export function ThreatHubUIProvider({ children }: { children: ReactNode }) {
     }
   }, [])
 
-  // Persist selected organizations to localStorage (clear CubeSight explicit-all flag when we write ids or empty)
+  // Persist selected organizations to localStorage
   useEffect(() => {
     if (typeof window === "undefined") return
     if (selectedOrganizations.length > 0) {
       window.localStorage.setItem(SHARED_SELECTED_ORGS_STORAGE_KEY, JSON.stringify(selectedOrganizations))
-      window.localStorage.removeItem(EXPLICIT_ALL_ORGS_STORAGE_KEY)
     } else {
       window.localStorage.removeItem(SHARED_SELECTED_ORGS_STORAGE_KEY)
-      window.localStorage.removeItem(EXPLICIT_ALL_ORGS_STORAGE_KEY)
     }
-
-    window.dispatchEvent(
-      new CustomEvent("organizations-selection-changed", {
-        detail: { selectedOrganizations, explicitAllOrganizations: false },
-      }),
-    )
+    
+    window.dispatchEvent(new CustomEvent("organizations-selection-changed", {
+      detail: { selectedOrganizations },
+    }))
   }, [selectedOrganizations])
 
   // Listen for storage changes from other tabs/windows
