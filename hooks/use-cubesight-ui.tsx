@@ -11,6 +11,7 @@ import {
   useCallback,
   useRef,
 } from "react"
+import { useOrganizations } from "@/hooks/use-organizations"
 
 const SHARED_SELECTED_ORGS_STORAGE_KEY = "shared.selectedOrganizations"
 /** When true, empty multi-select means user chose "All organizations"; otherwise we sync with primary org (Redux). */
@@ -33,6 +34,7 @@ type CubeSightUIContextValue = {
 const CubeSightUIContext = createContext<CubeSightUIContextValue | undefined>(undefined)
 
 export function CubeSightUIProvider({ children }: { children: ReactNode }) {
+  const { selectedOrganization } = useOrganizations()
   const [selectedOrganizations, setSelectedOrganizationsState] = useState<number[]>([])
   const [explicitAllOrganizations, setExplicitAllOrganizations] = useState(false)
   const hasHydratedRef = useRef(false)
@@ -64,6 +66,21 @@ export function CubeSightUIProvider({ children }: { children: ReactNode }) {
       hasHydratedRef.current = true
     }
   }, [])
+
+  // After LS hydrate, align header multi-select with Redux primary org when we have no explicit ids and
+  // the user did not choose "All organizations". Otherwise the trigger shows "All organizations" for []
+  // while the rest of the app still reflects selectedOrganization (hash) from Redux.
+  useEffect(() => {
+    if (typeof window === "undefined") return
+    if (!hasHydratedRef.current) return
+    if (explicitAllOrganizations) return
+    if (selectedOrganizations.length > 0) return
+
+    const n = selectedOrganization?.numericId
+    if (typeof n === "number" && Number.isFinite(n)) {
+      setSelectedOrganizationsState([n])
+    }
+  }, [selectedOrganization?.numericId, explicitAllOrganizations, selectedOrganizations.length])
 
   // Persist selected organizations to localStorage (skip until hydrate finished — avoids wiping keys on first paint)
   useEffect(() => {
