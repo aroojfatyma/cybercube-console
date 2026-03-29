@@ -180,15 +180,25 @@ export async function GET(request: NextRequest) {
       ...requestedNumericIds.filter((id) => subscriptionSet.has(String(id).toLowerCase().trim())),
     ]
     const useOrgFilter = orgFilterIds.length > 0
-    const scansOrgIdForRequest = requestedNumericIds.length === 1 ? requestedNumericIds[0] : requestedOrgIds.length === 1 && Number.isInteger(Number(requestedOrgIds[0])) ? requestedOrgIds[0] : ''
+    /** Jobs-server accepts comma-separated org ids (same as Findings). Prefer numeric list from org_id_numeric. */
+    const scansOrgIdForRequest =
+      requestedNumericIds.length > 0
+        ? requestedNumericIds.join(',')
+        : requestedOrgIds.length === 1 && Number.isInteger(Number(requestedOrgIds[0]))
+          ? requestedOrgIds[0]
+          : ''
     let scans: ScanLike[] = []
     let totalScansFromApi = 0
     try {
       let page = 1
-      let hasMore = true
       const maxPages = 50
-      while (hasMore && page <= maxPages) {
-        const query = new URLSearchParams({ page: String(page), limit: String(limitPerPage) })
+      let cumulativeRaw = 0
+      while (page <= maxPages) {
+        const query = new URLSearchParams({
+          page: String(page),
+          limit: String(limitPerPage),
+          has_findings: 'true',
+        })
         if (scansOrgIdForRequest) query.set('org_id', scansOrgIdForRequest)
         const scansRes = await fetch(`${scansBase}/scans?${query.toString()}`, {
           method: 'GET',
@@ -199,20 +209,22 @@ export async function GET(request: NextRequest) {
         const rawList = parseScansResponse(scansJson)
         const paginatedTotal = typeof (scansJson as { total?: number }).total === 'number' ? (scansJson as { total: number }).total : rawList.length
         if (page === 1) totalScansFromApi = paginatedTotal
+        cumulativeRaw += rawList.length
+
         if (subscriptionOrgIds.length === 0) {
           scans = []
-          hasMore = false
-        } else if (useOrgFilter) {
-          const filtered = rawList.filter((s) => itemBelongsToOrgIds(s as Record<string, unknown>, orgFilterIds))
-          scans = page === 1 ? filtered : [...scans, ...filtered]
-          hasMore = rawList.length === limitPerPage && scans.length < totalScansFromApi
-        } else {
-          const filtered = rawList.filter((s) => itemBelongsToOrgIds(s as Record<string, unknown>, subscriptionOrgIds))
-          scans = page === 1 ? filtered : [...scans, ...filtered]
-          hasMore = rawList.length === limitPerPage && scans.length < totalScansFromApi
+          break
         }
+
+        const filtered = useOrgFilter
+          ? rawList.filter((s) => itemBelongsToOrgIds(s as Record<string, unknown>, orgFilterIds))
+          : rawList.filter((s) => itemBelongsToOrgIds(s as Record<string, unknown>, subscriptionOrgIds))
+
+        scans = page === 1 ? filtered : [...scans, ...filtered]
+
+        if (rawList.length === 0) break
+        if (cumulativeRaw >= totalScansFromApi) break
         page++
-        if (rawList.length < limitPerPage) hasMore = false
       }
     } catch (err) {
       console.error('[api/dashboard] scans fetch failed:', err)
