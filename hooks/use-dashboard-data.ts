@@ -20,9 +20,9 @@ export type { DashboardData } from "@/store/slices/dashboardSlice"
 export type { DashboardAssetCounts, KeyMetrics, SeverityCounts } from "@/store/slices/dashboardSlice"
 
 /**
- * Fetches all dashboard data from a single GET /api/dashboard endpoint via Redux.
- * Data is restricted to the user's subscription organizations only.
- * Dispatches fetchDashboardData(orgKey) when orgKey changes; uses cached data when fresh.
+ * Fetches dashboard data via Redux: parallel GET /api/dashboard/assets and /api/dashboard/issues
+ * (same org query as before). Data is restricted to the user's subscription organizations.
+ * Dispatches fetchDashboardData when orgKey changes; uses cached data when fresh.
  */
 export function useDashboardData(): {
   data: DashboardData
