@@ -114,19 +114,36 @@ export const fetchDashboardData = createAsyncThunk<
       if (orgKey) params.set('org_id', orgKey)
       if (orgKeyNumeric) params.set('org_id_numeric', orgKeyNumeric)
       const qs = params.toString()
-      const url = qs ? `/api/dashboard?${qs}` : '/api/dashboard'
+      const suffix = qs ? `?${qs}` : ''
       const token = getState().auth?.token ?? null
       const headers: HeadersInit = { Accept: 'application/json' }
       if (token) (headers as Record<string, string>)['Authorization'] = `Bearer ${token}`
-      const res = await fetch(url, { method: 'GET', headers, credentials: 'include' })
-      const json = await res.json().catch(() => ({}))
-      if (!res.ok) throw new Error((json as { error?: string })?.error ?? 'Failed to load dashboard')
+      const fetchOpts: RequestInit = { method: 'GET', headers, credentials: 'include' }
+      const [assetsRes, issuesRes] = await Promise.all([
+        fetch(`/api/dashboard/assets${suffix}`, fetchOpts),
+        fetch(`/api/dashboard/issues${suffix}`, fetchOpts),
+      ])
+      const assetsJson = await assetsRes.json().catch(() => ({}))
+      const issuesJson = await issuesRes.json().catch(() => ({}))
+      if (!assetsRes.ok) {
+        throw new Error(
+          (assetsJson as { error?: string })?.error ?? 'Failed to load dashboard asset counts'
+        )
+      }
+      if (!issuesRes.ok) {
+        throw new Error(
+          (issuesJson as { error?: string })?.error ?? 'Failed to load dashboard issue metrics'
+        )
+      }
       return {
-        assetCounts: (json as { assetCounts?: DashboardAssetCounts }).assetCounts ?? defaultAssetCounts,
-        keyMetrics: (json as { keyMetrics?: KeyMetrics }).keyMetrics ?? defaultKeyMetrics,
-        severityCounts: (json as { severityCounts?: SeverityCounts }).severityCounts ?? defaultSeverityCounts,
-        issueTypeCounts: (json as { issueTypeCounts?: Record<string, number> }).issueTypeCounts ?? {},
-        totalIssues: Number((json as { totalIssues?: number }).totalIssues) ?? 0,
+        assetCounts:
+          (assetsJson as { assetCounts?: DashboardAssetCounts }).assetCounts ?? defaultAssetCounts,
+        keyMetrics: (issuesJson as { keyMetrics?: KeyMetrics }).keyMetrics ?? defaultKeyMetrics,
+        severityCounts:
+          (issuesJson as { severityCounts?: SeverityCounts }).severityCounts ?? defaultSeverityCounts,
+        issueTypeCounts:
+          (issuesJson as { issueTypeCounts?: Record<string, number> }).issueTypeCounts ?? {},
+        totalIssues: Number((issuesJson as { totalIssues?: number }).totalIssues) ?? 0,
       }
     })()
     inFlightByOrgKey.set(orgKey, promise)

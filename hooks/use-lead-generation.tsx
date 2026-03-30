@@ -1,7 +1,8 @@
 "use client"
 
-import { useState, useEffect, useCallback, useRef } from "react"
+import { useState, useEffect, useCallback, useMemo, useRef } from "react"
 import { useOrganizations } from "@/hooks/use-organizations"
+import { useCurrentUserProfile } from "@/hooks/use-current-user-profile"
 import { useThreatHubUI } from "@/hooks/use-threat-hub-ui"
 import { apiClient } from "@/lib/api-client"
 import { extractArrayData } from "@/lib/api-utils"
@@ -47,6 +48,7 @@ type WorkspaceFetchOptions = {
 export function useLeadGeneration(options?: WorkspaceFetchOptions) {
   const { organizations } = useOrganizations()
   const { selectedOrganizations } = useThreatHubUI()
+  const { isInternalUser, isLoading: isProfileLoading } = useCurrentUserProfile()
   const [findings, setFindings] = useState<LeadGenerationFinding[]>([])
   const [totalItems, setTotalItems] = useState(0)
   const [isLoading, setIsLoading] = useState(false)
@@ -54,6 +56,16 @@ export function useLeadGeneration(options?: WorkspaceFetchOptions) {
   const fetchingRef = useRef(false)
   const hasInitializedFromStorage = useRef(false)
   const { useNumericOrgIdInGet } = useWorkspaceApiOptions()
+  const shouldUseUnscopedAllOrganizations =
+    selectedOrganizations.length === 0 && options?.enabled === true && isInternalUser
+  const effectiveOrgIdsToFetch = useMemo(() => {
+    if (selectedOrganizations.length > 0) return getOrgIdsToFetch(organizations, selectedOrganizations)
+    if (options?.enabled && !isInternalUser) {
+      if (isProfileLoading) return []
+      return organizations.map((organization) => organization.id).filter((organizationId): organizationId is string => Boolean(organizationId))
+    }
+    return getOrgIdsToFetch(organizations, selectedOrganizations)
+  }, [selectedOrganizations, organizations, options?.enabled, isInternalUser, isProfileLoading])
 
   // Fetch lead generation data from API
   const fetchLeadGeneration = useCallback(async (force: boolean = false) => {
@@ -70,7 +82,7 @@ export function useLeadGeneration(options?: WorkspaceFetchOptions) {
     }
 
     // When none selected (header "All organizations"): fetch all orgs. Otherwise use selected.
-    const orgsToFetch = getOrgIdsToFetch(organizations, selectedOrganizations)
+    const orgsToFetch = effectiveOrgIdsToFetch
     if (orgsToFetch.length === 0) return
     fetchingRef.current = true
     setIsLoading(true)
@@ -79,7 +91,7 @@ export function useLeadGeneration(options?: WorkspaceFetchOptions) {
     try {
       let allFindings: any[] = []
 
-      if (selectedOrganizations.length === 0 && options?.enabled) {
+      if (shouldUseUnscopedAllOrganizations) {
         const page = options.currentPage ?? 1
         const limit = options.itemsPerPage ?? 10
         const response = await apiClient.get<any>(`/incidents/lead-generation?page=${page}&limit=${limit}`, undefined, true)
@@ -262,7 +274,7 @@ export function useLeadGeneration(options?: WorkspaceFetchOptions) {
       setIsLoading(false)
       fetchingRef.current = false
     }
-  }, [selectedOrganizations, organizations, options, useNumericOrgIdInGet])
+  }, [selectedOrganizations, organizations, options, useNumericOrgIdInGet, effectiveOrgIdsToFetch, shouldUseUnscopedAllOrganizations])
 
   // Fetch when organization is selected or organizations are loaded
   useEffect(() => {

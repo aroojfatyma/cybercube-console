@@ -2,7 +2,6 @@
 
 import { useEffect, useMemo, useState, useCallback, useRef } from "react"
 import { useTheme } from "next-themes"
-import { apiClient } from "@/lib/api-client"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
@@ -12,6 +11,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { useToast } from "@/components/ui/use-toast"
 import { CubeXLeaksTabs } from "@/components/cubex-leaks-tabs"
 import { Progress } from "@/components/ui/progress"
+import { useCurrentUserProfile } from "@/hooks/use-current-user-profile"
 import { useThreatHubUI } from "@/hooks/use-threat-hub-ui"
 import { useOrganizations } from "@/hooks/use-organizations"
 import { getOrgIdsToFetch } from "@/lib/cubex-org-ids"
@@ -40,24 +40,28 @@ export default function LeaksPage() {
   const { theme } = useTheme()
   const { selectedOrganizations } = useThreatHubUI()
   const { organizations } = useOrganizations()
-  const [profileUserType, setProfileUserType] = useState<string | null>(null)
-  useEffect(() => {
-    let cancelled = false
-    apiClient.get<{ userType?: string }>("/auth/profile").then((res) => {
-      if (cancelled || res.error) return
-      setProfileUserType((res.data as { userType?: string })?.userType ?? null)
-    })
-    return () => { cancelled = true }
-  }, [])
-  const isInternalUser = profileUserType != null && String(profileUserType).toLowerCase() === "internal"
+  const { isInternalUser, isLoading: isProfileLoading } = useCurrentUserProfile()
   const canRescanLeaks = isInternalUser
-  const useAllOrgReadMode = selectedOrganizations.length === 0
+  const useAllOrgReadMode = selectedOrganizations.length === 0 && isInternalUser
 
   // When none selected (header "All organizations"): fetch all orgs. Otherwise use selected.
-  const orgsToFetch = useMemo(
-    () => getOrgIdsToFetch(organizations, selectedOrganizations),
-    [organizations, selectedOrganizations]
-  )
+  const orgsToFetch = useMemo(() => {
+    if (selectedOrganizations.length > 0) {
+      return getOrgIdsToFetch(organizations, selectedOrganizations)
+    }
+
+    if (isInternalUser) {
+      return getOrgIdsToFetch(organizations, selectedOrganizations)
+    }
+
+    if (isProfileLoading) {
+      return []
+    }
+
+    return organizations
+      .map((organization) => organization.id)
+      .filter((organizationId): organizationId is string => Boolean(organizationId))
+  }, [isInternalUser, isProfileLoading, organizations, selectedOrganizations])
 
   // State for data
   const [logs, setLogs] = useState<InfostealerLog[]>([])

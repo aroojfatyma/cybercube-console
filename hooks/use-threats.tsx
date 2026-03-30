@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from "react"
 import { useOrganizations } from "@/hooks/use-organizations"
 import { useThreatHubUI } from "@/hooks/use-threat-hub-ui"
+import { useCurrentUserProfile } from "@/hooks/use-current-user-profile"
 import { apiClient } from "@/lib/api-client"
 import { extractArrayData } from "@/lib/api-utils"
 import { getOrgIdsToFetch } from "@/lib/cubex-org-ids"
@@ -209,6 +210,7 @@ function buildAllOrganizationsThreatsEndpoint(params: {
 export function useThreats(hookOptions?: UseThreatsOptions) {
   const { organizations } = useOrganizations()
   const { selectedOrganizations, hasHydratedSelectedOrganizations } = useThreatHubUI()
+  const { isInternalUser, isLoading: isProfileLoading } = useCurrentUserProfile()
   const [incidents, setIncidents] = useState<Incident[]>([])
   const [totalItems, setTotalItems] = useState(0)
   const [isLoading, setIsLoading] = useState(false)
@@ -216,10 +218,39 @@ export function useThreats(hookOptions?: UseThreatsOptions) {
   const latestRequestIdRef = useRef(0)
   const inFlightScopeKeyRef = useRef<string | null>(null)
   const previousScopeKeyRef = useRef("")
+  const isAllOrganizationsMode = selectedOrganizations.length === 0
   const shouldUseUnscopedAllOrganizations =
-    hookOptions?.enableUnscopedAllOrganizations === true && selectedOrganizations.length === 0
+    hookOptions?.enableUnscopedAllOrganizations === true && isAllOrganizationsMode && isInternalUser
+  const effectiveOrgIdsToFetch = useMemo(() => {
+    if (!hasHydratedSelectedOrganizations || organizations.length === 0) {
+      return []
+    }
+
+    if (selectedOrganizations.length > 0) {
+      return getOrgIdsToFetch(organizations, selectedOrganizations)
+    }
+
+    if (hookOptions?.enableUnscopedAllOrganizations === true && !isInternalUser) {
+      return organizations
+        .map((organization) => organization.id)
+        .filter((organizationId): organizationId is string => Boolean(organizationId))
+    }
+
+    return getOrgIdsToFetch(organizations, selectedOrganizations)
+  }, [
+    hasHydratedSelectedOrganizations,
+    hookOptions?.enableUnscopedAllOrganizations,
+    isInternalUser,
+    organizations,
+    selectedOrganizations,
+  ])
+
   const currentScopeKey = useMemo(() => {
     if (organizations.length === 0 || !hasHydratedSelectedOrganizations) {
+      return ""
+    }
+
+    if (hookOptions?.enableUnscopedAllOrganizations === true && isAllOrganizationsMode && isProfileLoading) {
       return ""
     }
 
@@ -228,17 +259,19 @@ export function useThreats(hookOptions?: UseThreatsOptions) {
       return `all:${queryKey}`
     }
 
-    const orgsToFetch = getOrgIdsToFetch(organizations, selectedOrganizations)
-    if (orgsToFetch.length === 0) {
+    if (effectiveOrgIdsToFetch.length === 0) {
       return ""
     }
 
-    return `scoped:${getThreatsCacheKey(orgsToFetch)}`
+    return `scoped:${getThreatsCacheKey(effectiveOrgIdsToFetch)}`
   }, [
+    effectiveOrgIdsToFetch,
     organizations,
     hasHydratedSelectedOrganizations,
     hookOptions?.allOrganizationsQueryParams,
-    selectedOrganizations,
+    hookOptions?.enableUnscopedAllOrganizations,
+    isAllOrganizationsMode,
+    isProfileLoading,
     shouldUseUnscopedAllOrganizations,
   ])
 
@@ -330,8 +363,9 @@ export function useThreats(hookOptions?: UseThreatsOptions) {
         setTotalItems(total)
       } else {
         // Determine which organizations to fetch threats for
-        // When none selected (header "All organizations"): fetch the current legacy org resolution.
-        const orgsToFetch = getOrgIdsToFetch(organizations, selectedOrganizations)
+        // For client users in all-org mode, mimic explicit multi-org selection
+        // by fetching each organization already available in their scoped org list.
+        const orgsToFetch = effectiveOrgIdsToFetch
         cacheKey = getThreatsCacheKey(orgsToFetch)
 
         if (orgsToFetch.length === 0) {
@@ -517,7 +551,7 @@ export function useThreats(hookOptions?: UseThreatsOptions) {
     }
   }, [
     currentScopeKey,
-    selectedOrganizations,
+    effectiveOrgIdsToFetch,
     organizations,
     hasHydratedSelectedOrganizations,
     shouldUseUnscopedAllOrganizations,
@@ -573,15 +607,14 @@ export function useThreats(hookOptions?: UseThreatsOptions) {
       return
     }
 
-    const orgsToFetch = getOrgIdsToFetch(organizations, selectedOrganizations)
-    const cacheKey = getThreatsCacheKey(orgsToFetch)
+    const cacheKey = getThreatsCacheKey(effectiveOrgIdsToFetch)
     const cachedIncidents = readThreatsCache(cacheKey)
 
     if (cachedIncidents && cachedIncidents.length > 0) {
       setIncidents(cachedIncidents)
       setTotalItems(cachedIncidents.length)
     }
-  }, [selectedOrganizations, organizations, hasHydratedSelectedOrganizations, shouldUseUnscopedAllOrganizations, currentScopeKey])
+  }, [effectiveOrgIdsToFetch, organizations, hasHydratedSelectedOrganizations, shouldUseUnscopedAllOrganizations, currentScopeKey])
 
   // Fetch threats only after organizations are ready and the Threat Hub org selection
   // has finished hydrating from localStorage. This prevents refresh-time fetches from
