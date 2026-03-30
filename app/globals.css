@@ -500,6 +500,11 @@
   html {
     @apply h-full;
   }
+  /* Enable stable page scrollbar only on routes that need it (e.g. assets) */
+  html.asset-stable-scroll {
+    scrollbar-gutter: stable;
+    overflow-y: scroll;
+  }
   
   /* Responsive utilities */
   .container-responsive {
@@ -716,28 +721,48 @@
   display: none;
 }
 
-/* Scrollbar without arrow buttons (sidebar nav) */
-.scrollbar-no-arrows::-webkit-scrollbar-button {
+/* Scrollbar without arrow buttons: sidebar + document (html and/or body — browser-dependent) */
+.scrollbar-no-arrows::-webkit-scrollbar-button,
+html::-webkit-scrollbar-button,
+body::-webkit-scrollbar-button {
   display: none;
   width: 0;
   height: 0;
 }
-.scrollbar-no-arrows {
+.scrollbar-no-arrows,
+html,
+body {
   scrollbar-width: thin;
   scrollbar-color: var(--border) transparent;
 }
-.scrollbar-no-arrows::-webkit-scrollbar {
+.scrollbar-no-arrows::-webkit-scrollbar,
+html::-webkit-scrollbar,
+body::-webkit-scrollbar {
   width: 8px;
 }
-.scrollbar-no-arrows::-webkit-scrollbar-track {
+.scrollbar-no-arrows::-webkit-scrollbar-track,
+html::-webkit-scrollbar-track,
+body::-webkit-scrollbar-track {
   background: transparent;
 }
-.scrollbar-no-arrows::-webkit-scrollbar-thumb {
+.scrollbar-no-arrows::-webkit-scrollbar-thumb,
+html::-webkit-scrollbar-thumb,
+body::-webkit-scrollbar-thumb {
   background: var(--border);
   border-radius: 4px;
 }
-.scrollbar-no-arrows::-webkit-scrollbar-thumb:hover {
+.scrollbar-no-arrows::-webkit-scrollbar-thumb:hover,
+html::-webkit-scrollbar-thumb:hover,
+body::-webkit-scrollbar-thumb:hover {
   background: var(--muted-foreground);
+}
+
+/* Prevent right-shift when Radix Select opens and locks body scroll */
+@supports selector(body:has(*)) {
+  body[data-scroll-locked]:has([data-slot="select-content"]) {
+    margin-right: 0 !important;
+    padding-right: 0 !important;
+  }
 }
 
 /* Dashboard cards - exact copy from modern-dashboard-animation */

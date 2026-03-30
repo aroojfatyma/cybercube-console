@@ -19,6 +19,7 @@ import Link from "next/link"
 import { useRouter, useSearchParams } from "next/navigation"
 import { useCubeSightUI } from "@/hooks/use-cubesight-ui"
 import { useOrganizations } from "@/hooks/use-organizations"
+import { usePermissions } from "@/hooks/use-permissions"
 import { useAppDispatch, useAppSelector } from "@/store/hooks"
 import {
   fetchScans,
@@ -41,20 +42,19 @@ import {
   closeDeleteModal,
   setDeleteError,
   setDeleteLoading,
-  setProfileUserType,
   setOrgKey,
   removeScansByIds,
   setScansAndTotal,
   updateScanSeverity,
 } from "@/store/slices/issuesSlice"
 import { store } from "@/store"
-import { apiClient } from "@/lib/api-client"
 import { cn } from "@/lib/utils"
 import type { Scan } from "./types"
 import { clearCachedScans, getCachedScansOrDeriveFromAll, setCachedScans } from "./scans-cache"
 import { DeleteConfirmationModal } from "@/components/shared/delete-confirmation-modal"
 import { toast } from "sonner"
 import { scanHasScore } from "./utils"
+import { getFindingsOrgQueryKey } from "@/lib/cubesight-findings-org"
 
 const SEVERITY_OPTIONS = ["All", "Critical", "High", "Medium", "Low", "Informational"] as const
 const SEVERITY_DROPDOWN_OPTIONS = ["Critical", "High", "Medium", "Low", "Informational"] as const
@@ -89,14 +89,20 @@ export default function IssuesPage() {
     if (s === "info") return <Badge variant="secondary">Info</Badge>
     return <Badge variant="outline">{severity}</Badge>
   }
+  /** Sorted comma-separated numeric org IDs for API + cache (assets-style); empty = all orgs. */
   const orgKey = useMemo(() => {
-    if (selectedOrganizations.length !== 1) return ""
-    const selectedId = selectedOrganizations[0]
-    const org = organizations.find(
-      (o) => o.numericId === selectedId || String(o.id) === String(selectedId)
-    )
-    const num = org?.numericId ?? (typeof selectedId === "number" && Number.isFinite(selectedId) ? selectedId : null)
-    return num != null && Number.isFinite(num) ? String(num) : ""
+    if (selectedOrganizations.length === 0) return ""
+    const seen = new Set<number>()
+    for (const selectedId of selectedOrganizations) {
+      const org = organizations.find(
+        (o) => o.numericId === selectedId || String(o.id) === String(selectedId)
+      )
+      const num =
+        org?.numericId ??
+        (typeof selectedId === "number" && Number.isFinite(selectedId) ? selectedId : NaN)
+      if (Number.isInteger(num) && num >= 1) seen.add(num)
+    }
+    return [...seen].sort((a, b) => a - b).join(",")
   }, [selectedOrganizations, organizations])
 
   const orgNameMap = useMemo(() => {
@@ -155,9 +161,15 @@ export default function IssuesPage() {
     [orgNameMap]
   )
 
-  // Organization-based view: one org selected → show that org's name; otherwise "All organizations"
-  const selectedOrgName = orgKey ? getOrgName(orgKey) : null
-  const organizationContextLabel = selectedOrgName ? `Findings for ${selectedOrgName}` : "Findings · Your organizations"
+  const organizationContextLabel = useMemo(() => {
+    if (selectedOrganizations.length === 0) return "Findings · Your organizations"
+    const ids = orgKey.split(",").filter(Boolean)
+    if (ids.length === 1) {
+      const name = orgNameMap.get(ids[0]) ?? orgNameMap.get(String(Number(ids[0]))) ?? "—"
+      return name !== "—" ? `Findings for ${name}` : `Findings for organization ${ids[0]}`
+    }
+    return `Findings for ${ids.length} selected organizations`
+  }, [orgKey, orgNameMap, selectedOrganizations.length])
 
   const dispatch = useAppDispatch()
   const scans = useAppSelector((s) => s.issues.scans)
@@ -183,7 +195,8 @@ export default function IssuesPage() {
   const deleteTargetIds = useAppSelector((s) => s.issues.deleteTargetIds)
   const deleteLoading = useAppSelector((s) => s.issues.deleteLoading)
   const deleteError = useAppSelector((s) => s.issues.deleteError)
-  const profileUserType = useAppSelector((s) => s.issues.profileUserType)
+
+  const { isInternal: isInternalUser } = usePermissions()
 
   const organizationsRef = useRef(organizations)
   organizationsRef.current = organizations
@@ -305,27 +318,16 @@ export default function IssuesPage() {
     }
   }, [searchParams, dispatch])
 
-  useEffect(() => {
-    let cancelled = false
-    apiClient.get<{ userType?: string }>("/auth/profile").then((res) => {
-      if (cancelled || res.error) return
-      const userType = (res.data as { userType?: string })?.userType ?? null
-      dispatch(setProfileUserType(userType))
-    })
-    return () => { cancelled = true }
-  }, [dispatch])
-
-  const isInternalUser = profileUserType !== null && String(profileUserType).toLowerCase() === "internal"
-  const isClientUser = profileUserType !== null && String(profileUserType).toLowerCase() === "client"
   const canCreateIssue = isInternalUser
   const canEditIssue = isInternalUser
-  const canChangeSeverityStatus = isInternalUser
+  const canChangeSeverity = isInternalUser
   const canDeleteIssue = isInternalUser
 
   const [updatingSeverityScanId, setUpdatingSeverityScanId] = useState<number | null>(null)
 
   const handleSeverityChange = useCallback(
     async (scanId: number, newSeverity: string) => {
+      if (!isInternalUser) return
       setUpdatingSeverityScanId(scanId)
       try {
         const res = await fetch(`/api/scans/${scanId}`, {
@@ -346,7 +348,7 @@ export default function IssuesPage() {
         setUpdatingSeverityScanId(null)
       }
     },
-    [dispatch]
+    [dispatch, isInternalUser]
   )
 
   const toggleSelectAll = () => {
@@ -797,9 +799,9 @@ export default function IssuesPage() {
                             )}
                             <TableCell
                               className="bg-muted/20 pl-5 pr-4 py-4 align-top text-sm transition group-hover:bg-muted/40"
-                              onClick={(e) => canChangeSeverityStatus && e.stopPropagation()}
+                              onClick={(e) => canChangeSeverity && e.stopPropagation()}
                             >
-                              {canChangeSeverityStatus ? (
+                              {canChangeSeverity ? (
                                 <Select
                                   value={
                                     (scan.issues_taxonomy?.severity?.toLowerCase() === "info"
@@ -829,7 +831,9 @@ export default function IssuesPage() {
                                   </SelectContent>
                                 </Select>
                               ) : (
-                                getSeverityBadge(scan.issues_taxonomy?.severity)
+                                getSeverityBadge(scan.issues_taxonomy?.severity) ?? (
+                                  <Badge variant="outline">—</Badge>
+                                )
                               )}
                             </TableCell>
                             <TableCell className="bg-muted/20 pl-5 pr-4 py-4 align-top text-sm transition group-hover:bg-muted/40 overflow-hidden">

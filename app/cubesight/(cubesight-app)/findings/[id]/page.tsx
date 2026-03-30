@@ -10,8 +10,7 @@ import { ArrowLeft, Calendar, FileText, ShieldAlert, Wrench, ListChecks, Refresh
 import Link from "next/link"
 import { useParams } from "next/navigation"
 import { useEffect, useState, useCallback } from "react"
-import { useAppSelector, useAppDispatch } from "@/store/hooks"
-import { setProfileUserType } from "@/store/slices/issuesSlice"
+import { usePermissions } from "@/hooks/use-permissions"
 import { apiClient } from "@/lib/api-client"
 import type { Scan, ScanFinding } from "../types"
 import { getCachedScanById, setCachedScans } from "../scans-cache"
@@ -42,10 +41,8 @@ function getSeverityBadge(severity: string) {
 
 export default function IssueDetailPage() {
   const params = useParams()
-  const dispatch = useAppDispatch()
   const id = params?.id as string
-  const profileUserType = useAppSelector((s) => s.issues.profileUserType)
-  const isInternalUser = profileUserType !== null && String(profileUserType).toLowerCase() === "internal"
+  const { isInternal: isInternalUser } = usePermissions()
   const cachedScan = id ? getCachedScanById(id) : null
   const [scan, setScan] = useState<Scan | null>(cachedScan)
   const [loading, setLoading] = useState(!cachedScan)
@@ -94,17 +91,6 @@ export default function IssueDetailPage() {
   useEffect(() => {
     fetchRescanCredit()
   }, [fetchRescanCredit])
-
-  useEffect(() => {
-    if (profileUserType !== null) return
-    let cancelled = false
-    apiClient.get<{ userType?: string }>("/auth/profile").then((res) => {
-      if (cancelled || res.error) return
-      const userType = (res.data as { userType?: string })?.userType ?? null
-      dispatch(setProfileUserType(userType))
-    })
-    return () => { cancelled = true }
-  }, [profileUserType, dispatch])
 
   async function handleRescan() {
     if (!scan) return

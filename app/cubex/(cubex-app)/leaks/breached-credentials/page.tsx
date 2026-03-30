@@ -49,10 +49,6 @@ const reverseStatusMap: Record<BreachRecord["status"], string> = {
 
 const statusOptions = ["All Status", "New", "Under Review", "False Positive", "Resolved"]
 
-const hasDisplayablePassword = (value: unknown): value is string => {
-  return typeof value === "string" && value.trim().length > 0
-}
-
 // Helper function to generate chart data from breach records
 const generateChartData = (records: BreachRecord[]) => {
   if (!records || records.length === 0) {
@@ -799,10 +795,6 @@ export default function BreachedCredentialsPage() {
   const breachTrend = useMemo(() => generateChartData(breachRecords), [breachRecords])
 
   const togglePasswordVisibility = (breachId: string) => {
-    const breach = breachRecords.find((record) => record.breach_id === breachId)
-    if (!hasDisplayablePassword(breach?.password)) {
-      return
-    }
     setShowPasswords((prev) => ({
       ...prev,
       [breachId]: !prev[breachId],
@@ -1266,7 +1258,6 @@ export default function BreachedCredentialsPage() {
                     </TableRow>
                   ) : (
                     displayData.map((record) => {
-                      const hasPassword = hasDisplayablePassword(record.password)
                       const isPasswordVisible = showPasswords[record.breach_id]
                       const isUpdating = updatingStatusIds[record.breach_id]
                       return (
@@ -1297,17 +1288,15 @@ export default function BreachedCredentialsPage() {
                           <TableCell>
                             <div className="flex items-center gap-2">
                               <span className="font-mono text-xs">
-                                {hasPassword ? (isPasswordVisible ? record.password : "••••••••") : "N/A"}
+                                {isPasswordVisible ? record.password : "••••••••"}
                               </span>
-                              {hasPassword && (
-                                <button
-                                  type="button"
-                                  className="text-muted-foreground hover:text-foreground"
-                                  onClick={() => togglePasswordVisibility(record.breach_id)}
-                                >
-                                  {isPasswordVisible ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                                </button>
-                              )}
+                              <button
+                                type="button"
+                                className="text-muted-foreground hover:text-foreground"
+                                onClick={() => togglePasswordVisibility(record.breach_id)}
+                              >
+                                {isPasswordVisible ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                              </button>
                             </div>
                           </TableCell>
                           <TableCell>{record.source}</TableCell>
@@ -1485,10 +1474,8 @@ export default function BreachedCredentialsPage() {
                     { label: "Email", value: selectedBreach.email },
                     {
                       label: "Password",
-                      value: hasDisplayablePassword(selectedBreach.password)
-                        ? (drawerPasswordVisible ? selectedBreach.password : "••••••••")
-                        : "N/A",
-                      isPassword: hasDisplayablePassword(selectedBreach.password),
+                      value: drawerPasswordVisible ? selectedBreach.password : "••••••••",
+                      isPassword: true,
                     },
                     { label: "Source", value: selectedBreach.source },
                     { label: "Domain", value: selectedBreach.domain },
