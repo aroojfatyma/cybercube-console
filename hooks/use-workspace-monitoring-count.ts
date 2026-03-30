@@ -12,6 +12,8 @@ import { useLeadGeneration } from "@/hooks/use-lead-generation"
 import { useEmailFraud } from "@/hooks/use-email-fraud"
 import { useFakeLocation } from "@/hooks/use-fake-location"
 import { useMalware } from "@/hooks/use-malware"
+import { useCurrentUserProfile } from "@/hooks/use-current-user-profile"
+import { useOrganizations } from "@/hooks/use-organizations"
 import { useThreatHubUI } from "@/hooks/use-threat-hub-ui"
 import { apiToStatusMap } from "@/app/cubex/(cubex-app)/workspace/utils/finding-helpers"
 import { apiClient } from "@/lib/api-client"
@@ -83,8 +85,11 @@ export function useWorkspaceMonitoringCount(fromDate: string, toDate: string): {
   count: number
   isLoading: boolean
 } {
+  const { organizations } = useOrganizations()
+  const { isInternalUser, isLoading: isProfileLoading } = useCurrentUserProfile()
   const { selectedOrganizations, hasHydratedSelectedOrganizations } = useThreatHubUI()
   const isAllOrganizationsMode = selectedOrganizations.length === 0
+  const isInternalAllOrganizationsMode = isAllOrganizationsMode && isInternalUser
   const disabledAllOrgOptions = useMemo(() => ({ enabled: false }), [])
   const { findings: domainWatchFindings, isLoading: isLoadingDomainWatch, refetch: refetchDomainWatch } = useDomainWatch(isAllOrganizationsMode ? disabledAllOrgOptions : undefined)
   const { findings: socialMediaFindings, isLoading: isLoadingSocialMedia, refetch: refetchSocialMedia } = useSocialMedia(isAllOrganizationsMode ? disabledAllOrgOptions : undefined)
@@ -101,6 +106,13 @@ export function useWorkspaceMonitoringCount(fromDate: string, toDate: string): {
   const [allOrgCount, setAllOrgCount] = useState(0)
   const [isLoadingAllOrg, setIsLoadingAllOrg] = useState(false)
   const allOrgFetchIdRef = useRef(0)
+  const clientNumericOrgIds = useMemo(
+    () =>
+      organizations
+        .map((organization) => organization.numericId ?? Number(organization.id))
+        .filter((numericId): numericId is number => Number.isFinite(numericId)),
+    [organizations],
+  )
 
   const allFindings = useMemo(
     () => [
@@ -168,6 +180,19 @@ export function useWorkspaceMonitoringCount(fromDate: string, toDate: string): {
         return dateOnly >= fromDate && dateOnly <= toDate
       }).length
 
+    if (!isInternalAllOrganizationsMode) {
+      const scopedCounts = await Promise.all(
+        clientNumericOrgIds.map(async (numericOrgId) => {
+          const response = await apiClient.get<any>(`${endpointBase}/organization/${numericOrgId}`, undefined, true)
+          if (response.error) {
+            throw new Error(response.error)
+          }
+          return countMatchingItems(extractArrayData(response))
+        }),
+      )
+      return scopedCounts.reduce((sum, count) => sum + count, 0)
+    }
+
     const firstResponse = await apiClient.get<any>(`${endpointBase}?page=1&limit=${limit}`, undefined, true)
     if (firstResponse.error) {
       throw new Error(firstResponse.error)
@@ -193,7 +218,7 @@ export function useWorkspaceMonitoringCount(fromDate: string, toDate: string): {
     }
 
     return matchCount
-  }, [fromDate, toDate])
+  }, [clientNumericOrgIds, fromDate, isInternalAllOrganizationsMode, toDate])
 
   useEffect(() => {
     if (!isAllOrganizationsMode) {
@@ -202,7 +227,13 @@ export function useWorkspaceMonitoringCount(fromDate: string, toDate: string): {
       return
     }
 
-    if (!hasHydratedSelectedOrganizations) {
+    if (!hasHydratedSelectedOrganizations || isProfileLoading) {
+      return
+    }
+
+    if (!isInternalAllOrganizationsMode && clientNumericOrgIds.length === 0) {
+      setAllOrgCount(0)
+      setIsLoadingAllOrg(false)
       return
     }
 
@@ -224,7 +255,7 @@ export function useWorkspaceMonitoringCount(fromDate: string, toDate: string): {
           setIsLoadingAllOrg(false)
         }
       })
-  }, [fetchMonitoringCountForEndpoint, hasHydratedSelectedOrganizations, isAllOrganizationsMode])
+  }, [clientNumericOrgIds.length, fetchMonitoringCountForEndpoint, hasHydratedSelectedOrganizations, isAllOrganizationsMode, isInternalAllOrganizationsMode, isProfileLoading])
 
   useEffect(() => {
     if (isAllOrganizationsMode) {

@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { breachService } from "@/app/cubex/(cubex-app)/leaks/services/breach-service"
 import { infostealerService } from "@/app/cubex/(cubex-app)/leaks/services/infostealer-service"
 import { useOrganizations } from "@/hooks/use-organizations"
+import { useCurrentUserProfile } from "@/hooks/use-current-user-profile"
 import { useThreatHubUI } from "@/hooks/use-threat-hub-ui"
 import type { LeakBreakdownData } from "@/components/cubex-dashboard"
 import { getOrgIdsToFetch } from "@/lib/cubex-org-ids"
@@ -19,7 +20,9 @@ export function useLeakCounts(): {
 } {
   const { organizations } = useOrganizations()
   const { selectedOrganizations } = useThreatHubUI()
+  const { isInternalUser } = useCurrentUserProfile()
   const isAllOrganizationsMode = selectedOrganizations.length === 0
+  const shouldUseUnscopedAllOrganizations = isAllOrganizationsMode && isInternalUser
   const [data, setData] = useState<LeakBreakdownData | null>(null)
   const [isLoading, setIsLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
@@ -27,10 +30,19 @@ export function useLeakCounts(): {
   // Ignore results from outdated fetches (avoids race when orgIds change or effect runs twice)
   const fetchIdRef = useRef(0)
 
-  const orgIds = useMemo(
-    () => getOrgIdsToFetch(organizations, selectedOrganizations),
-    [organizations, selectedOrganizations]
-  )
+  const orgIds = useMemo(() => {
+    if (selectedOrganizations.length > 0) {
+      return getOrgIdsToFetch(organizations, selectedOrganizations)
+    }
+
+    if (isAllOrganizationsMode && !isInternalUser) {
+      return organizations
+        .map((organization) => organization.id)
+        .filter((organizationId): organizationId is string => Boolean(organizationId))
+    }
+
+    return getOrgIdsToFetch(organizations, selectedOrganizations)
+  }, [isAllOrganizationsMode, isInternalUser, organizations, selectedOrganizations])
 
   const fetchCounts = useCallback(async () => {
     if (orgIds.length === 0) {
@@ -49,7 +61,7 @@ export function useLeakCounts(): {
       let breachedCredentials = 0
       let infostealer = 0
 
-      if (isAllOrganizationsMode) {
+      if (shouldUseUnscopedAllOrganizations) {
         const [breachesResult, infostealerResult] = await Promise.allSettled([
           breachService.getBreaches({ page: 1, limit: 1 }),
           infostealerService.getSummary(),
@@ -117,7 +129,7 @@ export function useLeakCounts(): {
         setIsLoading(false)
       }
     }
-  }, [isAllOrganizationsMode, orgIds])
+  }, [orgIds, shouldUseUnscopedAllOrganizations])
 
   useEffect(() => {
     fetchCounts()

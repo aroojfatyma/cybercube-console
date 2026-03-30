@@ -1,7 +1,8 @@
 "use client"
 
-import { useState, useEffect, useCallback, useRef } from "react"
+import { useState, useEffect, useCallback, useMemo, useRef } from "react"
 import { useOrganizations } from "@/hooks/use-organizations"
+import { useCurrentUserProfile } from "@/hooks/use-current-user-profile"
 import { useThreatHubUI } from "@/hooks/use-threat-hub-ui"
 import { useWorkspaceApiOptions } from "@/contexts/workspace-api-options"
 import { apiClient } from "@/lib/api-client"
@@ -66,6 +67,7 @@ type WorkspaceFetchOptions = {
 export function useSocialMedia(options?: WorkspaceFetchOptions) {
   const { organizations } = useOrganizations()
   const { selectedOrganizations } = useThreatHubUI()
+  const { isInternalUser, isLoading: isProfileLoading } = useCurrentUserProfile()
   const [findings, setFindings] = useState<SocialMediaFinding[]>([])
   const [totalItems, setTotalItems] = useState(0)
   const [isLoading, setIsLoading] = useState(false)
@@ -73,6 +75,16 @@ export function useSocialMedia(options?: WorkspaceFetchOptions) {
   const fetchingRef = useRef(false)
   const hasInitializedFromStorage = useRef(false)
   const { useNumericOrgIdInGet } = useWorkspaceApiOptions()
+  const shouldUseUnscopedAllOrganizations =
+    selectedOrganizations.length === 0 && options?.enabled === true && isInternalUser
+  const effectiveOrgIdsToFetch = useMemo(() => {
+    if (selectedOrganizations.length > 0) return getOrgIdsToFetch(organizations, selectedOrganizations)
+    if (options?.enabled && !isInternalUser) {
+      if (isProfileLoading) return []
+      return organizations.map((organization) => organization.id).filter((organizationId): organizationId is string => Boolean(organizationId))
+    }
+    return getOrgIdsToFetch(organizations, selectedOrganizations)
+  }, [selectedOrganizations, organizations, options?.enabled, isInternalUser, isProfileLoading])
 
   // Fetch social media data from API
   const fetchSocialMedia = useCallback(async (force: boolean = false) => {
@@ -89,7 +101,7 @@ export function useSocialMedia(options?: WorkspaceFetchOptions) {
     }
     
     // When none selected (header "All organizations"): fetch all orgs. Otherwise use selected.
-    const orgsToFetch = getOrgIdsToFetch(organizations, selectedOrganizations)
+    const orgsToFetch = effectiveOrgIdsToFetch
     if (orgsToFetch.length === 0) return
 
     fetchingRef.current = true
@@ -97,7 +109,7 @@ export function useSocialMedia(options?: WorkspaceFetchOptions) {
     setError(null)
     
     try {
-      if (selectedOrganizations.length === 0 && options?.enabled) {
+      if (shouldUseUnscopedAllOrganizations) {
         const subsection = options.activeSubsection === "VVIP Impersonation" ? "VVIP Impersonation" : "Brand Impersonation"
         const page = options.currentPage ?? 1
         const limit = options.itemsPerPage ?? 10
@@ -331,7 +343,7 @@ export function useSocialMedia(options?: WorkspaceFetchOptions) {
       setIsLoading(false)
       fetchingRef.current = false
     }
-  }, [organizations, options, selectedOrganizations, useNumericOrgIdInGet])
+  }, [organizations, options, selectedOrganizations, useNumericOrgIdInGet, effectiveOrgIdsToFetch, shouldUseUnscopedAllOrganizations])
 
   // Fetch when organization is selected or organizations are loaded
   useEffect(() => {
