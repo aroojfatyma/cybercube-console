@@ -763,6 +763,12 @@ body::-webkit-scrollbar-thumb:hover {
     margin-right: 0 !important;
     padding-right: 0 !important;
   }
+
+  /* Prevent page shift when Radix Dialog opens and locks body scroll */
+  body[data-scroll-locked]:has([data-slot="dialog-content"]) {
+    margin-right: 0 !important;
+    padding-right: 0 !important;
+  }
 }
 
 /* Dashboard cards - exact copy from modern-dashboard-animation */

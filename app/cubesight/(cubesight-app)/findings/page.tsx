@@ -13,7 +13,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Separator } from "@/components/ui/separator"
-import { AlertCircle, Calendar, ChevronDown, ChevronLeft, ChevronRight, Download, Eye, FileSearch, Filter, Loader2, Plus, Search, Trash2 } from "lucide-react"
+import { AlertCircle, Calendar, ChevronDown, ChevronLeft, ChevronRight, Download, Eye, FileSearch, Loader2, Plus, Search, Trash2 } from "lucide-react"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import Link from "next/link"
 import { useRouter, useSearchParams } from "next/navigation"
@@ -79,6 +79,14 @@ export default function IssuesPage() {
   const searchParams = useSearchParams()
   const { selectedOrganizations } = useCubeSightUI()
   const { organizations } = useOrganizations()
+
+  useEffect(() => {
+    document.documentElement.classList.add("asset-stable-scroll")
+    return () => {
+      document.documentElement.classList.remove("asset-stable-scroll")
+    }
+  }, [])
+
   const getSeverityBadge = (severity: string | undefined) => {
     if (!severity) return null
     const s = severity.toLowerCase()
@@ -287,7 +295,7 @@ export default function IssuesPage() {
     })
   }, [scansWithScore, assetSearch, issueTypeFilter, exposureVectorFilter, severityFilter, statusFilter, assetTypeFilter, dateFrom, dateTo])
 
-  const totalForPagination = scansApiTotal ?? filteredScans.length
+  const totalForPagination = filteredScans.length
   const totalPages = Math.ceil(totalForPagination / itemsPerPage) || 1
   const startIndex = (currentPage - 1) * itemsPerPage
   const endIndex = startIndex + itemsPerPage
@@ -519,7 +527,11 @@ export default function IssuesPage() {
                 </Popover>
                 <Select value={assetTypeFilter} onValueChange={(v) => dispatch(setAssetTypeFilterAction(v))}>
                   <SelectTrigger className="h-9 w-[160px]">
-                    <SelectValue placeholder="Asset type" />
+                    {assetTypeFilter === "All" ? (
+                      <span className="text-muted-foreground">Asset type</span>
+                    ) : (
+                      <SelectValue placeholder="Asset type" />
+                    )}
                   </SelectTrigger>
                   <SelectContent>
                     <SelectItem value="All">All</SelectItem>
@@ -535,8 +547,11 @@ export default function IssuesPage() {
             <div className="flex flex-wrap items-center gap-2">
                 <Select value={exposureVectorFilter} onValueChange={(v) => dispatch(setExposureVectorFilterAction(v))}>
                   <SelectTrigger className="h-9 w-[180px]">
-                    <Filter className="mr-2 h-3.5 w-3.5 text-muted-foreground" />
-                    <SelectValue placeholder="Exposure vector" />
+                    {exposureVectorFilter === "All" ? (
+                      <span className="text-muted-foreground">Category</span>
+                    ) : (
+                      <SelectValue placeholder="Category" />
+                    )}
                   </SelectTrigger>
                   <SelectContent>
                     <SelectItem value="All">All</SelectItem>
@@ -549,7 +564,11 @@ export default function IssuesPage() {
                 </Select>
                 <Select value={severityFilter} onValueChange={(v) => dispatch(setSeverityFilterAction(v))}>
                   <SelectTrigger className="h-9 w-[160px]">
-                    <SelectValue placeholder="Severity" />
+                    {severityFilter === "All" ? (
+                      <span className="text-muted-foreground">Severity</span>
+                    ) : (
+                      <SelectValue placeholder="Severity" />
+                    )}
                   </SelectTrigger>
                   <SelectContent>
                     {SEVERITY_OPTIONS.map((opt) => (
@@ -561,7 +580,11 @@ export default function IssuesPage() {
                 </Select>
                 <Select value={statusFilter} onValueChange={(v) => dispatch(setStatusFilterAction(v))}>
                   <SelectTrigger className="h-9 w-[150px]">
-                    <SelectValue placeholder="Status" />
+                    {statusFilter === "All" ? (
+                      <span className="text-muted-foreground">Status</span>
+                    ) : (
+                      <SelectValue placeholder="Status" />
+                    )}
                   </SelectTrigger>
                   <SelectContent>
                     {STATUS_OPTIONS.map((opt) => (
