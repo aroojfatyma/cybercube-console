@@ -10,6 +10,7 @@ import { clearCacheByPattern } from "@/store/slices/apiCacheSlice"
 import { SubscriptionWizard, type SubscriptionWizardState } from "@/components/subscription-wizard"
 import { subscriptionProductCatalog } from "@/lib/subscription-product-catalog"
 import { apiClient } from "@/lib/api-client"
+import { parseTprmVendorLimitInput } from "@/lib/tprm-subscription"
 import { toast } from "sonner"
 import { useAuth } from "@/contexts/auth-context"
 
@@ -42,6 +43,7 @@ export default function NewSubscriptionPage() {
       autoRenew,
       graceDays,
       slaTier,
+      tprmVendorLimit: tprmVendorLimitRaw,
       availableOrganizations,
     } = state
 
@@ -90,6 +92,12 @@ export default function NewSubscriptionPage() {
     const numberOfUsers = totalSeats || 1
     const createdBy = user?.id ? Number(user.id) : 1
 
+    const tprmParsed = parseTprmVendorLimitInput(tprmVendorLimitRaw ?? "")
+    if (tprmParsed.kind === "invalid") {
+      toast.error(tprmParsed.message)
+      return
+    }
+
     try {
       const response = await apiClient.post("/subscriptions", {
         subscriptionName: name.trim(),
@@ -100,6 +108,7 @@ export default function NewSubscriptionPage() {
         numberOfUsers,
         createdBy,
         status: statusValue || "draft",
+        ...(tprmParsed.kind === "limit" ? { tprmVendorLimit: tprmParsed.value } : {}),
       })
       if (response.error) {
         toast.error(response.error)
