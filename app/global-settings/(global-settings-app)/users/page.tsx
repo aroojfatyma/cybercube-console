@@ -145,8 +145,27 @@ export default function GlobalUsersPage() {
   const [deleteUserModalOpen, setDeleteUserModalOpen] = useState(false)
   const [isDeletingUser, setIsDeletingUser] = useState(false)
   const [deleteUserError, setDeleteUserError] = useState<string | null>(null)
+  const [userToDisable, setUserToDisable] = useState<User | null>(null)
+  const [disableUserModalOpen, setDisableUserModalOpen] = useState(false)
+  const [isDisablingUser, setIsDisablingUser] = useState(false)
+  const [disableUserError, setDisableUserError] = useState<string | null>(null)
   const [clientSubscription, setClientSubscription] = useState("")
   const [clientSubscriptionId, setClientSubscriptionId] = useState<string | number>("")
+
+  // Prevent layout shift on this page when overlays/dropdowns toggle body scroll lock.
+  useEffect(() => {
+    if (typeof document === "undefined") return
+    const html = document.documentElement
+    const previousScrollbarGutter = html.style.scrollbarGutter
+    const previousOverflowY = html.style.overflowY
+    html.style.scrollbarGutter = "stable"
+    html.style.overflowY = "scroll"
+
+    return () => {
+      html.style.scrollbarGutter = previousScrollbarGutter
+      html.style.overflowY = previousOverflowY
+    }
+  }, [])
 
   const fetchUsers = useCallback(async () => {
     if (fetchingUsersRef.current) return
@@ -756,6 +775,12 @@ export default function GlobalUsersPage() {
     setDeleteUserError(null)
   }
 
+  const openDisableUserModal = (user: User) => {
+    setUserToDisable(user)
+    setDisableUserModalOpen(true)
+    setDisableUserError(null)
+  }
+
   const confirmDeleteUser = async () => {
     const rawId = userToDelete?.id
     if (!userToDelete || rawId == null) return
@@ -776,6 +801,11 @@ export default function GlobalUsersPage() {
         setDeleteUserModalOpen(false)
         setUserToDelete(null)
         setDeleteUserError(null)
+        setIsCreateOpen(false)
+        setEditingUser(null)
+        setIsViewDialogOpen(false)
+        setViewingUser(null)
+        resetWizard()
         invalidateUsersCache()
         fetchUsers()
         fetchSubscriptions()
@@ -789,6 +819,45 @@ export default function GlobalUsersPage() {
       setIsDeletingUser(false)
     }
   }
+
+  const confirmDisableUser = async () => {
+    const rawId = userToDisable?.id
+    if (!userToDisable || rawId == null) return
+    const userId = typeof rawId === "number" ? rawId : Number(rawId)
+    if (Number.isNaN(userId) || userId <= 0) {
+      setDisableUserError("Invalid user id")
+      return
+    }
+    setIsDisablingUser(true)
+    setDisableUserError(null)
+    try {
+      const statusLower = (userToDisable.status || "").toLowerCase()
+      const isReEnableAction = ["deactivated", "disabled", "inactive"].includes(statusLower)
+      const actionPath = isReEnableAction ? "enable" : "disable"
+      const response = await apiClient.post(`/users/${userId}/${actionPath}`, undefined, undefined, true)
+      if (response.error) {
+        setDisableUserError(response.error)
+      } else {
+        toast.success(isReEnableAction ? "User enabled successfully" : "User disabled successfully")
+        setDisableUserModalOpen(false)
+        setUserToDisable(null)
+        setDisableUserError(null)
+        invalidateUsersCache()
+        fetchUsers()
+        fetchSubscriptions()
+        refetchGlobalData()
+      }
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "Failed to disable user"
+      toast.error(message)
+      setDisableUserError(message)
+    } finally {
+      setIsDisablingUser(false)
+    }
+  }
+
+  const getUserStatusLower = (user?: User | null) => (user?.status || "").toLowerCase()
+  const isDeactivatedUser = (user?: User | null) => ["deactivated", "disabled", "inactive"].includes(getUserStatusLower(user))
 
   return (
     <div className="space-y-4 sm:space-y-6 min-w-0">
@@ -837,7 +906,7 @@ export default function GlobalUsersPage() {
                 <SelectValue placeholder="Status" />
               </SelectTrigger>
               <SelectContent>
-                {["All", "Invited", "Active", "Suspended"].map((status) => (
+                {["All", "Invited", "Active", "Suspended", "Deactivated"].map((status) => (
                   <SelectItem key={status} value={status}>
                     {status}
                   </SelectItem>
@@ -1011,9 +1080,9 @@ export default function GlobalUsersPage() {
                                     size="sm"
                                     variant="ghost"
                                     className="text-destructive hover:text-destructive hover:bg-destructive/10"
-                                    onClick={() => openDeleteUserModal(user)}
+                                    onClick={() => openDisableUserModal(user)}
                                   >
-                                    Delete
+                                    {isDeactivatedUser(user) ? "Enable" : "Disable"}
                                   </Button>
                                 )}
                               </div>
@@ -1186,9 +1255,9 @@ export default function GlobalUsersPage() {
                                     size="sm"
                                     variant="ghost"
                                     className="text-destructive hover:text-destructive hover:bg-destructive/10"
-                                    onClick={() => openDeleteUserModal(user)}
+                                    onClick={() => openDisableUserModal(user)}
                                   >
-                                    Delete
+                                    {isDeactivatedUser(user) ? "Enable" : "Disable"}
                                   </Button>
                                 )}
                               </div>
@@ -2147,9 +2216,25 @@ export default function GlobalUsersPage() {
 
           {userType && !(isEditMode && isLoadingEditPrefill) ? (
             <div className="flex shrink-0 items-center justify-between border-t border-border pt-4">
-              <Button variant="outline" className="bg-transparent" onClick={goBack} disabled={stepIndex === 0}>
-                Back
-              </Button>
+              <div className="flex items-center gap-2">
+                <Button variant="outline" className="bg-transparent" onClick={goBack} disabled={stepIndex === 0}>
+                  Back
+                </Button>
+                {isEditMode &&
+                  canDeleteUsers &&
+                  editingUser?.id != null &&
+                  !Number.isNaN(Number(editingUser.id)) &&
+                  Number(editingUser.id) > 0 && (
+                    <Button
+                      variant="ghost"
+                      className="text-destructive hover:text-destructive hover:bg-destructive/10"
+                      onClick={() => openDeleteUserModal(editingUser)}
+                      disabled={isSavingEdit || isDeletingUser}
+                    >
+                      Delete
+                    </Button>
+                  )}
+              </div>
               <Button
                 onClick={async () => {
                   // Edit mode: save changes (no invite) for internal user on last step
@@ -2408,6 +2493,29 @@ export default function GlobalUsersPage() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      <DeleteConfirmationModal
+        isOpen={disableUserModalOpen}
+        onClose={() => {
+          setDisableUserModalOpen(false)
+          setUserToDisable(null)
+          setDisableUserError(null)
+        }}
+        onConfirm={confirmDisableUser}
+        title={isDeactivatedUser(userToDisable) ? "Enable user" : "Disable user"}
+        description={
+          userToDisable
+            ? isDeactivatedUser(userToDisable)
+              ? `Are you sure you want to enable "${userToDisable.name || userToDisable.email || userToDisable.username || "this user"}"? The user will regain access to sign in to the platform.`
+              : `Are you sure you want to disable "${userToDisable.name || userToDisable.email || userToDisable.username || "this user"}"? The account will remain in the system, but the user will no longer be able to sign in.`
+            : ""
+        }
+        itemName={userToDisable?.name || userToDisable?.email || userToDisable?.username}
+        isLoading={isDisablingUser}
+        error={disableUserError}
+        confirmLabel={isDeactivatedUser(userToDisable) ? "Enable" : "Disable"}
+        loadingLabel={isDeactivatedUser(userToDisable) ? "Enabling..." : "Disabling..."}
+      />
 
       <DeleteConfirmationModal
         isOpen={deleteUserModalOpen}

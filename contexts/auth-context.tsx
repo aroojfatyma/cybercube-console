@@ -1,6 +1,6 @@
 "use client"
 
-import React, { createContext, useContext, useState, useEffect } from 'react'
+import React, { createContext, useContext, useState, useEffect, useCallback } from 'react'
 import { useRouter } from 'next/navigation'
 import { apiClient } from '@/lib/api-client'
 import { toast } from 'sonner'
@@ -13,6 +13,8 @@ interface User {
   username: string
   email: string
   role: string
+  status?: string
+  accountStatus?: string
   token?: string
 }
 
@@ -26,6 +28,7 @@ interface AuthContextType {
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined)
+const BLOCKED_USER_STATUSES = new Set(["disabled", "inactive", "suspended", "deactivated"])
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const dispatch = useAppDispatch()
@@ -43,7 +46,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, [reduxUser, reduxIsLoading])
 
   // Function to sync auth state from localStorage (for backward compatibility during migration)
-  const syncAuthFromStorage = React.useCallback(() => {
+  const syncAuthFromStorage = useCallback(() => {
     if (typeof window === 'undefined') return
     
     // Only sync from localStorage if Redux doesn't have auth data
@@ -68,6 +71,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     syncAuthFromStorage()
     dispatch(setAuthLoading(false))
   }, [dispatch, syncAuthFromStorage])
+
+  const getNormalizedStatus = (candidate: { status?: string; accountStatus?: string } | null | undefined) =>
+    String(candidate?.status ?? candidate?.accountStatus ?? '').toLowerCase()
+
+  const isBlockedUserStatus = (status: string) => BLOCKED_USER_STATUSES.has(status)
 
   const login = async (username: string, password: string): Promise<boolean> => {
     dispatch(setAuthLoading(true))
@@ -103,6 +111,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
       // Extract user data from response
       const userData = response.data?.user || response.data?.data?.user
+      const normalizedUserStatus = getNormalizedStatus(userData)
+      const isDisabledUser = isBlockedUserStatus(normalizedUserStatus)
+
+      if (isDisabledUser) {
+        toast.error("This account is disabled. Please contact your administrator.")
+        apiClient.removeAuthToken()
+        dispatch(clearAuth())
+        dispatch(setAuthLoading(false))
+        return false
+      }
 
       if (token) {
         // Store the bearer token
@@ -160,6 +178,38 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     // Redirect to login page
     router.push('/login')
   }
+
+  useEffect(() => {
+    if (!reduxIsAuthenticated || !reduxToken) return
+
+    const localStatus = getNormalizedStatus(reduxUser as User | null)
+    if (isBlockedUserStatus(localStatus)) {
+      toast.error("Your account is disabled. Please contact your administrator.")
+      logout()
+      return
+    }
+
+    let cancelled = false
+    const validateSessionUserStatus = async () => {
+      const response = await apiClient.get<{ status?: string; accountStatus?: string }>('/auth/me', undefined, true)
+      if (cancelled || response.error || !response.data) return
+      const remoteStatus = getNormalizedStatus(response.data)
+      if (isBlockedUserStatus(remoteStatus)) {
+        toast.error("Your account has been disabled. Please contact your administrator.")
+        logout()
+      }
+    }
+
+    void validateSessionUserStatus()
+    const interval = window.setInterval(() => {
+      void validateSessionUserStatus()
+    }, 60_000)
+
+    return () => {
+      cancelled = true
+      window.clearInterval(interval)
+    }
+  }, [reduxIsAuthenticated, reduxToken, reduxUser])
 
   // Use Redux state for authentication status
   const isAuthenticated = reduxIsAuthenticated
