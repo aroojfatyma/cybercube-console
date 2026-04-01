@@ -138,16 +138,19 @@ export function ComplianceAddVendorModal({
         onOpenChange(v)
       }}
     >
-      <DialogContent className="sm:max-w-[520px]" showCloseButton>
-        <DialogHeader>
+      <DialogContent
+        className="flex max-h-[min(90vh,880px)] flex-col gap-4 overflow-hidden sm:max-w-4xl"
+        showCloseButton
+      >
+        <DialogHeader className="shrink-0">
           <DialogTitle>Request vendors</DialogTitle>
-          <DialogDescription>
+          <DialogDescription className="text-pretty leading-relaxed">
             One domain per line. URLs and duplicate lines in this submission are not accepted. Per subscription
             rules: pending requests do not use quota; only approved vendors count. Available slots = vendor limit
             minus approved vendor count. If you submit more domains than slots, the entire submission is rejected.
           </DialogDescription>
         </DialogHeader>
-        <div className="space-y-4 py-2">
+        <div className="min-h-0 flex-1 space-y-4 overflow-y-auto py-2 pr-1">
           {subsLoadFailed && (
             <p className="text-sm text-amber-600 dark:text-amber-400" role="status">
               Could not load subscriptions for this organization. Remaining slots cannot be estimated; the
@@ -183,8 +186,8 @@ export function ComplianceAddVendorModal({
               value={text}
               onChange={(e) => setText(e.target.value)}
               placeholder={'vendor1.com\nvendor2.net'}
-              rows={6}
-              className="resize-y min-h-[120px] font-mono text-sm"
+              rows={8}
+              className="resize-y min-h-[160px] font-mono text-sm"
               disabled={submitting}
             />
           </div>
@@ -199,7 +202,7 @@ export function ComplianceAddVendorModal({
             </p>
           )}
         </div>
-        <DialogFooter>
+        <DialogFooter className="shrink-0 border-t border-border pt-4">
           <Button variant="outline" type="button" disabled={submitting} onClick={() => onOpenChange(false)}>
             Cancel
           </Button>

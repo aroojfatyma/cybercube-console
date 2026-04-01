@@ -2,7 +2,6 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
-import { useSelector } from 'react-redux'
 import { NavSidebar } from '@/components/nav-sidebar'
 import { TopHeader } from '@/components/top-header'
 import { Button } from '@/components/ui/button'
@@ -23,14 +22,10 @@ import { ComplianceKpiSparklineCard } from '@/components/compliance/kpi-sparklin
 import { ComplianceAddVendorModal } from '@/components/compliance/add-vendor-modal'
 import { TprmVendorRequestsDialog } from '@/components/tprm/vendor-requests-dialog'
 import { apiClient } from '@/lib/api-client'
-import { getResolvedNumericOrgId } from '@/lib/cubex-org-ids'
 import type { TprmDashboardResponse, TprmOrganizationVendor, TprmRiskTier } from '@/lib/tprm-types'
-import {
-  selectOrganizations,
-  selectSelectedOrganization,
-  type Organization,
-} from '@/store/slices/organizationsSlice'
 import { useCurrentUserProfile } from '@/hooks/use-current-user-profile'
+import { useCubeSightUI } from '@/hooks/use-cubesight-ui'
+import { useOrganizations } from '@/hooks/use-organizations'
 
 function pickOrgScore(vo: TprmOrganizationVendor['vendorOrganization']): number | null {
   if (!vo) return null
@@ -58,29 +53,24 @@ function vendorDisplayName(row: TprmOrganizationVendor): string {
 }
 
 export default function VendorRiskPage() {
-  const organizations = useSelector(selectOrganizations)
-  const selectedOrg = useSelector(selectSelectedOrganization)
+  const { selectedOrganizations } = useCubeSightUI()
+  const { organizations } = useOrganizations()
   const { isInternalUser, isClientUser } = useCurrentUserProfile()
 
-  const orgsWithNumeric = useMemo(
-    () =>
-      organizations.filter((o) => getResolvedNumericOrgId(o as Organization) != null) as Organization[],
-    [organizations],
-  )
+  /** Same org context as CubeSight header (OrganizationMultiSelect). TPRM APIs are per org — use first when several are selected. */
+  const clientOrgId = useMemo(() => {
+    if (selectedOrganizations.length === 0) return null
+    const selectedId = selectedOrganizations[0]
+    const org = organizations.find(
+      (o) => o.numericId === selectedId || String(o.id) === String(selectedId),
+    )
+    const num =
+      org?.numericId ??
+      (typeof selectedId === 'number' && Number.isFinite(selectedId) ? selectedId : NaN)
+    return Number.isInteger(num) && num >= 1 ? num : null
+  }, [selectedOrganizations, organizations])
 
-  const selectedNumeric = selectedOrg ? getResolvedNumericOrgId(selectedOrg as Organization) : null
-
-  const [internalContextOrgId, setInternalContextOrgId] = useState<number | null>(null)
-
-  useEffect(() => {
-    if (!isInternalUser) return
-    if (internalContextOrgId != null) return
-    const first = orgsWithNumeric[0]
-    const n = first ? getResolvedNumericOrgId(first) : null
-    if (n != null) setInternalContextOrgId(n)
-  }, [isInternalUser, internalContextOrgId, orgsWithNumeric])
-
-  const clientOrgId: number | null = isInternalUser ? internalContextOrgId : selectedNumeric
+  const multiOrgHeaderNote = selectedOrganizations.length > 1
 
   const [dashboard, setDashboard] = useState<TprmDashboardResponse | null>(null)
   const [vendors, setVendors] = useState<TprmOrganizationVendor[]>([])
@@ -198,30 +188,11 @@ export default function VendorRiskPage() {
             <header className="mb-8 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
               <div className="min-w-0">
                 <h1 className="text-2xl font-semibold tracking-tight text-foreground">Vendor Risk</h1>
-                {isInternalUser && orgsWithNumeric.length > 0 && (
-                  <div className="mt-3 max-w-md">
-                    <p className="mb-1 text-xs font-medium uppercase tracking-wide text-muted-foreground">
-                      Client organization
-                    </p>
-                    <Select
-                      value={internalContextOrgId != null ? String(internalContextOrgId) : ''}
-                      onValueChange={(v) => setInternalContextOrgId(parseInt(v, 10))}
-                    >
-                      <SelectTrigger>
-                        <SelectValue placeholder="Select organization" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {orgsWithNumeric.map((o) => {
-                          const nid = getResolvedNumericOrgId(o)!
-                          return (
-                            <SelectItem key={o.id} value={String(nid)}>
-                              {o.name}
-                            </SelectItem>
-                          )
-                        })}
-                      </SelectContent>
-                    </Select>
-                  </div>
+                {multiOrgHeaderNote && (
+                  <p className="mt-2 max-w-2xl text-sm text-muted-foreground">
+                    Multiple organizations are selected in the header. This page shows vendor risk for the first
+                    selected organization only. Clear the extra selections in the header to focus on one org.
+                  </p>
                 )}
                 <div className="mt-3 flex flex-wrap items-center gap-3 rounded-full border border-border bg-card/50 px-5 py-2.5 shadow-sm">
                   <div className="h-2 w-20 overflow-hidden rounded bg-muted">
@@ -261,9 +232,7 @@ export default function VendorRiskPage() {
 
             {clientOrgId == null && (
               <div className="rounded-xl border border-border bg-card p-8 text-center text-muted-foreground">
-                {isInternalUser
-                  ? 'Select a client organization to load TPRM data.'
-                  : 'Select an organization in the header to view vendor risk.'}
+                Select an organization in the header (organization menu, top right) to view vendor risk.
               </div>
             )}
 
@@ -443,7 +412,7 @@ export default function VendorRiskPage() {
             <TprmVendorRequestsDialog
               open={requestsOpen}
               onOpenChange={setRequestsOpen}
-              clientOrganizationId={isInternalUser ? undefined : clientOrgId ?? undefined}
+              clientOrganizationId={clientOrgId ?? undefined}
               isInternalUser={isInternalUser}
               onChanged={refreshData}
             />
