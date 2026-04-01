@@ -228,8 +228,16 @@ export async function PATCH(
     const resolvedParams = params instanceof Promise ? await params : params
     const path = resolvedParams.path.join('/')
     const endpoint = `/${path}`
-    
-    const body = await request.json()
+
+    let body: unknown = undefined
+    try {
+      const text = await request.text()
+      if (text && text.trim()) {
+        body = JSON.parse(text)
+      }
+    } catch {
+      body = undefined
+    }
 
     const { data, status } = await safeFetchWithAuth(
       request,
@@ -239,7 +247,9 @@ export async function PATCH(
         headers: {
           'accept': 'application/json',
         },
-        body: JSON.stringify(body),
+        ...(body !== undefined
+          ? { body: JSON.stringify(body) }
+          : {}),
       }
     )
 

@@ -16,6 +16,7 @@ import { subscriptionProductCatalog } from "@/lib/subscription-product-catalog"
 import { ShieldCheck, Loader2 } from "lucide-react"
 import { apiClient } from "@/lib/api-client"
 import { extractDomainsFromRawData } from "@/lib/api-utils"
+import { tprmVendorLimitToFormValue } from "@/lib/tprm-subscription"
 import { toast } from "sonner"
 
 const STEPS = [
@@ -83,6 +84,8 @@ export type SubscriptionWizardState = {
   slaTier: string
   rateLimit: string
   inviteClients: boolean
+  /** Whole number ≥ 0, or empty string = unlimited (no limit sent on create; null on patch). */
+  tprmVendorLimit: string
   availableOrganizations: any[]
 }
 
@@ -145,6 +148,7 @@ export function SubscriptionWizard({
   const [graceDays, setGraceDays] = useState("14")
   const [slaTier, setSlaTier] = useState("Gold")
   const [rateLimit, setRateLimit] = useState("120 req/min")
+  const [tprmVendorLimit, setTprmVendorLimit] = useState("")
   const [isActivated, setIsActivated] = useState(false)
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [prefillApplied, setPrefillApplied] = useState(false)
@@ -165,6 +169,7 @@ export function SubscriptionWizard({
     if (initialData.slaTier != null) setSlaTier(initialData.slaTier)
     if (initialData.rateLimit != null) setRateLimit(initialData.rateLimit)
     if (initialData.inviteClients != null) setInviteClients(initialData.inviteClients)
+    if (initialData.tprmVendorLimit != null) setTprmVendorLimit(String(initialData.tprmVendorLimit))
     if (initialData.availableOrganizations != null) setAvailableOrganizations(initialData.availableOrganizations)
     setPrefillApplied(true)
   }, [mode, initialData, prefillApplied])
@@ -253,6 +258,7 @@ export function SubscriptionWizard({
       slaTier,
       rateLimit,
       inviteClients,
+      tprmVendorLimit,
       availableOrganizations,
     }),
     [
@@ -269,6 +275,7 @@ export function SubscriptionWizard({
       slaTier,
       rateLimit,
       inviteClients,
+      tprmVendorLimit,
       availableOrganizations,
     ],
   )
@@ -436,6 +443,25 @@ export function SubscriptionWizard({
                       rows={4}
                     />
                   </div>
+                  {mode === "edit" ? (
+                    <div className="space-y-2 border-t border-border pt-4">
+                      <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                        TPRM vendor limit
+                      </p>
+                      <Input
+                        type="text"
+                        inputMode="numeric"
+                        pattern="[0-9]*"
+                        placeholder="Unlimited if empty"
+                        value={tprmVendorLimit}
+                        onChange={(e) => setTprmVendorLimit(e.target.value.replace(/\D/g, ""))}
+                      />
+                      <p className="text-xs text-muted-foreground">
+                        Max approved third-party vendors per organization. Pending requests do not use quota. Available
+                        slots = limit − approved vendor count. Also editable under Policy and SLA.
+                      </p>
+                    </div>
+                  ) : null}
                 </CardContent>
               </Card>
               <AuditLogTimeline
@@ -774,6 +800,26 @@ export function SubscriptionWizard({
                     <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Rate Limits</p>
                     <Input value={rateLimit} onChange={(e) => setRateLimit(e.target.value)} />
                   </div>
+                  <div className="space-y-2 md:col-span-2">
+                    <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                      TPRM vendor limit
+                    </p>
+                    <Input
+                      type="text"
+                      inputMode="numeric"
+                      pattern="[0-9]*"
+                      placeholder="Unlimited if empty"
+                      value={tprmVendorLimit}
+                      onChange={(e) => setTprmVendorLimit(e.target.value.replace(/\D/g, ""))}
+                    />
+                    <p className="text-xs text-muted-foreground">
+                      Maximum approved third-party vendors per organization under this subscription. Pending requests
+                      do not use quota.{" "}
+                      <span className="text-foreground/90">
+                        Available slots = limit − approved vendor count.
+                      </span>
+                    </p>
+                  </div>
                   <div className="flex items-center justify-between rounded-lg border border-border bg-muted/20 p-3 md:col-span-2">
                     <div>
                       <p className="text-sm font-semibold">Auto Renew</p>
@@ -858,6 +904,16 @@ export function SubscriptionWizard({
                       <p className="text-sm text-muted-foreground">
                         {termStart || "Start date"} → {termEnd || "End date"} · {slaTier} · Auto renew{" "}
                         {autoRenew ? "enabled" : "disabled"}
+                      </p>
+                    </div>
+                    <div className="space-y-1">
+                      <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                        TPRM vendor limit
+                      </p>
+                      <p className="text-sm text-muted-foreground">
+                        {tprmVendorLimit.trim() === ""
+                          ? "Unlimited (no cap)"
+                          : `${tprmVendorLimit} approved vendor(s) max per org`}
                       </p>
                     </div>
                   </CardContent>

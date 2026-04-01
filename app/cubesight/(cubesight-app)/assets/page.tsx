@@ -14,6 +14,8 @@ import { Separator } from "@/components/ui/separator"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip"
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
+import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command"
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -44,6 +46,7 @@ import {
   Activity,
   Ban,
   CalendarClock,
+  Check,
   CheckCircle2,
   ChevronDown,
   ChevronLeft,
@@ -73,7 +76,6 @@ import {
   ShieldAlert,
   ShieldCheck,
   Cpu,
-  SlidersHorizontal,
   Trash2,
   X,
 } from "lucide-react"
@@ -122,6 +124,7 @@ type FilterDef = {
   key: string
   label: string
   options: string[]
+  getValues: (row: AssetRow) => string[]
 }
 
 type StatDef = {
@@ -253,59 +256,222 @@ const columnsByType: Record<AssetTypeId, ColumnDef[]> = {
   ],
 }
 
-// Dynamic filter definitions - will be populated from actual data
+const normalizeFilterToken = (value: string) => value.trim().toLowerCase()
+
+const normalizeFilterValues = (values: string[]) => {
+  const unique = new Map<string, string>()
+  for (const raw of values) {
+    const cleaned = raw.trim()
+    if (!cleaned) continue
+    const token = normalizeFilterToken(cleaned)
+    if (!unique.has(token)) {
+      unique.set(token, cleaned)
+    }
+  }
+  return Array.from(unique.values()).sort((a, b) => a.localeCompare(b))
+}
+
+const getFilterValuesFromUnknownList = (list: unknown[]): string[] => {
+  return normalizeFilterValues(
+    list
+      .flatMap((item) => {
+        if (typeof item === "string") return [item]
+        if (typeof item === "number") return [String(item)]
+        if (item && typeof item === "object") {
+          const record = item as Record<string, unknown>
+          const candidate =
+            record.name ??
+            record.hostname ??
+            record.technology_name ??
+            record.product_name ??
+            record.port ??
+            record.value
+          if (typeof candidate === "string" || typeof candidate === "number") {
+            return [String(candidate)]
+          }
+        }
+        return []
+      })
+      .filter(Boolean),
+  )
+}
+
+// Dynamic filter definitions per asset type (options populated from selected org data)
 const getFilterDefinitions = (): Record<AssetTypeId, FilterDef[]> => {
   return {
     domains: [
-      { key: "tld", label: "TLD", options: [] }, // Will be populated dynamically
-      { key: "dnsProvider", label: "DNS Provider", options: [] },
+      {
+        key: "registrar",
+        label: "Registrar",
+        options: [],
+        getValues: (row) => (typeof row.registrar === "string" ? normalizeFilterValues([row.registrar]) : []),
+      },
     ],
     hosts: [
-      { key: "environment", label: "Environment", options: [] },
-      { key: "ownerTeam", label: "Owner Team", options: [] },
+      {
+        key: "domain",
+        label: "Domain",
+        options: [],
+        getValues: (row) => (typeof row.domain === "string" ? normalizeFilterValues([row.domain]) : []),
+      },
+      {
+        key: "hostname",
+        label: "Asset (Hostname)",
+        options: [],
+        getValues: (row) => normalizeFilterValues([row.name]),
+      },
+      {
+        key: "ip",
+        label: "IP",
+        options: [],
+        getValues: (row) => {
+          const resolved = typeof row.resolvedIp === "string" ? row.resolvedIp : ""
+          const fallback = typeof row.ip === "string" ? row.ip : ""
+          return normalizeFilterValues([resolved, fallback].filter(Boolean))
+        },
+      },
+      {
+        key: "ports",
+        label: "Ports",
+        options: [],
+        getValues: (row) => {
+          const list = Array.isArray((row as any).openPorts) ? (row as any).openPorts : []
+          return getFilterValuesFromUnknownList(list)
+        },
+      },
+      {
+        key: "technology",
+        label: "Technology",
+        options: [],
+        getValues: (row) => {
+          const list = Array.isArray((row as any).technologies) ? (row as any).technologies : []
+          return getFilterValuesFromUnknownList(list)
+        },
+      },
+      {
+        key: "country",
+        label: "Country",
+        options: [],
+        getValues: (row) => (typeof row.country === "string" ? normalizeFilterValues([row.country]) : []),
+      },
     ],
     ips: [
-      { key: "asn", label: "ASN", options: [] },
-      { key: "country", label: "Country", options: [] },
-      { key: "provider", label: "Cloud Provider", options: [] },
-      { key: "exposure", label: "Exposure Type", options: [] },
+      {
+        key: "hostname",
+        label: "Asset (Hostname)",
+        options: [],
+        getValues: (row) => {
+          const primary = typeof (row as any).hostname === "string" ? (row as any).hostname : ""
+          const hostnames = Array.isArray((row as any).hostnames) ? (row as any).hostnames : []
+          const list = hostnames.map((host: any) => (typeof host === "string" ? host : host?.hostname || host?.hostname_id || ""))
+          return normalizeFilterValues([primary, ...list].filter(Boolean))
+        },
+      },
+      {
+        key: "asnOwner",
+        label: "ASN Owner",
+        options: [],
+        getValues: (row) => {
+          const asnOrg = typeof (row as any).asnOrg === "string" ? (row as any).asnOrg : ""
+          const asnOwner = typeof (row as any).asnOwner === "string" ? (row as any).asnOwner : ""
+          return normalizeFilterValues([asnOrg, asnOwner].filter(Boolean))
+        },
+      },
     ],
     portsServices: [
-      { key: "protocol", label: "Protocol", options: [] },
-      { key: "serviceTier", label: "Service Tier", options: [] },
+      {
+        key: "service",
+        label: "Service",
+        options: [],
+        getValues: (row) => {
+          const serviceName = typeof (row as any).serviceName === "string" ? (row as any).serviceName : ""
+          return normalizeFilterValues([row.name, serviceName].filter(Boolean))
+        },
+      },
+      {
+        key: "port",
+        label: "Port",
+        options: [],
+        getValues: (row) => (typeof (row as any).port === "string" ? normalizeFilterValues([(row as any).port]) : []),
+      },
+      {
+        key: "hostname",
+        label: "Asset (Hostname)",
+        options: [],
+        getValues: (row) => {
+          const host = typeof (row as any).host === "string" ? (row as any).host : ""
+          return normalizeFilterValues([host].filter(Boolean))
+        },
+      },
+      {
+        key: "ip",
+        label: "IP",
+        options: [],
+        getValues: (row) => {
+          const assetIp = typeof (row as any).assetIp === "string" ? (row as any).assetIp : ""
+          const ipAddress = typeof (row as any).ipAddress === "string" ? (row as any).ipAddress : ""
+          return normalizeFilterValues([assetIp, ipAddress].filter(Boolean))
+        },
+      },
     ],
     certificates: [
-      { key: "issuer", label: "Issuer", options: [] },
-      { key: "status", label: "Status", options: [] },
+      {
+        key: "status",
+        label: "Status",
+        options: [],
+        getValues: (row) => (typeof row.status === "string" ? normalizeFilterValues([row.status]) : []),
+      },
+      {
+        key: "issuer",
+        label: "Issuer",
+        options: [],
+        getValues: (row) => (typeof row.issuer === "string" ? normalizeFilterValues([row.issuer]) : []),
+      },
     ],
     webAssets: [
-      { key: "hosting", label: "Hosting", options: [] },
-      { key: "exposure", label: "Exposure", options: [] },
+      { key: "status", label: "Status", options: [], getValues: (row) => (typeof row.status === "string" ? normalizeFilterValues([row.status]) : []) },
     ],
     technologies: [
-      { key: "stack", label: "Stack", options: [] },
-      { key: "coverage", label: "Coverage", options: [] },
+      {
+        key: "asset",
+        label: "Asset",
+        options: [],
+        getValues: (row) => {
+          const assetsIp = typeof (row as any).assetsIp === "string" ? (row as any).assetsIp : ""
+          const hostnames = Array.isArray((row as any).hostnames) ? (row as any).hostnames : []
+          const hostList = hostnames.map((host: any) => (typeof host === "string" ? host : host?.hostname || host?.hostname_id || ""))
+          return normalizeFilterValues([assetsIp, ...hostList].filter(Boolean))
+        },
+      },
     ],
     dns: [
-      { key: "type", label: "Type", options: [] },
-      { key: "ttl", label: "TTL", options: [] },
+      {
+        key: "asset",
+        label: "Asset (Domain / Hostname)",
+        options: [],
+        getValues: (row) => normalizeFilterValues([row.name]),
+      },
+      {
+        key: "recordType",
+        label: "DNS Record Type",
+        options: [],
+        getValues: (row) => {
+          const type = typeof (row as any).type === "string" ? (row as any).type : ""
+          const recordType = typeof (row as any).recordType === "string" ? (row as any).recordType : ""
+          return normalizeFilterValues([recordType, type].filter(Boolean))
+        },
+      },
     ],
-    bins: [
-      { key: "region", label: "Region", options: [] },
-      { key: "exposure", label: "Exposure", options: [] },
-    ],
-    executives: [
-      { key: "platform", label: "Platform", options: [] },
-      { key: "role", label: "Role", options: [] },
-    ],
-    thirdPartyWebsites: [
-      { key: "provider", label: "Provider", options: [] },
-      { key: "exposure", label: "Exposure", options: [] },
-    ],
+    bins: [],
+    executives: [],
+    thirdPartyWebsites: [],
     social: [
-      { key: "platform", label: "Platform", options: [] },
-      { key: "verification", label: "Verified", options: [] },
-      { key: "impersonationRisk", label: "Impersonation Risk", options: [] },
+      {
+        key: "platform",
+        label: "Platform",
+        options: [],
+        getValues: (row) => (typeof (row as any).platform === "string" ? normalizeFilterValues([(row as any).platform]) : []),
+      },
     ],
   }
 }
@@ -313,7 +479,7 @@ const getFilterDefinitions = (): Record<AssetTypeId, FilterDef[]> => {
 const searchFieldsByType: Record<AssetTypeId, string[]> = {
   domains: ["name", "registrar", "dnsProvider"],
   hosts: ["name", "domain", "ip"],
-  ips: ["name", "asn", "provider", "country"],
+  ips: ["name", "asn", "cloudProvider", "country", "asnOrg"],
   portsServices: ["name", "host", "port"],
   certificates: ["name", "issuer", "expiry"],
   webAssets: ["name", "hosting", "exposure"],
@@ -1023,9 +1189,8 @@ export default function AssetsPage() {
   const [searchQuery, setSearchQuery] = useState("")
   const [statusFilter, setStatusFilter] = useState("All")
   const [riskFilter, setRiskFilter] = useState("All")
-  const [contextFilters, setContextFilters] = useState<Record<string, string>>({})
+  const [contextFilters, setContextFilters] = useState<Record<string, string[]>>({})
   const [selectedAsset, setSelectedAsset] = useState<AssetRow | null>(null)
-  const [showAdvancedFilters, setShowAdvancedFilters] = useState(false)
 
   const handleRowClick = useCallback((row: AssetRow) => {
     // If drawer is already open, close it instead of switching to another item
@@ -1042,7 +1207,6 @@ export default function AssetsPage() {
     setSelectedAsset(null)
     setStatusFilter("All")
     setRiskFilter("All")
-    setShowAdvancedFilters(false)
     setCurrentPage(1) // Reset to first page when switching asset types
     setIsSwitching(true)
     // Refetch assets when active type changes
@@ -1054,38 +1218,177 @@ export default function AssetsPage() {
 
   const activeRows = assetsByType[activeType]
   const activeColumns = columnsByType[activeType]
-  
-  // Generate dynamic filter options from actual data (no hardcoded mock values)
+
+  // Build hostname -> associated ports map using IP and open-ports datasets
+  const hostPortsByHostname = useMemo(() => {
+    const ipsRaw = Array.isArray(ipsRes?.data) ? ipsRes.data : []
+    const portsRaw = Array.isArray(portsServicesRes?.data) ? portsServicesRes.data : []
+    const ipIdToHostnames = new Map<string, Set<string>>()
+    const hostToPorts = new Map<string, Set<string>>()
+
+    for (const ip of ipsRaw) {
+      const ipId = (ip as any)?.id
+      if (ipId == null) continue
+      const ipIdKey = String(ipId)
+      const hostnameCandidates = [
+        (ip as any)?.hostname_id,
+        (ip as any)?.hostname?.hostname,
+        (ip as any)?.hostname,
+      ]
+        .map((value) => (typeof value === "string" ? value.trim() : ""))
+        .filter(Boolean)
+
+      if (hostnameCandidates.length === 0) continue
+      if (!ipIdToHostnames.has(ipIdKey)) {
+        ipIdToHostnames.set(ipIdKey, new Set())
+      }
+      const hostSet = ipIdToHostnames.get(ipIdKey)!
+      for (const hostname of hostnameCandidates) {
+        hostSet.add(hostname)
+      }
+    }
+
+    for (const portRow of portsRaw) {
+      const ipId = (portRow as any)?.ip_id ?? (portRow as any)?.ip?.id
+      if (ipId == null) continue
+      const ipIdKey = String(ipId)
+      const hostnames = ipIdToHostnames.get(ipIdKey)
+      if (!hostnames || hostnames.size === 0) continue
+
+      const portValueRaw =
+        (portRow as any)?.port != null
+          ? String((portRow as any).port)
+          : typeof (portRow as any)?.service_name === "string"
+            ? (portRow as any).service_name
+            : typeof (portRow as any)?.service === "string"
+              ? (portRow as any).service
+              : ""
+      const portValue = portValueRaw.trim()
+      if (!portValue) continue
+
+      for (const hostname of hostnames) {
+        if (!hostToPorts.has(hostname)) {
+          hostToPorts.set(hostname, new Set())
+        }
+        hostToPorts.get(hostname)!.add(portValue)
+      }
+    }
+
+    return hostToPorts
+  }, [ipsRes?.data, portsServicesRes?.data])
+
+  const getFilterValuesForRow = useCallback(
+    (filter: FilterDef, row: AssetRow) => {
+      if (activeType === "hosts" && filter.key === "ports") {
+        const portsForHost = hostPortsByHostname.get(row.name) ?? new Set<string>()
+        return normalizeFilterValues(Array.from(portsForHost))
+      }
+      return filter.getValues(row)
+    },
+    [activeType, hostPortsByHostname],
+  )
+
+  const filterSourceRows = useMemo(() => {
+    const source = Array.isArray(activeResult.data) ? activeResult.data : []
+    if (source.length === 0) {
+      return activeRows
+    }
+
+    const orgName = selectedOrganization?.name || organizations[0]?.name || "Unknown"
+    let transformed = transformAssets(source, activeType, orgName) as AssetRow[]
+    if (activeType === "hosts" && transformed.length > 0) {
+      const ipList = Array.isArray(ipsRes?.data) ? ipsRes.data : []
+      transformed = transformed.map((row) => {
+        const matchingIps = ipList.filter((ip: any) => ip.hostname_id === row.name)
+        const ip = matchingIps.find((i: any) => i.ip_address === (row as any).resolvedIp) || matchingIps[0]
+        if (!ip) return row
+        const asnName = ip.completeWhoIsResponse?.network?.asn?.asn_name ?? ""
+        return {
+          ...row,
+          asn: ip.asn_number?.toString() || ip.asn || (row as any).asn,
+          asnOwner: ip.asn_org || (row as any).asnOwner,
+          asnOrg: ip.asn_org || (row as any).asnOrg,
+          asnName: asnName || (row as any).asnName,
+          country: ip.country || (row as any).country,
+          region: ip.region || (row as any).region,
+          cloudProvider: ip.cloud_provider || (row as any).cloudProvider,
+          hostingInfo: ip.cloud_provider || ip.isp_name || (row as any).hostingInfo,
+          isp: ip.isp_name || (row as any).isp,
+          ispName: ip.isp_name || (row as any).ispName,
+        }
+      })
+    }
+    if (activeType === "portsServices" && transformed.length > 0) {
+      const ipList = Array.isArray(ipsRes?.data) ? ipsRes.data : []
+      transformed = transformed.map((row) => {
+        const ipId = (row as any).ipId != null ? String((row as any).ipId) : ""
+        if (!ipId) return row
+        const ipIdNum = parseInt(ipId, 10)
+        if (Number.isNaN(ipIdNum)) return row
+        const ip = ipList.find((i: any) => i.id === ipIdNum || i.id === ipId)
+        if (!ip) return row
+        const hostnameId = ip.hostname_id ?? ""
+        const ipAddress = ip.ip_address ?? ""
+        return {
+          ...row,
+          host: hostnameId || (row as any).host,
+          asset: hostnameId || (row as any).asset,
+          assetIp: ipAddress || (row as any).assetIp,
+        }
+      })
+    }
+    return transformed
+  }, [activeResult.data, activeRows, activeType, organizations, selectedOrganization, ipsRes?.data])
+
+  // Generate dynamic filter options from selected organization(s) data
   const contextFiltersForType = useMemo(() => {
     const baseFilters = getFilterDefinitions()[activeType]
-    return baseFilters.map(filter => {
-      // Extract unique values from activeRows for this filter key
-      const uniqueValues = Array.from(
-        new Set(
-          activeRows
-            .map(row => {
-              const value = row[filter.key]
-              return value ? String(value) : null
-            })
-            .filter(Boolean) as string[]
-        )
-      ).sort()
-      
-      return {
-        ...filter,
-        options: uniqueValues, // Use actual data values only
-      }
+    return baseFilters.map((filter) => {
+      const values = normalizeFilterValues(
+        filterSourceRows.flatMap((row) => getFilterValuesForRow(filter, row)),
+      )
+      return { ...filter, options: values }
     })
-  }, [activeRows, activeType])
-  
+  }, [activeType, filterSourceRows, getFilterValuesForRow])
+
   const searchFields = searchFieldsByType[activeType]
   const searchPlaceholder = searchPlaceholdersByType[activeType]
-  const primaryFiltersForType = useMemo(() => contextFiltersForType.slice(0, 2), [contextFiltersForType])
-  const advancedFiltersForType = useMemo(() => contextFiltersForType.slice(2), [contextFiltersForType])
-  const hasAdvancedFilters = advancedFiltersForType.length > 0
   const activeTypeLabel = useMemo(
     () => assetTypes.find((type) => type.id === activeType)?.label ?? "Assets",
     [activeType],
+  )
+  const filterKeysForType = useMemo(
+    () => getFilterDefinitions()[activeType].map((filter) => filter.key),
+    [activeType],
+  )
+
+  useEffect(() => {
+    const nextFilters: Record<string, string[]> = {}
+    for (const filterKey of filterKeysForType) {
+      const fromUrl = searchParams
+        .getAll(`f_${filterKey}`)
+        .map((value) => value.trim())
+        .filter(Boolean)
+      if (fromUrl.length > 0) {
+        nextFilters[filterKey] = normalizeFilterValues(fromUrl)
+      }
+    }
+    setContextFilters(nextFilters)
+  }, [activeType, filterKeysForType, searchParams])
+
+  const handleQuickFilterNavigate = useCallback(
+    (targetType: AssetTypeId, filterKey: string, value: string) => {
+      const normalizedValue = value.trim()
+      if (!normalizedValue) return
+      const params = new URLSearchParams(searchParams.toString())
+      params.set("tab", targetType)
+      for (const key of Array.from(params.keys())) {
+        if (key.startsWith("f_")) params.delete(key)
+      }
+      params.append(`f_${filterKey}`, normalizedValue)
+      router.push(`/cubesight/assets?${params.toString()}`)
+    },
+    [router, searchParams],
   )
 
   const statusOptions = useMemo(() => {
@@ -1103,9 +1406,12 @@ export default function AssetsPage() {
       const matchesStatus = statusFilter === "All" || getAssetStatus(row) === statusFilter
       const matchesRisk = riskFilter === "All" || row.risk === riskFilter
       const matchesContext = contextFiltersForType.every((filter) => {
-        const value = contextFilters[filter.key]
-        if (!value || value === "All") return true
-        return row[filter.key] === value
+        const selectedValues = contextFilters[filter.key] ?? []
+        if (selectedValues.length === 0) return true
+        const rowTokens = getFilterValuesForRow(filter, row).map(normalizeFilterToken)
+        return selectedValues.some((selectedValue) =>
+          rowTokens.includes(normalizeFilterToken(selectedValue)),
+        )
       })
       const query = searchQuery.trim().toLowerCase()
       const matchesSearch =
@@ -1116,7 +1422,7 @@ export default function AssetsPage() {
         })
       return matchesStatus && matchesRisk && matchesContext && matchesSearch
     })
-  }, [activeRows, contextFilters, contextFiltersForType, riskFilter, searchFields, searchQuery, statusFilter])
+  }, [activeRows, contextFilters, contextFiltersForType, getFilterValuesForRow, riskFilter, searchFields, searchQuery, statusFilter])
 
   // Pagination: API returns one page per request; total from response
   const totalFromApi = currentPageTotal ?? 0
@@ -1124,6 +1430,17 @@ export default function AssetsPage() {
   const startIndex = (currentPage - 1) * itemsPerPage
   const endIndex = Math.min(startIndex + itemsPerPage, totalFromApi)
   const paginatedRows = useMemo(() => filteredRows, [filteredRows])
+  const hasFilteredRows = filteredRows.length > 0
+  const hasContextFiltersApplied = useMemo(
+    () => Object.values(contextFilters).some((values) => Array.isArray(values) && values.length > 0),
+    [contextFilters],
+  )
+  const hasClientSideFilters =
+    searchQuery.trim().length > 0 ||
+    hasContextFiltersApplied ||
+    statusFilter !== "All" ||
+    riskFilter !== "All"
+  const paginationLocked = !hasFilteredRows || hasClientSideFilters
 
   // Reset to page 1 when filters change
   useEffect(() => {
@@ -1307,112 +1624,22 @@ export default function AssetsPage() {
                 </div>
                 <Separator className="hidden h-9 lg:block" orientation="vertical" />
                 <div className="flex flex-wrap items-center gap-2">
-                  <Select value={statusFilter} onValueChange={setStatusFilter}>
-                    <SelectTrigger className="h-9 w-[170px]">
-                      <Filter className="mr-2 h-3.5 w-3.5 text-muted-foreground" />
-                      <SelectValue placeholder="Status" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {statusOptions.map((status) => (
-                        <SelectItem key={status} value={status}>
-                          {status}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                  <Select value={riskFilter} onValueChange={setRiskFilter}>
-                    <SelectTrigger className="h-9 w-[170px]">
-                      <AlertTriangle className="mr-2 h-3.5 w-3.5 text-muted-foreground" />
-                      <SelectValue placeholder="Risk" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {riskOptions.map((risk) => (
-                        <SelectItem key={risk} value={risk}>
-                          {risk}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                  {primaryFiltersForType.map((filter) => (
-                    <Select
+                  {contextFiltersForType.map((filter) => (
+                    <FilterMultiSelect
                       key={filter.key}
-                      value={contextFilters[filter.key] ?? "All"}
-                      onValueChange={(value) => setContextFilters((prev) => ({ ...prev, [filter.key]: value }))}
-                    >
-                      <SelectTrigger className="h-9 w-[190px]">
-                        <Filter className="mr-2 h-3.5 w-3.5 text-muted-foreground" />
-                        <SelectValue placeholder={filter.label} />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="All">All</SelectItem>
-                        {filter.options.map((option) => (
-                          <SelectItem key={option} value={option}>
-                            {option}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
+                      label={filter.label}
+                      options={filter.options}
+                      selectedValues={contextFilters[filter.key] ?? []}
+                      onChange={(nextValues) =>
+                        setContextFilters((prev) => ({
+                          ...prev,
+                          [filter.key]: nextValues,
+                        }))
+                      }
+                    />
                   ))}
-                  {hasAdvancedFilters && (
-                    <Button
-                      variant="outline"
-                      className="h-9 gap-2"
-                      onClick={() => setShowAdvancedFilters((open) => !open)}
-                    >
-                      <SlidersHorizontal className="h-4 w-4" />
-                      More Filters
-                      <ChevronDown
-                        className={cn("h-4 w-4 transition", showAdvancedFilters && "rotate-180")}
-                      />
-                    </Button>
-                  )}
                 </div>
               </div>
-              {hasAdvancedFilters && (
-                <div
-                  className={cn(
-                    "overflow-hidden transition-[max-height,opacity] duration-300",
-                    showAdvancedFilters ? "max-h-[400px] opacity-100" : "max-h-0 opacity-0",
-                  )}
-                >
-                  <div className="mt-4 rounded-xl border border-border/70 bg-muted/20 p-4">
-                    <div className="mb-3 flex items-center justify-between">
-                      <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                        Advanced Filters
-                      </p>
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        className="h-7 text-xs"
-                        onClick={() => setContextFilters({})}
-                      >
-                        Reset
-                      </Button>
-                    </div>
-                    <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
-                      {advancedFiltersForType.map((filter) => (
-                        <Select
-                          key={filter.key}
-                          value={contextFilters[filter.key] ?? "All"}
-                          onValueChange={(value) => setContextFilters((prev) => ({ ...prev, [filter.key]: value }))}
-                        >
-                          <SelectTrigger className="h-9">
-                            <SelectValue placeholder={filter.label} />
-                          </SelectTrigger>
-                          <SelectContent>
-                            <SelectItem value="All">All</SelectItem>
-                            {filter.options.map((option) => (
-                              <SelectItem key={option} value={option}>
-                                {option}
-                              </SelectItem>
-                            ))}
-                          </SelectContent>
-                        </Select>
-                      ))}
-                    </div>
-                  </div>
-                </div>
-              )}
             </div>
 
             <Card className="overflow-hidden border-border/70 bg-card/70 shadow-sm">
@@ -1430,7 +1657,7 @@ export default function AssetsPage() {
                   {pageLoading || isSwitching || apiLoading ? "Updating inventory..." : apiError ? "Error loading data" : "Live data snapshot"}
                 </div>
               </CardHeader>
-              <CardContent className="p-0">
+              <CardContent className="p-2">
                 <div className="max-h-[620px] overflow-auto">
                   <TooltipProvider>
                     <Table className={cn(
@@ -1546,6 +1773,7 @@ export default function AssetsPage() {
                               onRowClick={handleRowClick}
                               onDeleteClick={handleDeleteClick}
                               onRequestRemovalClick={handleRequestRemovalClick}
+                              onQuickFilterNavigate={handleQuickFilterNavigate}
                               canEdit={isInternalUser || profileUserType === null}
                               canDelete={isInternalUser || profileUserType === null}
                               canRequestRemoval={isClientUser || profileUserType === null}
@@ -1559,15 +1787,15 @@ export default function AssetsPage() {
                 {/* Pagination shown for all tabs for consistent layout */}
                 <div className="flex items-center justify-between border-t border-border/70 px-4 py-3">
                   <div className="text-xs text-muted-foreground">
-                    Showing {totalFromApi === 0 ? 0 : startIndex + 1} to {endIndex} of {totalFromApi.toLocaleString()} results
+                    Showing {hasFilteredRows && totalFromApi > 0 ? startIndex + 1 : 0} to {hasFilteredRows ? endIndex : 0} of {totalFromApi.toLocaleString()} results
                   </div>
                   <div className="flex items-center gap-2">
                     <Button
                       variant="outline"
                       size="sm"
                       onClick={() => setCurrentPage(prev => Math.max(1, prev - 1))}
-                      disabled={currentPage === 1 || totalPages === 0}
-                      className="h-8"
+                      disabled={paginationLocked || currentPage === 1 || totalPages === 0}
+                      className={cn("h-8", paginationLocked && "opacity-50 pointer-events-none")}
                     >
                       <ChevronLeft className="mr-1 h-4 w-4" />
                       Previous
@@ -1591,8 +1819,8 @@ export default function AssetsPage() {
                             variant={currentPage === pageNum ? "default" : "outline"}
                             size="sm"
                             onClick={() => setCurrentPage(pageNum)}
-                            disabled={totalPages === 0}
-                            className="h-8 w-8 p-0"
+                            disabled={paginationLocked || totalPages === 0}
+                            className={cn("h-8 w-8 p-0", paginationLocked && "opacity-50 pointer-events-none")}
                           >
                             {pageNum}
                           </Button>
@@ -1603,8 +1831,8 @@ export default function AssetsPage() {
                       variant="outline"
                       size="sm"
                       onClick={() => setCurrentPage(prev => Math.min(Math.max(1, totalPages), prev + 1))}
-                      disabled={currentPage === totalPages || totalPages === 0}
-                      className="h-8"
+                      disabled={paginationLocked || currentPage === totalPages || totalPages === 0}
+                      className={cn("h-8", paginationLocked && "opacity-50 pointer-events-none")}
                     >
                       Next
                       <ChevronRight className="ml-1 h-4 w-4" />
@@ -1728,6 +1956,111 @@ export default function AssetsPage() {
   )
 }
 
+function FilterMultiSelect({
+  label,
+  options,
+  selectedValues,
+  onChange,
+}: {
+  label: string
+  options: string[]
+  selectedValues: string[]
+  onChange: (values: string[]) => void
+}) {
+  const [open, setOpen] = useState(false)
+  const [query, setQuery] = useState("")
+
+  const filteredOptions = useMemo(() => {
+    if (!query.trim()) return options
+    const token = query.trim().toLowerCase()
+    return options.filter((option) => option.toLowerCase().includes(token))
+  }, [options, query])
+
+  const selectedSet = useMemo(() => new Set(selectedValues), [selectedValues])
+
+  const toggleValue = useCallback(
+    (value: string) => {
+      if (selectedSet.has(value)) {
+        onChange(selectedValues.filter((item) => item !== value))
+        return
+      }
+      onChange([...selectedValues, value])
+    },
+    [onChange, selectedSet, selectedValues],
+  )
+
+  const clearSelection = useCallback(
+    (event: React.MouseEvent | React.KeyboardEvent) => {
+      event.stopPropagation()
+      onChange([])
+    },
+    [onChange],
+  )
+
+  const summary =
+    selectedValues.length === 0
+      ? label
+      : selectedValues.length === 1
+        ? selectedValues[0]
+        : `${selectedValues[0]} +${selectedValues.length - 1}`
+
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger asChild>
+        <Button variant="outline" className="h-9 min-w-[200px] justify-between gap-2">
+          <span className={cn("truncate text-left", selectedValues.length === 0 && "text-muted-foreground")}>
+            {summary}
+          </span>
+          <div className="flex items-center gap-1">
+            {selectedValues.length > 0 && (
+              <span
+                role="button"
+                tabIndex={0}
+                className="rounded-sm p-0.5 text-muted-foreground transition hover:text-foreground"
+                onClick={clearSelection}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter" || event.key === " ") {
+                    event.preventDefault()
+                    clearSelection(event)
+                  }
+                }}
+              >
+                <X className="h-3.5 w-3.5" />
+              </span>
+            )}
+            <ChevronDown className="h-4 w-4 text-muted-foreground" />
+          </div>
+        </Button>
+      </PopoverTrigger>
+      <PopoverContent align="start" className="w-[280px] p-0">
+        <Command>
+          <CommandInput
+            value={query}
+            onValueChange={setQuery}
+            placeholder={`Search ${label.toLowerCase()}...`}
+          />
+          <CommandList>
+            <CommandEmpty>No values found.</CommandEmpty>
+            <CommandGroup>
+              {filteredOptions.map((option) => (
+                <CommandItem
+                  key={option}
+                  value={option}
+                  onSelect={() => toggleValue(option)}
+                  className="justify-between"
+                >
+                  <span className="truncate">{option}</span>
+                  {selectedSet.has(option) && <Check className="h-4 w-4 text-primary" />}
+                </CommandItem>
+              ))}
+            </CommandGroup>
+          </CommandList>
+        </Command>
+      </PopoverContent>
+    </Popover>
+  )
+}
+
 // Memoized table row component for performance
 const AssetTableRow = React.memo(({
   row,
@@ -1736,6 +2069,7 @@ const AssetTableRow = React.memo(({
   onRowClick,
   onDeleteClick,
   onRequestRemovalClick,
+  onQuickFilterNavigate,
   canEdit,
   canDelete,
   canRequestRemoval,
@@ -1747,6 +2081,7 @@ const AssetTableRow = React.memo(({
   onRowClick: (row: AssetRow) => void
   onDeleteClick: (assetId: string, assetName: string) => void
   onRequestRemovalClick: (assetId: string, assetName: string, rowOrganizationId?: number) => void
+  onQuickFilterNavigate: (targetType: AssetTypeId, filterKey: string, value: string) => void
   canEdit: boolean
   canDelete: boolean
   canRequestRemoval: boolean
@@ -1796,7 +2131,7 @@ const AssetTableRow = React.memo(({
             column.key === "attributes" ? "min-w-0 w-full overflow-hidden" : "",
             "min-w-0 overflow-hidden"
           )}>
-            {renderCell(row, column.key, activeType)}
+            {renderCell(row, column.key, activeType, onQuickFilterNavigate)}
           </div>
         </TableCell>
       ))}
@@ -1870,7 +2205,21 @@ const AssetTableRow = React.memo(({
   )
 })
 
-function renderCell(row: AssetRow, key: string, activeType: AssetTypeId) {
+function renderCell(
+  row: AssetRow,
+  key: string,
+  activeType: AssetTypeId,
+  onQuickFilterNavigate: (targetType: AssetTypeId, filterKey: string, value: string) => void,
+) {
+  const identityTarget =
+    activeType === "domains"
+      ? ({ targetType: "hosts", filterKey: "domain", value: row.name } as const)
+      : activeType === "hosts"
+        ? ({ targetType: "hosts", filterKey: "hostname", value: row.name } as const)
+        : activeType === "ips"
+          ? ({ targetType: "portsServices", filterKey: "ip", value: row.name } as const)
+          : null
+
   if (key === "identity") {
     const meta = assetTypeMeta[activeType]
     const secondary = getSecondaryIdentifier(activeType, row)
@@ -1883,7 +2232,20 @@ function renderCell(row: AssetRow, key: string, activeType: AssetTypeId) {
         </div>
         <div className="space-y-1 min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
-            <span className="text-sm font-semibold text-foreground break-words">{row.name}</span>
+            {identityTarget ? (
+              <button
+                type="button"
+                className="text-left text-sm font-semibold text-foreground break-words hover:text-primary hover:underline"
+                onClick={(event) => {
+                  event.stopPropagation()
+                  onQuickFilterNavigate(identityTarget.targetType, identityTarget.filterKey, identityTarget.value)
+                }}
+              >
+                {row.name}
+              </button>
+            ) : (
+              <span className="text-sm font-semibold text-foreground break-words">{row.name}</span>
+            )}
             <Badge variant="outline" className="border-primary/40 bg-primary/10 text-[10px] uppercase text-primary shrink-0">
               {meta.label}
             </Badge>
@@ -2026,7 +2388,16 @@ function renderCell(row: AssetRow, key: string, activeType: AssetTypeId) {
     return (
       <Tooltip>
         <TooltipTrigger asChild>
-          <span className="text-xs text-foreground truncate block max-w-full font-mono">{display}</span>
+          <button
+            type="button"
+            className="text-left text-xs text-foreground truncate block max-w-full font-mono hover:text-primary hover:underline"
+            onClick={(event) => {
+              event.stopPropagation()
+              onQuickFilterNavigate("portsServices", "hostname", display)
+            }}
+          >
+            {display}
+          </button>
         </TooltipTrigger>
         <TooltipContent>
           <p className="max-w-xs break-words font-mono">{display}</p>
@@ -2155,7 +2526,16 @@ function renderCell(row: AssetRow, key: string, activeType: AssetTypeId) {
     return (
       <Tooltip>
         <TooltipTrigger asChild>
-          <span className="text-sm text-foreground truncate block max-w-full">{domain}</span>
+          <button
+            type="button"
+            className="text-left text-sm text-foreground truncate block max-w-full hover:text-primary hover:underline"
+            onClick={(event) => {
+              event.stopPropagation()
+              onQuickFilterNavigate("hosts", "domain", domain)
+            }}
+          >
+            {domain}
+          </button>
         </TooltipTrigger>
         {domain.length > 20 && (
           <TooltipContent>
@@ -2171,7 +2551,16 @@ function renderCell(row: AssetRow, key: string, activeType: AssetTypeId) {
     return (
       <Tooltip>
         <TooltipTrigger asChild>
-          <span className="text-xs text-foreground truncate block max-w-full font-mono">{resolvedIp}</span>
+          <button
+            type="button"
+            className="text-left text-xs text-foreground truncate block max-w-full font-mono hover:text-primary hover:underline"
+            onClick={(event) => {
+              event.stopPropagation()
+              onQuickFilterNavigate("hosts", "ip", resolvedIp)
+            }}
+          >
+            {resolvedIp}
+          </button>
         </TooltipTrigger>
         <TooltipContent>
           <p className="max-w-xs break-words font-mono">{resolvedIp}</p>
@@ -2350,7 +2739,16 @@ function renderCell(row: AssetRow, key: string, activeType: AssetTypeId) {
     return (
       <Tooltip>
         <TooltipTrigger asChild>
-          <span className="text-xs text-foreground truncate block max-w-full font-mono">{ipAddress}</span>
+          <button
+            type="button"
+            className="text-left text-xs text-foreground truncate block max-w-full font-mono hover:text-primary hover:underline"
+            onClick={(event) => {
+              event.stopPropagation()
+              onQuickFilterNavigate("portsServices", "ip", ipAddress)
+            }}
+          >
+            {ipAddress}
+          </button>
         </TooltipTrigger>
         <TooltipContent>
           <p className="max-w-xs break-words font-mono">{ipAddress}</p>
@@ -2847,28 +3245,40 @@ const AssetDetailDrawer = React.memo(({ asset, assetType, onClose, ipsList, port
   const csDomainId = isHostname ? getStringField((asset as any).csDomainId) : null
   
   useEffect(() => {
+    let cancelled = false
+
     if (isHostname && csDomainId) {
       const domainIdNum = parseInt(csDomainId, 10)
       if (!isNaN(domainIdNum)) {
         setDomainLoading(true)
         apiClient.getDomain(domainIdNum)
           .then((response) => {
+            if (cancelled) return
             if (response.data && !response.error) {
               setDomainData(response.data)
             }
             setDomainLoading(false)
           })
           .catch((error) => {
+            if (cancelled) return
             console.error('Error fetching domain data:', error)
             setDomainLoading(false)
           })
       } else {
+        if (!cancelled) {
+          setDomainData(null)
+          setDomainLoading(false)
+        }
+      }
+    } else {
+      if (!cancelled) {
         setDomainData(null)
         setDomainLoading(false)
       }
-    } else {
-      setDomainData(null)
-      setDomainLoading(false)
+    }
+
+    return () => {
+      cancelled = true
     }
   }, [isHostname, csDomainId, asset.id])
   
