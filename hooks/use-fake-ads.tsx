@@ -9,6 +9,7 @@ import { extractArrayData } from "@/lib/api-utils"
 import { useWorkspaceApiOptions } from "@/contexts/workspace-api-options"
 import { getOrgIdsToFetch, getNumericOrgId } from "@/lib/cubex-org-ids"
 import { getSafeDate, formatDate, normalizeStatus, normalizeSeverity } from "@/lib/finding-utils"
+import { normalizeReportedBy } from "@/app/cubex/(cubex-app)/workspace/utils/reported-by"
 
 export type FakeAdsFinding = {
   id: string
@@ -36,6 +37,7 @@ export type FakeAdsFinding = {
     matching?: string
   }
   notes: string
+  reportedBy: string
   organization?: {
     id: string
     name: string
@@ -179,6 +181,7 @@ export function useFakeAds(options?: WorkspaceFetchOptions) {
               matching: ad.matching || undefined,
             },
             notes: ad.notes || ad.analystNotes || "",
+            reportedBy: normalizeReportedBy(ad.reportedBy),
             organization: org ? { id: org.id, name: org.name } : undefined,
           }
         })
@@ -381,6 +384,7 @@ export function useFakeAds(options?: WorkspaceFetchOptions) {
             matching: ad.matching || undefined,
           },
           notes: ad.notes || ad.analystNotes || "",
+          reportedBy: normalizeReportedBy(ad.reportedBy),
           organization: org ? { id: org.id, name: org.name } : undefined,
         }
       })

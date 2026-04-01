@@ -16,6 +16,7 @@ import {
   statusToApiMap,
   getCurrentISO 
 } from "../utils/finding-helpers"
+import { toApiReportedBy } from "../utils/reported-by"
 
 // Type definitions for configuration
 export type FindingConfig = {
@@ -86,6 +87,10 @@ export const FINDING_CONFIG: Record<string, Record<string, FindingConfig>> = {
         tags: {
           transform: (tags: string) => parseTags(tags),
         },
+        reportedBy: {
+          transform: toApiReportedBy,
+          required: true,
+        },
         firstSeen: {
           default: getCurrentISO,
         },
@@ -119,6 +124,10 @@ export const FINDING_CONFIG: Record<string, Record<string, FindingConfig>> = {
         tags: {
           transform: parseTags,
         },
+        reportedBy: {
+          transform: toApiReportedBy,
+          required: true,
+        },
         platform: {
           default: "TWITTER",
         },
@@ -148,6 +157,10 @@ export const FINDING_CONFIG: Record<string, Record<string, FindingConfig>> = {
         },
         tags: {
           transform: parseTags,
+        },
+        reportedBy: {
+          transform: toApiReportedBy,
+          required: true,
         },
         targetExecutive: {
           default: "Executive",
@@ -183,6 +196,10 @@ export const FINDING_CONFIG: Record<string, Record<string, FindingConfig>> = {
         },
         tags: {
           transform: (tags: string) => parseTags(tags, 50),
+        },
+        reportedBy: {
+          transform: toApiReportedBy,
+          required: true,
         },
         discoveryDate: {
           default: getCurrentISO,
@@ -225,6 +242,10 @@ export const FINDING_CONFIG: Record<string, Record<string, FindingConfig>> = {
         tags: {
           transform: (tags: string) => parseTags(tags, 50),
         },
+        reportedBy: {
+          transform: toApiReportedBy,
+          required: true,
+        },
         discoveryDate: {
           default: getCurrentISO,
         },
@@ -251,6 +272,10 @@ export const FINDING_CONFIG: Record<string, Record<string, FindingConfig>> = {
         },
         tags: {
           transform: (tags: string) => parseTags(tags, 50),
+        },
+        reportedBy: {
+          transform: toApiReportedBy,
+          required: true,
         },
         discoveryDate: {
           default: getCurrentISO,
@@ -279,6 +304,10 @@ export const FINDING_CONFIG: Record<string, Record<string, FindingConfig>> = {
         tags: {
           transform: (tags: string) => parseTags(tags, 50),
         },
+        reportedBy: {
+          transform: toApiReportedBy,
+          required: true,
+        },
         discoveryDate: {
           default: getCurrentISO,
         },
@@ -305,6 +334,10 @@ export const FINDING_CONFIG: Record<string, Record<string, FindingConfig>> = {
         },
         tags: {
           transform: (tags: string) => parseTags(tags, 50),
+        },
+        reportedBy: {
+          transform: toApiReportedBy,
+          required: true,
         },
         discoveryDate: {
           default: getCurrentISO,
@@ -333,6 +366,10 @@ export const FINDING_CONFIG: Record<string, Record<string, FindingConfig>> = {
         },
         tags: {
           transform: (tags: string) => parseTags(tags, 50),
+        },
+        reportedBy: {
+          transform: toApiReportedBy,
+          required: true,
         },
         discoveryDate: {
           default: getCurrentISO,
@@ -373,6 +410,10 @@ export const FINDING_CONFIG: Record<string, Record<string, FindingConfig>> = {
         tags: {
           transform: (tags: string) => parseTags(tags, 50),
         },
+        reportedBy: {
+          transform: toApiReportedBy,
+          required: true,
+        },
         detectionDate: {
           default: getCurrentISO,
         },
@@ -409,6 +450,10 @@ export const FINDING_CONFIG: Record<string, Record<string, FindingConfig>> = {
         },
         detectionDate: {
           default: getCurrentISO,
+        },
+        reportedBy: {
+          transform: toApiReportedBy,
+          required: true,
         },
       },
       defaultValues: {
@@ -467,6 +512,10 @@ export const FINDING_CONFIG: Record<string, Record<string, FindingConfig>> = {
         detectionDate: {
           default: getCurrentISO,
         },
+        reportedBy: {
+          transform: toApiReportedBy,
+          required: true,
+        },
       },
       defaultValues: {
         status: "APPROVED",
@@ -490,6 +539,10 @@ export const FINDING_CONFIG: Record<string, Record<string, FindingConfig>> = {
         },
         detectionDate: {
           default: getCurrentISO,
+        },
+        reportedBy: {
+          transform: toApiReportedBy,
+          required: true,
         },
       },
       defaultValues: {
@@ -515,6 +568,10 @@ export const FINDING_CONFIG: Record<string, Record<string, FindingConfig>> = {
         },
         detectionDate: {
           default: getCurrentISO,
+        },
+        reportedBy: {
+          transform: toApiReportedBy,
+          required: true,
         },
       },
       defaultValues: {
@@ -543,6 +600,10 @@ export const FINDING_CONFIG: Record<string, Record<string, FindingConfig>> = {
         },
         tags: {
           transform: (tags: string) => parseTags(tags, 50),
+        },
+        reportedBy: {
+          transform: toApiReportedBy,
+          required: true,
         },
         detectionDate: {
           default: getCurrentISO,
@@ -573,6 +634,10 @@ export const FINDING_CONFIG: Record<string, Record<string, FindingConfig>> = {
         tags: {
           transform: (tags: string) => parseTags(tags, 50),
         },
+        reportedBy: {
+          transform: toApiReportedBy,
+          required: true,
+        },
         detectionDate: {
           default: getCurrentISO,
         },
@@ -601,6 +666,10 @@ export const FINDING_CONFIG: Record<string, Record<string, FindingConfig>> = {
         },
         tags: {
           transform: parseTags,
+        },
+        reportedBy: {
+          transform: toApiReportedBy,
+          required: true,
         },
         discoveryDate: {
           default: getCurrentISO,
@@ -631,6 +700,10 @@ export const FINDING_CONFIG: Record<string, Record<string, FindingConfig>> = {
         tags: {
           transform: parseTags,
         },
+        reportedBy: {
+          transform: toApiReportedBy,
+          required: true,
+        },
         discoveryDate: {
           default: getCurrentISO,
         },
@@ -659,6 +732,10 @@ export const FINDING_CONFIG: Record<string, Record<string, FindingConfig>> = {
         },
         tags: {
           transform: parseTags,
+        },
+        reportedBy: {
+          transform: toApiReportedBy,
+          required: true,
         },
         detectionDate: {
           default: getCurrentISO,
@@ -690,6 +767,10 @@ export const FINDING_CONFIG: Record<string, Record<string, FindingConfig>> = {
         },
         tags: {
           transform: parseTags,
+        },
+        reportedBy: {
+          transform: toApiReportedBy,
+          required: true,
         },
         receivedDate: {
           default: getCurrentISO, // Special: uses receivedDate instead of discoveryDate
@@ -723,6 +804,10 @@ export const FINDING_CONFIG: Record<string, Record<string, FindingConfig>> = {
         tags: {
           transform: parseTags,
         },
+        reportedBy: {
+          transform: toApiReportedBy,
+          required: true,
+        },
         discoveryDate: {
           default: getCurrentISO,
         },
@@ -751,6 +836,10 @@ export const FINDING_CONFIG: Record<string, Record<string, FindingConfig>> = {
         },
         tags: {
           transform: parseTags,
+        },
+        reportedBy: {
+          transform: toApiReportedBy,
+          required: true,
         },
         detectionDate: {
           default: getCurrentISO,

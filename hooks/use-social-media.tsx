@@ -9,6 +9,7 @@ import { apiClient } from "@/lib/api-client"
 import { extractArrayData } from "@/lib/api-utils"
 import { getOrgIdsToFetch, getNumericOrgId } from "@/lib/cubex-org-ids"
 import { getSafeDate, formatDate, normalizeStatus, normalizeSeverity } from "@/lib/finding-utils"
+import { normalizeReportedBy } from "@/app/cubex/(cubex-app)/workspace/utils/reported-by"
 
 export type SocialMediaFinding = {
   id: string
@@ -33,6 +34,7 @@ export type SocialMediaFinding = {
     tags: string[]
   }
   notes: string
+  reportedBy: string
   organization?: {
     id: string
     name: string
@@ -169,6 +171,7 @@ export function useSocialMedia(options?: WorkspaceFetchOptions) {
               tags: item.tags || [],
             },
             notes: item.linkedIncident || "",
+            reportedBy: normalizeReportedBy(item.reportedBy),
             organization: org ? { id: org.id, name: org.name } : undefined,
           }
         })
@@ -329,6 +332,7 @@ export function useSocialMedia(options?: WorkspaceFetchOptions) {
             tags: item.tags || [],
           },
           notes: item.linkedIncident || "",
+          reportedBy: normalizeReportedBy(item.reportedBy),
           organization: org ? { id: org.id, name: org.name } : undefined,
         }
       })

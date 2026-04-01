@@ -14,6 +14,7 @@ type FindingDetailPanelProps = {
   finding: Finding | null
   isLoadingDomainDetails: boolean
   domainDetails: any
+  reportedBy?: string | null
 }
 
 export function FindingDetailPanel({
@@ -22,6 +23,7 @@ export function FindingDetailPanel({
   finding,
   isLoadingDomainDetails,
   domainDetails,
+  reportedBy = null,
 }: FindingDetailPanelProps) {
   const panelRef = useRef<HTMLDivElement>(null)
 
@@ -134,6 +136,12 @@ export function FindingDetailPanel({
                     <span>Source</span>
                     <span className="font-medium text-foreground">{finding.source || "N/A"}</span>
                   </div>
+                  {reportedBy && (
+                    <div className="flex items-center justify-between">
+                      <span>Reported By</span>
+                      <span className="font-medium text-foreground">{reportedBy}</span>
+                    </div>
+                  )}
                   <div className="flex items-center justify-between">
                     <span>Created</span>
                     <span className="font-medium text-foreground">{finding.created || "N/A"}</span>

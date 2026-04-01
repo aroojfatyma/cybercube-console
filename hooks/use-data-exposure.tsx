@@ -9,6 +9,7 @@ import { extractArrayData } from "@/lib/api-utils"
 import { useWorkspaceApiOptions } from "@/contexts/workspace-api-options"
 import { getOrgIdsToFetch, getNumericOrgId } from "@/lib/cubex-org-ids"
 import { getSafeDate, formatDate, normalizeStatus, normalizeSeverity } from "@/lib/finding-utils"
+import { normalizeReportedBy } from "@/app/cubex/(cubex-app)/workspace/utils/reported-by"
 
 export type DataExposureFinding = {
   id: string
@@ -33,6 +34,7 @@ export type DataExposureFinding = {
     tags: string[]
   }
   notes: string
+  reportedBy: string
   organization?: {
     id: string
     name: string
@@ -193,6 +195,7 @@ export function useDataExposure(options?: WorkspaceFetchOptions) {
               tags: item.tags || [],
             },
             notes: item.notes || "",
+            reportedBy: normalizeReportedBy(item.reportedBy),
             organization: org ? { id: org.id, name: org.name } : undefined,
             email: subsectionName === "Exposed Emails" ? (item.email !== null && item.email !== undefined ? item.email : null) : undefined,
           }
@@ -415,6 +418,7 @@ export function useDataExposure(options?: WorkspaceFetchOptions) {
             tags: item.tags || [],
           },
           notes: item.notes || "",
+          reportedBy: normalizeReportedBy(item.reportedBy),
           organization: org ? { id: org.id, name: org.name } : undefined,
           // Exposed Emails specific field
           email: subsection === "Exposed Emails" ? (item.email !== null && item.email !== undefined ? item.email : null) : undefined,

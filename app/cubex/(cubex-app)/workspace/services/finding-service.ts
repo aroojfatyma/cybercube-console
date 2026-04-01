@@ -3,6 +3,7 @@ import { apiClient } from "@/lib/api-client"
 import { getFindingConfig } from "../config/finding-config"
 import { extractFindingId, extractOrgIdFromFinding, extractDomainFromUrl } from "../utils/finding-transformers"
 import { statusToApiMap, severityToApiMap } from "../utils/finding-helpers"
+import { toApiReportedBy } from "../utils/reported-by"
 import { store } from "@/store"
 import { clearCache } from "@/store/slices/apiCacheSlice"
 
@@ -14,6 +15,7 @@ export type FormData = {
   organizationId: string | null
   email?: string | null
   similarityPercent?: number | null
+  reportedBy?: string | null
 }
 
 // Helper function to refetch data with cache clearing and delay
@@ -90,6 +92,8 @@ export async function createFinding(
       formValue = formData.email !== undefined ? formData.email : null
     } else if (fieldName === "similarityPercent") {
       formValue = formData.similarityPercent !== undefined ? formData.similarityPercent : null
+    } else if (fieldName === "reportedBy") {
+      formValue = formData.reportedBy !== undefined ? formData.reportedBy : null
     } else if (fieldName === "domain") {
       // Handle domain extraction for phishing/bogus (needs processed URL)
       if (section === "Malicious Sites" && (subsection === "Phishing" || subsection === "Bogus Site")) {
@@ -294,6 +298,10 @@ export async function updateFinding(
   if (formData.status) {
     const apiStatus = statusToApiMap[formData.status] || "MONITOR"
     requestBody.status = apiStatus
+  }
+
+  if (formData.reportedBy) {
+    requestBody.reportedBy = toApiReportedBy(formData.reportedBy)
   }
 
   // Handle email field (for Exposed Emails)

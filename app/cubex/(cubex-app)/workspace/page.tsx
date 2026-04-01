@@ -54,6 +54,7 @@ import { extractFindingId, extractOrgIdFromFinding, extractDomainFromUrl, normal
 import { getFindingConfig } from "./config/finding-config"
 import { apiToStatusMap, statusOptions } from "./utils/finding-helpers"
 import { mockFindings } from "./data/mock-findings"
+import { DEFAULT_REPORTED_BY, normalizeReportedBy } from "./utils/reported-by"
 
 const workspaceSections: WorkspaceSection[] = [
   {
@@ -297,6 +298,7 @@ function WorkspacePageContent() {
   const [formStatus, setFormStatus] = useState("Monitoring")
   const [formUrl, setFormUrl] = useState("")
   const [formEmail, setFormEmail] = useState<string | null>(null)
+  const [formReportedBy, setFormReportedBy] = useState(DEFAULT_REPORTED_BY)
   const [formTags, setFormTags] = useState("")
   const [formOrganizationId, setFormOrganizationId] = useState<string | null>(null)
   const [isCreatingFinding, setIsCreatingFinding] = useState(false)
@@ -885,6 +887,7 @@ function WorkspacePageContent() {
               organizationId: formOrganizationId,
               email: row.email,
               similarityPercent: null,
+              reportedBy: formReportedBy,
             },
             refetchFunctions,
             true, // skipRefetch = true for bulk operations
@@ -1019,6 +1022,7 @@ function WorkspacePageContent() {
               organizationId: formOrganizationId,
               email: item.email || null,
               similarityPercent: item.similarityPercent !== undefined ? item.similarityPercent : null,
+              reportedBy: formReportedBy,
             },
             refetchFunctions,
             true, // skipRefetch = true for bulk operations
@@ -1094,6 +1098,7 @@ function WorkspacePageContent() {
             organizationId: formOrganizationId,
             email: email,
             similarityPercent: similarityPercent,
+            reportedBy: formReportedBy,
           },
           refetchFunctions,
           false, // skipRefetch = false, will refetch with delay
@@ -1117,6 +1122,7 @@ function WorkspacePageContent() {
         // Reset form
         setFormUrl("")
         setFormEmail(null)
+        setFormReportedBy(DEFAULT_REPORTED_BY)
         setFormTags("")
       const resetConfig = getFindingConfig(formSection, formSubsection)
       setFormSeverity(resetConfig?.defaultSeverity || "Medium")
@@ -1140,6 +1146,7 @@ function WorkspacePageContent() {
     formTags,
     formSeverity,
     formOrganizationId,
+    formReportedBy,
     refetchFunctions,
     availableOrganizations,
     toast,
@@ -1180,6 +1187,7 @@ function WorkspacePageContent() {
           status: formStatus,
           organizationId: formOrganizationId,
           email: emailToUpdate,
+          reportedBy: formReportedBy,
         },
         refetchFunctions,
       )
@@ -1201,6 +1209,7 @@ function WorkspacePageContent() {
         // Reset form
         setFormUrl("")
         setFormEmail(null)
+        setFormReportedBy(DEFAULT_REPORTED_BY)
         setFormTags("")
         const resetConfig = getFindingConfig(formSection, formSubsection)
         setFormSeverity(resetConfig?.defaultSeverity || "Medium")
@@ -1218,7 +1227,7 @@ function WorkspacePageContent() {
       } finally {
         setIsCreatingFinding(false)
       }
-  }, [editingFinding, formUrl, formTags, formSeverity, formSection, formSubsection, formOrganizationId, refetchFunctions, toast])
+  }, [editingFinding, formUrl, formTags, formSeverity, formSection, formSubsection, formOrganizationId, formReportedBy, refetchFunctions, toast])
 
   // Handle editing a finding
   const handleEditFinding = useCallback((finding: any) => {
@@ -1246,6 +1255,7 @@ function WorkspacePageContent() {
     } else {
       setFormEmail(null)
     }
+      setFormReportedBy(normalizeReportedBy(finding.reportedBy))
       setFormTags(finding.metadata?.tags?.join(", ") || "")
       // Use finding's severity or config default
       const editConfig = getFindingConfig(finding.section || formSection, finding.subsection || formSubsection)
@@ -1710,6 +1720,7 @@ function WorkspacePageContent() {
     setEditingFinding(null)
     setFormUrl("")
     setFormTags("")
+    setFormReportedBy(DEFAULT_REPORTED_BY)
     // Use config default severity and status
     const config = getFindingConfig(section, subsection)
     setFormSeverity(config?.defaultSeverity || "Medium")
@@ -1878,6 +1889,7 @@ function WorkspacePageContent() {
         finding={selectedFinding}
         isLoadingDomainDetails={isLoadingDomainDetails}
         domainDetails={domainDetails}
+        reportedBy={selectedFinding ? normalizeReportedBy(selectedFinding.reportedBy) : null}
       />
 
       <FindingFormDialog
@@ -1890,6 +1902,7 @@ function WorkspacePageContent() {
         formTags={formTags}
         formSeverity={formSeverity}
         formStatus={formStatus}
+        formReportedBy={formReportedBy}
         formOrganizationId={formOrganizationId}
         availableOrganizations={availableOrganizations}
         workspaceSections={workspaceSections}
@@ -1914,6 +1927,7 @@ function WorkspacePageContent() {
         onTagsChange={setFormTags}
         onSeverityChange={setFormSeverity}
         onStatusChange={setFormStatus}
+        onReportedByChange={setFormReportedBy}
         onOrganizationChange={setFormOrganizationId}
         findings={formFindings}
         editingFinding={editingFinding}
@@ -1924,6 +1938,7 @@ function WorkspacePageContent() {
                 setEditingFinding(null)
         setFormUrl("")
         setFormEmail(null)
+        setFormReportedBy(DEFAULT_REPORTED_BY)
         setFormTags("")
         const cancelConfig = getFindingConfig(formSection, formSubsection)
         setFormSeverity(cancelConfig?.defaultSeverity || "Medium")
