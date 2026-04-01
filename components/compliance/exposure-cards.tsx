@@ -2,14 +2,23 @@
 
 import { AlertTriangle, Shield, Activity, Users } from 'lucide-react'
 
-const EXPOSURE_ITEMS = [
+const DEFAULT_EXPOSURE_ITEMS = [
   { count: '1,204', label: 'Breached Credentials', icon: AlertTriangle, iconClass: 'text-destructive bg-destructive/10' },
   { count: '42', label: 'Infostealer Logs', icon: Shield, iconClass: 'text-amber-600 bg-amber-500/10 dark:text-amber-400 dark:bg-amber-500/10' },
   { count: '5', label: 'Adversary Claims', icon: Activity, iconClass: 'text-blue-600 bg-blue-500/10 dark:text-blue-400 dark:bg-blue-500/10' },
   { count: '12', label: 'News Mentions', icon: Users, iconClass: 'text-[hsl(var(--chart-1))] bg-[hsl(var(--chart-1)/0.1)]' },
 ]
 
-export function ComplianceExposureCards() {
+export type ExposureCardItem = {
+  count: string | number
+  label: string
+  icon: typeof AlertTriangle
+  iconClass: string
+}
+
+export function ComplianceExposureCards(props?: { items?: ExposureCardItem[] }) {
+  const EXPOSURE_ITEMS = props?.items?.length ? props.items : DEFAULT_EXPOSURE_ITEMS
+
   return (
     <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
       {EXPOSURE_ITEMS.map((item) => {

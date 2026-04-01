@@ -3,13 +3,43 @@
 import { PieChart, Pie, Cell, Tooltip, Legend, ResponsiveContainer } from 'recharts'
 
 // Explicit hex colors so Recharts donut segments and legend render (CSS vars don't resolve in SVG)
-const TIER_DATA = [
+const TIER_COLORS: Record<string, string> = {
+  Critical: '#b91c1c',
+  High: '#ef4444',
+  Medium: '#f59e0b',
+  Low: '#22c55e',
+}
+
+const DEFAULT_TIER_DATA = [
   { name: 'High', value: 3, fill: '#ef4444' },
   { name: 'Medium', value: 15, fill: '#f59e0b' },
   { name: 'Low', value: 24, fill: '#22c55e' },
 ]
 
-export function ComplianceRiskTierPie() {
+function breakdownToPieData(riskTierBreakdown: Record<string, number>) {
+  return Object.entries(riskTierBreakdown)
+    .map(([name, value]) => ({
+      name,
+      value: Number(value) || 0,
+      fill: TIER_COLORS[name] ?? '#94a3b8',
+    }))
+    .filter((d) => d.value > 0)
+}
+
+export function ComplianceRiskTierPie(props?: {
+  riskTierBreakdown?: Record<string, number>
+}) {
+  const TIER_DATA =
+    props?.riskTierBreakdown && Object.keys(props.riskTierBreakdown).length > 0
+      ? breakdownToPieData(props.riskTierBreakdown)
+      : DEFAULT_TIER_DATA
+
+  if (TIER_DATA.length === 0) {
+    return (
+      <p className="py-8 text-center text-sm text-muted-foreground">No vendors in this view.</p>
+    )
+  }
+
   return (
     <ResponsiveContainer width="100%" height={240}>
       <PieChart>

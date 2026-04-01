@@ -191,7 +191,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
     let cancelled = false
     const validateSessionUserStatus = async () => {
-      const response = await apiClient.get<{ status?: string; accountStatus?: string }>('/auth/me', undefined, true)
+      // drp-be has GET /auth/profile (current user); there is no GET /auth/me — that path 404s via /api/proxy.
+      const response = await apiClient.get<{ status?: string; accountStatus?: string }>(
+        '/auth/profile',
+        undefined,
+        true,
+      )
       if (cancelled || response.error || !response.data) return
       const remoteStatus = getNormalizedStatus(response.data)
       if (isBlockedUserStatus(remoteStatus)) {

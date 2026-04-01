@@ -4,6 +4,12 @@
  */
 
 import { getApiUrl } from './api-config'
+import type {
+  TprmDashboardResponse,
+  TprmOrganizationVendor,
+  TprmVendorDetailsResponse,
+  TprmVendorRequest,
+} from './tprm-types'
 import { store } from '@/store'
 import { setToken, clearAuth } from '@/store/slices/authSlice'
 import { setPendingRequest, removePendingRequest, selectIsPending, selectCachedData, selectIsCacheStale, setCache } from '@/store/slices/apiCacheSlice'
@@ -1180,6 +1186,86 @@ class ApiClient {
   /** GET /notifications/me/organizations — organizations for notification rule scope */
   async getNotificationMeOrganizations(): Promise<ApiResponse<{ id: number; org_id: string; brandName: string }[]>> {
     return this.get('/notifications/me/organizations', undefined, true)
+  }
+
+  // ==================== TPRM (/tprm) — skipOrgId: query/body carry client org ====================
+
+  async getSubscriptionsByOrganization(organizationId: number): Promise<ApiResponse<any[]>> {
+    return this.get(`/subscriptions/by-organization/${organizationId}`, undefined, true)
+  }
+
+  async createTprmVendorRequests(body: {
+    clientOrganizationId: number
+    domainsText: string
+    note?: string
+  }): Promise<ApiResponse<TprmVendorRequest[]>> {
+    return this.post<TprmVendorRequest[]>('/tprm/vendor-requests', body, undefined, true)
+  }
+
+  async getTprmVendorRequests(clientOrganizationId?: number): Promise<ApiResponse<TprmVendorRequest[]>> {
+    const q =
+      clientOrganizationId != null
+        ? `?clientOrganizationId=${encodeURIComponent(String(clientOrganizationId))}`
+        : ''
+    return this.get<TprmVendorRequest[]>(`/tprm/vendor-requests${q}`, undefined, true)
+  }
+
+  async approveTprmVendorRequest(requestId: number): Promise<ApiResponse<TprmVendorRequest>> {
+    return this.patch<TprmVendorRequest>(
+      `/tprm/vendor-requests/${requestId}/approve`,
+      {},
+      undefined,
+      true,
+    )
+  }
+
+  /** Body matches RejectVendorRequestDto: { reason } */
+  async rejectTprmVendorRequest(
+    requestId: number,
+    body: { reason: string },
+  ): Promise<ApiResponse<TprmVendorRequest>> {
+    return this.patch<TprmVendorRequest>(
+      `/tprm/vendor-requests/${requestId}/reject`,
+      body,
+      undefined,
+      true,
+    )
+  }
+
+  async getTprmVendors(clientOrganizationId: number): Promise<ApiResponse<TprmOrganizationVendor[]>> {
+    return this.get<TprmOrganizationVendor[]>(
+      `/tprm/vendors?clientOrganizationId=${encodeURIComponent(String(clientOrganizationId))}`,
+      undefined,
+      true,
+    )
+  }
+
+  async updateTprmVendorRiskTier(
+    vendorRowId: number,
+    riskTier: 'Low' | 'Medium' | 'High' | 'Critical',
+  ): Promise<ApiResponse<TprmOrganizationVendor>> {
+    return this.patch<TprmOrganizationVendor>(
+      `/tprm/vendors/${vendorRowId}/risk-tier`,
+      { riskTier },
+      undefined,
+      true,
+    )
+  }
+
+  async getTprmDashboard(
+    clientOrganizationId: number,
+    vendorIds?: number[],
+  ): Promise<ApiResponse<TprmDashboardResponse>> {
+    const params = new URLSearchParams()
+    params.set('clientOrganizationId', String(clientOrganizationId))
+    if (vendorIds?.length) {
+      params.set('vendorIds', vendorIds.join(','))
+    }
+    return this.get<TprmDashboardResponse>(`/tprm/dashboard?${params.toString()}`, undefined, true)
+  }
+
+  async getTprmVendorDetails(vendorRowId: number): Promise<ApiResponse<TprmVendorDetailsResponse>> {
+    return this.get<TprmVendorDetailsResponse>(`/tprm/vendors/${vendorRowId}/details`, undefined, true)
   }
 }
 
