@@ -50,7 +50,7 @@ export function DetectionBreakdown({ data = null }: DetectionBreakdownProps) {
           )}
         </div>
 
-        <div className="relative mt-6 flex items-center justify-center">
+        <div className="relative mt-2 flex items-center justify-center">
           {hasData && (
             <>
               <div className="absolute left-2 top-1/2 -translate-y-1/2 z-10">
@@ -134,7 +134,7 @@ export function DetectionBreakdown({ data = null }: DetectionBreakdownProps) {
           </div>
         </div>
 
-        <div className="mt-4 flex items-center justify-center gap-6 text-sm text-muted-foreground">
+        <div className="mt-1 flex items-center justify-center gap-6 text-sm text-muted-foreground">
           <div className="flex items-center gap-2">
             <span className="w-3 h-3 rounded-full" style={{ backgroundColor: "rgba(124, 91, 200, 0.8)" }} />
             CyberCube

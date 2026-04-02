@@ -104,7 +104,7 @@ export function NetworkSphere({ className }: NetworkSphereProps) {
     containerRef.current.appendChild(renderer.domElement)
 
     const camera = new THREE.PerspectiveCamera(45, 1, 0.1, 100)
-    camera.position.set(0.25, 0, 3.2)
+    camera.position.set(0, 0, 3.2)
 
     const group = new THREE.Group()
     scene.add(group)
