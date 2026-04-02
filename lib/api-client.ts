@@ -5,6 +5,7 @@
 
 import { getApiUrl } from './api-config'
 import type {
+  OrganizationSecurityScoreHistoryPoint,
   TprmDashboardResponse,
   TprmOrganizationVendor,
   TprmVendorDetailsResponse,
@@ -12,7 +13,15 @@ import type {
 } from './tprm-types'
 import { store } from '@/store'
 import { setToken, clearAuth } from '@/store/slices/authSlice'
-import { setPendingRequest, removePendingRequest, selectIsPending, selectCachedData, selectIsCacheStale, setCache } from '@/store/slices/apiCacheSlice'
+import {
+  setPendingRequest,
+  removePendingRequest,
+  selectIsPending,
+  selectCachedData,
+  selectIsCacheStale,
+  setCache,
+  clearCacheByPattern,
+} from '@/store/slices/apiCacheSlice'
 import { getCacheDuration, getStaleDuration } from './cache-config'
 import { generateCacheKey, isCacheValid, isCacheStale } from './cache-utils'
 
@@ -20,6 +29,15 @@ import { generateCacheKey, isCacheValid, isCacheStale } from './cache-utils'
 // This Map is used for request deduplication
 const pendingRequestPromises = new Map<string, Promise<any>>()
 const refreshPromises = new Map<string, Promise<any>>() // Background refresh promises
+
+/** Drop Redux GET cache for TPRM after writes so the next read always misses (belt-and-suspenders with NO_CACHE). */
+function invalidateTprmApiCache(): void {
+  try {
+    store.dispatch(clearCacheByPattern({ pattern: 'tprm' }))
+  } catch {
+    /* ignore */
+  }
+}
 
 export interface ApiResponse<T = any> {
   data?: T
@@ -431,47 +449,49 @@ class ApiClient {
     // Create cache key for request deduplication (only for GET requests)
     // Do this AFTER URL is fully constructed with query params
     const cacheKey = method === 'GET' ? `${method}:${url}` : null
-    
-    // Check for pending request (deduplication)
+    const endpointForCachePolicy = cacheKey ? cacheKey.split('?')[0].replace(/^GET:/, '') : ''
+    const skipClientResponseCache =
+      cacheKey != null && getCacheDuration(endpointForCachePolicy) === 0
+
+    // Check for pending request (deduplication) — always for GET
     if (cacheKey) {
-      // Check if there's already a pending promise (outside Redux)
       const existingPromise = pendingRequestPromises.get(cacheKey)
       if (existingPromise) {
-        // Return existing pending request
         return existingPromise
       }
-      
-      // Check for cached data
-      const cachedData = selectCachedData(cacheKey)(store.getState())
-      
-      if (cachedData) {
-        // Check if stale and trigger background refresh (stale-while-revalidate)
-        const isStale = selectIsCacheStale(cacheKey)(store.getState())
-        
-        if (isStale && !refreshPromises.has(cacheKey)) {
-          // Start background refresh without blocking
-          const refreshPromise = this.requestWithRetry<T>(
-            url,
-            {
-              ...options,
-              headers,
-              body,
-            },
-            MAX_RETRIES
-          ).then((response) => {
-            if (response.data && !response.error) {
-              store.dispatch(setCache({ key: cacheKey, data: response.data }))
-            }
-            refreshPromises.delete(cacheKey)
-          }).catch(() => {
-            refreshPromises.delete(cacheKey)
-          })
-          
-          refreshPromises.set(cacheKey, refreshPromise)
+
+      // Redux response cache (skipped for NO_CACHE endpoints e.g. TPRM)
+      if (!skipClientResponseCache) {
+        const cachedData = selectCachedData(cacheKey)(store.getState())
+
+        if (cachedData) {
+          const isStale = selectIsCacheStale(cacheKey)(store.getState())
+
+          if (isStale && !refreshPromises.has(cacheKey)) {
+            const refreshPromise = this.requestWithRetry<T>(
+              url,
+              {
+                ...options,
+                headers,
+                body,
+              },
+              MAX_RETRIES,
+            )
+              .then((response) => {
+                if (response.data && !response.error) {
+                  store.dispatch(setCache({ key: cacheKey, data: response.data }))
+                }
+                refreshPromises.delete(cacheKey)
+              })
+              .catch(() => {
+                refreshPromises.delete(cacheKey)
+              })
+
+            refreshPromises.set(cacheKey, refreshPromise)
+          }
+
+          return { data: cachedData, status: 200 }
         }
-        
-        // Return cached data immediately (even if stale)
-        return { data: cachedData, status: 200 }
       }
     }
 
@@ -511,7 +531,11 @@ class ApiClient {
       // Clean up and cache result when request completes
       requestPromise
         .then((response) => {
-          if (response.data && !response.error) {
+          if (
+            response.data &&
+            !response.error &&
+            !skipClientResponseCache
+          ) {
             store.dispatch(setCache({ key: cacheKey, data: response.data }))
           }
           // Remove from both Map and Redux
@@ -1194,29 +1218,49 @@ class ApiClient {
     return this.get(`/subscriptions/by-organization/${organizationId}`, undefined, true)
   }
 
+  /** GET /organizations/:id/score-history — EASM security score samples (up to ~90 days). */
+  async getOrganizationScoreHistory(
+    organizationId: string | number,
+  ): Promise<ApiResponse<OrganizationSecurityScoreHistoryPoint[]>> {
+    const id = encodeURIComponent(String(organizationId))
+    return this.get<OrganizationSecurityScoreHistoryPoint[]>(`/organizations/${id}/score-history`, undefined, true)
+  }
+
   async createTprmVendorRequests(body: {
     clientOrganizationId: number
     domainsText: string
     note?: string
   }): Promise<ApiResponse<TprmVendorRequest[]>> {
-    return this.post<TprmVendorRequest[]>('/tprm/vendor-requests', body, undefined, true)
+    const res = await this.post<TprmVendorRequest[]>('/tprm/vendor-requests', body, undefined, true)
+    if (!res.error) invalidateTprmApiCache()
+    return res
   }
 
-  async getTprmVendorRequests(clientOrganizationId?: number): Promise<ApiResponse<TprmVendorRequest[]>> {
-    const q =
-      clientOrganizationId != null
-        ? `?clientOrganizationId=${encodeURIComponent(String(clientOrganizationId))}`
-        : ''
+  /**
+   * GET /tprm/vendor-requests — omit filter for all accessible orgs; one or more ids as comma-separated
+   * clientOrganizationId (same pattern as dashboard org_id).
+   */
+  async getTprmVendorRequests(clientOrganizationIds?: number | number[]): Promise<ApiResponse<TprmVendorRequest[]>> {
+    if (clientOrganizationIds == null) {
+      return this.get<TprmVendorRequest[]>(`/tprm/vendor-requests`, undefined, true)
+    }
+    const ids = Array.isArray(clientOrganizationIds) ? clientOrganizationIds : [clientOrganizationIds]
+    if (ids.length === 0) {
+      return this.get<TprmVendorRequest[]>(`/tprm/vendor-requests`, undefined, true)
+    }
+    const q = `?clientOrganizationId=${encodeURIComponent(ids.join(','))}`
     return this.get<TprmVendorRequest[]>(`/tprm/vendor-requests${q}`, undefined, true)
   }
 
   async approveTprmVendorRequest(requestId: number): Promise<ApiResponse<TprmVendorRequest>> {
-    return this.patch<TprmVendorRequest>(
+    const res = await this.patch<TprmVendorRequest>(
       `/tprm/vendor-requests/${requestId}/approve`,
       {},
       undefined,
       true,
     )
+    if (!res.error) invalidateTprmApiCache()
+    return res
   }
 
   /** Body matches RejectVendorRequestDto: { reason } */
@@ -1224,44 +1268,67 @@ class ApiClient {
     requestId: number,
     body: { reason: string },
   ): Promise<ApiResponse<TprmVendorRequest>> {
-    return this.patch<TprmVendorRequest>(
+    const res = await this.patch<TprmVendorRequest>(
       `/tprm/vendor-requests/${requestId}/reject`,
       body,
       undefined,
       true,
     )
+    if (!res.error) invalidateTprmApiCache()
+    return res
   }
 
-  async getTprmVendors(clientOrganizationId: number): Promise<ApiResponse<TprmOrganizationVendor[]>> {
-    return this.get<TprmOrganizationVendor[]>(
-      `/tprm/vendors?clientOrganizationId=${encodeURIComponent(String(clientOrganizationId))}`,
-      undefined,
-      true,
-    )
+  /**
+   * GET /tprm/vendors — optional filter by client org(s). Omit or pass [] to list vendors for all orgs the user can access.
+   * Multiple IDs use repeated query keys: clientOrganizationId=1&clientOrganizationId=2
+   */
+  async getTprmVendors(
+    clientOrganizationIds?: number | number[],
+  ): Promise<ApiResponse<TprmOrganizationVendor[]>> {
+    let path = '/tprm/vendors'
+    if (clientOrganizationIds != null) {
+      const ids = Array.isArray(clientOrganizationIds) ? clientOrganizationIds : [clientOrganizationIds]
+      if (ids.length > 0) {
+        path = `/tprm/vendors?clientOrganizationId=${encodeURIComponent(ids.join(','))}`
+      }
+    }
+    return this.get<TprmOrganizationVendor[]>(path, undefined, true)
   }
 
   async updateTprmVendorRiskTier(
     vendorRowId: number,
     riskTier: 'Low' | 'Medium' | 'High' | 'Critical',
   ): Promise<ApiResponse<TprmOrganizationVendor>> {
-    return this.patch<TprmOrganizationVendor>(
+    const res = await this.patch<TprmOrganizationVendor>(
       `/tprm/vendors/${vendorRowId}/risk-tier`,
       { riskTier },
       undefined,
       true,
     )
+    if (!res.error) invalidateTprmApiCache()
+    return res
   }
 
+  /**
+   * GET /tprm/dashboard — omit clientOrganizationIds for aggregates across all orgs you can access;
+   * pass one or more numeric org ids (comma-separated on the wire) to scope like dashboard org_id.
+   */
   async getTprmDashboard(
-    clientOrganizationId: number,
+    clientOrganizationIds?: number | number[],
     vendorIds?: number[],
   ): Promise<ApiResponse<TprmDashboardResponse>> {
     const params = new URLSearchParams()
-    params.set('clientOrganizationId', String(clientOrganizationId))
+    if (clientOrganizationIds != null) {
+      const ids = Array.isArray(clientOrganizationIds) ? clientOrganizationIds : [clientOrganizationIds]
+      if (ids.length > 0) {
+        params.set('clientOrganizationId', ids.join(','))
+      }
+    }
     if (vendorIds?.length) {
       params.set('vendorIds', vendorIds.join(','))
     }
-    return this.get<TprmDashboardResponse>(`/tprm/dashboard?${params.toString()}`, undefined, true)
+    const q = params.toString()
+    return this.get<TprmDashboardResponse>(`/tprm/dashboard${q ? `?${q}` : ''}`, undefined, true)
   }
 
   async getTprmVendorDetails(vendorRowId: number): Promise<ApiResponse<TprmVendorDetailsResponse>> {

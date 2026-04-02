@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from 'react'
 import {
   Dialog,
   DialogContent,
+  DialogDescription,
   DialogHeader,
   DialogTitle,
   DialogFooter,
@@ -17,10 +18,14 @@ import type { TprmVendorRequest } from '@/lib/tprm-types'
 export interface TprmVendorRequestsDialogProps {
   open: boolean
   onOpenChange: (open: boolean) => void
-  /** When set (e.g. client user context), list is scoped; internal users may omit for all accessible. */
-  clientOrganizationId?: number
+  /**
+   * Scope to these client org numeric ids (comma-separated on the API). Omit when header is “All organizations”
+   * so the list includes every org you can access (same idea as dashboard org filter).
+   */
+  clientOrganizationIds?: number[]
   isInternalUser: boolean
-  onChanged?: () => void
+  /** Called after approve/reject succeeds — refetch parent (dashboard / vendors) here. May be async. */
+  onChanged?: () => void | Promise<void>
 }
 
 function statusLabel(s: string): string {
@@ -33,7 +38,7 @@ function statusLabel(s: string): string {
 export function TprmVendorRequestsDialog({
   open,
   onOpenChange,
-  clientOrganizationId,
+  clientOrganizationIds,
   isInternalUser,
   onChanged,
 }: TprmVendorRequestsDialogProps) {
@@ -44,18 +49,24 @@ export function TprmVendorRequestsDialog({
   const [rejectReason, setRejectReason] = useState('')
   const [actionBusy, setActionBusy] = useState<number | null>(null)
 
-  const load = useCallback(async () => {
-    setLoading(true)
-    setError(null)
-    const res = await apiClient.getTprmVendorRequests(clientOrganizationId)
-    setLoading(false)
+  const load = useCallback(async (opts?: { silent?: boolean }) => {
+    const silent = opts?.silent === true
+    if (!silent) {
+      setLoading(true)
+      setError(null)
+    }
+    const res = await apiClient.getTprmVendorRequests(
+      clientOrganizationIds?.length ? clientOrganizationIds : undefined,
+    )
+    if (!silent) setLoading(false)
     if (res.error) {
       setError(res.error)
       setRows([])
       return
     }
+    setError(null)
     setRows(Array.isArray(res.data) ? res.data : [])
-  }, [clientOrganizationId])
+  }, [clientOrganizationIds])
 
   useEffect(() => {
     if (!open) return
@@ -70,8 +81,10 @@ export function TprmVendorRequestsDialog({
       setError(res.error)
       return
     }
-    await load()
-    onChanged?.()
+    await Promise.all([
+      load({ silent: true }),
+      Promise.resolve(onChanged?.()).then(() => undefined),
+    ])
   }
 
   const submitReject = async () => {
@@ -91,19 +104,26 @@ export function TprmVendorRequestsDialog({
     }
     setRejectForId(null)
     setRejectReason('')
-    await load()
-    onChanged?.()
+    await Promise.all([
+      load({ silent: true }),
+      Promise.resolve(onChanged?.()).then(() => undefined),
+    ])
   }
 
   return (
     <>
       <Dialog open={open} onOpenChange={onOpenChange}>
         <DialogContent
-          className="flex max-h-[85vh] flex-col gap-4 overflow-hidden sm:max-w-6xl"
+          className="flex max-h-[90vh] flex-col gap-4 overflow-hidden p-6 sm:p-8 sm:max-w-[min(1400px,calc(100vw-2rem))]"
           showCloseButton
         >
-          <DialogHeader className="shrink-0">
-            <DialogTitle>Vendor requests</DialogTitle>
+          <DialogHeader className="shrink-0 space-y-1.5">
+            <DialogTitle className="text-xl">Vendor requests</DialogTitle>
+            <DialogDescription className="text-pretty">
+              {isInternalUser
+                ? 'Review pending requests or see history for all organizations you can access.'
+                : 'Track domains you submitted and their approval status.'}
+            </DialogDescription>
           </DialogHeader>
           <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden">
             {loading && <p className="text-sm text-muted-foreground">Loading…</p>}
@@ -117,7 +137,7 @@ export function TprmVendorRequestsDialog({
             )}
             {rows.length > 0 && (
               <div className="overflow-x-auto rounded-md border border-border">
-                <table className="w-full min-w-[720px] border-collapse text-sm">
+                <table className="w-full min-w-[800px] border-collapse text-sm">
                   <thead>
                     <tr className="border-b border-border bg-muted/40">
                       {isInternalUser && (
@@ -147,7 +167,7 @@ export function TprmVendorRequestsDialog({
                           {r.createdAt ? new Date(r.createdAt).toLocaleString() : '—'}
                         </td>
                         <td className="px-3 py-2">{statusLabel(r.status)}</td>
-                        <td className="max-w-[220px] px-3 py-2 text-muted-foreground">
+                        <td className="max-w-xs min-w-[12rem] px-3 py-2 text-muted-foreground sm:max-w-md">
                           {r.status === 'rejected' && r.rejectionReason ? r.rejectionReason : '—'}
                         </td>
                         {isInternalUser && (
@@ -196,7 +216,7 @@ export function TprmVendorRequestsDialog({
       </Dialog>
 
       <Dialog open={rejectForId != null} onOpenChange={(v) => !v && setRejectForId(null)}>
-        <DialogContent className="sm:max-w-md" showCloseButton>
+        <DialogContent className="sm:max-w-lg" showCloseButton>
           <DialogHeader>
             <DialogTitle>Reject request</DialogTitle>
           </DialogHeader>
