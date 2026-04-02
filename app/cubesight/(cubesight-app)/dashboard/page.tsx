@@ -55,9 +55,15 @@ export default function CubesightDashboardPage() {
               </div>
 
               <div className="relative z-10 col-span-12 order-6 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 sm:gap-3 md:gap-3 lg:gap-4 min-w-0 min-h-[160px] sm:min-h-[180px] md:min-h-[200px] lg:min-h-[220px] xl:min-h-[260px]">
-                <IssueTypeBreakdownCard />
-                <LatestAssetsCard counts={assetCounts} loading={assetsLoading} />
-                <LatestIssuesCard />
+                <div className="relative min-w-0">
+                  <IssueTypeBreakdownCard />
+                </div>
+                <div className="relative min-w-0">
+                  <LatestAssetsCard counts={assetCounts} loading={assetsLoading} />
+                </div>
+                <div className="relative min-w-0">
+                  <LatestIssuesCard />
+                </div>
               </div>
             </div>
           </div>

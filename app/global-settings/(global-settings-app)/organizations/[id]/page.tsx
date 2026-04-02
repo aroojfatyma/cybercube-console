@@ -21,6 +21,7 @@ import { useAppDispatch } from "@/store/hooks"
 import { clearDashboardCache } from "@/store/slices/dashboardSlice"
 import { clearCacheByPattern } from "@/store/slices/apiCacheSlice"
 import { apiClient } from "@/lib/api-client"
+import type { OrganizationSecurityScoreHistoryPoint } from "@/lib/tprm-types"
 import { toast } from "sonner"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { DeleteConfirmationModal } from "@/components/shared/delete-confirmation-modal"
@@ -48,6 +49,8 @@ interface Organization {
   domains?: string[]
   status?: string
   subscription?: string
+  easm_org_score?: number | string | null
+  easmOrgScore?: number | string | null
   updatedAt?: string
   createdAt?: string
   rawData?: {
@@ -105,6 +108,8 @@ export default function OrganizationDetailPage({ params }: { params: Promise<{ i
   const [isAddingWhitelist, setIsAddingWhitelist] = useState(false)
   const [whitelistProfileToRemove, setWhitelistProfileToRemove] = useState<{ id: number; platform: string; profile_url: string } | null>(null)
   const [isRemovingWhitelist, setIsRemovingWhitelist] = useState(false)
+  const [scoreHistory, setScoreHistory] = useState<OrganizationSecurityScoreHistoryPoint[]>([])
+  const [scoreHistoryLoading, setScoreHistoryLoading] = useState(false)
 
   useEffect(() => {
     params.then(setResolvedParams)
@@ -195,6 +200,24 @@ export default function OrganizationDetailPage({ params }: { params: Promise<{ i
     setRefetchTrigger((prev) => prev + 1)
     router.replace(pathname ?? `/global-settings/organizations/${resolvedParams.id}`)
   }, [searchParams, resolvedParams?.id, pathname, router, dispatch])
+
+  useEffect(() => {
+    if (!resolvedParams?.id) return
+    let cancelled = false
+    setScoreHistoryLoading(true)
+    void apiClient.getOrganizationScoreHistory(resolvedParams.id).then((res) => {
+      if (cancelled) return
+      setScoreHistoryLoading(false)
+      if (!res.error && Array.isArray(res.data)) {
+        setScoreHistory(res.data)
+      } else {
+        setScoreHistory([])
+      }
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [resolvedParams?.id, refetchTrigger])
 
   // Open Domains tab when linked with ?tab=domains (e.g. from Edit page "Domains & Brand Names" link)
   useEffect(() => {
@@ -716,6 +739,56 @@ export default function OrganizationDetailPage({ params }: { params: Promise<{ i
                   </div>
                 </div>
               )}
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader>
+              <CardTitle>EASM security score</CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              <div className="rounded-lg border border-border bg-muted/20 p-3">
+                <p className="text-xs text-muted-foreground">Current score</p>
+                <p className="mt-1 text-2xl font-semibold tabular-nums text-foreground">
+                  {(() => {
+                    const raw = organization.easm_org_score ?? organization.easmOrgScore
+                    if (raw == null || raw === "") return "—"
+                    const n = typeof raw === "number" ? raw : Number(raw)
+                    return Number.isFinite(n) ? Math.round(n) : "—"
+                  })()}
+                </p>
+              </div>
+              <div>
+                <p className="mb-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">Recent history</p>
+                {scoreHistoryLoading ? (
+                  <div className="flex justify-center py-6">
+                    <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
+                  </div>
+                ) : scoreHistory.length === 0 ? (
+                  <p className="text-sm text-muted-foreground">No score history recorded yet.</p>
+                ) : (
+                  <div className="max-h-56 overflow-auto rounded-lg border border-border">
+                    <Table>
+                      <TableHeader>
+                        <TableRow>
+                          <TableHead>Date</TableHead>
+                          <TableHead className="text-right">Score</TableHead>
+                        </TableRow>
+                      </TableHeader>
+                      <TableBody>
+                        {[...scoreHistory].reverse().map((row, i) => (
+                          <TableRow key={`${row.date}-${i}`}>
+                            <TableCell className="font-mono text-xs">{row.date}</TableCell>
+                            <TableCell className="text-right tabular-nums">
+                              {row.securityScore != null ? Math.round(row.securityScore) : "—"}
+                            </TableCell>
+                          </TableRow>
+                        ))}
+                      </TableBody>
+                    </Table>
+                  </div>
+                )}
+              </div>
             </CardContent>
           </Card>
         </TabsContent>

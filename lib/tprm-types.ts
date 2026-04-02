@@ -1,6 +1,8 @@
 /**
  * Types aligned with drp-be /tprm (see Swagger). Field names match API JSON.
  *
+ * GET /tprm/vendors, /tprm/dashboard, /tprm/vendor-requests: optional `clientOrganizationId` as comma-separated numeric ids **or** repeated keys (`clientOrganizationId=1&clientOrganizationId=2`); drp-be parses both. Console `api-client` uses repeated keys. Omit for all accessible orgs.
+ *
  * Note: POST /tprm/vendor-requests uses CreateVendorRequestsDto:
  *   { clientOrganizationId, domainsText, note? }
  * PATCH reject body: RejectVendorRequestDto { reason } (not rejectionReason).
@@ -27,6 +29,14 @@ export interface TprmVendorRequest {
   }
 }
 
+/** Org fields used for TPRM industry / EASM score (vendor profile or, when unlinked, client org on the row). */
+export type TprmVendorMetricsOrg = {
+  id?: number
+  brandName?: string | null
+  industry?: string | string[] | null
+  easm_org_score?: number | string | null
+} | null
+
 export interface TprmOrganizationVendor {
   id: number
   clientOrganizationId: number
@@ -37,12 +47,9 @@ export interface TprmOrganizationVendor {
   createdByUserId: number | null
   createdAt: string
   updatedAt: string
-  vendorOrganization?: {
-    id: number
-    brandName?: string | null
-    industry?: string | string[] | null
-    easm_org_score?: number | null
-  } | null
+  /** Populated on list responses; used for industry/score when vendorOrganization is null. */
+  clientOrganization?: TprmVendorMetricsOrg
+  vendorOrganization?: TprmVendorMetricsOrg
 }
 
 export interface TprmDashboardResponse {
@@ -63,6 +70,12 @@ export interface TprmDashboardResponse {
   infostealerLogsCount: number
   adversaryClaimsCount: number
   vendorsWithoutOrganizationCount?: number
+}
+
+/** GET /organizations/:id/score-history (drp-be) */
+export type OrganizationSecurityScoreHistoryPoint = {
+  date: string
+  securityScore: number | null
 }
 
 export interface TprmVendorDetailsResponse {

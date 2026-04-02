@@ -327,7 +327,7 @@ export default function EditSubscriptionPage() {
       endDate: termEnd,
       platformAccess: platformAccess.length ? platformAccess : undefined,
       status: statusValue || "draft",
-      tprmVendorLimit: tprmParsed.kind === "unlimited" ? null : tprmParsed.value,
+      tprmVendorLimit: tprmParsed.value,
     }
     if (initialCount === null || numberOfUsers !== initialCount) {
       patchPayload.numberOfUsers = numberOfUsers

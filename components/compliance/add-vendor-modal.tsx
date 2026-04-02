@@ -19,6 +19,7 @@ import {
   validateDomainList,
   type TprmQuotaFromSubscriptions,
 } from '@/lib/tprm-domain'
+import { toast } from 'sonner'
 
 function normalizeSubscriptionsPayload(data: unknown): unknown[] {
   if (Array.isArray(data)) return data
@@ -45,8 +46,6 @@ export function ComplianceAddVendorModal({
   onSuccess,
 }: ComplianceAddVendorModalProps) {
   const [text, setText] = useState('')
-  const [clientError, setClientError] = useState<string | null>(null)
-  const [apiError, setApiError] = useState<string | null>(null)
   const [submitting, setSubmitting] = useState(false)
   const [quota, setQuota] = useState<TprmQuotaFromSubscriptions>({ kind: 'unknown' })
   const [approvedCount, setApprovedCount] = useState(approvedVendorCount)
@@ -58,8 +57,6 @@ export function ComplianceAddVendorModal({
    */
   useEffect(() => {
     if (!open) return
-    setClientError(null)
-    setApiError(null)
     setSubsLoadFailed(false)
     setApprovedCount(approvedVendorCount)
     let cancelled = false
@@ -78,8 +75,13 @@ export function ComplianceAddVendorModal({
       if (subRes.error) {
         setSubsLoadFailed(true)
         setQuota({ kind: 'unknown' })
+        toast.warning(
+          'Could not load subscriptions for this organization. Remaining slots cannot be estimated; the server will still enforce your plan limit.',
+          { id: 'add-vendor-subs' },
+        )
         return
       }
+      toast.dismiss('add-vendor-subs')
       const subs = normalizeSubscriptionsPayload(subRes.data)
       setQuota(getTprmQuotaFromPrimaryOrganizationSubscriptions(subs))
     })()
@@ -93,16 +95,14 @@ export function ComplianceAddVendorModal({
     quota.kind === 'finite' ? Math.max(0, quota.limit - approvedCount) : null
 
   const handleSubmit = async () => {
-    setClientError(null)
-    setApiError(null)
     const domains = parseDomainLinesFromText(text)
     if (domains.length === 0) {
-      setClientError('Enter at least one domain, one per line.')
+      toast.error('Enter at least one domain, one per line.')
       return
     }
     const fmtErr = validateDomainList(domains)
     if (fmtErr) {
-      setClientError(fmtErr)
+      toast.error(fmtErr)
       return
     }
 
@@ -115,10 +115,11 @@ export function ComplianceAddVendorModal({
       })
 
       if (res.error) {
-        setApiError(res.error)
+        toast.error(res.error)
         return
       }
 
+      toast.success('Vendor request submitted', { id: 'add-vendor-submit' })
       setText('')
       onOpenChange(false)
       onSuccess?.()
@@ -128,16 +129,7 @@ export function ComplianceAddVendorModal({
   }
 
   return (
-    <Dialog
-      open={open}
-      onOpenChange={(v) => {
-        if (!v) {
-          setClientError(null)
-          setApiError(null)
-        }
-        onOpenChange(v)
-      }}
-    >
+    <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
         className="flex max-h-[min(90vh,880px)] flex-col gap-4 overflow-hidden sm:max-w-4xl"
         showCloseButton
@@ -151,12 +143,6 @@ export function ComplianceAddVendorModal({
           </DialogDescription>
         </DialogHeader>
         <div className="min-h-0 flex-1 space-y-4 overflow-y-auto py-2 pr-1">
-          {subsLoadFailed && (
-            <p className="text-sm text-amber-600 dark:text-amber-400" role="status">
-              Could not load subscriptions for this organization. Remaining slots cannot be estimated; the
-              server will still enforce your plan limit.
-            </p>
-          )}
           {quota.kind === 'unknown' && !subsLoadFailed && (
             <p className="text-sm text-amber-600 dark:text-amber-400" role="status">
               No primary subscription was returned for this org (empty list). If it is only linked via
@@ -191,16 +177,6 @@ export function ComplianceAddVendorModal({
               disabled={submitting}
             />
           </div>
-          {clientError && (
-            <p className="text-sm text-destructive" role="alert">
-              {clientError}
-            </p>
-          )}
-          {apiError && (
-            <p className="text-sm text-destructive whitespace-pre-wrap" role="alert">
-              {apiError}
-            </p>
-          )}
         </div>
         <DialogFooter className="shrink-0 border-t border-border pt-4">
           <Button variant="outline" type="button" disabled={submitting} onClick={() => onOpenChange(false)}>

@@ -794,8 +794,8 @@ export default function CubeXDashboardPage() {
             </div>
           </div>
 
-          <div className="flex flex-col items-center justify-center min-h-[420px] max-h-[80vh] order-1 lg:order-2 w-full min-w-0">
-            <div className="w-full h-full min-h-[400px] max-h-[70vh] flex items-center justify-center">
+          <div className="flex flex-col items-center justify-center min-h-[500px] sm:min-h-[540px] md:min-h-[580px] order-1 lg:order-2 w-full min-w-0 lg:min-h-[420px] lg:max-h-[80vh]">
+            <div className="w-full h-full min-h-[480px] sm:min-h-[520px] md:min-h-[560px] flex items-center justify-center lg:min-h-[400px] lg:max-h-[70vh]">
               <BrandThreatPulse metrics={pulseMetrics} />
             </div>
           </div>

@@ -108,7 +108,7 @@ export default function NewSubscriptionPage() {
         numberOfUsers,
         createdBy,
         status: statusValue || "draft",
-        ...(tprmParsed.kind === "limit" ? { tprmVendorLimit: tprmParsed.value } : {}),
+        tprmVendorLimit: tprmParsed.value,
       })
       if (response.error) {
         toast.error(response.error)

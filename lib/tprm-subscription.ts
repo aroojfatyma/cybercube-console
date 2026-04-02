@@ -1,10 +1,6 @@
-/**
- * TPRM vendor quota on subscriptions: max approved third-party vendors per org under the subscription.
- * Pending requests do not count; available slots = limit − approved count (computed server-side for enforcement).
- */
+/** Subscription field: max approved third-party vendors per org (empty form → 0). */
 
 export type TprmVendorLimitParse =
-  | { kind: "unlimited" }
   | { kind: "limit"; value: number }
   | { kind: "invalid"; message: string }
 
@@ -17,12 +13,11 @@ export function tprmVendorLimitToFormValue(v: unknown): string {
 
 export function parseTprmVendorLimitInput(raw: string): TprmVendorLimitParse {
   const t = raw.trim()
-  if (t === "") return { kind: "unlimited" }
+  if (t === "") return { kind: "limit", value: 0 }
   if (!/^\d+$/.test(t)) {
     return {
       kind: "invalid",
-      message:
-        "TPRM vendor limit must be a whole number (0 or greater), or leave blank for unlimited.",
+      message: "TPRM vendor limit must be a whole number (0 or greater).",
     }
   }
   return { kind: "limit", value: parseInt(t, 10) }
