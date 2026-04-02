@@ -14,6 +14,7 @@ import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import { apiClient } from '@/lib/api-client'
 import type { TprmVendorRequest } from '@/lib/tprm-types'
+import { toast } from 'sonner'
 
 export interface TprmVendorRequestsDialogProps {
   open: boolean
@@ -44,7 +45,7 @@ export function TprmVendorRequestsDialog({
 }: TprmVendorRequestsDialogProps) {
   const [rows, setRows] = useState<TprmVendorRequest[]>([])
   const [loading, setLoading] = useState(false)
-  const [error, setError] = useState<string | null>(null)
+  const [listLoadFailed, setListLoadFailed] = useState(false)
   const [rejectForId, setRejectForId] = useState<number | null>(null)
   const [rejectReason, setRejectReason] = useState('')
   const [actionBusy, setActionBusy] = useState<number | null>(null)
@@ -53,18 +54,20 @@ export function TprmVendorRequestsDialog({
     const silent = opts?.silent === true
     if (!silent) {
       setLoading(true)
-      setError(null)
+      setListLoadFailed(false)
     }
     const res = await apiClient.getTprmVendorRequests(
       clientOrganizationIds?.length ? clientOrganizationIds : undefined,
     )
     if (!silent) setLoading(false)
     if (res.error) {
-      setError(res.error)
+      toast.error(res.error, { id: 'tprm-vendor-requests-load' })
+      setListLoadFailed(true)
       setRows([])
       return
     }
-    setError(null)
+    setListLoadFailed(false)
+    toast.dismiss('tprm-vendor-requests-load')
     setRows(Array.isArray(res.data) ? res.data : [])
   }, [clientOrganizationIds])
 
@@ -78,9 +81,10 @@ export function TprmVendorRequestsDialog({
     const res = await apiClient.approveTprmVendorRequest(id)
     setActionBusy(null)
     if (res.error) {
-      setError(res.error)
+      toast.error(res.error)
       return
     }
+    toast.success('Request approved', { id: 'tprm-vendor-request-approve' })
     await Promise.all([
       load({ silent: true }),
       Promise.resolve(onChanged?.()).then(() => undefined),
@@ -91,17 +95,17 @@ export function TprmVendorRequestsDialog({
     if (rejectForId == null) return
     const reason = rejectReason.trim()
     if (!reason) {
-      setError('Rejection reason is required.')
+      toast.error('Rejection reason is required.')
       return
     }
     setActionBusy(rejectForId)
-    setError(null)
     const res = await apiClient.rejectTprmVendorRequest(rejectForId, { reason })
     setActionBusy(null)
     if (res.error) {
-      setError(res.error)
+      toast.error(res.error)
       return
     }
+    toast.success('Request rejected', { id: 'tprm-vendor-request-reject' })
     setRejectForId(null)
     setRejectReason('')
     await Promise.all([
@@ -127,13 +131,11 @@ export function TprmVendorRequestsDialog({
           </DialogHeader>
           <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden">
             {loading && <p className="text-sm text-muted-foreground">Loading…</p>}
-            {error && !loading && (
-              <p className="text-sm text-destructive" role="alert">
-                {error}
-              </p>
-            )}
-            {!loading && rows.length === 0 && !error && (
+            {!loading && rows.length === 0 && !listLoadFailed && (
               <p className="text-sm text-muted-foreground">No requests found.</p>
+            )}
+            {!loading && listLoadFailed && (
+              <p className="text-sm text-muted-foreground">Unable to load requests.</p>
             )}
             {rows.length > 0 && (
               <div className="overflow-x-auto rounded-md border border-border">
@@ -189,7 +191,6 @@ export function TprmVendorRequestsDialog({
                                 onClick={() => {
                                   setRejectForId(r.id)
                                   setRejectReason('')
-                                  setError(null)
                                 }}
                               >
                                 Reject

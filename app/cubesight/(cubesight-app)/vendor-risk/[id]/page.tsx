@@ -23,6 +23,7 @@ import {
   CartesianGrid,
 } from 'recharts'
 import { ArrowLeft, Activity, Shield } from 'lucide-react'
+import { toast } from 'sonner'
 
 const CHART_AXIS = '#94a3b8'
 const CHART_GRID = 'rgba(148, 163, 184, 0.15)'
@@ -40,7 +41,6 @@ export default function VendorRiskVendorPage() {
 
   const [details, setDetails] = useState<TprmVendorDetailsResponse | null>(null)
   const [loading, setLoading] = useState(true)
-  const [error, setError] = useState<string | null>(null)
   const [profileUserType, setProfileUserType] = useState<string | null>(null)
 
   useEffect(() => {
@@ -58,20 +58,19 @@ export default function VendorRiskVendorPage() {
     if (!Number.isFinite(vendorRowId)) {
       setLoading(false)
       setDetails(null)
-      setError(null)
       return
     }
     let cancelled = false
     setLoading(true)
-    setError(null)
     apiClient.getTprmVendorDetails(vendorRowId).then((res) => {
       if (cancelled) return
       setLoading(false)
       if (res.error) {
-        setError(res.error)
         setDetails(null)
+        toast.error(res.error, { id: 'vendor-detail-load' })
         return
       }
+      toast.dismiss('vendor-detail-load')
       setDetails(res.data ?? null)
     })
     return () => {
@@ -113,7 +112,7 @@ export default function VendorRiskVendorPage() {
     )
   }
 
-  if (error || !details) {
+  if (!details) {
     return (
       <div className="flex min-h-screen w-full min-w-0">
         <NavSidebar />
@@ -122,7 +121,6 @@ export default function VendorRiskVendorPage() {
           <main className="p-4 sm:p-6">
             <div className="rounded-xl border border-border bg-card p-8 text-center">
               <h2 className="text-lg font-semibold text-foreground">Vendor not found</h2>
-              {error && <p className="mt-2 text-sm text-destructive">{error}</p>}
               <Button asChild variant="outline" className="mt-4">
                 <Link href="/cubesight/vendor-risk">Back to Vendor Risk</Link>
               </Button>

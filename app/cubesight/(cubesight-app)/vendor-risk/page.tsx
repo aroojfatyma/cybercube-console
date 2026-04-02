@@ -32,6 +32,11 @@ import { useCurrentUserProfile } from '@/hooks/use-current-user-profile'
 import { useCubeSightUI } from '@/hooks/use-cubesight-ui'
 import { useOrganizations } from '@/hooks/use-organizations'
 import { buildCubeSightNumericOrgScope } from '@/lib/cubesight-org-scope'
+import { toast } from 'sonner'
+
+const TOAST_ID_VENDOR_RISK_FETCH = 'vendor-risk-fetch'
+const TOAST_ID_VENDOR_RISK_BG_FETCH = 'vendor-risk-bg-fetch'
+const TOAST_ID_VENDOR_RISK_ORG = 'vendor-risk-org-scope'
 
 function pickOrgScore(org: TprmVendorMetricsOrg): number | null {
   if (!org) return null
@@ -82,7 +87,6 @@ export default function VendorRiskPage() {
   const [vendors, setVendors] = useState<TprmOrganizationVendor[]>([])
   const [search, setSearch] = useState('')
   const [loading, setLoading] = useState(false)
-  const [loadError, setLoadError] = useState<string | null>(null)
   const [addVendorOpen, setAddVendorOpen] = useState(false)
   const [requestsOpen, setRequestsOpen] = useState(false)
   const [tierBusyId, setTierBusyId] = useState<number | null>(null)
@@ -92,7 +96,10 @@ export default function VendorRiskPage() {
       if (selectionUnresolved) {
         if (!options?.background) {
           setLoading(false)
-          setLoadError('Could not resolve the selected organizations. Try again after the list loads.')
+          toast.error(
+            'Could not resolve the selected organizations. Try again after the list loads.',
+            { id: TOAST_ID_VENDOR_RISK_ORG },
+          )
           setDashboard(null)
           setVendors([])
         }
@@ -101,7 +108,6 @@ export default function VendorRiskPage() {
       const background = options?.background === true
       if (!background) {
         setLoading(true)
-        setLoadError(null)
       }
       try {
         const [dashRes, venRes] = await Promise.all([
@@ -110,21 +116,26 @@ export default function VendorRiskPage() {
         ])
 
         if (dashRes.error) {
-          if (!background) {
-            setLoadError(dashRes.error)
-            setDashboard(null)
-          }
+          if (!background) setDashboard(null)
         } else {
           setDashboard(dashRes.data ?? null)
         }
 
         if (venRes.error) {
-          if (!background) {
-            setLoadError((prev) => prev ?? venRes.error ?? null)
-            setVendors([])
-          }
+          if (!background) setVendors([])
         } else {
           setVendors(Array.isArray(venRes.data) ? venRes.data : [])
+        }
+
+        const errs = [dashRes.error, venRes.error].filter(Boolean) as string[]
+        if (errs.length > 0) {
+          toast.error(errs.join(' · '), {
+            id: background ? TOAST_ID_VENDOR_RISK_BG_FETCH : TOAST_ID_VENDOR_RISK_FETCH,
+          })
+        } else {
+          toast.dismiss(TOAST_ID_VENDOR_RISK_FETCH)
+          toast.dismiss(TOAST_ID_VENDOR_RISK_BG_FETCH)
+          if (!background) toast.dismiss(TOAST_ID_VENDOR_RISK_ORG)
         }
       } finally {
         if (!background) setLoading(false)
@@ -194,9 +205,10 @@ export default function VendorRiskPage() {
     const res = await apiClient.updateTprmVendorRiskTier(id, tier)
     setTierBusyId(null)
     if (res.error) {
-      setLoadError(res.error)
+      toast.error(res.error)
       return
     }
+    toast.success('Risk tier updated', { id: 'vendor-risk-tier' })
     await refreshData({ background: true })
   }
 
@@ -236,17 +248,6 @@ export default function VendorRiskPage() {
             <header className="mb-8 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
               <div className="min-w-0">
                 <h1 className="text-2xl font-semibold tracking-tight text-foreground">Vendor Risk</h1>
-                {isAllOrganizations && (
-                  <p className="mt-2 max-w-2xl text-sm text-muted-foreground">
-                    All organizations are selected. Dashboard and vendor list include every org you can access.
-                  </p>
-                )}
-                {!isAllOrganizations && !selectionUnresolved && numericIds.length > 1 && (
-                  <p className="mt-2 max-w-2xl text-sm text-muted-foreground">
-                    Multiple organizations are selected. Metrics combine vendors from those orgs. Add vendor applies to
-                    the first selected org; adjust the header if you need a different target.
-                  </p>
-                )}
                 <div className="mt-3 flex flex-wrap items-center gap-3 rounded-full border border-border bg-card/50 px-5 py-2.5 shadow-sm">
                   <div className="h-2 w-20 overflow-hidden rounded bg-muted">
                     <div
@@ -262,12 +263,6 @@ export default function VendorRiskPage() {
                   <span className="text-sm font-semibold text-foreground">
                     {loading ? '…' : `${vendors.length} approved vendor${vendors.length === 1 ? '' : 's'}`}
                   </span>
-                  {dashboard?.vendorsWithoutOrganizationCount != null &&
-                    dashboard.vendorsWithoutOrganizationCount > 0 && (
-                      <span className="text-xs text-muted-foreground">
-                        {dashboard.vendorsWithoutOrganizationCount} without org profile (N/A metrics)
-                      </span>
-                    )}
                 </div>
               </div>
               <div className="flex shrink-0 flex-wrap items-center gap-2">
@@ -289,19 +284,6 @@ export default function VendorRiskPage() {
               </div>
             </header>
 
-            {selectionUnresolved && (
-              <div className="rounded-xl border border-border bg-card p-8 text-center text-muted-foreground">
-                Could not match the header selection to organizations. Open the organization menu (top right) and pick
-                valid organizations, or choose &quot;All organizations&quot;.
-              </div>
-            )}
-
-            {!selectionUnresolved && loadError && (
-              <p className="mb-4 text-sm text-destructive" role="alert">
-                {loadError}
-              </p>
-            )}
-
             {!selectionUnresolved && (
               <>
                 <div className="mb-8 grid grid-cols-1 gap-6 sm:grid-cols-2 xl:grid-cols-4">
@@ -317,9 +299,6 @@ export default function VendorRiskPage() {
                     </div>
                     <div className="min-w-0">
                       <p className="text-base font-medium text-muted-foreground">Overall Security Score</p>
-                      <p className="mt-1 text-sm text-muted-foreground">
-                        Average across vendors with an organization profile and score data.
-                      </p>
                     </div>
                   </div>
                   <ComplianceKpiSparklineCard
