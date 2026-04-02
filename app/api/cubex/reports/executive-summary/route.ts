@@ -18,6 +18,10 @@ type DashboardDataPayload = {
   statusBreakdown: Record<string, number>
   platformDistribution: Record<string, number>
   incidentTypeDistribution?: Record<string, number>
+  detectionSourceDistribution?: {
+    cybercube?: number
+    member?: number
+  }
   monitoredIncidents?: { total: number; breakdown: Record<string, number> }
   severityDistribution: {
     critical: number
@@ -82,6 +86,7 @@ export async function POST(request: NextRequest) {
       statusBreakdown = {},
       platformDistribution = {},
       incidentTypeDistribution = {},
+      detectionSourceDistribution,
       severityDistribution = {
         critical: 0,
         high: 0,
@@ -122,9 +127,19 @@ export async function POST(request: NextRequest) {
         widthPercent: maxCount > 0 ? ((value as number) / maxCount) * 100 : 0,
       }))
 
-    const detectionTotal = totalTakedown || totalIncidents
-    const detectionCyberCube = Math.round(detectionTotal * 0.7)
-    const detectionMember = detectionTotal - detectionCyberCube
+    const detectionCyberCubeFromPayload = Math.max(0, Number(detectionSourceDistribution?.cybercube ?? 0))
+    const detectionMemberFromPayload = Math.max(0, Number(detectionSourceDistribution?.member ?? 0))
+    const hasRealDetectionBreakdown = detectionCyberCubeFromPayload + detectionMemberFromPayload > 0
+
+    const detectionTotal = hasRealDetectionBreakdown
+      ? detectionCyberCubeFromPayload + detectionMemberFromPayload
+      : totalTakedown || totalIncidents
+    const detectionCyberCube = hasRealDetectionBreakdown
+      ? detectionCyberCubeFromPayload
+      : Math.round(detectionTotal * 0.7)
+    const detectionMember = hasRealDetectionBreakdown
+      ? detectionMemberFromPayload
+      : detectionTotal - detectionCyberCube
 
     const now = new Date()
     const generatedDate = isArabic

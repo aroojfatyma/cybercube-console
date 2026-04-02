@@ -240,7 +240,11 @@ function formatIncidentType(value: string | null | undefined): string {
     .join(" ")
 }
 
-const DETECTION_SOURCE_OPTIONS = ["CyberCube", "Member submitted"] as const
+const DETECTION_SOURCE_OPTIONS = ["CyberCube", "Member Submitted"] as const
+
+function detectionSourceToApiReportedBy(value: string): string {
+  return value === "Member Submitted" ? "Member submitted" : "CyberCube"
+}
 
 /** Fixed severity list so filter and action menus always show all 4 options. */
 const SEVERITY_OPTIONS = ["Critical", "High", "Medium", "Low"] as const
@@ -429,7 +433,7 @@ export default function ThreatsHubPage() {
     debouncedAllOrgSearchQuery.toLowerCase().startsWith("inc-") ||
     debouncedAllOrgSearchQuery.toLowerCase().startsWith("fnd-")
   const supportsServerSourceFilter =
-    sourceFilter === "CyberCube" || sourceFilter === "Member submitted"
+    sourceFilter === "CyberCube" || sourceFilter === "Member Submitted"
   const allOrgDateRange = useMemo(
     () => getThreatsApiDateRange(dateFilterMode, customStartDate, customEndDate),
     [dateFilterMode, customStartDate, customEndDate],
@@ -446,7 +450,7 @@ export default function ThreatsHubPage() {
     }
 
     if (sourceFilter !== "all" && supportsServerSourceFilter) {
-      nextParams.reportedBy = sourceFilter
+      nextParams.reportedBy = detectionSourceToApiReportedBy(sourceFilter)
     }
 
     if (debouncedAllOrgSearchQuery && !allOrgSearchLooksLikeId) {
@@ -1662,7 +1666,7 @@ export default function ThreatsHubPage() {
   const bulkChangeDetectionSource = async (incidentIds: string[], reportedBy: string) => {
     const response = await apiClient.post(
       "/organizations/threat/bulk-update",
-      { incidentIds, reportedBy },
+      { incidentIds, reportedBy: detectionSourceToApiReportedBy(reportedBy) },
       undefined,
       true,
     )

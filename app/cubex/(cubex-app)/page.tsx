@@ -56,6 +56,12 @@ type IncidentTypeDistributionItem = {
   color: string
 }
 
+function normalizeDetectionSourceLabel(value?: string | null): "CyberCube" | "Member Submitted" {
+  return value === "Member" || value === "Member submitted" || value === "Member Submitted"
+    ? "Member Submitted"
+    : "CyberCube"
+}
+
 const incidentTypeDisplayLabels: Record<string, string> = {
   "brand-impersonation": "Brand Impersonation",
   "vvip-impersonation": "VVIP Impersonation",
@@ -433,6 +439,40 @@ export default function CubeXDashboardPage() {
 
   const takedownCompletedCount = statusCards.find((status) => status.label === "Takedown Completed")?.value ?? 0
 
+  const detectionBreakdownData = useMemo(() => {
+    const counts = filteredIncidents.reduce(
+      (acc, incident) => {
+        const source = normalizeDetectionSourceLabel(incident.source)
+        if (source === "Member Submitted") {
+          acc.memberSubmitted += 1
+        } else {
+          acc.cybercube += 1
+        }
+        return acc
+      },
+      { cybercube: 0, memberSubmitted: 0 },
+    )
+
+    const totalDetections = counts.cybercube + counts.memberSubmitted
+    if (totalDetections === 0) {
+      return {
+        cybercubeCount: 0,
+        memberCount: 0,
+        cybercubePercent: 0,
+        memberPercent: 0,
+        totalDetections: 0,
+      }
+    }
+
+    return {
+      cybercubeCount: counts.cybercube,
+      memberCount: counts.memberSubmitted,
+      cybercubePercent: Math.round((counts.cybercube / totalDetections) * 100),
+      memberPercent: Math.round((counts.memberSubmitted / totalDetections) * 100),
+      totalDetections,
+    }
+  }, [filteredIncidents])
+
   const { count: workspaceMonitoringCount } = useWorkspaceMonitoringCount(fromDate, toDate)
 
   const baseLinkParams = useMemo(
@@ -773,7 +813,7 @@ export default function CubeXDashboardPage() {
               />
             </div>
             <div className="w-full min-w-0 lg:min-w-[320px] max-w-full min-h-[260px] flex-1 min-h-0 rounded-lg overflow-hidden">
-              <DetectionBreakdown />
+              <DetectionBreakdown data={detectionBreakdownData} />
             </div>
           </div>
         </div>

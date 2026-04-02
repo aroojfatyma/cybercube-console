@@ -132,6 +132,12 @@ const workspaceSections: WorkspaceSection[] = [
   },
 ]
 
+function normalizeThreatHubDetectionSource(value?: string | null): "CyberCube" | "Member Submitted" {
+  return value === "Member" || value === "Member submitted" || value === "Member Submitted"
+    ? "Member Submitted"
+    : "CyberCube"
+}
+
 export default function WorkspacePage() {
   return (
     <WorkspaceApiOptionsProvider useNumericOrgIdInGet>
@@ -1686,7 +1692,7 @@ function WorkspacePageContent() {
         severity: finding.severity,
         status: incidentStatus,
         type: incidentType,
-        source: finding.source,
+        source: normalizeThreatHubDetectionSource(finding.reportedBy),
         added: timestamp,
         modified: timestamp,
         promotionTimestamp: timestamp,

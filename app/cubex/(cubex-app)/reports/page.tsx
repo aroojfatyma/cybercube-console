@@ -56,6 +56,12 @@ function formatIncidentTypeLabel(type: string) {
     .replace(/\b\w/g, (char) => char.toUpperCase())
 }
 
+function normalizeDetectionSourceLabel(value?: string | null): "CyberCube" | "Member Submitted" {
+  return value === "Member" || value === "Member submitted" || value === "Member Submitted"
+    ? "Member Submitted"
+    : "CyberCube"
+}
+
 export default function CubeXReportsPage() {
   const { selectedOrganizations } = useThreatHubUI()
   const { organizations } = useOrganizations()
@@ -178,11 +184,24 @@ export default function CubeXReportsPage() {
       { label: "Fraud Pages", value: awaiting.filter((i) => (i.type || "").toLowerCase().includes("fraud")).length },
       { label: "Leaked Docs", value: awaiting.filter((i) => (i.type || "").toLowerCase().includes("leak")).length },
     ]
+    const detectionSourceDistribution = reportIncidents.reduce(
+      (acc, incident) => {
+        const source = normalizeDetectionSourceLabel(incident.source)
+        if (source === "Member Submitted") {
+          acc.member += 1
+        } else {
+          acc.cybercube += 1
+        }
+        return acc
+      },
+      { cybercube: 0, member: 0 },
+    )
     return {
       totalIncidents: reportIncidents.length,
       statusBreakdown: Object.fromEntries(statusCards.map((s) => [s.label, s.value])),
       platformDistribution: categorized,
       incidentTypeDistribution,
+      detectionSourceDistribution,
       monitoredIncidents: {
         total: awaiting.length,
         breakdown: Object.fromEntries(monitoredBreakdown.map((m) => [m.label, m.value])),

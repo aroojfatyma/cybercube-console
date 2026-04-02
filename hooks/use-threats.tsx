@@ -182,6 +182,12 @@ function extractPaginatedThreats<T>(response: { data?: T[] | { data?: T[]; total
   return { items, total }
 }
 
+function normalizeDetectionSource(value?: string | null): "CyberCube" | "Member Submitted" {
+  return value === "Member" || value === "Member submitted" || value === "Member Submitted"
+    ? "Member Submitted"
+    : "CyberCube"
+}
+
 function buildAllOrganizationsThreatsEndpoint(params: {
   page: number
   limit: number
@@ -513,7 +519,7 @@ export function useThreats(hookOptions?: UseThreatsOptions) {
           )
             .filter((t: any) => typeof t === "string" && t.trim().length > 0)
             .map((t: string) => t.trim()),
-          source: threat.source || "System",
+          source: normalizeDetectionSource(threat.reportedBy),
           added: displayDate,
           modified: modifiedAtDate,
           screenshots: screenshots,
