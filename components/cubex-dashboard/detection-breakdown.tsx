@@ -1,7 +1,9 @@
 "use client"
 
+import { useState, type ComponentProps } from "react"
 import { Card } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
+import { PieChart, Pie, Cell, Sector, ResponsiveContainer, Tooltip } from "recharts"
 
 export type DetectionBreakdownData = {
   cybercubeCount?: number
@@ -16,7 +18,41 @@ type DetectionBreakdownProps = {
   data?: DetectionBreakdownData | null
 }
 
+type DetectionPieItem = {
+  name: "CyberCube" | "Member Submitted"
+  value: number
+  percent: number
+  color: string
+}
+
+type SectorShapeProps = ComponentProps<typeof Sector>
+
+function DetectionBreakdownTooltip({
+  active,
+  payload,
+}: {
+  active?: boolean
+  payload?: Array<{ payload?: DetectionPieItem }>
+}) {
+  if (!active || !payload?.length) return null
+  const item = payload[0]?.payload
+  if (!item) return null
+
+  return (
+    <div className="rounded-2xl border border-border/70 bg-background/95 px-4 py-3 shadow-xl backdrop-blur">
+      <div className="text-sm font-semibold text-foreground">{item.name}</div>
+      <div className="mt-1 text-2xl font-semibold leading-none" style={{ color: item.color }}>
+        {item.value.toLocaleString()}
+      </div>
+      <div className="mt-1 text-xs text-muted-foreground">
+        incidents · {item.percent}%
+      </div>
+    </div>
+  )
+}
+
 export function DetectionBreakdown({ data = null }: DetectionBreakdownProps) {
+  const [activeIndex, setActiveIndex] = useState<number | null>(null)
   const hasData =
     data != null &&
     typeof data.cybercubeCount === "number" &&
@@ -28,17 +64,23 @@ export function DetectionBreakdown({ data = null }: DetectionBreakdownProps) {
   const memberValue = hasData ? data.memberPercent ?? 0 : 0
   const cybercubeCount = hasData ? data.cybercubeCount ?? 0 : 0
   const memberCount = hasData ? data.memberCount ?? 0 : 0
-
-  const gapPercent = 2
-  const radius = 74
-  const strokeWidth = 18
-  const circumference = 2 * Math.PI * radius
-  const cyberArc = hasData ? Math.max(cybercubeValue - gapPercent / 2, 0) : 0
-  const memberArc = hasData ? Math.max(memberValue - gapPercent / 2, 0) : 0
-  const cyberLength = (cyberArc / 100) * circumference
-  const memberLength = (memberArc / 100) * circumference
-  const gapLength = (gapPercent / 100) * circumference
-  const cyberOffset = -((memberArc / 100) * circumference + gapLength)
+  const totalDetections = hasData ? data.totalDetections ?? 0 : 0
+  const pieData: DetectionPieItem[] = hasData
+    ? [
+        {
+          name: "Member Submitted",
+          value: memberCount,
+          percent: memberValue,
+          color: "#ef3a5f",
+        },
+        {
+          name: "CyberCube",
+          value: cybercubeCount,
+          percent: cybercubeValue,
+          color: "#7C5BC8",
+        },
+      ]
+    : []
 
   return (
     <Card className="glass-card p-5 relative overflow-hidden h-full w-full min-h-0 flex flex-col">
@@ -57,56 +99,72 @@ export function DetectionBreakdown({ data = null }: DetectionBreakdownProps) {
 
         <div className="mx-auto mt-4 flex w-full max-w-[320px] flex-col items-center">
           <div className="relative">
-            <svg width="208" height="208" viewBox="0 0 220 220" className="drop-shadow-[0_20px_40px_rgba(124,91,200,0.2)]">
-              <defs>
-                <linearGradient id="cybercube-gradient-dash" x1="0" y1="0" x2="1" y2="1">
-                  <stop offset="0%" stopColor="#7C5BC8" />
-                  <stop offset="100%" stopColor="#7d5fa8" />
-                </linearGradient>
-                <linearGradient id="member-gradient-dash" x1="0" y1="0" x2="1" y2="1">
-                  <stop offset="0%" stopColor="#ef3a5f" />
-                  <stop offset="100%" stopColor="#ef3a5f" />
-                </linearGradient>
-              </defs>
-              <circle
-                cx="110"
-                cy="110"
-                r={radius}
-                fill="none"
-                stroke="rgba(125, 95, 168, 0.35)"
-                strokeWidth={strokeWidth}
-              />
-              <circle
-                cx="110"
-                cy="110"
-                r={radius}
-                fill="none"
-                stroke="url(#member-gradient-dash)"
-                strokeWidth={strokeWidth}
-                strokeDasharray={`${memberLength} ${circumference - memberLength}`}
-                strokeDashoffset="0"
-                strokeLinecap="round"
-                transform="rotate(-90 110 110)"
-              />
-              <circle
-                cx="110"
-                cy="110"
-                r={radius}
-                fill="none"
-                stroke="url(#cybercube-gradient-dash)"
-                strokeWidth={strokeWidth}
-                strokeDasharray={`${cyberLength} ${circumference - cyberLength}`}
-                strokeDashoffset={cyberOffset}
-                strokeLinecap="round"
-                transform="rotate(-90 110 110)"
-              />
-            </svg>
+            <div className="h-[180px] w-[180px] drop-shadow-[0_20px_40px_rgba(124,91,200,0.2)] sm:h-[208px] sm:w-[208px]">
+              {hasData ? (
+                <ResponsiveContainer width="100%" height="100%">
+                  <PieChart>
+                    <Pie
+                      data={pieData}
+                      cx="50%"
+                      cy="50%"
+                      innerRadius={54}
+                      outerRadius={72}
+                      paddingAngle={2}
+                      dataKey="value"
+                      stroke="none"
+                      startAngle={90}
+                      endAngle={-270}
+                      activeIndex={activeIndex ?? undefined}
+                      onMouseEnter={(_, index) => setActiveIndex(index)}
+                      onMouseLeave={() => setActiveIndex(null)}
+                      activeShape={(props: SectorShapeProps) => (
+                        <Sector
+                          {...props}
+                          outerRadius={(typeof props.outerRadius === "number" ? props.outerRadius : 72) + 6}
+                          strokeWidth={0}
+                        />
+                      )}
+                    >
+                      {pieData.map((entry) => (
+                        <Cell key={entry.name} fill={entry.color} stroke="none" />
+                      ))}
+                    </Pie>
+                    <Tooltip
+                      content={<DetectionBreakdownTooltip />}
+                      offset={30}
+                      contentStyle={{
+                        background: "transparent",
+                        border: "none",
+                        padding: 0,
+                        boxShadow: "none",
+                      }}
+                      wrapperStyle={{ outline: "none", zIndex: 20 }}
+                    />
+                  </PieChart>
+                </ResponsiveContainer>
+              ) : (
+                <svg width="100%" height="100%" viewBox="0 0 220 220">
+                  <circle
+                    cx="110"
+                    cy="110"
+                    r="63"
+                    fill="none"
+                    stroke="rgba(125, 95, 168, 0.35)"
+                    strokeWidth="18"
+                  />
+                </svg>
+              )}
+            </div>
 
-            <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
+            <div
+              className={`pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center transition-opacity duration-150 ${
+                activeIndex !== null ? "opacity-5" : "opacity-100"
+              }`}
+            >
               {hasData ? (
                 <>
-                  <div className="text-4xl font-semibold leading-none text-foreground">
-                    {data?.totalDetections?.toLocaleString() ?? "0"}
+                  <div className="text-3xl font-semibold leading-none text-foreground sm:text-4xl">
+                    {totalDetections.toLocaleString()}
                   </div>
                   <div className="mt-2 text-xs font-medium text-muted-foreground">
                     Total incidents
@@ -121,35 +179,14 @@ export function DetectionBreakdown({ data = null }: DetectionBreakdownProps) {
             </div>
           </div>
 
-          <div className="mt-4 grid w-full grid-cols-2 gap-x-8">
-            <div className="flex flex-col items-center text-center">
-              {hasData && (
-                <div className="flex items-baseline justify-center gap-1.5">
-                  <span className="text-xl font-semibold text-foreground">{cybercubeCount}</span>
-                  <span className="text-xs text-muted-foreground">incidents</span>
-                  <span className="text-xs font-medium" style={{ color: "rgba(124, 91, 200, 0.85)" }}>
-                    {cybercubeValue}%
-                  </span>
-                </div>
-              )}
-              <div className="mt-1 flex items-center justify-center gap-2 text-sm text-muted-foreground whitespace-nowrap">
+          <div className="mt-4 flex items-center justify-center gap-6 text-sm text-muted-foreground">
+            <div className="flex items-center justify-center gap-2 whitespace-nowrap">
                 <span className="h-3.5 w-3.5 rounded-full" style={{ backgroundColor: "rgba(124, 91, 200, 0.8)" }} />
                 <span>CyberCube</span>
-              </div>
             </div>
-
-            <div className="flex flex-col items-center text-center">
-              {hasData && (
-                <div className="flex items-baseline justify-center gap-1.5">
-                  <span className="text-xl font-semibold text-foreground">{memberCount}</span>
-                  <span className="text-xs text-muted-foreground">incidents</span>
-                  <span className="text-xs font-medium text-[#ef3a5f]">{memberValue}%</span>
-                </div>
-              )}
-              <div className="mt-1 flex items-center justify-center gap-2 text-sm text-muted-foreground whitespace-nowrap">
-                <span className="h-3.5 w-3.5 rounded-full bg-[#ef3a5f]/80" />
-                <span>Member Submitted</span>
-              </div>
+            <div className="flex items-center justify-center gap-2 whitespace-nowrap">
+              <span className="h-3.5 w-3.5 rounded-full bg-[#ef3a5f]/80" />
+              <span>Member Submitted</span>
             </div>
           </div>
         </div>

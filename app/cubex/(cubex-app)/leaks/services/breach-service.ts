@@ -79,6 +79,21 @@ export interface BreachSyncStatusResponse {
   breaches?: ApiBreachResponse[]
 }
 
+interface SourcesFilterResponse {
+  sources?: string[]
+}
+
+const CONTROL_CHAR_REGEX = /[\u0000-\u001F\u007F]/
+
+const sanitizeFilterSource = (value: unknown): string | null => {
+  if (typeof value !== "string") return null
+  const normalized = value.trim()
+  if (!normalized || CONTROL_CHAR_REGEX.test(normalized)) {
+    return null
+  }
+  return normalized
+}
+
 export const breachService = {
   async getBreaches(params: GetBreachesParams): Promise<BreachesResponse> {
     const { orgId, page = 1, limit = PAGE_SIZE } = params
@@ -152,6 +167,33 @@ export const breachService = {
     }
 
     return response.data
+  },
+
+  async getFilterSources(orgId?: string | null): Promise<string[]> {
+    let endpoint = "/breaches/filters/sources"
+    if (orgId) {
+      endpoint += `?orgId=${encodeURIComponent(orgId)}`
+    }
+
+    const response = await apiClient.get<SourcesFilterResponse>(endpoint, undefined, true)
+    if (response.error) {
+      throw new Error(response.error)
+    }
+
+    const sources = Array.isArray(response.data?.sources) ? response.data.sources : []
+    const seen = new Set<string>()
+    const normalizedSources: string[] = []
+
+    sources.forEach((source) => {
+      const normalized = sanitizeFilterSource(source)
+      if (!normalized) return
+      const dedupeKey = normalized.toLowerCase()
+      if (seen.has(dedupeKey)) return
+      seen.add(dedupeKey)
+      normalizedSources.push(normalized)
+    })
+
+    return normalizedSources.sort((a, b) => a.localeCompare(b))
   },
 
   async startSync(orgId: string): Promise<BreachSyncStartResponse> {

@@ -24,6 +24,10 @@ interface SummaryResponse {
   total?: number
 }
 
+interface DomainsFilterResponse {
+  domains?: string[]
+}
+
 const INITIAL_COUNTS: Record<InfostealerType, number> = {
   EMPLOYEE: 0,
   THIRD_PARTY: 0,
@@ -44,6 +48,61 @@ const normalizeEmailDomain = (email?: string): string | undefined => {
   if (!email) return undefined
   const [, domain] = email.split("@")
   return domain
+}
+
+const CONTROL_CHAR_REGEX = /[\u0000-\u001F\u007F]/
+const IPv4_REGEX = /^(?:\d{1,3}\.){3}\d{1,3}$/
+
+const isValidIpv4 = (value: string) => {
+  if (!IPv4_REGEX.test(value)) return false
+  return value.split(".").every((part) => {
+    const num = Number(part)
+    return Number.isInteger(num) && num >= 0 && num <= 255
+  })
+}
+
+const sanitizeFilterDomain = (value: unknown): string | null => {
+  if (typeof value !== "string") return null
+
+  let normalized = value.trim().toLowerCase()
+  if (!normalized || CONTROL_CHAR_REGEX.test(normalized) || normalized.includes("@") || normalized.includes("\\")) {
+    return null
+  }
+
+  normalized = normalized.replace(/^https?:\/\//, "")
+  normalized = normalized.replace(/^www\./, "")
+  normalized = normalized.replace(/^\.+/, "")
+  normalized = normalized.replace(/\/.*$/, "")
+  normalized = normalized.replace(/:\d+$/, "")
+  normalized = normalized.replace(/\.+$/, "")
+
+  if (!normalized || normalized.startsWith("-")) {
+    return null
+  }
+
+  if (isValidIpv4(normalized)) {
+    return normalized
+  }
+
+  if (!normalized.includes(".") || !/^[a-z0-9.-]+$/.test(normalized)) {
+    return null
+  }
+
+  const labels = normalized.split(".")
+  if (labels.some((label) => !label || label.startsWith("-") || label.endsWith("-"))) {
+    return null
+  }
+
+  const topLevelDomain = labels[labels.length - 1]
+  if (!/^[a-z]{2,63}$/.test(topLevelDomain)) {
+    return null
+  }
+
+  if (labels.length === 2 && /^(com|net|org|gov|edu|ac|co)$/i.test(labels[0]) && /^[a-z]{2}$/i.test(labels[1])) {
+    return null
+  }
+
+  return normalized
 }
 
 const normalizeLog = (raw: any): InfostealerLog => {
@@ -127,6 +186,27 @@ export const infostealerService = {
     })
 
     return counts
+  },
+
+  async getFilterDomains(orgId?: string | null): Promise<string[]> {
+    let endpoint = "/info-stealer/filters/domains"
+    if (orgId) {
+      endpoint += `?orgId=${encodeURIComponent(orgId)}`
+    }
+
+    const response = await apiClient.get<DomainsFilterResponse>(endpoint, undefined, true)
+    if (response.error) {
+      throw new Error(response.error)
+    }
+
+    const domains = Array.isArray(response.data?.domains) ? response.data.domains : []
+    return Array.from(
+      new Set(
+        domains
+          .map(sanitizeFilterDomain)
+          .filter((domain): domain is string => domain != null)
+      )
+    ).sort()
   },
 
   async updateStatus(id: string | number, status: InfostealerLog["status"]): Promise<void> {
