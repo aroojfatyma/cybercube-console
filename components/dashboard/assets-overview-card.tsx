@@ -37,6 +37,11 @@ export function AssetsOverviewCard({
                 </Link>
             </div>
 
+            {loading ? (
+              <div className="flex flex-1 min-h-[140px] sm:min-h-[160px] items-center justify-center">
+                <div className="h-6 w-6 rounded-full border-2 border-primary/50 border-t-primary animate-spin" />
+              </div>
+            ) : (
             <div className="relative flex-1 min-h-[140px] sm:min-h-[160px] flex items-center justify-center min-w-0 grow">
                 <div className="absolute w-[120px] h-[120px] sm:w-[160px] sm:h-[160px] md:w-[180px] md:h-[180px] lg:w-[200px] lg:h-[200px] bg-primary/20 blur-[40px] sm:blur-[50px] lg:blur-[70px] rounded-full animate-pulse-glow" />
                 <div className="absolute w-[100px] h-[100px] sm:w-[150px] sm:h-[150px] md:w-[170px] md:h-[170px] lg:w-[190px] lg:h-[190px] border border-primary/10 rounded-full animate-spin-slow" />
@@ -68,6 +73,7 @@ export function AssetsOverviewCard({
                     <span className="text-[8px] sm:text-[10px] text-muted-foreground uppercase tracking-wide leading-tight">IPs</span>
                 </Link>
             </div>
+            )}
         </div>
     </div>
   )

@@ -12,15 +12,6 @@ import { IssueTypeBreakdownCard } from "@/components/dashboard/issue-type-breakd
 import { LatestAssetsCard } from "@/components/dashboard/latest-assets-card"
 import { LatestIssuesCard } from "@/components/dashboard/latest-issues-card"
 import { useDashboardData } from "@/hooks/use-dashboard-data"
-import { Loader2 } from "lucide-react"
-
-function CardLoadingOverlay() {
-  return (
-    <div className="absolute inset-0 z-30 flex items-center justify-center rounded-xl bg-background/25 backdrop-blur-[1px] pointer-events-none">
-      <Loader2 className="h-6 w-6 animate-spin text-primary" />
-    </div>
-  )
-}
 
 export default function CubesightDashboardPage() {
   const { data, loading: assetsLoading } = useDashboardData()
@@ -45,41 +36,33 @@ export default function CubesightDashboardPage() {
 
               <div className="relative z-10 col-span-12 order-2 md:col-span-6 md:order-2 lg:order-1 lg:col-span-3 min-w-0">
                 <KeyMetricsCard totalAssets={assetCounts?.total ?? 0} assetsLoading={assetsLoading} />
-                {assetsLoading && <CardLoadingOverlay />}
               </div>
 
               <div className="relative z-10 col-span-12 order-1 md:col-span-6 md:order-1 lg:order-2 lg:col-span-6 lg:row-span-2 min-w-0">
                 <NetworkViz />
-                {assetsLoading && <CardLoadingOverlay />}
               </div>
 
               <div className="relative z-10 col-span-12 order-3 md:col-span-6 md:order-3 lg:order-3 lg:col-span-3 min-w-0">
                 <AssetsOverviewCard counts={assetCounts} loading={assetsLoading} />
-                {assetsLoading && <CardLoadingOverlay />}
               </div>
 
               <div className="relative z-10 col-span-12 order-4 md:col-span-6 md:order-4 lg:order-4 lg:col-span-3 lg:col-start-1 min-w-0">
                 <RemediationCard />
-                {assetsLoading && <CardLoadingOverlay />}
               </div>
 
               <div className="relative z-10 col-span-12 order-5 md:col-span-6 md:order-5 lg:order-5 lg:col-span-3 lg:col-start-10 min-w-0">
                 <IssueTrendCard />
-                {assetsLoading && <CardLoadingOverlay />}
               </div>
 
               <div className="relative z-10 col-span-12 order-6 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 sm:gap-3 md:gap-3 lg:gap-4 min-w-0 min-h-[160px] sm:min-h-[180px] md:min-h-[200px] lg:min-h-[220px] xl:min-h-[260px]">
                 <div className="relative min-w-0">
                   <IssueTypeBreakdownCard />
-                  {assetsLoading && <CardLoadingOverlay />}
                 </div>
                 <div className="relative min-w-0">
                   <LatestAssetsCard counts={assetCounts} loading={assetsLoading} />
-                  {assetsLoading && <CardLoadingOverlay />}
                 </div>
                 <div className="relative min-w-0">
                   <LatestIssuesCard />
-                  {assetsLoading && <CardLoadingOverlay />}
                 </div>
               </div>
             </div>
