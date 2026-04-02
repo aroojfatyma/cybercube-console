@@ -84,7 +84,6 @@ export type SubscriptionWizardState = {
   slaTier: string
   rateLimit: string
   inviteClients: boolean
-  /** Whole number ≥ 0, or empty string = unlimited (no limit sent on create; null on patch). */
   tprmVendorLimit: string
   availableOrganizations: any[]
 }
@@ -452,14 +451,10 @@ export function SubscriptionWizard({
                         type="text"
                         inputMode="numeric"
                         pattern="[0-9]*"
-                        placeholder="Unlimited if empty"
+                        placeholder="0 if empty"
                         value={tprmVendorLimit}
                         onChange={(e) => setTprmVendorLimit(e.target.value.replace(/\D/g, ""))}
                       />
-                      <p className="text-xs text-muted-foreground">
-                        Max approved third-party vendors per organization. Pending requests do not use quota. Available
-                        slots = limit − approved vendor count. Also editable under Policy and SLA.
-                      </p>
                     </div>
                   ) : null}
                 </CardContent>
@@ -808,17 +803,10 @@ export function SubscriptionWizard({
                       type="text"
                       inputMode="numeric"
                       pattern="[0-9]*"
-                      placeholder="Unlimited if empty"
+                      placeholder="0 if empty"
                       value={tprmVendorLimit}
                       onChange={(e) => setTprmVendorLimit(e.target.value.replace(/\D/g, ""))}
                     />
-                    <p className="text-xs text-muted-foreground">
-                      Maximum approved third-party vendors per organization under this subscription. Pending requests
-                      do not use quota.{" "}
-                      <span className="text-foreground/90">
-                        Available slots = limit − approved vendor count.
-                      </span>
-                    </p>
                   </div>
                   <div className="flex items-center justify-between rounded-lg border border-border bg-muted/20 p-3 md:col-span-2">
                     <div>
@@ -911,9 +899,7 @@ export function SubscriptionWizard({
                         TPRM vendor limit
                       </p>
                       <p className="text-sm text-muted-foreground">
-                        {tprmVendorLimit.trim() === ""
-                          ? "Unlimited (no cap)"
-                          : `${tprmVendorLimit} approved vendor(s) max per org`}
+                        {tprmVendorLimit.trim() === "" ? "0" : tprmVendorLimit}
                       </p>
                     </div>
                   </CardContent>

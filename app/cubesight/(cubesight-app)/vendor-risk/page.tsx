@@ -2,7 +2,6 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
-import { useSelector } from 'react-redux'
 import { NavSidebar } from '@/components/nav-sidebar'
 import { TopHeader } from '@/components/top-header'
 import { Button } from '@/components/ui/button'
@@ -23,32 +22,44 @@ import { ComplianceKpiSparklineCard } from '@/components/compliance/kpi-sparklin
 import { ComplianceAddVendorModal } from '@/components/compliance/add-vendor-modal'
 import { TprmVendorRequestsDialog } from '@/components/tprm/vendor-requests-dialog'
 import { apiClient } from '@/lib/api-client'
-import { getResolvedNumericOrgId } from '@/lib/cubex-org-ids'
-import type { TprmDashboardResponse, TprmOrganizationVendor, TprmRiskTier } from '@/lib/tprm-types'
-import {
-  selectOrganizations,
-  selectSelectedOrganization,
-  type Organization,
-} from '@/store/slices/organizationsSlice'
+import type {
+  TprmDashboardResponse,
+  TprmOrganizationVendor,
+  TprmRiskTier,
+  TprmVendorMetricsOrg,
+} from '@/lib/tprm-types'
 import { useCurrentUserProfile } from '@/hooks/use-current-user-profile'
+import { useCubeSightUI } from '@/hooks/use-cubesight-ui'
+import { useOrganizations } from '@/hooks/use-organizations'
+import { buildCubeSightNumericOrgScope } from '@/lib/cubesight-org-scope'
+import { toast } from 'sonner'
 
-function pickOrgScore(vo: TprmOrganizationVendor['vendorOrganization']): number | null {
-  if (!vo) return null
-  const raw = (vo as { easm_org_score?: number | null; easmOrgScore?: number | null }).easm_org_score
-  const alt = (vo as { easmOrgScore?: number | null }).easmOrgScore
+const TOAST_ID_VENDOR_RISK_FETCH = 'vendor-risk-fetch'
+const TOAST_ID_VENDOR_RISK_BG_FETCH = 'vendor-risk-bg-fetch'
+const TOAST_ID_VENDOR_RISK_ORG = 'vendor-risk-org-scope'
+
+function pickOrgScore(org: TprmVendorMetricsOrg): number | null {
+  if (!org) return null
+  const raw = (org as { easm_org_score?: number | string | null; easmOrgScore?: number | null }).easm_org_score
+  const alt = (org as { easmOrgScore?: number | null }).easmOrgScore
   const n = raw != null ? Number(raw) : alt != null ? Number(alt) : NaN
   return Number.isFinite(n) ? n : null
 }
 
-function pickIndustry(vo: TprmOrganizationVendor['vendorOrganization']): string {
-  if (!vo) return 'N/A'
-  const ind = (vo as { industry?: string | string[] | null }).industry
+function pickIndustry(org: TprmVendorMetricsOrg): string {
+  if (!org) return 'N/A'
+  const ind = (org as { industry?: string | string[] | null }).industry
   if (Array.isArray(ind)) {
     const s = ind.filter(Boolean).join(', ')
     return s || 'N/A'
   }
   if (typeof ind === 'string' && ind.trim()) return ind
   return 'N/A'
+}
+
+/** Prefer linked vendor org; otherwise client org on the row (API includes both when vendor is unlinked). */
+function vendorMetricsOrg(row: TprmOrganizationVendor): TprmVendorMetricsOrg {
+  return row.vendorOrganization ?? row.clientOrganization ?? null
 }
 
 function vendorDisplayName(row: TprmOrganizationVendor): string {
@@ -58,65 +69,103 @@ function vendorDisplayName(row: TprmOrganizationVendor): string {
 }
 
 export default function VendorRiskPage() {
-  const organizations = useSelector(selectOrganizations)
-  const selectedOrg = useSelector(selectSelectedOrganization)
+  const { selectedOrganizations } = useCubeSightUI()
+  const { organizations } = useOrganizations()
   const { isInternalUser, isClientUser } = useCurrentUserProfile()
 
-  const orgsWithNumeric = useMemo(
-    () =>
-      organizations.filter((o) => getResolvedNumericOrgId(o as Organization) != null) as Organization[],
-    [organizations],
+  /** Same numeric scope as Findings `orgKey` / Assets filters; drives TPRM `clientOrganizationId` on the wire. */
+  const { numericIds, isAllOrganizations, selectionUnresolved } = useMemo(
+    () => buildCubeSightNumericOrgScope(selectedOrganizations, organizations),
+    [selectedOrganizations, organizations],
   )
-
-  const selectedNumeric = selectedOrg ? getResolvedNumericOrgId(selectedOrg as Organization) : null
-
-  const [internalContextOrgId, setInternalContextOrgId] = useState<number | null>(null)
-
-  useEffect(() => {
-    if (!isInternalUser) return
-    if (internalContextOrgId != null) return
-    const first = orgsWithNumeric[0]
-    const n = first ? getResolvedNumericOrgId(first) : null
-    if (n != null) setInternalContextOrgId(n)
-  }, [isInternalUser, internalContextOrgId, orgsWithNumeric])
-
-  const clientOrgId: number | null = isInternalUser ? internalContextOrgId : selectedNumeric
+  const scopeIdsForApi =
+    isAllOrganizations || selectionUnresolved ? undefined : numericIds
+  const addVendorTargetOrgId =
+    !isAllOrganizations && !selectionUnresolved ? numericIds[0] ?? null : null
 
   const [dashboard, setDashboard] = useState<TprmDashboardResponse | null>(null)
   const [vendors, setVendors] = useState<TprmOrganizationVendor[]>([])
   const [search, setSearch] = useState('')
   const [loading, setLoading] = useState(false)
-  const [loadError, setLoadError] = useState<string | null>(null)
   const [addVendorOpen, setAddVendorOpen] = useState(false)
   const [requestsOpen, setRequestsOpen] = useState(false)
   const [tierBusyId, setTierBusyId] = useState<number | null>(null)
 
-  const refreshData = useCallback(async () => {
-    if (clientOrgId == null) return
-    setLoading(true)
-    setLoadError(null)
-    const [dashRes, venRes] = await Promise.all([
-      apiClient.getTprmDashboard(clientOrgId),
-      apiClient.getTprmVendors(clientOrgId),
-    ])
-    setLoading(false)
-    if (dashRes.error) {
-      setLoadError(dashRes.error)
-      setDashboard(null)
-    } else {
-      setDashboard(dashRes.data ?? null)
-    }
-    if (venRes.error) {
-      setLoadError((prev) => prev ?? venRes.error ?? null)
-      setVendors([])
-    } else {
-      setVendors(Array.isArray(venRes.data) ? venRes.data : [])
-    }
-  }, [clientOrgId])
+  const refreshData = useCallback(
+    async (options?: { background?: boolean }) => {
+      if (selectionUnresolved) {
+        if (!options?.background) {
+          setLoading(false)
+          toast.error(
+            'Could not resolve the selected organizations. Try again after the list loads.',
+            { id: TOAST_ID_VENDOR_RISK_ORG },
+          )
+          setDashboard(null)
+          setVendors([])
+        }
+        return
+      }
+      const background = options?.background === true
+      if (!background) {
+        setLoading(true)
+      }
+      try {
+        const [dashRes, venRes] = await Promise.all([
+          apiClient.getTprmDashboard(scopeIdsForApi),
+          apiClient.getTprmVendors(scopeIdsForApi),
+        ])
+
+        if (dashRes.error) {
+          if (!background) setDashboard(null)
+        } else {
+          setDashboard(dashRes.data ?? null)
+        }
+
+        if (venRes.error) {
+          if (!background) setVendors([])
+        } else {
+          setVendors(Array.isArray(venRes.data) ? venRes.data : [])
+        }
+
+        const errs = [dashRes.error, venRes.error].filter(Boolean) as string[]
+        if (errs.length > 0) {
+          toast.error(errs.join(' · '), {
+            id: background ? TOAST_ID_VENDOR_RISK_BG_FETCH : TOAST_ID_VENDOR_RISK_FETCH,
+          })
+        } else {
+          toast.dismiss(TOAST_ID_VENDOR_RISK_FETCH)
+          toast.dismiss(TOAST_ID_VENDOR_RISK_BG_FETCH)
+          if (!background) toast.dismiss(TOAST_ID_VENDOR_RISK_ORG)
+        }
+      } finally {
+        if (!background) setLoading(false)
+      }
+    },
+    [selectionUnresolved, isAllOrganizations, scopeIdsForApi],
+  )
 
   useEffect(() => {
-    refreshData()
+    void refreshData()
   }, [refreshData])
+
+  const handleVendorRequestsOpenChange = useCallback(
+    (open: boolean) => {
+      setRequestsOpen(open)
+      if (open && !selectionUnresolved) {
+        void refreshData({ background: true })
+      }
+    },
+    [selectionUnresolved, refreshData],
+  )
+
+  const refreshAfterTprmMutation = useCallback(() => {
+    void refreshData({ background: true })
+  }, [refreshData])
+
+  const addVendorApprovedCount = useMemo(() => {
+    if (addVendorTargetOrgId == null) return 0
+    return vendors.filter((v) => v.clientOrganizationId === addVendorTargetOrgId).length
+  }, [vendors, addVendorTargetOrgId])
 
   const filteredVendors = useMemo(() => {
     if (!search.trim()) return vendors
@@ -124,7 +173,7 @@ export default function VendorRiskPage() {
     return vendors.filter((v) => {
       const name = vendorDisplayName(v).toLowerCase()
       const dom = v.vendorDomain.toLowerCase()
-      const ind = pickIndustry(v.vendorOrganization).toLowerCase()
+      const ind = pickIndustry(vendorMetricsOrg(v)).toLowerCase()
       return name.includes(q) || dom.includes(q) || ind.includes(q)
     })
   }, [vendors, search])
@@ -156,10 +205,11 @@ export default function VendorRiskPage() {
     const res = await apiClient.updateTprmVendorRiskTier(id, tier)
     setTierBusyId(null)
     if (res.error) {
-      setLoadError(res.error)
+      toast.error(res.error)
       return
     }
-    await refreshData()
+    toast.success('Risk tier updated', { id: 'vendor-risk-tier' })
+    await refreshData({ background: true })
   }
 
   const avgScore = dashboard?.overallSecurityScore
@@ -198,38 +248,13 @@ export default function VendorRiskPage() {
             <header className="mb-8 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
               <div className="min-w-0">
                 <h1 className="text-2xl font-semibold tracking-tight text-foreground">Vendor Risk</h1>
-                {isInternalUser && orgsWithNumeric.length > 0 && (
-                  <div className="mt-3 max-w-md">
-                    <p className="mb-1 text-xs font-medium uppercase tracking-wide text-muted-foreground">
-                      Client organization
-                    </p>
-                    <Select
-                      value={internalContextOrgId != null ? String(internalContextOrgId) : ''}
-                      onValueChange={(v) => setInternalContextOrgId(parseInt(v, 10))}
-                    >
-                      <SelectTrigger>
-                        <SelectValue placeholder="Select organization" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {orgsWithNumeric.map((o) => {
-                          const nid = getResolvedNumericOrgId(o)!
-                          return (
-                            <SelectItem key={o.id} value={String(nid)}>
-                              {o.name}
-                            </SelectItem>
-                          )
-                        })}
-                      </SelectContent>
-                    </Select>
-                  </div>
-                )}
                 <div className="mt-3 flex flex-wrap items-center gap-3 rounded-full border border-border bg-card/50 px-5 py-2.5 shadow-sm">
                   <div className="h-2 w-20 overflow-hidden rounded bg-muted">
                     <div
                       className="h-full rounded bg-primary transition-all"
                       style={{
                         width:
-                          dashboard?.totalVendors && clientOrgId
+                          dashboard?.totalVendors && !selectionUnresolved
                             ? `${Math.min(100, (vendors.length / Math.max(1, vendors.length)) * 100)}%`
                             : '0%',
                       }}
@@ -238,19 +263,19 @@ export default function VendorRiskPage() {
                   <span className="text-sm font-semibold text-foreground">
                     {loading ? '…' : `${vendors.length} approved vendor${vendors.length === 1 ? '' : 's'}`}
                   </span>
-                  {dashboard?.vendorsWithoutOrganizationCount != null &&
-                    dashboard.vendorsWithoutOrganizationCount > 0 && (
-                      <span className="text-xs text-muted-foreground">
-                        {dashboard.vendorsWithoutOrganizationCount} without org profile (N/A metrics)
-                      </span>
-                    )}
                 </div>
               </div>
               <div className="flex shrink-0 flex-wrap items-center gap-2">
-                <Button type="button" variant="outline" size="icon" title="Vendor requests" onClick={() => setRequestsOpen(true)}>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="icon"
+                  title="Vendor requests"
+                  onClick={() => handleVendorRequestsOpenChange(true)}
+                >
                   <Eye className="h-[18px] w-[18px]" />
                 </Button>
-                {showAddVendor && clientOrgId != null && (
+                {showAddVendor && addVendorTargetOrgId != null && (
                   <Button type="button" onClick={() => setAddVendorOpen(true)} className="shrink-0">
                     <Plus className="mr-2 h-[18px] w-[18px]" />
                     Add Vendor
@@ -259,21 +284,7 @@ export default function VendorRiskPage() {
               </div>
             </header>
 
-            {clientOrgId == null && (
-              <div className="rounded-xl border border-border bg-card p-8 text-center text-muted-foreground">
-                {isInternalUser
-                  ? 'Select a client organization to load TPRM data.'
-                  : 'Select an organization in the header to view vendor risk.'}
-              </div>
-            )}
-
-            {clientOrgId != null && loadError && (
-              <p className="mb-4 text-sm text-destructive" role="alert">
-                {loadError}
-              </p>
-            )}
-
-            {clientOrgId != null && (
+            {!selectionUnresolved && (
               <>
                 <div className="mb-8 grid grid-cols-1 gap-6 sm:grid-cols-2 xl:grid-cols-4">
                   <div className="flex items-center gap-6 rounded-2xl border border-border bg-card p-6 transition-colors hover:border-primary/30 hover:shadow-md">
@@ -288,9 +299,6 @@ export default function VendorRiskPage() {
                     </div>
                     <div className="min-w-0">
                       <p className="text-base font-medium text-muted-foreground">Overall Security Score</p>
-                      <p className="mt-1 text-sm text-muted-foreground">
-                        Average across vendors with an organization profile and score data.
-                      </p>
                     </div>
                   </div>
                   <ComplianceKpiSparklineCard
@@ -381,18 +389,22 @@ export default function VendorRiskPage() {
                       </thead>
                       <tbody>
                         {filteredVendors.map((v) => {
-                          const score = pickOrgScore(v.vendorOrganization)
+                          const metricsOrg = vendorMetricsOrg(v)
+                          const score = pickOrgScore(metricsOrg)
+                          const industryLabel = pickIndustry(metricsOrg)
+                          const hasMetrics =
+                            metricsOrg != null && (industryLabel !== 'N/A' || score != null)
                           return (
                             <tr key={v.id} className="border-b border-border/50 transition-colors hover:bg-muted/20">
                               <td className="py-4 text-sm font-medium text-foreground">{vendorDisplayName(v)}</td>
                               <td className="py-4 text-sm text-muted-foreground">
-                                {v.vendorOrganizationId == null ? 'N/A' : pickIndustry(v.vendorOrganization)}
+                                {hasMetrics ? industryLabel : 'N/A'}
                               </td>
                               <td className="py-4">
                                 <span
                                   className={`inline-block min-w-10 rounded-md border px-3 py-1.5 text-center text-sm font-semibold ${scoreBadgeClass(score)}`}
                                 >
-                                  {v.vendorOrganizationId == null || score == null ? 'N/A' : Math.round(score)}
+                                  {!hasMetrics || score == null ? 'N/A' : Math.round(score)}
                                 </span>
                               </td>
                               <td className="py-4">
@@ -430,22 +442,22 @@ export default function VendorRiskPage() {
               </>
             )}
 
-            {clientOrgId != null && (
+            {addVendorTargetOrgId != null && (
               <ComplianceAddVendorModal
                 open={addVendorOpen}
                 onOpenChange={setAddVendorOpen}
-                clientOrganizationId={clientOrgId}
-                approvedVendorCount={vendors.length}
-                onSuccess={refreshData}
+                clientOrganizationId={addVendorTargetOrgId}
+                approvedVendorCount={addVendorApprovedCount}
+                onSuccess={refreshAfterTprmMutation}
               />
             )}
 
             <TprmVendorRequestsDialog
               open={requestsOpen}
-              onOpenChange={setRequestsOpen}
-              clientOrganizationId={isInternalUser ? undefined : clientOrgId ?? undefined}
+              onOpenChange={handleVendorRequestsOpenChange}
+              clientOrganizationIds={scopeIdsForApi}
               isInternalUser={isInternalUser}
-              onChanged={refreshData}
+              onChanged={refreshAfterTprmMutation}
             />
           </div>
         </main>

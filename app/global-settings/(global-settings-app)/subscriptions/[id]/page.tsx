@@ -45,7 +45,6 @@ interface Subscription {
   graceDays?: number | string
   rateLimit?: string
   numberOfUsers?: number
-  /** Max approved TPRM vendors per org; null/undefined = unlimited. */
   tprmVendorLimit?: number | null
   organization?: {
     id?: number
@@ -875,11 +874,8 @@ export default function SubscriptionDetailPage({ params }: { params: Promise<{ i
                 <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">TPRM vendor limit</p>
                 <p className="mt-2 text-sm font-medium text-foreground">
                   {typeof subscription.tprmVendorLimit === "number"
-                    ? `${subscription.tprmVendorLimit} approved max per org`
+                    ? String(subscription.tprmVendorLimit)
                     : "Unlimited"}
-                </p>
-                <p className="mt-1 text-xs text-muted-foreground">
-                  Pending requests do not count. Available slots = limit − approved vendors.
                 </p>
               </div>
               <div className="rounded-lg border border-border bg-muted/20 p-4">
@@ -1155,12 +1151,8 @@ export default function SubscriptionDetailPage({ params }: { params: Promise<{ i
                 <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">TPRM vendor limit</p>
                 <p className="rounded-lg border border-border bg-muted/20 px-3 py-2 text-sm text-foreground">
                   {typeof subscription.tprmVendorLimit === "number"
-                    ? `${subscription.tprmVendorLimit} approved max per organization`
+                    ? String(subscription.tprmVendorLimit)
                     : "Unlimited"}
-                </p>
-                <p className="text-xs text-muted-foreground">
-                  Pending requests do not count toward quota. Available slots = limit − approved vendors. Change this
-                  value from the subscription Edit flow (Basics or Policy and SLA step).
                 </p>
               </div>
               <div className="flex items-center justify-between rounded-lg border border-border bg-muted/20 p-3">

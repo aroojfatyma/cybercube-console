@@ -11,6 +11,7 @@ import { getFindingConfig } from "../config/finding-config"
 import { severityMap, statusOptions, apiToStatusMap } from "../utils/finding-helpers"
 import { extractDomainFromUrl, normalizeUrl } from "../utils/finding-transformers"
 import { isValidEmail, isValidUrl } from "../utils/finding-validators"
+import { DEFAULT_REPORTED_BY, REPORTED_BY_OPTIONS } from "../utils/reported-by"
 import { Plus, X } from "lucide-react"
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip"
 
@@ -32,6 +33,7 @@ type FindingFormDialogProps = {
   formTags: string
   formSeverity: string
   formStatus: string
+  formReportedBy?: string
   formOrganizationId: string | null
   availableOrganizations: Array<{ id: string; name: string }>
   workspaceSections: WorkspaceSection[]
@@ -42,6 +44,7 @@ type FindingFormDialogProps = {
   onTagsChange: (tags: string) => void
   onSeverityChange: (severity: string) => void
   onStatusChange: (status: string) => void
+  onReportedByChange?: (reportedBy: string) => void
   onOrganizationChange: (orgId: string) => void
   onSubmit: (exposedEmailRows?: Array<{ url: string; email: string }>) => void
   onCancel: () => void
@@ -61,6 +64,7 @@ export function FindingFormDialog({
   formTags,
   formSeverity,
   formStatus,
+  formReportedBy = DEFAULT_REPORTED_BY,
   formOrganizationId,
   availableOrganizations,
   workspaceSections,
@@ -71,6 +75,7 @@ export function FindingFormDialog({
   onTagsChange,
   onSeverityChange,
   onStatusChange,
+  onReportedByChange,
   onOrganizationChange,
   onSubmit,
   onCancel,
@@ -1014,6 +1019,21 @@ export function FindingFormDialog({
               value={formTags}
               onChange={(e) => onTagsChange(e.target.value)}
             />
+          </div>
+          <div className="space-y-2">
+            <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Reported By</p>
+            <Select value={formReportedBy} onValueChange={(value) => onReportedByChange?.(value)}>
+              <SelectTrigger className="w-full">
+                <SelectValue placeholder="Select reporter" />
+              </SelectTrigger>
+              <SelectContent>
+                {REPORTED_BY_OPTIONS.map((option) => (
+                  <SelectItem key={option} value={option}>
+                    {option}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
           </div>
         </div>
         <DialogFooter>

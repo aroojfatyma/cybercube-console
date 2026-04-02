@@ -9,6 +9,7 @@ import { apiClient } from "@/lib/api-client"
 import { extractArrayData } from "@/lib/api-utils"
 import { getOrgIdsToFetch, getNumericOrgId } from "@/lib/cubex-org-ids"
 import { getSafeDate, formatDate, normalizeStatus, normalizeSeverity } from "@/lib/finding-utils"
+import { normalizeReportedBy } from "@/app/cubex/(cubex-app)/workspace/utils/reported-by"
 
 export type DomainWatchFinding = {
   id: string
@@ -33,6 +34,7 @@ export type DomainWatchFinding = {
     tags: string[]
   }
   notes: string
+  reportedBy: string
   organization?: {
     id: string
     name: string
@@ -187,6 +189,7 @@ export function useDomainWatch(options?: WorkspaceFetchOptions) {
               tags: Array.isArray(tags) ? tags : [],
             },
             notes: domain.notes || domain.analystNotes || "",
+            reportedBy: normalizeReportedBy(domain.reportedBy),
             organization: org ? { id: org.id, name: org.name } : undefined,
           }
         })
@@ -352,6 +355,7 @@ export function useDomainWatch(options?: WorkspaceFetchOptions) {
             tags: Array.isArray(tags) ? tags : [],
           },
           notes: domain.notes || domain.analystNotes || "",
+          reportedBy: normalizeReportedBy(domain.reportedBy),
           organization: org ? { id: org.id, name: org.name } : undefined,
         }
       })

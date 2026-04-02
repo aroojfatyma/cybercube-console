@@ -9,6 +9,7 @@ import { extractArrayData } from "@/lib/api-utils"
 import { useWorkspaceApiOptions } from "@/contexts/workspace-api-options"
 import { getOrgIdsToFetch, getNumericOrgId } from "@/lib/cubex-org-ids"
 import { getSafeDate, formatDate, normalizeStatus, normalizeSeverity } from "@/lib/finding-utils"
+import { normalizeReportedBy } from "@/app/cubex/(cubex-app)/workspace/utils/reported-by"
 
 export type FakeLocationFinding = {
   id: string
@@ -33,6 +34,7 @@ export type FakeLocationFinding = {
     tags: string[]
   }
   notes: string
+  reportedBy: string
   organization?: {
     id: string
     name: string
@@ -261,6 +263,7 @@ export function useFakeLocation(options?: WorkspaceFetchOptions) {
             tags: Array.isArray(tags) ? tags : [],
           },
           notes: finding.notes || finding.analystNotes || "",
+          reportedBy: normalizeReportedBy(finding.reportedBy),
           organization: org ? { id: org.id, name: org.name } : undefined,
         }
       })

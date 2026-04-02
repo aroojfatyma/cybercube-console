@@ -55,6 +55,7 @@ import { DeleteConfirmationModal } from "@/components/shared/delete-confirmation
 import { toast } from "sonner"
 import { scanHasScore } from "./utils"
 import { getFindingsOrgQueryKey } from "@/lib/cubesight-findings-org"
+import { buildCubeSightNumericOrgScope } from "@/lib/cubesight-org-scope"
 
 const SEVERITY_OPTIONS = ["All", "Critical", "High", "Medium", "Low", "Informational"] as const
 const SEVERITY_DROPDOWN_OPTIONS = ["Critical", "High", "Medium", "Low", "Informational"] as const
@@ -97,21 +98,11 @@ export default function IssuesPage() {
     if (s === "info") return <Badge variant="secondary">Info</Badge>
     return <Badge variant="outline">{severity}</Badge>
   }
-  /** Sorted comma-separated numeric org IDs for API + cache (assets-style); empty = all orgs. */
-  const orgKey = useMemo(() => {
-    if (selectedOrganizations.length === 0) return ""
-    const seen = new Set<number>()
-    for (const selectedId of selectedOrganizations) {
-      const org = organizations.find(
-        (o) => o.numericId === selectedId || String(o.id) === String(selectedId)
-      )
-      const num =
-        org?.numericId ??
-        (typeof selectedId === "number" && Number.isFinite(selectedId) ? selectedId : NaN)
-      if (Number.isInteger(num) && num >= 1) seen.add(num)
-    }
-    return [...seen].sort((a, b) => a - b).join(",")
-  }, [selectedOrganizations, organizations])
+  /** Sorted comma-separated numeric org IDs for API + cache (assets / TPRM / dashboard BFF pattern); empty = all orgs. */
+  const orgKey = useMemo(
+    () => buildCubeSightNumericOrgScope(selectedOrganizations, organizations).orgKey,
+    [selectedOrganizations, organizations],
+  )
 
   const orgNameMap = useMemo(() => {
     const m = new Map<string, string>()
