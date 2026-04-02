@@ -4,7 +4,7 @@ import { useRouter } from "next/navigation"
 import Link from "next/link"
 import { Card } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
-import { AlertTriangle, ChevronRight, Loader2 } from "lucide-react"
+import { AlertTriangle, ChevronRight } from "lucide-react"
 
 export type LatestIncidentItem = {
   id: string
@@ -39,10 +39,7 @@ export function LatestIncidents({ incidents, viewAllHref, baseLinkParams, isLoad
       <div className="space-y-2 flex-1">
         {isLoading ? (
           <div className="flex h-full min-h-[180px] items-center justify-center">
-            <div className="flex items-center gap-2 text-sm text-muted-foreground">
-              <Loader2 className="h-4 w-4 animate-spin" />
-              <span>Loading...</span>
-            </div>
+            <div className="h-6 w-6 rounded-full border-2 border-primary/50 border-t-primary animate-spin" />
           </div>
         ) : incidents.length === 0 ? (
           <div className="flex h-full min-h-[180px] items-center justify-center text-center">

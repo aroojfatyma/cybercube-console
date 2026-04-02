@@ -91,6 +91,13 @@ export default function VendorRiskPage() {
   const [requestsOpen, setRequestsOpen] = useState(false)
   const [tierBusyId, setTierBusyId] = useState<number | null>(null)
 
+  useEffect(() => {
+    document.documentElement.classList.add('asset-stable-scroll')
+    return () => {
+      document.documentElement.classList.remove('asset-stable-scroll')
+    }
+  }, [])
+
   const refreshData = useCallback(
     async (options?: { background?: boolean }) => {
       if (selectionUnresolved) {

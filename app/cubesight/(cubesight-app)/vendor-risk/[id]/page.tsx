@@ -41,19 +41,6 @@ export default function VendorRiskVendorPage() {
 
   const [details, setDetails] = useState<TprmVendorDetailsResponse | null>(null)
   const [loading, setLoading] = useState(true)
-  const [profileUserType, setProfileUserType] = useState<string | null>(null)
-
-  useEffect(() => {
-    let cancelled = false
-    apiClient.get<{ userType?: string }>('/auth/profile').then((res) => {
-      if (cancelled || res.error) return
-      setProfileUserType((res.data as { userType?: string })?.userType ?? null)
-    })
-    return () => {
-      cancelled = true
-    }
-  }, [])
-
   useEffect(() => {
     if (!Number.isFinite(vendorRowId)) {
       setLoading(false)
@@ -77,9 +64,6 @@ export default function VendorRiskVendorPage() {
       cancelled = true
     }
   }, [vendorRowId])
-
-  const isInternalUser = profileUserType != null && String(profileUserType).toLowerCase() === 'internal'
-  const canRescanVendor = isInternalUser
 
   if (!Number.isFinite(vendorRowId)) {
     return (
@@ -179,16 +163,6 @@ export default function VendorRiskVendorPage() {
                     Back to Vendor Risk
                   </Link>
                 </Button>
-                <div className="flex gap-2">
-                  <Button variant="outline" size="sm" type="button">
-                    Export Report
-                  </Button>
-                  {canRescanVendor && (
-                    <Button size="sm" type="button">
-                      Rescan Vendor
-                    </Button>
-                  )}
-                </div>
               </div>
               <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
                 <div className="flex items-center gap-5">

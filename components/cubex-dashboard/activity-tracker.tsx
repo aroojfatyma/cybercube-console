@@ -2,7 +2,6 @@
 
 import { useMemo } from "react"
 import { Card } from "@/components/ui/card"
-import { Loader2 } from "lucide-react"
 
 export type ActivityMonth = {
   month: string
@@ -58,10 +57,7 @@ export function ActivityTracker({ countsByMonth, isLoading = false }: ActivityTr
         <div className="mt-4 flex-1 min-h-0 flex flex-col min-h-[160px]">
           {isLoading ? (
             <div className="flex h-full min-h-[180px] items-center justify-center">
-              <div className="flex items-center gap-2 text-sm text-muted-foreground">
-                <Loader2 className="h-4 w-4 animate-spin" />
-                <span>Loading...</span>
-              </div>
+              <div className="h-6 w-6 rounded-full border-2 border-primary/50 border-t-primary animate-spin" />
             </div>
           ) : !hasData ? (
             <div className="flex h-full min-h-[180px] items-center justify-center text-center">

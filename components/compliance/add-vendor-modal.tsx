@@ -143,13 +143,13 @@ export function ComplianceAddVendorModal({
           </DialogDescription>
         </DialogHeader>
         <div className="min-h-0 flex-1 space-y-4 overflow-y-auto py-2 pr-1">
-          {quota.kind === 'unknown' && !subsLoadFailed && (
+          {/* {quota.kind === 'unknown' && !subsLoadFailed && (
             <p className="text-sm text-amber-600 dark:text-amber-400" role="status">
               No primary subscription was returned for this org (empty list). If it is only linked via
               multi-org subscription, the effective vendor cap still applies on the server but cannot be
               previewed here. Approved vendors on record: {approvedCount}.
             </p>
-          )}
+          )} */}
           {quota.kind === 'unlimited' && (
             <p className="text-sm text-muted-foreground" role="status">
               Active coverage shows no finite TPRM vendor cap (unlimited). Approved vendors: {approvedCount}.

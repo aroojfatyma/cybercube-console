@@ -3,7 +3,6 @@
 import { useRouter } from "next/navigation"
 import { Card } from "@/components/ui/card"
 import { buildDashboardLink } from "@/lib/dashboard-links"
-import { Loader2 } from "lucide-react"
 
 export type ThreatCompositionItem = {
   name: string
@@ -38,10 +37,7 @@ export function ThreatComposition({ items, baseLinkParams, isLoading = false }: 
         <div className="space-y-4 flex-1 min-h-0 min-w-0">
           {isLoading ? (
             <div className="flex h-full min-h-[180px] items-center justify-center">
-              <div className="flex items-center gap-2 text-sm text-muted-foreground">
-                <Loader2 className="h-4 w-4 animate-spin" />
-                <span>Loading...</span>
-              </div>
+              <div className="h-6 w-6 rounded-full border-2 border-primary/50 border-t-primary animate-spin" />
             </div>
           ) : !hasData ? (
             <div className="flex h-full min-h-[180px] items-center justify-center text-center">
