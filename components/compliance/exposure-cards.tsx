@@ -2,11 +2,12 @@
 
 import { AlertTriangle, Shield, Activity, Users } from 'lucide-react'
 
-const DEFAULT_EXPOSURE_ITEMS = [
-  { count: '1,204', label: 'Breached Credentials', icon: AlertTriangle, iconClass: 'text-destructive bg-destructive/10' },
-  { count: '42', label: 'Infostealer Logs', icon: Shield, iconClass: 'text-amber-600 bg-amber-500/10 dark:text-amber-400 dark:bg-amber-500/10' },
-  { count: '5', label: 'Adversary Claims', icon: Activity, iconClass: 'text-blue-600 bg-blue-500/10 dark:text-blue-400 dark:bg-blue-500/10' },
-  { count: '12', label: 'News Mentions', icon: Users, iconClass: 'text-[hsl(var(--chart-1))] bg-[hsl(var(--chart-1)/0.1)]' },
+/** Shown when parent does not pass `items` (no mock counts). */
+const DEFAULT_EXPOSURE_ITEMS: ExposureCardItem[] = [
+  { count: 0, label: 'Breached Credentials', icon: AlertTriangle, iconClass: 'text-destructive bg-destructive/10' },
+  { count: 0, label: 'Infostealer Logs', icon: Shield, iconClass: 'text-amber-600 bg-amber-500/10 dark:text-amber-400 dark:bg-amber-500/10' },
+  { count: 0, label: 'Adversary Claims', icon: Activity, iconClass: 'text-blue-600 bg-blue-500/10 dark:text-blue-400 dark:bg-blue-500/10' },
+  { count: 0, label: 'News Mentions', icon: Users, iconClass: 'text-[hsl(var(--chart-1))] bg-[hsl(var(--chart-1)/0.1)]' },
 ]
 
 export type ExposureCardItem = {
