@@ -43,6 +43,7 @@ export function ThreatHubUIProvider({ children }: { children: ReactNode }) {
   // Persist selected organizations to localStorage
   useEffect(() => {
     if (typeof window === "undefined") return
+    if (!hasHydratedSelectedOrganizations) return
     if (selectedOrganizations.length > 0) {
       window.localStorage.setItem(SHARED_SELECTED_ORGS_STORAGE_KEY, JSON.stringify(selectedOrganizations))
     } else {
@@ -52,7 +53,7 @@ export function ThreatHubUIProvider({ children }: { children: ReactNode }) {
     window.dispatchEvent(new CustomEvent("organizations-selection-changed", {
       detail: { selectedOrganizations },
     }))
-  }, [selectedOrganizations])
+  }, [selectedOrganizations, hasHydratedSelectedOrganizations])
 
   // Listen for storage changes from other tabs/windows
   useEffect(() => {

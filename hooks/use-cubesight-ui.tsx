@@ -20,6 +20,7 @@ const CubeSightUIContext = createContext<CubeSightUIContextValue | undefined>(un
 
 export function CubeSightUIProvider({ children }: { children: ReactNode }) {
   const [selectedOrganizations, setSelectedOrganizations] = useState<number[]>([])
+  const [hasHydratedSelectedOrganizations, setHasHydratedSelectedOrganizations] = useState(false)
 
   // Load persisted selected organizations from localStorage on mount
   useEffect(() => {
@@ -33,12 +34,15 @@ export function CubeSightUIProvider({ children }: { children: ReactNode }) {
       }
     } catch (error) {
       console.error("Failed to load selected organizations", error)
+    } finally {
+      setHasHydratedSelectedOrganizations(true)
     }
   }, [])
 
   // Persist selected organizations to localStorage
   useEffect(() => {
     if (typeof window === "undefined") return
+    if (!hasHydratedSelectedOrganizations) return
     if (selectedOrganizations.length > 0) {
       window.localStorage.setItem(SHARED_SELECTED_ORGS_STORAGE_KEY, JSON.stringify(selectedOrganizations))
     } else {
@@ -48,7 +52,7 @@ export function CubeSightUIProvider({ children }: { children: ReactNode }) {
     window.dispatchEvent(new CustomEvent("organizations-selection-changed", {
       detail: { selectedOrganizations },
     }))
-  }, [selectedOrganizations])
+  }, [selectedOrganizations, hasHydratedSelectedOrganizations])
 
   // Listen for storage changes from other tabs/windows
   useEffect(() => {
