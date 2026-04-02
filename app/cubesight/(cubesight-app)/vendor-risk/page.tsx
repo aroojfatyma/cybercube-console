@@ -31,6 +31,7 @@ import type {
 import { useCurrentUserProfile } from '@/hooks/use-current-user-profile'
 import { useCubeSightUI } from '@/hooks/use-cubesight-ui'
 import { useOrganizations } from '@/hooks/use-organizations'
+import { buildCubeSightNumericOrgScope } from '@/lib/cubesight-org-scope'
 
 function pickOrgScore(org: TprmVendorMetricsOrg): number | null {
   if (!org) return null
@@ -67,26 +68,15 @@ export default function VendorRiskPage() {
   const { organizations } = useOrganizations()
   const { isInternalUser, isClientUser } = useCurrentUserProfile()
 
-  /**
-   * Matches dashboard-style org filtering: empty selection in header = all accessible orgs;
-   * one or more numeric ids are sent comma-separated to TPRM APIs (drp-be).
-   */
-  const orgScope = useMemo((): { mode: 'all' } | { mode: 'scoped'; ids: number[] } | { mode: 'invalid' } => {
-    if (selectedOrganizations.length === 0) return { mode: 'all' }
-    const ids = selectedOrganizations
-      .map((sid) => {
-        if (typeof sid === 'number' && Number.isInteger(sid) && sid >= 1) return sid
-        const org = organizations.find((o) => o.numericId === sid || String(o.id) === String(sid))
-        return org?.numericId
-      })
-      .filter((n): n is number => typeof n === 'number' && Number.isInteger(n) && n >= 1)
-    const uniq = [...new Set(ids)]
-    if (uniq.length === 0) return { mode: 'invalid' }
-    return { mode: 'scoped', ids: uniq }
-  }, [selectedOrganizations, organizations])
-
-  const scopeIdsForApi = orgScope.mode === 'scoped' ? orgScope.ids : undefined
-  const addVendorTargetOrgId = orgScope.mode === 'scoped' ? orgScope.ids[0] : null
+  /** Same numeric scope as Findings `orgKey` / Assets filters; drives TPRM `clientOrganizationId` on the wire. */
+  const { numericIds, isAllOrganizations, selectionUnresolved } = useMemo(
+    () => buildCubeSightNumericOrgScope(selectedOrganizations, organizations),
+    [selectedOrganizations, organizations],
+  )
+  const scopeIdsForApi =
+    isAllOrganizations || selectionUnresolved ? undefined : numericIds
+  const addVendorTargetOrgId =
+    !isAllOrganizations && !selectionUnresolved ? numericIds[0] ?? null : null
 
   const [dashboard, setDashboard] = useState<TprmDashboardResponse | null>(null)
   const [vendors, setVendors] = useState<TprmOrganizationVendor[]>([])
@@ -99,7 +89,7 @@ export default function VendorRiskPage() {
 
   const refreshData = useCallback(
     async (options?: { background?: boolean }) => {
-      if (orgScope.mode === 'invalid') {
+      if (selectionUnresolved) {
         if (!options?.background) {
           setLoading(false)
           setLoadError('Could not resolve the selected organizations. Try again after the list loads.')
@@ -140,7 +130,7 @@ export default function VendorRiskPage() {
         if (!background) setLoading(false)
       }
     },
-    [orgScope.mode, scopeIdsForApi],
+    [selectionUnresolved, isAllOrganizations, scopeIdsForApi],
   )
 
   useEffect(() => {
@@ -150,11 +140,11 @@ export default function VendorRiskPage() {
   const handleVendorRequestsOpenChange = useCallback(
     (open: boolean) => {
       setRequestsOpen(open)
-      if (open && orgScope.mode !== 'invalid') {
+      if (open && !selectionUnresolved) {
         void refreshData({ background: true })
       }
     },
-    [orgScope.mode, refreshData],
+    [selectionUnresolved, refreshData],
   )
 
   const refreshAfterTprmMutation = useCallback(() => {
@@ -246,12 +236,12 @@ export default function VendorRiskPage() {
             <header className="mb-8 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
               <div className="min-w-0">
                 <h1 className="text-2xl font-semibold tracking-tight text-foreground">Vendor Risk</h1>
-                {orgScope.mode === 'all' && (
+                {isAllOrganizations && (
                   <p className="mt-2 max-w-2xl text-sm text-muted-foreground">
                     All organizations are selected. Dashboard and vendor list include every org you can access.
                   </p>
                 )}
-                {orgScope.mode === 'scoped' && orgScope.ids.length > 1 && (
+                {!isAllOrganizations && !selectionUnresolved && numericIds.length > 1 && (
                   <p className="mt-2 max-w-2xl text-sm text-muted-foreground">
                     Multiple organizations are selected. Metrics combine vendors from those orgs. Add vendor applies to
                     the first selected org; adjust the header if you need a different target.
@@ -263,7 +253,7 @@ export default function VendorRiskPage() {
                       className="h-full rounded bg-primary transition-all"
                       style={{
                         width:
-                          dashboard?.totalVendors && orgScope.mode !== 'invalid'
+                          dashboard?.totalVendors && !selectionUnresolved
                             ? `${Math.min(100, (vendors.length / Math.max(1, vendors.length)) * 100)}%`
                             : '0%',
                       }}
@@ -299,20 +289,20 @@ export default function VendorRiskPage() {
               </div>
             </header>
 
-            {orgScope.mode === 'invalid' && (
+            {selectionUnresolved && (
               <div className="rounded-xl border border-border bg-card p-8 text-center text-muted-foreground">
                 Could not match the header selection to organizations. Open the organization menu (top right) and pick
                 valid organizations, or choose &quot;All organizations&quot;.
               </div>
             )}
 
-            {orgScope.mode !== 'invalid' && loadError && (
+            {!selectionUnresolved && loadError && (
               <p className="mb-4 text-sm text-destructive" role="alert">
                 {loadError}
               </p>
             )}
 
-            {orgScope.mode !== 'invalid' && (
+            {!selectionUnresolved && (
               <>
                 <div className="mb-8 grid grid-cols-1 gap-6 sm:grid-cols-2 xl:grid-cols-4">
                   <div className="flex items-center gap-6 rounded-2xl border border-border bg-card p-6 transition-colors hover:border-primary/30 hover:shadow-md">

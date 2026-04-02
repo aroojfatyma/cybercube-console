@@ -39,6 +39,24 @@ function invalidateTprmApiCache(): void {
   }
 }
 
+/**
+ * drp-be `/tprm` accepts multiple client org ids as either:
+ * - comma in one value: `clientOrganizationId=1%2C2`, or
+ * - repeated keys (the `&` between pairs): `clientOrganizationId=1&clientOrganizationId=2`
+ *
+ * Controllers use `split(',')` on each string and flatten arrays (`tprm.controller.ts`, `TprmDashboardGetQueryDto`).
+ * We use `append` so the wire format matches the repeated-key branch.
+ */
+function appendTprmClientOrganizationQuery(params: URLSearchParams, ids: number[]): void {
+  const seen = new Set<number>()
+  for (const id of ids) {
+    if (Number.isInteger(id) && id >= 1 && !seen.has(id)) {
+      seen.add(id)
+      params.append('clientOrganizationId', String(id))
+    }
+  }
+}
+
 export interface ApiResponse<T = any> {
   data?: T
   /** Total count from paginated API (for asset list endpoints) */
@@ -1237,8 +1255,8 @@ class ApiClient {
   }
 
   /**
-   * GET /tprm/vendor-requests — omit filter for all accessible orgs; one or more ids as comma-separated
-   * clientOrganizationId (same pattern as dashboard org_id).
+   * GET /tprm/vendor-requests — omit filter for all accessible orgs; else repeated `clientOrganizationId` (equivalent to comma-separated on drp-be).
+   * @see {@link buildCubeSightNumericOrgScope} in `lib/cubesight-org-scope.ts`
    */
   async getTprmVendorRequests(clientOrganizationIds?: number | number[]): Promise<ApiResponse<TprmVendorRequest[]>> {
     if (clientOrganizationIds == null) {
@@ -1248,8 +1266,10 @@ class ApiClient {
     if (ids.length === 0) {
       return this.get<TprmVendorRequest[]>(`/tprm/vendor-requests`, undefined, true)
     }
-    const q = `?clientOrganizationId=${encodeURIComponent(ids.join(','))}`
-    return this.get<TprmVendorRequest[]>(`/tprm/vendor-requests${q}`, undefined, true)
+    const params = new URLSearchParams()
+    appendTprmClientOrganizationQuery(params, ids)
+    const q = params.toString()
+    return this.get<TprmVendorRequest[]>(`/tprm/vendor-requests${q ? `?${q}` : ''}`, undefined, true)
   }
 
   async approveTprmVendorRequest(requestId: number): Promise<ApiResponse<TprmVendorRequest>> {
@@ -1279,8 +1299,9 @@ class ApiClient {
   }
 
   /**
-   * GET /tprm/vendors — optional filter by client org(s). Omit or pass [] to list vendors for all orgs the user can access.
-   * Multiple IDs use repeated query keys: clientOrganizationId=1&clientOrganizationId=2
+   * GET /tprm/vendors — optional filter by client org(s). Omit or pass [] for all accessible orgs.
+   * Multiple IDs: repeated `clientOrganizationId` (drp-be also accepts one comma-separated value).
+   * @see {@link buildCubeSightNumericOrgScope} in `lib/cubesight-org-scope.ts`
    */
   async getTprmVendors(
     clientOrganizationIds?: number | number[],
@@ -1289,7 +1310,10 @@ class ApiClient {
     if (clientOrganizationIds != null) {
       const ids = Array.isArray(clientOrganizationIds) ? clientOrganizationIds : [clientOrganizationIds]
       if (ids.length > 0) {
-        path = `/tprm/vendors?clientOrganizationId=${encodeURIComponent(ids.join(','))}`
+        const params = new URLSearchParams()
+        appendTprmClientOrganizationQuery(params, ids)
+        const qs = params.toString()
+        path = qs ? `/tprm/vendors?${qs}` : '/tprm/vendors'
       }
     }
     return this.get<TprmOrganizationVendor[]>(path, undefined, true)
@@ -1310,8 +1334,8 @@ class ApiClient {
   }
 
   /**
-   * GET /tprm/dashboard — omit clientOrganizationIds for aggregates across all orgs you can access;
-   * pass one or more numeric org ids (comma-separated on the wire) to scope like dashboard org_id.
+   * GET /tprm/dashboard — omit `clientOrganizationIds` for all accessible orgs; else repeated `clientOrganizationId` (drp-be also accepts comma-separated).
+   * @see appendTprmClientOrganizationQuery
    */
   async getTprmDashboard(
     clientOrganizationIds?: number | number[],
@@ -1321,7 +1345,7 @@ class ApiClient {
     if (clientOrganizationIds != null) {
       const ids = Array.isArray(clientOrganizationIds) ? clientOrganizationIds : [clientOrganizationIds]
       if (ids.length > 0) {
-        params.set('clientOrganizationId', ids.join(','))
+        appendTprmClientOrganizationQuery(params, ids)
       }
     }
     if (vendorIds?.length) {

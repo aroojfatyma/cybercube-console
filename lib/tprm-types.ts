@@ -1,7 +1,7 @@
 /**
  * Types aligned with drp-be /tprm (see Swagger). Field names match API JSON.
  *
- * GET /tprm/vendors and /tprm/dashboard: optional clientOrganizationId as comma-separated numeric ids (or repeated param); omit for all accessible orgs (same idea as dashboard org_id).
+ * GET /tprm/vendors, /tprm/dashboard, /tprm/vendor-requests: optional `clientOrganizationId` as comma-separated numeric ids **or** repeated keys (`clientOrganizationId=1&clientOrganizationId=2`); drp-be parses both. Console `api-client` uses repeated keys. Omit for all accessible orgs.
  *
  * Note: POST /tprm/vendor-requests uses CreateVendorRequestsDto:
  *   { clientOrganizationId, domainsText, note? }
