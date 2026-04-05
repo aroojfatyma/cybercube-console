@@ -86,8 +86,10 @@ import {
   ChevronLeft,
   ChevronRight,
   ChevronUp,
+  Circle,
   Clock,
   Copy,
+  Diamond,
   Download,
   Eye,
   ExternalLink,
@@ -111,6 +113,8 @@ import {
   Paperclip,
   Search,
   SlidersHorizontal,
+  Square,
+  Triangle,
   X,
 } from "lucide-react"
 
@@ -146,10 +150,10 @@ const severityMap: Record<string, "destructive" | "default" | "secondary" | "out
 
 /** Severity chip colors (hex + white text). */
 const severityChipStyles: Record<string, string> = {
-  Critical: "bg-[#DC2626] text-white border-transparent",
-  High: "bg-[#EA580C] text-white border-transparent",
-  Medium: "bg-[#CA8A04] text-white border-transparent",
-  Low: "bg-[#374151] text-white border-transparent",
+  Critical: "border-transparent bg-[#7F1D1D] text-[#FFE4E6]",
+  High: "border-transparent bg-[#9A3412] text-[#FFEDD5]",
+  Medium: "border-transparent bg-[#713F12] text-[#FEF3C7]",
+  Low: "border-transparent bg-[#374151] text-[#F3F4F6]",
   Info: "border-sky-500/40 bg-sky-500/15 text-sky-200",
 }
 
@@ -173,6 +177,17 @@ const statusIcons: Record<string, React.ComponentType<{ className?: string }>> =
   "Work In Progress": Loader2,
   "Takedown Completed": ShieldCheck,
   Closed: Archive,
+}
+
+const statusFilterTagStyles: Record<string, string> = {
+  "Awaiting Feedback": "border-[#00A3FF]/70 bg-[#1E3A53] text-[#D7EEFF]",
+}
+
+const severityFilterTagStyles: Record<string, string> = {
+  Critical: "border-transparent bg-[#7F1D1D] text-[#FFE4E6]",
+  High: "border-transparent bg-[#9A3412] text-[#FFEDD5]",
+  Medium: "border-transparent bg-[#713F12] text-[#FEF3C7]",
+  Low: "border-transparent bg-[#374151] text-[#F3F4F6]",
 }
 
 function StatusChip({ status, className = "" }: { status: string; className?: string }) {
@@ -244,6 +259,7 @@ const DETECTION_SOURCE_OPTIONS = ["CyberCube", "Member submitted"] as const
 
 /** Fixed severity list so filter and action menus always show all 4 options. */
 const SEVERITY_OPTIONS = ["Critical", "High", "Medium", "Low"] as const
+const DASHBOARD_STATUSES = ["Awaiting Feedback"] as const
 
 function parseLocalDateInput(value: string): Date | null {
   // Input from <input type="date" /> is "YYYY-MM-DD"
@@ -544,6 +560,14 @@ export default function ThreatsHubPage() {
   const commentsEndRef = useRef<HTMLDivElement | null>(null)
   const currentUser = useAppSelector((state) => state.auth?.user ?? null)
   const [profileUserType, setProfileUserType] = useState<string | null>(null)
+
+  useEffect(() => {
+    document.documentElement.classList.add("asset-stable-scroll")
+    return () => {
+      document.documentElement.classList.remove("asset-stable-scroll")
+    }
+  }, [])
+
   // Update activeIncidentId when incidentRows changes
   useEffect(() => {
     if (incidentRows.length > 0 && (!activeIncidentId || !incidentRows.find(inc => inc.id === activeIncidentId))) {
@@ -723,20 +747,16 @@ export default function ThreatsHubPage() {
     return () => window.clearTimeout(handle)
   }, [globalSearchQuery, incidentRows])
 
-  const awaitingFeedbackCount = useMemo(
-    () => incidentRows.filter((inc) => inc.status === "Awaiting Feedback").length,
+  const statusQuickCounts = useMemo(
+    () => ({
+      "Awaiting Feedback": incidentRows.filter((incident) => incident.status === "Awaiting Feedback").length,
+    }),
     [incidentRows],
   )
 
   const statusOptions = useMemo(() => {
     const unique = new Set(incidentRows.map((incident) => incident.status))
-    const dashboardStatuses = [
-      "Awaiting Feedback",
-      "Work In Progress",
-      "Takedown Completed",
-      "Closed",
-    ]
-    dashboardStatuses.forEach((status) => unique.add(status))
+    DASHBOARD_STATUSES.forEach((status) => unique.add(status))
     if (statusFilter !== "all") {
       unique.add(statusFilter)
     }
@@ -1957,43 +1977,40 @@ export default function ThreatsHubPage() {
         <div className="flex flex-wrap items-center gap-3">
           <h1 className="text-3xl font-bold text-balance">Threats Hub</h1>
           <Badge variant="secondary">{(isAllOrganizationsMode ? totalIncidents : incidentRows.length).toLocaleString()} Incidents</Badge>
-          <span
-            className={
-              statusFilter !== "Awaiting Feedback" && awaitingFeedbackCount > 0
-                ? "inline-block animate-pulse-scale"
-                : "inline-block"
-            }
-          >
-            <Button
-              variant={statusFilter === "Awaiting Feedback" ? "secondary" : "default"}
-              size="sm"
-              className={
-                statusFilter !== "Awaiting Feedback" && awaitingFeedbackCount > 0
-                  ? "h-7 min-w-0 rounded-sm border border-sky-500/50 px-2.5 py-1.5 text-[11px] font-medium shadow-sm bg-sky-500/25 text-sky-800 hover:bg-sky-500/40 hover:border-sky-400/60 focus-visible:ring-sky-500/50 dark:bg-sky-500/30 dark:text-sky-100 cube:text-sky-100 dark:hover:bg-sky-500/45 cube:hover:bg-sky-500/45"
-                  : statusFilter === "Awaiting Feedback"
-                    ? "h-7 min-w-0 rounded-sm px-2.5 py-1.5 text-[11px] font-medium shadow-sm text-sky-800 dark:text-inherit cube:text-inherit"
-                    : "h-7 min-w-0 rounded-sm border border-sky-500/50 px-2.5 py-1.5 text-[11px] font-medium shadow-sm bg-sky-500/25 text-sky-800 hover:bg-sky-500/40 hover:border-sky-400/60 dark:bg-sky-500/30 dark:text-sky-100 cube:text-sky-100 dark:hover:bg-sky-500/45 cube:hover:bg-sky-500/45"
-              }
-              onClick={() =>
-                setStatusFilter(statusFilter === "Awaiting Feedback" ? "all" : "Awaiting Feedback")
-              }
-            >
-              <Clock className="mr-1.5 h-3 w-3 shrink-0" />
-              Awaiting Feedback
-              {awaitingFeedbackCount > 0 && (
+          {DASHBOARD_STATUSES.map((status) => {
+            const isActive = statusFilter === status
+            const count = statusQuickCounts[status]
+            const StatusIcon = statusIcons[status]
+            const isAwaitingFeedback = status === "Awaiting Feedback"
+            const shouldPulse = isAwaitingFeedback && !isActive && count > 0
+            const statusTagStyle =
+              statusFilterTagStyles[status] ?? "border-border bg-muted/30 text-foreground"
+
+            return (
+              <span key={`status-tab-${status}`} className={shouldPulse ? "inline-block animate-pulse-scale" : "inline-block"}>
                 <Badge
-                  variant="secondary"
-                  className={
-                    statusFilter !== "Awaiting Feedback"
-                      ? "ml-1.5 border-0 bg-sky-900/40 text-sky-100 text-[10px] dark:bg-sky-950/50 dark:text-sky-100"
-                      : "ml-1.5 text-[10px]"
-                  }
+                  asChild
+                  className={`h-8 rounded-md border px-2.5 py-1 text-xs font-semibold shadow-sm ${statusTagStyle} ${
+                    isActive
+                      ? "ring-1 ring-offset-1 ring-sky-300/70 dark:ring-sky-500/70"
+                      : "cursor-pointer opacity-95 hover:brightness-110"
+                  }`}
                 >
-                  {awaitingFeedbackCount}
+                  <button
+                    type="button"
+                    className="inline-flex items-center gap-1"
+                    onClick={() => setStatusFilter(isActive ? "all" : status)}
+                  >
+                    {StatusIcon && <StatusIcon className="mr-1.5 h-3 w-3 shrink-0" />}
+                    {status}
+                    <span className="ml-1 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-black/25 px-1.5 text-[10px] leading-none text-white">
+                      {count}
+                    </span>
+                  </button>
                 </Badge>
-              )}
-            </Button>
-          </span>
+              </span>
+            )
+          })}
         </div>
       </div>
 
@@ -2025,10 +2042,86 @@ export default function ThreatsHubPage() {
       </div>
 
       <div className="flex flex-wrap items-center gap-2 text-sm">
-        <Badge className={severityChipStyles.Critical}>Critical: {stats.critical}</Badge>
-        <Badge className={severityChipStyles.High}>High: {stats.high}</Badge>
-        <Badge className={severityChipStyles.Medium}>Medium: {stats.medium}</Badge>
-        <Badge className={severityChipStyles.Low}>Low: {stats.low}</Badge>
+        <Badge
+          asChild
+          className={`${severityFilterTagStyles.Critical} h-8 rounded-md px-2.5 py-1 text-xs font-semibold shadow-sm ${
+            severityFilter === "Critical"
+              ? "ring-1 ring-offset-1 ring-red-300/80 dark:ring-red-500/70"
+              : "cursor-pointer opacity-95 hover:brightness-110"
+          }`}
+        >
+          <button
+            type="button"
+            className="inline-flex items-center gap-1"
+            onClick={() => setSeverityFilter(severityFilter === "Critical" ? "all" : "Critical")}
+          >
+            <Triangle className="mr-1 h-3 w-3" />
+            Critical
+            <span className="ml-1 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-black/25 px-1.5 text-[10px] leading-none text-white">
+              {stats.critical}
+            </span>
+          </button>
+        </Badge>
+        <Badge
+          asChild
+          className={`${severityFilterTagStyles.High} h-8 rounded-md px-2.5 py-1 text-xs font-semibold shadow-sm ${
+            severityFilter === "High"
+              ? "ring-1 ring-offset-1 ring-orange-300/80 dark:ring-orange-500/70"
+              : "cursor-pointer opacity-95 hover:brightness-110"
+          }`}
+        >
+          <button
+            type="button"
+            className="inline-flex items-center gap-1"
+            onClick={() => setSeverityFilter(severityFilter === "High" ? "all" : "High")}
+          >
+            <Diamond className="mr-1 h-3 w-3" />
+            High
+            <span className="ml-1 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-black/25 px-1.5 text-[10px] leading-none text-white">
+              {stats.high}
+            </span>
+          </button>
+        </Badge>
+        <Badge
+          asChild
+          className={`${severityFilterTagStyles.Medium} h-8 rounded-md px-2.5 py-1 text-xs font-semibold shadow-sm ${
+            severityFilter === "Medium"
+              ? "ring-1 ring-offset-1 ring-yellow-300/80 dark:ring-yellow-500/70"
+              : "cursor-pointer opacity-95 hover:brightness-110"
+          }`}
+        >
+          <button
+            type="button"
+            className="inline-flex items-center gap-1"
+            onClick={() => setSeverityFilter(severityFilter === "Medium" ? "all" : "Medium")}
+          >
+            <Square className="mr-1 h-3 w-3" />
+            Medium
+            <span className="ml-1 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-black/25 px-1.5 text-[10px] leading-none text-white">
+              {stats.medium}
+            </span>
+          </button>
+        </Badge>
+        <Badge
+          asChild
+          className={`${severityFilterTagStyles.Low} h-8 rounded-md px-2.5 py-1 text-xs font-semibold shadow-sm ${
+            severityFilter === "Low"
+              ? "ring-1 ring-offset-1 ring-slate-300/80 dark:ring-slate-500/70"
+              : "cursor-pointer opacity-95 hover:brightness-110"
+          }`}
+        >
+          <button
+            type="button"
+            className="inline-flex items-center gap-1"
+            onClick={() => setSeverityFilter(severityFilter === "Low" ? "all" : "Low")}
+          >
+            <Circle className="mr-1 h-3 w-3" />
+            Low
+            <span className="ml-1 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-black/25 px-1.5 text-[10px] leading-none text-white">
+              {stats.low}
+            </span>
+          </button>
+        </Badge>
       </div>
 
       <Card>
