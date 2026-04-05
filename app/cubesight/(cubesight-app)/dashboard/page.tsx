@@ -12,6 +12,7 @@ import { IssueTypeBreakdownCard } from "@/components/dashboard/issue-type-breakd
 import { LatestAssetsCard } from "@/components/dashboard/latest-assets-card"
 import { LatestIssuesCard } from "@/components/dashboard/latest-issues-card"
 import { useDashboardData } from "@/hooks/use-dashboard-data"
+import { Badge } from "@/components/ui/badge"
 
 export default function CubesightDashboardPage() {
   const { data, loading: assetsLoading } = useDashboardData()
@@ -26,8 +27,11 @@ export default function CubesightDashboardPage() {
           <div className="w-full max-w-full min-w-0 mx-auto lg:max-w-[1400px] xl:max-w-[1600px] 2xl:max-w-[1800px]">
             {/* Page title */}
             <header className="mb-2 sm:mb-4 md:mb-5 lg:mb-6 xl:mb-8 min-w-0">
-              <h1 className="text-base font-semibold tracking-tight text-foreground sm:text-lg md:text-xl lg:text-2xl">Security Dashboard</h1>
-              <p className="mt-0.5 text-xs text-muted-foreground sm:text-sm">Monitor your attack surface in real-time</p>
+              <div className="flex flex-wrap items-center gap-3">
+                <h1 className="text-3xl font-bold text-balance">Dashboard</h1>
+                <Badge variant="secondary">External Attack Surface Management</Badge>
+              </div>
+              <p className="mt-1 text-muted-foreground">Monitor your attack surface in real-time</p>
             </header>
 
             {/* Dashboard grid – responsive: 1 col mobile, 2 col md (laptop), 3 col lg+ (3-6-3); card cells use z-10 so they stay above ConnectionBeams (z-0) and remain clickable */}

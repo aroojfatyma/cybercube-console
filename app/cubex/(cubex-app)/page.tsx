@@ -683,7 +683,7 @@ export default function CubeXDashboardPage() {
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div>
             <div className="flex flex-wrap items-center gap-3">
-              <h1 className="text-3xl font-bold text-balance">DRP Dashboard</h1>
+              <h1 className="text-3xl font-bold text-balance">Dashboard</h1>
               <Badge variant="secondary">Brand Protection</Badge>
             </div>
             <p className="mt-1 text-muted-foreground">
