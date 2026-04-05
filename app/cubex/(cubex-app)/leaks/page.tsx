@@ -218,10 +218,10 @@ export default function LeaksPage() {
       let domains: string[] = []
 
       if (useAllOrgReadMode) {
-        domains = await infostealerService.getFilterDomains()
+        domains = await infostealerService.getFilterDomains(selectedCategory)
       } else {
         const responses = await Promise.all(
-          orgsToFetch.map((orgId) => infostealerService.getFilterDomains(orgId).catch(() => []))
+          orgsToFetch.map((orgId) => infostealerService.getFilterDomains(selectedCategory, orgId).catch(() => []))
         )
         domains = Array.from(new Set(responses.flat()))
       }
@@ -231,7 +231,7 @@ export default function LeaksPage() {
       console.error("Failed to load domains filter:", error)
       setAvailableDomains([])
     }
-  }, [orgsToFetch, useAllOrgReadMode])
+  }, [orgsToFetch, selectedCategory, useAllOrgReadMode])
 
   // Save pageSize to localStorage whenever it changes
   useEffect(() => {

@@ -93,7 +93,7 @@ export function useSubscriptionModuleAccess(): {
  */
 export function isModuleAllowed(
   allowedByProduct: AllowedByProduct | null,
-  product: "EASM" | "DRP" | "CUBEINTEL",
+  product: "EASM" | "DRP" | "CUBEINTEL" | "CUBEVISION",
   moduleKey: string
 ): boolean {
   if (allowedByProduct == null) return true
@@ -102,8 +102,8 @@ export function isModuleAllowed(
   return set.has(moduleKey)
 }
 
-/** Platform key for route protection: CubeSight = EASM, CubeX = DRP, CubeIntel = CUBEINTEL */
-export type PlatformKey = "EASM" | "DRP" | "CUBEINTEL"
+/** Platform key for route protection: CubeSight = EASM, CubeX = DRP, CubeIntel = CUBEINTEL, CubeVISION = CUBEVISION */
+export type PlatformKey = "EASM" | "DRP" | "CUBEINTEL" | "CUBEVISION"
 
 /**
  * Returns whether the user has access to the given platform (product).

@@ -192,11 +192,17 @@ export const infostealerService = {
     return counts
   },
 
-  async getFilterDomains(orgId?: string | null): Promise<string[]> {
-    let endpoint = "/info-stealer/filters/domains"
-    if (orgId) {
-      endpoint += `?orgId=${encodeURIComponent(orgId)}`
+  async getFilterDomains(type?: InfostealerType, orgId?: string | null): Promise<string[]> {
+    const params = new URLSearchParams()
+    if (type) {
+      params.set("type", type)
     }
+    if (orgId) {
+      params.set("orgId", orgId)
+    }
+
+    const query = params.toString()
+    const endpoint = `/info-stealer/filters/domains${query ? `?${query}` : ""}`
 
     const response = await apiClient.get<DomainsFilterResponse>(endpoint, undefined, true)
     if (response.error) {

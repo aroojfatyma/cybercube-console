@@ -20,7 +20,7 @@ const platforms: Array<{
   { label: "CubeSight", href: "/cubesight", icon: Eye, platformKey: "EASM", match: (path: string) => path.startsWith("/cubesight") },
   { label: "CubeX", href: "/cubex", icon: Shield, platformKey: "DRP", match: (path: string) => path.startsWith("/cubex") },
   { label: "CubeIntel", href: "/cubeintel", icon: Database, platformKey: "CUBEINTEL", match: (path: string) => path.startsWith("/cubeintel") },
-  { label: "CubeVISION", href: "/cubevision", icon: Sparkles, match: () => false, disabled: true },
+  { label: "CubeVISION", href: "/cubevision", icon: Sparkles, platformKey: "CUBEVISION", match: (path: string) => path.startsWith("/cubevision") },
 ]
 
 export const PlatformSwitcher = memo(function PlatformSwitcher() {
