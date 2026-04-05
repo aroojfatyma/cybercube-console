@@ -68,20 +68,6 @@ export function ConnectionBeams() {
                             />
                         </path>
 
-                        {/* Traveling Light Particle */}
-                        <circle r="2" fill="var(--primary)">
-                            <animateMotion
-                                dur={beam.duration}
-                                repeatCount="indefinite"
-                                path={`M ${beam.x1} ${beam.y1} C ${parseFloat(beam.x1) + 10}% ${beam.y1}, ${parseFloat(beam.x2) - 10}% ${beam.y2}, ${beam.x2} ${beam.y2}`}
-                            />
-                            <animate
-                                attributeName="opacity"
-                                values="0;1;0"
-                                dur={beam.duration}
-                                repeatCount="indefinite"
-                            />
-                        </circle>
                     </g>
                 ))}
 

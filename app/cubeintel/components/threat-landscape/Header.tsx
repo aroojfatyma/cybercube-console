@@ -17,6 +17,7 @@ import {
 } from "@/components/ui/command"
 import { cn } from "@/lib/utils"
 import type { FilterOptions } from "./types"
+import { Badge } from "@/components/ui/badge"
 
 type Filters = {
   timeRange: string
@@ -156,7 +157,10 @@ function Header({
   return (
     <header className="header">
       <div className="header-left">
-        <h1 className="title">Threat Landscape</h1>
+        <div className="flex flex-wrap items-center gap-3">
+          <h1 className="title">Threat Landscape</h1>
+          <Badge variant="secondary">Threat Intelligence</Badge>
+        </div>
         <p className="subtitle">Strategic overview of threat activity from adversary claims.</p>
       </div>
       <div className="filters-bar">
