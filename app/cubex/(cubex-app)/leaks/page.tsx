@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState, useCallback, useRef } from "react"
 import { useTheme } from "next-themes"
 import { Button } from "@/components/ui/button"
+import { Badge } from "@/components/ui/badge"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
@@ -17,6 +18,7 @@ import { useOrganizations } from "@/hooks/use-organizations"
 import { getOrgIdsToFetch } from "@/lib/cubex-org-ids"
 import { cn } from "@/lib/utils"
 import { Copy, Eye, EyeOff, ShieldAlert, User, Users, X, RefreshCw, Loader2, ChevronLeft, ChevronRight, Download, ArrowUp, ArrowDown, ArrowUpDown } from "lucide-react"
+import { SearchableFilterSelect } from "@/components/searchable-filter-select"
 import { infostealerService } from "./services/infostealer-service"
 import { InfostealerLog, InfostealerType } from "@/types/leaks"
 import { store } from "@/store"
@@ -100,6 +102,7 @@ export default function LeaksPage() {
   const [debouncedSearch, setDebouncedSearch] = useState("")
   const [statusFilter, setStatusFilter] = useState<InfostealerLog["status"] | "all">("all")
   const [domainFilter, setDomainFilter] = useState<string>("all")
+  const [availableDomains, setAvailableDomains] = useState<string[]>([])
   const [selectedLog, setSelectedLog] = useState<InfostealerLog | null>(null)
   const [isDrawerOpen, setIsDrawerOpen] = useState(false)
   const [visiblePasswords, setVisiblePasswords] = useState<Record<string, boolean>>({})
@@ -141,6 +144,7 @@ export default function LeaksPage() {
         limit: pageSize,
         status: statusFilter,
         search: debouncedSearch,
+        domain: domainFilter !== "all" ? domainFilter : undefined,
         orgId: useAllOrgReadMode ? undefined : orgsToFetch.join(','),
       })
 
@@ -161,7 +165,7 @@ export default function LeaksPage() {
       setIsLoading(false)
       fetchingRef.current = false
     }
-  }, [orgsToFetch, selectedCategory, page, pageSize, statusFilter, debouncedSearch, toast, useAllOrgReadMode])
+  }, [orgsToFetch, selectedCategory, page, pageSize, statusFilter, debouncedSearch, domainFilter, toast, useAllOrgReadMode])
 
   // Fetch summary counts function
   const fetchSummary = useCallback(async () => {
@@ -204,6 +208,31 @@ export default function LeaksPage() {
     }
   }, [orgsToFetch, useAllOrgReadMode])
 
+  const fetchFilterDomains = useCallback(async () => {
+    if (orgsToFetch.length === 0) {
+      setAvailableDomains([])
+      return
+    }
+
+    try {
+      let domains: string[] = []
+
+      if (useAllOrgReadMode) {
+        domains = await infostealerService.getFilterDomains()
+      } else {
+        const responses = await Promise.all(
+          orgsToFetch.map((orgId) => infostealerService.getFilterDomains(orgId).catch(() => []))
+        )
+        domains = Array.from(new Set(responses.flat()))
+      }
+
+      setAvailableDomains(domains)
+    } catch (error) {
+      console.error("Failed to load domains filter:", error)
+      setAvailableDomains([])
+    }
+  }, [orgsToFetch, useAllOrgReadMode])
+
   // Save pageSize to localStorage whenever it changes
   useEffect(() => {
     if (typeof window !== 'undefined') {
@@ -227,7 +256,7 @@ export default function LeaksPage() {
     if (orgsToFetch.length > 0) {
       fetchLogs()
     }
-  }, [orgsToFetch, selectedCategory, page, pageSize, statusFilter, debouncedSearch, fetchLogs])
+  }, [orgsToFetch, selectedCategory, page, pageSize, statusFilter, debouncedSearch, domainFilter, fetchLogs])
 
   // Fetch summary on mount and when org changes
   useEffect(() => {
@@ -235,6 +264,10 @@ export default function LeaksPage() {
       fetchSummary()
     }
   }, [orgsToFetch, fetchSummary])
+
+  useEffect(() => {
+    fetchFilterDomains()
+  }, [fetchFilterDomains])
 
   // Reset page when filters change
   useEffect(() => {
@@ -461,6 +494,13 @@ export default function LeaksPage() {
   const showingFrom = totalRecords === 0 ? 0 : (page - 1) * pageSize + 1
   const showingTo = totalRecords === 0 ? 0 : Math.min(page * pageSize, totalRecords)
   const selectedLogKey = selectedLog ? String(selectedLog.id) : null
+  const hasActiveFilters = searchTerm.trim().length > 0 || statusFilter !== "all" || domainFilter !== "all"
+
+  const clearAllFilters = () => {
+    setSearchTerm("")
+    setStatusFilter("all")
+    setDomainFilter("all")
+  }
 
   // Update selected log when logs change
   useEffect(() => {
@@ -570,9 +610,9 @@ export default function LeaksPage() {
     }
   }
 
-  // Extract unique domains from currently loaded logs only.
+  // Prefer backend-provided domain filter options, with currently loaded rows as a fallback.
   const uniqueDomains = useMemo(() => {
-    const domains = new Set<string>()
+    const domains = new Set<string>(availableDomains)
 
     logs.forEach((log) => {
       const domain = getUrlDomain(log.url)
@@ -581,20 +621,12 @@ export default function LeaksPage() {
       }
     })
     return Array.from(domains).sort()
-  }, [logs])
+  }, [availableDomains, logs])
 
   // Sort logs based on selected column and direction
   const sortedLogs = useMemo(() => {
     let filtered = [...logs]
-    
-    // Apply domain filter
-    if (domainFilter !== "all") {
-      filtered = filtered.filter((log) => {
-        const domain = getUrlDomain(log.url)
-        return domain === domainFilter
-      })
-    }
-    
+
     const sorted = [...filtered]
     
     sorted.sort((a, b) => {
@@ -652,15 +684,7 @@ export default function LeaksPage() {
     })
     
     return sorted
-  }, [logs, sortColumn, sortDirection, domainFilter])
-
-  // Current-page-only filtered count.
-  const filteredTotal = useMemo(() => {
-    if (domainFilter !== "all") {
-      return sortedLogs.length
-    }
-    return totalRecords
-  }, [sortedLogs, domainFilter, totalRecords])
+  }, [logs, sortColumn, sortDirection])
 
   const displayLogs = sortedLogs
 
@@ -780,7 +804,7 @@ export default function LeaksPage() {
               {isLoading && <Loader2 className="w-4 h-4 animate-spin text-muted-foreground" />}
               <p className="text-sm text-muted-foreground">
                 {domainFilter !== "all"
-                  ? `${filteredTotal} matching records on this page`
+                  ? `${totalRecords} filtered records`
                   : `${totalRecords} records found`}
               </p>
             </div>
@@ -807,25 +831,69 @@ export default function LeaksPage() {
                 ))}
               </SelectContent>
             </Select>
-            <Select 
+            <SearchableFilterSelect
               value={domainFilter} 
-              onValueChange={setDomainFilter}
-            >
-              <SelectTrigger className="h-9 w-[180px]">
-                <SelectValue placeholder="All Domains" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">All Domains</SelectItem>
-                {uniqueDomains.map((domain) => (
-                  <SelectItem key={domain} value={domain}>
-                    {domain}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+              onChange={setDomainFilter}
+              options={uniqueDomains}
+              allLabel="All Domains"
+              searchPlaceholder="Search domains..."
+              emptyMessage="No domain found."
+            />
           </div>
         </CardHeader>
         <CardContent>
+          {hasActiveFilters && (
+            <div className="mb-4 flex flex-wrap items-center gap-2">
+              {searchTerm.trim() && (
+                <Badge variant="secondary" className="gap-1 pr-1">
+                  Search: {searchTerm.trim()}
+                  <button
+                    type="button"
+                    className="rounded-sm p-0.5 hover:bg-black/10 dark:hover:bg-white/10"
+                    onClick={() => setSearchTerm("")}
+                    aria-label="Clear search filter"
+                  >
+                    <X className="h-3 w-3" />
+                  </button>
+                </Badge>
+              )}
+              {statusFilter !== "all" && (
+                <Badge variant="secondary" className="gap-1 pr-1">
+                  Status: {statusFilter}
+                  <button
+                    type="button"
+                    className="rounded-sm p-0.5 hover:bg-black/10 dark:hover:bg-white/10"
+                    onClick={() => setStatusFilter("all")}
+                    aria-label="Clear status filter"
+                  >
+                    <X className="h-3 w-3" />
+                  </button>
+                </Badge>
+              )}
+              {domainFilter !== "all" && (
+                <Badge variant="secondary" className="gap-1 pr-1">
+                  Domain: {domainFilter}
+                  <button
+                    type="button"
+                    className="rounded-sm p-0.5 hover:bg-black/10 dark:hover:bg-white/10"
+                    onClick={() => setDomainFilter("all")}
+                    aria-label="Clear domain filter"
+                  >
+                    <X className="h-3 w-3" />
+                  </button>
+                </Badge>
+              )}
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                className="h-7 px-2 text-xs"
+                onClick={clearAllFilters}
+              >
+                Clear filters
+              </Button>
+            </div>
+          )}
           <div className="overflow-hidden rounded-lg border border-border/70">
             <Table>
               <TableHeader className="sticky top-0 z-10 bg-card">
@@ -1028,14 +1096,12 @@ export default function LeaksPage() {
               </TableBody>
             </Table>
           </div>
-          {((domainFilter !== "all") ? filteredTotal > 0 : totalRecords > 0) && (
+          {totalRecords > 0 && (
             <div className="mt-4 flex items-center justify-between text-xs text-muted-foreground">
               <div className="flex items-center gap-4">
                 <span>
                   {domainFilter !== "all"
-                    ? filteredTotal === 0
-                      ? "No matching records on this page"
-                      : `Showing ${filteredTotal} matching records on this page`
+                    ? `Showing ${showingFrom}-${showingTo} of ${totalRecords} filtered records`
                     : totalRecords === 0
                     ? "No records to display"
                     : `Showing ${showingFrom}-${showingTo} of ${totalRecords} records`}

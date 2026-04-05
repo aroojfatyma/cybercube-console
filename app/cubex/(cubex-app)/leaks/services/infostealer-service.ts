@@ -9,6 +9,7 @@ export interface GetLogsParams {
   limit?: number
   status?: InfostealerLog["status"] | "all"
   search?: string
+  domain?: string | null
   orgId?: string | null
 }
 
@@ -133,6 +134,9 @@ const buildQueryString = (params: GetLogsParams) => {
   }
   if (params.search) {
     query.set("search", params.search)
+  }
+  if (params.domain) {
+    query.set("domain", params.domain)
   }
   if (params.orgId) {
     // IMPORTANT: The backend expects 'orgId' parameter for this specific endpoint (camelCase)

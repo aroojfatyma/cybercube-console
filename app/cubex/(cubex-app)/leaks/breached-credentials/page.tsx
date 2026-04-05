@@ -11,6 +11,7 @@ import {
   YAxis,
 } from "@/components/charts/dynamic-charts"
 import { Button } from "@/components/ui/button"
+import { Badge } from "@/components/ui/badge"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { ChartContainer } from "@/components/ui/chart"
 import { Checkbox } from "@/components/ui/checkbox"
@@ -26,6 +27,7 @@ import { useOrganizations } from "@/hooks/use-organizations"
 import { findOrganizationBySelectedId, getOrgIdsToFetch } from "@/lib/cubex-org-ids"
 import { cn } from "@/lib/utils"
 import { Copy, Download, Eye, EyeOff, FileJson, X, Loader2, ChevronLeft, ChevronRight, Check, ArrowUp, ArrowDown, ArrowUpDown, RefreshCw } from "lucide-react"
+import { SearchableFilterSelect } from "@/components/searchable-filter-select"
 import { breachService } from "../services/breach-service"
 import { BreachRecord } from "@/types/leaks"
 import { store } from "@/store"
@@ -171,6 +173,7 @@ export default function BreachedCredentialsPage() {
   const [searchTerm, setSearchTerm] = useState("")
   const [statusFilter, setStatusFilter] = useState<string>("all")
   const [sourceFilter, setSourceFilter] = useState<string>("all")
+  const [availableSources, setAvailableSources] = useState<string[]>([])
   
   // Sorting state
   const [sortColumn, setSortColumn] = useState<"Breach ID" | "Email" | "Source" | "Status">("Breach ID")
@@ -200,34 +203,14 @@ export default function BreachedCredentialsPage() {
     setError(null)
     
     try {
-      let allBreaches: BreachRecord[] = []
-      let totalCount = 0
-
-      if (useAllOrgReadMode) {
-        const response = await breachService.getBreaches({
-          page: currentPage,
-          limit: pageSize,
-        })
-        allBreaches = response.items
-        totalCount = response.total
-      } else {
-        // Fetch current page from each organization separately and merge results
-        const allBreachesPromises = orgsToFetch.map(orgId =>
-          breachService.getBreaches({
-            orgId,
-            page: currentPage,
-            limit: pageSize,
-          }).catch((err) => {
-            console.error(`Failed to fetch breaches for org ${orgId}:`, err)
-            return { items: [], total: 0, page: currentPage, pageSize }
-          })
-        )
-        
-        const allResponses = await Promise.all(allBreachesPromises)
-        
-        allBreaches = allResponses.flatMap(response => response.items)
-        totalCount = allResponses.reduce((sum, response) => sum + response.total, 0)
-      }
+      const response = await breachService.getBreaches({
+        orgId: useAllOrgReadMode ? undefined : orgsToFetch.join(","),
+        page: currentPage,
+        limit: pageSize,
+        source: sourceFilter !== "all" ? sourceFilter : undefined,
+      })
+      const allBreaches = response.items
+      const totalCount = response.total
       
       // Sort by date (newest first) or by ID (descending)
       const sortedBreaches = allBreaches.sort((a, b) => {
@@ -256,14 +239,43 @@ export default function BreachedCredentialsPage() {
       setIsLoading(false)
       fetchingRef.current = false
     }
-  }, [orgsToFetch, currentPage, pageSize, toast, useAllOrgReadMode])
+  }, [orgsToFetch, currentPage, pageSize, sourceFilter, toast, useAllOrgReadMode])
+
+  const fetchFilterSources = useCallback(async () => {
+    if (orgsToFetch.length === 0) {
+      setAvailableSources([])
+      return
+    }
+
+    try {
+      let sources: string[] = []
+
+      if (useAllOrgReadMode) {
+        sources = await breachService.getFilterSources()
+      } else {
+        const responses = await Promise.all(
+          orgsToFetch.map((orgId) => breachService.getFilterSources(orgId).catch(() => []))
+        )
+        sources = Array.from(new Set(responses.flat()))
+      }
+
+      setAvailableSources(sources)
+    } catch (error) {
+      console.error("Failed to load sources filter:", error)
+      setAvailableSources([])
+    }
+  }, [orgsToFetch, useAllOrgReadMode])
 
   // Fetch breaches when dependencies change
   useEffect(() => {
     if (orgsToFetch.length > 0) {
       fetchBreaches()
     }
-  }, [orgsToFetch, currentPage, pageSize, fetchBreaches])
+  }, [orgsToFetch, currentPage, pageSize, sourceFilter, fetchBreaches])
+
+  useEffect(() => {
+    fetchFilterSources()
+  }, [fetchFilterSources])
 
   // Save pageSize to localStorage whenever it changes
   useEffect(() => {
@@ -301,9 +313,9 @@ export default function BreachedCredentialsPage() {
     }
   }
 
-  // Extract unique sources from currently loaded breaches only.
+  // Prefer backend-provided source filter options, with currently loaded rows as a fallback.
   const uniqueSources = useMemo(() => {
-    const sources = new Set<string>()
+    const sources = new Set<string>(availableSources)
 
     breachRecords.forEach((breach) => {
       if (breach.source && breach.source.trim()) {
@@ -311,7 +323,7 @@ export default function BreachedCredentialsPage() {
       }
     })
     return Array.from(sources).sort()
-  }, [breachRecords])
+  }, [availableSources, breachRecords])
 
   // Filter and search logic with useMemo for performance
   // Apply client-side filtering on the fetched page (server handles pagination)
@@ -337,10 +349,7 @@ export default function BreachedCredentialsPage() {
       // Status filter - map UI status to API status
       const matchesStatus = statusFilter === "all" || record.status === statusFilter
       
-      // Source filter
-      const matchesSource = sourceFilter === "all" || record.source === sourceFilter
-      
-      return matchesSearch && matchesStatus && matchesSource
+      return matchesSearch && matchesStatus
     })
 
     // Sort filtered data
@@ -380,15 +389,7 @@ export default function BreachedCredentialsPage() {
     })
     
     return sorted
-  }, [breachRecords, searchTerm, statusFilter, sourceFilter, sortColumn, sortDirection])
-
-  // Calculate filtered total
-  const filteredTotal = useMemo(() => {
-    if (sourceFilter !== "all") {
-      return filteredData.length
-    }
-    return totalRecords
-  }, [filteredData, sourceFilter, totalRecords])
+  }, [breachRecords, searchTerm, statusFilter, sortColumn, sortDirection])
 
   const displayData = filteredData
 
@@ -396,6 +397,13 @@ export default function BreachedCredentialsPage() {
   const totalPages = Math.max(1, Math.ceil(totalRecords / pageSize))
   const showingFrom = totalRecords === 0 ? 0 : (currentPage - 1) * pageSize + 1
   const showingTo = totalRecords === 0 ? 0 : Math.min(currentPage * pageSize, totalRecords)
+  const hasActiveFilters = searchTerm.trim().length > 0 || statusFilter !== "all" || sourceFilter !== "all"
+
+  const clearAllFilters = () => {
+    setSearchTerm("")
+    setStatusFilter("all")
+    setSourceFilter("all")
+  }
 
   const handlePageInputChange = (value: string) => {
     setPageInput(value)
@@ -584,7 +592,7 @@ export default function BreachedCredentialsPage() {
         })
         setRefreshStatusText("Refreshing records...")
         store.dispatch(clearCacheByPattern({ pattern: "/breaches" }))
-        await fetchBreaches()
+        await Promise.all([fetchBreaches(), fetchFilterSources()])
         return
       }
 
@@ -643,7 +651,7 @@ export default function BreachedCredentialsPage() {
 
       if (pollResult === "done") {
         setRefreshStatusText("Refreshing records...")
-        await fetchBreaches()
+        await Promise.all([fetchBreaches(), fetchFilterSources()])
         toast({
           title: "Refresh complete",
           description: `Breached credentials updated for ${orgLabel}.`,
@@ -661,14 +669,14 @@ export default function BreachedCredentialsPage() {
           variant: "destructive",
         })
         setRefreshStatusText("Refreshing records...")
-        await fetchBreaches()
+        await Promise.all([fetchBreaches(), fetchFilterSources()])
       } else {
         toast({
           title: "Refresh taking longer",
           description: "Sync is still running. Refreshing current records.",
         })
         setRefreshStatusText("Refreshing records...")
-        await fetchBreaches()
+        await Promise.all([fetchBreaches(), fetchFilterSources()])
       }
     } catch (err) {
       toast({
@@ -682,6 +690,7 @@ export default function BreachedCredentialsPage() {
     }
   }, [
     fetchBreaches,
+    fetchFilterSources,
     isRefreshing,
     refreshOrgId,
     refreshOrgName,
@@ -794,7 +803,7 @@ export default function BreachedCredentialsPage() {
                 {isLoading && <Loader2 className="w-4 h-4 animate-spin text-muted-foreground" />}
                 <p className="text-xs text-muted-foreground">
                   {sourceFilter !== "all"
-                    ? `${filteredTotal} matching records on this page`
+                    ? `${totalRecords} filtered records`
                     : `${totalRecords} records found`}
                 </p>
               </div>
@@ -818,26 +827,70 @@ export default function BreachedCredentialsPage() {
                   ))}
                 </SelectContent>
               </Select>
-              <Select 
+              <SearchableFilterSelect
                 value={sourceFilter} 
-                onValueChange={setSourceFilter}
-              >
-                <SelectTrigger className="h-9 w-[180px]">
-                  <SelectValue placeholder="All Sources" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="all">All Sources</SelectItem>
-                  {uniqueSources.map((source) => (
-                    <SelectItem key={source} value={source}>
-                      {source}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+                onChange={setSourceFilter}
+                options={uniqueSources}
+                allLabel="All Sources"
+                searchPlaceholder="Search sources..."
+                emptyMessage="No source found."
+              />
             </div>
           </div>
         </CardHeader>
         <CardContent>
+          {hasActiveFilters && (
+            <div className="mb-4 flex flex-wrap items-center gap-2">
+              {searchTerm.trim() && (
+                <Badge variant="secondary" className="gap-1 pr-1">
+                  Search: {searchTerm.trim()}
+                  <button
+                    type="button"
+                    className="rounded-sm p-0.5 hover:bg-black/10 dark:hover:bg-white/10"
+                    onClick={() => setSearchTerm("")}
+                    aria-label="Clear search filter"
+                  >
+                    <X className="h-3 w-3" />
+                  </button>
+                </Badge>
+              )}
+              {statusFilter !== "all" && (
+                <Badge variant="secondary" className="gap-1 pr-1">
+                  Status: {statusOptions.find((status) => (status === "All Status" ? "all" : statusMap[status] || status.toLowerCase()) === statusFilter) ?? statusFilter}
+                  <button
+                    type="button"
+                    className="rounded-sm p-0.5 hover:bg-black/10 dark:hover:bg-white/10"
+                    onClick={() => setStatusFilter("all")}
+                    aria-label="Clear status filter"
+                  >
+                    <X className="h-3 w-3" />
+                  </button>
+                </Badge>
+              )}
+              {sourceFilter !== "all" && (
+                <Badge variant="secondary" className="gap-1 pr-1">
+                  Source: {sourceFilter}
+                  <button
+                    type="button"
+                    className="rounded-sm p-0.5 hover:bg-black/10 dark:hover:bg-white/10"
+                    onClick={() => setSourceFilter("all")}
+                    aria-label="Clear source filter"
+                  >
+                    <X className="h-3 w-3" />
+                  </button>
+                </Badge>
+              )}
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                className="h-7 px-2 text-xs"
+                onClick={clearAllFilters}
+              >
+                Clear filters
+              </Button>
+            </div>
+          )}
           {isLoading ? (
             <div className="flex items-center justify-center py-12">
               <div className="flex items-center gap-2">
@@ -1034,14 +1087,12 @@ export default function BreachedCredentialsPage() {
             </div>
           )}
 
-          {((sourceFilter !== "all") ? filteredTotal > 0 : totalRecords > 0) && (
+          {totalRecords > 0 && (
             <div className="mt-4 flex items-center justify-between text-xs text-muted-foreground">
               <div className="flex items-center gap-4">
                 <span>
                   {sourceFilter !== "all"
-                    ? filteredTotal === 0
-                      ? "No matching records on this page"
-                      : `Showing ${filteredTotal} matching records on this page`
+                    ? `Showing ${showingFrom}-${showingTo} of ${totalRecords} filtered records`
                     : totalRecords === 0
                     ? "No records to display"
                     : `Showing ${showingFrom}-${showingTo} of ${totalRecords} records`}

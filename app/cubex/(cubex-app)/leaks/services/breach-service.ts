@@ -47,6 +47,8 @@ export interface GetBreachesParams {
   orgId?: string | null
   page?: number
   limit?: number
+  source?: string | null
+  domain?: string | null
 }
 
 export interface BreachesResponse {
@@ -96,11 +98,21 @@ const sanitizeFilterSource = (value: unknown): string | null => {
 
 export const breachService = {
   async getBreaches(params: GetBreachesParams): Promise<BreachesResponse> {
-    const { orgId, page = 1, limit = PAGE_SIZE } = params
-    const endpoint = orgId
-      ? `breaches/organization/${orgId}?page=${page}&limit=${limit}`
-      : `breaches?page=${page}&limit=${limit}`
-    // Use skipOrgId=true since orgId is in the path or intentionally omitted
+    const { orgId, page = 1, limit = PAGE_SIZE, source, domain } = params
+    const query = new URLSearchParams()
+    query.set("page", String(page))
+    query.set("limit", String(limit))
+    if (orgId) {
+      query.set("org_id", orgId)
+    }
+    if (source) {
+      query.set("source", source)
+    }
+    if (domain) {
+      query.set("domain", domain)
+    }
+    const endpoint = `breaches?${query.toString()}`
+    // Use skipOrgId=true since org scope is passed explicitly via query params.
     const response = await apiClient.get<any>(endpoint, undefined, true)
     
     if (response.error) {
@@ -172,7 +184,7 @@ export const breachService = {
   async getFilterSources(orgId?: string | null): Promise<string[]> {
     let endpoint = "/breaches/filters/sources"
     if (orgId) {
-      endpoint += `?orgId=${encodeURIComponent(orgId)}`
+      endpoint += `?org_id=${encodeURIComponent(orgId)}`
     }
 
     const response = await apiClient.get<SourcesFilterResponse>(endpoint, undefined, true)
