@@ -19,8 +19,8 @@ export function useLeakCounts(): {
   error: string | null
 } {
   const { organizations } = useOrganizations()
-  const { selectedOrganizations } = useThreatHubUI()
-  const { isInternalUser } = useCurrentUserProfile()
+  const { selectedOrganizations, hasHydratedSelectedOrganizations } = useThreatHubUI()
+  const { isInternalUser, isLoading: isProfileLoading } = useCurrentUserProfile()
   const isAllOrganizationsMode = selectedOrganizations.length === 0
   const shouldUseUnscopedAllOrganizations = isAllOrganizationsMode && isInternalUser
   const [data, setData] = useState<LeakBreakdownData | null>(null)
@@ -31,6 +31,14 @@ export function useLeakCounts(): {
   const fetchIdRef = useRef(0)
 
   const orgIds = useMemo(() => {
+    if (!hasHydratedSelectedOrganizations || organizations.length === 0) {
+      return []
+    }
+
+    if (isAllOrganizationsMode && isProfileLoading) {
+      return []
+    }
+
     if (selectedOrganizations.length > 0) {
       return getOrgIdsToFetch(organizations, selectedOrganizations)
     }
@@ -42,7 +50,14 @@ export function useLeakCounts(): {
     }
 
     return getOrgIdsToFetch(organizations, selectedOrganizations)
-  }, [isAllOrganizationsMode, isInternalUser, organizations, selectedOrganizations])
+  }, [
+    hasHydratedSelectedOrganizations,
+    isAllOrganizationsMode,
+    isInternalUser,
+    isProfileLoading,
+    organizations,
+    selectedOrganizations,
+  ])
 
   const fetchCounts = useCallback(async () => {
     if (orgIds.length === 0) {
@@ -132,8 +147,16 @@ export function useLeakCounts(): {
   }, [orgIds, shouldUseUnscopedAllOrganizations])
 
   useEffect(() => {
+    if (!hasHydratedSelectedOrganizations || isProfileLoading) {
+      // Invalidate any older in-flight request while we wait for the
+      // correct profile/org-selection state before choosing a fetch path.
+      fetchIdRef.current += 1
+      setIsLoading(true)
+      return
+    }
+
     fetchCounts()
-  }, [fetchCounts])
+  }, [fetchCounts, hasHydratedSelectedOrganizations, isProfileLoading])
 
   return { data, isLoading, error }
 }
