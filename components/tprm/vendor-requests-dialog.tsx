@@ -12,6 +12,7 @@ import {
 import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
+import { VendorRequestsTableSkeleton } from '@/components/tprm/vendor-risk-skeletons'
 import { apiClient } from '@/lib/api-client'
 import type { TprmVendorRequest } from '@/lib/tprm-types'
 import { toast } from 'sonner'
@@ -130,7 +131,7 @@ export function TprmVendorRequestsDialog({
             </DialogDescription>
           </DialogHeader>
           <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden">
-            {loading && <p className="text-sm text-muted-foreground">Loading…</p>}
+            {loading && <VendorRequestsTableSkeleton showClientColumn={isInternalUser} />}
             {!loading && rows.length === 0 && !listLoadFailed && (
               <p className="text-sm text-muted-foreground">No requests found.</p>
             )}

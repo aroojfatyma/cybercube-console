@@ -7,14 +7,6 @@ const BAR_COLOR = '#8b5cf6'           // violet-500 – filled bar
 const BAR_TRACK = 'rgba(139, 92, 246, 0.18)' // darker purplish track
 const AXIS_COLOR = '#94a3b8'
 
-const DEFAULT_CATEGORY_DATA = [
-  { name: 'Infrastructure', val: 40 },
-  { name: 'Email & Domain', val: 30 },
-  { name: 'Web Security', val: 20 },
-  { name: 'Vulnerabilities', val: 27 },
-  { name: 'Reputation', val: 18 },
-].sort((a, b) => a.val - b.val)
-
 function issueCountsToChartData(counts: Record<string, number>): { name: string; val: number }[] {
   return Object.entries(counts)
     .map(([name, val]) => ({ name, val: Number(val) || 0 }))
@@ -23,13 +15,12 @@ function issueCountsToChartData(counts: Record<string, number>): { name: string;
 }
 
 export function ComplianceRiskCategoryChart(props?: {
-  /** When set (e.g. TPRM dashboard issueTypeCounts), replaces demo data. */
   issueTypeCounts?: Record<string, number>
 }) {
   const CATEGORY_DATA =
     props?.issueTypeCounts && Object.keys(props.issueTypeCounts).length > 0
       ? issueCountsToChartData(props.issueTypeCounts)
-      : DEFAULT_CATEGORY_DATA
+      : []
 
   if (CATEGORY_DATA.length === 0) {
     return (
