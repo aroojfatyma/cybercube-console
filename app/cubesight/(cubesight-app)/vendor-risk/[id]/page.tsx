@@ -22,6 +22,7 @@ import {
   Line,
   CartesianGrid,
 } from 'recharts'
+import { VendorRiskDetailPageSkeleton } from '@/components/tprm/vendor-risk-skeletons'
 import { ArrowLeft, Activity, Shield } from 'lucide-react'
 import { toast } from 'sonner'
 
@@ -88,9 +89,11 @@ export default function VendorRiskVendorPage() {
     return (
       <div className="flex min-h-screen w-full min-w-0">
         <NavSidebar />
-        <div className="flex-1 w-full min-w-0 md:ml-[var(--sidebar-offset,16rem)]">
+        <div className="flex-1 w-full min-w-0 md:ml-[var(--sidebar-offset,16rem)] transition-[margin] duration-200 ease-out">
           <TopHeader />
-          <main className="p-6 text-sm text-muted-foreground">Loading vendor…</main>
+          <main className="flex flex-col min-w-0 w-full overflow-x-hidden px-3 py-3 pl-10 pr-3 sm:px-4 sm:pl-5 sm:pr-4 sm:py-4 md:px-4 md:py-5 lg:px-5 lg:py-6 xl:px-6 xl:py-7 2xl:px-8 2xl:py-8">
+            <VendorRiskDetailPageSkeleton />
+          </main>
         </div>
       </div>
     )

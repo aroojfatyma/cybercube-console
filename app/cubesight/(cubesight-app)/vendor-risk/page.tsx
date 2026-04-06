@@ -21,6 +21,8 @@ import { ComplianceExposureCards } from '@/components/compliance/exposure-cards'
 import { ComplianceKpiSparklineCard } from '@/components/compliance/kpi-sparkline-card'
 import { ComplianceAddVendorModal } from '@/components/compliance/add-vendor-modal'
 import { TprmVendorRequestsDialog } from '@/components/tprm/vendor-requests-dialog'
+import { VendorRiskDashboardSkeleton } from '@/components/tprm/vendor-risk-skeletons'
+import { Skeleton } from '@/components/ui/skeleton'
 import { apiClient } from '@/lib/api-client'
 import type {
   TprmDashboardResponse,
@@ -266,24 +268,32 @@ export default function VendorRiskPage() {
               <div className="min-w-0">
                 <h1 className="text-2xl font-semibold tracking-tight text-foreground">Vendor Risk</h1>
                 <div className="mt-3 flex flex-wrap items-center gap-3 rounded-full border border-border bg-card/50 px-5 py-2.5 shadow-sm">
-                  <div
-                    className="h-2 w-20 overflow-hidden rounded bg-muted"
-                    title={
-                      vendorProfileBarPct != null
-                        ? 'Share of vendors with a linked organization profile'
-                        : undefined
-                    }
-                  >
+                  {loading ? (
+                    <Skeleton className="h-2 w-20 rounded" />
+                  ) : (
                     <div
-                      className="h-full rounded bg-primary transition-all"
-                      style={{
-                        width: vendorProfileBarPct != null ? `${vendorProfileBarPct}%` : '0%',
-                      }}
-                    />
-                  </div>
-                  <span className="text-sm font-semibold text-foreground">
-                    {loading ? '…' : `${vendors.length} approved vendor${vendors.length === 1 ? '' : 's'}`}
-                  </span>
+                      className="h-2 w-20 overflow-hidden rounded bg-muted"
+                      title={
+                        vendorProfileBarPct != null
+                          ? 'Share of vendors with a linked organization profile'
+                          : undefined
+                      }
+                    >
+                      <div
+                        className="h-full rounded bg-primary transition-all"
+                        style={{
+                          width: vendorProfileBarPct != null ? `${vendorProfileBarPct}%` : '0%',
+                        }}
+                      />
+                    </div>
+                  )}
+                  {loading ? (
+                    <Skeleton className="h-5 w-40 rounded-md" />
+                  ) : (
+                    <span className="text-sm font-semibold text-foreground">
+                      {vendors.length} approved vendor{vendors.length === 1 ? '' : 's'}
+                    </span>
+                  )}
                 </div>
               </div>
               <div className="flex shrink-0 flex-wrap items-center gap-2">
@@ -305,7 +315,9 @@ export default function VendorRiskPage() {
               </div>
             </header>
 
-            {!selectionUnresolved && (
+            {!selectionUnresolved && loading && <VendorRiskDashboardSkeleton />}
+
+            {!selectionUnresolved && !loading && (
               <>
                 <div className="mb-8 grid grid-cols-1 gap-6 sm:grid-cols-2 xl:grid-cols-4">
                   <div className="flex items-center gap-6 rounded-2xl border border-border bg-card p-6 transition-colors hover:border-primary/30 hover:shadow-md">
@@ -456,7 +468,7 @@ export default function VendorRiskPage() {
                         })}
                       </tbody>
                     </table>
-                    {!loading && filteredVendors.length === 0 && (
+                    {filteredVendors.length === 0 && (
                       <p className="py-8 text-center text-sm text-muted-foreground">No vendors match this search.</p>
                     )}
                   </div>
