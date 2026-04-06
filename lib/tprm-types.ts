@@ -1,12 +1,26 @@
 /**
- * Types aligned with drp-be /tprm (see Swagger). Field names match API JSON.
+ * Types aligned with **cybercube-drp-be** `src/tprm/` (JWT: `Authorization: Bearer`).
  *
- * GET /tprm/vendors, /tprm/dashboard, /tprm/vendor-requests: optional `clientOrganizationId` as comma-separated numeric ids **or** repeated keys (`clientOrganizationId=1&clientOrganizationId=2`); drp-be parses both. Console `api-client` uses repeated keys. Omit for all accessible orgs.
+ * ## Routes (TprmController)
+ * | Method | Path | Purpose |
+ * |--------|------|---------|
+ * | POST | `/tprm/vendor-requests` | CreateVendorRequestsDto `{ clientOrganizationId, domainsText, note? }` — `note` is optional and not persisted in v1. |
+ * | GET | `/tprm/vendor-requests` | List requests; optional `clientOrganizationId` repeated or comma-separated; omit = all accessible orgs. |
+ * | PATCH | `/tprm/vendor-requests/:id/approve` | Internal approve. |
+ * | PATCH | `/tprm/vendor-requests/:id/reject` | RejectVendorRequestDto `{ reason }` (not `rejectionReason`). |
+ * | GET | `/tprm/vendors` | Approved vendors; same `clientOrganizationId` query rules as vendor-requests. |
+ * | PATCH | `/tprm/vendors/:id/risk-tier` | UpdateVendorRiskTierDto `{ riskTier }` — `Low` \| `Medium` \| `High` \| `Critical`. |
+ * | GET | `/tprm/dashboard` | TprmDashboardGetQueryDto: optional `clientOrganizationId` (repeated/comma), optional `vendorIds` (repeated/comma) to limit rows. |
+ * | GET | `/tprm/vendors/:id/details` | Vendor detail card (scores, exposure, score history). |
  *
- * Note: POST /tprm/vendor-requests uses CreateVendorRequestsDto:
- *   { clientOrganizationId, domainsText, note? }
- * PATCH reject body: RejectVendorRequestDto { reason } (not rejectionReason).
- * PATCH risk tier: { riskTier: "Low" | "Medium" | "High" | "Critical" }.
+ * Console `api-client` sends repeated query keys for org ids; responses are normalized in `tprm-normalize.ts`.
+ *
+ * ## Dashboard semantics (TprmDashboardService)
+ * - `highRiskVendorsCount`: **Critical** tier only, among vendors with a linked vendor org profile.
+ * - `overallSecurityScore`: average `easm_org_score` over linked vendor orgs only; `null` if none.
+ * - `severityBreakdown` / `issueTypeCounts`: CubeSight aggregates for linked vendor orgs only.
+ * - `riskTierBreakdown` / `totalVendors`: all approved vendor rows in scope (including unlinked).
+ * - `adversaryClaimsCount`: currently always `0` in service until CubeIntel is wired; `adversaryClaims` on details is `[]` likewise.
  */
 
 export type TprmRiskTier = 'Low' | 'Medium' | 'High' | 'Critical'
@@ -34,6 +48,7 @@ export type TprmVendorMetricsOrg = {
   id?: number
   brandName?: string | null
   industry?: string | string[] | null
+  /** drp-be Organization entity uses snake_case in JSON. */
   easm_org_score?: number | string | null
 } | null
 
@@ -54,6 +69,7 @@ export interface TprmOrganizationVendor {
 
 export interface TprmDashboardResponse {
   overallSecurityScore: number | null
+  /** Critical-tier vendor count (linked org only); see module comment. */
   highRiskVendorsCount: number
   criticalAndHighFindingsCount: number
   totalVendors: number
