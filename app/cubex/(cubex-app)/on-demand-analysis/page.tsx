@@ -193,6 +193,8 @@ export default function OnDemandAnalysisPage() {
   const [subscriptionId, setSubscriptionId] = useState<number | null>(null)
   const [currentUserEmail, setCurrentUserEmail] = useState<string>("")
   const [customAnalysisBalance, setCustomAnalysisBalance] = useState<number | null>(null)
+  const [internalOrgAnalysisBalance, setInternalOrgAnalysisBalance] = useState<number | null>(null)
+  const [internalOrgBalanceLoading, setInternalOrgBalanceLoading] = useState(false)
   const [isProfileResolved, setIsProfileResolved] = useState(false)
   useEffect(() => {
     let cancelled = false
@@ -225,7 +227,6 @@ export default function OnDemandAnalysisPage() {
   }, [profileUserType, subscriptionId])
 
   const isInternalUser = profileUserType != null && String(profileUserType).toLowerCase() === "internal"
-  const canRequestAnalysis = isInternalUser || (customAnalysisBalance != null && customAnalysisBalance > 0)
   const canEditAnalysis = isInternalUser
 
   const availableOrganizations = useMemo(() => {
@@ -309,6 +310,83 @@ export default function OnDemandAnalysisPage() {
 
   const orgOptionsForRequest = useMemo(() => availableOrganizations, [availableOrganizations])
 
+  /** Client: subscription credits. Internal: at least one org in scope (credits checked per org in the modal). */
+  const canOpenOnDemandModal = isInternalUser
+    ? orgOptionsForRequest.length > 0
+    : customAnalysisBalance != null && customAnalysisBalance > 0
+
+  const selectedRequestOrgIdRaw = useMemo(() => {
+    const o = orgOptionsForRequest.find((x) => x.name === formState.organization)
+    return (o?.id ?? "").trim()
+  }, [orgOptionsForRequest, formState.organization])
+
+  const selectedRequestOrgNumericId = useMemo(() => {
+    return /^\d+$/.test(selectedRequestOrgIdRaw) ? parseInt(selectedRequestOrgIdRaw, 10) : null
+  }, [selectedRequestOrgIdRaw])
+
+  useEffect(() => {
+    if (!isInternalUser || !isModalOpen || !formState.organization) {
+      setInternalOrgAnalysisBalance(null)
+      setInternalOrgBalanceLoading(false)
+      return
+    }
+    const n = selectedRequestOrgNumericId
+    if (n == null) {
+      setInternalOrgAnalysisBalance(null)
+      setInternalOrgBalanceLoading(false)
+      return
+    }
+    let cancelled = false
+    setInternalOrgBalanceLoading(true)
+    apiClient
+      .get<Array<{ creditType?: string; balance?: number; remaining?: number }>>(
+        `/subscriptions/organizations/${n}/credits/balances?platform=DRP`
+      )
+      .then((res) => {
+        if (cancelled) return
+        if (res.error || !Array.isArray(res.data)) {
+          setInternalOrgAnalysisBalance(null)
+          return
+        }
+        const custom = res.data.find((b) => (b.creditType ?? "").toLowerCase() === "custom_analysis")
+        const rem = custom?.remaining ?? custom?.balance
+        setInternalOrgAnalysisBalance(typeof rem === "number" ? rem : 0)
+      })
+      .catch(() => {
+        if (!cancelled) setInternalOrgAnalysisBalance(null)
+      })
+      .finally(() => {
+        if (!cancelled) setInternalOrgBalanceLoading(false)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [
+    isInternalUser,
+    isModalOpen,
+    formState.organization,
+    selectedRequestOrgNumericId,
+    orgOptionsForRequest,
+  ])
+
+  const canSubmitOnDemandRequest = useMemo(() => {
+    if (selectedRequestOrgNumericId == null) return false
+    if (isInternalUser) {
+      return (
+        !internalOrgBalanceLoading &&
+        internalOrgAnalysisBalance != null &&
+        internalOrgAnalysisBalance > 0
+      )
+    }
+    return customAnalysisBalance != null && customAnalysisBalance > 0
+  }, [
+    customAnalysisBalance,
+    internalOrgAnalysisBalance,
+    internalOrgBalanceLoading,
+    isInternalUser,
+    selectedRequestOrgNumericId,
+  ])
+
   const dateRange = useMemo(() => {
     const format = (date: Date) => date.toISOString().slice(0, 10)
     if (requests.length === 0) {
@@ -384,6 +462,15 @@ export default function OnDemandAnalysisPage() {
         })
         return
       }
+      const orgIdTrim = String(orgId).trim()
+      if (!/^\d+$/.test(orgIdTrim)) {
+        toast({
+          title: "Invalid organization",
+          description: "On-demand analysis requires a numeric DRP organization id for the selected organization.",
+          variant: "destructive",
+        })
+        return
+      }
       const requestedBy = currentUserEmail || "analyst@cybercube.com"
       const body = {
         organizationId: orgId,
@@ -410,6 +497,9 @@ export default function OnDemandAnalysisPage() {
       }
       const newRequest = withOrgName(res.data.request as AnalysisRequest, orgOptionsForRequest)
       setRequests((prev) => [newRequest, ...prev])
+      if (isInternalUser) {
+        setInternalOrgAnalysisBalance((b) => (typeof b === "number" ? Math.max(0, b - 1) : b))
+      }
       setIsModalOpen(false)
       setFormState({
         email: "",
@@ -955,8 +1045,14 @@ export default function OnDemandAnalysisPage() {
         </div>
         <Button
           onClick={() => {
-            if (!canRequestAnalysis) {
-              toast({ title: "No credits", description: "You need analysis credits to request a new analysis.", variant: "destructive" })
+            if (!canOpenOnDemandModal) {
+              toast({
+                title: isInternalUser ? "No organization selected" : "No credits",
+                description: isInternalUser
+                  ? "Select at least one organization in the page header to request analysis."
+                  : "You need analysis credits to request a new analysis.",
+                variant: "destructive",
+              })
               return
             }
             if (orgOptionsForRequest.length > 0) {
@@ -964,7 +1060,7 @@ export default function OnDemandAnalysisPage() {
             }
             setIsModalOpen(true)
           }}
-          disabled={!canRequestAnalysis}
+          disabled={!canOpenOnDemandModal}
         >
           Request Analysis
         </Button>
@@ -1114,6 +1210,31 @@ export default function OnDemandAnalysisPage() {
                   </SelectContent>
                 </Select>
               </div>
+              <div className="space-y-2 md:col-span-2">
+                {isInternalUser ? (
+                  internalOrgBalanceLoading ? (
+                    <p className="text-xs text-muted-foreground">Loading on-demand credits for this organization…</p>
+                  ) : selectedRequestOrgNumericId == null ? (
+                    <p className="text-xs text-destructive">
+                      This organization does not have a numeric DRP id; credits cannot be billed. Choose another organization.
+                    </p>
+                  ) : internalOrgAnalysisBalance != null ? (
+                    <p className="text-xs text-muted-foreground">
+                      On-demand analysis credits (selected organization’s subscription):{" "}
+                      <span className="font-medium text-foreground">{internalOrgAnalysisBalance}</span>
+                    </p>
+                  ) : (
+                    <p className="text-xs text-destructive">
+                      Could not load credits. You may lack access or the organization may have no active DRP subscription.
+                    </p>
+                  )
+                ) : (
+                  <p className="text-xs text-muted-foreground">
+                    On-demand analysis credits (your subscription):{" "}
+                    <span className="font-medium text-foreground">{customAnalysisBalance ?? "—"}</span>
+                  </p>
+                )}
+              </div>
               <div className="space-y-2">
                 <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Priority</p>
                 <Select
@@ -1224,7 +1345,11 @@ export default function OnDemandAnalysisPage() {
               <Button variant="ghost" onClick={() => setIsModalOpen(false)}>
                 Cancel
               </Button>
-              <Button type="button" onClick={handleSubmit} disabled={isSubmitting}>
+              <Button
+                type="button"
+                onClick={handleSubmit}
+                disabled={isSubmitting || !canSubmitOnDemandRequest}
+              >
                 {isSubmitting ? "Submitting…" : "Submit Request"}
               </Button>
             </div>

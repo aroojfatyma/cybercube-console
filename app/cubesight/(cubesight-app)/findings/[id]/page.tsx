@@ -12,6 +12,7 @@ import { useParams } from "next/navigation"
 import { useEffect, useState, useCallback } from "react"
 import { usePermissions } from "@/hooks/use-permissions"
 import { apiClient } from "@/lib/api-client"
+import { store } from "@/store"
 import type { Scan, ScanFinding } from "../types"
 import { getCachedScanById, setCachedScans } from "../scans-cache"
 import { toast } from "sonner"
@@ -56,37 +57,34 @@ export default function IssueDetailPage() {
 
   const fetchRescanCredit = useCallback(async () => {
     try {
-      const subRes = await apiClient.get<Array<{ id?: number | string }>>("/auth/me/subscriptions")
-      const subList = Array.isArray((subRes as { data?: unknown }).data)
-        ? (subRes as { data: Array<{ id?: number | string }> }).data
+      const orgId = scan?.orgId
+      if (orgId == null || typeof orgId !== "number") {
+        setRescanCredit(null)
+        return
+      }
+      const balRes = await apiClient.get<
+        Array<{ creditType?: string; allocated?: number; consumed?: number; remaining?: number; balance?: number }>
+      >(`/subscriptions/organizations/${orgId}/credits/balances?platform=EASM`)
+      const balances = Array.isArray((balRes as { data?: unknown }).data)
+        ? (balRes as { data: Array<{ creditType?: string; allocated?: number; consumed?: number; remaining?: number; balance?: number }> }).data
         : []
-      for (const sub of subList) {
-        const subId = sub.id != null ? String(sub.id) : null
-        if (!subId) continue
-        const balRes = await apiClient.get<Array<{ creditType?: string; allocated?: number; consumed?: number; remaining?: number; balance?: number }>>(
-          `/subscriptions/${subId}/credits/balances`
-        )
-        const balances = Array.isArray((balRes as { data?: unknown }).data)
-          ? (balRes as { data: Array<{ creditType?: string; allocated?: number; consumed?: number; remaining?: number; balance?: number }> }).data
-          : []
-        const issuesRescan = balances.find((b) => (b.creditType ?? "").toLowerCase() === "issues_rescan")
-        if (issuesRescan != null) {
-          const remaining = issuesRescan.remaining ?? issuesRescan.balance ?? 0
-          const allocated = issuesRescan.allocated ?? 0
-          const consumed = issuesRescan.consumed ?? (allocated - remaining)
-          setRescanCredit({
-            remaining: typeof remaining === "number" ? remaining : 0,
-            consumed: typeof consumed === "number" ? consumed : 0,
-            allocated: typeof allocated === "number" ? allocated : 0,
-          })
-          return
-        }
+      const issuesRescan = balances.find((b) => (b.creditType ?? "").toLowerCase() === "issues_rescan")
+      if (issuesRescan != null) {
+        const remaining = issuesRescan.remaining ?? issuesRescan.balance ?? 0
+        const allocated = issuesRescan.allocated ?? 0
+        const consumed = issuesRescan.consumed ?? (allocated - remaining)
+        setRescanCredit({
+          remaining: typeof remaining === "number" ? remaining : 0,
+          consumed: typeof consumed === "number" ? consumed : 0,
+          allocated: typeof allocated === "number" ? allocated : 0,
+        })
+        return
       }
       setRescanCredit(null)
     } catch {
       setRescanCredit(null)
     }
-  }, [])
+  }, [scan?.orgId])
 
   useEffect(() => {
     fetchRescanCredit()
@@ -103,9 +101,13 @@ export default function IssueDetailPage() {
     setRescanning(true)
     const toastId = toast.loading("Starting rescan…")
     try {
+      const token = store.getState().auth?.token
       const res = await fetch("/api/scans/run-by-targets", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
         body: JSON.stringify({
           targets: [scan.asset_value],
           asset_input: scan.asset_type,
