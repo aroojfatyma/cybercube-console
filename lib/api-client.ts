@@ -1156,6 +1156,12 @@ class ApiClient {
     orgIds?: number[]
     events: string[]
     channels: string[]
+    cubeIntelConditions?: {
+      country?: string[]
+      industry?: string[]
+      region?: string[]
+      terms?: string[]
+    }
     isEnabled?: boolean
   }): Promise<ApiResponse<any>> {
     return this.post('/notifications/rules', body, undefined, true)

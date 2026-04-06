@@ -1,5 +1,5 @@
 /**
- * Notification Center types and constants (CubeX & CubeSight).
+ * Notification Center types and constants (CubeX, CubeSight, CubeIntel).
  * Aligned with drp-be notification-center (platform, channel, orgScopeType, event keys).
  */
 
@@ -87,9 +87,34 @@ export const CUBESIGHT_EVENTS_FALLBACK: NotificationEventOption[] = [
   { id: "NEW_ASSIGNMENT", key: "NEW_ASSIGNMENT", label: "New Assignment", description: "Remediation workflow assigned." },
 ]
 
+export interface CubeIntelNotificationConditions {
+  country?: string[]
+  industry?: string[]
+  region?: string[]
+  terms?: string[]
+}
+
 /** Fallback CubeIntel events (backend keys) */
 export const CUBEINTEL_EVENTS_FALLBACK: NotificationEventOption[] = [
-  { id: "NEW_CLAIMS", key: "NEW_CLAIMS", label: "New Claims", description: "New claims detected." },
+  {
+    id: "NEW_ADVERSARY_CLAIM_MATCH",
+    key: "NEW_ADVERSARY_CLAIM_MATCH",
+    label: "New Adversary Claim Match",
+    description: "Alerts when an adversary claim matches your rules or mentions your organization.",
+  },
+  {
+    id: "NEW_NEWS_MATCH",
+    key: "NEW_NEWS_MATCH",
+    label: "New News Match",
+    description: "Alerts when news matches your keywords or mentions your organization.",
+  },
+  {
+    id: "NEW_CLAIMS",
+    key: "NEW_CLAIMS",
+    label: "New Claims (legacy)",
+    description: "Legacy claim event.",
+    internalOnly: true,
+  },
 ]
 
 /** Map backend eventKey to display label (for inbox items) */
@@ -118,6 +143,7 @@ export interface NotificationRuleApi {
   events: string[]
   channels: string[]
   isEnabled: boolean
+  cubeIntelConditions?: CubeIntelNotificationConditions
   createdAt?: string
   updatedAt?: string
 }
@@ -129,6 +155,7 @@ export interface NotificationRuleDraft {
   eventIds: string[]
   organizationScope: string[] // org ids, or [ALL_ORGANIZATIONS_VALUE] for "All Organizations"
   deliveryMethods: DeliveryMethod[]
+  cubeIntelConditions?: CubeIntelNotificationConditions
   enabled?: boolean
 }
 
@@ -236,6 +263,19 @@ export const NOTIFICATION_MESSAGE_TEMPLATES: NotificationMessageTemplate[] = [
   },
   {
     product: "CubeIntel",
+    event: "New Adversary Claim Match",
+    notificationTitle: "New Adversary Claim Match",
+    message:
+      "A new adversary claim ({claim_category}) involving {threat_actor} matched your CubeIntel rules for {victim_name} / {victim_domain} ({industry}, {country}).",
+  },
+  {
+    product: "CubeIntel",
+    event: "New News Match",
+    notificationTitle: "New News Match",
+    message: "A news item matched your CubeIntel rules: {news_title} ({news_source}).",
+  },
+  {
+    product: "CubeIntel",
     event: "New Claims",
     notificationTitle: "New Threat Claim Detected",
     message: "A new threat claim related to {attack_category} targeting {industry} in {country} has been identified.",
@@ -261,5 +301,7 @@ export const EVENT_KEY_TO_TEMPLATE_EVENT: Record<string, string> = {
   HIGH_SEVERITY_ISSUE: "New Issue Detected",
   ISSUE_RESOLVED: "Issue Resolved",
   NEW_ASSIGNMENT: "New Assignment",
+  NEW_ADVERSARY_CLAIM_MATCH: "New Adversary Claim Match",
+  NEW_NEWS_MATCH: "New News Match",
   NEW_CLAIMS: "New Claims",
 }

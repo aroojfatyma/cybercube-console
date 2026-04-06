@@ -1,5 +1,6 @@
 "use client"
 
+import Link from "next/link"
 import { useMemo, useState, useEffect } from "react"
 import { useSearchParams } from "next/navigation"
 import { toast } from "sonner"
@@ -8,6 +9,7 @@ import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Switch } from "@/components/ui/switch"
+import { Textarea } from "@/components/ui/textarea"
 import {
   Table,
   TableBody,
@@ -17,8 +19,11 @@ import {
   TableRow,
 } from "@/components/ui/table"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import { CountryMultiSelect } from "@/components/organization/country-multi-select"
+import { IndustryMultiSelect } from "@/components/organization/industry-multi-select"
+import { RegionMultiSelect } from "@/components/organization/region-multi-select"
 import { cn } from "@/lib/utils"
-import { Bell, BellRing, Mail, Shield, Database, User, ListChecks, Loader2, Trash2, CheckCheck } from "lucide-react"
+import { Bell, BellRing, Mail, Shield, Database, User, ListChecks, Loader2, Trash2, CheckCheck, Newspaper } from "lucide-react"
 import { usePermissions } from "@/hooks/use-permissions"
 import { useNotificationRules } from "@/hooks/use-notification-rules"
 import { useNotificationCatalog } from "@/hooks/use-notification-catalog"
@@ -31,6 +36,7 @@ import {
   LABEL_TO_PLATFORM,
   CHANNEL_TO_BACKEND,
   BACKEND_TO_CHANNEL,
+  type CubeIntelNotificationConditions,
   type NotificationPlatform,
   type DeliveryMethod,
   type NotificationEventOption,
@@ -38,12 +44,41 @@ import {
 import { getMessageForNotification } from "@/lib/notification-message"
 
 const STEPS = [
-  { label: "Select Platform", desc: "Choose CubeX or CubeSight." },
+  { label: "Select Platform", desc: "Choose CubeX, CubeSight, or CubeIntel." },
   { label: "Select Organization Scope", desc: "All organizations or specific ones." },
   { label: "Select Events", desc: "Pick the alerts you want." },
   { label: "Select Delivery Method", desc: "In-App and/or Email." },
   { label: "Save Rule", desc: "Confirm and save." },
 ]
+
+const CUBEINTEL_ADVERSARY_EVENT = "NEW_ADVERSARY_CLAIM_MATCH"
+const CUBEINTEL_NEWS_EVENT = "NEW_NEWS_MATCH"
+
+function parseCubeIntelTerms(value: string): string[] {
+  return Array.from(
+    new Set(
+      value
+        .split(/\r?\n|,/)
+        .map((term) => term.trim())
+        .filter(Boolean)
+    )
+  )
+}
+
+function formatCubeIntelConditions(conditions?: CubeIntelNotificationConditions): string | null {
+  if (!conditions) return null
+  const parts: string[] = []
+  if (conditions.country?.length) parts.push(`Countries: ${conditions.country.join(", ")}`)
+  if (conditions.industry?.length) parts.push(`Industries: ${conditions.industry.join(", ")}`)
+  if (conditions.region?.length) parts.push(`Regions: ${conditions.region.join(", ")}`)
+  if (conditions.terms?.length) parts.push(`Terms: ${conditions.terms.join(", ")}`)
+  return parts.length ? parts.join(" | ") : null
+}
+
+function resolveNotificationHref(subjectIdOrUrl?: string, deepLink?: string): string | null {
+  const href = deepLink ?? subjectIdOrUrl
+  return href && href.startsWith("/") ? href : null
+}
 
 function ruleDisplayName(rule: { platform: string; events: string[] }, eventLabels: Map<string, string>): string {
   const platformLabel = PLATFORM_TO_LABEL[rule.platform] ?? rule.platform
@@ -65,6 +100,7 @@ export default function GlobalNotificationsPage() {
   const { organizations: meOrgs, loading: orgsLoading } = useNotificationMeOrganizations()
   const { events: eventsForPlatform, loading: catalogLoadingCubeX } = useNotificationCatalog("CubeX", isInternal)
   const { events: eventsCubeSight, loading: catalogLoadingCubeSight } = useNotificationCatalog("CubeSight", isInternal)
+  const { events: eventsCubeIntel, loading: catalogLoadingCubeIntel } = useNotificationCatalog("CubeIntel", isInternal)
   const searchParams = useSearchParams()
   const [activeTab, setActiveTab] = useState("settings")
   useEffect(() => {
@@ -75,16 +111,27 @@ export default function GlobalNotificationsPage() {
   const [platform, setPlatform] = useState<NotificationPlatform>("CubeX")
 
   const eventsByPlatform = useMemo(
-    () => ({ CubeX: eventsForPlatform, CubeSight: eventsCubeSight, CubeIntel: [] as NotificationEventOption[] }),
-    [eventsForPlatform, eventsCubeSight]
+    () => ({ CubeX: eventsForPlatform, CubeSight: eventsCubeSight, CubeIntel: eventsCubeIntel }),
+    [eventsForPlatform, eventsCubeSight, eventsCubeIntel]
   )
-  const catalogLoading = platform === "CubeX" ? catalogLoadingCubeX : catalogLoadingCubeSight
+  const catalogLoading =
+    platform === "CubeX"
+      ? catalogLoadingCubeX
+      : platform === "CubeSight"
+        ? catalogLoadingCubeSight
+        : catalogLoadingCubeIntel
   const [selectedEventIds, setSelectedEventIds] = useState<Record<string, boolean>>({})
   const [organizationScope, setOrganizationScope] = useState<string[]>(() => [])
   const [deliveryMethods, setDeliveryMethods] = useState<Record<DeliveryMethod, boolean>>({
     "In-App": true,
     Email: true,
   })
+  const [cubeIntelConditions, setCubeIntelConditions] = useState<CubeIntelNotificationConditions>({
+    country: [],
+    industry: [],
+    region: [],
+  })
+  const [cubeIntelTermsInput, setCubeIntelTermsInput] = useState("")
   const [saving, setSaving] = useState(false)
   const [togglingId, setTogglingId] = useState<string | null>(null)
   const [deletingId, setDeletingId] = useState<string | null>(null)
@@ -102,6 +149,37 @@ export default function GlobalNotificationsPage() {
   } = useNotificationInbox({ limit: 50 })
 
   const eventsForCurrentPlatform = eventsByPlatform[platform] ?? []
+  const cubeIntelTerms = useMemo(() => parseCubeIntelTerms(cubeIntelTermsInput), [cubeIntelTermsInput])
+  const cubeIntelAdversarySelected = platform === "CubeIntel" && Boolean(selectedEventIds[CUBEINTEL_ADVERSARY_EVENT])
+  const cubeIntelNewsSelected = platform === "CubeIntel" && Boolean(selectedEventIds[CUBEINTEL_NEWS_EVENT])
+  const normalizedCubeIntelConditions = useMemo<CubeIntelNotificationConditions | undefined>(() => {
+    if (platform !== "CubeIntel") return undefined
+    const next: CubeIntelNotificationConditions = {}
+    if (cubeIntelConditions.country?.length) next.country = cubeIntelConditions.country
+    if (cubeIntelConditions.industry?.length) next.industry = cubeIntelConditions.industry
+    if (cubeIntelConditions.region?.length) next.region = cubeIntelConditions.region
+    if (cubeIntelTerms.length) next.terms = cubeIntelTerms
+    return Object.keys(next).length ? next : undefined
+  }, [platform, cubeIntelConditions, cubeIntelTerms])
+  const cubeIntelConditionError = useMemo(() => {
+    if (platform !== "CubeIntel") return null
+    const hasStructuredFilters = Boolean(
+      cubeIntelConditions.country?.length ||
+      cubeIntelConditions.industry?.length ||
+      cubeIntelConditions.region?.length
+    )
+    if (cubeIntelAdversarySelected && !hasStructuredFilters && cubeIntelTerms.length === 0) {
+      return "Add at least one country, industry, region, or custom text term for adversary claim alerts."
+    }
+    if (cubeIntelNewsSelected && cubeIntelTerms.length === 0) {
+      return "Add at least one custom text term for news alerts."
+    }
+    return null
+  }, [platform, cubeIntelConditions, cubeIntelTerms.length, cubeIntelAdversarySelected, cubeIntelNewsSelected])
+  const cubeIntelConditionsSummary = useMemo(
+    () => formatCubeIntelConditions(normalizedCubeIntelConditions),
+    [normalizedCubeIntelConditions]
+  )
   const orgIdToName = useMemo(() => {
     const m = new Map<number, string>()
     for (const o of meOrgs) m.set(o.id, o.brandName)
@@ -149,6 +227,8 @@ export default function GlobalNotificationsPage() {
     setSelectedEventIds({})
     setOrganizationScope(isInternal ? [ALL_ORGANIZATIONS_VALUE] : [])
     setDeliveryMethods({ "In-App": true, Email: true })
+    setCubeIntelConditions({ country: [], industry: [], region: [] })
+    setCubeIntelTermsInput("")
   }
 
   const handleSaveRule = async () => {
@@ -165,6 +245,7 @@ export default function GlobalNotificationsPage() {
       orgIds,
       events: eventKeys,
       channels: DELIVERY_METHODS.filter((d) => deliveryMethods[d.id]).map((d) => CHANNEL_TO_BACKEND[d.id]),
+      cubeIntelConditions: platform === "CubeIntel" ? normalizedCubeIntelConditions : undefined,
       isEnabled: true,
     })
     setSaving(false)
@@ -201,7 +282,7 @@ export default function GlobalNotificationsPage() {
           <div>
             <h1 className="text-2xl font-semibold tracking-tight md:text-3xl">Notification Center</h1>
             <p className="text-sm text-muted-foreground mt-0.5">
-              Subscribe to CubeX & CubeSight events. Get notified in-app or by email.
+              Subscribe to CubeX, CubeSight, and CubeIntel events. Get notified in-app or by email.
             </p>
           </div>
         </div>
@@ -267,7 +348,7 @@ export default function GlobalNotificationsPage() {
                   </div>
                   <p className="font-medium text-foreground">No rules yet</p>
                   <p className="text-sm text-muted-foreground mt-1 max-w-sm">
-                    Create a rule to get notified when specific events happen in CubeX or CubeSight.
+                    Create a rule to get notified when specific events happen in CubeX, CubeSight, or CubeIntel.
                   </p>
                   <Button
                     size="sm"
@@ -313,6 +394,11 @@ export default function GlobalNotificationsPage() {
                             <TableCell className="py-4 align-top">
                               <p className="font-medium text-foreground">{ruleDisplayName(rule, eventKeyToLabel)}</p>
                               <p className="text-xs text-muted-foreground mt-0.5 font-mono">{rule.id.slice(0, 8)}</p>
+                              {rule.platform === "CUBEINTEL" && formatCubeIntelConditions(rule.cubeIntelConditions) && (
+                                <p className="text-xs text-muted-foreground mt-1">
+                                  {formatCubeIntelConditions(rule.cubeIntelConditions)}
+                                </p>
+                              )}
                             </TableCell>
                             <TableCell className="py-4 align-top">
                               <Badge variant={rule.platform === "CUBEX" ? "default" : "secondary"} className="font-normal">
@@ -413,11 +499,12 @@ export default function GlobalNotificationsPage() {
               {stepIndex === 0 && (
                 <div className="rounded-lg border bg-muted/5 p-5 space-y-4">
                   <p className="text-sm font-medium text-foreground">Select platform</p>
-                  <div className="grid gap-3 sm:grid-cols-2">
+                  <div className="grid gap-3 sm:grid-cols-3">
                     {(
                       [
                         { id: "CubeX" as const, label: "CubeX", description: "DRP / Threat Hub", Icon: Shield },
                         { id: "CubeSight" as const, label: "CubeSight", description: "EASM", Icon: Database },
+                        { id: "CubeIntel" as const, label: "CubeIntel", description: "Threat Intelligence", Icon: Newspaper },
                       ] as const
                     ).map((item) => (
                       <button
@@ -432,6 +519,8 @@ export default function GlobalNotificationsPage() {
                         onClick={() => {
                           setPlatform(item.id)
                           setSelectedEventIds({})
+                          setCubeIntelConditions({ country: [], industry: [], region: [] })
+                          setCubeIntelTermsInput("")
                         }}
                       >
                         <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-muted">
@@ -543,6 +632,67 @@ export default function GlobalNotificationsPage() {
                     ))}
                   </div>
                   )}
+                  {platform === "CubeIntel" && (cubeIntelAdversarySelected || cubeIntelNewsSelected) && (
+                    <div className="space-y-4 rounded-lg border border-dashed bg-background p-4">
+                      <div>
+                        <p className="text-sm font-medium text-foreground">CubeIntel match conditions</p>
+                        <p className="text-xs text-muted-foreground mt-1">
+                          These conditions apply only to the selected CubeIntel events.
+                        </p>
+                      </div>
+
+                      {cubeIntelAdversarySelected && (
+                        <div className="space-y-3">
+                          <p className="text-sm font-medium text-foreground">Adversary claim filters</p>
+                          <div className="grid gap-3 lg:grid-cols-3">
+                            <CountryMultiSelect
+                              selectedCountries={cubeIntelConditions.country ?? []}
+                              onChange={(country) => setCubeIntelConditions((prev) => ({ ...prev, country }))}
+                              placeholder="Select countries..."
+                            />
+                            <IndustryMultiSelect
+                              selectedIndustries={cubeIntelConditions.industry ?? []}
+                              onChange={(industry) => setCubeIntelConditions((prev) => ({ ...prev, industry }))}
+                              placeholder="Select industries..."
+                            />
+                            <RegionMultiSelect
+                              selectedRegions={cubeIntelConditions.region ?? []}
+                              onChange={(region) => setCubeIntelConditions((prev) => ({ ...prev, region }))}
+                              placeholder="Select regions..."
+                            />
+                          </div>
+                        </div>
+                      )}
+
+                      <div className="space-y-2">
+                        <p className="text-sm font-medium text-foreground">
+                          Custom text terms {cubeIntelNewsSelected ? "(required for news)" : "(optional)"}
+                        </p>
+                        <Textarea
+                          value={cubeIntelTermsInput}
+                          onChange={(event) => setCubeIntelTermsInput(event.target.value)}
+                          rows={4}
+                          placeholder="Enter one term per line or separate terms with commas."
+                        />
+                        <p className="text-xs text-muted-foreground">
+                          Terms are matched against indexed CubeIntel content such as title, body, actor, victim, source, and related metadata.
+                        </p>
+                        {cubeIntelTerms.length > 0 && (
+                          <div className="flex flex-wrap gap-1.5">
+                            {cubeIntelTerms.map((term) => (
+                              <Badge key={term} variant="secondary" className="font-normal">
+                                {term}
+                              </Badge>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+
+                      {cubeIntelConditionError && (
+                        <p className="text-sm text-destructive">{cubeIntelConditionError}</p>
+                      )}
+                    </div>
+                  )}
                 </div>
               )}
 
@@ -616,6 +766,14 @@ export default function GlobalNotificationsPage() {
                       <span className="text-muted-foreground">Delivery</span>
                       <span className="font-medium">{deliveryLabel}</span>
                     </div>
+                    {platform === "CubeIntel" && (
+                      <div className="flex justify-between gap-4">
+                        <span className="text-muted-foreground">Match conditions</span>
+                        <span className="font-medium text-right max-w-[280px]">
+                          {cubeIntelConditionsSummary ?? "None"}
+                        </span>
+                      </div>
+                    )}
                   </div>
                   <div className="flex flex-wrap gap-2 pt-1">
                     <Button
@@ -624,7 +782,8 @@ export default function GlobalNotificationsPage() {
                         saving ||
                         selectedEventLabels.length === 0 ||
                         (!deliveryMethods["In-App"] && !deliveryMethods.Email) ||
-                        effectiveOrgScope.length === 0
+                        effectiveOrgScope.length === 0 ||
+                        Boolean(cubeIntelConditionError)
                       }
                     >
                       {saving ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : null}
@@ -651,7 +810,7 @@ export default function GlobalNotificationsPage() {
                     onClick={() => setStepIndex((prev) => prev + 1)}
                     disabled={
                       (stepIndex === 1 && effectiveOrgScope.length === 0) ||
-                      (stepIndex === 2 && selectedEventLabels.length === 0) ||
+                      (stepIndex === 2 && (selectedEventLabels.length === 0 || Boolean(cubeIntelConditionError))) ||
                       (stepIndex === 3 && !deliveryMethods["In-App"] && !deliveryMethods.Email)
                     }
                   >
@@ -709,6 +868,7 @@ export default function GlobalNotificationsPage() {
                     const message = getMessageForNotification(item, {
                       organizationName: resolvedOrg ?? undefined,
                     })
+                    const href = resolveNotificationHref(item.subjectIdOrUrl, item.deepLink)
                     return (
                       <li
                         key={item.id}
@@ -743,6 +903,13 @@ export default function GlobalNotificationsPage() {
                               ? new Date(item.receivedAt).toLocaleString(undefined, { dateStyle: "short", timeStyle: "short" })
                               : ""}
                           </p>
+                          {href && (
+                            <Button variant="link" size="sm" className="mt-1 h-auto px-0 text-xs" asChild>
+                              <Link href={href}>
+                                Open item
+                              </Link>
+                            </Button>
+                          )}
                         </div>
                         <div className="flex shrink-0 items-center gap-1">
                           {!item.read && (

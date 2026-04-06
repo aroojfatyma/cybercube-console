@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react"
 import { apiClient } from "@/lib/api-client"
-import type { NotificationRuleApi } from "@/types/notification-center"
+import type { CubeIntelNotificationConditions, NotificationRuleApi } from "@/types/notification-center"
 
 export type NotificationRulesResult = {
   rules: NotificationRuleApi[]
@@ -16,6 +16,7 @@ export type NotificationRulesResult = {
     orgIds?: number[]
     events: string[]
     channels: string[]
+    cubeIntelConditions?: CubeIntelNotificationConditions
     isEnabled?: boolean
   }) => Promise<{ error?: string }>
   updateRule: (id: string, body: Record<string, unknown>) => Promise<{ error?: string }>
@@ -55,6 +56,7 @@ export function useNotificationRules(): NotificationRulesResult {
       orgIds?: number[]
       events: string[]
       channels: string[]
+      cubeIntelConditions?: CubeIntelNotificationConditions
       isEnabled?: boolean
     }) => {
       const res = await apiClient.createNotificationRule(body)

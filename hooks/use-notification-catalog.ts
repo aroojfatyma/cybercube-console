@@ -6,6 +6,7 @@ import {
   eventFromCatalog,
   CUBEX_EVENTS_FALLBACK,
   CUBESIGHT_EVENTS_FALLBACK,
+  CUBEINTEL_EVENTS_FALLBACK,
   type NotificationEventOption,
   type NotificationPlatform,
 } from "@/types/notification-center"
@@ -13,7 +14,7 @@ import {
 const FALLBACK: Record<string, NotificationEventOption[]> = {
   CUBEX: CUBEX_EVENTS_FALLBACK,
   CUBESIGHT: CUBESIGHT_EVENTS_FALLBACK,
-  CUBEINTEL: [],
+  CUBEINTEL: CUBEINTEL_EVENTS_FALLBACK,
 }
 
 export function useNotificationCatalog(

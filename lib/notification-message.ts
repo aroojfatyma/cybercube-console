@@ -65,6 +65,12 @@ export function getMessageForNotification(
   msg = msg.replace(/\{user_name\}/g, "A user")
   msg = msg.replace(/\{source\}/g, source)
   msg = msg.replace(/\{attack_category\}/g, (payload.attack_category as string) || "—")
+  msg = msg.replace(/\{claim_category\}/g, (payload.claim_category as string) || "—")
+  msg = msg.replace(/\{threat_actor\}/g, (payload.threat_actor as string) || "—")
+  msg = msg.replace(/\{victim_name\}/g, (payload.victim_name as string) || "—")
+  msg = msg.replace(/\{victim_domain\}/g, (payload.victim_domain as string) || "—")
+  msg = msg.replace(/\{news_title\}/g, (payload.news_title as string) || (payload.title as string) || "—")
+  msg = msg.replace(/\{news_source\}/g, (payload.news_source as string) || (payload.source as string) || "—")
   msg = msg.replace(/\{industry\}/g, (payload.industry as string) || "—")
   msg = msg.replace(/\{country\}/g, (payload.country as string) || "—")
 

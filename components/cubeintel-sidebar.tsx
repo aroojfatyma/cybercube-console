@@ -8,7 +8,6 @@ import { cn } from "@/lib/utils"
 import { useMemo } from "react"
 import {
   AlertTriangle,
-  Bell,
   Newspaper,
   PanelLeft,
   Plug,
@@ -79,7 +78,6 @@ const navGroups = [
   {
     title: "Settings",
     items: [
-      { icon: Bell, label: "Notifications", href: "/cubeintel/notifications", moduleKey: "notifications" },
       { icon: Plug, label: "Integrations", href: "/cubeintel/integrations", moduleKey: "integrations" },
     ],
   },
