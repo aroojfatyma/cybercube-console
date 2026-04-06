@@ -1,13 +1,18 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import Link from 'next/link'
 import { useParams } from 'next/navigation'
 import { NavSidebar } from '@/components/nav-sidebar'
 import { TopHeader } from '@/components/top-header'
 import { Button } from '@/components/ui/button'
+import { Badge } from '@/components/ui/badge'
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { ComplianceSecurityGauge } from '@/components/compliance/security-gauge'
 import { apiClient } from '@/lib/api-client'
 import type { TprmVendorDetailsResponse } from '@/lib/tprm-types'
+import { securityScoreBand, tprmRiskTierBadgeClass } from '@/lib/tprm-vendor-ui'
+import { cn } from '@/lib/utils'
 import {
   BarChart,
   Bar,
@@ -23,7 +28,7 @@ import {
   CartesianGrid,
 } from 'recharts'
 import { VendorRiskDetailPageSkeleton } from '@/components/tprm/vendor-risk-skeletons'
-import { ArrowLeft, Activity, Shield } from 'lucide-react'
+import { ArrowLeft, Activity, Shield, Building2 } from 'lucide-react'
 import { toast } from 'sonner'
 
 const CHART_AXIS = '#94a3b8'
@@ -33,6 +38,21 @@ const TOOLTIP_STYLE = {
   color: '#f1f5f9',
   borderRadius: '8px',
   border: '1px solid rgba(148, 163, 184, 0.3)',
+}
+
+const mainClass =
+  'flex flex-col min-w-0 w-full overflow-x-hidden px-3 py-3 pl-10 pr-3 sm:px-4 sm:pl-5 sm:pr-4 sm:py-4 md:px-4 md:py-5 lg:px-5 lg:py-6 xl:px-6 xl:py-7 2xl:px-8 2xl:py-8'
+
+function Shell({ children }: { children: ReactNode }) {
+  return (
+    <div className="flex min-h-screen w-full min-w-0">
+      <NavSidebar />
+      <div className="flex-1 w-full min-w-0 md:ml-[var(--sidebar-offset,16rem)] transition-[margin] duration-200 ease-out">
+        <TopHeader />
+        <main className={mainClass}>{children}</main>
+      </div>
+    </div>
+  )
 }
 
 export default function VendorRiskVendorPage() {
@@ -68,53 +88,39 @@ export default function VendorRiskVendorPage() {
 
   if (!Number.isFinite(vendorRowId)) {
     return (
-      <div className="flex min-h-screen w-full min-w-0">
-        <NavSidebar />
-        <div className="flex-1 w-full min-w-0 md:ml-[var(--sidebar-offset,16rem)]">
-          <TopHeader />
-          <main className="p-4 sm:p-6">
-            <div className="rounded-xl border border-border bg-card p-8 text-center">
-              <h2 className="text-lg font-semibold text-foreground">Invalid vendor id</h2>
-              <Button asChild variant="outline" className="mt-4">
-                <Link href="/cubesight/vendor-risk">Back to Vendor Risk</Link>
-              </Button>
-            </div>
-          </main>
+      <Shell>
+        <div className="mx-auto w-full max-w-full min-w-0 lg:max-w-[1400px] xl:max-w-[1600px] 2xl:max-w-[1800px]">
+          <div className="rounded-2xl border border-border/80 bg-card p-8 text-center shadow-sm">
+            <h2 className="text-lg font-semibold text-foreground">Invalid vendor id</h2>
+            <Button asChild variant="outline" className="mt-4">
+              <Link href="/cubesight/vendor-risk">Back to Vendor Risk</Link>
+            </Button>
+          </div>
         </div>
-      </div>
+      </Shell>
     )
   }
 
   if (loading) {
     return (
-      <div className="flex min-h-screen w-full min-w-0">
-        <NavSidebar />
-        <div className="flex-1 w-full min-w-0 md:ml-[var(--sidebar-offset,16rem)] transition-[margin] duration-200 ease-out">
-          <TopHeader />
-          <main className="flex flex-col min-w-0 w-full overflow-x-hidden px-3 py-3 pl-10 pr-3 sm:px-4 sm:pl-5 sm:pr-4 sm:py-4 md:px-4 md:py-5 lg:px-5 lg:py-6 xl:px-6 xl:py-7 2xl:px-8 2xl:py-8">
-            <VendorRiskDetailPageSkeleton />
-          </main>
-        </div>
-      </div>
+      <Shell>
+        <VendorRiskDetailPageSkeleton />
+      </Shell>
     )
   }
 
   if (!details) {
     return (
-      <div className="flex min-h-screen w-full min-w-0">
-        <NavSidebar />
-        <div className="flex-1 w-full min-w-0 md:ml-[var(--sidebar-offset,16rem)]">
-          <TopHeader />
-          <main className="p-4 sm:p-6">
-            <div className="rounded-xl border border-border bg-card p-8 text-center">
-              <h2 className="text-lg font-semibold text-foreground">Vendor not found</h2>
-              <Button asChild variant="outline" className="mt-4">
-                <Link href="/cubesight/vendor-risk">Back to Vendor Risk</Link>
-              </Button>
-            </div>
-          </main>
+      <Shell>
+        <div className="mx-auto w-full max-w-full min-w-0 lg:max-w-[1400px] xl:max-w-[1600px] 2xl:max-w-[1800px]">
+          <div className="rounded-2xl border border-border/80 bg-card p-8 text-center shadow-sm">
+            <h2 className="text-lg font-semibold text-foreground">Vendor not found</h2>
+            <Button asChild variant="outline" className="mt-4">
+              <Link href="/cubesight/vendor-risk">Back to Vendor Risk</Link>
+            </Button>
+          </div>
         </div>
-      </div>
+      </Shell>
     )
   }
 
@@ -140,195 +146,271 @@ export default function VendorRiskVendorPage() {
     score: p.securityScore,
   }))
 
-  const tierClass =
-    details.riskTier === 'Low'
-      ? 'bg-emerald-500/20 text-emerald-600 dark:text-emerald-400'
-      : details.riskTier === 'Medium'
-        ? 'bg-amber-500/20 text-amber-600 dark:text-amber-400'
-        : details.riskTier === 'High' || details.riskTier === 'Critical'
-          ? 'bg-destructive/20 text-destructive'
-          : 'bg-muted text-muted-foreground'
-
   const showDataCharts = details.hasOrganizationProfile
+  const roundedScore =
+    details.currentSecurityScore != null ? Math.round(details.currentSecurityScore) : null
+  const scoreBand = roundedScore != null ? securityScoreBand(roundedScore) : null
 
   return (
-    <div className="flex min-h-screen w-full min-w-0">
-      <NavSidebar />
-      <div className="flex-1 w-full min-w-0 md:ml-[var(--sidebar-offset,16rem)] transition-[margin] duration-200 ease-out">
-        <TopHeader />
-        <main className="flex flex-col min-w-0 w-full overflow-x-hidden px-3 py-3 pl-10 pr-3 sm:px-4 sm:pl-5 sm:pr-4 sm:py-4 md:px-4 md:py-5 lg:px-5 lg:py-6 xl:px-6 xl:py-7 2xl:px-8 2xl:py-8">
-          <div className="mx-auto w-full max-w-full min-w-0 lg:max-w-[1400px] xl:max-w-[1600px] 2xl:max-w-[1800px]">
-            <header className="sticky top-0 z-10 -mx-4 mb-8 border-b border-border bg-background/95 px-4 pb-8 backdrop-blur supports-[backdrop-filter]:bg-background/60 md:-mx-6 md:px-6 lg:-mx-8 lg:px-8">
-              <div className="mb-6 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-                <Button asChild variant="ghost" size="sm">
-                  <Link href="/cubesight/vendor-risk" className="flex items-center gap-2 text-muted-foreground hover:text-foreground">
-                    <ArrowLeft className="h-4 w-4" />
-                    Back to Vendor Risk
-                  </Link>
-                </Button>
-              </div>
-              <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
-                <div className="flex items-center gap-5">
-                  <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-xl bg-primary text-2xl font-bold text-primary-foreground shadow">
-                    {displayName.charAt(0)}
-                  </div>
-                  <div>
-                    <h1 className="text-2xl font-semibold text-foreground">{displayName}</h1>
-                    <p className="mt-1 flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
-                      {showDataCharts && industryLabel && <span>{industryLabel}</span>}
-                      {showDataCharts && industryLabel && <span aria-hidden>•</span>}
-                      <span className="font-mono text-xs">{details.vendorDomain}</span>
-                    </p>
-                  </div>
+    <Shell>
+      <div className="mx-auto w-full max-w-full min-w-0 lg:max-w-[1400px] xl:max-w-[1600px] 2xl:max-w-[1800px]">
+        <div className="mb-4">
+          <Button asChild variant="ghost" size="sm" className="-ml-2 h-8 text-muted-foreground hover:text-foreground">
+            <Link href="/cubesight/vendor-risk" className="flex items-center gap-2">
+              <ArrowLeft className="h-4 w-4" />
+              Back to Vendor Risk
+            </Link>
+          </Button>
+        </div>
+        <header className="relative mb-8 overflow-hidden rounded-2xl border border-border/70 bg-gradient-to-br from-primary/[0.07] via-card to-violet-500/[0.06] px-5 py-6 shadow-sm sm:px-8 sm:py-8">
+          <div
+            aria-hidden
+            className="pointer-events-none absolute -right-20 -top-20 h-64 w-64 rounded-full bg-primary/10 blur-3xl"
+          />
+          <div
+            aria-hidden
+            className="pointer-events-none absolute -bottom-24 left-1/3 h-48 w-48 rounded-full bg-violet-500/10 blur-3xl"
+          />
+          <div className="relative">
+            <div className="flex flex-col gap-8 lg:flex-row lg:items-stretch lg:justify-between lg:gap-10">
+              <div className="flex min-w-0 flex-1 flex-col gap-4 sm:flex-row sm:items-start sm:gap-5">
+                <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-2xl bg-primary/15 text-primary shadow-sm ring-1 ring-primary/20">
+                  <span className="text-2xl font-bold tabular-nums">{displayName.charAt(0)}</span>
                 </div>
-                <div className="flex flex-col items-end gap-3">
-                  <div className="text-center">
-                    <p className="text-3xl font-bold tabular-nums text-foreground">
-                      {details.currentSecurityScore != null
-                        ? Math.round(details.currentSecurityScore)
-                        : 'N/A'}
-                    </p>
-                    <p className="text-xs uppercase tracking-wider text-muted-foreground">Security Score</p>
+                <div className="min-w-0 space-y-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h1 className="text-balance text-2xl font-bold tracking-tight text-foreground sm:text-3xl">
+                      {displayName}
+                    </h1>
+                    <Badge variant="outline" className={cn('font-medium', tprmRiskTierBadgeClass(details.riskTier))}>
+                      {details.riskTier}
+                    </Badge>
                   </div>
-                  <span className={`rounded px-3 py-1 text-sm font-semibold ${tierClass}`}>
-                    Risk Tier: {details.riskTier}
-                  </span>
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted-foreground">
+                    {showDataCharts && industryLabel && <span>{industryLabel}</span>}
+                    {showDataCharts && industryLabel && <span aria-hidden>·</span>}
+                    <span className="font-mono text-xs">{details.vendorDomain}</span>
+                  </div>
                 </div>
               </div>
-            </header>
 
-            {!showDataCharts && (
-              <p className="mb-6 rounded-lg border border-amber-500/30 bg-amber-500/5 px-4 py-3 text-sm text-muted-foreground">
-                No organization profile is linked yet. Risk tier and adversary claims may still appear below;
-                other security metrics are not available.
-              </p>
-            )}
-
-            {showDataCharts && (
-              <div className="mb-8 grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3">
-                <div className="rounded-2xl border border-border bg-card p-6">
-                  <h3 className="mb-4 text-lg font-semibold text-foreground">Issue type breakdown</h3>
-                  {issueEntries.length > 0 ? (
-                    <ResponsiveContainer width="100%" height={200}>
-                      <BarChart layout="vertical" data={issueEntries} margin={{ left: 10, right: 10 }}>
-                        <XAxis type="number" hide />
-                        <YAxis
-                          dataKey="name"
-                          type="category"
-                          width={100}
-                          tick={{ fill: CHART_AXIS, fontSize: 11 }}
-                          tickLine={false}
-                          axisLine={false}
-                        />
-                        <Tooltip contentStyle={TOOLTIP_STYLE} />
-                        <Bar dataKey="val" fill="#8b5cf6" radius={[0, 4, 4, 0]} barSize={14} />
-                      </BarChart>
-                    </ResponsiveContainer>
-                  ) : (
-                    <p className="py-8 text-center text-sm text-muted-foreground">No data</p>
-                  )}
-                </div>
-                <div className="rounded-2xl border border-border bg-card p-6">
-                  <h3 className="mb-4 text-lg font-semibold text-foreground">Severity breakdown</h3>
-                  {severityData.length > 0 ? (
-                    <ResponsiveContainer width="100%" height={200}>
-                      <PieChart>
-                        <Pie
-                          data={severityData}
-                          cx="50%"
-                          cy="50%"
-                          innerRadius={40}
-                          outerRadius={70}
-                          paddingAngle={5}
-                          dataKey="value"
-                        >
-                          {severityData.map((entry, i) => (
-                            <Cell key={i} fill={entry.fill} />
-                          ))}
-                        </Pie>
-                        <Tooltip contentStyle={TOOLTIP_STYLE} />
-                      </PieChart>
-                    </ResponsiveContainer>
-                  ) : (
-                    <p className="py-8 text-center text-sm text-muted-foreground">No findings data</p>
-                  )}
-                </div>
-                <div className="rounded-2xl border border-border bg-card p-6 md:col-span-2 lg:col-span-1">
-                  <h3 className="mb-4 text-lg font-semibold text-foreground">Security score over time</h3>
-                  {scoreSeries.length > 0 ? (
-                    <ResponsiveContainer width="100%" height={200}>
-                      <LineChart data={scoreSeries}>
-                        <CartesianGrid strokeDasharray="3 3" stroke={CHART_GRID} />
-                        <XAxis dataKey="date" tick={{ fill: CHART_AXIS }} />
-                        <YAxis domain={[0, 100]} tick={{ fill: CHART_AXIS }} />
-                        <Tooltip contentStyle={TOOLTIP_STYLE} />
-                        <Line
-                          type="monotone"
-                          dataKey="score"
-                          stroke="#22c55e"
-                          strokeWidth={3}
-                          dot={{ r: 4, fill: '#22c55e' }}
-                          connectNulls
-                        />
-                      </LineChart>
-                    </ResponsiveContainer>
-                  ) : (
-                    <p className="py-8 text-center text-sm text-muted-foreground">
-                      No score history yet (daily job).
-                    </p>
-                  )}
-                </div>
-              </div>
-            )}
-
-            <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
-              {showDataCharts && (
-                <div className="rounded-2xl border border-border bg-card p-6">
-                  <h3 className="text-lg font-semibold text-foreground">Exposure intelligence</h3>
-                  <div className="mt-4 space-y-3">
-                    <div className="flex items-center gap-4 rounded-lg bg-muted/30 p-3">
-                      <Activity className="h-5 w-5 text-destructive" />
-                      <span className="text-lg font-bold tabular-nums">{details.breachedCredentialsCount}</span>
-                      <span className="text-sm text-muted-foreground">Breached credentials</span>
-                    </div>
-                    <div className="flex items-center gap-4 rounded-lg bg-muted/30 p-3">
-                      <Shield className="h-5 w-5 text-amber-600 dark:text-amber-400" />
-                      <span className="text-lg font-bold tabular-nums">{details.infostealerLogsCount}</span>
-                      <span className="text-sm text-muted-foreground">Infostealer logs</span>
-                    </div>
-                  </div>
-                </div>
-              )}
-              <div
-                className={`rounded-2xl border border-border bg-card p-6 ${showDataCharts ? '' : 'lg:col-span-3'}`}
-              >
-                <h3 className="text-lg font-semibold text-foreground">Latest adversary claims</h3>
-                <div className="mt-4 space-y-3">
-                  {details.adversaryClaims && details.adversaryClaims.length > 0 ? (
-                    details.adversaryClaims.map((c) => (
-                      <div key={c.id} className="border-b border-border pb-3 last:border-0">
-                        {c.observedAt && <p className="text-xs text-muted-foreground">{c.observedAt}</p>}
-                        <p className="text-sm text-foreground">{c.summary}</p>
+              <div className="relative flex w-full shrink-0 flex-col justify-center gap-4 rounded-xl border border-border/60 bg-background/40 p-5 shadow-sm backdrop-blur-sm sm:max-w-md lg:max-w-sm">
+                <div
+                  aria-hidden
+                  className="pointer-events-none absolute inset-0 rounded-xl bg-[radial-gradient(ellipse_70%_50%_at_100%_0%,hsl(var(--primary)/0.08),transparent_55%)]"
+                />
+                <div className="relative flex flex-col items-center gap-4 sm:flex-row sm:items-center sm:gap-6">
+                  <div className="flex h-[132px] w-[132px] shrink-0 items-center justify-center sm:h-[140px] sm:w-[140px]">
+                    {roundedScore != null ? (
+                      <ComplianceSecurityGauge score={roundedScore} hideCenterValue className="drop-shadow-sm" />
+                    ) : (
+                      <div className="flex h-full w-full items-center justify-center rounded-full border-2 border-dashed border-border/80 bg-muted/25 text-sm font-medium text-muted-foreground">
+                        N/A
                       </div>
-                    ))
-                  ) : (
-                    <p className="text-sm text-muted-foreground">No adversary claims.</p>
-                  )}
+                    )}
+                  </div>
+                  <div className="min-w-0 flex-1 space-y-3 text-center sm:text-left">
+                    {roundedScore != null && scoreBand ? (
+                      <>
+                        <div className="flex flex-wrap items-end justify-center gap-2 sm:justify-start">
+                          <p className="text-3xl font-bold tabular-nums tracking-tight text-foreground sm:text-4xl">
+                            {roundedScore}
+                            <span className="ml-1 text-lg font-semibold tabular-nums text-muted-foreground sm:text-xl">
+                              /100
+                            </span>
+                          </p>
+                          <Badge variant="outline" className={cn('shrink-0 font-medium', scoreBand.badgeClass)}>
+                            {scoreBand.label}
+                          </Badge>
+                        </div>
+                        <div className="h-2 w-full overflow-hidden rounded-full bg-muted/80">
+                          <div
+                            className={cn(
+                              'h-full rounded-full bg-gradient-to-r transition-[width] duration-500',
+                              scoreBand.meterClass,
+                            )}
+                            style={{ width: `${Math.min(100, Math.max(0, roundedScore))}%` }}
+                          />
+                        </div>
+                      </>
+                    ) : (
+                      <p className="text-3xl font-bold tabular-nums text-muted-foreground sm:text-4xl">—</p>
+                    )}
+                  </div>
                 </div>
               </div>
-              {showDataCharts && (
-                <div className="rounded-2xl border border-border bg-card p-6">
-                  <h3 className="text-lg font-semibold text-foreground">Context</h3>
-                  <p className="mt-4 text-sm text-muted-foreground">
-                    Vendor row #{details.vendorRowId}. Data scope follows TPRM rules: metrics require a linked
-                    organization.
-                  </p>
-                </div>
-              )}
             </div>
           </div>
-        </main>
+        </header>
+
+        {!showDataCharts && (
+          <p className="mb-8 rounded-xl border border-amber-500/25 bg-amber-500/[0.04] px-4 py-3 text-sm text-muted-foreground">
+            No organization profile is linked yet. Risk tier and adversary claims may still appear; other security
+            metrics are not available.
+          </p>
+        )}
+
+        {showDataCharts && (
+          <div className="mb-8 grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3 lg:gap-5">
+            <Card className="border-border/80 shadow-sm transition-shadow hover:shadow-md">
+              <CardHeader>
+                <div className="flex items-center gap-2">
+                  <Building2 className="h-4 w-4 text-muted-foreground" />
+                  <CardTitle className="text-base">Issue type breakdown</CardTitle>
+                </div>
+              </CardHeader>
+              <CardContent>
+                {issueEntries.length > 0 ? (
+                  <ResponsiveContainer width="100%" height={200}>
+                    <BarChart layout="vertical" data={issueEntries} margin={{ left: 10, right: 10 }}>
+                      <XAxis type="number" hide />
+                      <YAxis
+                        dataKey="name"
+                        type="category"
+                        width={100}
+                        tick={{ fill: CHART_AXIS, fontSize: 11 }}
+                        tickLine={false}
+                        axisLine={false}
+                      />
+                      <Tooltip contentStyle={TOOLTIP_STYLE} />
+                      <Bar dataKey="val" fill="#8b5cf6" radius={[0, 4, 4, 0]} barSize={14} />
+                    </BarChart>
+                  </ResponsiveContainer>
+                ) : (
+                  <p className="py-8 text-center text-sm text-muted-foreground">No data</p>
+                )}
+              </CardContent>
+            </Card>
+
+            <Card className="border-border/80 shadow-sm transition-shadow hover:shadow-md">
+              <CardHeader>
+                <CardTitle className="text-base">Severity breakdown</CardTitle>
+              </CardHeader>
+              <CardContent>
+                {severityData.length > 0 ? (
+                  <ResponsiveContainer width="100%" height={200}>
+                    <PieChart>
+                      <Pie
+                        data={severityData}
+                        cx="50%"
+                        cy="50%"
+                        innerRadius={40}
+                        outerRadius={70}
+                        paddingAngle={5}
+                        dataKey="value"
+                      >
+                        {severityData.map((entry, i) => (
+                          <Cell key={i} fill={entry.fill} />
+                        ))}
+                      </Pie>
+                      <Tooltip contentStyle={TOOLTIP_STYLE} />
+                    </PieChart>
+                  </ResponsiveContainer>
+                ) : (
+                  <p className="py-8 text-center text-sm text-muted-foreground">No findings data</p>
+                )}
+              </CardContent>
+            </Card>
+
+            <Card className="border-border/80 shadow-sm transition-shadow hover:shadow-md md:col-span-2 lg:col-span-1">
+              <CardHeader>
+                <CardTitle className="text-base">Security score over time</CardTitle>
+              </CardHeader>
+              <CardContent>
+                {scoreSeries.length > 0 ? (
+                  <ResponsiveContainer width="100%" height={200}>
+                    <LineChart data={scoreSeries}>
+                      <CartesianGrid strokeDasharray="3 3" stroke={CHART_GRID} />
+                      <XAxis dataKey="date" tick={{ fill: CHART_AXIS }} />
+                      <YAxis domain={[0, 100]} tick={{ fill: CHART_AXIS }} />
+                      <Tooltip contentStyle={TOOLTIP_STYLE} />
+                      <Line
+                        type="monotone"
+                        dataKey="score"
+                        stroke="#22c55e"
+                        strokeWidth={3}
+                        dot={{ r: 4, fill: '#22c55e' }}
+                        connectNulls
+                      />
+                    </LineChart>
+                  </ResponsiveContainer>
+                ) : (
+                  <p className="py-8 text-center text-sm text-muted-foreground">No score history yet (daily job).</p>
+                )}
+              </CardContent>
+            </Card>
+          </div>
+        )}
+
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-3 lg:gap-5">
+          {showDataCharts && (
+            <Card className="border-border/80 shadow-sm">
+              <CardHeader>
+                <CardTitle className="text-base">Exposure intelligence</CardTitle>
+              </CardHeader>
+              <CardContent className="space-y-3">
+                <div className="flex items-center gap-4 rounded-xl border border-border/60 bg-muted/15 p-4">
+                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-destructive/10 text-destructive">
+                    <Activity className="h-5 w-5" />
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-2xl font-bold tabular-nums text-foreground">{details.breachedCredentialsCount}</p>
+                    <p className="text-sm text-muted-foreground">Breached credentials</p>
+                  </div>
+                </div>
+                <div className="flex items-center gap-4 rounded-xl border border-border/60 bg-muted/15 p-4">
+                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-amber-500/10 text-amber-600 dark:text-amber-400">
+                    <Shield className="h-5 w-5" />
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-2xl font-bold tabular-nums text-foreground">{details.infostealerLogsCount}</p>
+                    <p className="text-sm text-muted-foreground">Infostealer logs</p>
+                  </div>
+                </div>
+              </CardContent>
+            </Card>
+          )}
+
+          <Card
+            className={cn(
+              'border-border/80 shadow-sm',
+              showDataCharts ? '' : 'lg:col-span-3',
+            )}
+          >
+            <CardHeader>
+              <CardTitle className="text-base">Latest adversary claims</CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-3">
+              {details.adversaryClaims && details.adversaryClaims.length > 0 ? (
+                details.adversaryClaims.map((c) => (
+                  <div
+                    key={c.id}
+                    className="rounded-xl border border-border/60 bg-muted/10 px-4 py-3 last:mb-0"
+                  >
+                    {c.observedAt && <p className="text-xs text-muted-foreground">{c.observedAt}</p>}
+                    <p className="text-sm text-foreground">{c.summary}</p>
+                  </div>
+                ))
+              ) : (
+                <p className="text-sm text-muted-foreground">No adversary claims.</p>
+              )}
+            </CardContent>
+          </Card>
+
+          {showDataCharts && (
+            <Card className="border-border/80 shadow-sm">
+              <CardHeader>
+                <CardTitle className="text-base">Context</CardTitle>
+              </CardHeader>
+              <CardContent>
+                <p className="text-sm text-muted-foreground">
+                  Vendor row #{details.vendorRowId}. Metrics require a linked organization per TPRM rules.
+                </p>
+              </CardContent>
+            </Card>
+          )}
+        </div>
       </div>
-    </div>
+    </Shell>
   )
 }

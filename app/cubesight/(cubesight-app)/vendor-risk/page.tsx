@@ -51,6 +51,7 @@ import { useCurrentUserProfile } from '@/hooks/use-current-user-profile'
 import { useCubeSightUI } from '@/hooks/use-cubesight-ui'
 import { useOrganizations } from '@/hooks/use-organizations'
 import { buildCubeSightNumericOrgScope } from '@/lib/cubesight-org-scope'
+import { securityScoreBand } from '@/lib/tprm-vendor-ui'
 import { cn } from '@/lib/utils'
 import { toast } from 'sonner'
 
@@ -311,7 +312,7 @@ export default function VendorRiskPage() {
   const avgScore = dashboard?.overallSecurityScore
   const portfolioRoundedScore = avgScore != null ? Math.round(avgScore) : null
   const portfolioBand =
-    portfolioRoundedScore != null ? portfolioSecurityBand(portfolioRoundedScore) : null
+    portfolioRoundedScore != null ? securityScoreBand(portfolioRoundedScore) : null
   const exposureItems = dashboard
     ? [
         {
@@ -452,7 +453,7 @@ export default function VendorRiskPage() {
                       aria-hidden
                       className="absolute -right-10 -top-10 h-44 w-44 rounded-full bg-primary/[0.08] blur-3xl"
                     />
-                    <CardHeader className="relative flex flex-row items-center gap-3 border-b border-border/50 pb-4 pt-5">
+                    <CardHeader className="relative flex flex-row items-center gap-3 pb-4 pt-5">
                       <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-primary/20 bg-primary/10 text-primary shadow-sm">
                         <ShieldCheck className="h-5 w-5" aria-hidden />
                       </div>
@@ -579,7 +580,7 @@ export default function VendorRiskPage() {
 
                 <div className="grid grid-cols-1 gap-5 lg:grid-cols-3">
                   <Card className="border-border/80 shadow-sm lg:col-span-2">
-                    <CardHeader className="border-b border-border/50 bg-muted/15">
+                    <CardHeader className="bg-muted/15">
                       <div className="flex items-center gap-2">
                         <BarChart3 className="h-4 w-4 text-primary" />
                         <CardTitle className="text-lg">Issue types</CardTitle>
@@ -590,7 +591,7 @@ export default function VendorRiskPage() {
                     </CardContent>
                   </Card>
                   <Card className="border-border/80 shadow-sm">
-                    <CardHeader className="border-b border-border/50 bg-muted/15">
+                    <CardHeader className="bg-muted/15">
                       <div className="flex items-center gap-2">
                         <PieChartIcon className="h-4 w-4 text-primary" />
                         <CardTitle className="text-lg">Risk tiers</CardTitle>
@@ -614,7 +615,7 @@ export default function VendorRiskPage() {
                 )}
 
                 <Card className="border-border/80 shadow-sm">
-                  <CardHeader className="flex flex-col gap-4 border-b border-border/50 bg-muted/10 sm:flex-row sm:items-center sm:justify-between sm:space-y-0">
+                  <CardHeader className="flex flex-col gap-4 bg-muted/10 sm:flex-row sm:items-center sm:justify-between sm:space-y-0">
                     <div>
                       <CardTitle className="text-lg">Vendor directory</CardTitle>
                     </div>

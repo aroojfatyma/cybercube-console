@@ -1,9 +1,6 @@
 'use client'
 
-import Link from 'next/link'
-import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
-import { ArrowLeft } from 'lucide-react'
 
 /** Main Vendor Risk dashboard while GET /tprm/dashboard + /tprm/vendors load. */
 export function VendorRiskDashboardSkeleton() {
@@ -11,7 +8,7 @@ export function VendorRiskDashboardSkeleton() {
     <div className="space-y-8" aria-busy="true" aria-label="Loading vendor risk data">
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-12 lg:gap-5">
         <div className="relative overflow-hidden rounded-xl border border-border bg-card shadow-sm lg:col-span-5">
-          <div className="border-b border-border/50 px-5 py-4 sm:px-6">
+          <div className="px-5 py-4 sm:px-6">
             <div className="flex items-center gap-3">
               <Skeleton className="h-10 w-10 shrink-0 rounded-xl" />
               <Skeleton className="h-5 w-48" />
@@ -89,7 +86,7 @@ export function VendorRiskDashboardSkeleton() {
       </div>
 
       <div className="rounded-xl border border-border bg-card shadow-sm">
-        <div className="border-b border-border/50 bg-muted/10 px-6 py-5">
+        <div className="bg-muted/10 px-6 py-5">
           <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
             <div className="space-y-2">
               <Skeleton className="h-6 w-40" />
@@ -153,54 +150,65 @@ export function VendorRiskDashboardSkeleton() {
 export function VendorRiskDetailPageSkeleton() {
   return (
     <div className="mx-auto w-full max-w-full min-w-0 lg:max-w-[1400px] xl:max-w-[1600px] 2xl:max-w-[1800px]">
-      <header className="sticky top-0 z-10 -mx-4 mb-8 border-b border-border bg-background/95 px-4 pb-8 backdrop-blur supports-[backdrop-filter]:bg-background/60 md:-mx-6 md:px-6 lg:-mx-8 lg:px-8">
-        <div className="mb-6 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-          <Button asChild variant="ghost" size="sm">
-            <Link href="/cubesight/vendor-risk" className="flex items-center gap-2 text-muted-foreground hover:text-foreground">
-              <ArrowLeft className="h-4 w-4" />
-              Back to Vendor Risk
-            </Link>
-          </Button>
-        </div>
-        <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
-          <div className="flex items-center gap-5">
-            <Skeleton className="h-16 w-16 shrink-0 rounded-xl" />
-            <div className="space-y-2">
-              <Skeleton className="h-8 w-[min(100%,280px)]" />
-              <Skeleton className="h-4 w-56" />
+      <div className="mb-4">
+        <Skeleton className="h-8 w-44 rounded-md" />
+      </div>
+      <header className="relative mb-8 overflow-hidden rounded-2xl border border-border/70 bg-gradient-to-br from-primary/[0.07] via-card to-violet-500/[0.06] px-5 py-6 shadow-sm sm:px-8 sm:py-8">
+        <div className="relative">
+          <div className="flex flex-col gap-8 lg:flex-row lg:items-stretch lg:justify-between lg:gap-10">
+            <div className="flex flex-1 flex-col gap-4 sm:flex-row sm:items-start sm:gap-5">
+              <Skeleton className="h-16 w-16 shrink-0 rounded-2xl" />
+              <div className="min-w-0 space-y-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  <Skeleton className="h-9 w-[min(100%,280px)]" />
+                  <Skeleton className="h-6 w-16 rounded-md" />
+                </div>
+                <Skeleton className="h-4 w-56" />
+              </div>
             </div>
-          </div>
-          <div className="flex flex-col items-end gap-3">
-            <Skeleton className="h-10 w-16" />
-            <Skeleton className="h-3 w-24" />
-            <Skeleton className="h-8 w-36 rounded-md" />
+            <div className="w-full rounded-xl border border-border/60 bg-background/40 p-5 shadow-sm backdrop-blur-sm sm:max-w-md lg:max-w-sm">
+              <div className="flex flex-col items-center gap-4 sm:flex-row sm:gap-6">
+                <Skeleton className="h-[132px] w-[132px] shrink-0 rounded-full sm:h-[140px] sm:w-[140px]" />
+                <div className="min-w-0 flex-1 space-y-3">
+                  <div className="flex flex-wrap items-end justify-center gap-2 sm:justify-start">
+                    <Skeleton className="h-10 w-28" />
+                    <Skeleton className="h-6 w-20 rounded-md" />
+                  </div>
+                  <Skeleton className="h-2 w-full rounded-full" />
+                </div>
+              </div>
+            </div>
           </div>
         </div>
       </header>
 
-      <div className="mb-8 grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3" aria-busy="true" aria-label="Loading vendor details">
+      <div
+        className="mb-8 grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3 lg:gap-5"
+        aria-busy="true"
+        aria-label="Loading vendor details"
+      >
         {[0, 1, 2].map((i) => (
-          <div key={i} className="rounded-2xl border border-border bg-card p-6">
-            <Skeleton className="mb-4 h-6 w-40" />
+          <div key={i} className="rounded-xl border border-border/80 bg-card p-6 shadow-sm">
+            <Skeleton className="mb-4 h-5 w-40" />
             <Skeleton className="h-[200px] w-full rounded-lg" />
           </div>
         ))}
       </div>
 
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
-        <div className="rounded-2xl border border-border bg-card p-6">
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-3 lg:gap-5">
+        <div className="rounded-xl border border-border/80 bg-card p-6 shadow-sm">
           <Skeleton className="mb-4 h-5 w-40" />
           <div className="space-y-3">
-            <Skeleton className="h-14 w-full rounded-lg" />
-            <Skeleton className="h-14 w-full rounded-lg" />
+            <Skeleton className="h-[4.5rem] w-full rounded-xl" />
+            <Skeleton className="h-[4.5rem] w-full rounded-xl" />
           </div>
         </div>
-        <div className="rounded-2xl border border-border bg-card p-6 lg:col-span-2">
+        <div className="rounded-xl border border-border/80 bg-card p-6 shadow-sm lg:col-span-2">
           <Skeleton className="mb-4 h-5 w-48" />
-          <div className="space-y-4">
-            <Skeleton className="h-4 w-full" />
-            <Skeleton className="h-4 w-[90%]" />
-            <Skeleton className="h-4 w-[75%]" />
+          <div className="space-y-3">
+            <Skeleton className="h-16 w-full rounded-xl" />
+            <Skeleton className="h-16 w-full rounded-xl" />
+            <Skeleton className="h-16 w-full rounded-xl" />
           </div>
         </div>
       </div>
