@@ -1,16 +1,9 @@
-import { NavSidebar } from "@/components/nav-sidebar"
-import { TopHeader } from "@/components/top-header"
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
-import { Badge } from "@/components/ui/badge"
-import { Button } from "@/components/ui/button"
-import { Calendar, Clock, Plus } from "lucide-react"
-import Link from "next/link"
-
-const schedule = [
-  { id: "REV-1001", vendor: "Cloud Harbor", date: "2024-06-12", time: "10:00 AM", cadence: "Quarterly" },
-  { id: "REV-1002", vendor: "SignalPay", date: "2024-06-18", time: "02:00 PM", cadence: "Quarterly" },
-  { id: "REV-1003", vendor: "Pulse CRM", date: "2024-06-22", time: "09:00 AM", cadence: "Monthly" },
-]
+import { NavSidebar } from '@/components/nav-sidebar'
+import { TopHeader } from '@/components/top-header'
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { Button } from '@/components/ui/button'
+import { Calendar, Plus } from 'lucide-react'
+import Link from 'next/link'
 
 export default function VendorRiskSchedulePage() {
   return (
@@ -26,7 +19,7 @@ export default function VendorRiskSchedulePage() {
                 Back to Vendor Risk
               </Link>
             </Button>
-            <Button>
+            <Button type="button" disabled>
               <Plus className="mr-2 h-4 w-4" />
               Create review
             </Button>
@@ -36,28 +29,10 @@ export default function VendorRiskSchedulePage() {
             <CardHeader>
               <CardTitle>Upcoming vendor reviews</CardTitle>
             </CardHeader>
-            <CardContent className="space-y-3">
-              {schedule.map((item) => (
-                <div key={item.id} className="rounded-lg border border-border p-4">
-                  <div className="flex flex-wrap items-center justify-between gap-3">
-                    <div>
-                      <p className="text-sm font-medium">{item.vendor}</p>
-                      <p className="text-xs text-muted-foreground">Review ID: {item.id}</p>
-                    </div>
-                    <div className="flex items-center gap-3 text-sm text-muted-foreground">
-                      <div className="flex items-center gap-2">
-                        <Calendar className="h-4 w-4" />
-                        {new Date(item.date).toLocaleDateString()}
-                      </div>
-                      <div className="flex items-center gap-2">
-                        <Clock className="h-4 w-4" />
-                        {item.time}
-                      </div>
-                    </div>
-                    <Badge variant="outline">{item.cadence}</Badge>
-                  </div>
-                </div>
-              ))}
+            <CardContent>
+              <p className="py-8 text-center text-sm text-muted-foreground">
+                No scheduled reviews. Scheduling is not connected to live data yet.
+              </p>
             </CardContent>
           </Card>
         </main>

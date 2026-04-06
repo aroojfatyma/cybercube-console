@@ -10,12 +10,6 @@ const TIER_COLORS: Record<string, string> = {
   Low: '#22c55e',
 }
 
-const DEFAULT_TIER_DATA = [
-  { name: 'High', value: 3, fill: '#ef4444' },
-  { name: 'Medium', value: 15, fill: '#f59e0b' },
-  { name: 'Low', value: 24, fill: '#22c55e' },
-]
-
 function breakdownToPieData(riskTierBreakdown: Record<string, number>) {
   return Object.entries(riskTierBreakdown)
     .map(([name, value]) => ({
@@ -32,7 +26,7 @@ export function ComplianceRiskTierPie(props?: {
   const TIER_DATA =
     props?.riskTierBreakdown && Object.keys(props.riskTierBreakdown).length > 0
       ? breakdownToPieData(props.riskTierBreakdown)
-      : DEFAULT_TIER_DATA
+      : []
 
   if (TIER_DATA.length === 0) {
     return (

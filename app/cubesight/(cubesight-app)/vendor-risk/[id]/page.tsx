@@ -309,9 +309,7 @@ export default function VendorRiskVendorPage() {
                       </div>
                     ))
                   ) : (
-                    <p className="text-sm text-muted-foreground">
-                      No claims returned (CubeIntel integration may be stubbed).
-                    </p>
+                    <p className="text-sm text-muted-foreground">No adversary claims.</p>
                   )}
                 </div>
               </div>

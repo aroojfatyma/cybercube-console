@@ -174,6 +174,16 @@ export default function VendorRiskPage() {
     return vendors.filter((v) => v.clientOrganizationId === addVendorTargetOrgId).length
   }, [vendors, addVendorTargetOrgId])
 
+  /** Fill width when API returns linked-profile coverage; otherwise no fabricated progress. */
+  const vendorProfileBarPct = useMemo(() => {
+    if (!dashboard || selectionUnresolved) return null
+    const total = dashboard.totalVendors
+    const without = dashboard.vendorsWithoutOrganizationCount
+    if (total <= 0 || typeof without !== 'number' || without < 0) return null
+    const linked = Math.max(0, total - without)
+    return Math.min(100, (linked / total) * 100)
+  }, [dashboard, selectionUnresolved])
+
   const filteredVendors = useMemo(() => {
     if (!search.trim()) return vendors
     const q = search.toLowerCase()
@@ -236,7 +246,7 @@ export default function VendorRiskPage() {
         },
         {
           count: dashboard.adversaryClaimsCount,
-          label: 'Adversary Claims (stub)',
+          label: 'Adversary Claims',
           icon: Activity,
           iconClass: 'text-blue-600 bg-blue-500/10 dark:text-blue-400 dark:bg-blue-500/10',
         },
@@ -256,14 +266,18 @@ export default function VendorRiskPage() {
               <div className="min-w-0">
                 <h1 className="text-2xl font-semibold tracking-tight text-foreground">Vendor Risk</h1>
                 <div className="mt-3 flex flex-wrap items-center gap-3 rounded-full border border-border bg-card/50 px-5 py-2.5 shadow-sm">
-                  <div className="h-2 w-20 overflow-hidden rounded bg-muted">
+                  <div
+                    className="h-2 w-20 overflow-hidden rounded bg-muted"
+                    title={
+                      vendorProfileBarPct != null
+                        ? 'Share of vendors with a linked organization profile'
+                        : undefined
+                    }
+                  >
                     <div
                       className="h-full rounded bg-primary transition-all"
                       style={{
-                        width:
-                          dashboard?.totalVendors && !selectionUnresolved
-                            ? `${Math.min(100, (vendors.length / Math.max(1, vendors.length)) * 100)}%`
-                            : '0%',
+                        width: vendorProfileBarPct != null ? `${vendorProfileBarPct}%` : '0%',
                       }}
                     />
                   </div>
@@ -312,7 +326,6 @@ export default function VendorRiskPage() {
                     value={dashboard?.highRiskVendorsCount ?? 0}
                     label="Critical tier vendors"
                     icon={<AlertTriangle className="h-6 w-6" />}
-                    sparklineData={[{ v: 0 }, { v: 0 }, { v: 0 }, { v: 0 }, { v: 0 }, { v: 0 }]}
                     accentClass="bg-destructive/10 text-destructive"
                     strokeColor="#ef4444"
                     valueClass="text-destructive"
@@ -321,7 +334,6 @@ export default function VendorRiskPage() {
                     value={dashboard?.criticalAndHighFindingsCount ?? 0}
                     label="Critical + High findings"
                     icon={<Activity className="h-6 w-6" />}
-                    sparklineData={[{ v: 0 }, { v: 0 }, { v: 0 }, { v: 0 }, { v: 0 }, { v: 0 }]}
                     accentClass="bg-amber-500/10 text-amber-600 dark:text-amber-400"
                     strokeColor="#f59e0b"
                   />
@@ -329,7 +341,6 @@ export default function VendorRiskPage() {
                     value={dashboard?.totalVendors ?? vendors.length}
                     label="Total vendors"
                     icon={<Users className="h-6 w-6" />}
-                    sparklineData={[{ v: 0 }, { v: 0 }, { v: 0 }, { v: 0 }, { v: 0 }, { v: 0 }]}
                     accentClass="bg-primary/10 text-primary"
                     strokeColor="#6366f1"
                   />
@@ -357,10 +368,14 @@ export default function VendorRiskPage() {
                   </div>
                 </div>
 
-                <h3 className="mb-4 text-lg font-semibold text-foreground">Exposure intelligence</h3>
-                <div className="mb-8">
-                  <ComplianceExposureCards items={exposureItems} />
-                </div>
+                {dashboard && (
+                  <>
+                    <h3 className="mb-4 text-lg font-semibold text-foreground">Exposure intelligence</h3>
+                    <div className="mb-8">
+                      <ComplianceExposureCards items={exposureItems} />
+                    </div>
+                  </>
+                )}
 
                 <div className="rounded-2xl border border-border bg-card p-6">
                   <div className="mb-6 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
