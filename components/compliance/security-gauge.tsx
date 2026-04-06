@@ -3,9 +3,11 @@
 interface ComplianceSecurityGaugeProps {
   score: number
   className?: string
+  /** When true, arc only — use for layouts that show the value beside the gauge. */
+  hideCenterValue?: boolean
 }
 
-export function ComplianceSecurityGauge({ score, className }: ComplianceSecurityGaugeProps) {
+export function ComplianceSecurityGauge({ score, className, hideCenterValue }: ComplianceSecurityGaugeProps) {
   const radius = 80
   const stroke = 12
   const center = 100
@@ -88,17 +90,19 @@ export function ComplianceSecurityGauge({ score, className }: ComplianceSecurity
         strokeLinecap="round"
         style={{ filter: 'url(#compliance-gauge-glow)' }}
       />
-      <text
-        x={center}
-        y={center + 10}
-        textAnchor="middle"
-        fill="currentColor"
-        fontSize="56"
-        fontWeight="bold"
-        className="text-foreground"
-      >
-        {score}
-      </text>
+      {!hideCenterValue && (
+        <text
+          x={center}
+          y={center + 10}
+          textAnchor="middle"
+          fill="currentColor"
+          fontSize="56"
+          fontWeight="bold"
+          className="text-foreground"
+        >
+          {score}
+        </text>
+      )}
     </svg>
   )
 }
