@@ -45,7 +45,6 @@ interface Subscription {
   graceDays?: number | string
   rateLimit?: string
   numberOfUsers?: number
-  tprmVendorLimit?: number | null
   organization?: {
     id?: number
     name?: string
@@ -246,8 +245,6 @@ export default function SubscriptionDetailPage({ params }: { params: Promise<{ i
             autoRenew: sub.autoRenew ?? true,
             graceDays: sub.graceDays ?? 14,
             rateLimit: sub.rateLimit || '120 req/min',
-            tprmVendorLimit:
-              sub.tprmVendorLimit ?? (sub as { tprm_vendor_limit?: number | null }).tprm_vendor_limit,
             orgs: orgs,
             organization: sub.organization,
             moduleAccesses: sub.moduleAccesses || [],
@@ -352,12 +349,13 @@ export default function SubscriptionDetailPage({ params }: { params: Promise<{ i
         for (const b of raw) {
           const key = b?.creditType ?? ''
           if (!key || byType.has(key)) continue
-          // Normalize so remaining/allocated/consumed are always numbers (API sends these)
+          const unlimited = Boolean(b?.unlimited)
           byType.set(key, {
             creditType: key,
             allocated: Number(b?.allocated) || 0,
             consumed: Number(b?.consumed) || 0,
-            remaining: Number(b?.remaining ?? b?.balance) ?? 0,
+            remaining: unlimited ? Number.MAX_SAFE_INTEGER : Number(b?.remaining ?? b?.balance) ?? 0,
+            unlimited,
           })
         }
         setCreditBalances(Array.from(byType.values()))
@@ -871,14 +869,6 @@ export default function SubscriptionDetailPage({ params }: { params: Promise<{ i
                 </p>
               </div>
               <div className="rounded-lg border border-border bg-muted/20 p-4">
-                <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">TPRM vendor limit</p>
-                <p className="mt-2 text-sm font-medium text-foreground">
-                  {typeof subscription.tprmVendorLimit === "number"
-                    ? String(subscription.tprmVendorLimit)
-                    : "Unlimited"}
-                </p>
-              </div>
-              <div className="rounded-lg border border-border bg-muted/20 p-4">
                 <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Credits & usage</p>
                 {creditBalances.length > 0 ? (
                   <>
@@ -1065,12 +1055,16 @@ export default function SubscriptionDetailPage({ params }: { params: Promise<{ i
                 <>
                   <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
                   {creditBalances.map((balance: any, index: number) => {
-                    const remaining = Number(balance?.remaining ?? balance?.balance ?? 0)
+                    const unlimited = Boolean(balance?.unlimited)
+                    const remaining = unlimited
+                      ? null
+                      : Number(balance?.remaining ?? balance?.balance ?? 0)
                     const consumed = Number(balance?.consumed ?? 0)
                     const allocated = Number(balance?.allocated ?? 0)
                     const typeLabel = getCreditTypeLabel(balance?.creditType ?? '')
                     const nameLabel = (balance.creditType ?? '—').replace(/_/g, ' ')
-                    const pct = allocated > 0 ? Math.round((consumed / allocated) * 100) : 0
+                    const pct =
+                      !unlimited && allocated > 0 ? Math.round((consumed / allocated) * 100) : 0
                     const uniqueKey = [balance?.product, balance?.creditType, index].filter(Boolean).join('-') || `credit-${index}`
                     return (
                       <div
@@ -1079,16 +1073,20 @@ export default function SubscriptionDetailPage({ params }: { params: Promise<{ i
                       >
                         <p className="text-sm font-medium text-foreground capitalize">{nameLabel}</p>
                         <p className="mt-3 text-2xl font-bold tabular-nums text-foreground">
-                          {remaining}
+                          {unlimited ? "Unlimited" : remaining}
                           <span className="text-sm font-normal text-muted-foreground ml-1">remaining</span>
                         </p>
                         <div className="mt-2 flex items-center justify-between text-xs text-muted-foreground">
-                          <span>{consumed} / {allocated} {typeLabel} used</span>
-                          {allocated > 0 && (
+                          <span>
+                            {unlimited
+                              ? `${consumed} ${typeLabel} used (no cap)`
+                              : `${consumed} / ${allocated} ${typeLabel} used`}
+                          </span>
+                          {!unlimited && allocated > 0 && (
                             <span className={pct >= 90 ? 'text-amber-600' : ''}>{pct}%</span>
                           )}
                         </div>
-                        {allocated > 0 && (
+                        {!unlimited && allocated > 0 && (
                           <div className="mt-2 h-1.5 w-full rounded-full bg-muted overflow-hidden">
                             <div
                               className="h-full rounded-full bg-primary/70"
@@ -1145,14 +1143,6 @@ export default function SubscriptionDetailPage({ params }: { params: Promise<{ i
                 <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Rate Limits</p>
                 <p className="rounded-lg border border-border bg-muted/20 px-3 py-2 text-sm text-foreground">
                   {subscription.rateLimit || '120 req/min'}
-                </p>
-              </div>
-              <div className="space-y-2 md:col-span-2">
-                <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">TPRM vendor limit</p>
-                <p className="rounded-lg border border-border bg-muted/20 px-3 py-2 text-sm text-foreground">
-                  {typeof subscription.tprmVendorLimit === "number"
-                    ? String(subscription.tprmVendorLimit)
-                    : "Unlimited"}
                 </p>
               </div>
               <div className="flex items-center justify-between rounded-lg border border-border bg-muted/20 p-3">

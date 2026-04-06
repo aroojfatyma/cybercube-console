@@ -24,16 +24,16 @@ export function parseTprmVendorLimitInput(raw: string): TprmVendorLimitParse {
 }
 
 /**
- * Ensures `third_party_watchlist` credit allocation matches the subscription TPRM vendor limit
+ * Ensures `tprm_vendors` credit allocation matches the subscription TPRM vendor limit
  * (vendor requests enforce this credit type on drp-be).
  */
-export function mergeThirdPartyWatchlistAllocation(
+export function mergeTprmVendorsAllocation(
   allocations: { creditType: string; allocated: number }[],
   tprmParsed: TprmVendorLimitParse,
 ): { creditType: string; allocated: number }[] {
   if (tprmParsed.kind === "invalid") return allocations
   const allocated = Math.max(0, tprmParsed.value)
-  const rest = allocations.filter((a) => a.creditType !== "third_party_watchlist")
-  rest.push({ creditType: "third_party_watchlist", allocated })
+  const rest = allocations.filter((a) => a.creditType !== "tprm_vendors")
+  rest.push({ creditType: "tprm_vendors", allocated })
   return rest
 }

@@ -11,7 +11,6 @@ import { SubscriptionWizard, type SubscriptionWizardState, type OrgEntry } from 
 import { subscriptionProductCatalog } from "@/lib/subscription-product-catalog"
 import { extractDomainsFromRawData } from "@/lib/api-utils"
 import { apiClient } from "@/lib/api-client"
-import { parseTprmVendorLimitInput, tprmVendorLimitToFormValue } from "@/lib/tprm-subscription"
 import { toast } from "sonner"
 import { Loader2 } from "lucide-react"
 
@@ -30,7 +29,6 @@ interface SubscriptionDetail {
   graceDays?: number | string
   slaTier?: string
   rateLimit?: string
-  tprmVendorLimit?: number | null
   organization?: {
     id?: number
     name?: string
@@ -48,6 +46,7 @@ const creditGroups = [
     credits: [
       { key: "cubesight_issues_rescan" },
       { key: "cubesight_third_party_monitoring" },
+      { key: "cubesight_tprm_vendors" },
       { key: "cubesight_vvip_monitoring" },
       { key: "cubesight_user_seats" },
     ],
@@ -87,6 +86,7 @@ function creditBalancesToAllocations(
   const keyMap: Record<string, string> = {
     "EASM:issues_rescan": "cubesight_issues_rescan",
     "EASM:third_party_watchlist": "cubesight_third_party_monitoring",
+    "EASM:tprm_vendors": "cubesight_tprm_vendors",
     "EASM:vvip_profile": "cubesight_vvip_monitoring",
     "EASM:user_seats": "cubesight_user_seats",
     "DRP:takedown": "cubex_takedown",
@@ -96,6 +96,7 @@ function creditBalancesToAllocations(
     user_seats: "cubesight_user_seats",
     issues_rescan: "cubesight_issues_rescan",
     third_party_watchlist: "cubesight_third_party_monitoring",
+    tprm_vendors: "cubesight_tprm_vendors",
     vvip_profile: "cubesight_vvip_monitoring",
     takedown: "cubex_takedown",
     custom_analysis: "cubex_custom_analysis",
@@ -259,9 +260,6 @@ export default function EditSubscriptionPage() {
         slaTier: sub.slaTier || "Gold",
         rateLimit: sub.rateLimit || "120 req/min",
         inviteClients: false,
-        tprmVendorLimit: tprmVendorLimitToFormValue(
-          sub.tprmVendorLimit ?? (sub as { tprm_vendor_limit?: number | null }).tprm_vendor_limit,
-        ),
       })
     } catch (err: any) {
       toast.error(err.message || "Failed to load subscription")
@@ -290,7 +288,6 @@ export default function EditSubscriptionPage() {
       autoRenew,
       graceDays,
       slaTier,
-      tprmVendorLimit: tprmVendorLimitRaw,
       availableOrganizations,
     } = state
 
@@ -315,19 +312,12 @@ export default function EditSubscriptionPage() {
     const numberOfUsers = totalSeats || 1
     const initialCount = initialNumberOfUsersRef.current
     // Only send numberOfUsers when explicitly changed to prevent duplication on no-op save
-    const tprmParsed = parseTprmVendorLimitInput(tprmVendorLimitRaw ?? "")
-    if (tprmParsed.kind === "invalid") {
-      toast.error(tprmParsed.message)
-      return
-    }
-
     const patchPayload: Record<string, unknown> = {
       subscriptionName: name.trim(),
       startDate: termStart,
       endDate: termEnd,
       platformAccess: platformAccess.length ? platformAccess : undefined,
       status: statusValue || "draft",
-      tprmVendorLimit: tprmParsed.value,
     }
     if (initialCount === null || numberOfUsers !== initialCount) {
       patchPayload.numberOfUsers = numberOfUsers
@@ -410,6 +400,7 @@ export default function EditSubscriptionPage() {
         cubesight_user_seats: "user_seats",
         cubesight_issues_rescan: "issues_rescan",
         cubesight_third_party_monitoring: "third_party_watchlist",
+        cubesight_tprm_vendors: "tprm_vendors",
         cubesight_vvip_monitoring: "vvip_profile",
         cubex_takedown: "takedown",
         cubex_custom_analysis: "custom_analysis",

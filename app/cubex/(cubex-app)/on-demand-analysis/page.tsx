@@ -1225,7 +1225,8 @@ export default function OnDemandAnalysisPage() {
                     </p>
                   ) : (
                     <p className="text-xs text-destructive">
-                      Could not load credits. You may lack access or the organization may have no active DRP subscription.
+                      Could not load credits. The organization needs exactly one active subscription that covers it with DRP
+                      access, or the subscription cannot be resolved for billing.
                     </p>
                   )
                 ) : (
