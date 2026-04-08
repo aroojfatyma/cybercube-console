@@ -81,15 +81,14 @@ import {
 import {
   AlertTriangle,
   Archive,
+  Camera,
   CheckCircle2,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
   ChevronUp,
-  Circle,
   Clock,
   Copy,
-  Diamond,
   Download,
   Eye,
   ExternalLink,
@@ -113,8 +112,6 @@ import {
   Paperclip,
   Search,
   SlidersHorizontal,
-  Square,
-  Triangle,
   X,
 } from "lucide-react"
 
@@ -134,6 +131,15 @@ type BulkAction =
   | "requestTakedown"
   | "delete"
 
+type CaptureScreenshotResponse = {
+  tool?: "general" | "social" | string
+  screenshotUrl?: string | null
+  persisted?: boolean
+  targetUrl?: string | null
+  platformHint?: "tiktok" | "x" | "instagram" | "facebook" | string | null
+  raw?: unknown
+}
+
 type OrganizationOption = {
   id: string
   name: string
@@ -141,20 +147,26 @@ type OrganizationOption = {
 
 // Types are now imported from useThreats hook
 
-const severityMap: Record<string, "destructive" | "default" | "secondary" | "outline"> = {
-  Critical: "destructive",
-  High: "default",
-  Medium: "secondary",
-  Low: "outline",
-}
-
 /** Severity chip colors (hex + white text). */
 const severityChipStyles: Record<string, string> = {
-  Critical: "border-transparent bg-[#7F1D1D] text-[#FFE4E6]",
-  High: "border-transparent bg-[#9A3412] text-[#FFEDD5]",
-  Medium: "border-transparent bg-[#713F12] text-[#FEF3C7]",
-  Low: "border-transparent bg-[#374151] text-[#F3F4F6]",
+  Critical: "border-transparent bg-[#DC2626] text-white",
+  High: "border-transparent bg-[#EA580C] text-white",
+  Medium: "border-transparent bg-[#CA8A04] text-white",
+  Low: "border-transparent bg-[#374151] text-white",
   Info: "border-sky-500/40 bg-sky-500/15 text-sky-200",
+}
+
+function getSeverityDisplay(severity: string): string {
+  const normalized = severity.trim().toLowerCase()
+  const map: Record<string, string> = {
+    critical: "Critical",
+    high: "High",
+    medium: "Medium",
+    low: "Low",
+    info: "Info",
+    informational: "Info",
+  }
+  return map[normalized] ?? severity
 }
 
 const statusChipStyles: Record<string, string> = {
@@ -184,10 +196,10 @@ const statusFilterTagStyles: Record<string, string> = {
 }
 
 const severityFilterTagStyles: Record<string, string> = {
-  Critical: "border-transparent bg-[#7F1D1D] text-[#FFE4E6]",
-  High: "border-transparent bg-[#9A3412] text-[#FFEDD5]",
-  Medium: "border-transparent bg-[#713F12] text-[#FEF3C7]",
-  Low: "border-transparent bg-[#374151] text-[#F3F4F6]",
+  Critical: "border-transparent bg-[#DC2626] text-white",
+  High: "border-transparent bg-[#EA580C] text-white",
+  Medium: "border-transparent bg-[#CA8A04] text-white",
+  Low: "border-transparent bg-[#374151] text-white",
 }
 
 function StatusChip({ status, className = "" }: { status: string; className?: string }) {
@@ -199,6 +211,18 @@ function StatusChip({ status, className = "" }: { status: string; className?: st
     >
       {Icon && <Icon className="mr-1.5 h-3.5 w-3.5 shrink-0" />}
       {status}
+    </span>
+  )
+}
+
+function SeverityChip({ severity, className = "" }: { severity: string; className?: string }) {
+  const label = getSeverityDisplay(severity)
+  const chipClass = severityChipStyles[label] ?? "border-border bg-muted/30 text-foreground"
+  return (
+    <span
+      className={`inline-flex items-center rounded-full border px-2.5 py-1 text-xs font-semibold ${chipClass} ${className}`}
+    >
+      {label}
     </span>
   )
 }
@@ -530,6 +554,7 @@ export default function ThreatsHubPage() {
   const [bulkAttachmentFile, setBulkAttachmentFile] = useState<File | null>(null)
   const [bulkScreenshotUrl, setBulkScreenshotUrl] = useState("")
   const [bulkScreenshotFile, setBulkScreenshotFile] = useState<File | null>(null)
+  const [isCapturingScreenshot, setIsCapturingScreenshot] = useState(false)
   const [bulkUploadError, setBulkUploadError] = useState<string | null>(null)
   const [bulkSource, setBulkSource] = useState("")
   const [bulkStatus, setBulkStatus] = useState("")
@@ -1027,6 +1052,23 @@ export default function ThreatsHubPage() {
       }),
     [selectedIncidentIds, incidentRows],
   )
+
+  const selectedIncidentForCapture = useMemo(() => {
+    if (selectedIncidentIds.length !== 1) return null
+    const selectedId = selectedIncidentIds[0]
+    return incidentRows.find((incident) => incident.id === selectedId) ?? null
+  }, [selectedIncidentIds, incidentRows])
+
+  const captureScreenshotDisabledReason = useMemo(() => {
+    if (isCapturingScreenshot) return "Screenshot capture in progress."
+    if (selectedIncidentIds.length !== 1) return "Select exactly one incident."
+    if (!selectedIncidentForCapture) return "Selected incident not found."
+    return null
+  }, [
+    isCapturingScreenshot,
+    selectedIncidentIds.length,
+    selectedIncidentForCapture,
+  ])
 
   useEffect(() => {
     if (filteredIncidents.length === 0) {
@@ -1822,6 +1864,79 @@ export default function ThreatsHubPage() {
     })
   }
 
+  const captureIncidentScreenshot = async (incidentId: string) => {
+    if (isCapturingScreenshot) return
+    setIsCapturingScreenshot(true)
+    try {
+      const response = await apiClient.post<CaptureScreenshotResponse>(
+        `/organizations/threat/${encodeURIComponent(incidentId)}/capture-screenshot`,
+        undefined,
+        undefined,
+        true,
+      )
+
+      if (response.error) {
+        const statusCode = response.status
+        const apiMessage = response.message || response.error
+        const description =
+          statusCode === 401
+            ? "Your session has expired. Please sign in again."
+            : statusCode === 403
+              ? apiMessage || "Only incidents with Approved status in Threat Hub can be processed."
+              : statusCode === 404
+                ? apiMessage || "Incident not found."
+                : statusCode === 400
+                  ? apiMessage || "Screenshot capture prerequisites are missing for this incident."
+                  : statusCode === 502 || statusCode === 503
+                    ? "Screenshot service unavailable. Please try again later or contact ops."
+                    : apiMessage || "Failed to capture screenshot."
+        toast({
+          title: "Capture screenshot failed",
+          description,
+          variant: "destructive",
+        })
+        return
+      }
+
+      toast({
+        title: "Screenshot captured",
+        description: "Capture completed",
+      })
+
+      await refetch()
+    } catch (err: any) {
+      toast({
+        title: "Capture screenshot failed",
+        description: err?.message || "Unable to capture screenshot.",
+        variant: "destructive",
+      })
+    } finally {
+      setIsCapturingScreenshot(false)
+    }
+  }
+
+  const handleCaptureScreenshotAction = async () => {
+    if (selectedIncidentIds.length !== 1) {
+      toast({
+        title: "Select one incident",
+        description: "Choose a single incident, then run Capture Screenshot.",
+        variant: "destructive",
+      })
+      return
+    }
+
+    if (!selectedIncidentForCapture) {
+      toast({
+        title: "Incident not found",
+        description: "The selected incident could not be found in the current list.",
+        variant: "destructive",
+      })
+      return
+    }
+
+    await captureIncidentScreenshot(selectedIncidentForCapture.id)
+  }
+
   const handleBulkAction = (action: BulkAction) => {
     setActiveBulkAction(action)
     if (action === "uploadScreenshot" || action === "uploadAttachment") setBulkUploadError(null)
@@ -2020,12 +2135,12 @@ export default function ThreatsHubPage() {
 
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border/60 bg-muted/10 p-4">
         <div className="relative min-w-[240px] flex-1">
-          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground/80" />
           <Input
             value={globalSearchQuery}
             onChange={(event) => setGlobalSearchQuery(event.target.value)}
             placeholder="Search Incident ID, Finding ID, or URL"
-            className="h-9 pl-9"
+            className="h-9 border-border/60 bg-background/60 pl-9 focus-visible:ring-1 focus-visible:ring-primary/40"
           />
         </div>
         <div className="flex items-center gap-2">
@@ -2059,7 +2174,6 @@ export default function ThreatsHubPage() {
             className="inline-flex items-center gap-1"
             onClick={() => setSeverityFilter(severityFilter === "Critical" ? "all" : "Critical")}
           >
-            <Triangle className="mr-1 h-3 w-3" />
             Critical
             <span className="ml-1 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-black/25 px-1.5 text-[10px] leading-none text-white">
               {stats.critical}
@@ -2079,7 +2193,6 @@ export default function ThreatsHubPage() {
             className="inline-flex items-center gap-1"
             onClick={() => setSeverityFilter(severityFilter === "High" ? "all" : "High")}
           >
-            <Diamond className="mr-1 h-3 w-3" />
             High
             <span className="ml-1 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-black/25 px-1.5 text-[10px] leading-none text-white">
               {stats.high}
@@ -2099,7 +2212,6 @@ export default function ThreatsHubPage() {
             className="inline-flex items-center gap-1"
             onClick={() => setSeverityFilter(severityFilter === "Medium" ? "all" : "Medium")}
           >
-            <Square className="mr-1 h-3 w-3" />
             Medium
             <span className="ml-1 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-black/25 px-1.5 text-[10px] leading-none text-white">
               {stats.medium}
@@ -2119,7 +2231,6 @@ export default function ThreatsHubPage() {
             className="inline-flex items-center gap-1"
             onClick={() => setSeverityFilter(severityFilter === "Low" ? "all" : "Low")}
           >
-            <Circle className="mr-1 h-3 w-3" />
             Low
             <span className="ml-1 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-black/25 px-1.5 text-[10px] leading-none text-white">
               {stats.low}
@@ -2219,6 +2330,20 @@ export default function ThreatsHubPage() {
                     <DropdownMenuItem onSelect={() => handleBulkAction("uploadScreenshot")}>
                       <Upload className="mr-2 h-4 w-4" />
                       Upload Screenshot
+                    </DropdownMenuItem>
+                    <DropdownMenuItem
+                      onSelect={() => {
+                        void handleCaptureScreenshotAction()
+                      }}
+                      disabled={captureScreenshotDisabledReason !== null}
+                      title={captureScreenshotDisabledReason ?? undefined}
+                    >
+                      {isCapturingScreenshot ? (
+                        <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                      ) : (
+                        <Camera className="mr-2 h-4 w-4" />
+                      )}
+                      Capture Screenshot
                     </DropdownMenuItem>
                     <DropdownMenuSeparator />
                     <DropdownMenuItem onSelect={() => handleBulkAction("changeSource")}>
@@ -2438,17 +2563,18 @@ export default function ThreatsHubPage() {
           ) : (
             <>
               {viewMode === "cards" ? (
-                paginatedIncidents.map((incident) => (
+                <div className="space-y-3">
+                  {paginatedIncidents.map((incident) => (
                   <Card
                     key={incident.id}
-                    className={`cursor-pointer border border-border/80 transition hover:border-primary/60 hover:bg-muted/20 ${
+                    className={`cursor-pointer rounded-xl border border-border/80 shadow-xs transition hover:border-primary/60 hover:bg-muted/20 ${
                       selectedIncident.id === incident.id ? "ring-1 ring-primary/40" : ""
                     }`}
                     onClick={() => openIncident(incident.id)}
                   >
-                    <CardContent className="p-4">
-                      <div className="flex flex-col gap-4 md:flex-row md:items-stretch md:justify-between">
-                        <div className="flex-1 min-w-0 space-y-3">
+                    <CardContent className="p-3">
+                      <div className="flex flex-col gap-3 md:flex-row md:items-stretch md:justify-between">
+                        <div className="flex-1 min-w-0 space-y-2.5">
                           <div className="flex flex-wrap items-start justify-between gap-3">
                             <div className="flex-1 min-w-0 space-y-2">
                               <div className="flex flex-wrap items-center gap-2">
@@ -2538,28 +2664,21 @@ export default function ThreatsHubPage() {
                           </div>
 
                           <div className="grid gap-2 sm:grid-cols-4">
-                            <div className="rounded-lg border border-border/70 bg-muted/10 px-3 py-2">
+                            <div className="rounded-md border border-border/50 bg-muted/5 px-3 py-2">
                               <p className="text-[11px] uppercase tracking-wide text-muted-foreground">Created At</p>
                               <p className="mt-1 text-xs font-semibold text-foreground">
                                 {formatLocalDateTime(incident.added)}
                               </p>
                             </div>
-                            <div className="rounded-lg border border-border/70 bg-muted/10 px-3 py-2">
+                            <div className="rounded-md border border-border/50 bg-muted/5 px-3 py-2">
                               <p className="text-[11px] uppercase tracking-wide text-muted-foreground">Type</p>
                               <p className="mt-1 text-xs font-semibold text-foreground">{formatIncidentType(incident.type)}</p>
                             </div>
-                            <div className="rounded-lg border border-border/70 bg-muted/10 px-3 py-2">
+                            <div className="rounded-md border border-border/50 bg-muted/5 px-3 py-2">
                               <p className="text-[11px] uppercase tracking-wide text-muted-foreground">Severity</p>
-                              <span
-                                className={`mt-1 inline-flex items-center rounded-full border px-2.5 py-1 text-xs font-semibold ${
-                                  severityChipStyles[incident.severity] ??
-                                  "border-border bg-muted/30 text-foreground"
-                                }`}
-                              >
-                                {incident.severity}
-                              </span>
+                              <SeverityChip severity={incident.severity} className="mt-1" />
                             </div>
-                            <div className="rounded-lg border border-border/70 bg-muted/10 px-3 py-2">
+                            <div className="rounded-md border border-border/50 bg-muted/5 px-3 py-2">
                               <p className="text-[11px] uppercase tracking-wide text-muted-foreground">Status</p>
                               <StatusChip status={incident.status} className="mt-1" />
                             </div>
@@ -2574,7 +2693,7 @@ export default function ThreatsHubPage() {
                               event.stopPropagation()
                               setImagePreviewSrc(incident.screenshots[0])
                             }}
-                            className="group relative flex h-28 w-full items-center justify-center overflow-hidden rounded-xl border border-border/60 bg-muted/10 md:h-32 md:w-44"
+                            className="group relative flex h-28 w-full items-center justify-center overflow-hidden rounded-lg border border-border/50 bg-muted/5 md:h-32 md:w-44"
                           >
                             <img
                               src={incident.screenshots[0]}
@@ -2589,7 +2708,8 @@ export default function ThreatsHubPage() {
                       </div>
                     </CardContent>
                   </Card>
-                ))
+                ))}
+                </div>
               ) : (
                 <div className="rounded-xl border border-border/60">
                   <Table>
@@ -2682,14 +2802,7 @@ export default function ThreatsHubPage() {
                           )}
                           {visibleColumns.severity && (
                             <TableCell>
-                              <span
-                                className={`inline-flex items-center rounded-full border px-2.5 py-1 text-xs font-semibold ${
-                                  severityChipStyles[incident.severity] ??
-                                  "border-border bg-muted/30 text-foreground"
-                                }`}
-                              >
-                                {incident.severity}
-                              </span>
+                              <SeverityChip severity={incident.severity} />
                             </TableCell>
                           )}
                           {visibleColumns.status && (
@@ -3928,13 +4041,7 @@ export default function ThreatsHubPage() {
                 </SelectContent>
               </Select>
               {bulkSeverity && (
-                <span
-                  className={`inline-flex items-center rounded-full border px-2.5 py-1 text-xs font-semibold ${
-                    severityChipStyles[bulkSeverity] ?? "border-border bg-muted/30 text-foreground"
-                  }`}
-                >
-                  {bulkSeverity}
-                </span>
+                <SeverityChip severity={bulkSeverity} />
               )}
             </div>
           )}
@@ -4286,7 +4393,7 @@ function SheetHeaderTitle({
     <div className="mt-2 space-y-2">
       <div className="flex flex-wrap items-center gap-2">
         <Badge variant="outline">#{id}</Badge>
-        <Badge variant={severityMap[severity] ?? "secondary"}>{severity}</Badge>
+        <SeverityChip severity={severity} />
         <StatusChip status={status} />
       </div>
       <a href={url} target="_blank" rel="noreferrer" className="block text-sm text-primary hover:underline break-all">
