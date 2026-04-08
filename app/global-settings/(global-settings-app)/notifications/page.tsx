@@ -1,7 +1,7 @@
 "use client"
 
 import Link from "next/link"
-import { useMemo, useState, useEffect } from "react"
+import { useMemo, useState, useEffect, useCallback, useRef } from "react"
 import { useSearchParams } from "next/navigation"
 import { toast } from "sonner"
 import { Badge } from "@/components/ui/badge"
@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Switch } from "@/components/ui/switch"
+import { StringMultiSelect } from "@/components/ui/string-multi-select"
 import { Textarea } from "@/components/ui/textarea"
 import {
   Table,
@@ -19,10 +20,7 @@ import {
   TableRow,
 } from "@/components/ui/table"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
-import { CountryMultiSelect } from "@/components/organization/country-multi-select"
-import { IndustryMultiSelect } from "@/components/organization/industry-multi-select"
-import { RegionMultiSelect } from "@/components/organization/region-multi-select"
-import { cn } from "@/lib/utils"
+import { cn, fetchWithAuth } from "@/lib/utils"
 import { Bell, BellRing, Mail, Shield, Database, User, ListChecks, Loader2, Trash2, CheckCheck, Newspaper } from "lucide-react"
 import { usePermissions } from "@/hooks/use-permissions"
 import { useNotificationRules } from "@/hooks/use-notification-rules"
@@ -131,10 +129,22 @@ export default function GlobalNotificationsPage() {
     industry: [],
     region: [],
   })
+  const [cubeIntelFilterOptions, setCubeIntelFilterOptions] = useState<{
+    countries: string[]
+    industries: string[]
+    regions: string[]
+  }>({
+    countries: [],
+    industries: [],
+    regions: [],
+  })
+  const [cubeIntelFilterOptionsLoading, setCubeIntelFilterOptionsLoading] = useState(false)
+  const [cubeIntelFilterOptionsError, setCubeIntelFilterOptionsError] = useState<string | null>(null)
   const [cubeIntelTermsInput, setCubeIntelTermsInput] = useState("")
   const [saving, setSaving] = useState(false)
   const [togglingId, setTogglingId] = useState<string | null>(null)
   const [deletingId, setDeletingId] = useState<string | null>(null)
+  const cubeIntelFiltersFetchingRef = useRef(false)
 
   const {
     items: inboxItems,
@@ -180,6 +190,71 @@ export default function GlobalNotificationsPage() {
     () => formatCubeIntelConditions(normalizedCubeIntelConditions),
     [normalizedCubeIntelConditions]
   )
+  const fetchCubeIntelFilterOptions = useCallback(async () => {
+    if (cubeIntelFiltersFetchingRef.current) return
+    cubeIntelFiltersFetchingRef.current = true
+    setCubeIntelFilterOptionsLoading(true)
+    setCubeIntelFilterOptionsError(null)
+
+    try {
+      const params = new URLSearchParams({
+        page: "1",
+        limit: "12",
+        includeFilterOptions: "true",
+      })
+
+      const response = await fetchWithAuth(`/api/threat/feed?${params.toString()}`)
+
+      if (!response.ok) {
+        let errorMessage = `Failed to load CubeIntel filter values: ${response.status} ${response.statusText}`
+        try {
+          const errorData = await response.json()
+          errorMessage = errorData.error || errorMessage
+        } catch {
+          // If JSON parsing fails, use the status text fallback.
+        }
+        setCubeIntelFilterOptionsError(errorMessage)
+        return
+      }
+
+      const data = await response.json()
+
+      if (data.error && !data.items) {
+        setCubeIntelFilterOptionsError(data.error)
+        return
+      }
+
+      if (!data.filterOptions) {
+        setCubeIntelFilterOptionsError("CubeIntel filter options were not returned by the threat feed.")
+        return
+      }
+
+      setCubeIntelFilterOptions({
+        countries: data.filterOptions.countries || [],
+        industries: data.filterOptions.victimIndustries || [],
+        regions: data.filterOptions.victimRegions || [],
+      })
+    } catch (error: unknown) {
+      setCubeIntelFilterOptionsError(
+        error instanceof Error ? error.message : "Failed to load CubeIntel filter values."
+      )
+    } finally {
+      setCubeIntelFilterOptionsLoading(false)
+      cubeIntelFiltersFetchingRef.current = false
+    }
+  }, [])
+
+  useEffect(() => {
+    if (platform !== "CubeIntel" || stepIndex !== 2) return
+    if (
+      cubeIntelFilterOptions.countries.length > 0 ||
+      cubeIntelFilterOptions.industries.length > 0 ||
+      cubeIntelFilterOptions.regions.length > 0
+    ) {
+      return
+    }
+    void fetchCubeIntelFilterOptions()
+  }, [platform, stepIndex, cubeIntelFilterOptions, fetchCubeIntelFilterOptions])
   const orgIdToName = useMemo(() => {
     const m = new Map<number, string>()
     for (const o of meOrgs) m.set(o.id, o.brandName)
@@ -644,23 +719,44 @@ export default function GlobalNotificationsPage() {
                       {cubeIntelAdversarySelected && (
                         <div className="space-y-3">
                           <p className="text-sm font-medium text-foreground">Adversary claim filters</p>
+                          <p className="text-xs text-muted-foreground">
+                            These options use the current CubeIntel adversary claim filter values.
+                          </p>
                           <div className="grid gap-3 lg:grid-cols-3">
-                            <CountryMultiSelect
-                              selectedCountries={cubeIntelConditions.country ?? []}
+                            <StringMultiSelect
+                              selectedValues={cubeIntelConditions.country ?? []}
                               onChange={(country) => setCubeIntelConditions((prev) => ({ ...prev, country }))}
+                              options={cubeIntelFilterOptions.countries}
                               placeholder="Select countries..."
+                              searchPlaceholder="Search countries..."
+                              emptyMessage="No CubeIntel countries found."
+                              loading={cubeIntelFilterOptionsLoading}
+                              loadingMessage="Loading CubeIntel countries..."
                             />
-                            <IndustryMultiSelect
-                              selectedIndustries={cubeIntelConditions.industry ?? []}
+                            <StringMultiSelect
+                              selectedValues={cubeIntelConditions.industry ?? []}
                               onChange={(industry) => setCubeIntelConditions((prev) => ({ ...prev, industry }))}
+                              options={cubeIntelFilterOptions.industries}
                               placeholder="Select industries..."
+                              searchPlaceholder="Search industries..."
+                              emptyMessage="No CubeIntel industries found."
+                              loading={cubeIntelFilterOptionsLoading}
+                              loadingMessage="Loading CubeIntel industries..."
                             />
-                            <RegionMultiSelect
-                              selectedRegions={cubeIntelConditions.region ?? []}
+                            <StringMultiSelect
+                              selectedValues={cubeIntelConditions.region ?? []}
                               onChange={(region) => setCubeIntelConditions((prev) => ({ ...prev, region }))}
+                              options={cubeIntelFilterOptions.regions}
                               placeholder="Select regions..."
+                              searchPlaceholder="Search regions..."
+                              emptyMessage="No CubeIntel regions found."
+                              loading={cubeIntelFilterOptionsLoading}
+                              loadingMessage="Loading CubeIntel regions..."
                             />
                           </div>
+                          {cubeIntelFilterOptionsError && (
+                            <p className="text-xs text-destructive">{cubeIntelFilterOptionsError}</p>
+                          )}
                         </div>
                       )}
 
