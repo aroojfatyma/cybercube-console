@@ -16,7 +16,6 @@ import { subscriptionProductCatalog } from "@/lib/subscription-product-catalog"
 import { ShieldCheck, Loader2 } from "lucide-react"
 import { apiClient } from "@/lib/api-client"
 import { extractDomainsFromRawData } from "@/lib/api-utils"
-import { tprmVendorLimitToFormValue } from "@/lib/tprm-subscription"
 import { toast } from "sonner"
 
 const STEPS = [
@@ -35,7 +34,8 @@ const creditGroups = [
     group: "CubeSight (EASM) Credits",
     credits: [
       { key: "cubesight_issues_rescan", label: "issues_rescan", unit: "credits" },
-      { key: "cubesight_third_party_monitoring", label: "third_party_monitoring", unit: "credits" },
+      { key: "cubesight_third_party_monitoring", label: "third_party_watchlist", unit: "credits" },
+      { key: "cubesight_tprm_vendors", label: "tprm_vendors", unit: "credits" },
       { key: "cubesight_vvip_monitoring", label: "vvip_monitoring", unit: "credits" },
       { key: "cubesight_user_seats", label: "user_seats", unit: "seats" },
     ],
@@ -84,7 +84,6 @@ export type SubscriptionWizardState = {
   slaTier: string
   rateLimit: string
   inviteClients: boolean
-  tprmVendorLimit: string
   availableOrganizations: any[]
 }
 
@@ -147,7 +146,6 @@ export function SubscriptionWizard({
   const [graceDays, setGraceDays] = useState("14")
   const [slaTier, setSlaTier] = useState("Gold")
   const [rateLimit, setRateLimit] = useState("120 req/min")
-  const [tprmVendorLimit, setTprmVendorLimit] = useState("")
   const [isActivated, setIsActivated] = useState(false)
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [prefillApplied, setPrefillApplied] = useState(false)
@@ -168,7 +166,6 @@ export function SubscriptionWizard({
     if (initialData.slaTier != null) setSlaTier(initialData.slaTier)
     if (initialData.rateLimit != null) setRateLimit(initialData.rateLimit)
     if (initialData.inviteClients != null) setInviteClients(initialData.inviteClients)
-    if (initialData.tprmVendorLimit != null) setTprmVendorLimit(String(initialData.tprmVendorLimit))
     if (initialData.availableOrganizations != null) setAvailableOrganizations(initialData.availableOrganizations)
     setPrefillApplied(true)
   }, [mode, initialData, prefillApplied])
@@ -257,7 +254,6 @@ export function SubscriptionWizard({
       slaTier,
       rateLimit,
       inviteClients,
-      tprmVendorLimit,
       availableOrganizations,
     }),
     [
@@ -274,7 +270,6 @@ export function SubscriptionWizard({
       slaTier,
       rateLimit,
       inviteClients,
-      tprmVendorLimit,
       availableOrganizations,
     ],
   )
@@ -442,21 +437,6 @@ export function SubscriptionWizard({
                       rows={4}
                     />
                   </div>
-                  {mode === "edit" ? (
-                    <div className="space-y-2 border-t border-border pt-4">
-                      <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                        TPRM vendor limit
-                      </p>
-                      <Input
-                        type="text"
-                        inputMode="numeric"
-                        pattern="[0-9]*"
-                        placeholder="0 if empty"
-                        value={tprmVendorLimit}
-                        onChange={(e) => setTprmVendorLimit(e.target.value.replace(/\D/g, ""))}
-                      />
-                    </div>
-                  ) : null}
                 </CardContent>
               </Card>
               <AuditLogTimeline
@@ -795,19 +775,6 @@ export function SubscriptionWizard({
                     <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Rate Limits</p>
                     <Input value={rateLimit} onChange={(e) => setRateLimit(e.target.value)} />
                   </div>
-                  <div className="space-y-2 md:col-span-2">
-                    <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                      TPRM vendor limit
-                    </p>
-                    <Input
-                      type="text"
-                      inputMode="numeric"
-                      pattern="[0-9]*"
-                      placeholder="0 if empty"
-                      value={tprmVendorLimit}
-                      onChange={(e) => setTprmVendorLimit(e.target.value.replace(/\D/g, ""))}
-                    />
-                  </div>
                   <div className="flex items-center justify-between rounded-lg border border-border bg-muted/20 p-3 md:col-span-2">
                     <div>
                       <p className="text-sm font-semibold">Auto Renew</p>
@@ -883,6 +850,7 @@ export function SubscriptionWizard({
                       <p className="text-sm text-muted-foreground">
                         {Object.values(creditAllocations).reduce((sum, entry) => sum + entry.value, 0)} total credits
                         allocated, seats: {totalSeats}
+                        {` · Third party watchlist: ${creditAllocations["cubesight_third_party_monitoring"]?.value ?? 0} · TPRM vendors: ${creditAllocations["cubesight_tprm_vendors"]?.value ?? 0}`}
                       </p>
                     </div>
                     <div className="space-y-1">
@@ -892,14 +860,6 @@ export function SubscriptionWizard({
                       <p className="text-sm text-muted-foreground">
                         {termStart || "Start date"} → {termEnd || "End date"} · {slaTier} · Auto renew{" "}
                         {autoRenew ? "enabled" : "disabled"}
-                      </p>
-                    </div>
-                    <div className="space-y-1">
-                      <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                        TPRM vendor limit
-                      </p>
-                      <p className="text-sm text-muted-foreground">
-                        {tprmVendorLimit.trim() === "" ? "0" : tprmVendorLimit}
                       </p>
                     </div>
                   </CardContent>

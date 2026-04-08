@@ -48,6 +48,7 @@ function mapInboxItemToNotificationItem(item: InboxItemApi): NotificationItem {
     organizationName: "",
     subjectType: item.subjectType ?? undefined,
     subjectIdOrUrl: item.subjectUrl ?? item.subjectId ?? "",
+    deepLink: item.subjectUrl ?? undefined,
     payload: item.payload ?? undefined,
   }
 }

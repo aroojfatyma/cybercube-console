@@ -22,3 +22,18 @@ export function parseTprmVendorLimitInput(raw: string): TprmVendorLimitParse {
   }
   return { kind: "limit", value: parseInt(t, 10) }
 }
+
+/**
+ * Ensures `tprm_vendors` credit allocation matches the subscription TPRM vendor limit
+ * (vendor requests enforce this credit type on drp-be).
+ */
+export function mergeTprmVendorsAllocation(
+  allocations: { creditType: string; allocated: number }[],
+  tprmParsed: TprmVendorLimitParse,
+): { creditType: string; allocated: number }[] {
+  if (tprmParsed.kind === "invalid") return allocations
+  const allocated = Math.max(0, tprmParsed.value)
+  const rest = allocations.filter((a) => a.creditType !== "tprm_vendors")
+  rest.push({ creditType: "tprm_vendors", allocated })
+  return rest
+}

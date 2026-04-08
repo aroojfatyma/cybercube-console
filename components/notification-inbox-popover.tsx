@@ -28,6 +28,11 @@ import { cn } from "@/lib/utils"
 const POPOVER_MAX_ITEMS = 15
 const NOTIFICATIONS_PAGE_INBOX_TAB = "/global-settings/notifications?tab=inbox"
 
+function resolveNotificationHref(item: NotificationItem): string | null {
+  const href = item.deepLink ?? item.subjectIdOrUrl
+  return href && href.startsWith("/") ? href : null
+}
+
 export function NotificationInboxPopover() {
   const dispatch = useAppDispatch()
   const { refetch: refetchInbox } = useNotificationInbox({
@@ -160,6 +165,7 @@ function PopoverNotificationRow({
   const message = getMessageForNotification(item, {
     organizationName: resolvedOrgName ? resolvedOrgName : undefined,
   })
+  const href = resolveNotificationHref(item)
 
   return (
     <li
@@ -189,6 +195,13 @@ function PopoverNotificationRow({
             <p className="text-xs text-muted-foreground mt-0.5">
               {time}
             </p>
+          )}
+          {href && (
+            <Button variant="link" size="sm" className="h-auto px-0 pt-1 text-xs" asChild>
+              <Link href={href}>
+                Open notification
+              </Link>
+            </Button>
           )}
         </div>
         <div className="flex shrink-0 items-start gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity">

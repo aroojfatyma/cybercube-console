@@ -10,7 +10,6 @@ import { clearCacheByPattern } from "@/store/slices/apiCacheSlice"
 import { SubscriptionWizard, type SubscriptionWizardState } from "@/components/subscription-wizard"
 import { subscriptionProductCatalog } from "@/lib/subscription-product-catalog"
 import { apiClient } from "@/lib/api-client"
-import { parseTprmVendorLimitInput } from "@/lib/tprm-subscription"
 import { toast } from "sonner"
 import { useAuth } from "@/contexts/auth-context"
 
@@ -43,7 +42,6 @@ export default function NewSubscriptionPage() {
       autoRenew,
       graceDays,
       slaTier,
-      tprmVendorLimit: tprmVendorLimitRaw,
       availableOrganizations,
     } = state
 
@@ -92,12 +90,6 @@ export default function NewSubscriptionPage() {
     const numberOfUsers = totalSeats || 1
     const createdBy = user?.id ? Number(user.id) : 1
 
-    const tprmParsed = parseTprmVendorLimitInput(tprmVendorLimitRaw ?? "")
-    if (tprmParsed.kind === "invalid") {
-      toast.error(tprmParsed.message)
-      return
-    }
-
     try {
       const response = await apiClient.post("/subscriptions", {
         subscriptionName: name.trim(),
@@ -108,7 +100,6 @@ export default function NewSubscriptionPage() {
         numberOfUsers,
         createdBy,
         status: statusValue || "draft",
-        tprmVendorLimit: tprmParsed.value,
       })
       if (response.error) {
         toast.error(response.error)
@@ -184,6 +175,7 @@ export default function NewSubscriptionPage() {
         cubesight_user_seats: "user_seats",
         cubesight_issues_rescan: "issues_rescan",
         cubesight_third_party_monitoring: "third_party_watchlist",
+        cubesight_tprm_vendors: "tprm_vendors",
         cubesight_vvip_monitoring: "vvip_profile",
         cubex_takedown: "takedown",
         cubex_custom_analysis: "custom_analysis",

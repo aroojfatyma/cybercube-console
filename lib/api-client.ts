@@ -11,6 +11,14 @@ import type {
   TprmVendorDetailsResponse,
   TprmVendorRequest,
 } from './tprm-types'
+import {
+  normalizeTprmDashboard,
+  normalizeTprmOrganizationVendor,
+  normalizeTprmOrganizationVendorList,
+  normalizeTprmVendorDetails,
+  normalizeTprmVendorRequest,
+  normalizeTprmVendorRequestList,
+} from './tprm-normalize'
 import { store } from '@/store'
 import { setToken, clearAuth } from '@/store/slices/authSlice'
 import {
@@ -53,6 +61,17 @@ function appendTprmClientOrganizationQuery(params: URLSearchParams, ids: number[
     if (Number.isInteger(id) && id >= 1 && !seen.has(id)) {
       seen.add(id)
       params.append('clientOrganizationId', String(id))
+    }
+  }
+}
+
+/** Repeated `vendorIds` matches drp-be TprmDashboardGetQueryDto (comma-separated also accepted server-side). */
+function appendTprmVendorIdsQuery(params: URLSearchParams, vendorIds: number[]): void {
+  const seen = new Set<number>()
+  for (const id of vendorIds) {
+    if (Number.isInteger(id) && id >= 1 && !seen.has(id)) {
+      seen.add(id)
+      params.append('vendorIds', String(id))
     }
   }
 }
@@ -1156,6 +1175,12 @@ class ApiClient {
     orgIds?: number[]
     events: string[]
     channels: string[]
+    cubeIntelConditions?: {
+      country?: string[]
+      industry?: string[]
+      region?: string[]
+      terms?: string[]
+    }
     isEnabled?: boolean
   }): Promise<ApiResponse<any>> {
     return this.post('/notifications/rules', body, undefined, true)
@@ -1250,6 +1275,9 @@ class ApiClient {
     note?: string
   }): Promise<ApiResponse<TprmVendorRequest[]>> {
     const res = await this.post<TprmVendorRequest[]>('/tprm/vendor-requests', body, undefined, true)
+    if (!res.error && res.data != null) {
+      res.data = normalizeTprmVendorRequestList(res.data)
+    }
     if (!res.error) invalidateTprmApiCache()
     return res
   }
@@ -1259,17 +1287,24 @@ class ApiClient {
    * @see {@link buildCubeSightNumericOrgScope} in `lib/cubesight-org-scope.ts`
    */
   async getTprmVendorRequests(clientOrganizationIds?: number | number[]): Promise<ApiResponse<TprmVendorRequest[]>> {
+    const fetchList = async (path: string): Promise<ApiResponse<TprmVendorRequest[]>> => {
+      const res = await this.get<TprmVendorRequest[]>(path, undefined, true)
+      if (!res.error && res.data != null) {
+        res.data = normalizeTprmVendorRequestList(res.data)
+      }
+      return res
+    }
     if (clientOrganizationIds == null) {
-      return this.get<TprmVendorRequest[]>(`/tprm/vendor-requests`, undefined, true)
+      return fetchList('/tprm/vendor-requests')
     }
     const ids = Array.isArray(clientOrganizationIds) ? clientOrganizationIds : [clientOrganizationIds]
     if (ids.length === 0) {
-      return this.get<TprmVendorRequest[]>(`/tprm/vendor-requests`, undefined, true)
+      return fetchList('/tprm/vendor-requests')
     }
     const params = new URLSearchParams()
     appendTprmClientOrganizationQuery(params, ids)
     const q = params.toString()
-    return this.get<TprmVendorRequest[]>(`/tprm/vendor-requests${q ? `?${q}` : ''}`, undefined, true)
+    return fetchList(`/tprm/vendor-requests${q ? `?${q}` : ''}`)
   }
 
   async approveTprmVendorRequest(requestId: number): Promise<ApiResponse<TprmVendorRequest>> {
@@ -1279,6 +1314,10 @@ class ApiClient {
       undefined,
       true,
     )
+    if (!res.error && res.data != null) {
+      const row = normalizeTprmVendorRequest(res.data)
+      if (row) res.data = row
+    }
     if (!res.error) invalidateTprmApiCache()
     return res
   }
@@ -1294,6 +1333,10 @@ class ApiClient {
       undefined,
       true,
     )
+    if (!res.error && res.data != null) {
+      const row = normalizeTprmVendorRequest(res.data)
+      if (row) res.data = row
+    }
     if (!res.error) invalidateTprmApiCache()
     return res
   }
@@ -1349,14 +1392,38 @@ class ApiClient {
       }
     }
     if (vendorIds?.length) {
-      params.set('vendorIds', vendorIds.join(','))
+      appendTprmVendorIdsQuery(params, vendorIds)
     }
     const q = params.toString()
-    return this.get<TprmDashboardResponse>(`/tprm/dashboard${q ? `?${q}` : ''}`, undefined, true)
+    const res = await this.get<TprmDashboardResponse>(`/tprm/dashboard${q ? `?${q}` : ''}`, undefined, true)
+    if (!res.error && res.data != null) {
+      const dash = normalizeTprmDashboard(res.data)
+      if (dash) {
+        res.data = dash
+      } else {
+        res.data = undefined
+        res.error = res.error ?? 'Invalid TPRM dashboard response'
+      }
+    }
+    return res
   }
 
   async getTprmVendorDetails(vendorRowId: number): Promise<ApiResponse<TprmVendorDetailsResponse>> {
-    return this.get<TprmVendorDetailsResponse>(`/tprm/vendors/${vendorRowId}/details`, undefined, true)
+    const res = await this.get<TprmVendorDetailsResponse>(
+      `/tprm/vendors/${vendorRowId}/details`,
+      undefined,
+      true,
+    )
+    if (!res.error && res.data != null) {
+      const d = normalizeTprmVendorDetails(res.data)
+      if (d) {
+        res.data = d
+      } else {
+        res.data = undefined
+        res.error = res.error ?? 'Invalid vendor details response'
+      }
+    }
+    return res
   }
 }
 

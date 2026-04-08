@@ -16,6 +16,9 @@ import {
   rowToUi,
 } from "@/lib/db/queries/hz-cubex-on-demand"
 import { normalizeOrgId, resolveCubexAccessScope } from "@/lib/cubex-access-scope"
+import { getAuthTokenFromRequest } from "@/lib/auth-utils"
+import { API_CONFIG } from "@/lib/api-config"
+import { safeFetch } from "@/lib/api-utils"
 
 function uiStatusToDb(v: string): string {
   const u = String(v || "").toLowerCase().replace(/\s+/g, "_")
@@ -165,6 +168,25 @@ export async function DELETE(
     if (!allowed) {
       return NextResponse.json({ error: "Forbidden" }, { status: 403 })
     }
+
+    const authHeader = _request.headers.get("authorization")
+    const token = getAuthTokenFromRequest(_request)
+    const orgStr = String(existing.organization_id ?? "").trim()
+    const orgNumeric = /^\d+$/.test(orgStr) ? parseInt(orgStr, 10) : null
+    if (token && orgNumeric != null && authHeader) {
+      await safeFetch(
+        `${API_CONFIG.baseURL}/subscriptions/organizations/${orgNumeric}/credits/release?platform=DRP`,
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: authHeader,
+          },
+          body: JSON.stringify({ creditType: "custom_analysis", amount: 1 }),
+        }
+      )
+    }
+
     const deleted = await deleteHzCubexOnDemandRequest(id)
     if (!deleted) {
       return NextResponse.json({ error: "Request not found" }, { status: 404 })

@@ -39,7 +39,7 @@ import { getIncidentTypeDescription } from "@/lib/incident-type-descriptions"
 import { apiClient } from "@/lib/api-client"
 import { extractArrayData } from "@/lib/api-utils"
 import { matchesSelectedOrganization } from "@/lib/cubex-org-ids"
-import { isCreditLimitError } from "@/lib/credit-constants"
+import { isCreditLimitError, isOrgSubscriptionCreditError } from "@/lib/credit-constants"
 import { getAuthToken } from "@/lib/utils"
 import { useAppSelector } from "@/store/hooks"
 import {
@@ -288,6 +288,12 @@ function detectionSourceToApiReportedBy(value: string): string {
 /** Fixed severity list so filter and action menus always show all 4 options. */
 const SEVERITY_OPTIONS = ["Critical", "High", "Medium", "Low"] as const
 const DASHBOARD_STATUSES = ["Awaiting Feedback"] as const
+const BULK_CHANGE_STATUS_OPTIONS = [
+  "Awaiting Feedback",
+  "Takedown Completed",
+  "Work In Progress",
+  "Closed",
+] as const
 
 function parseLocalDateInput(value: string): Date | null {
   // Input from <input type="date" /> is "YYYY-MM-DD"
@@ -1185,24 +1191,64 @@ export default function ThreatsHubPage() {
     setIsRequestingTakedown(true)
     setTakedownRequestError(null)
     try {
-      // Enforce takedown credits: block when 0 remaining
-      const subRes = await apiClient.get<Array<{ id?: number | string }>>("/auth/me/subscriptions")
-      const subList = Array.isArray((subRes as { data?: unknown }).data) ? (subRes as { data: Array<{ id?: number | string }> }).data : []
+      // Enforce takedown credits: internal users → org’s DRP subscription; client users → bound subscriptions
       let takedownBalance: number | null = null
-      for (const sub of subList) {
-        const subId = sub.id != null ? String(sub.id) : null
-        if (!subId) continue
-        const balRes = await apiClient.get<Array<{ creditType?: string; balance?: number; remaining?: number }>>(`/subscriptions/${subId}/credits/balances`)
-        const balances = Array.isArray((balRes as { data?: unknown }).data) ? (balRes as { data: Array<{ creditType?: string; balance?: number; remaining?: number }> }).data : []
+      if (isInternalUser) {
+        const inc = incidentRows.find((i) => i.id === incidentId)
+        const orgRaw = inc?.organizationId
+        const orgNum =
+          typeof orgRaw === "number" && orgRaw > 0
+            ? orgRaw
+            : typeof orgRaw === "string" && /^\d+$/.test(orgRaw.trim())
+              ? parseInt(orgRaw.trim(), 10)
+              : null
+        if (orgNum == null) {
+          const message =
+            "This incident has no numeric organization id; takedown credits cannot be checked for the organization’s subscription."
+          setTakedownRequestError(message)
+          toast({
+            title: "Cannot check takedown credits",
+            description: message,
+            variant: "destructive",
+          })
+          setIsRequestingTakedown(false)
+          return
+        }
+        const balRes = await apiClient.get<Array<{ creditType?: string; balance?: number; remaining?: number }>>(
+          `/subscriptions/organizations/${orgNum}/credits/balances?platform=DRP`,
+        )
+        const balances = Array.isArray((balRes as { data?: unknown }).data)
+          ? (balRes as { data: Array<{ creditType?: string; balance?: number; remaining?: number }> }).data
+          : []
         const takedown = balances.find((b) => (b.creditType ?? "").toLowerCase() === "takedown")
         if (takedown != null) {
           const rem = takedown.remaining ?? takedown.balance
           takedownBalance = typeof rem === "number" ? rem : 0
-          break
+        }
+      } else {
+        const subRes = await apiClient.get<Array<{ id?: number | string }>>("/auth/me/subscriptions")
+        const subList = Array.isArray((subRes as { data?: unknown }).data)
+          ? (subRes as { data: Array<{ id?: number | string }> }).data
+          : []
+        for (const sub of subList) {
+          const subId = sub.id != null ? String(sub.id) : null
+          if (!subId) continue
+          const balRes = await apiClient.get<Array<{ creditType?: string; balance?: number; remaining?: number }>>(
+            `/subscriptions/${subId}/credits/balances`,
+          )
+          const balances = Array.isArray((balRes as { data?: unknown }).data)
+            ? (balRes as { data: Array<{ creditType?: string; balance?: number; remaining?: number }> }).data
+            : []
+          const takedown = balances.find((b) => (b.creditType ?? "").toLowerCase() === "takedown")
+          if (takedown != null) {
+            const rem = takedown.remaining ?? takedown.balance
+            takedownBalance = typeof rem === "number" ? rem : 0
+            break
+          }
         }
       }
       if (takedownBalance !== null && takedownBalance <= 0) {
-        const message = "You have no takedown credits remaining. Contact your administrator to request more."
+        const message = "No takedown credits remaining for this subscription. Contact your administrator to request more."
         setTakedownRequestError(message)
         toast({
           title: "No takedown credits",
@@ -1223,12 +1269,13 @@ export default function ThreatsHubPage() {
       if (response.error) {
         const errMsg = response.error || "Failed to request takedown"
         const isCreditLimit = isCreditLimitError(errMsg)
+        const isOrgSub = isOrgSubscriptionCreditError(errMsg)
         const message = isCreditLimit
-          ? "You have no takedown credits remaining. Contact your administrator to request more."
+          ? "No takedown credits remaining for this organization’s subscription. Contact your administrator to request more."
           : errMsg
         setTakedownRequestError(message)
         toast({
-          title: isCreditLimit ? "No takedown credits" : "Error",
+          title: isCreditLimit ? "No takedown credits" : isOrgSub ? "Subscription billing" : "Error",
           description: message,
           variant: "destructive",
         })
@@ -4010,8 +4057,7 @@ export default function ThreatsHubPage() {
                   <SelectValue placeholder="Select status" />
                 </SelectTrigger>
                 <SelectContent>
-                  {statusOptions
-                    .filter((status) => status !== "all")
+                  {BULK_CHANGE_STATUS_OPTIONS
                     .map((status) => (
                       <SelectItem key={`status-${status}`} value={status}>
                         {status}
