@@ -810,6 +810,27 @@ export default function AssetsPage() {
     return []
   }, [selectedOrgIds])
 
+  // "Request asset addition" org list: match CubeSight header — all subscription orgs when "All" is selected,
+  // otherwise only the organizations currently selected in the header (numeric ids align with OrganizationMultiSelect).
+  const isAllOrgsInHeaderSelected = selectedOrgIds.length === 0 && organizations.length > 0
+  const organizationsForRequestAddition = useMemo(() => {
+    if (isAllOrgsInHeaderSelected) {
+      return organizations
+    }
+    if (selectedOrgIds.length > 0) {
+      return organizations.filter((org) => {
+        const n = org.numericId ?? Number(org.id)
+        return Number.isFinite(n) && selectedOrgIds.includes(n)
+      })
+    }
+    if (selectedOrganization) {
+      return [selectedOrganization]
+    }
+    return []
+  }, [organizations, selectedOrgIds, selectedOrganization, isAllOrgsInHeaderSelected])
+
+  const showRequestAdditionOrgDropdown = organizationsForRequestAddition.length > 1
+
   // Fetch assets for all types so we can show counts on every tab (based on selected organization)
   const domainsRes = useAssets({ assetType: "domains", enabled: true, orgIds: orgIdsForFiltering })
   const hostsRes = useAssets({ assetType: "hosts", enabled: true, orgIds: orgIdsForFiltering })
@@ -1022,13 +1043,17 @@ export default function AssetsPage() {
   const orgIdForRequest = selectedOrgIds && selectedOrgIds.length > 0 ? selectedOrgIds[0] : undefined
   const handleRequestAdditionOpen = useCallback(() => {
     setRequestAdditionDomain("")
-    setRequestAdditionOrgId(orgIdForRequest != null ? String(orgIdForRequest) : "")
+    const first = organizationsForRequestAddition[0]
+    setRequestAdditionOrgId(first ? String(first.id) : "")
     setRequestAdditionError(null)
     setRequestAdditionOpen(true)
-  }, [orgIdForRequest])
+  }, [organizationsForRequestAddition])
   const handleRequestAdditionSubmit = useCallback(async () => {
     const domain = requestAdditionDomain.trim()
-    const orgIdStr = requestAdditionOrgId.trim() || (orgIdForRequest != null ? String(orgIdForRequest) : "")
+    const orgIdStr =
+      requestAdditionOrgId.trim() ||
+      (organizationsForRequestAddition.length === 1 ? String(organizationsForRequestAddition[0].id) : "") ||
+      (selectedOrganization ? String(selectedOrganization.id) : "")
     if (!domain) {
       setRequestAdditionError("Domain name is required")
       return
@@ -1059,7 +1084,7 @@ export default function AssetsPage() {
     } finally {
       setRequestAdditionSubmitting(false)
     }
-  }, [requestAdditionDomain, requestAdditionOrgId, orgIdForRequest, refetchAssets])
+  }, [requestAdditionDomain, requestAdditionOrgId, organizationsForRequestAddition, selectedOrganization, refetchAssets])
 
   const handleRequestRemovalClick = useCallback((assetId: string, assetName: string, rowOrganizationId?: number) => {
     setAssetToRequestRemoval({ id: assetId, name: assetName, organizationId: rowOrganizationId })
@@ -1898,7 +1923,7 @@ export default function AssetsPage() {
                 placeholder="example.com"
               />
             </div>
-            {organizations.length > 1 && (
+            {showRequestAdditionOrgDropdown && organizationsForRequestAddition.length > 0 && (
               <div className="space-y-2">
                 <Label htmlFor="request-org">Organization</Label>
                 <Select value={requestAdditionOrgId} onValueChange={setRequestAdditionOrgId}>
@@ -1906,8 +1931,10 @@ export default function AssetsPage() {
                     <SelectValue placeholder="Select organization" />
                   </SelectTrigger>
                   <SelectContent>
-                    {organizations.map((org) => (
-                      <SelectItem key={org.id} value={org.id}>{org.name || org.id}</SelectItem>
+                    {organizationsForRequestAddition.map((org) => (
+                      <SelectItem key={org.id} value={String(org.id)}>
+                        {org.name || org.id}
+                      </SelectItem>
                     ))}
                   </SelectContent>
                 </Select>
