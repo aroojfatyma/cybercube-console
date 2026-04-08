@@ -264,6 +264,12 @@ function detectionSourceToApiReportedBy(value: string): string {
 /** Fixed severity list so filter and action menus always show all 4 options. */
 const SEVERITY_OPTIONS = ["Critical", "High", "Medium", "Low"] as const
 const DASHBOARD_STATUSES = ["Awaiting Feedback"] as const
+const BULK_CHANGE_STATUS_OPTIONS = [
+  "Awaiting Feedback",
+  "Takedown Completed",
+  "Work In Progress",
+  "Closed",
+] as const
 
 function parseLocalDateInput(value: string): Date | null {
   // Input from <input type="date" /> is "YYYY-MM-DD"
@@ -3938,8 +3944,7 @@ export default function ThreatsHubPage() {
                   <SelectValue placeholder="Select status" />
                 </SelectTrigger>
                 <SelectContent>
-                  {statusOptions
-                    .filter((status) => status !== "all")
+                  {BULK_CHANGE_STATUS_OPTIONS
                     .map((status) => (
                       <SelectItem key={`status-${status}`} value={status}>
                         {status}
