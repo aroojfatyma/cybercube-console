@@ -121,7 +121,7 @@ const navGroups: { title: string; items: NavItem[] }[] = [
   {
     title: "Governance",
     items: [
-      { icon: ShieldAlert, label: "Vendor Risk", href: "/cubesight/vendor-risk", moduleKey: "vendor_risk" },
+      { icon: ShieldAlert, label: "TPRM", href: "/cubesight/vendor-risk", moduleKey: "vendor_risk" },
       { icon: ShieldCheck, label: "Compliance", href: "/cubesight/compliance", moduleKey: "compliance" },
       { icon: FileBarChart, label: "Risk Reports", href: "/cubesight/risk-reports", moduleKey: "risk_reports" },
     ],
