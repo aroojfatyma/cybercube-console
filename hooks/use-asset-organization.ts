@@ -33,7 +33,10 @@ export function useAssetOrganization(
     if (isAllSelected) {
       return organizations
     } else if (selectedOrgIds.length > 0) {
-      return organizations.filter((org) => selectedOrgIds.includes(org.id))
+      return organizations.filter((org) => {
+        const n = org.numericId ?? Number(org.id)
+        return Number.isFinite(n) && selectedOrgIds.includes(n)
+      })
     } else if (selectedOrganization) {
       return [selectedOrganization]
     }

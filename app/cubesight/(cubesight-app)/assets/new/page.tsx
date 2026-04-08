@@ -70,8 +70,10 @@ export default function NewAssetPage() {
       // If "All" is selected, show all organizations
       return organizations
     } else if (selectedOrgIds.length > 0) {
-      // If specific organizations are selected via multi-select, filter by IDs
-      return organizations.filter((org) => selectedOrgIds.includes(org.id))
+      return organizations.filter((org) => {
+        const n = org.numericId ?? Number(org.id)
+        return Number.isFinite(n) && selectedOrgIds.includes(n)
+      })
     } else if (selectedOrganization) {
       // If single organization is selected via the old method
       return [selectedOrganization]
