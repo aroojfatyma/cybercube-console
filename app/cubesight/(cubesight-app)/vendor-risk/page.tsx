@@ -362,7 +362,7 @@ export default function VendorRiskPage() {
                       <Building2 className="h-5 w-5" />
                     </div>
                     <h1 className="text-balance text-2xl font-bold tracking-tight text-foreground sm:text-3xl">
-                      Vendor risk
+                      Third-party risk management
                     </h1>
                     <Badge variant="secondary" className="font-medium">
                       TPRM
