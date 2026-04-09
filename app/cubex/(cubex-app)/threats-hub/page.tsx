@@ -1215,21 +1215,13 @@ export default function ThreatsHubPage() {
     [selectedIncidentIds, incidentRows],
   )
 
-  const selectedIncidentForCapture = useMemo(() => {
-    if (selectedIncidentIds.length !== 1) return null
-    const selectedId = selectedIncidentIds[0]
-    return incidentRows.find((incident) => incident.id === selectedId) ?? null
-  }, [selectedIncidentIds, incidentRows])
-
   const captureScreenshotDisabledReason = useMemo(() => {
     if (isCapturingScreenshot) return "Screenshot capture in progress."
-    if (selectedIncidentIds.length !== 1) return "Select exactly one incident."
-    if (!selectedIncidentForCapture) return "Selected incident not found."
+    if (selectedIncidentIds.length === 0) return "Select at least one incident."
     return null
   }, [
     isCapturingScreenshot,
     selectedIncidentIds.length,
-    selectedIncidentForCapture,
   ])
 
   useEffect(() => {
@@ -2069,8 +2061,6 @@ export default function ThreatsHubPage() {
   }
 
   const captureIncidentScreenshot = async (incidentId: string) => {
-    if (isCapturingScreenshot) return
-    setIsCapturingScreenshot(true)
     try {
       const response = await apiClient.post<CaptureScreenshotResponse>(
         `/organizations/threat/${encodeURIComponent(incidentId)}/capture-screenshot`,
@@ -2094,51 +2084,45 @@ export default function ThreatsHubPage() {
                   : statusCode === 502 || statusCode === 503
                     ? "Screenshot service unavailable. Please try again later or contact ops."
                     : apiMessage || "Failed to capture screenshot."
-        toast({
-          title: "Capture screenshot failed",
-          description,
-          variant: "destructive",
-        })
-        return
+        return { ok: false as const, errorMessage: description }
       }
-
-      toast({
-        title: "Screenshot captured",
-        description: "Capture completed",
-      })
-
-      await refetch()
+      return { ok: true as const }
     } catch (err: any) {
-      toast({
-        title: "Capture screenshot failed",
-        description: err?.message || "Unable to capture screenshot.",
-        variant: "destructive",
-      })
-    } finally {
-      setIsCapturingScreenshot(false)
+      return {
+        ok: false as const,
+        errorMessage: err?.message || "Unable to capture screenshot.",
+      }
     }
   }
 
   const handleCaptureScreenshotAction = async () => {
-    if (selectedIncidentIds.length !== 1) {
+    if (selectedIncidentIds.length === 0) {
       toast({
-        title: "Select one incident",
-        description: "Choose a single incident, then run Capture Screenshot.",
+        title: "Select incidents",
+        description: "Select at least one incident, then run Capture Screenshot.",
         variant: "destructive",
       })
       return
     }
+    if (isCapturingScreenshot) return
 
-    if (!selectedIncidentForCapture) {
-      toast({
-        title: "Incident not found",
-        description: "The selected incident could not be found in the current list.",
-        variant: "destructive",
-      })
-      return
+    setIsCapturingScreenshot(true)
+    try {
+      let successCount = 0
+
+      for (const incidentId of selectedIncidentIds) {
+        const result = await captureIncidentScreenshot(incidentId)
+        if (result.ok) {
+          successCount += 1
+        }
+      }
+
+      if (successCount > 0) {
+        await refetch()
+      }
+    } finally {
+      setIsCapturingScreenshot(false)
     }
-
-    await captureIncidentScreenshot(selectedIncidentForCapture.id)
   }
 
   const handleBulkAction = (action: BulkAction) => {
