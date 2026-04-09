@@ -1,8 +1,9 @@
+import { formatPlatformSourceLabel } from "@/lib/platform-source"
+
 /**
  * Export selected incidents to XLSX.
- * Columns: Incident ID, Title, URL, Type, Severity, Status, Reported By, Organization,
- * Tags, Created At, Modified At, Screenshots, Attachments, Description (summary for now).
- * No Finding ID, no Platform.
+ * Columns: Incident ID, Title, URL, Platform Source, Type, Severity, Status, Reported By,
+ * Organization, Tags, Created At, Modified At, Screenshots, Attachments, Description.
  * XLSX is built on the server via /api/export/incidents-xlsx so the client bundle stays small.
  */
 
@@ -11,6 +12,7 @@ export type IncidentForExport = {
   title: string
   summary: string
   url: string
+  platformSource: string
   type: string
   severity: string
   status: string
@@ -27,6 +29,7 @@ export const HEADERS = [
   "Incident ID",
   "Title",
   "URL",
+  "Platform Source",
   "Type",
   "Severity",
   "Status",
@@ -53,6 +56,7 @@ export function rowFromIncident(incident: IncidentForExport): Record<string, str
   row["Incident ID"] = incident.id
   row["Title"] = incident.title ?? ""
   row["URL"] = incident.url ?? ""
+  row["Platform Source"] = formatPlatformSourceLabel(incident.platformSource)
   row["Type"] = incident.type ?? ""
   row["Severity"] = incident.severity ?? ""
   row["Status"] = incident.status ?? ""

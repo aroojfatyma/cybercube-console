@@ -22,7 +22,7 @@ import {
 import { apiClient } from "@/lib/api-client"
 import { useNotificationInbox } from "@/hooks/use-notification-inbox"
 import { useNotificationMeOrganizations } from "@/hooks/use-notification-me-organizations"
-import { getMessageForNotification } from "@/lib/notification-message"
+import { getMessageForNotification, getNotificationSubjectTitle } from "@/lib/notification-message"
 import { cn } from "@/lib/utils"
 
 const POPOVER_MAX_ITEMS = 15
@@ -165,6 +165,7 @@ function PopoverNotificationRow({
   const message = getMessageForNotification(item, {
     organizationName: resolvedOrgName ? resolvedOrgName : undefined,
   })
+  const subjectTitle = getNotificationSubjectTitle(item)
   const href = resolveNotificationHref(item)
 
   return (
@@ -186,6 +187,11 @@ function PopoverNotificationRow({
               {title}
             </span>
           </div>
+          {subjectTitle && (
+            <p className="text-xs font-medium text-foreground/90 mt-1 line-clamp-1">
+              {subjectTitle}
+            </p>
+          )}
           {message && (
             <p className="text-xs text-muted-foreground mt-1 line-clamp-2">
               {message}

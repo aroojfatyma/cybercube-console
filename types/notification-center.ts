@@ -284,7 +284,7 @@ export const NOTIFICATION_MESSAGE_TEMPLATES: NotificationMessageTemplate[] = [
     event: "New Adversary Claim Match",
     notificationTitle: "New Adversary Claim Match",
     message:
-      "A new adversary claim ({claim_category}) involving {threat_actor} matched your CubeIntel rules for {victim_name} / {victim_domain} ({industry}, {country}).",
+      "A new adversary claim ({claim_category}) involving {threat_actor} matched your CubeIntel rules for {victim_name} / {victim_domain} (Industry: {industry}, Region: {region}, Country: {country}).",
   },
   {
     product: "CubeIntel",

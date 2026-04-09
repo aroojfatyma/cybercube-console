@@ -1686,6 +1686,7 @@ function WorkspacePageContent() {
         title: finding.title,
           summary: finding.evidence?.text || "",
         url: finding.url,
+          platformSource: finding.metadata?.platformSource || finding.metadata?.platform || "unknown",
           platform: finding.metadata?.platform || "",
         organizationId: activeOrgId,
         organizationName: activeOrgName,

@@ -95,6 +95,7 @@ export type Incident = {
   title: string
   summary: string
   url: string
+  platformSource: string
   organizationId: string
   organizationName: string
   severity: "Critical" | "High" | "Medium" | "Low"
@@ -507,6 +508,7 @@ export function useThreats(hookOptions?: UseThreatsOptions) {
           title: threat.title || threat.type || "Threat",
           summary: threat.description || threat.summary || "No description available",
           url: resolveThreatUrl(threat) || threat.url || "",
+          platformSource: String(threat.platformSource || threat.platform_source || threat.platform || "unknown"),
           organizationId: finalOrgId,
           organizationName: orgName,
           severity: normalizeSeverity(threat.severity || "Medium"),
