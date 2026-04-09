@@ -152,18 +152,54 @@ function tierSelectClass(tier: TprmRiskTier) {
 }
 
 export default function VendorRiskPage() {
-  const { selectedOrganizations } = useCubeSightUI()
-  const { organizations } = useOrganizations()
+  const { selectedOrganizations: selectedOrgIds } = useCubeSightUI()
+  const { organizations, selectedOrganization } = useOrganizations()
   const { isInternalUser, isClientUser } = useCurrentUserProfile()
 
   const { numericIds, isAllOrganizations, selectionUnresolved } = useMemo(
-    () => buildCubeSightNumericOrgScope(selectedOrganizations, organizations),
-    [selectedOrganizations, organizations],
+    () => buildCubeSightNumericOrgScope(selectedOrgIds, organizations),
+    [selectedOrgIds, organizations],
   )
   const scopeIdsForApi =
     isAllOrganizations || selectionUnresolved ? undefined : numericIds
-  const addVendorTargetOrgId =
-    !isAllOrganizations && !selectionUnresolved ? numericIds[0] ?? null : null
+
+  // Same rules as Add asset (`assets/new`): All orgs → full list; multiple selected → those orgs only; single → no picker.
+  const isAllSelectedForAddVendor =
+    selectedOrgIds.length === 0 && organizations.length > 0
+  const organizationsForVendorModal = useMemo(() => {
+    if (selectionUnresolved) return []
+    if (isAllSelectedForAddVendor) return organizations
+    if (selectedOrgIds.length > 0) {
+      return organizations.filter((org) => {
+        const n = org.numericId ?? Number(org.id)
+        return Number.isFinite(n) && selectedOrgIds.includes(n)
+      })
+    }
+    if (selectedOrganization) return [selectedOrganization]
+    return []
+  }, [
+    organizations,
+    selectedOrgIds,
+    selectedOrganization,
+    isAllSelectedForAddVendor,
+    selectionUnresolved,
+  ])
+  const shouldShowVendorOrgPicker =
+    !selectionUnresolved &&
+    (isAllSelectedForAddVendor || organizationsForVendorModal.length > 1)
+  const addVendorSingleOrgNumericId = useMemo(() => {
+    if (selectionUnresolved || shouldShowVendorOrgPicker) return null
+    if (organizationsForVendorModal.length !== 1) return null
+    const o = organizationsForVendorModal[0]
+    const n = o.numericId ?? Number(o.id)
+    return Number.isFinite(n) && n >= 1 ? n : null
+  }, [selectionUnresolved, shouldShowVendorOrgPicker, organizationsForVendorModal])
+  const addVendorInitialOrgNumericId = useMemo(() => {
+    if (selectionUnresolved || organizationsForVendorModal.length === 0) return null
+    const o = organizationsForVendorModal[0]
+    const n = o.numericId ?? Number(o.id)
+    return Number.isFinite(n) && n >= 1 ? n : null
+  }, [selectionUnresolved, organizationsForVendorModal])
 
   const [dashboard, setDashboard] = useState<TprmDashboardResponse | null>(null)
   const [vendors, setVendors] = useState<TprmOrganizationVendor[]>([])
@@ -253,9 +289,9 @@ export default function VendorRiskPage() {
   }, [refreshData])
 
   const addVendorApprovedCount = useMemo(() => {
-    if (addVendorTargetOrgId == null) return 0
-    return vendors.filter((v) => v.clientOrganizationId === addVendorTargetOrgId).length
-  }, [vendors, addVendorTargetOrgId])
+    if (shouldShowVendorOrgPicker || addVendorSingleOrgNumericId == null) return 0
+    return vendors.filter((v) => v.clientOrganizationId === addVendorSingleOrgNumericId).length
+  }, [vendors, shouldShowVendorOrgPicker, addVendorSingleOrgNumericId])
 
   const vendorProfileBarPct = useMemo(() => {
     if (!dashboard || selectionUnresolved) return null
@@ -337,6 +373,8 @@ export default function VendorRiskPage() {
     : undefined
 
   const showAddVendor = isClientUser || isInternalUser
+  const canOpenAddVendor =
+    showAddVendor && !selectionUnresolved && addVendorInitialOrgNumericId != null
   const scopeBadgeLabel = selectionUnresolved
     ? 'Organization scope loading…'
     : isAllOrganizations
@@ -421,7 +459,7 @@ export default function VendorRiskPage() {
                     <Eye className="h-4 w-4" />
                     Requests
                   </Button>
-                  {showAddVendor && addVendorTargetOrgId != null && (
+                  {canOpenAddVendor && (
                     <Button type="button" size="sm" className="gap-2 shadow-sm" onClick={() => setAddVendorOpen(true)}>
                       <Plus className="h-4 w-4" />
                       Add vendor
@@ -758,11 +796,13 @@ export default function VendorRiskPage() {
               </div>
             )}
 
-            {addVendorTargetOrgId != null && (
+            {addVendorInitialOrgNumericId != null && (
               <ComplianceAddVendorModal
                 open={addVendorOpen}
                 onOpenChange={setAddVendorOpen}
-                clientOrganizationId={addVendorTargetOrgId}
+                clientOrganizationId={addVendorInitialOrgNumericId}
+                showOrganizationPicker={shouldShowVendorOrgPicker}
+                organizationPickerOptions={organizationsForVendorModal}
                 approvedVendorCount={addVendorApprovedCount}
                 onSuccess={refreshAfterTprmMutation}
               />
