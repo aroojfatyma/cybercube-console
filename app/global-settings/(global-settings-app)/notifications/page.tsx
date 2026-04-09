@@ -66,10 +66,17 @@ function parseCubeIntelTerms(value: string): string[] {
 function formatCubeIntelConditions(conditions?: CubeIntelNotificationConditions): string | null {
   if (!conditions) return null
   const parts: string[] = []
-  if (conditions.country?.length) parts.push(`Countries: ${conditions.country.join(", ")}`)
-  if (conditions.industry?.length) parts.push(`Industries: ${conditions.industry.join(", ")}`)
-  if (conditions.region?.length) parts.push(`Regions: ${conditions.region.join(", ")}`)
-  if (conditions.terms?.length) parts.push(`Terms: ${conditions.terms.join(", ")}`)
+  const adversaryCountries = conditions.adversaryClaim?.countries ?? conditions.countries ?? conditions.country
+  const adversaryIndustries = conditions.adversaryClaim?.industries ?? conditions.industries ?? conditions.industry
+  const adversaryRegions = conditions.adversaryClaim?.regions ?? conditions.regions ?? conditions.region
+  const adversaryTextTerms = conditions.adversaryClaim?.textTerms ?? conditions.textTerms ?? conditions.terms
+  const newsTextTerms = conditions.news?.textTerms
+
+  if (adversaryCountries?.length) parts.push(`Adversary countries: ${adversaryCountries.join(", ")}`)
+  if (adversaryIndustries?.length) parts.push(`Adversary industries: ${adversaryIndustries.join(", ")}`)
+  if (adversaryRegions?.length) parts.push(`Adversary regions: ${adversaryRegions.join(", ")}`)
+  if (adversaryTextTerms?.length) parts.push(`Adversary text terms: ${adversaryTextTerms.join(", ")}`)
+  if (newsTextTerms?.length) parts.push(`News text terms: ${newsTextTerms.join(", ")}`)
   return parts.length ? parts.join(" | ") : null
 }
 
@@ -107,6 +114,11 @@ export default function GlobalNotificationsPage() {
   }, [searchParams])
   const [stepIndex, setStepIndex] = useState(0)
   const [platform, setPlatform] = useState<NotificationPlatform>("CubeX")
+  const showOrganizationScopeStep = platform !== "CubeIntel"
+  const visibleStepIndexes = useMemo(
+    () => (showOrganizationScopeStep ? [0, 1, 2, 3, 4] : [0, 2, 3, 4]),
+    [showOrganizationScopeStep]
+  )
 
   const eventsByPlatform = useMemo(
     () => ({ CubeX: eventsForPlatform, CubeSight: eventsCubeSight, CubeIntel: eventsCubeIntel }),
@@ -124,10 +136,14 @@ export default function GlobalNotificationsPage() {
     "In-App": true,
     Email: true,
   })
-  const [cubeIntelConditions, setCubeIntelConditions] = useState<CubeIntelNotificationConditions>({
-    country: [],
-    industry: [],
-    region: [],
+  const [cubeIntelAdversaryConditions, setCubeIntelAdversaryConditions] = useState<{
+    countries: string[]
+    industries: string[]
+    regions: string[]
+  }>({
+    countries: [],
+    industries: [],
+    regions: [],
   })
   const [cubeIntelFilterOptions, setCubeIntelFilterOptions] = useState<{
     countries: string[]
@@ -140,7 +156,8 @@ export default function GlobalNotificationsPage() {
   })
   const [cubeIntelFilterOptionsLoading, setCubeIntelFilterOptionsLoading] = useState(false)
   const [cubeIntelFilterOptionsError, setCubeIntelFilterOptionsError] = useState<string | null>(null)
-  const [cubeIntelTermsInput, setCubeIntelTermsInput] = useState("")
+  const [cubeIntelAdversaryTermsInput, setCubeIntelAdversaryTermsInput] = useState("")
+  const [cubeIntelNewsTermsInput, setCubeIntelNewsTermsInput] = useState("")
   const [saving, setSaving] = useState(false)
   const [togglingId, setTogglingId] = useState<string | null>(null)
   const [deletingId, setDeletingId] = useState<string | null>(null)
@@ -159,33 +176,76 @@ export default function GlobalNotificationsPage() {
   } = useNotificationInbox({ limit: 50 })
 
   const eventsForCurrentPlatform = eventsByPlatform[platform] ?? []
-  const cubeIntelTerms = useMemo(() => parseCubeIntelTerms(cubeIntelTermsInput), [cubeIntelTermsInput])
+  const cubeIntelAdversaryTerms = useMemo(
+    () => parseCubeIntelTerms(cubeIntelAdversaryTermsInput),
+    [cubeIntelAdversaryTermsInput]
+  )
+  const cubeIntelNewsTerms = useMemo(() => parseCubeIntelTerms(cubeIntelNewsTermsInput), [cubeIntelNewsTermsInput])
   const cubeIntelAdversarySelected = platform === "CubeIntel" && Boolean(selectedEventIds[CUBEINTEL_ADVERSARY_EVENT])
   const cubeIntelNewsSelected = platform === "CubeIntel" && Boolean(selectedEventIds[CUBEINTEL_NEWS_EVENT])
   const normalizedCubeIntelConditions = useMemo<CubeIntelNotificationConditions | undefined>(() => {
     if (platform !== "CubeIntel") return undefined
     const next: CubeIntelNotificationConditions = {}
-    if (cubeIntelConditions.country?.length) next.country = cubeIntelConditions.country
-    if (cubeIntelConditions.industry?.length) next.industry = cubeIntelConditions.industry
-    if (cubeIntelConditions.region?.length) next.region = cubeIntelConditions.region
-    if (cubeIntelTerms.length) next.terms = cubeIntelTerms
+    const hasAdversaryConditions =
+      cubeIntelAdversarySelected &&
+      Boolean(
+        cubeIntelAdversaryConditions.countries.length ||
+          cubeIntelAdversaryConditions.industries.length ||
+          cubeIntelAdversaryConditions.regions.length ||
+          cubeIntelAdversaryTerms.length
+      )
+
+    if (hasAdversaryConditions) {
+      next.adversaryClaim = {}
+      if (cubeIntelAdversaryConditions.countries.length) {
+        next.adversaryClaim.countries = cubeIntelAdversaryConditions.countries
+      }
+      if (cubeIntelAdversaryConditions.industries.length) {
+        next.adversaryClaim.industries = cubeIntelAdversaryConditions.industries
+      }
+      if (cubeIntelAdversaryConditions.regions.length) {
+        next.adversaryClaim.regions = cubeIntelAdversaryConditions.regions
+      }
+      if (cubeIntelAdversaryTerms.length) {
+        next.adversaryClaim.textTerms = cubeIntelAdversaryTerms
+      }
+    }
+
+    if (cubeIntelNewsSelected && cubeIntelNewsTerms.length) {
+      next.news = { textTerms: cubeIntelNewsTerms }
+    }
+
     return Object.keys(next).length ? next : undefined
-  }, [platform, cubeIntelConditions, cubeIntelTerms])
+  }, [
+    platform,
+    cubeIntelAdversaryConditions,
+    cubeIntelAdversaryTerms,
+    cubeIntelNewsTerms,
+    cubeIntelAdversarySelected,
+    cubeIntelNewsSelected,
+  ])
   const cubeIntelConditionError = useMemo(() => {
     if (platform !== "CubeIntel") return null
     const hasStructuredFilters = Boolean(
-      cubeIntelConditions.country?.length ||
-      cubeIntelConditions.industry?.length ||
-      cubeIntelConditions.region?.length
+      cubeIntelAdversaryConditions.countries.length ||
+      cubeIntelAdversaryConditions.industries.length ||
+      cubeIntelAdversaryConditions.regions.length
     )
-    if (cubeIntelAdversarySelected && !hasStructuredFilters && cubeIntelTerms.length === 0) {
+    if (cubeIntelAdversarySelected && !hasStructuredFilters && cubeIntelAdversaryTerms.length === 0) {
       return "Add at least one country, industry, region, or custom text term for adversary claim alerts."
     }
-    if (cubeIntelNewsSelected && cubeIntelTerms.length === 0) {
+    if (cubeIntelNewsSelected && cubeIntelNewsTerms.length === 0) {
       return "Add at least one custom text term for news alerts."
     }
     return null
-  }, [platform, cubeIntelConditions, cubeIntelTerms.length, cubeIntelAdversarySelected, cubeIntelNewsSelected])
+  }, [
+    platform,
+    cubeIntelAdversaryConditions,
+    cubeIntelAdversaryTerms.length,
+    cubeIntelNewsTerms.length,
+    cubeIntelAdversarySelected,
+    cubeIntelNewsSelected,
+  ])
   const cubeIntelConditionsSummary = useMemo(
     () => formatCubeIntelConditions(normalizedCubeIntelConditions),
     [normalizedCubeIntelConditions]
@@ -268,6 +328,8 @@ export default function GlobalNotificationsPage() {
 
   const effectiveOrgScope =
     isInternal && organizationScope.length === 0 ? [ALL_ORGANIZATIONS_VALUE] : organizationScope
+  const currentVisibleStepNumber = Math.max(visibleStepIndexes.indexOf(stepIndex), 0) + 1
+  const lastVisibleStepIndex = visibleStepIndexes[visibleStepIndexes.length - 1] ?? 4
 
   const selectedEventLabels = useMemo(
     () =>
@@ -302,22 +364,36 @@ export default function GlobalNotificationsPage() {
     setSelectedEventIds({})
     setOrganizationScope(isInternal ? [ALL_ORGANIZATIONS_VALUE] : [])
     setDeliveryMethods({ "In-App": true, Email: true })
-    setCubeIntelConditions({ country: [], industry: [], region: [] })
-    setCubeIntelTermsInput("")
+    setCubeIntelAdversaryConditions({ countries: [], industries: [], regions: [] })
+    setCubeIntelAdversaryTermsInput("")
+    setCubeIntelNewsTermsInput("")
   }
+
+  useEffect(() => {
+    if (!showOrganizationScopeStep && stepIndex === 1) {
+      setStepIndex(2)
+    }
+  }, [showOrganizationScopeStep, stepIndex])
 
   const handleSaveRule = async () => {
     const eventKeys = eventsForCurrentPlatform.filter((e) => selectedEventIds[e.id]).map((e) => e.id)
-    if (eventKeys.length === 0 || (!deliveryMethods["In-App"] && !deliveryMethods.Email) || effectiveOrgScope.length === 0) {
+    const requiresOrgScope = platform !== "CubeIntel"
+    if (
+      eventKeys.length === 0 ||
+      (!deliveryMethods["In-App"] && !deliveryMethods.Email) ||
+      (requiresOrgScope && effectiveOrgScope.length === 0)
+    ) {
       return
     }
     setSaving(true)
-    const isAllOrgs = effectiveOrgScope.includes(ALL_ORGANIZATIONS_VALUE)
-    const orgIds = isAllOrgs ? undefined : effectiveOrgScope.map((id) => Number(id)).filter((n) => !Number.isNaN(n))
+    const isAllOrgs = requiresOrgScope && effectiveOrgScope.includes(ALL_ORGANIZATIONS_VALUE)
+    const orgIds =
+      requiresOrgScope && !isAllOrgs
+        ? effectiveOrgScope.map((id) => Number(id)).filter((n) => !Number.isNaN(n))
+        : undefined
     const err = await createRule({
       platform: LABEL_TO_PLATFORM[platform],
-      orgScopeType: isAllOrgs ? "ALL" : "SELECTED",
-      orgIds,
+      ...(requiresOrgScope ? { orgScopeType: isAllOrgs ? "ALL" : "SELECTED", orgIds } : {}),
       events: eventKeys,
       channels: DELIVERY_METHODS.filter((d) => deliveryMethods[d.id]).map((d) => CHANNEL_TO_BACKEND[d.id]),
       cubeIntelConditions: platform === "CubeIntel" ? normalizedCubeIntelConditions : undefined,
@@ -454,7 +530,9 @@ export default function GlobalNotificationsPage() {
                       {rules.map((rule) => {
                         const platformLabel = PLATFORM_TO_LABEL[rule.platform] ?? rule.platform
                         const orgLabel =
-                          rule.orgScopeType === "ALL"
+                          rule.platform === "CUBEINTEL"
+                            ? "Not org-scoped"
+                            : rule.orgScopeType === "ALL"
                             ? "All Organizations"
                             : rule.orgIds?.length
                               ? rule.orgIds
@@ -540,12 +618,14 @@ export default function GlobalNotificationsPage() {
             <CardHeader className="border-b bg-muted/10 px-6 py-4">
               <CardTitle className="text-lg">Rule builder</CardTitle>
               <p className="text-sm text-muted-foreground mt-0.5">
-                Step {stepIndex + 1} of 5 — {STEPS[stepIndex]?.label}
+                Step {currentVisibleStepNumber} of {visibleStepIndexes.length} — {STEPS[stepIndex]?.label}
               </p>
             </CardHeader>
             <CardContent className="p-6">
               <div className="flex items-center gap-1 mb-8 overflow-x-auto pb-2">
-                {STEPS.map((step, index) => (
+                {visibleStepIndexes.map((index) => {
+                  const step = STEPS[index]
+                  return (
                   <button
                     key={step.label}
                     type="button"
@@ -563,11 +643,12 @@ export default function GlobalNotificationsPage() {
                         stepIndex === index ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground"
                       )}
                     >
-                      {index + 1}
+                      {visibleStepIndexes.indexOf(index) + 1}
                     </span>
                     <span className="hidden sm:inline">{step.label}</span>
                   </button>
-                ))}
+                  )
+                })}
               </div>
 
               {/* Step 1 — Select Platform */}
@@ -594,8 +675,9 @@ export default function GlobalNotificationsPage() {
                         onClick={() => {
                           setPlatform(item.id)
                           setSelectedEventIds({})
-                          setCubeIntelConditions({ country: [], industry: [], region: [] })
-                          setCubeIntelTermsInput("")
+                          setCubeIntelAdversaryConditions({ countries: [], industries: [], regions: [] })
+                          setCubeIntelAdversaryTermsInput("")
+                          setCubeIntelNewsTermsInput("")
                         }}
                       >
                         <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-muted">
@@ -612,7 +694,7 @@ export default function GlobalNotificationsPage() {
               )}
 
               {/* Step 2 — Organization Scope */}
-              {stepIndex === 1 && (
+              {showOrganizationScopeStep && stepIndex === 1 && (
                 <div className="rounded-lg border bg-muted/5 p-5 space-y-3">
                   <p className="text-sm font-medium text-foreground">Organization scope</p>
                   <p className="text-sm text-muted-foreground">
@@ -724,8 +806,8 @@ export default function GlobalNotificationsPage() {
                           </p>
                           <div className="grid gap-3 lg:grid-cols-3">
                             <StringMultiSelect
-                              selectedValues={cubeIntelConditions.country ?? []}
-                              onChange={(country) => setCubeIntelConditions((prev) => ({ ...prev, country }))}
+                              selectedValues={cubeIntelAdversaryConditions.countries}
+                              onChange={(countries) => setCubeIntelAdversaryConditions((prev) => ({ ...prev, countries }))}
                               options={cubeIntelFilterOptions.countries}
                               placeholder="Select countries..."
                               searchPlaceholder="Search countries..."
@@ -734,8 +816,8 @@ export default function GlobalNotificationsPage() {
                               loadingMessage="Loading CubeIntel countries..."
                             />
                             <StringMultiSelect
-                              selectedValues={cubeIntelConditions.industry ?? []}
-                              onChange={(industry) => setCubeIntelConditions((prev) => ({ ...prev, industry }))}
+                              selectedValues={cubeIntelAdversaryConditions.industries}
+                              onChange={(industries) => setCubeIntelAdversaryConditions((prev) => ({ ...prev, industries }))}
                               options={cubeIntelFilterOptions.industries}
                               placeholder="Select industries..."
                               searchPlaceholder="Search industries..."
@@ -744,8 +826,8 @@ export default function GlobalNotificationsPage() {
                               loadingMessage="Loading CubeIntel industries..."
                             />
                             <StringMultiSelect
-                              selectedValues={cubeIntelConditions.region ?? []}
-                              onChange={(region) => setCubeIntelConditions((prev) => ({ ...prev, region }))}
+                              selectedValues={cubeIntelAdversaryConditions.regions}
+                              onChange={(regions) => setCubeIntelAdversaryConditions((prev) => ({ ...prev, regions }))}
                               options={cubeIntelFilterOptions.regions}
                               placeholder="Select regions..."
                               searchPlaceholder="Search regions..."
@@ -757,32 +839,53 @@ export default function GlobalNotificationsPage() {
                           {cubeIntelFilterOptionsError && (
                             <p className="text-xs text-destructive">{cubeIntelFilterOptionsError}</p>
                           )}
+                          <div className="space-y-2">
+                            <p className="text-sm font-medium text-foreground">Adversary claim text terms (optional)</p>
+                            <Textarea
+                              value={cubeIntelAdversaryTermsInput}
+                              onChange={(event) => setCubeIntelAdversaryTermsInput(event.target.value)}
+                              rows={4}
+                              placeholder="Enter one term per line or separate terms with commas."
+                            />
+                            <p className="text-xs text-muted-foreground">
+                              These text terms further narrow adversary claim matches using indexed CubeIntel content.
+                            </p>
+                            {cubeIntelAdversaryTerms.length > 0 && (
+                              <div className="flex flex-wrap gap-1.5">
+                                {cubeIntelAdversaryTerms.map((term) => (
+                                  <Badge key={term} variant="secondary" className="font-normal">
+                                    {term}
+                                  </Badge>
+                                ))}
+                              </div>
+                            )}
+                          </div>
                         </div>
                       )}
 
-                      <div className="space-y-2">
-                        <p className="text-sm font-medium text-foreground">
-                          Custom text terms {cubeIntelNewsSelected ? "(required for news)" : "(optional)"}
-                        </p>
-                        <Textarea
-                          value={cubeIntelTermsInput}
-                          onChange={(event) => setCubeIntelTermsInput(event.target.value)}
-                          rows={4}
-                          placeholder="Enter one term per line or separate terms with commas."
-                        />
-                        <p className="text-xs text-muted-foreground">
-                          Terms are matched against indexed CubeIntel content such as title, body, actor, victim, source, and related metadata.
-                        </p>
-                        {cubeIntelTerms.length > 0 && (
-                          <div className="flex flex-wrap gap-1.5">
-                            {cubeIntelTerms.map((term) => (
-                              <Badge key={term} variant="secondary" className="font-normal">
-                                {term}
-                              </Badge>
-                            ))}
-                          </div>
-                        )}
-                      </div>
+                      {cubeIntelNewsSelected && (
+                        <div className="space-y-2">
+                          <p className="text-sm font-medium text-foreground">News text terms (required)</p>
+                          <Textarea
+                            value={cubeIntelNewsTermsInput}
+                            onChange={(event) => setCubeIntelNewsTermsInput(event.target.value)}
+                            rows={4}
+                            placeholder="Enter one term per line or separate terms with commas."
+                          />
+                          <p className="text-xs text-muted-foreground">
+                            These terms are matched against indexed CubeIntel news content such as title, body, source, and related metadata.
+                          </p>
+                          {cubeIntelNewsTerms.length > 0 && (
+                            <div className="flex flex-wrap gap-1.5">
+                              {cubeIntelNewsTerms.map((term) => (
+                                <Badge key={term} variant="secondary" className="font-normal">
+                                  {term}
+                                </Badge>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                      )}
 
                       {cubeIntelConditionError && (
                         <p className="text-sm text-destructive">{cubeIntelConditionError}</p>
@@ -848,10 +951,12 @@ export default function GlobalNotificationsPage() {
                       <span className="text-muted-foreground">Platform</span>
                       <span className="font-medium">{platform}</span>
                     </div>
-                    <div className="flex justify-between gap-4">
-                      <span className="text-muted-foreground">Organization scope</span>
-                      <span className="font-medium text-right max-w-[200px] truncate" title={scopeLabel}>{scopeLabel}</span>
-                    </div>
+                    {showOrganizationScopeStep && (
+                      <div className="flex justify-between gap-4">
+                        <span className="text-muted-foreground">Organization scope</span>
+                        <span className="font-medium text-right max-w-[200px] truncate" title={scopeLabel}>{scopeLabel}</span>
+                      </div>
+                    )}
                     <div className="flex justify-between gap-4">
                       <span className="text-muted-foreground">Events</span>
                       <span className="font-medium text-right max-w-[240px]">
@@ -878,7 +983,7 @@ export default function GlobalNotificationsPage() {
                         saving ||
                         selectedEventLabels.length === 0 ||
                         (!deliveryMethods["In-App"] && !deliveryMethods.Email) ||
-                        effectiveOrgScope.length === 0 ||
+                        (showOrganizationScopeStep && effectiveOrgScope.length === 0) ||
                         Boolean(cubeIntelConditionError)
                       }
                     >
@@ -896,16 +1001,27 @@ export default function GlobalNotificationsPage() {
                 <Button
                   variant="outline"
                   className="bg-transparent"
-                  onClick={() => setStepIndex((prev) => Math.max(0, prev - 1))}
+                  onClick={() => {
+                    const currentStepPosition = visibleStepIndexes.indexOf(stepIndex)
+                    const previousVisibleStepIndex =
+                      visibleStepIndexes[Math.max(0, currentStepPosition - 1)] ?? visibleStepIndexes[0] ?? 0
+                    setStepIndex(previousVisibleStepIndex)
+                  }}
                   disabled={stepIndex === 0}
                 >
                   Back
                 </Button>
-                {stepIndex < 4 ? (
+                {stepIndex < lastVisibleStepIndex ? (
                   <Button
-                    onClick={() => setStepIndex((prev) => prev + 1)}
+                    onClick={() => {
+                      const currentStepPosition = visibleStepIndexes.indexOf(stepIndex)
+                      const nextVisibleStepIndex =
+                        visibleStepIndexes[Math.min(currentStepPosition + 1, visibleStepIndexes.length - 1)] ??
+                        lastVisibleStepIndex
+                      setStepIndex(nextVisibleStepIndex)
+                    }}
                     disabled={
-                      (stepIndex === 1 && effectiveOrgScope.length === 0) ||
+                      (showOrganizationScopeStep && stepIndex === 1 && effectiveOrgScope.length === 0) ||
                       (stepIndex === 2 && (selectedEventLabels.length === 0 || Boolean(cubeIntelConditionError))) ||
                       (stepIndex === 3 && !deliveryMethods["In-App"] && !deliveryMethods.Email)
                     }
