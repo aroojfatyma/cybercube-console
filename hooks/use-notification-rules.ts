@@ -12,7 +12,7 @@ export type NotificationRulesResult = {
   refetch: () => Promise<void>
   createRule: (body: {
     platform: string
-    orgScopeType: string
+    orgScopeType?: string
     orgIds?: number[]
     events: string[]
     channels: string[]
@@ -52,7 +52,7 @@ export function useNotificationRules(): NotificationRulesResult {
   const createRule = useCallback(
     async (body: {
       platform: string
-      orgScopeType: string
+      orgScopeType?: string
       orgIds?: number[]
       events: string[]
       channels: string[]

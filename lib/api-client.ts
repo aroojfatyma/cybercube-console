@@ -1171,15 +1171,20 @@ class ApiClient {
   /** POST /notifications/rules — create a notification rule */
   async createNotificationRule(body: {
     platform: string
-    orgScopeType: string
+    orgScopeType?: string
     orgIds?: number[]
     events: string[]
     channels: string[]
     cubeIntelConditions?: {
-      country?: string[]
-      industry?: string[]
-      region?: string[]
-      terms?: string[]
+      adversaryClaim?: {
+        countries?: string[]
+        industries?: string[]
+        regions?: string[]
+        textTerms?: string[]
+      }
+      news?: {
+        textTerms?: string[]
+      }
     }
     isEnabled?: boolean
   }): Promise<ApiResponse<any>> {

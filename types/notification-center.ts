@@ -87,11 +87,29 @@ export const CUBESIGHT_EVENTS_FALLBACK: NotificationEventOption[] = [
   { id: "NEW_ASSIGNMENT", key: "NEW_ASSIGNMENT", label: "New Assignment", description: "Remediation workflow assigned." },
 ]
 
+export interface CubeIntelAdversaryClaimConditions {
+  countries?: string[]
+  industries?: string[]
+  regions?: string[]
+  textTerms?: string[]
+}
+
+export interface CubeIntelNewsConditions {
+  textTerms?: string[]
+}
+
 export interface CubeIntelNotificationConditions {
+  adversaryClaim?: CubeIntelAdversaryClaimConditions
+  news?: CubeIntelNewsConditions
+  // Legacy root-level fields kept for reading older rules.
   country?: string[]
   industry?: string[]
   region?: string[]
   terms?: string[]
+  countries?: string[]
+  industries?: string[]
+  regions?: string[]
+  textTerms?: string[]
 }
 
 /** Fallback CubeIntel events (backend keys) */
@@ -138,8 +156,8 @@ export const ALL_ORGANIZATIONS_VALUE = "__all_organizations__"
 export interface NotificationRuleApi {
   id: string
   platform: string
-  orgScopeType: string
-  orgIds: number[]
+  orgScopeType?: string
+  orgIds?: number[]
   events: string[]
   channels: string[]
   isEnabled: boolean
