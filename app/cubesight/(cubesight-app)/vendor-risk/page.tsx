@@ -196,10 +196,22 @@ export default function VendorRiskPage() {
   }, [selectionUnresolved, shouldShowVendorOrgPicker, organizationsForVendorModal])
   const addVendorInitialOrgNumericId = useMemo(() => {
     if (selectionUnresolved || organizationsForVendorModal.length === 0) return null
-    const o = organizationsForVendorModal[0]
-    const n = o.numericId ?? Number(o.id)
-    return Number.isFinite(n) && n >= 1 ? n : null
-  }, [selectionUnresolved, organizationsForVendorModal])
+    const resolveNumeric = (org: (typeof organizations)[number]) => {
+      const n = org.numericId ?? Number(org.id)
+      return Number.isFinite(n) && n >= 1 ? n : null
+    }
+    if (organizationsForVendorModal.length === 1) {
+      return resolveNumeric(organizationsForVendorModal[0])
+    }
+    if (selectedOrgIds.length > 0) {
+      for (const sid of selectedOrgIds) {
+        const org = organizationsForVendorModal.find((o) => (o.numericId ?? Number(o.id)) === sid)
+        const n = org ? resolveNumeric(org) : null
+        if (n != null) return n
+      }
+    }
+    return resolveNumeric(organizationsForVendorModal[0])
+  }, [selectionUnresolved, organizationsForVendorModal, selectedOrgIds])
 
   const [dashboard, setDashboard] = useState<TprmDashboardResponse | null>(null)
   const [vendors, setVendors] = useState<TprmOrganizationVendor[]>([])

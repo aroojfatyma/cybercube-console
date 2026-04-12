@@ -76,9 +76,11 @@ export function ComplianceAddVendorModal({
     }
     setPickedOrgId((prev) => {
       if (prev && pickerOptions.some((o) => String(o.id) === prev)) return prev
+      const matchByNumeric = pickerOptions.find((o) => organizationNumericId(o) === clientOrganizationId)
+      if (matchByNumeric) return String(matchByNumeric.id)
       return String(pickerOptions[0].id)
     })
-  }, [open, showOrganizationPicker, pickerOptions])
+  }, [open, showOrganizationPicker, pickerOptions, clientOrganizationId])
 
   const effectiveClientOrganizationId = useMemo(() => {
     if (showOrganizationPicker && pickerOptions.length > 0 && pickedOrgId) {
@@ -148,7 +150,7 @@ export function ComplianceAddVendorModal({
     try {
       const domainsText = domains.join('\n')
       const res = await apiClient.createTprmVendorRequests({
-        clientOrganizationId,
+        clientOrganizationId: effectiveClientOrganizationId,
         domainsText,
       })
 
