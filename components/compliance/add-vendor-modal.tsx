@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import {
   Dialog,
   DialogContent,
@@ -12,7 +12,9 @@ import {
 import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
+import { SearchableOrganizationSelect } from '@/components/searchable-organization-select'
 import { apiClient } from '@/lib/api-client'
+import type { Organization } from '@/hooks/use-organizations'
 import {
   getTprmQuotaFromPrimaryOrganizationSubscriptions,
   parseDomainLinesFromText,
@@ -29,10 +31,21 @@ function normalizeSubscriptionsPayload(data: unknown): unknown[] {
   return []
 }
 
+function organizationNumericId(org: Organization): number | null {
+  const n = org.numericId ?? Number(org.id)
+  return Number.isFinite(n) && n >= 1 ? n : null
+}
+
 export interface ComplianceAddVendorModalProps {
   open: boolean
   onOpenChange: (open: boolean) => void
   clientOrganizationId: number
+  /**
+   * When true (All organizations or multiple orgs in header scope), user picks the client org in the dialog.
+   * `clientOrganizationId` should be the default/first org’s numeric id for quota fetch until a choice is applied.
+   */
+  showOrganizationPicker?: boolean
+  organizationPickerOptions?: Organization[]
   /** Initial approved count; refreshed from GET /tprm/vendors when the dialog opens. */
   approvedVendorCount: number
   onSuccess?: () => void
@@ -42,6 +55,8 @@ export function ComplianceAddVendorModal({
   open,
   onOpenChange,
   clientOrganizationId,
+  showOrganizationPicker = false,
+  organizationPickerOptions,
   approvedVendorCount,
   onSuccess,
 }: ComplianceAddVendorModalProps) {
@@ -50,6 +65,31 @@ export function ComplianceAddVendorModal({
   const [quota, setQuota] = useState<TprmQuotaFromSubscriptions>({ kind: 'unknown' })
   const [approvedCount, setApprovedCount] = useState(approvedVendorCount)
   const [subsLoadFailed, setSubsLoadFailed] = useState(false)
+  const [pickedOrgId, setPickedOrgId] = useState('')
+
+  const pickerOptions = organizationPickerOptions ?? []
+
+  useEffect(() => {
+    if (!open || !showOrganizationPicker || pickerOptions.length === 0) {
+      if (!open) setPickedOrgId('')
+      return
+    }
+    setPickedOrgId((prev) => {
+      if (prev && pickerOptions.some((o) => String(o.id) === prev)) return prev
+      const matchByNumeric = pickerOptions.find((o) => organizationNumericId(o) === clientOrganizationId)
+      if (matchByNumeric) return String(matchByNumeric.id)
+      return String(pickerOptions[0].id)
+    })
+  }, [open, showOrganizationPicker, pickerOptions, clientOrganizationId])
+
+  const effectiveClientOrganizationId = useMemo(() => {
+    if (showOrganizationPicker && pickerOptions.length > 0 && pickedOrgId) {
+      const org = pickerOptions.find((o) => String(o.id) === pickedOrgId)
+      const n = org ? organizationNumericId(org) : null
+      if (n != null) return n
+    }
+    return clientOrganizationId
+  }, [showOrganizationPicker, pickerOptions, pickedOrgId, clientOrganizationId])
 
   /**
    * Load quota for display when the dialog opens. Omit `approvedVendorCount` from deps so parent table
@@ -62,8 +102,8 @@ export function ComplianceAddVendorModal({
     let cancelled = false
     ;(async () => {
       const [subRes, venRes] = await Promise.all([
-        apiClient.getSubscriptionsByOrganization(clientOrganizationId),
-        apiClient.getTprmVendors(clientOrganizationId),
+        apiClient.getSubscriptionsByOrganization(effectiveClientOrganizationId),
+        apiClient.getTprmVendors(effectiveClientOrganizationId),
       ])
       if (cancelled) return
       if (venRes.error) {
@@ -89,7 +129,7 @@ export function ComplianceAddVendorModal({
       cancelled = true
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- only reset when dialog/org opens; avoid races from parent count churn
-  }, [open, clientOrganizationId])
+  }, [open, effectiveClientOrganizationId])
 
   const availableSlots =
     quota.kind === 'finite' ? Math.max(0, quota.limit - approvedCount) : null
@@ -110,7 +150,7 @@ export function ComplianceAddVendorModal({
     try {
       const domainsText = domains.join('\n')
       const res = await apiClient.createTprmVendorRequests({
-        clientOrganizationId,
+        clientOrganizationId: effectiveClientOrganizationId,
         domainsText,
       })
 
@@ -143,6 +183,22 @@ export function ComplianceAddVendorModal({
           </DialogDescription>
         </DialogHeader>
         <div className="min-h-0 flex-1 space-y-4 overflow-y-auto py-2 pr-1">
+          {showOrganizationPicker && pickerOptions.length > 0 && (
+            <div className="space-y-2">
+              <Label>Organization</Label>
+              <SearchableOrganizationSelect
+                value={pickedOrgId}
+                onValueChange={setPickedOrgId}
+                organizations={pickerOptions}
+                valueBy="id"
+                placeholder="Select an organization"
+                disabled={submitting}
+              />
+              <p className="text-xs text-muted-foreground">
+                Choose which client organization this vendor request applies to.
+              </p>
+            </div>
+          )}
           {/* {quota.kind === 'unknown' && !subsLoadFailed && (
             <p className="text-sm text-amber-600 dark:text-amber-400" role="status">
               No primary subscription was returned for this org (empty list). If it is only linked via
