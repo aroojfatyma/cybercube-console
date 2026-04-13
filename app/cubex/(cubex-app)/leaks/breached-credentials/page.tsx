@@ -21,6 +21,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { useToast } from "@/components/ui/use-toast"
 import { CubeXLeaksTabs } from "@/components/cubex-leaks-tabs"
+import { LeaksExportDialog, type LeakExportScope } from "@/components/leaks-export-dialog"
 import { useCurrentUserProfile } from "@/hooks/use-current-user-profile"
 import { useThreatHubUI } from "@/hooks/use-threat-hub-ui"
 import { useOrganizations } from "@/hooks/use-organizations"
@@ -32,6 +33,7 @@ import { breachService } from "../services/breach-service"
 import { BreachRecord } from "@/types/leaks"
 import { store } from "@/store"
 import { clearCacheByPattern } from "@/store/slices/apiCacheSlice"
+import { buildExportTimestamp, exportLeakRowsToXlsx } from "../utils/export-leaks"
 
 // Status mapping between UI and API
 const statusMap: Record<string, BreachRecord["status"]> = {
@@ -186,6 +188,9 @@ export default function BreachedCredentialsPage() {
   const [updatingStatusIds, setUpdatingStatusIds] = useState<Record<string, boolean>>({})
   const [isRefreshing, setIsRefreshing] = useState(false)
   const [refreshStatusText, setRefreshStatusText] = useState<string | null>(null)
+  const [isExportDialogOpen, setIsExportDialogOpen] = useState(false)
+  const [isExporting, setIsExporting] = useState(false)
+  const [exportScope, setExportScope] = useState<LeakExportScope>("current_view")
   
   const fetchingRef = useRef(false)
   const POLL_INTERVAL_MS = 3000
@@ -325,34 +330,25 @@ export default function BreachedCredentialsPage() {
     return Array.from(sources).sort()
   }, [availableSources, breachRecords])
 
-  // Filter and search logic with useMemo for performance
-  // Apply client-side filtering on the fetched page (server handles pagination)
-  const filteredData = useMemo(() => {
-    const sourceBreaches = breachRecords
-    
+  const filterAndSortBreaches = useCallback((sourceBreaches: BreachRecord[]) => {
     if (!sourceBreaches || sourceBreaches.length === 0) {
       return []
     }
-
     const searchLower = searchTerm.toLowerCase().trim()
     const hasSearch = searchLower.length > 0
 
-    // Apply search, status, and source filters
     const filtered = sourceBreaches.filter((record) => {
-      // Search filter - matches email, domain, source, or breach_id
       const matchesSearch = !hasSearch || 
         record.email.toLowerCase().includes(searchLower) ||
         record.domain.toLowerCase().includes(searchLower) ||
         record.source.toLowerCase().includes(searchLower) ||
         record.breach_id.toLowerCase().includes(searchLower)
       
-      // Status filter - map UI status to API status
       const matchesStatus = statusFilter === "all" || record.status === statusFilter
       
       return matchesSearch && matchesStatus
     })
 
-    // Sort filtered data
     const sorted = [...filtered]
     sorted.sort((a, b) => {
       let comparison = 0
@@ -389,7 +385,13 @@ export default function BreachedCredentialsPage() {
     })
     
     return sorted
-  }, [breachRecords, searchTerm, statusFilter, sortColumn, sortDirection])
+  }, [searchTerm, sortColumn, sortDirection, statusFilter])
+
+  // Filter and search logic with useMemo for performance
+  // Apply client-side filtering on the fetched page (server handles pagination)
+  const filteredData = useMemo(() => {
+    return filterAndSortBreaches(breachRecords)
+  }, [breachRecords, filterAndSortBreaches])
 
   const displayData = filteredData
 
@@ -404,6 +406,110 @@ export default function BreachedCredentialsPage() {
     setStatusFilter("all")
     setSourceFilter("all")
   }
+
+  const fetchBreachesPageForExport = useCallback(async (pageToFetch: number, limit: number) => {
+    return breachService.getBreaches({
+      orgId: useAllOrgReadMode ? undefined : orgsToFetch.join(","),
+      page: pageToFetch,
+      limit,
+      source: sourceFilter !== "all" ? sourceFilter : undefined,
+    })
+  }, [orgsToFetch, sourceFilter, useAllOrgReadMode])
+
+  const buildBreachExportRows = useCallback((records: BreachRecord[]) => {
+    return records.map((record) => ({
+      "Record ID": record.id,
+      "Breach ID": record.breach_id,
+      "Email": record.email ?? "",
+      "Password": record.password ?? "",
+      "Source": record.source ?? "",
+      "Domain": record.domain ?? "",
+      "Status": reverseStatusMap[record.status] ?? record.status,
+      "Date": record.date ?? "",
+    }))
+  }, [])
+
+  const handleExport = useCallback(async () => {
+    if (orgsToFetch.length === 0) {
+      toast({
+        title: "Export unavailable",
+        description: "No organizations are available to export.",
+        variant: "destructive",
+      })
+      return
+    }
+
+    setIsExporting(true)
+    try {
+      let rowsToExport: BreachRecord[] = []
+
+      if (exportScope === "current_view") {
+        rowsToExport = [...displayData]
+      } else {
+        const exportPageSize = 100
+        const firstPage = await fetchBreachesPageForExport(1, exportPageSize)
+        rowsToExport = [...firstPage.items]
+        const totalPagesForExport = Math.max(1, Math.ceil((firstPage.total ?? firstPage.items.length) / exportPageSize))
+
+        for (let pageNumber = 2; pageNumber <= totalPagesForExport; pageNumber += 1) {
+          const response = await fetchBreachesPageForExport(pageNumber, exportPageSize)
+          rowsToExport.push(...response.items)
+        }
+
+        rowsToExport = filterAndSortBreaches(rowsToExport)
+      }
+
+      if (rowsToExport.length === 0) {
+        toast({
+          title: "No data to export",
+          description: "There are no records matching the selected export scope.",
+        })
+        return
+      }
+
+      const headers = [
+        "Record ID",
+        "Breach ID",
+        "Email",
+        "Password",
+        "Source",
+        "Domain",
+        "Status",
+        "Date",
+      ]
+
+      const scopeSlug = exportScope === "current_view" ? "current-view" : "full-filtered-dataset"
+
+      await exportLeakRowsToXlsx({
+        rows: buildBreachExportRows(rowsToExport),
+        headers,
+        sheetName: "Breaches",
+        filename: `breached-credentials-${scopeSlug}-${buildExportTimestamp()}.xlsx`,
+      })
+
+      toast({
+        title: "Export ready",
+        description: `Exported ${rowsToExport.length} breached credential record${rowsToExport.length === 1 ? "" : "s"}.`,
+      })
+      setIsExportDialogOpen(false)
+    } catch (error) {
+      toast({
+        title: "Export failed",
+        description: error instanceof Error ? error.message : "Could not export breached credential records.",
+        variant: "destructive",
+      })
+    } finally {
+      setIsExporting(false)
+    }
+  }, [
+    buildBreachExportRows,
+    displayData,
+    exportScope,
+    fetchBreachesPageForExport,
+    filterAndSortBreaches,
+    orgsToFetch.length,
+    toast,
+  ])
 
   const handlePageInputChange = (value: string) => {
     setPageInput(value)
@@ -727,7 +833,7 @@ export default function BreachedCredentialsPage() {
               size="sm"
               variant="outline"
               className="bg-transparent"
-              onClick={() => toast({ title: "Export started", description: "Preparing breach report export." })}
+              onClick={() => setIsExportDialogOpen(true)}
             >
               <Download className="mr-2 h-4 w-4" />
               Export
@@ -745,6 +851,16 @@ export default function BreachedCredentialsPage() {
         )}
         <CubeXLeaksTabs />
       </div>
+      <LeaksExportDialog
+        open={isExportDialogOpen}
+        onOpenChange={setIsExportDialogOpen}
+        title="Export Breached Credentials"
+        description="Choose whether to export the current view or the full filtered dataset."
+        exportScope={exportScope}
+        onExportScopeChange={setExportScope}
+        isExporting={isExporting}
+        onConfirm={handleExport}
+      />
 
       <Card className="border-border/70 bg-card/70">
         <CardHeader className="space-y-2">

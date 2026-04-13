@@ -12,6 +12,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { useToast } from "@/components/ui/use-toast"
 import { CubeXLeaksTabs } from "@/components/cubex-leaks-tabs"
 import { Progress } from "@/components/ui/progress"
+import { LeaksExportDialog, type LeakExportScope } from "@/components/leaks-export-dialog"
 import { useCurrentUserProfile } from "@/hooks/use-current-user-profile"
 import { useThreatHubUI } from "@/hooks/use-threat-hub-ui"
 import { useOrganizations } from "@/hooks/use-organizations"
@@ -23,6 +24,7 @@ import { infostealerService } from "./services/infostealer-service"
 import { InfostealerLog, InfostealerType } from "@/types/leaks"
 import { store } from "@/store"
 import { clearCacheByPattern } from "@/store/slices/apiCacheSlice"
+import { buildExportTimestamp, exportLeakRowsToXlsx } from "./utils/export-leaks"
 
 
 const statusOptions = ["All Status", "New", "Investigating", "False Positive", "Mitigated"]
@@ -109,6 +111,10 @@ export default function LeaksPage() {
   const [drawerPasswordVisible, setDrawerPasswordVisible] = useState(false)
   const [updatingStatusIds, setUpdatingStatusIds] = useState<Record<string, boolean>>({})
   const [isRefreshing, setIsRefreshing] = useState(false)
+  const [isExportDialogOpen, setIsExportDialogOpen] = useState(false)
+  const [isExporting, setIsExporting] = useState(false)
+  const [exportScope, setExportScope] = useState<LeakExportScope>("current_view")
+  const [exportCategories, setExportCategories] = useState<InfostealerType[]>(["EMPLOYEE"])
   /** 0–100 when known, null = indeterminate. Set to 100 when job reports "finished". */
   const [populateProgress, setPopulateProgress] = useState<number | null>(null)
   /** Counts from status response (total, employees, thirdParty, customers) for progress display. */
@@ -479,6 +485,199 @@ export default function LeaksPage() {
     }
   }
 
+  const sortLogsForCurrentSettings = useCallback((inputLogs: InfostealerLog[]) => {
+    const sorted = [...inputLogs]
+
+    sorted.sort((a, b) => {
+      let comparison = 0
+
+      switch (sortColumn) {
+        case "ID": {
+          const idA = String(a.id || "").toLowerCase()
+          const idB = String(b.id || "").toLowerCase()
+          comparison = idA.localeCompare(idB)
+          break
+        }
+        case "URL": {
+          const urlA = (a.url || "").toLowerCase()
+          const urlB = (b.url || "").toLowerCase()
+          comparison = urlA.localeCompare(urlB)
+          break
+        }
+        case "Username": {
+          const usernameA = (a.username || "").toLowerCase()
+          const usernameB = (b.username || "").toLowerCase()
+          comparison = usernameA.localeCompare(usernameB)
+          break
+        }
+        case "Status": {
+          const statusA = (a.status || "").toLowerCase()
+          const statusB = (b.status || "").toLowerCase()
+          comparison = statusA.localeCompare(statusB)
+          break
+        }
+        case "Date": {
+          let dateA: Date
+          let dateB: Date
+
+          try {
+            dateA = a.date ? new Date(a.date) : new Date(0)
+          } catch {
+            dateA = new Date(0)
+          }
+
+          try {
+            dateB = b.date ? new Date(b.date) : new Date(0)
+          } catch {
+            dateB = new Date(0)
+          }
+
+          comparison = dateA.getTime() - dateB.getTime()
+          break
+        }
+      }
+
+      return sortDirection === "asc" ? comparison : -comparison
+    })
+
+    return sorted
+  }, [sortColumn, sortDirection])
+
+  const fetchInfostealerPageForExport = useCallback(async (type: InfostealerType, pageToFetch: number, limit: number) => {
+    const response = await infostealerService.getLogs({
+      type,
+      page: pageToFetch,
+      limit,
+      status: statusFilter,
+      search: debouncedSearch,
+      domain: domainFilter !== "all" ? domainFilter : undefined,
+      orgId: useAllOrgReadMode ? undefined : orgsToFetch.join(","),
+    })
+    return response
+  }, [debouncedSearch, domainFilter, orgsToFetch, statusFilter, useAllOrgReadMode])
+
+  const buildInfostealerExportRows = useCallback((items: InfostealerLog[]) => {
+    return items.map((log) => ({
+      "Record ID": String(log.id ?? ""),
+      "Leak ID": log.leakId ?? "",
+      "Category": reverseCategoryMap[log.type] ?? log.type,
+      "URL": log.url ?? "",
+      "Domain": getUrlDomain(log.url) === "N/A" ? "" : getUrlDomain(log.url),
+      "Username": log.username ?? "",
+      "Email": log.email ?? "",
+      "Password": log.password ?? "",
+      "Status": log.status ?? "",
+      "Date": log.date ?? "",
+      "Organization ID": log.org_id ?? "",
+    }))
+  }, [])
+
+  const handleExport = useCallback(async () => {
+    if (orgsToFetch.length === 0) {
+      toast({
+        title: "Export unavailable",
+        description: "No organizations are available to export.",
+        variant: "destructive",
+      })
+      return
+    }
+
+    setIsExporting(true)
+    try {
+      let rowsToExport: InfostealerLog[] = []
+
+      for (const exportCategory of exportCategories) {
+        let categoryRows: InfostealerLog[] = []
+
+        if (exportScope === "current_view") {
+          if (exportCategory === selectedCategory) {
+            categoryRows = sortLogsForCurrentSettings(logs)
+          } else {
+            const response = await fetchInfostealerPageForExport(exportCategory, page, pageSize)
+            categoryRows = sortLogsForCurrentSettings(response.items)
+          }
+        } else {
+          const exportPageSize = 100
+          const firstPage = await fetchInfostealerPageForExport(exportCategory, 1, exportPageSize)
+          categoryRows = [...firstPage.items]
+          const totalPagesForExport = Math.max(1, Math.ceil((firstPage.total ?? firstPage.items.length) / exportPageSize))
+
+          for (let pageNumber = 2; pageNumber <= totalPagesForExport; pageNumber += 1) {
+            const response = await fetchInfostealerPageForExport(exportCategory, pageNumber, exportPageSize)
+            categoryRows.push(...response.items)
+          }
+
+          categoryRows = sortLogsForCurrentSettings(categoryRows)
+        }
+
+        rowsToExport.push(...categoryRows)
+      }
+
+      if (rowsToExport.length === 0) {
+        toast({
+          title: "No data to export",
+          description: "There are no records matching the selected export scope.",
+        })
+        return
+      }
+
+      const headers = [
+        "Record ID",
+        "Leak ID",
+        "Category",
+        "URL",
+        "Domain",
+        "Username",
+        "Email",
+        "Password",
+        "Status",
+        "Date",
+        "Organization ID",
+      ]
+
+      const categorySlug =
+        exportCategories.length === categories.length
+          ? "selected-categories"
+          : exportCategories
+              .map((category) => (reverseCategoryMap[category] ?? category).toLowerCase().replace(/\s+/g, "-"))
+              .join("-")
+      const scopeSlug = exportScope === "current_view" ? "current-view" : "full-filtered-dataset"
+
+      await exportLeakRowsToXlsx({
+        rows: buildInfostealerExportRows(rowsToExport),
+        headers,
+        sheetName: "Infostealer",
+        filename: `infostealer-${categorySlug}-${scopeSlug}-${buildExportTimestamp()}.xlsx`,
+      })
+
+      toast({
+        title: "Export ready",
+        description: `Exported ${rowsToExport.length} infostealer record${rowsToExport.length === 1 ? "" : "s"}.`,
+      })
+      setIsExportDialogOpen(false)
+    } catch (error) {
+      toast({
+        title: "Export failed",
+        description: error instanceof Error ? error.message : "Could not export infostealer records.",
+        variant: "destructive",
+      })
+    } finally {
+      setIsExporting(false)
+    }
+  }, [
+    buildInfostealerExportRows,
+    exportCategories,
+    exportScope,
+    fetchInfostealerPageForExport,
+    logs,
+    orgsToFetch.length,
+    page,
+    pageSize,
+    selectedCategory,
+    sortLogsForCurrentSettings,
+    toast,
+  ])
+
   const getEmailDomain = (value?: string) => value?.split("@")[1] ?? "N/A"
   const getUrlDomain = (value?: string) => {
     if (!value) return "N/A"
@@ -625,66 +824,8 @@ export default function LeaksPage() {
 
   // Sort logs based on selected column and direction
   const sortedLogs = useMemo(() => {
-    let filtered = [...logs]
-
-    const sorted = [...filtered]
-    
-    sorted.sort((a, b) => {
-      let comparison = 0
-      
-      switch (sortColumn) {
-        case "ID": {
-          const idA = String(a.id || "").toLowerCase()
-          const idB = String(b.id || "").toLowerCase()
-          comparison = idA.localeCompare(idB)
-          break
-        }
-        case "URL": {
-          const urlA = (a.url || "").toLowerCase()
-          const urlB = (b.url || "").toLowerCase()
-          comparison = urlA.localeCompare(urlB)
-          break
-        }
-        case "Username": {
-          const usernameA = (a.username || "").toLowerCase()
-          const usernameB = (b.username || "").toLowerCase()
-          comparison = usernameA.localeCompare(usernameB)
-          break
-        }
-        case "Status": {
-          const statusA = (a.status || "").toLowerCase()
-          const statusB = (b.status || "").toLowerCase()
-          comparison = statusA.localeCompare(statusB)
-          break
-        }
-        case "Date": {
-          // Sort by date
-          let dateA: Date
-          let dateB: Date
-          
-          try {
-            dateA = a.date ? new Date(a.date) : new Date(0)
-          } catch {
-            dateA = new Date(0)
-          }
-          
-          try {
-            dateB = b.date ? new Date(b.date) : new Date(0)
-          } catch {
-            dateB = new Date(0)
-          }
-          
-          comparison = dateA.getTime() - dateB.getTime()
-          break
-        }
-      }
-      
-      // Apply sort direction
-      return sortDirection === "asc" ? comparison : -comparison
-    })
-    
-    return sorted
-  }, [logs, sortColumn, sortDirection])
+    return sortLogsForCurrentSettings(logs)
+  }, [logs, sortLogsForCurrentSettings])
 
   const displayLogs = sortedLogs
 
@@ -714,7 +855,14 @@ export default function LeaksPage() {
                 {isRefreshing ? "Populating…" : "Refresh"}
               </Button>
             )}
-            <Button variant="outline" className="bg-transparent">
+            <Button
+              variant="outline"
+              className="bg-transparent"
+              onClick={() => {
+                setExportCategories([selectedCategory])
+                setIsExportDialogOpen(true)
+              }}
+            >
               <Download className="w-4 h-4 mr-2" />
               Export
             </Button>
@@ -750,6 +898,22 @@ export default function LeaksPage() {
         )}
         <CubeXLeaksTabs />
       </div>
+      <LeaksExportDialog
+        open={isExportDialogOpen}
+        onOpenChange={setIsExportDialogOpen}
+        title="Export Infostealer"
+        description="Choose the category and export scope for the infostealer data."
+        exportScope={exportScope}
+        onExportScopeChange={setExportScope}
+        isExporting={isExporting}
+        onConfirm={handleExport}
+        categoryOptions={categories.map((category) => ({
+          value: category.id,
+          label: category.name,
+        }))}
+        selectedCategoryValues={exportCategories}
+        onSelectedCategoryValuesChange={(values) => setExportCategories(values as InfostealerType[])}
+      />
 
       <div className="grid gap-4 lg:grid-cols-3">
         {categories.map((category) => {
