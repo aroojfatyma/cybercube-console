@@ -681,8 +681,7 @@ export default function ThreatsHubPage() {
     return () => { cancelled = true }
   }, [])
   const isInternalUser = profileUserType != null && String(profileUserType).toLowerCase() === "internal"
-  const isClientUser = profileUserType != null && String(profileUserType).toLowerCase() === "client"
-  const canEditPreAuthRules = isClientUser
+  const canEditPreAuthRules = true
   const canEditIncident = isInternalUser
   const canChangeStatusOrSeverity = isInternalUser
   const canDeleteIncident = isInternalUser
@@ -843,10 +842,6 @@ export default function ThreatsHubPage() {
   const handlePreAuthRuleChange = useCallback(
     async (incidentType: string, preAuthorized: boolean) => {
       if (!preAuthOrgId) return
-      if (!canEditPreAuthRules) {
-        toast({ title: "Access required", description: "You do not have permission to edit rules." })
-        return
-      }
 
       const previousRules = preAuthRuleItems
       const optimisticRules = preAuthRuleItems.map((rule) =>
@@ -887,7 +882,7 @@ export default function ThreatsHubPage() {
         setSavingPreAuthIncidentType(null)
       }
     },
-    [canEditPreAuthRules, preAuthOrgId, preAuthRuleItems, toast, syncPreAuthRulesCache],
+    [preAuthOrgId, preAuthRuleItems, toast, syncPreAuthRulesCache],
   )
 
   // Update active screenshot when incident changes
@@ -4581,17 +4576,12 @@ export default function ThreatsHubPage() {
                         onCheckedChange={(value) => {
                           void handlePreAuthRuleChange(type, value)
                         }}
-                        disabled={!canEditPreAuthRules || isSaving || isLoadingPreAuthRules}
+                        disabled={isSaving || isLoadingPreAuthRules}
                       />
                     </div>
                   )
                 })}
               </div>
-              {!canEditPreAuthRules && (
-                <p className="text-xs text-muted-foreground">
-                  You have read-only access to pre-authorization rules.
-                </p>
-              )}
             </div>
           </div>
         </div>
