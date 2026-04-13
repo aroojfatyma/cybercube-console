@@ -40,13 +40,15 @@ import { apiClient } from "@/lib/api-client"
 import { extractArrayData } from "@/lib/api-utils"
 import { matchesSelectedOrganization } from "@/lib/cubex-org-ids"
 import { isCreditLimitError, isOrgSubscriptionCreditError } from "@/lib/credit-constants"
+import {
+  formatPlatformSourceLabel,
+  getPlatformSourceTheme,
+  normalizePlatformSource,
+} from "@/lib/platform-source"
 import { getAuthToken } from "@/lib/utils"
 import { useAppSelector } from "@/store/hooks"
 import {
   enablePreAuthorizationRules,
-  getPreAuthRules,
-  incidentTypeOptions,
-  PREAUTH_UPDATED_EVENT,
   PROMOTION_EVENT,
   getPromotedIncidents,
   setPreAuthRulesForOrg,
@@ -112,13 +114,14 @@ import {
   Paperclip,
   Search,
   SlidersHorizontal,
+  Link2,
   X,
 } from "lucide-react"
 
 // Helper functions and types are now imported from useThreats hook
 
 type ViewMode = "cards" | "table"
-type ColumnKey = "type" | "tags" | "created" | "severity" | "status"
+type ColumnKey = "platform" | "type" | "tags" | "created" | "severity" | "status"
 type DateFilterMode = "last24" | "last7" | "last30" | "last90" | "last365" | "custom"
 type BulkAction =
   | "reopen"
@@ -279,6 +282,52 @@ function formatIncidentType(value: string | null | undefined): string {
     .join(" ")
 }
 
+function PlatformSourceBadge({
+  platformSource,
+  showLabel = false,
+}: {
+  platformSource: string | null | undefined
+  showLabel?: boolean
+}) {
+  const normalized = normalizePlatformSource(platformSource)
+  const theme = getPlatformSourceTheme(normalized)
+
+  return (
+    <span
+      title={theme.label}
+      aria-label={`Platform source: ${theme.label}`}
+      className={`inline-flex items-center gap-1.5 rounded-full border px-2 py-1 text-[11px] font-semibold ${theme.className}`}
+    >
+      <span className="flex h-5 w-5 items-center justify-center rounded-full bg-background/70 text-[10px] font-bold uppercase">
+        {normalized === "unknown" ? <Link2 className="h-3 w-3" /> : theme.shortLabel}
+      </span>
+      {showLabel && <span>{theme.label}</span>}
+    </span>
+  )
+}
+
+type PreAuthorizationRule = {
+  incidentType: string
+  preAuthorized: boolean
+}
+
+function sanitizePreAuthorizationRules(rules: PreAuthorizationRule[]): PreAuthorizationRule[] {
+  return rules.filter(
+    (rule): rule is PreAuthorizationRule =>
+      Boolean(rule) &&
+      typeof rule.incidentType === "string" &&
+      rule.incidentType.trim().length > 0 &&
+      typeof rule.preAuthorized === "boolean",
+  )
+}
+
+function buildPreAuthorizationRulesMap(rules: PreAuthorizationRule[]): Record<string, boolean> {
+  return rules.reduce<Record<string, boolean>>((acc, rule) => {
+    acc[rule.incidentType] = rule.preAuthorized
+    return acc
+  }, {})
+}
+
 const DETECTION_SOURCE_OPTIONS = ["CyberCube", "Member Submitted"] as const
 
 function detectionSourceToApiReportedBy(value: string): string {
@@ -345,6 +394,7 @@ function getThreatsApiDateRange(
 }
 
 const columnOptions: Array<{ key: ColumnKey; label: string }> = [
+  { key: "platform", label: "Platform Source" },
   { key: "type", label: "Type" },
   { key: "tags", label: "Tags" },
   { key: "created", label: "Created At" },
@@ -471,6 +521,7 @@ export default function ThreatsHubPage() {
   const [severityFilter, setSeverityFilter] = useState("all")
   const [typeFilter, setTypeFilter] = useState("all")
   const [sourceFilter, setSourceFilter] = useState("all")
+  const [platformFilter, setPlatformFilter] = useState("all")
   const [dateFilterMode, setDateFilterMode] = useState<DateFilterMode>("last365")
   const [customStartDate, setCustomStartDate] = useState("")
   const [customEndDate, setCustomEndDate] = useState("")
@@ -499,6 +550,10 @@ export default function ThreatsHubPage() {
       nextParams.reportedBy = detectionSourceToApiReportedBy(sourceFilter)
     }
 
+    if (platformFilter !== "all") {
+      nextParams.platformSource = platformFilter
+    }
+
     if (debouncedAllOrgSearchQuery && !allOrgSearchLooksLikeId) {
       nextParams.matchedKeyword = debouncedAllOrgSearchQuery
     }
@@ -517,6 +572,7 @@ export default function ThreatsHubPage() {
     allOrgDateRange.createdAtStart,
     allOrgSearchLooksLikeId,
     debouncedAllOrgSearchQuery,
+    platformFilter,
     severityFilter,
     sourceFilter,
     statusFilter,
@@ -541,6 +597,7 @@ export default function ThreatsHubPage() {
   const [isDescriptionExpanded, setIsDescriptionExpanded] = useState(false)
   const [viewMode, setViewMode] = useState<ViewMode>("cards")
   const [visibleColumns, setVisibleColumns] = useState<Record<ColumnKey, boolean>>({
+    platform: true,
     type: true,
     tags: true,
     created: true,
@@ -549,7 +606,10 @@ export default function ThreatsHubPage() {
   })
   const [preAuthDrawerOpen, setPreAuthDrawerOpen] = useState(false)
   const [preAuthOrgId, setPreAuthOrgId] = useState<string>("")
-  const [preAuthRules, setPreAuthRules] = useState<Record<string, boolean>>({})
+  const [preAuthRuleItems, setPreAuthRuleItems] = useState<PreAuthorizationRule[]>([])
+  const [isLoadingPreAuthRules, setIsLoadingPreAuthRules] = useState(false)
+  const [preAuthRulesError, setPreAuthRulesError] = useState<string | null>(null)
+  const [savingPreAuthIncidentType, setSavingPreAuthIncidentType] = useState<string | null>(null)
   const [activeBulkAction, setActiveBulkAction] = useState<BulkAction | null>(null)
   const [isBulkActionSubmitting, setIsBulkActionSubmitting] = useState(false)
   const [bulkActionFormError, setBulkActionFormError] = useState<string | null>(null)
@@ -621,14 +681,18 @@ export default function ThreatsHubPage() {
     return () => { cancelled = true }
   }, [])
   const isInternalUser = profileUserType != null && String(profileUserType).toLowerCase() === "internal"
-  const canEditPreAuthRules = isInternalUser
+  const canEditPreAuthRules = true
   const canEditIncident = isInternalUser
   const canChangeStatusOrSeverity = isInternalUser
   const canDeleteIncident = isInternalUser
   const canShowActionButton = isInternalUser
+  const preAuthRules = useMemo(
+    () => buildPreAuthorizationRulesMap(preAuthRuleItems),
+    [preAuthRuleItems],
+  )
   const preAuthIncidentTypes = useMemo(
-    () => Array.from(new Set(incidentTypeOptions)),
-    [],
+    () => preAuthRuleItems.map((rule) => rule.incidentType),
+    [preAuthRuleItems],
   )
 
   // Default empty incident to prevent undefined errors
@@ -638,6 +702,7 @@ export default function ThreatsHubPage() {
     title: "No incident selected",
     summary: "",
     url: "",
+    platformSource: "unknown",
     organizationId: "",
     organizationName: "",
     severity: "Low",
@@ -736,16 +801,89 @@ export default function ThreatsHubPage() {
     setPreAuthOrgId(effectivePreAuthOrgId)
   }, [enablePreAuthorizationRules, preAuthDrawerOpen, effectivePreAuthOrgId])
 
+  const syncPreAuthRulesCache = useCallback((orgId: string, rules: PreAuthorizationRule[]) => {
+    setPreAuthRulesForOrg(orgId, buildPreAuthorizationRulesMap(rules))
+  }, [])
+
+  const loadPreAuthRules = useCallback(
+    async (orgId: string) => {
+      setIsLoadingPreAuthRules(true)
+      setPreAuthRulesError(null)
+      try {
+        const response = await apiClient.get<PreAuthorizationRule[]>(
+          `/organizations/${encodeURIComponent(orgId)}/threat-hub/pre-authorization-rules`,
+          undefined,
+          true,
+        )
+
+        if (response.error) {
+          throw new Error(response.error)
+        }
+
+        const nextRules = sanitizePreAuthorizationRules(extractArrayData(response))
+        setPreAuthRuleItems(nextRules)
+        syncPreAuthRulesCache(orgId, nextRules)
+      } catch (error) {
+        const message = error instanceof Error ? error.message : "Failed to load pre-authorization rules."
+        setPreAuthRuleItems([])
+        setPreAuthRulesError(message)
+      } finally {
+        setIsLoadingPreAuthRules(false)
+      }
+    },
+    [syncPreAuthRulesCache],
+  )
+
   useEffect(() => {
-    if (!enablePreAuthorizationRules || !preAuthOrgId) return
-    const loadRules = () => {
-      setPreAuthRules(getPreAuthRules(preAuthOrgId))
-    }
-    loadRules()
-    const handleUpdate = () => loadRules()
-    window.addEventListener(PREAUTH_UPDATED_EVENT, handleUpdate)
-    return () => window.removeEventListener(PREAUTH_UPDATED_EVENT, handleUpdate)
-  }, [preAuthOrgId])
+    if (!enablePreAuthorizationRules || !preAuthDrawerOpen || !preAuthOrgId) return
+    loadPreAuthRules(preAuthOrgId)
+  }, [enablePreAuthorizationRules, preAuthDrawerOpen, preAuthOrgId, loadPreAuthRules])
+
+  const handlePreAuthRuleChange = useCallback(
+    async (incidentType: string, preAuthorized: boolean) => {
+      if (!preAuthOrgId) return
+
+      const previousRules = preAuthRuleItems
+      const optimisticRules = preAuthRuleItems.map((rule) =>
+        rule.incidentType === incidentType ? { ...rule, preAuthorized } : rule,
+      )
+
+      setSavingPreAuthIncidentType(incidentType)
+      setPreAuthRulesError(null)
+      setPreAuthRuleItems(optimisticRules)
+
+      try {
+        const response = await apiClient.patch<PreAuthorizationRule[]>(
+          `/organizations/${encodeURIComponent(preAuthOrgId)}/threat-hub/pre-authorization-rules`,
+          {
+            rules: [{ incidentType, preAuthorized }],
+          },
+          undefined,
+          true,
+        )
+
+        if (response.error) {
+          throw new Error(response.error)
+        }
+
+        const nextRules = sanitizePreAuthorizationRules(extractArrayData(response))
+        setPreAuthRuleItems(nextRules)
+        syncPreAuthRulesCache(preAuthOrgId, nextRules)
+        toast({
+          title: "Rules updated",
+          description: `${formatIncidentType(incidentType)} updated for this organization.`,
+        })
+      } catch (error) {
+        const message = error instanceof Error ? error.message : "Failed to update pre-authorization rule."
+        setPreAuthRuleItems(previousRules)
+        setPreAuthRulesError(message)
+        toast({ title: "Update failed", description: message, variant: "destructive" })
+      } finally {
+        setSavingPreAuthIncidentType(null)
+      }
+    },
+    [preAuthOrgId, preAuthRuleItems, toast, syncPreAuthRulesCache],
+  )
 
   // Update active screenshot when incident changes
   useEffect(() => {
@@ -823,6 +961,14 @@ export default function ThreatsHubPage() {
     return ["all", ...Array.from(unique)]
   }, [incidentRows, sourceFilter])
 
+  const platformOptions = useMemo(() => {
+    const unique = new Set<string>(incidentRows.map((incident) => normalizePlatformSource(incident.platformSource)))
+    if (platformFilter !== "all") {
+      unique.add(platformFilter)
+    }
+    return ["all", ...Array.from(unique)]
+  }, [incidentRows, platformFilter])
+
   const hasClientOnlyAllOrganizationsFilter =
     isAllOrganizationsMode &&
     (
@@ -886,6 +1032,8 @@ export default function ThreatsHubPage() {
         isAllOrganizationsMode && supportsServerSourceFilter
           ? true
           : sourceFilter === "all" || incident.source === sourceFilter
+      const matchesPlatform =
+        platformFilter === "all" || normalizePlatformSource(incident.platformSource) === platformFilter
       const matchesOrganization =
         selectedOrganizations.length === 0 ||
         selectedOrgIds.includes(incident.organizationId) ||
@@ -907,6 +1055,7 @@ export default function ThreatsHubPage() {
         matchesSeverity &&
         matchesType &&
         matchesSource &&
+        matchesPlatform &&
         matchesOrganization &&
         matchesDate
       )
@@ -920,6 +1069,7 @@ export default function ThreatsHubPage() {
     severityFilter,
     typeFilter,
     sourceFilter,
+    platformFilter,
     dateFilterMode,
     customStartDate,
     customEndDate,
@@ -975,6 +1125,7 @@ export default function ThreatsHubPage() {
     severityFilter,
     typeFilter,
     sourceFilter,
+    platformFilter,
     dateFilterMode,
     customStartDate,
     customEndDate,
@@ -1499,6 +1650,7 @@ export default function ThreatsHubPage() {
           organizationName: selectedIncident.organizationName || "Organization",
           incidentUrl: selectedIncident.url || "",
           incidentType: selectedIncident.type || "",
+          platformSource: selectedIncident.platformSource || "unknown",
           incidentStatus: selectedIncident.status || "",
           incidentDate: selectedIncident.added || "",
           severity: selectedIncident.severity || "",
@@ -2316,6 +2468,7 @@ export default function ThreatsHubPage() {
                     title: inc.title,
                     summary: inc.summary,
                     url: inc.url,
+                    platformSource: inc.platformSource,
                     type: inc.type,
                     severity: inc.severity,
                     status: inc.status,
@@ -2466,6 +2619,18 @@ export default function ThreatsHubPage() {
                   ))}
                 </SelectContent>
               </Select>
+              <Select value={platformFilter} onValueChange={setPlatformFilter}>
+                <SelectTrigger className="h-9 min-w-[170px]">
+                  <SelectValue placeholder="Platform source" />
+                </SelectTrigger>
+                <SelectContent>
+                  {platformOptions.map((platform) => (
+                    <SelectItem key={`platform-${platform}`} value={platform}>
+                      {platform === "all" ? "All Platforms" : formatPlatformSourceLabel(platform)}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
               <Select
                 value={dateFilterMode}
                 onValueChange={(value) => setDateFilterMode(value as DateFilterMode)}
@@ -2573,6 +2738,7 @@ export default function ThreatsHubPage() {
             {severityFilter !== "all" && <Badge variant="outline">Severity: {severityFilter}</Badge>}
             {typeFilter !== "all" && <Badge variant="outline">Category: {formatIncidentType(typeFilter)}</Badge>}
             {sourceFilter !== "all" && <Badge variant="outline">Source: {sourceFilter}</Badge>}
+            {platformFilter !== "all" && <Badge variant="outline">Platform: {formatPlatformSourceLabel(platformFilter)}</Badge>}
             {dateFilterMode === "custom" && (customStartDate || customEndDate) && (
               <Badge variant="outline">
                 Date: {customStartDate || "Any"} → {customEndDate || "Any"}
@@ -2694,12 +2860,18 @@ export default function ThreatsHubPage() {
                             </div>
                           </div>
 
-                          <div className="grid gap-2 sm:grid-cols-4">
+                          <div className="grid gap-2 sm:grid-cols-5">
                             <div className="rounded-md border border-border/50 bg-muted/5 px-3 py-2">
                               <p className="text-[11px] uppercase tracking-wide text-muted-foreground">Created At</p>
                               <p className="mt-1 text-xs font-semibold text-foreground">
                                 {formatLocalDateTime(incident.added)}
                               </p>
+                            </div>
+                            <div className="rounded-md border border-border/50 bg-muted/5 px-3 py-2">
+                              <p className="text-[11px] uppercase tracking-wide text-muted-foreground">Platform</p>
+                              <div className="mt-1">
+                                <PlatformSourceBadge platformSource={incident.platformSource} showLabel />
+                              </div>
                             </div>
                             <div className="rounded-md border border-border/50 bg-muted/5 px-3 py-2">
                               <p className="text-[11px] uppercase tracking-wide text-muted-foreground">Type</p>
@@ -2751,6 +2923,7 @@ export default function ThreatsHubPage() {
                         </TableHead>
                         <TableHead>Incident ID</TableHead>
                         <TableHead>URL</TableHead>
+                        {visibleColumns.platform && <TableHead>Platform</TableHead>}
                         {visibleColumns.type && <TableHead>Type</TableHead>}
                         {visibleColumns.tags && <TableHead>Tags</TableHead>}
                         {visibleColumns.severity && <TableHead>Severity</TableHead>}
@@ -2819,6 +2992,11 @@ export default function ThreatsHubPage() {
                               </div>
                             )}
                           </TableCell>
+                          {visibleColumns.platform && (
+                            <TableCell>
+                              <PlatformSourceBadge platformSource={incident.platformSource} showLabel />
+                            </TableCell>
+                          )}
                           {visibleColumns.type && <TableCell>{formatIncidentType(incident.type)}</TableCell>}
                           {visibleColumns.tags && (
                             <TableCell className="max-w-[260px]">
@@ -3034,6 +3212,7 @@ export default function ThreatsHubPage() {
                 <div className="grid gap-3 sm:grid-cols-2">
                   {[
                     { label: "Incident type", value: formatIncidentType(selectedIncident.type) },
+                    { label: "Platform source", value: formatPlatformSourceLabel(selectedIncident.platformSource) },
                     { label: "Detection source", value: selectedIncident.source },
                     { label: "Created", value: formatLocalDateTime(selectedIncident.added) },
                     { label: "Last modified", value: formatLocalDateTime(selectedIncident.modified) },
@@ -4363,15 +4542,31 @@ export default function ThreatsHubPage() {
               </div>
 
               <div className="space-y-2">
-                {preAuthIncidentTypes.map((type) => {
+                {isLoadingPreAuthRules && (
+                  <div className="rounded-lg border border-border/70 bg-muted/10 px-3 py-4 text-sm text-muted-foreground">
+                    Loading pre-authorization rules...
+                  </div>
+                )}
+                {!isLoadingPreAuthRules && preAuthRulesError && (
+                  <div className="rounded-lg border border-destructive/40 bg-destructive/5 px-3 py-4 text-sm text-destructive">
+                    {preAuthRulesError}
+                  </div>
+                )}
+                {!isLoadingPreAuthRules && !preAuthRulesError && preAuthIncidentTypes.length === 0 && (
+                  <div className="rounded-lg border border-border/70 bg-muted/10 px-3 py-4 text-sm text-muted-foreground">
+                    No pre-authorization rule types were returned for this organization.
+                  </div>
+                )}
+                {!isLoadingPreAuthRules && !preAuthRulesError && preAuthIncidentTypes.map((type) => {
                   const enabled = preAuthRules[type] ?? false
+                  const isSaving = savingPreAuthIncidentType === type
                   return (
                     <div
                       key={type}
                       className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border/70 bg-muted/10 px-3 py-2"
                     >
                       <div>
-                        <p className="text-sm font-semibold text-foreground">{type}</p>
+                        <p className="text-sm font-semibold text-foreground">{formatIncidentType(type)}</p>
                         <p className="text-xs text-muted-foreground">
                           Starts as: {enabled ? "Work In Progress" : "Awaiting Feedback"}
                         </p>
@@ -4379,27 +4574,14 @@ export default function ThreatsHubPage() {
                       <Switch
                         checked={enabled}
                         onCheckedChange={(value) => {
-                          if (!preAuthOrgId) return
-                          if (!canEditPreAuthRules) {
-                            toast({ title: "Access required", description: "You do not have permission to edit rules." })
-                            return
-                          }
-                          const nextRules = { ...preAuthRules, [type]: value }
-                          setPreAuthRules(nextRules)
-                          setPreAuthRulesForOrg(preAuthOrgId, nextRules)
-                          toast({ title: "Rules updated", description: `${type} updated for this organization.` })
+                          void handlePreAuthRuleChange(type, value)
                         }}
-                        disabled={!canEditPreAuthRules}
+                        disabled={isSaving || isLoadingPreAuthRules}
                       />
                     </div>
                   )
                 })}
               </div>
-              {!canEditPreAuthRules && (
-                <p className="text-xs text-muted-foreground">
-                  You have read-only access to pre-authorization rules.
-                </p>
-              )}
             </div>
           </div>
         </div>
