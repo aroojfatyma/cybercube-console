@@ -10,6 +10,7 @@ export type PulseMetric = {
   radius?: number
   glowColor: string
   href?: string
+  emphasize?: boolean
 }
 
 type BrandThreatPulseProps = {
@@ -34,32 +35,44 @@ function MetricBadge({
   stacked: boolean
 }) {
   const [isHovered, setIsHovered] = useState(false)
+  const shouldAnimate = Boolean(metric.emphasize) && !isHovered
   const badge = (
     <div
       className={`group relative w-full border bg-card/65 backdrop-blur-[2px] transition-all duration-300 hover:scale-[1.04] ${
         stacked ? "rounded-2xl px-2.5 py-2.5 min-h-[74px]" : "rounded-xl px-2.5 py-2 sm:px-3 sm:py-2.5"
       } ${
         align === "left" ? "2xl:hover:-translate-x-1" : "2xl:hover:translate-x-1"
-      }`}
+      } ${shouldAnimate ? "cubex-awaiting-breathe" : ""}`}
       onMouseEnter={() => setIsHovered(true)}
       onMouseLeave={() => setIsHovered(false)}
       style={{
+        ["--awaiting-glow-soft" as string]: `${metric.glowColor}4a`,
+        ["--awaiting-glow-medium" as string]: `${metric.glowColor}66`,
+        ["--awaiting-glow-strong" as string]: `${metric.glowColor}8a`,
         borderColor: `${metric.glowColor}80`,
         boxShadow: isHovered
           ? `0 0 0 1px ${metric.glowColor}cc, 0 0 12px 1px ${metric.glowColor}40`
+          : shouldAnimate
+            ? `0 0 0 1px ${metric.glowColor}42, 0 0 16px 0 ${metric.glowColor}18`
           : "none",
       }}
     >
       {stacked ? (
         <div className="flex min-h-[52px] flex-col items-center justify-center text-center">
-          <div className="text-lg font-semibold leading-none tracking-tight" style={{ color: metric.glowColor }}>
+          <div
+            className={`text-lg font-semibold leading-none tracking-tight ${shouldAnimate ? "cubex-awaiting-value" : ""}`}
+            style={{ color: metric.glowColor }}
+          >
             {metric.value}
           </div>
           <div className="mt-1 text-[11px] leading-tight text-muted-foreground font-medium whitespace-normal">{metric.label}</div>
         </div>
       ) : (
         <div className={`flex items-center gap-3 ${align === "right" ? "flex-row-reverse text-right" : "text-left"}`}>
-          <div className="text-2xl font-semibold leading-none tracking-tight" style={{ color: metric.glowColor }}>
+          <div
+            className={`text-2xl font-semibold leading-none tracking-tight ${shouldAnimate ? "cubex-awaiting-value" : ""}`}
+            style={{ color: metric.glowColor }}
+          >
             {metric.value}
           </div>
           <div className="text-xs leading-tight text-muted-foreground font-medium whitespace-normal">{metric.label}</div>
@@ -113,11 +126,12 @@ export function BrandThreatPulse({ metrics }: BrandThreatPulseProps) {
   }, [])
 
   return (
-    <div
-      className={`relative mx-auto flex h-full min-h-[clamp(460px,62vh,760px)] w-full max-w-[1040px] flex-col justify-center overflow-visible px-1 sm:px-2 lg:px-3 ${
-        isSidebarOpen ? "pt-8 sm:pt-10" : ""
-      }`}
-    >
+    <>
+      <div
+        className={`relative mx-auto flex h-full min-h-[clamp(460px,62vh,760px)] w-full max-w-[1040px] flex-col justify-center overflow-visible px-1 sm:px-2 lg:px-3 ${
+          isSidebarOpen ? "pt-8 sm:pt-10" : ""
+        }`}
+      >
       <div className="relative mx-auto mb-3 flex aspect-square w-full max-w-[180px] items-center justify-center sm:mb-4 sm:max-w-[210px] lg:max-w-[220px]">
         <div className="absolute h-[100%] w-[100%] rounded-full border border-[#7C5BC8]/20" />
         <div className="absolute h-[82%] w-[82%] rounded-full border border-[#7C5BC8]/18" />
@@ -155,24 +169,74 @@ export function BrandThreatPulse({ metrics }: BrandThreatPulseProps) {
         </div>
       </div>
 
-      <div className="relative w-full">
-        <div className="pointer-events-none absolute left-1/2 -top-2 hidden h-6 w-px -translate-x-1/2 bg-gradient-to-b from-[#7C5BC8]/55 to-transparent 2xl:block" />
-        <div className="pointer-events-none absolute left-1/2 top-4 hidden h-px w-[58%] -translate-x-1/2 bg-gradient-to-r from-transparent via-[#7C5BC8]/30 to-transparent 2xl:block" />
+        <div className="relative w-full">
+          <div className="pointer-events-none absolute left-1/2 -top-2 hidden h-6 w-px -translate-x-1/2 bg-gradient-to-b from-[#7C5BC8]/55 to-transparent 2xl:block" />
+          <div className="pointer-events-none absolute left-1/2 top-4 hidden h-px w-[58%] -translate-x-1/2 bg-gradient-to-r from-transparent via-[#7C5BC8]/30 to-transparent 2xl:block" />
 
-        <div className="grid grid-cols-1 gap-2.5 sm:gap-3 md:grid-cols-2 lg:gap-6">
-          <div className="flex flex-col gap-2.5 sm:gap-3 lg:gap-3.5">
-            {left.map((metric) => (
-              <MetricBadge key={metric.label} metric={metric} align="left" stacked={shouldStackMetricContent} />
-            ))}
-          </div>
+          <div className="grid grid-cols-1 gap-2.5 sm:gap-3 md:grid-cols-2 lg:gap-6">
+            <div className="flex flex-col gap-2.5 sm:gap-3 lg:gap-3.5">
+              {left.map((metric) => (
+                <MetricBadge key={metric.label} metric={metric} align="left" stacked={shouldStackMetricContent} />
+              ))}
+            </div>
 
-          <div className="flex flex-col gap-2.5 sm:gap-3 lg:gap-3.5">
-            {right.map((metric) => (
-              <MetricBadge key={metric.label} metric={metric} align="right" stacked={shouldStackMetricContent} />
-            ))}
+            <div className="flex flex-col gap-2.5 sm:gap-3 lg:gap-3.5">
+              {right.map((metric) => (
+                <MetricBadge key={metric.label} metric={metric} align="right" stacked={shouldStackMetricContent} />
+              ))}
+            </div>
           </div>
         </div>
       </div>
-    </div>
+      <style jsx global>{`
+        .cubex-awaiting-breathe {
+          animation: cubexAwaitingBreathe 2s ease-in-out infinite;
+          transform-origin: center;
+          will-change: transform, box-shadow, opacity;
+        }
+
+        .cubex-awaiting-value {
+          animation: cubexAwaitingValue 4.1s ease-in-out infinite;
+          will-change: transform, opacity;
+        }
+
+        @keyframes cubexAwaitingBreathe {
+          0%,
+          100% {
+            transform: translateY(0) scale(1);
+            opacity: 1;
+            box-shadow:
+              0 0 0 1px var(--awaiting-glow-soft),
+              0 0 12px 0 var(--awaiting-glow-soft);
+          }
+          50% {
+            transform: translateY(-1px) scale(1.018);
+            opacity: 0.985;
+            box-shadow:
+              0 0 0 1px var(--awaiting-glow-medium),
+              0 0 22px 1px var(--awaiting-glow-strong);
+          }
+        }
+
+        @keyframes cubexAwaitingValue {
+          0%,
+          100% {
+            transform: scale(1);
+            opacity: 1;
+          }
+          50% {
+            transform: scale(1.04);
+            opacity: 0.94;
+          }
+        }
+
+        @media (prefers-reduced-motion: reduce) {
+          .cubex-awaiting-breathe,
+          .cubex-awaiting-value {
+            animation: none !important;
+          }
+        }
+      `}</style>
+    </>
   )
 }
