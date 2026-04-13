@@ -65,7 +65,7 @@ function getUserInitials(user: any | null): string {
 
 const EASM_PRODUCT = "EASM" as const
 
-/** Module keys that show " (Soon)" for client users only */
+/** Module keys that show "Soon" for client users only (TPRM uses subscription module `vendor_risk` instead) */
 const SOON_MODULE_KEYS = new Set([
   "technologies",
   "remediation",
@@ -73,7 +73,6 @@ const SOON_MODULE_KEYS = new Set([
   "dns_monitoring",
   "defacement_monitoring",
   "emerging_risks",
-  "vendor_risk",
   "compliance",
   "risk_reports",
   "reporting",

@@ -1,155 +1,4 @@
-'use client'
-
-import { useCallback, useEffect, useMemo, useState } from 'react'
-import Link from 'next/link'
-import { NavSidebar } from '@/components/nav-sidebar'
-import { TopHeader } from '@/components/top-header'
-import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
-import { Badge } from '@/components/ui/badge'
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select'
-import {
-  Plus,
-  Eye,
-  AlertTriangle,
-  Activity,
-  Users,
-  Shield,
-  ShieldCheck,
-  Search,
-  Building2,
-  BarChart3,
-  PieChart as PieChartIcon,
-  Radio,
-  ChevronRight,
-  Link2,
-} from 'lucide-react'
-import { ComplianceSecurityGauge } from '@/components/compliance/security-gauge'
-import { ComplianceRiskCategoryChart } from '@/components/compliance/risk-category-chart'
-import { ComplianceRiskTierPie } from '@/components/compliance/risk-tier-pie'
-import { ComplianceExposureCards } from '@/components/compliance/exposure-cards'
-import { ComplianceKpiSparklineCard } from '@/components/compliance/kpi-sparkline-card'
-import { ComplianceAddVendorModal } from '@/components/compliance/add-vendor-modal'
-import { TprmVendorRequestsDialog } from '@/components/tprm/vendor-requests-dialog'
-import { VendorRiskDashboardSkeleton } from '@/components/tprm/vendor-risk-skeletons'
-import { Skeleton } from '@/components/ui/skeleton'
-import { apiClient } from '@/lib/api-client'
-import type {
-  TprmDashboardResponse,
-  TprmOrganizationVendor,
-  TprmRiskTier,
-  TprmVendorMetricsOrg,
-} from '@/lib/tprm-types'
-import { useCurrentUserProfile } from '@/hooks/use-current-user-profile'
-import { useCubeSightUI } from '@/hooks/use-cubesight-ui'
-import { useOrganizations } from '@/hooks/use-organizations'
-import { buildCubeSightNumericOrgScope } from '@/lib/cubesight-org-scope'
-import { securityScoreBand } from '@/lib/tprm-vendor-ui'
-import { cn } from '@/lib/utils'
-import { toast } from 'sonner'
-
-const TOAST_ID_VENDOR_RISK_FETCH = 'vendor-risk-fetch'
-const TOAST_ID_VENDOR_RISK_BG_FETCH = 'vendor-risk-bg-fetch'
-const TOAST_ID_VENDOR_RISK_ORG = 'vendor-risk-org-scope'
-
-const TIER_OPTIONS: Array<{ id: 'all' | TprmRiskTier; label: string }> = [
-  { id: 'all', label: 'All tiers' },
-  { id: 'Critical', label: 'Critical' },
-  { id: 'High', label: 'High' },
-  { id: 'Medium', label: 'Medium' },
-  { id: 'Low', label: 'Low' },
-]
-
-function pickOrgScore(org: TprmVendorMetricsOrg): number | null {
-  if (!org) return null
-  const raw = (org as { easm_org_score?: number | string | null; easmOrgScore?: number | null }).easm_org_score
-  const alt = (org as { easmOrgScore?: number | null }).easmOrgScore
-  const n = raw != null ? Number(raw) : alt != null ? Number(alt) : NaN
-  return Number.isFinite(n) ? n : null
-}
-
-function pickIndustry(org: TprmVendorMetricsOrg): string {
-  if (!org) return 'N/A'
-  const ind = (org as { industry?: string | string[] | null }).industry
-  if (Array.isArray(ind)) {
-    const s = ind.filter(Boolean).join(', ')
-    return s || 'N/A'
-  }
-  if (typeof ind === 'string' && ind.trim()) return ind
-  return 'N/A'
-}
-
-function vendorMetricsOrg(row: TprmOrganizationVendor): TprmVendorMetricsOrg {
-  return row.vendorOrganization ?? row.clientOrganization ?? null
-}
-
-function vendorDisplayName(row: TprmOrganizationVendor): string {
-  const n = row.vendorOrganization?.brandName
-  if (typeof n === 'string' && n.trim()) return n.trim()
-  return row.vendorDomain
-}
-
-function scoreBadgeClass(score: number | null) {
-  if (score == null) return 'bg-muted/80 text-muted-foreground border-border/80'
-  if (score > 80) return 'bg-emerald-500/15 text-emerald-700 border-emerald-500/25 dark:text-emerald-400'
-  if (score > 50) return 'bg-amber-500/15 text-amber-800 border-amber-500/25 dark:text-amber-400'
-  return 'bg-destructive/15 text-destructive border-destructive/25'
-}
-
-function portfolioSecurityBand(score: number): {
-  label: string
-  meterClass: string
-  badgeClass: string
-} {
-  if (score >= 80) {
-    return {
-      label: 'Strong',
-      meterClass: 'from-emerald-500 via-emerald-400 to-teal-600',
-      badgeClass: 'border-emerald-500/35 bg-emerald-500/10 text-emerald-800 dark:text-emerald-300',
-    }
-  }
-  if (score >= 60) {
-    return {
-      label: 'Moderate',
-      meterClass: 'from-amber-400 via-amber-500 to-orange-500',
-      badgeClass: 'border-amber-500/35 bg-amber-500/10 text-amber-900 dark:text-amber-300',
-    }
-  }
-  if (score >= 40) {
-    return {
-      label: 'Weak',
-      meterClass: 'from-orange-500 to-red-600',
-      badgeClass: 'border-orange-500/35 bg-orange-500/10 text-orange-800 dark:text-orange-300',
-    }
-  }
-  return {
-    label: 'Critical',
-    meterClass: 'from-red-600 to-destructive',
-    badgeClass: 'border-destructive/40 bg-destructive/10 text-destructive',
-  }
-}
-
-function tierSelectClass(tier: TprmRiskTier) {
-  switch (tier) {
-    case 'Low':
-      return 'bg-emerald-500/10 text-emerald-700 border-emerald-500/20 dark:text-emerald-400'
-    case 'Medium':
-      return 'bg-amber-500/10 text-amber-800 border-amber-500/20 dark:text-amber-400'
-    case 'High':
-      return 'bg-destructive/10 text-destructive border-destructive/20'
-    case 'Critical':
-      return 'bg-destructive/15 text-destructive border-destructive/30'
-    default:
-      return ''
-  }
-}
+import { TprmModulePlaceholder } from "@/components/tprm/tprm-module-placeholder"
 
 export default function VendorRiskPage() {
   const { selectedOrganizations: selectedOrgIds } = useCubeSightUI()
@@ -196,10 +45,22 @@ export default function VendorRiskPage() {
   }, [selectionUnresolved, shouldShowVendorOrgPicker, organizationsForVendorModal])
   const addVendorInitialOrgNumericId = useMemo(() => {
     if (selectionUnresolved || organizationsForVendorModal.length === 0) return null
-    const o = organizationsForVendorModal[0]
-    const n = o.numericId ?? Number(o.id)
-    return Number.isFinite(n) && n >= 1 ? n : null
-  }, [selectionUnresolved, organizationsForVendorModal])
+    const resolveNumeric = (org: (typeof organizations)[number]) => {
+      const n = org.numericId ?? Number(org.id)
+      return Number.isFinite(n) && n >= 1 ? n : null
+    }
+    if (organizationsForVendorModal.length === 1) {
+      return resolveNumeric(organizationsForVendorModal[0])
+    }
+    if (selectedOrgIds.length > 0) {
+      for (const sid of selectedOrgIds) {
+        const org = organizationsForVendorModal.find((o) => (o.numericId ?? Number(o.id)) === sid)
+        const n = org ? resolveNumeric(org) : null
+        if (n != null) return n
+      }
+    }
+    return resolveNumeric(organizationsForVendorModal[0])
+  }, [selectionUnresolved, organizationsForVendorModal, selectedOrgIds])
 
   const [dashboard, setDashboard] = useState<TprmDashboardResponse | null>(null)
   const [vendors, setVendors] = useState<TprmOrganizationVendor[]>([])
