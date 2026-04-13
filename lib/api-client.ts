@@ -4,9 +4,32 @@
  */
 
 import { getApiUrl } from './api-config'
+import type {
+  OrganizationSecurityScoreHistoryPoint,
+  TprmDashboardResponse,
+  TprmOrganizationVendor,
+  TprmVendorDetailsResponse,
+  TprmVendorRequest,
+} from './tprm-types'
+import {
+  normalizeTprmDashboard,
+  normalizeTprmOrganizationVendor,
+  normalizeTprmOrganizationVendorList,
+  normalizeTprmVendorDetails,
+  normalizeTprmVendorRequest,
+  normalizeTprmVendorRequestList,
+} from './tprm-normalize'
 import { store } from '@/store'
 import { setToken, clearAuth } from '@/store/slices/authSlice'
-import { setPendingRequest, removePendingRequest, selectIsPending, selectCachedData, selectIsCacheStale, setCache } from '@/store/slices/apiCacheSlice'
+import {
+  setPendingRequest,
+  removePendingRequest,
+  selectIsPending,
+  selectCachedData,
+  selectIsCacheStale,
+  setCache,
+  clearCacheByPattern,
+} from '@/store/slices/apiCacheSlice'
 import { getCacheDuration, getStaleDuration } from './cache-config'
 import { generateCacheKey, isCacheValid, isCacheStale } from './cache-utils'
 
@@ -14,6 +37,44 @@ import { generateCacheKey, isCacheValid, isCacheStale } from './cache-utils'
 // This Map is used for request deduplication
 const pendingRequestPromises = new Map<string, Promise<any>>()
 const refreshPromises = new Map<string, Promise<any>>() // Background refresh promises
+
+/** Drop Redux GET cache for TPRM after writes so the next read always misses (belt-and-suspenders with NO_CACHE). */
+function invalidateTprmApiCache(): void {
+  try {
+    store.dispatch(clearCacheByPattern({ pattern: 'tprm' }))
+  } catch {
+    /* ignore */
+  }
+}
+
+/**
+ * drp-be `/tprm` accepts multiple client org ids as either:
+ * - comma in one value: `clientOrganizationId=1%2C2`, or
+ * - repeated keys (the `&` between pairs): `clientOrganizationId=1&clientOrganizationId=2`
+ *
+ * Controllers use `split(',')` on each string and flatten arrays (`tprm.controller.ts`, `TprmDashboardGetQueryDto`).
+ * We use `append` so the wire format matches the repeated-key branch.
+ */
+function appendTprmClientOrganizationQuery(params: URLSearchParams, ids: number[]): void {
+  const seen = new Set<number>()
+  for (const id of ids) {
+    if (Number.isInteger(id) && id >= 1 && !seen.has(id)) {
+      seen.add(id)
+      params.append('clientOrganizationId', String(id))
+    }
+  }
+}
+
+/** Repeated `vendorIds` matches drp-be TprmDashboardGetQueryDto (comma-separated also accepted server-side). */
+function appendTprmVendorIdsQuery(params: URLSearchParams, vendorIds: number[]): void {
+  const seen = new Set<number>()
+  for (const id of vendorIds) {
+    if (Number.isInteger(id) && id >= 1 && !seen.has(id)) {
+      seen.add(id)
+      params.append('vendorIds', String(id))
+    }
+  }
+}
 
 export interface ApiResponse<T = any> {
   data?: T
@@ -400,7 +461,7 @@ class ApiClient {
     }
 
     // Handle organization ID (opt-in when skipOrgId=false)
-    // Skip org_id for auth-related endpoints
+    // Skip organization_id for auth-related endpoints
     const isAuthEndpoint = endpoint.startsWith('/auth/') || 
                            endpoint.startsWith('/api/auth/') ||
                            endpoint.startsWith('/api/login') ||
@@ -408,80 +469,81 @@ class ApiClient {
                            endpoint.includes('/auth/totp')
     
     const shouldSkipOrgId = skipOrgId || isAuthEndpoint
-    const orgId = shouldSkipOrgId ? null : this.getCurrentOrgId()
+    const rawOrgId = shouldSkipOrgId ? null : this.getCurrentOrgId()
+    // Backend expects organization_id as numeric id only (not org_id string). Only use when value is numeric.
+    const orgId = rawOrgId != null && /^\d+$/.test(String(rawOrgId).trim()) ? String(rawOrgId).trim() : null
 
-    // Add org_id to query parameters for GET requests
-    // Skip org_id for organizations endpoints (to get all organizations)
+    // Add organization_id to query parameters for GET requests
     const isOrganizationsEndpoint = endpoint === '/organizations' || 
                                     endpoint.startsWith('/organizations/') ||
                                     url.includes('/organizations') && !url.includes('/organizations/threats') && !url.includes('/organizations/incidents')
-    if (orgId && (method === 'GET' || !method) && !isOrganizationsEndpoint) {
+    const isNotificationsEndpoint = endpoint.startsWith('/notifications')
+    if (orgId && (method === 'GET' || !method) && !isOrganizationsEndpoint && !isNotificationsEndpoint) {
       const separator = url.includes('?') ? '&' : '?'
-      url = `${url}${separator}org_id=${encodeURIComponent(orgId)}`
+      url = `${url}${separator}organization_id=${encodeURIComponent(orgId)}`
     }
     
     // Create cache key for request deduplication (only for GET requests)
     // Do this AFTER URL is fully constructed with query params
     const cacheKey = method === 'GET' ? `${method}:${url}` : null
-    
-    // Check for pending request (deduplication)
+    const endpointForCachePolicy = cacheKey ? cacheKey.split('?')[0].replace(/^GET:/, '') : ''
+    const skipClientResponseCache =
+      cacheKey != null && getCacheDuration(endpointForCachePolicy) === 0
+
+    // Check for pending request (deduplication) — always for GET
     if (cacheKey) {
-      // Check if there's already a pending promise (outside Redux)
       const existingPromise = pendingRequestPromises.get(cacheKey)
       if (existingPromise) {
-        // Return existing pending request
         return existingPromise
       }
-      
-      // Check for cached data
-      const cachedData = selectCachedData(cacheKey)(store.getState())
-      
-      if (cachedData) {
-        // Check if stale and trigger background refresh (stale-while-revalidate)
-        const isStale = selectIsCacheStale(cacheKey)(store.getState())
-        
-        if (isStale && !refreshPromises.has(cacheKey)) {
-          // Start background refresh without blocking
-          const refreshPromise = this.requestWithRetry<T>(
-            url,
-            {
-              ...options,
-              headers,
-              body,
-            },
-            MAX_RETRIES
-          ).then((response) => {
-            if (response.data && !response.error) {
-              store.dispatch(setCache({ key: cacheKey, data: response.data }))
-            }
-            refreshPromises.delete(cacheKey)
-          }).catch(() => {
-            refreshPromises.delete(cacheKey)
-          })
-          
-          refreshPromises.set(cacheKey, refreshPromise)
+
+      // Redux response cache (skipped for NO_CACHE endpoints e.g. TPRM)
+      if (!skipClientResponseCache) {
+        const cachedData = selectCachedData(cacheKey)(store.getState())
+
+        if (cachedData) {
+          const isStale = selectIsCacheStale(cacheKey)(store.getState())
+
+          if (isStale && !refreshPromises.has(cacheKey)) {
+            const refreshPromise = this.requestWithRetry<T>(
+              url,
+              {
+                ...options,
+                headers,
+                body,
+              },
+              MAX_RETRIES,
+            )
+              .then((response) => {
+                if (response.data && !response.error) {
+                  store.dispatch(setCache({ key: cacheKey, data: response.data }))
+                }
+                refreshPromises.delete(cacheKey)
+              })
+              .catch(() => {
+                refreshPromises.delete(cacheKey)
+              })
+
+            refreshPromises.set(cacheKey, refreshPromise)
+          }
+
+          return { data: cachedData, status: 200 }
         }
-        
-        // Return cached data immediately (even if stale)
-        return { data: cachedData, status: 200 }
       }
     }
 
-    // Add org_id to request body for POST, PUT, PATCH requests
-    if (orgId && body && (method === 'POST' || method === 'PUT' || method === 'PATCH')) {
+    // Add organization_id to request body (numeric id only; do not use org_id string)
+    if (orgId && body && (method === 'POST' || method === 'PUT' || method === 'PATCH') && !isNotificationsEndpoint) {
       try {
         const bodyObj = typeof body === 'string' ? JSON.parse(body) : body
-        // Only add org_id if not already present
-        if (!bodyObj.org_id && !bodyObj.organizationId && !bodyObj.organization_id) {
-          body = JSON.stringify({ ...bodyObj, org_id: orgId })
+        if (!bodyObj.organization_id && !bodyObj.organizationId && !bodyObj.org_id) {
+          body = JSON.stringify({ ...bodyObj, organization_id: Number(orgId) || orgId })
         }
       } catch (error) {
-        // If body is not JSON, create new body with org_id
-        body = JSON.stringify({ org_id: orgId })
+        body = JSON.stringify({ organization_id: Number(orgId) || orgId })
       }
-    } else if (orgId && (method === 'POST' || method === 'PUT' || method === 'PATCH')) {
-      // If no body exists, create one with org_id
-      body = JSON.stringify({ org_id: orgId })
+    } else if (orgId && (method === 'POST' || method === 'PUT' || method === 'PATCH') && !isNotificationsEndpoint) {
+      body = JSON.stringify({ organization_id: Number(orgId) || orgId })
     }
 
     // Create the request with retry logic
@@ -506,7 +568,11 @@ class ApiClient {
       // Clean up and cache result when request completes
       requestPromise
         .then((response) => {
-          if (response.data && !response.error) {
+          if (
+            response.data &&
+            !response.error &&
+            !skipClientResponseCache
+          ) {
             store.dispatch(setCache({ key: cacheKey, data: response.data }))
           }
           // Remove from both Map and Redux
@@ -606,10 +672,22 @@ class ApiClient {
 
   // ==================== Asset APIs ====================
 
-  /** Build query string for asset list (org_id, page, limit). Backend returns { data, total, page, limit }. */
+  /**
+   * Build query string for asset list.
+   * When all organizations are selected: pass no orgId → no organization param (backend returns all allowed).
+   * Single org: organization_id=104. Multiple: organization_ids=104,138.
+   */
   private assetListQuery(orgId?: string, pagination?: { page?: number; limit?: number }): string {
     const params = new URLSearchParams()
-    if (orgId) params.append('org_id', orgId)
+    if (orgId != null && orgId !== '') {
+      const ids = orgId.split(',').map((s) => s.trim()).filter((s) => /^\d+$/.test(s))
+      if (ids.length === 1) {
+        params.append('organization_id', ids[0])
+      } else if (ids.length > 1) {
+        params.append('organization_ids', ids.join(','))
+      }
+      // ids.length === 0: "all" or invalid → add no org param (same as no orgId)
+    }
     if (pagination?.page != null) params.append('page', String(pagination.page))
     if (pagination?.limit != null) params.append('limit', String(pagination.limit))
     const q = params.toString()
@@ -619,7 +697,7 @@ class ApiClient {
   /** Fetch any asset list endpoint with page/limit and return normalized { data, total }. */
   private async getAssetListWithTotal(endpoint: string, orgId?: string): Promise<ApiResponse<any[]>> {
     const query = this.assetListQuery(orgId, { page: 1, limit: 100 })
-    // Skip get() adding org_id: we already put org_id in query when needed; avoid duplicate from getCurrentOrgId()
+    // Skip get() adding organization_id: we already put organization_id in query when needed; avoid duplicate from getCurrentOrgId()
     const res = await this.get<PaginatedAssetsResponse | any[]>(`${endpoint}${query}`, undefined, true)
     if (res.error || res.data === undefined) return res as ApiResponse<any[]>
     const normalized = this.normalizeAssetListResponse(res.data)
@@ -634,7 +712,7 @@ class ApiClient {
     limit: number = 50
   ): Promise<ApiResponse<PaginatedAssetsResponse>> {
     const query = this.assetListQuery(orgId, { page, limit })
-    // Skip get() adding org_id: we already put org_id in query when needed; avoid duplicate from getCurrentOrgId()
+    // Skip get() adding organization_id: we already put organization_id in query when needed; avoid duplicate from getCurrentOrgId()
     const res = await this.get<PaginatedAssetsResponse | any[]>(`${endpoint}${query}`, undefined, true)
     if (res.error) return res as ApiResponse<PaginatedAssetsResponse>
     const normalized = this.normalizeAssetListResponse(res.data)
@@ -715,7 +793,7 @@ class ApiClient {
     const queryParams = new URLSearchParams()
     queryParams.append('domain', domain)
     if (orgId) {
-      queryParams.append('org_id', orgId)
+      queryParams.append('organization_id', orgId)
     }
     return this.get(`/cs-domains/scan/complete?${queryParams.toString()}`, undefined, true)
   }
@@ -726,11 +804,9 @@ class ApiClient {
 
   // Website discovery (domain -> discover websites)
   async discoverWebsites(domain: string, orgId?: string): Promise<ApiResponse<any>> {
-    // Backend expects domain (and optional org_id) as query parameters on the POST.
     const qs = new URLSearchParams()
     qs.append('domain', domain)
-    if (orgId) qs.append('org_id', orgId)
-    // POST with empty body; skipOrgId=true to avoid auto-injecting org_id into body
+    if (orgId) qs.append('organization_id', orgId)
     return this.post(`/cs-domains/websites/discover?${qs.toString()}`, {}, undefined, true)
   }
 
@@ -740,15 +816,15 @@ class ApiClient {
     assetType: string
     payload?: Record<string, unknown>
     assetId?: number
-    org_id?: string
+    organization_id?: string | number
   }): Promise<ApiResponse<any>> {
     return this.post('/asset-requests', body)
   }
 
-  async getAssetRequests(params?: { status?: string; org_id?: string }): Promise<ApiResponse<any[]>> {
+  async getAssetRequests(params?: { status?: string; organization_id?: string | number }): Promise<ApiResponse<any[]>> {
     const qs = new URLSearchParams()
     if (params?.status) qs.append('status', params.status)
-    if (params?.org_id) qs.append('org_id', params.org_id)
+    if (params?.organization_id != null) qs.append('organization_id', String(params.organization_id))
     const query = qs.toString() ? `?${qs.toString()}` : ''
     return this.get(`/asset-requests${query}`)
   }
@@ -822,7 +898,7 @@ class ApiClient {
     const queryParams = new URLSearchParams()
     queryParams.append('domain', hostname)
     if (orgId) {
-      queryParams.append('org_id', orgId)
+      queryParams.append('organization_id', orgId)
     }
     return this.get(`/cs-hostnames/scan/complete?${queryParams.toString()}`, undefined, true)
   }
@@ -857,7 +933,7 @@ class ApiClient {
     const queryParams = new URLSearchParams()
     queryParams.append('ip', ip)
     if (orgId) {
-      queryParams.append('org_id', orgId)
+      queryParams.append('organization_id', orgId)
     }
     return this.get(`/cs-ips/scan/complete?${queryParams.toString()}`, undefined, true)
   }
@@ -892,7 +968,7 @@ class ApiClient {
     const queryParams = new URLSearchParams()
     queryParams.append('ip', ip)
     if (orgId) {
-      queryParams.append('org_id', orgId)
+      queryParams.append('organization_id', orgId)
     }
     return this.get(`/cs-open-ports/scan/complete?${queryParams.toString()}`, undefined, true)
   }
@@ -927,7 +1003,7 @@ class ApiClient {
     const queryParams = new URLSearchParams()
     queryParams.append('domain', domain)
     if (orgId) {
-      queryParams.append('org_id', orgId)
+      queryParams.append('organization_id', orgId)
     }
     return this.get(`/cs-certificates/scan/complete?${queryParams.toString()}`, undefined, true)
   }
@@ -1083,6 +1159,276 @@ class ApiClient {
 
   async deleteSocialMediaProfile(id: number): Promise<ApiResponse<void>> {
     return this.delete(`/cs-social-media-profiles/${id}`)
+  }
+
+  // ==================== Notification Center (drp-be) ====================
+
+  /** GET /notifications/rules — list notification rules for current user */
+  async getNotificationRules(limit = 50, offset = 0): Promise<ApiResponse<{ rules: any[]; total: number }>> {
+    return this.get(`/notifications/rules?limit=${limit}&offset=${offset}`, undefined, true)
+  }
+
+  /** POST /notifications/rules — create a notification rule */
+  async createNotificationRule(body: {
+    platform: string
+    orgScopeType?: string
+    orgIds?: number[]
+    events: string[]
+    channels: string[]
+    cubeIntelConditions?: {
+      adversaryClaim?: {
+        countries?: string[]
+        industries?: string[]
+        regions?: string[]
+        textTerms?: string[]
+      }
+      news?: {
+        textTerms?: string[]
+      }
+    }
+    isEnabled?: boolean
+  }): Promise<ApiResponse<any>> {
+    return this.post('/notifications/rules', body, undefined, true)
+  }
+
+  /** PUT /notifications/rules/:id — update a notification rule */
+  async updateNotificationRule(id: string, body: Record<string, unknown>): Promise<ApiResponse<any>> {
+    return this.put(`/notifications/rules/${id}`, body, undefined, true)
+  }
+
+  /** DELETE /notifications/rules/:id — delete a notification rule */
+  async deleteNotificationRule(id: string): Promise<ApiResponse<{ ok: boolean }>> {
+    return this.delete(`/notifications/rules/${id}`, undefined, true)
+  }
+
+  /** PATCH /notifications/rules/:id/toggle — enable/disable a rule */
+  async toggleNotificationRule(id: string, isEnabled: boolean): Promise<ApiResponse<any>> {
+    return this.patch(`/notifications/rules/${id}/toggle`, { isEnabled }, undefined, true)
+  }
+
+  /** GET /notifications — list inbox notifications (query: platform?, orgId?, isRead?, from?, to?, search?, limit?, offset?) */
+  async getNotifications(query?: {
+    platform?: string
+    orgId?: number
+    isRead?: boolean
+    from?: string
+    to?: string
+    search?: string
+    limit?: number
+    offset?: number
+  }): Promise<ApiResponse<{ items: any[]; total: number; limit: number; offset: number }>> {
+    const params = new URLSearchParams()
+    if (query?.platform) params.append('platform', query.platform)
+    if (query?.orgId != null) params.append('orgId', String(query.orgId))
+    if (query?.isRead !== undefined) params.append('isRead', String(query.isRead))
+    if (query?.from) params.append('from', query.from)
+    if (query?.to) params.append('to', query.to)
+    if (query?.search) params.append('search', query.search)
+    if (query?.limit != null) params.append('limit', String(query.limit))
+    if (query?.offset != null) params.append('offset', String(query.offset))
+    const qs = params.toString()
+    return this.get(`/notifications${qs ? `?${qs}` : ''}`, undefined, true)
+  }
+
+  /** GET /notifications/unread-count — unread count */
+  async getNotificationUnreadCount(): Promise<ApiResponse<{ count: number }>> {
+    return this.get('/notifications/unread-count', undefined, true)
+  }
+
+  /** PATCH /notifications/read-all — mark all as read */
+  async markAllNotificationsRead(): Promise<ApiResponse<{ count: number }>> {
+    return this.patch('/notifications/read-all', {}, undefined, true)
+  }
+
+  /** PATCH /notifications/:id/read — mark one as read */
+  async markNotificationRead(id: string): Promise<ApiResponse<any>> {
+    return this.patch(`/notifications/${id}/read`, {}, undefined, true)
+  }
+
+  /** DELETE /notifications/:id — soft delete a notification */
+  async deleteNotification(id: string): Promise<ApiResponse<{ ok: boolean }>> {
+    return this.delete(`/notifications/${id}`, undefined, true)
+  }
+
+  /** GET /notifications/catalog?platform= — event catalog for platform (filtered by role) */
+  async getNotificationCatalog(platform: string): Promise<ApiResponse<{ platform: string; events: { key: string; label: string; internalOnly?: boolean }[] }>> {
+    return this.get(`/notifications/catalog?platform=${encodeURIComponent(platform)}`, undefined, true)
+  }
+
+  /** GET /notifications/me/organizations — organizations for notification rule scope */
+  async getNotificationMeOrganizations(): Promise<ApiResponse<{ id: number; org_id: string; brandName: string }[]>> {
+    return this.get('/notifications/me/organizations', undefined, true)
+  }
+
+  // ==================== TPRM (/tprm) — skipOrgId: query/body carry client org ====================
+
+  async getSubscriptionsByOrganization(organizationId: number): Promise<ApiResponse<any[]>> {
+    return this.get(`/subscriptions/by-organization/${organizationId}`, undefined, true)
+  }
+
+  /** GET /organizations/:id/score-history — EASM security score samples (up to ~90 days). */
+  async getOrganizationScoreHistory(
+    organizationId: string | number,
+  ): Promise<ApiResponse<OrganizationSecurityScoreHistoryPoint[]>> {
+    const id = encodeURIComponent(String(organizationId))
+    return this.get<OrganizationSecurityScoreHistoryPoint[]>(`/organizations/${id}/score-history`, undefined, true)
+  }
+
+  async createTprmVendorRequests(body: {
+    clientOrganizationId: number
+    domainsText: string
+    note?: string
+  }): Promise<ApiResponse<TprmVendorRequest[]>> {
+    const res = await this.post<TprmVendorRequest[]>('/tprm/vendor-requests', body, undefined, true)
+    if (!res.error && res.data != null) {
+      res.data = normalizeTprmVendorRequestList(res.data)
+    }
+    if (!res.error) invalidateTprmApiCache()
+    return res
+  }
+
+  /**
+   * GET /tprm/vendor-requests — omit filter for all accessible orgs; else repeated `clientOrganizationId` (equivalent to comma-separated on drp-be).
+   * @see {@link buildCubeSightNumericOrgScope} in `lib/cubesight-org-scope.ts`
+   */
+  async getTprmVendorRequests(clientOrganizationIds?: number | number[]): Promise<ApiResponse<TprmVendorRequest[]>> {
+    const fetchList = async (path: string): Promise<ApiResponse<TprmVendorRequest[]>> => {
+      const res = await this.get<TprmVendorRequest[]>(path, undefined, true)
+      if (!res.error && res.data != null) {
+        res.data = normalizeTprmVendorRequestList(res.data)
+      }
+      return res
+    }
+    if (clientOrganizationIds == null) {
+      return fetchList('/tprm/vendor-requests')
+    }
+    const ids = Array.isArray(clientOrganizationIds) ? clientOrganizationIds : [clientOrganizationIds]
+    if (ids.length === 0) {
+      return fetchList('/tprm/vendor-requests')
+    }
+    const params = new URLSearchParams()
+    appendTprmClientOrganizationQuery(params, ids)
+    const q = params.toString()
+    return fetchList(`/tprm/vendor-requests${q ? `?${q}` : ''}`)
+  }
+
+  async approveTprmVendorRequest(requestId: number): Promise<ApiResponse<TprmVendorRequest>> {
+    const res = await this.patch<TprmVendorRequest>(
+      `/tprm/vendor-requests/${requestId}/approve`,
+      {},
+      undefined,
+      true,
+    )
+    if (!res.error && res.data != null) {
+      const row = normalizeTprmVendorRequest(res.data)
+      if (row) res.data = row
+    }
+    if (!res.error) invalidateTprmApiCache()
+    return res
+  }
+
+  /** Body matches RejectVendorRequestDto: { reason } */
+  async rejectTprmVendorRequest(
+    requestId: number,
+    body: { reason: string },
+  ): Promise<ApiResponse<TprmVendorRequest>> {
+    const res = await this.patch<TprmVendorRequest>(
+      `/tprm/vendor-requests/${requestId}/reject`,
+      body,
+      undefined,
+      true,
+    )
+    if (!res.error && res.data != null) {
+      const row = normalizeTprmVendorRequest(res.data)
+      if (row) res.data = row
+    }
+    if (!res.error) invalidateTprmApiCache()
+    return res
+  }
+
+  /**
+   * GET /tprm/vendors — optional filter by client org(s). Omit or pass [] for all accessible orgs.
+   * Multiple IDs: repeated `clientOrganizationId` (drp-be also accepts one comma-separated value).
+   * @see {@link buildCubeSightNumericOrgScope} in `lib/cubesight-org-scope.ts`
+   */
+  async getTprmVendors(
+    clientOrganizationIds?: number | number[],
+  ): Promise<ApiResponse<TprmOrganizationVendor[]>> {
+    let path = '/tprm/vendors'
+    if (clientOrganizationIds != null) {
+      const ids = Array.isArray(clientOrganizationIds) ? clientOrganizationIds : [clientOrganizationIds]
+      if (ids.length > 0) {
+        const params = new URLSearchParams()
+        appendTprmClientOrganizationQuery(params, ids)
+        const qs = params.toString()
+        path = qs ? `/tprm/vendors?${qs}` : '/tprm/vendors'
+      }
+    }
+    return this.get<TprmOrganizationVendor[]>(path, undefined, true)
+  }
+
+  async updateTprmVendorRiskTier(
+    vendorRowId: number,
+    riskTier: 'Low' | 'Medium' | 'High' | 'Critical',
+  ): Promise<ApiResponse<TprmOrganizationVendor>> {
+    const res = await this.patch<TprmOrganizationVendor>(
+      `/tprm/vendors/${vendorRowId}/risk-tier`,
+      { riskTier },
+      undefined,
+      true,
+    )
+    if (!res.error) invalidateTprmApiCache()
+    return res
+  }
+
+  /**
+   * GET /tprm/dashboard — omit `clientOrganizationIds` for all accessible orgs; else repeated `clientOrganizationId` (drp-be also accepts comma-separated).
+   * @see appendTprmClientOrganizationQuery
+   */
+  async getTprmDashboard(
+    clientOrganizationIds?: number | number[],
+    vendorIds?: number[],
+  ): Promise<ApiResponse<TprmDashboardResponse>> {
+    const params = new URLSearchParams()
+    if (clientOrganizationIds != null) {
+      const ids = Array.isArray(clientOrganizationIds) ? clientOrganizationIds : [clientOrganizationIds]
+      if (ids.length > 0) {
+        appendTprmClientOrganizationQuery(params, ids)
+      }
+    }
+    if (vendorIds?.length) {
+      appendTprmVendorIdsQuery(params, vendorIds)
+    }
+    const q = params.toString()
+    const res = await this.get<TprmDashboardResponse>(`/tprm/dashboard${q ? `?${q}` : ''}`, undefined, true)
+    if (!res.error && res.data != null) {
+      const dash = normalizeTprmDashboard(res.data)
+      if (dash) {
+        res.data = dash
+      } else {
+        res.data = undefined
+        res.error = res.error ?? 'Invalid TPRM dashboard response'
+      }
+    }
+    return res
+  }
+
+  async getTprmVendorDetails(vendorRowId: number): Promise<ApiResponse<TprmVendorDetailsResponse>> {
+    const res = await this.get<TprmVendorDetailsResponse>(
+      `/tprm/vendors/${vendorRowId}/details`,
+      undefined,
+      true,
+    )
+    if (!res.error && res.data != null) {
+      const d = normalizeTprmVendorDetails(res.data)
+      if (d) {
+        res.data = d
+      } else {
+        res.data = undefined
+        res.error = res.error ?? 'Invalid vendor details response'
+      }
+    }
+    return res
   }
 }
 
