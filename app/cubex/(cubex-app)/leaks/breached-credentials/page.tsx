@@ -172,6 +172,7 @@ export default function BreachedCredentialsPage() {
   
   // State for UI
   const [selectedRows, setSelectedRows] = useState<string[]>([])
+  const [bulkStatus, setBulkStatus] = useState<BreachRecord["status"] | "">("")
   const [searchTerm, setSearchTerm] = useState("")
   const [statusFilter, setStatusFilter] = useState<string>("all")
   const [sourceFilter, setSourceFilter] = useState<string>("all")
@@ -394,6 +395,8 @@ export default function BreachedCredentialsPage() {
   }, [breachRecords, filterAndSortBreaches])
 
   const displayData = filteredData
+  const visibleBreachIds = useMemo(() => displayData.map((record) => record.breach_id), [displayData])
+  const allVisibleSelected = visibleBreachIds.length > 0 && visibleBreachIds.every((id) => selectedRows.includes(id))
 
   // Calculate pagination based on total records from server (for non-source-filtered case)
   const totalPages = Math.max(1, Math.ceil(totalRecords / pageSize))
@@ -406,6 +409,11 @@ export default function BreachedCredentialsPage() {
     setStatusFilter("all")
     setSourceFilter("all")
   }
+
+  useEffect(() => {
+    setSelectedRows([])
+    setBulkStatus("")
+  }, [currentPage, pageSize, searchTerm, statusFilter, sourceFilter, orgsToFetch])
 
   const fetchBreachesPageForExport = useCallback(async (pageToFetch: number, limit: number) => {
     return breachService.getBreaches({
@@ -547,18 +555,21 @@ export default function BreachedCredentialsPage() {
 
   const handleSelectAll = (checked: boolean) => {
     if (checked) {
-      setSelectedRows(displayData.map((record) => record.breach_id))
-    } else {
-      setSelectedRows([])
+      setSelectedRows((prev) => Array.from(new Set([...prev, ...visibleBreachIds])))
+      return
     }
+
+    const visibleIds = new Set(visibleBreachIds)
+    setSelectedRows((prev) => prev.filter((id) => !visibleIds.has(id)))
   }
 
   const handleRowSelect = (id: string, checked: boolean) => {
     if (checked) {
-      setSelectedRows([...selectedRows, id])
-    } else {
-      setSelectedRows(selectedRows.filter((rowId) => rowId !== id))
+      setSelectedRows((prev) => (prev.includes(id) ? prev : [...prev, id]))
+      return
     }
+
+    setSelectedRows((prev) => prev.filter((rowId) => rowId !== id))
   }
 
   const handleStatusChange = async (breachId: string, newStatus: string) => {
@@ -613,6 +624,87 @@ export default function BreachedCredentialsPage() {
       setUpdatingStatusIds(prev => ({ ...prev, [cacheKey]: false }))
     }
   }
+
+  const handleBulkStatusChange = useCallback(async () => {
+    if (!bulkStatus || selectedRows.length === 0) {
+      return
+    }
+
+    const selectedSet = new Set(selectedRows)
+    const selectedRecords = breachRecords.filter((record) => selectedSet.has(record.breach_id))
+
+    if (selectedRecords.length === 0) {
+      return
+    }
+
+    const previousRecords = [...breachRecords]
+    const previousSelectedBreach = selectedBreach
+
+    setBreachRecords((prev) =>
+      prev.map((record) => (selectedSet.has(record.breach_id) ? { ...record, status: bulkStatus } : record))
+    )
+    if (selectedBreach && selectedSet.has(selectedBreach.breach_id)) {
+      setSelectedBreach((prev) => (prev ? { ...prev, status: bulkStatus } : null))
+    }
+    setUpdatingStatusIds((prev) => {
+      const next = { ...prev }
+      selectedRecords.forEach((record) => {
+        next[record.breach_id] = true
+      })
+      return next
+    })
+
+    try {
+      const responses = await Promise.all(
+        selectedRecords.map(async (record) => {
+          const response = await breachService.updateStatus(record.id, bulkStatus)
+          return {
+            breachId: record.breach_id,
+            status: response.status ?? bulkStatus,
+          }
+        })
+      )
+
+      const resolvedStatuses = new Map(responses.map((item) => [item.breachId, item.status]))
+      setBreachRecords((prev) =>
+        prev.map((record) => {
+          const nextStatus = resolvedStatuses.get(record.breach_id)
+          return nextStatus ? { ...record, status: nextStatus } : record
+        })
+      )
+      if (selectedBreach) {
+        const nextStatus = resolvedStatuses.get(selectedBreach.breach_id)
+        if (nextStatus) {
+          setSelectedBreach((prev) => (prev ? { ...prev, status: nextStatus } : null))
+        }
+      }
+
+      store.dispatch(clearCacheByPattern({ pattern: "/breaches" }))
+      toast({
+        title: "Statuses updated",
+        description: `Updated ${selectedRecords.length} breach record${selectedRecords.length === 1 ? "" : "s"} to ${reverseStatusMap[bulkStatus] ?? bulkStatus}.`,
+      })
+      setSelectedRows([])
+      setBulkStatus("")
+    } catch (error) {
+      console.error("Failed to bulk update breach statuses:", error)
+      setBreachRecords(previousRecords)
+      setSelectedBreach(previousSelectedBreach)
+      toast({
+        title: "Bulk update failed",
+        description: error instanceof Error ? error.message : "Failed to update selected statuses",
+        variant: "destructive",
+      })
+    } finally {
+      setUpdatingStatusIds((prev) => {
+        const next = { ...prev }
+        selectedRecords.forEach((record) => {
+          next[record.breach_id] = false
+        })
+        return next
+      })
+    }
+  }, [breachRecords, bulkStatus, selectedBreach, selectedRows, toast])
 
   // Generate chart data from actual breach records
   const breachTrend = useMemo(() => generateChartData(breachRecords), [breachRecords])
@@ -1007,6 +1099,52 @@ export default function BreachedCredentialsPage() {
               </Button>
             </div>
           )}
+          {selectedRows.length > 0 && (
+            <div className="mb-4 flex flex-wrap items-center gap-2 rounded-md border border-border/70 bg-muted/20 p-3">
+              <span className="text-sm text-muted-foreground">
+                {selectedRows.length} row{selectedRows.length === 1 ? "" : "s"} selected
+              </span>
+              <Select
+                value={bulkStatus || undefined}
+                onValueChange={(value) => setBulkStatus(value as BreachRecord["status"])}
+              >
+                <SelectTrigger className="h-9 w-[180px]">
+                  <SelectValue placeholder="Set status..." />
+                </SelectTrigger>
+                <SelectContent>
+                  {statusOptions
+                    .filter((status) => status !== "All Status")
+                    .map((status) => {
+                      const apiStatus = statusMap[status] || status.toLowerCase()
+                      return (
+                        <SelectItem key={status} value={apiStatus}>
+                          {status}
+                        </SelectItem>
+                      )
+                    })}
+                </SelectContent>
+              </Select>
+              <Button
+                type="button"
+                size="sm"
+                onClick={handleBulkStatusChange}
+                disabled={!bulkStatus}
+              >
+                Apply to selected
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                onClick={() => {
+                  setSelectedRows([])
+                  setBulkStatus("")
+                }}
+              >
+                Clear selection
+              </Button>
+            </div>
+          )}
           {isLoading ? (
             <div className="flex items-center justify-center py-12">
               <div className="flex items-center gap-2">
@@ -1025,7 +1163,7 @@ export default function BreachedCredentialsPage() {
                   <TableRow>
                     <TableHead className="w-10">
                       <Checkbox
-                        checked={selectedRows.length === filteredData.length && filteredData.length > 0}
+                        checked={allVisibleSelected}
                         onCheckedChange={handleSelectAll}
                         aria-label="Select all breach records"
                       />

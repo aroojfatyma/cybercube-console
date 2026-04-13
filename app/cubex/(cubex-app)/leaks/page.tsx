@@ -5,6 +5,7 @@ import { useTheme } from "next-themes"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
+import { Checkbox } from "@/components/ui/checkbox"
 import { Input } from "@/components/ui/input"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
@@ -105,6 +106,8 @@ export default function LeaksPage() {
   const [statusFilter, setStatusFilter] = useState<InfostealerLog["status"] | "all">("all")
   const [domainFilter, setDomainFilter] = useState<string>("all")
   const [availableDomains, setAvailableDomains] = useState<string[]>([])
+  const [selectedRows, setSelectedRows] = useState<string[]>([])
+  const [bulkStatus, setBulkStatus] = useState<InfostealerLog["status"] | "">("")
   const [selectedLog, setSelectedLog] = useState<InfostealerLog | null>(null)
   const [isDrawerOpen, setIsDrawerOpen] = useState(false)
   const [visiblePasswords, setVisiblePasswords] = useState<Record<string, boolean>>({})
@@ -352,6 +355,70 @@ export default function LeaksPage() {
       setUpdatingStatusIds(prev => ({ ...prev, [cacheKey]: false }))
     }
   }
+
+  const handleBulkStatusChange = useCallback(async () => {
+    if (!bulkStatus || selectedRows.length === 0) {
+      return
+    }
+
+    const selectedSet = new Set(selectedRows)
+    const previousLogs = [...logs]
+    const previousSelectedLog = selectedLog
+    const selectedLogs = logs.filter((log) => selectedSet.has(String(log.id)))
+
+    if (selectedLogs.length === 0) {
+      return
+    }
+
+    const idsToUpdate = selectedLogs.map((log) => String(log.id))
+
+    setLogs((prev) =>
+      prev.map((log) => (selectedSet.has(String(log.id)) ? { ...log, status: bulkStatus } : log))
+    )
+    if (selectedLog && selectedSet.has(String(selectedLog.id))) {
+      setSelectedLog((prev) => (prev ? { ...prev, status: bulkStatus } : null))
+    }
+    setUpdatingStatusIds((prev) => {
+      const next = { ...prev }
+      idsToUpdate.forEach((id) => {
+        next[id] = true
+      })
+      return next
+    })
+
+    try {
+      await Promise.all(selectedLogs.map((log) => infostealerService.updateStatus(log.id, bulkStatus)))
+
+      if (orgsToFetch.length > 0) {
+        store.dispatch(clearCacheByPattern({ pattern: "/info-stealer/summary" }))
+        await fetchSummary()
+      }
+
+      toast({
+        title: "Statuses updated",
+        description: `Updated ${selectedLogs.length} infostealer record${selectedLogs.length === 1 ? "" : "s"} to ${bulkStatus}.`,
+      })
+      setSelectedRows([])
+      setBulkStatus("")
+    } catch (error) {
+      console.error("Failed to bulk update status:", error)
+      setLogs(previousLogs)
+      setSelectedLog(previousSelectedLog)
+      toast({
+        title: "Bulk update failed",
+        description: error instanceof Error ? error.message : "Failed to update selected statuses",
+        variant: "destructive",
+      })
+    } finally {
+      setUpdatingStatusIds((prev) => {
+        const next = { ...prev }
+        idsToUpdate.forEach((id) => {
+          next[id] = false
+        })
+        return next
+      })
+    }
+  }, [bulkStatus, fetchSummary, logs, orgsToFetch.length, selectedLog, selectedRows, toast])
 
   const togglePasswordVisibility = (log: InfostealerLog) => {
     if (!log.password) return
@@ -828,6 +895,32 @@ export default function LeaksPage() {
   }, [logs, sortLogsForCurrentSettings])
 
   const displayLogs = sortedLogs
+  const visibleLogIds = useMemo(() => displayLogs.map((log) => String(log.id)), [displayLogs])
+  const allVisibleSelected = visibleLogIds.length > 0 && visibleLogIds.every((id) => selectedRows.includes(id))
+
+  const handleSelectAllVisible = (checked: boolean) => {
+    if (checked) {
+      setSelectedRows((prev) => Array.from(new Set([...prev, ...visibleLogIds])))
+      return
+    }
+
+    const visibleIds = new Set(visibleLogIds)
+    setSelectedRows((prev) => prev.filter((id) => !visibleIds.has(id)))
+  }
+
+  const handleRowSelect = (id: string, checked: boolean) => {
+    if (checked) {
+      setSelectedRows((prev) => (prev.includes(id) ? prev : [...prev, id]))
+      return
+    }
+
+    setSelectedRows((prev) => prev.filter((rowId) => rowId !== id))
+  }
+
+  useEffect(() => {
+    setSelectedRows([])
+    setBulkStatus("")
+  }, [selectedCategory, page, pageSize, debouncedSearch, statusFilter, domainFilter, orgsToFetch])
 
   return (
     <div className="space-y-6">
@@ -1058,10 +1151,60 @@ export default function LeaksPage() {
               </Button>
             </div>
           )}
+          {selectedRows.length > 0 && (
+            <div className="mb-4 flex flex-wrap items-center gap-2 rounded-md border border-border/70 bg-muted/20 p-3">
+              <span className="text-sm text-muted-foreground">
+                {selectedRows.length} row{selectedRows.length === 1 ? "" : "s"} selected
+              </span>
+              <Select
+                value={bulkStatus || undefined}
+                onValueChange={(value) => setBulkStatus(value as InfostealerLog["status"])}
+              >
+                <SelectTrigger className="h-9 w-[180px]">
+                  <SelectValue placeholder="Set status..." />
+                </SelectTrigger>
+                <SelectContent>
+                  {statusOptions
+                    .filter((status) => status !== "All Status")
+                    .map((status) => (
+                      <SelectItem key={status} value={status}>
+                        {status}
+                      </SelectItem>
+                    ))}
+                </SelectContent>
+              </Select>
+              <Button
+                type="button"
+                size="sm"
+                onClick={handleBulkStatusChange}
+                disabled={!bulkStatus}
+              >
+                Apply to selected
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                onClick={() => {
+                  setSelectedRows([])
+                  setBulkStatus("")
+                }}
+              >
+                Clear selection
+              </Button>
+            </div>
+          )}
           <div className="overflow-hidden rounded-lg border border-border/70">
             <Table>
               <TableHeader className="sticky top-0 z-10 bg-card">
                 <TableRow>
+                  <TableHead className="w-10">
+                    <Checkbox
+                      checked={allVisibleSelected}
+                      onCheckedChange={(checked) => handleSelectAllVisible(Boolean(checked))}
+                      aria-label="Select all visible infostealer records"
+                    />
+                  </TableHead>
                   <TableHead 
                     className="cursor-pointer hover:bg-muted/50 select-none"
                     onClick={() => handleSort("ID")}
@@ -1154,7 +1297,7 @@ export default function LeaksPage() {
               <TableBody>
                 {isLoading ? (
                   <TableRow>
-                    <TableCell colSpan={7} className="h-24 text-center text-muted-foreground">
+                    <TableCell colSpan={8} className="h-24 text-center text-muted-foreground">
                       <div className="flex items-center justify-center gap-2">
                         <Loader2 className="w-4 h-4 animate-spin" />
                         Loading data...
@@ -1163,7 +1306,7 @@ export default function LeaksPage() {
                   </TableRow>
                 ) : logs.length === 0 ? (
                   <TableRow>
-                    <TableCell colSpan={7} className="h-24 text-center text-muted-foreground">
+                    <TableCell colSpan={8} className="h-24 text-center text-muted-foreground">
                       No records found matching your filters.
                     </TableCell>
                   </TableRow>
@@ -1174,6 +1317,13 @@ export default function LeaksPage() {
                     const isPasswordVisible = visiblePasswords[logKey]
                     return (
                       <TableRow key={logKey} className="hover:bg-muted/30">
+                        <TableCell>
+                          <Checkbox
+                            checked={selectedRows.includes(logKey)}
+                            onCheckedChange={(checked) => handleRowSelect(logKey, Boolean(checked))}
+                            aria-label={`Select ${logKey}`}
+                          />
+                        </TableCell>
                         <TableCell>
                           <button
                             type="button"
