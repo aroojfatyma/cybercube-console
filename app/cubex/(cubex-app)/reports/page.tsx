@@ -13,7 +13,8 @@ import { useThreatHubUI } from "@/hooks/use-threat-hub-ui"
 import { useThreats, type Incident } from "@/hooks/use-threats"
 import { useToast } from "@/components/ui/use-toast"
 import { matchesSelectedOrganization } from "@/lib/cubex-org-ids"
-import { Building2, CalendarClock, FileText, Globe, Mail, TimerReset } from "lucide-react"
+import { isSocialMediaDetailedIncidentType } from "@/lib/reports/social-media-detailed-types"
+import { BarChart3, Building2, CalendarClock, FileText, Globe, Mail, TimerReset } from "lucide-react"
 
 const incidentTypeDisplayLabels: Record<string, string> = {
   "brand-impersonation": "Brand Impersonation",
@@ -68,6 +69,7 @@ export default function CubeXReportsPage() {
   const { incidents, isLoading: threatsLoading } = useThreats()
   const { toast } = useToast()
   const [language, setLanguage] = useState("English")
+  const [reportType, setReportType] = useState<"executive-summary" | "detailed-social-media">("executive-summary")
   const [format, setFormat] = useState("PDF Document")
   const [timeRange, setTimeRange] = useState("Last year")
   const [customRange, setCustomRange] = useState({ from: "", to: "" })
@@ -139,6 +141,11 @@ export default function CubeXReportsPage() {
       return incDate >= fromStr && incDate <= toStr
     })
   }, [incidents, selectedReportOrgId, dateRange.from, dateRange.to])
+
+  const socialMediaReportIncidents = useMemo(
+    () => reportIncidents.filter((i) => isSocialMediaDetailedIncidentType(i.type)),
+    [reportIncidents],
+  )
 
   const reportDashboardData = useMemo(() => {
     const statusCards = [
@@ -224,18 +231,44 @@ export default function CubeXReportsPage() {
     try {
       const periodStart = dateRange.from !== "--" ? dateRange.from : new Date(Date.now() - 365 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10)
       const periodEnd = dateRange.to !== "--" ? dateRange.to : new Date().toISOString().slice(0, 10)
-      const res = await fetch("/api/cubex/reports/executive-summary", {
+
+      const endpoint =
+        reportType === "detailed-social-media"
+          ? "/api/cubex/reports/social-media-detailed"
+          : "/api/cubex/reports/executive-summary"
+
+      const body =
+        reportType === "detailed-social-media"
+          ? {
+              orgName: selectedReportOrg.name,
+              periodStart,
+              periodEnd,
+              timeRangeLabel: timeRange,
+              format: "pdf",
+              language,
+              incidents: socialMediaReportIncidents.map((i) => ({
+                platformSource: i.platformSource,
+                url: i.url,
+                type: i.type,
+                severity: i.severity,
+                status: i.status,
+                added: i.added,
+              })),
+            }
+          : {
+              dashboardData: reportDashboardData,
+              orgName: selectedReportOrg.name,
+              periodStart,
+              periodEnd,
+              timeRangeLabel: timeRange,
+              format: "pdf",
+              language,
+            }
+
+      const res = await fetch(endpoint, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          dashboardData: reportDashboardData,
-          orgName: selectedReportOrg.name,
-          periodStart,
-          periodEnd,
-          timeRangeLabel: timeRange,
-          format: "pdf",
-          language,
-        }),
+        body: JSON.stringify(body),
       })
       if (!res.ok) {
         const err = await res.json().catch(() => ({}))
@@ -245,7 +278,9 @@ export default function CubeXReportsPage() {
       const url = URL.createObjectURL(blob)
       const link = document.createElement("a")
       link.href = url
-      link.download = res.headers.get("Content-Disposition")?.match(/filename="?([^";]+)"?/)?.[1] ?? "cubex-executive-summary.pdf"
+      const defaultName =
+        reportType === "detailed-social-media" ? "cubex-social-media-detailed.pdf" : "cubex-executive-summary.pdf"
+      link.download = res.headers.get("Content-Disposition")?.match(/filename="?([^";]+)"?/)?.[1] ?? defaultName
       document.body.appendChild(link)
       link.click()
       document.body.removeChild(link)
@@ -274,6 +309,21 @@ export default function CubeXReportsPage() {
             <CardDescription>Configure your report settings and content</CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
+            <div className="space-y-2">
+              <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Report type</p>
+              <Select
+                value={reportType}
+                onValueChange={(v) => setReportType(v as "executive-summary" | "detailed-social-media")}
+              >
+                <SelectTrigger className="h-9 w-full">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="executive-summary">Executive summary</SelectItem>
+                  <SelectItem value="detailed-social-media">Detailed social media report</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
             <div className="space-y-2">
               <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Language</p>
               <Select value={language} onValueChange={setLanguage}>
@@ -478,6 +528,15 @@ export default function CubeXReportsPage() {
           <CardContent className="space-y-3 text-sm">
             <div className="flex items-center justify-between rounded-lg border border-border/70 bg-muted/10 px-3 py-2">
               <div className="flex items-center gap-2">
+                <BarChart3 className="h-4 w-4 text-muted-foreground" />
+                <span className="text-xs uppercase tracking-wide text-muted-foreground">Report type</span>
+              </div>
+              <span className="font-semibold text-foreground">
+                {reportType === "detailed-social-media" ? "Detailed social media" : "Executive summary"}
+              </span>
+            </div>
+            <div className="flex items-center justify-between rounded-lg border border-border/70 bg-muted/10 px-3 py-2">
+              <div className="flex items-center gap-2">
                 <Globe className="h-4 w-4 text-muted-foreground" />
                 <span className="text-xs uppercase tracking-wide text-muted-foreground">Language</span>
               </div>
@@ -511,9 +570,19 @@ export default function CubeXReportsPage() {
               </p>
             </div>
             <div className="rounded-lg border border-border/70 bg-muted/10 px-3 py-2">
-              <p className="text-xs uppercase tracking-wide text-muted-foreground">Included Section</p>
-              <p className="mt-1 font-semibold text-foreground">Dashboard Summary</p>
+              <p className="text-xs uppercase tracking-wide text-muted-foreground">Included section</p>
+              <p className="mt-1 font-semibold text-foreground">
+                {reportType === "detailed-social-media"
+                  ? "Brand impersonation & fake social ads (scoped)"
+                  : "Dashboard summary"}
+              </p>
             </div>
+            {reportType === "detailed-social-media" && (
+              <div className="rounded-lg border border-border/70 bg-muted/10 px-3 py-2">
+                <p className="text-xs uppercase tracking-wide text-muted-foreground">Matching incidents</p>
+                <p className="mt-1 font-semibold text-foreground">{socialMediaReportIncidents.length}</p>
+              </div>
+            )}
             {scheduledEnabled && (
               <div className="rounded-lg border border-border/70 bg-muted/10 px-3 py-2">
                 <p className="text-xs uppercase tracking-wide text-muted-foreground">Scheduled Delivery</p>
