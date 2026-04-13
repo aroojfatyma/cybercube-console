@@ -18,9 +18,13 @@ import {
 } from "@/lib/reports/social-media-detailed-strings"
 import {
   buildSocialMediaDetailedReportHtml,
+  buildSocialMediaDetailedCoverHtml,
+  buildSocialMediaDetailedBodyHtml,
   type SocialMediaDetailedReportData,
 } from "@/lib/reports/social-media-detailed-template"
 import { htmlToPdfBuffer } from "@/lib/reports/html-to-pdf"
+import { mergePdfBuffers } from "@/lib/reports/merge-pdf-buffers"
+import { buildSocialMediaPdfFooterTemplate } from "@/lib/reports/social-media-pdf-footer-templates"
 import { timeRangeToArabic } from "@/lib/reports/report-ar-labels"
 
 /** Aligns with client-side statusFromApiFormat in hooks/use-threats.tsx */
@@ -212,7 +216,7 @@ export async function POST(request: NextRequest) {
           sourceLabel,
           severityLabel: localizeSeverity(sevRaw || "medium", locale, strings),
           statusLabel: normalizeIncidentStatus(i.status),
-          severityClass: severityToClass(sevRaw),
+          severityClass: severityToClass(sevRaw ?? "medium"),
         }
       })
 
@@ -233,11 +237,35 @@ export async function POST(request: NextRequest) {
     const html = buildSocialMediaDetailedReportHtml(data)
 
     if (format === "pdf") {
-      const pdfBuffer = await htmlToPdfBuffer(html, { waitForFonts: isArabic })
+      const coverHtml = buildSocialMediaDetailedCoverHtml(data)
+      const bodyHtml = buildSocialMediaDetailedBodyHtml(data)
+      const coverPdf = await htmlToPdfBuffer(coverHtml, {
+        waitForFonts: isArabic,
+        pageMargins: {
+          top: "0",
+          bottom: "0",
+          left: "0",
+          right: "0",
+        },
+      })
+      const bodyPdf = await htmlToPdfBuffer(bodyHtml, {
+        waitForFonts: isArabic,
+        pageMargins: {
+          top: "18mm",
+          bottom: "36mm",
+          left: "11mm",
+          right: "11mm",
+        },
+        pdfHeaderFooter: {
+          display: true,
+          footerTemplate: buildSocialMediaPdfFooterTemplate(locale),
+        },
+      })
+      const pdfBuffer = await mergePdfBuffers([coverPdf, bodyPdf])
       const ps = (periodStart || "").replace(/[^0-9-]/g, "") || "range"
       const base = `cubex-social-media-detailed-${orgName.replace(/[^a-z0-9]/gi, "-").toLowerCase()}-${ps}`
       const filename = isArabic ? `${base}-ar.pdf` : `${base}.pdf`
-      return new NextResponse(pdfBuffer, {
+      return new NextResponse(new Uint8Array(pdfBuffer), {
         status: 200,
         headers: {
           "Content-Type": "application/pdf",

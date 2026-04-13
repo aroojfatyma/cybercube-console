@@ -53,7 +53,72 @@ function faviconImg(domain: string | undefined): string {
   return `<img src="${src}" alt="" class="favicon-img" />`
 }
 
-export function buildSocialMediaDetailedReportHtml(data: SocialMediaDetailedReportData): string {
+type ReportSlices = {
+  head: string
+  cover: string
+  overview: string
+  table: string
+  closing: string
+}
+
+type SocialMediaDetailedTableRow = SocialMediaDetailedReportData["tableRows"][number]
+
+const MAX_TABLE_ROWS_PER_PAGE = 17
+const MAX_TABLE_ROW_WEIGHT_PER_PAGE = 30
+
+function estimateTableRowWeight(row: SocialMediaDetailedTableRow): number {
+  const urlLength = row.url.trim().length
+  if (urlLength > 125) return 3
+  if (urlLength > 85) return 2
+  return 1
+}
+
+function paginateTableRows(rows: SocialMediaDetailedTableRow[]): SocialMediaDetailedTableRow[][] {
+  if (rows.length === 0) {
+    return [[]]
+  }
+
+  const pages: SocialMediaDetailedTableRow[][] = []
+  let currentPage: SocialMediaDetailedTableRow[] = []
+  let currentWeight = 0
+
+  for (const row of rows) {
+    const nextWeight = estimateTableRowWeight(row)
+    const wouldExceedRowCount = currentPage.length >= MAX_TABLE_ROWS_PER_PAGE
+    const wouldExceedWeight =
+      currentPage.length > 0 && currentWeight + nextWeight > MAX_TABLE_ROW_WEIGHT_PER_PAGE
+
+    if (wouldExceedRowCount || wouldExceedWeight) {
+      pages.push(currentPage)
+      currentPage = [row]
+      currentWeight = nextWeight
+      continue
+    }
+
+    currentPage.push(row)
+    currentWeight += nextWeight
+  }
+
+  if (currentPage.length > 0) {
+    pages.push(currentPage)
+  }
+
+  return pages
+}
+
+export type SocialMediaDetailedSliceOptions = {
+  /**
+   * HTML for the merged “body” PDF (overview + table) with Puppeteer header/footer.
+   * Uses @page and overflow rules that cooperate with `page.pdf({ margin })` + `preferCSSPageSize: false`.
+   */
+  bodyPdf?: boolean
+}
+
+function buildSocialMediaDetailedSlices(
+  data: SocialMediaDetailedReportData,
+  options?: SocialMediaDetailedSliceOptions,
+): ReportSlices {
+  const bodyPdf = Boolean(options?.bodyPdf)
   const {
     locale,
     strings: s,
@@ -107,9 +172,9 @@ export function buildSocialMediaDetailedReportHtml(data: SocialMediaDetailedRepo
 
   const donutCenter = totalType
 
-  const tableBody =
-    tableRows.length > 0
-      ? tableRows
+  const renderTableBody = (rows: SocialMediaDetailedTableRow[]) =>
+    rows.length > 0
+      ? rows
           .map(
             (row) => `
       <tr class="data-row">
@@ -126,7 +191,10 @@ export function buildSocialMediaDetailedReportHtml(data: SocialMediaDetailedRepo
   const coverLogoClass = isAr ? "cover-logo cover-logo-rtl" : "cover-logo"
   const decoClass = isAr ? "cover-decorations cover-decorations-rtl" : "cover-decorations"
 
-  return `<!DOCTYPE html>
+  /** Full-bleed CSS page; Puppeteer’s own margins define the printable box. */
+  const pageRule = `@page { size: A4; margin: 0; }`
+
+  const head = `<!DOCTYPE html>
 <html lang="${lang}" dir="${dir}">
 <head>
   <meta charset="UTF-8">
@@ -135,25 +203,39 @@ export function buildSocialMediaDetailedReportHtml(data: SocialMediaDetailedRepo
   ${fontLink}
   <style>
     * { margin: 0; padding: 0; box-sizing: border-box; }
-    @page { size: A4; margin: 0; }
+    ${pageRule}
     body {
       font-family: ${bodyFont};
       background: #F7F8FB;
       color: #111827;
       line-height: 1.5;
       text-align: ${textAlign};
+      width: 100%;
     }
     .sheet {
-      width: 210mm;
-      min-height: 297mm;
+      width: 100%;
+      max-width: 100%;
       background: #F7F8FB;
       position: relative;
       page-break-after: always;
     }
-    .sheet-last { page-break-after: auto; }
+    .sheet:not(.sheet-last) {
+      min-height: 297mm;
+    }
+    /*
+     * Body PDF: printable height is A4 minus Puppeteer margins — forcing 297mm per “sheet”
+     * exceeds one page, causes blank pages, and with preferCSSPageSize off caused letterboxing.
+     */
+    .body-pdf-print .sheet:not(.sheet-last) {
+      min-height: 0;
+    }
+    .sheet-last {
+      page-break-after: auto;
+      min-height: 0;
+    }
 
     .cover-page {
-      width: 210mm;
+      width: 100%;
       min-height: 297mm;
       background: linear-gradient(135deg, #f8f9fc 0%, #f0f1f7 100%);
       position: relative;
@@ -204,7 +286,20 @@ export function buildSocialMediaDetailedReportHtml(data: SocialMediaDetailedRepo
     .cover-period { font-size: 16px; color: #6B7280; font-weight: 500; }
     .cover-generated { font-size: 14px; color: #6B7280; }
 
-    .page-inner { padding: 20mm; padding-bottom: 28mm; min-height: 297mm; position: relative; }
+    .page-inner {
+      position: relative;
+      padding: 20mm;
+      padding-bottom: 20mm;
+    }
+    .page-inner--overview {
+      padding-bottom: 20mm;
+    }
+    .page-inner--table {
+      padding-bottom: 20mm;
+    }
+    .page-inner--table .page-header {
+      page-break-after: avoid;
+    }
     .page-header {
       display: flex; justify-content: space-between; align-items: center;
       margin-bottom: 24px; border-bottom: 2px solid #E5E7EB; padding-bottom: 12px; gap: 12px;
@@ -268,17 +363,22 @@ export function buildSocialMediaDetailedReportHtml(data: SocialMediaDetailedRepo
     .sev-pill.low { background: #dcfce7; color: #166534; }
     .sev-pill .num { font-size: 18px; display: block; margin-top: 4px; }
 
-    .footer {
-      position: absolute; bottom: 18mm; left: 20mm; right: 20mm;
-      padding-top: 12px; border-top: 2px solid #362766;
-      display: flex; justify-content: space-between; align-items: center;
-      font-size: 11px; color: #6B7280;
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 11px;
+      ${bodyPdf ? "break-inside: auto; page-break-inside: auto;" : ""}
     }
-    .footer-brand { color: #160f39; font-weight: 700; font-size: 14px; }
-
-    table { width: 100%; border-collapse: collapse; font-size: 11px; }
+    thead { display: table-header-group; }
+    tbody { display: table-row-group; }
     thead tr { background: #F3F4F6; text-align: ${textAlign}; color: #4B5563; font-weight: 700; }
+    tr.data-row {
+      break-inside: avoid;
+      page-break-inside: avoid;
+    }
     th, td { padding: 10px 12px; border-bottom: 1px solid #E5E7EB; vertical-align: top; }
+    /* Slightly taller header row — reads better when thead repeats on a new page */
+    thead th { padding: 14px 12px 10px; }
     .url-cell { color: #362766; font-weight: 600; word-break: break-all; max-width: 220px; }
     .empty-table { text-align: center; color: #6B7280; padding: 24px !important; }
     .sev-tag {
@@ -290,11 +390,15 @@ export function buildSocialMediaDetailedReportHtml(data: SocialMediaDetailedRepo
     .sev-tag-med { background: #fef3c7; color: #92400e; }
     .sev-tag-low { background: #dcfce7; color: #166534; }
 
-    .card-table { padding: 0; overflow: hidden; }
+    /* overflow:hidden clips paginated tables and can draw rows into the footer band */
+    .card-table { padding: 0; overflow: visible; }
   </style>
 </head>
-<body>
+<body${bodyPdf ? ` class="body-pdf-print"` : ""}>
 
+`
+
+  const cover = `
   <div class="cover-page sheet">
     <img src="${logoDataUri}" alt="CyberCube" class="${coverLogoClass}" />
     <div class="${decoClass}">
@@ -314,9 +418,11 @@ export function buildSocialMediaDetailedReportHtml(data: SocialMediaDetailedRepo
       <div class="cover-generated">${escapeHtml(generatedDate)}</div>
     </div>
   </div>
+`
 
+  const overview = `
   <div class="sheet">
-    <div class="page-inner">
+    <div class="page-inner page-inner--overview">
       <header class="page-header">
         <div class="page-title">${escapeHtml(s.overviewTitle)}</div>
         <div class="page-subtitle">${escapeHtml(s.overviewSubtitle)}</div>
@@ -364,17 +470,18 @@ export function buildSocialMediaDetailedReportHtml(data: SocialMediaDetailedRepo
           <div class="sev-pill low">${escapeHtml(s.sevLow)}<span class="num">${severity.low}</span></div>
         </div>
       </div>
-
-      <div class="footer">
-        <div>${escapeHtml(s.footerConfidential)}</div>
-        <div>${escapeHtml(s.footerPage(1, 2))}</div>
-        <div class="footer-brand">${escapeHtml(s.footerBrand)}</div>
-      </div>
     </div>
   </div>
+`
 
-  <div class="sheet sheet-last">
-    <div class="page-inner">
+  const tablePages = paginateTableRows(tableRows)
+
+  const table = tablePages
+    .map((pageRows, pageIndex) => {
+      const sheetClass = pageIndex === tablePages.length - 1 ? "sheet sheet-last" : "sheet"
+      return `
+  <div class="${sheetClass}">
+    <div class="page-inner page-inner--table">
       <header class="page-header">
         <div class="page-title">${escapeHtml(s.page2Title)}</div>
         <div class="page-subtitle">${escapeHtml(s.page2Subtitle)}</div>
@@ -391,18 +498,36 @@ export function buildSocialMediaDetailedReportHtml(data: SocialMediaDetailedRepo
               <th>${escapeHtml(s.colStatus)}</th>
             </tr>
           </thead>
-          <tbody>${tableBody}</tbody>
+          <tbody>${renderTableBody(pageRows)}</tbody>
         </table>
-      </div>
-
-      <div class="footer">
-        <div>${escapeHtml(s.footerConfidential)}</div>
-        <div>${escapeHtml(s.footerPage(2, 2))}</div>
-        <div class="footer-brand">${escapeHtml(s.footerBrand)}</div>
       </div>
     </div>
   </div>
+`
+    })
+    .join("")
 
+  const closing = `
 </body>
 </html>`
+
+  return { head, cover, overview, table, closing }
+}
+
+/** Full document for JSON preview / single HTML export. */
+export function buildSocialMediaDetailedReportHtml(data: SocialMediaDetailedReportData): string {
+  const { head, cover, overview, table, closing } = buildSocialMediaDetailedSlices(data)
+  return head + cover + overview + table + closing
+}
+
+/** Cover page only — print without Puppeteer header/footer to avoid overlapping the cover footer. */
+export function buildSocialMediaDetailedCoverHtml(data: SocialMediaDetailedReportData): string {
+  const { head, cover, closing } = buildSocialMediaDetailedSlices(data)
+  return head + cover + closing
+}
+
+/** Overview + incidents — use with displayHeaderFooter + merge after cover PDF. */
+export function buildSocialMediaDetailedBodyHtml(data: SocialMediaDetailedReportData): string {
+  const { head, overview, table, closing } = buildSocialMediaDetailedSlices(data, { bodyPdf: true })
+  return head + overview + table + closing
 }
