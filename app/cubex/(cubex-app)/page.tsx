@@ -33,7 +33,7 @@ import {
   LatestIncidents,
   LeakBreakdown,
   DetectionBreakdown,
-  MTTRGauge,
+  IncidentTypesBySeverity,
 } from "@/components/cubex-dashboard"
 import { useLeakCounts } from "@/hooks/use-leak-counts"
 import { useWorkspaceMonitoringCount } from "@/hooks/use-workspace-monitoring-count"
@@ -122,6 +122,13 @@ export default function CubeXDashboardPage() {
   // Track client-side mount to prevent hydration mismatches
   useEffect(() => {
     setMounted(true)
+  }, [])
+
+  useEffect(() => {
+    document.documentElement.classList.add("asset-stable-scroll")
+    return () => {
+      document.documentElement.classList.remove("asset-stable-scroll")
+    }
   }, [])
 
   // Calculate date range for links and all-org fetches based on date filter
@@ -507,6 +514,7 @@ export default function CubeXDashboardPage() {
         value: statusCards.find((s) => s.label === "Awaiting Feedback")?.value ?? 0,
         angle: 225,
         glowColor: "#0EA5E9",
+        emphasize: true,
         href: buildDashboardLink({ page: "threat-hub", ...baseLinkParams, status: "Awaiting Feedback" }),
       },
       {
@@ -564,22 +572,75 @@ export default function CubeXDashboardPage() {
     ],
   )
 
-  // Activity by month (last 3 months) for Activity Tracker bar chart
-  const activityCountsByMonth = useMemo(() => {
-    const now = new Date()
-    const months: { month: string; count: number }[] = []
-    for (let i = 2; i >= 0; i--) {
-      const d = new Date(now.getFullYear(), now.getMonth() - i, 1)
-      const monthKey = d.toLocaleDateString("en-US", { month: "short" })
-      const nextMonth = new Date(d.getFullYear(), d.getMonth() + 1, 0)
-      const count = filteredIncidents.filter((inc) => {
-        const added = new Date(inc.added)
-        return added >= d && added <= nextMonth
-      }).length
-      months.push({ month: monthKey, count })
+  const activityTrend = useMemo(() => {
+    const start = new Date(`${fromDate}T00:00:00`)
+    const end = new Date(`${toDate}T23:59:59.999`)
+    const dayInMs = 24 * 60 * 60 * 1000
+    const rangeDays = Math.max(1, Math.ceil((end.getTime() - start.getTime() + 1) / dayInMs))
+
+    const granularity: "daily" | "weekly" | "monthly" = rangeDays <= 31 ? "daily" : rangeDays <= 180 ? "weekly" : "monthly"
+    const points: { key: string; label: string; count: number }[] = []
+    const incidentDates = filteredIncidents
+      .map((incident) => new Date(incident.added))
+      .filter((date) => !Number.isNaN(date.getTime()))
+
+    const countForRange = (bucketStart: Date, bucketEnd: Date) =>
+      incidentDates.filter((date) => date >= bucketStart && date <= bucketEnd).length
+
+    if (granularity === "daily") {
+      for (let cursor = new Date(start); cursor <= end; cursor = new Date(cursor.getTime() + dayInMs)) {
+        const bucketStart = new Date(cursor.getFullYear(), cursor.getMonth(), cursor.getDate(), 0, 0, 0, 0)
+        const bucketEnd = new Date(cursor.getFullYear(), cursor.getMonth(), cursor.getDate(), 23, 59, 59, 999)
+        points.push({
+          key: bucketStart.toISOString(),
+          label: bucketStart.toLocaleDateString("en-US", { month: "short", day: "numeric" }),
+          count: countForRange(bucketStart, bucketEnd),
+        })
+      }
+    } else if (granularity === "weekly") {
+      for (let cursor = new Date(start); cursor <= end; cursor = new Date(cursor.getTime() + 7 * dayInMs)) {
+        const bucketStart = new Date(cursor.getFullYear(), cursor.getMonth(), cursor.getDate(), 0, 0, 0, 0)
+        const bucketEnd = new Date(Math.min(bucketStart.getTime() + 6 * dayInMs, end.getTime()))
+        points.push({
+          key: bucketStart.toISOString(),
+          label: bucketStart.toLocaleDateString("en-US", { month: "short", day: "numeric" }),
+          count: countForRange(bucketStart, bucketEnd),
+        })
+      }
+    } else {
+      const monthCursor = new Date(start.getFullYear(), start.getMonth(), 1)
+      const endMonth = new Date(end.getFullYear(), end.getMonth(), 1)
+      while (monthCursor <= endMonth) {
+        const monthStart = new Date(monthCursor.getFullYear(), monthCursor.getMonth(), 1, 0, 0, 0, 0)
+        const monthEnd = new Date(monthCursor.getFullYear(), monthCursor.getMonth() + 1, 0, 23, 59, 59, 999)
+        points.push({
+          key: monthStart.toISOString(),
+          label: monthStart.toLocaleDateString("en-US", { month: "short", year: "2-digit" }),
+          count: countForRange(monthStart, monthEnd > end ? end : monthEnd),
+        })
+        monthCursor.setMonth(monthCursor.getMonth() + 1)
+      }
     }
-    return months
-  }, [filteredIncidents])
+
+    return { points, granularity }
+  }, [filteredIncidents, fromDate, toDate])
+
+  const activitySubtitle = useMemo(() => {
+    const presetLabelByMode: Record<DateFilterMode, string> = {
+      last24: "Last 24 hours",
+      last7: "Last 7 days",
+      last30: "Last 30 days",
+      last90: "Last 90 days",
+      last365: "Last year",
+      custom: "Custom range",
+    }
+    const granularityLabelByMode = {
+      daily: "daily",
+      weekly: "weekly",
+      monthly: "monthly",
+    } as const
+    return `${presetLabelByMode[dateFilterMode]} - ${granularityLabelByMode[activityTrend.granularity]} aggregation`
+  }, [activityTrend.granularity, dateFilterMode])
 
   // Threat composition (horizontal bars) from the top actual incident types.
   const threatCompositionItems = useMemo(
@@ -594,6 +655,37 @@ export default function CubeXDashboardPage() {
           rawType: item.rawType,
         })),
     [actualTypeDistribution],
+  )
+
+  const incidentTypesBySeverity = useMemo(
+    () =>
+      threatCompositionItems.map((item) => {
+        const severities = filteredIncidents.reduce(
+          (acc, incident) => {
+            const incidentType = incident.type?.trim() || "Unknown"
+            const matchesType = item.rawType
+              ? incidentType === item.rawType
+              : formatIncidentTypeLabel(incidentType) === item.name
+
+            if (!matchesType) {
+              return acc
+            }
+
+            if (incident.severity === "Critical" || incident.severity === "High" || incident.severity === "Medium" || incident.severity === "Low") {
+              acc[incident.severity] += 1
+            }
+            return acc
+          },
+          { Critical: 0, High: 0, Medium: 0, Low: 0 },
+        )
+
+        return {
+          type: item.name,
+          rawType: item.rawType,
+          severities,
+        }
+      }),
+    [threatCompositionItems, filteredIncidents],
   )
 
   // Get selected organization name
@@ -790,7 +882,11 @@ export default function CubeXDashboardPage() {
               <ThreatComposition items={threatCompositionItems} baseLinkParams={baseLinkParams} isLoading={isLoading} />
             </div>
             <div className="w-full min-w-0 lg:min-w-[320px] max-w-full min-h-[260px] flex-1 min-h-0 rounded-lg overflow-hidden">
-              <ActivityTracker countsByMonth={activityCountsByMonth} isLoading={isLoading} />
+              <ActivityTracker
+                dataPoints={activityTrend.points}
+                subtitle={activitySubtitle}
+                isLoading={isLoading}
+              />
             </div>
           </div>
 
@@ -807,7 +903,7 @@ export default function CubeXDashboardPage() {
                   aiSummary ||
                   "Generate a full AI summary for detailed analysis."
                 }
-                sparklineData={activityCountsByMonth.map((m) => m.count)}
+                sparklineData={activityTrend.points.map((point) => point.count)}
                 onGenerateSummary={generateAISummary}
                 isGenerating={isGeneratingSummary}
               />
@@ -821,7 +917,7 @@ export default function CubeXDashboardPage() {
         {/* Bottom row: Leak Breakdown | MTTR | Latest Incidents */}
         <div className="grid grid-cols-1 gap-4 xl:grid-cols-3 items-stretch">
           <LeakBreakdown data={leakCounts.data} isLoading={leakCounts.isLoading} />
-          <MTTRGauge />
+          <IncidentTypesBySeverity data={incidentTypesBySeverity} isLoading={isLoading} />
           <LatestIncidents
             incidents={latestForList}
             viewAllHref={threatHubBaseLink}

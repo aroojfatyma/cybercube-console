@@ -5,13 +5,46 @@ export type HtmlToPdfOptions = {
   landscape?: boolean
   /** Wait for webfonts (e.g. Cairo for Arabic PDF). */
   waitForFonts?: boolean
+  /**
+   * When true (default), CSS `@page` size wins over `format` (recommended for A4 HTML).
+   * Setting false forces `format` + margins only and can letterbox or scale content oddly.
+   */
+  preferCSSPageSize?: boolean
+  /**
+   * Per-page PDF margins (Chromium applies to every sheet when content breaks across pages).
+   * Use for long tables so continuation pages get top/bottom spacing. Defaults to 0 (full-bleed).
+   */
+  pageMargins?: {
+    top?: string
+    right?: string
+    bottom?: string
+    left?: string
+  }
+  /**
+   * Chromium prints header/footer on every PDF page (separate from document HTML).
+   * Use for multi-page tables where inline HTML footers only appear once.
+   * Requires sufficient bottom margin — increase pageMargins.bottom when enabling.
+   */
+  pdfHeaderFooter?: {
+    display: boolean
+    headerTemplate?: string
+    footerTemplate?: string
+  }
 }
 
-const pdfOptions = {
-  format: "A4" as const,
-  printBackground: true,
-  preferCSSPageSize: true,
-  margin: { top: "0" as const, right: "0" as const, bottom: "0" as const, left: "0" as const },
+const defaultMargin = { top: "0", right: "0", bottom: "0", left: "0" } as const
+
+function resolvePdfMargin(options: HtmlToPdfOptions) {
+  const m = options.pageMargins
+  if (!m) {
+    return { ...defaultMargin }
+  }
+  return {
+    top: m.top ?? defaultMargin.top,
+    right: m.right ?? defaultMargin.right,
+    bottom: m.bottom ?? defaultMargin.bottom,
+    left: m.left ?? defaultMargin.left,
+  }
 }
 
 /**
@@ -22,7 +55,13 @@ export async function htmlToPdfBuffer(
   html: string,
   options: HtmlToPdfOptions = {},
 ): Promise<Buffer> {
-  const { landscape = false, waitForFonts = false } = options
+  const { landscape = false, waitForFonts = false, pdfHeaderFooter, preferCSSPageSize = true } = options
+  const margin = resolvePdfMargin(options)
+  const useHeaderFooter = Boolean(
+    pdfHeaderFooter?.display &&
+      typeof pdfHeaderFooter.footerTemplate === "string" &&
+      pdfHeaderFooter.footerTemplate.length > 0,
+  )
   const browser = await launchBrowser()
   try {
     const page = await browser.newPage()
@@ -35,9 +74,26 @@ export async function htmlToPdfBuffer(
       }
       await new Promise((r) => setTimeout(r, 2500))
     }
+    // Default 800×600 makes %-width layouts narrow; match ~A4 width so content fills the print area.
+    const pdfViewportWidth = 1200
+    await page.setViewport({
+      width: pdfViewportWidth,
+      height: Math.ceil((pdfViewportWidth * 297) / 210),
+      deviceScaleFactor: 1,
+    })
     const pdf = await page.pdf({
-      ...pdfOptions,
+      format: "A4",
+      printBackground: true,
+      preferCSSPageSize,
+      margin,
       landscape,
+      ...(useHeaderFooter
+        ? {
+            displayHeaderFooter: true as const,
+            headerTemplate: pdfHeaderFooter?.headerTemplate ?? "<span></span>",
+            footerTemplate: pdfHeaderFooter!.footerTemplate!,
+          }
+        : {}),
     })
     return Buffer.from(pdf)
   } finally {
