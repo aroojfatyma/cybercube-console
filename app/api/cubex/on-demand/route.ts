@@ -7,13 +7,15 @@
 export const runtime = "nodejs"
 
 import { NextRequest, NextResponse } from "next/server"
-import { isAuthenticated } from "@/lib/auth-utils"
+import { getAuthTokenFromRequest, isAuthenticated } from "@/lib/auth-utils"
 import {
   listHzCubexOnDemandRequests,
   createHzCubexOnDemandRequest,
   rowToUi,
 } from "@/lib/db/queries/hz-cubex-on-demand"
 import { normalizeOrgId, resolveCubexAccessScope } from "@/lib/cubex-access-scope"
+import { API_CONFIG } from "@/lib/api-config"
+import { safeFetch } from "@/lib/api-utils"
 
 function uiTypeToDb(v: string): string {
   const u = (v || "").toUpperCase()
@@ -83,13 +85,26 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 })
   }
 
-  const organizationId = typeof body.organizationId === "string" ? body.organizationId.trim() : null
+  const rawOrg = body.organizationId
+  const organizationId =
+    typeof rawOrg === "string"
+      ? rawOrg.trim()
+      : rawOrg != null && (typeof rawOrg === "number" || typeof rawOrg === "bigint")
+        ? String(rawOrg)
+        : null
   if (!organizationId) {
     return NextResponse.json(
       { error: "organizationId is required" },
       { status: 400 }
     )
   }
+
+  const orgNumericId =
+    typeof rawOrg === "number" && Number.isInteger(rawOrg) && rawOrg > 0
+      ? rawOrg
+      : typeof rawOrg === "string" && /^\d+$/.test(rawOrg.trim())
+        ? parseInt(rawOrg.trim(), 10)
+        : null
 
   try {
     const scope = await resolveCubexAccessScope(request)
@@ -146,11 +161,60 @@ export async function POST(request: NextRequest) {
     content_attachments: Array.isArray(content.attachments) ? content.attachments : [],
   }
 
+  const authHeader = request.headers.get("authorization")
+  if (!authHeader || !getAuthTokenFromRequest(request)) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
+  }
+
+  if (orgNumericId == null) {
+    return NextResponse.json(
+      {
+        error:
+          "A numeric DRP organization id is required to bill on-demand analysis credits for the selected organization.",
+      },
+      { status: 400 }
+    )
+  }
+
+  const { data: consumeData, status: consumeStatus } = await safeFetch(
+    `${API_CONFIG.baseURL}/subscriptions/organizations/${orgNumericId}/credits/consume?platform=DRP`,
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: authHeader,
+      },
+      body: JSON.stringify({ creditType: "custom_analysis", amount: 1 }),
+    }
+  )
+  if (consumeStatus >= 400) {
+    return NextResponse.json(
+      consumeData ?? {
+        error: "Insufficient on-demand analysis credits or no active DRP subscription for this organization.",
+      },
+      { status: consumeStatus }
+    )
+  }
+
   try {
     const row = await createHzCubexOnDemandRequest(input)
     return NextResponse.json({ request: rowToUi(row) })
   } catch (err) {
     console.error("[cubex/on-demand] POST error:", err)
+    const { status: relStatus } = await safeFetch(
+      `${API_CONFIG.baseURL}/subscriptions/organizations/${orgNumericId}/credits/release?platform=DRP`,
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: authHeader,
+        },
+        body: JSON.stringify({ creditType: "custom_analysis", amount: 1 }),
+      }
+    )
+    if (relStatus >= 400) {
+      console.error("[cubex/on-demand] POST release custom_analysis failed:", relStatus)
+    }
     return NextResponse.json(
       { error: "Failed to create request" },
       { status: 500 }

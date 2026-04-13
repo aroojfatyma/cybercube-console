@@ -1,7 +1,7 @@
 "use client"
 
-import { useEffect, useRef, useState, type CSSProperties } from "react"
 import Link from "next/link"
+import { useEffect, useRef, useState } from "react"
 
 export type PulseMetric = {
   label: string
@@ -16,229 +16,161 @@ type BrandThreatPulseProps = {
   metrics: PulseMetric[]
 }
 
-export function BrandThreatPulse({ metrics }: BrandThreatPulseProps) {
-  const containerRef = useRef<HTMLDivElement>(null)
-  const [pulseScale, setPulseScale] = useState(1)
-  const coreRingSize = 220
-  const iconShellSize = 132
-  const outerRings = [
-    { size: 360, opacity: 0.28 },
-    { size: 520, opacity: 0.2 },
-  ]
+function splitMetrics(metrics: PulseMetric[]) {
+  const midpoint = Math.ceil(metrics.length / 2)
+  return {
+    left: metrics.slice(0, midpoint),
+    right: metrics.slice(midpoint),
+  }
+}
 
-  // Canvas size: 800x800 so 700x700 content has 50px margin on each side — badges no longer get clipped
-  const canvasSize = 800
-  const contentSize = 700
-  const contentOffset = (canvasSize - contentSize) / 2 // 50
+function MetricBadge({
+  metric,
+  align,
+  stacked,
+}: {
+  metric: PulseMetric
+  align: "left" | "right"
+  stacked: boolean
+}) {
+  const [isHovered, setIsHovered] = useState(false)
+  const badge = (
+    <div
+      className={`group relative w-full border bg-card/65 backdrop-blur-[2px] transition-all duration-300 hover:scale-[1.04] ${
+        stacked ? "rounded-2xl px-2.5 py-2.5 min-h-[74px]" : "rounded-xl px-2.5 py-2 sm:px-3 sm:py-2.5"
+      } ${
+        align === "left" ? "2xl:hover:-translate-x-1" : "2xl:hover:translate-x-1"
+      }`}
+      onMouseEnter={() => setIsHovered(true)}
+      onMouseLeave={() => setIsHovered(false)}
+      style={{
+        borderColor: `${metric.glowColor}80`,
+        boxShadow: isHovered
+          ? `0 0 0 1px ${metric.glowColor}cc, 0 0 12px 1px ${metric.glowColor}40`
+          : "none",
+      }}
+    >
+      {stacked ? (
+        <div className="flex min-h-[52px] flex-col items-center justify-center text-center">
+          <div className="text-lg font-semibold leading-none tracking-tight" style={{ color: metric.glowColor }}>
+            {metric.value}
+          </div>
+          <div className="mt-1 text-[11px] leading-tight text-muted-foreground font-medium whitespace-normal">{metric.label}</div>
+        </div>
+      ) : (
+        <div className={`flex items-center gap-3 ${align === "right" ? "flex-row-reverse text-right" : "text-left"}`}>
+          <div className="text-2xl font-semibold leading-none tracking-tight" style={{ color: metric.glowColor }}>
+            {metric.value}
+          </div>
+          <div className="text-xs leading-tight text-muted-foreground font-medium whitespace-normal">{metric.label}</div>
+        </div>
+      )}
+      <div
+        className={`pointer-events-none absolute top-1/2 h-px w-7 -translate-y-1/2 bg-gradient-to-r from-transparent via-white/25 to-transparent ${
+          stacked ? "hidden" : ""
+        } ${
+          align === "left" ? "-right-7" : "-left-7 rotate-180"
+        }`}
+      />
+    </div>
+  )
+
+  if (!metric.href) {
+    return badge
+  }
+
+  return (
+    <Link href={metric.href} className="block w-full">
+      {badge}
+    </Link>
+  )
+}
+
+export function BrandThreatPulse({ metrics }: BrandThreatPulseProps) {
+  const [isSidebarOpen, setIsSidebarOpen] = useState(false)
+  const [isVeryLargeScreen, setIsVeryLargeScreen] = useState(false)
+  const sortedMetrics = [...metrics].sort((a, b) => a.angle - b.angle)
+  const { left, right } = splitMetrics(sortedMetrics)
+  const shouldStackMetricContent = isSidebarOpen && !isVeryLargeScreen
 
   useEffect(() => {
-    const element = containerRef.current
-    if (!element) return
+    const root = document.documentElement
+    const readSidebarState = () => setIsSidebarOpen(root.dataset.sidebar === "expanded")
+    readSidebarState()
 
-    const baseSize = canvasSize
-    const minScale = 0.45
+    const sidebarObserver = new MutationObserver(readSidebarState)
+    sidebarObserver.observe(root, { attributes: true, attributeFilter: ["data-sidebar"] })
 
-    const updateScale = () => {
-      const { width, height } = element.getBoundingClientRect()
-      if (!width || !height) return
-      const scaleByWidth = width / baseSize
-      const scaleByHeight = height / baseSize
-      const nextScale = Math.min(1, Math.max(minScale, Math.min(scaleByWidth, scaleByHeight)))
-      setPulseScale(Number(nextScale.toFixed(3)))
+    const media = window.matchMedia("(min-width: 1536px)")
+    const onMediaChange = () => setIsVeryLargeScreen(media.matches)
+    onMediaChange()
+    media.addEventListener("change", onMediaChange)
+
+    return () => {
+      sidebarObserver.disconnect()
+      media.removeEventListener("change", onMediaChange)
     }
-
-    updateScale()
-
-    if (typeof ResizeObserver === "undefined") {
-      window.addEventListener("resize", updateScale)
-      return () => window.removeEventListener("resize", updateScale)
-    }
-
-    const observer = new ResizeObserver(updateScale)
-    observer.observe(element)
-    return () => observer.disconnect()
   }, [])
 
   return (
     <div
-      ref={containerRef}
-      className="relative w-full h-full min-h-[400px] max-h-[70vh] max-w-[800px] overflow-hidden"
+      className={`relative mx-auto flex h-full min-h-[clamp(460px,62vh,760px)] w-full max-w-[1040px] flex-col justify-center overflow-visible px-1 sm:px-2 lg:px-3 ${
+        isSidebarOpen ? "pt-8 sm:pt-10" : ""
+      }`}
     >
-      <div
-        className="absolute left-1/2 top-1/2"
-        style={{
-          width: `${canvasSize}px`,
-          height: `${canvasSize}px`,
-          transform: `translate(-50%, -50%) scale(${pulseScale})`,
-          transformOrigin: "center center",
-        }}
-      >
-        {/* 700x700 content centered inside 800x800 canvas so badges have 50px margin and don't get clipped */}
-        <div
-          className="absolute overflow-visible"
-          style={{
-            left: `${contentOffset}px`,
-            top: `${contentOffset}px`,
-            width: `${contentSize}px`,
-            height: `${contentSize}px`,
-          }}
-        >
-        <div className="absolute inset-0 overflow-visible pointer-events-none">
-          <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[520px] h-[520px] bg-gradient-to-br from-amber/12 via-cyan/8 to-purple/16 rounded-full blur-[120px]" />
-          <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[420px] h-[420px] bg-gradient-to-br from-cyan/10 via-purple/10 to-amber/12 rounded-full blur-[100px]" />
-          <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[300px] h-[300px] bg-gradient-to-br from-purple/18 via-amber/12 to-cyan/12 rounded-full blur-[80px]" />
-        </div>
-
-        {outerRings.map((ring) => (
+      <div className="relative mx-auto mb-3 flex aspect-square w-full max-w-[180px] items-center justify-center sm:mb-4 sm:max-w-[210px] lg:max-w-[220px]">
+        <div className="absolute h-[100%] w-[100%] rounded-full border border-[#7C5BC8]/20" />
+        <div className="absolute h-[82%] w-[82%] rounded-full border border-[#7C5BC8]/18" />
+        <div className="absolute h-[64%] w-[64%] rounded-full border border-[#7C5BC8]/22" />
+        {[0, 1.1, 2.2].map((delay, index) => (
           <div
-            key={ring.size}
-            className="absolute top-1/2 left-1/2 rounded-full border -translate-x-1/2 -translate-y-1/2"
-            style={{
-              width: `${ring.size}px`,
-              height: `${ring.size}px`,
-              borderColor: `oklch(0.75 0.08 285 / ${ring.opacity})`,
-              borderWidth: "2px",
-            }}
-          >
-            <div
-              className="absolute inset-0 rounded-full"
-              style={{
-                boxShadow: `0 0 24px oklch(0.75 0.08 285 / ${ring.opacity * 0.6})`,
-              }}
-            />
-          </div>
+            key={`outward-ring-${index}`}
+            className="absolute h-[56%] w-[56%] rounded-full border border-[#7C5BC8]/35 animate-[ping_3.4s_cubic-bezier(0,0,0.2,1)_infinite]"
+            style={{ animationDelay: `${delay}s` }}
+          />
         ))}
+        <div className="absolute h-[74%] w-[74%] rounded-full bg-[conic-gradient(from_0deg,transparent_0deg,#7C5BC81a_120deg,transparent_220deg,#7C5BC826_320deg,transparent_360deg)] blur-[1px] animate-[spin_12s_linear_infinite]" />
 
-        <div className="absolute inset-0 z-5 pointer-events-none">
-          <div className="pulse-blob-field">
-            <div className="pulse-blob-orbit pulse-blob-orbit--a">
-              <div className="pulse-blob pulse-blob--a" />
-            </div>
-            <div className="pulse-blob-orbit pulse-blob-orbit--b">
-              <div className="pulse-blob pulse-blob--b" />
-            </div>
-            <div className="pulse-blob-orbit pulse-blob-orbit--c">
-              <div className="pulse-blob pulse-blob--c" />
-            </div>
-            <div className="pulse-blob-glow" />
-          </div>
-        </div>
-
-        <div className="absolute inset-0 z-10 pointer-events-none">
-          <div
-            className="absolute top-1/2 left-1/2 flex items-center justify-center -translate-x-1/2 -translate-y-1/2"
-            style={{ width: `${coreRingSize}px`, height: `${coreRingSize}px` }}
+        <div className="relative z-10 flex h-[45%] w-[45%] items-center justify-center rounded-full border border-[#7C5BC8]/35 bg-card/60 shadow-[0_0_42px_rgba(124,91,200,0.3)]">
+          <svg
+            viewBox="0 0 24 24"
+            className="brand-shield-icon relative z-10 h-[48%] w-[48%]"
+            aria-hidden="true"
           >
-            <div className="absolute inset-0 rounded-full border border-white/10" />
-            <div
-              className="relative flex items-center justify-center"
-              style={{ width: `${iconShellSize}px`, height: `${iconShellSize}px` }}
-            >
-              <div className="absolute inset-0 bg-transparent rounded-full shadow-[inset_0_0_40px_rgba(56,189,248,0.1)]" />
-              <svg
-                viewBox="0 0 24 24"
-                className="brand-shield-icon relative z-10 drop-shadow-[0_0_15px_rgba(56,189,248,0.5)]"
-                aria-hidden="true"
-              >
-                <defs>
-                  <linearGradient id="brand-shield-gradient" x1="0" y1="0" x2="1" y2="1">
-                    <stop offset="0%" stopColor="oklch(0.98 0 0)" stopOpacity="0.9" />
-                    <stop offset="45%" stopColor="oklch(0.75 0.18 285)" stopOpacity="0.8" />
-                    <stop offset="100%" stopColor="oklch(0.65 0.2 200)" stopOpacity="0.8" />
-                  </linearGradient>
-                </defs>
-                <path
-                  d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"
-                  fill="url(#brand-shield-gradient)"
-                  stroke="url(#brand-shield-gradient)"
-                  strokeWidth="1.1"
-                  strokeLinejoin="round"
-                />
-              </svg>
-            </div>
-          </div>
-        </div>
-
-        <div className="absolute inset-0 z-15 pointer-events-none">
-          <svg className="w-full h-full opacity-20">
-            <circle
-              cx="50%"
-              cy="50%"
-              r="290"
-              fill="none"
-              stroke="url(#orbit-gradient)"
-              strokeWidth="1"
-              strokeDasharray="4 4"
-            />
             <defs>
-              <linearGradient id="orbit-gradient" x1="0%" y1="0%" x2="100%" y2="100%">
-                <stop offset="0%" stopColor="oklch(0.7 0.22 285)" stopOpacity="0" />
-                <stop offset="50%" stopColor="oklch(0.7 0.22 285)" stopOpacity="1" />
-                <stop offset="100%" stopColor="oklch(0.7 0.22 285)" stopOpacity="0" />
+              <linearGradient id="brand-shield-gradient" x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0%" stopColor="oklch(0.98 0 0)" stopOpacity="0.9" />
+                <stop offset="45%" stopColor="#7d5fa8" stopOpacity="0.82" />
+                <stop offset="100%" stopColor="#7C5BC8" stopOpacity="0.85" />
               </linearGradient>
             </defs>
+            <path
+              d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"
+              fill="url(#brand-shield-gradient)"
+              stroke="url(#brand-shield-gradient)"
+              strokeWidth="1.1"
+              strokeLinejoin="round"
+            />
           </svg>
         </div>
+      </div>
 
-        {metrics.map((metric) => {
-          // Position badges by percentage of content box so they scale with container and never get cut
-          const radiusPercent = 36 // slightly more spread out; stays inside ~10%–90%
-          const angleRad = (metric.angle * Math.PI) / 180
-          const xPercent = 50 + radiusPercent * Math.cos(angleRad)
-          const yPercent = 50 + radiusPercent * Math.sin(angleRad)
+      <div className="relative w-full">
+        <div className="pointer-events-none absolute left-1/2 -top-2 hidden h-6 w-px -translate-x-1/2 bg-gradient-to-b from-[#7C5BC8]/55 to-transparent 2xl:block" />
+        <div className="pointer-events-none absolute left-1/2 top-4 hidden h-px w-[58%] -translate-x-1/2 bg-gradient-to-r from-transparent via-[#7C5BC8]/30 to-transparent 2xl:block" />
 
-          const pill = (
-            <div
-              className="glass-card px-6 py-3.5 rounded-full border-2 shadow-2xl relative overflow-hidden cursor-pointer hover:scale-105 transition-all duration-[300ms]"
-              style={{
-                borderColor: metric.glowColor,
-                boxShadow: `0 0 20px ${metric.glowColor}40, 0 10px 40px -10px ${metric.glowColor}60`,
-              }}
-            >
-              <div
-                className="absolute inset-0 opacity-0 group-hover:opacity-100 rounded-full transition-opacity duration-[350ms]"
-                style={{
-                  boxShadow: `inset 0 0 20px ${metric.glowColor}30`,
-                  background: `linear-gradient(135deg, ${metric.glowColor}10, transparent)`,
-                }}
-              />
-              <div className="flex items-center gap-3 relative z-10">
-                <div className="text-3xl font-medium tracking-tight shrink-0" style={{ color: metric.glowColor }}>
-                  {metric.value}
-                </div>
-                <div className="text-xs text-muted-foreground font-regular whitespace-nowrap">
-                  {metric.label}
-                </div>
-              </div>
-            </div>
-          )
+        <div className="grid grid-cols-1 gap-2.5 sm:gap-3 md:grid-cols-2 lg:gap-6">
+          <div className="flex flex-col gap-2.5 sm:gap-3 lg:gap-3.5">
+            {left.map((metric) => (
+              <MetricBadge key={metric.label} metric={metric} align="left" stacked={shouldStackMetricContent} />
+            ))}
+          </div>
 
-          return (
-            <div
-              key={metric.label}
-              className="absolute transform -translate-x-1/2 -translate-y-1/2 z-20 group"
-              style={{
-                left: `${xPercent}%`,
-                top: `${yPercent}%`,
-              }}
-            >
-              <div
-                className="absolute top-1/2 left-1/2 h-[1px] bg-gradient-to-r from-transparent via-white/20 to-transparent -z-10 opacity-0 group-hover:opacity-100 transition-opacity duration-300 pointer-events-none origin-left"
-                style={{
-                  transform: `rotate(${metric.angle - 180}deg) translateX(50%)`,
-                  width: "180px",
-                }}
-              />
-              {metric.href ? (
-                <Link href={metric.href} className="block">
-                  {pill}
-                </Link>
-              ) : (
-                pill
-              )}
-            </div>
-          )
-        })}
+          <div className="flex flex-col gap-2.5 sm:gap-3 lg:gap-3.5">
+            {right.map((metric) => (
+              <MetricBadge key={metric.label} metric={metric} align="right" stacked={shouldStackMetricContent} />
+            ))}
+          </div>
         </div>
       </div>
     </div>

@@ -15,7 +15,7 @@ import {
 import { Check, ChevronDown, X } from "lucide-react"
 
 type OrganizationOption = {
-  id: string
+  id: number
   name: string
 }
 
@@ -26,8 +26,8 @@ export const OrganizationMultiSelect = memo(function OrganizationMultiSelect({
   onRefetch,
 }: {
   organizations: OrganizationOption[]
-  selectedIds: string[]
-  onChange: (ids: string[]) => void
+  selectedIds: number[]
+  onChange: (ids: number[]) => void
   onRefetch?: () => Promise<void>
 }) {
   const [open, setOpen] = useState(false)
@@ -36,12 +36,10 @@ export const OrganizationMultiSelect = memo(function OrganizationMultiSelect({
   // Refetch organizations when dropdown opens if organizations list is null/empty
   useEffect(() => {
     if (open && onRefetch) {
-      // Check if organizations are null/empty (only showing "All organizations")
       const hasNoOrganizations = !organizations || organizations.length === 0
-      
       if (hasNoOrganizations) {
         onRefetch().catch((error) => {
-          console.warn('Failed to refetch organizations:', error)
+          console.warn("Failed to refetch organizations:", error)
         })
       }
     }
@@ -53,7 +51,7 @@ export const OrganizationMultiSelect = memo(function OrganizationMultiSelect({
   )
 
   const toggleOrganization = useCallback(
-    (orgId: string) => {
+    (orgId: number) => {
       if (selectedIds.includes(orgId)) {
         onChange(selectedIds.filter((id) => id !== orgId))
         return
@@ -69,7 +67,7 @@ export const OrganizationMultiSelect = memo(function OrganizationMultiSelect({
   )
 
   const handleRemove = useCallback(
-    (orgId: string, event: React.MouseEvent | React.KeyboardEvent) => {
+    (orgId: number, event: React.MouseEvent | React.KeyboardEvent) => {
       event.stopPropagation()
       onChange(selectedIds.filter((id) => id !== orgId))
     },

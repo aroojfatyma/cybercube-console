@@ -174,17 +174,29 @@ export default function LandingPage() {
   const { theme } = useTheme()
   const { isInternal } = usePermissions()
   const [subscribedPlatforms, setSubscribedPlatforms] = useState<Set<string>>(new Set())
+  const [subscriptionDataLoading, setSubscriptionDataLoading] = useState(true)
+
   useEffect(() => {
-    if (!isAuthenticated) return
-    apiClient.get<Array<{ platformAccess?: string[]; platforms?: string[] }>>("/auth/me/subscriptions").then((res) => {
-      const list = Array.isArray((res as { data?: unknown }).data) ? (res as { data: Array<{ platformAccess?: string[]; platforms?: string[] }> }).data : []
-      const platforms = new Set<string>()
-      list.forEach((sub) => {
-        const access = sub.platformAccess ?? sub.platforms ?? []
-        access.forEach((p) => platforms.add(String(p)))
+    if (!isAuthenticated) {
+      setSubscriptionDataLoading(false)
+      return
+    }
+    setSubscriptionDataLoading(true)
+    apiClient
+      .get<Array<{ platformAccess?: string[]; platforms?: string[]; products?: string[] }>>("/auth/me/subscriptions")
+      .then((res) => {
+        const list = Array.isArray((res as { data?: unknown }).data)
+          ? (res as { data: Array<{ platformAccess?: string[]; platforms?: string[]; products?: string[] }> }).data
+          : []
+        const platforms = new Set<string>()
+        list.forEach((sub) => {
+          const access = sub.platformAccess ?? sub.platforms ?? sub.products ?? []
+          access.forEach((p) => platforms.add(String(p).toUpperCase().trim()))
+        })
+        setSubscribedPlatforms(platforms)
       })
-      setSubscribedPlatforms(platforms)
-    })
+      .catch(() => setSubscribedPlatforms(new Set()))
+      .finally(() => setSubscriptionDataLoading(false))
   }, [isAuthenticated])
 
   // Track if component has mounted to prevent hydration mismatch
@@ -208,8 +220,9 @@ export default function LandingPage() {
     }
   }, [mounted, isAuthenticated, isLoading, router])
 
-  // Always show loading state until mounted to ensure SSR and client match
-  if (!mounted || isLoading) {
+  // Show loader until mounted, auth resolved, and subscription/modules data loaded (so we don't show all locks briefly)
+  const showLoader = !mounted || isLoading || (isAuthenticated && subscriptionDataLoading)
+  if (showLoader) {
     return (
       <div className="h-screen overflow-hidden landing-page-bg">
         <div className="relative h-full landing-page-gradient">
@@ -259,9 +272,13 @@ export default function LandingPage() {
             <TooltipProvider>
             {products.map((product) => {
               const Icon = product.icon
-              const platformKey = PRODUCT_TO_PLATFORM[product.name]
-              const isSubscribed = isInternal || !platformKey || subscribedPlatforms.has(platformKey)
-              const showLock = product.cta && !product.comingSoon && !isSubscribed
+              const platformKey = PRODUCT_TO_PLATFORM[product.name] as string | undefined
+              const hasAccess =
+                isInternal ||
+                !platformKey ||
+                subscribedPlatforms.has(platformKey) ||
+                (platformKey && subscribedPlatforms.has(platformKey.toUpperCase()))
+              const showLock = product.cta && !product.comingSoon && !hasAccess
               return (
                 <div
                   key={product.name}
@@ -336,9 +353,6 @@ export default function LandingPage() {
           <footer className="w-full border-t border-white/10 pt-4 sm:pt-6 text-[10px] sm:text-xs text-muted-foreground">
             <div className="flex flex-col sm:flex-row items-center justify-end gap-2 sm:gap-3">
               <div className="flex flex-wrap items-center justify-center gap-2 sm:gap-3">
-                <Link href="/documentation" className="hover:text-foreground">
-                  Documentation
-                </Link>
                 <span className="opacity-50">Status</span>
                 <span className="opacity-50">Support</span>
               </div>

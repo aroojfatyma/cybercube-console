@@ -8,6 +8,7 @@ export type DashboardDataForSummary = {
   totalIncidents?: number
   statusBreakdown?: Record<string, number>
   platformDistribution?: Record<string, number>
+  incidentTypeDistribution?: Record<string, number>
   monitoredIncidents?: { total?: number; breakdown?: Record<string, number> }
   severityDistribution?: { critical?: number; high?: number; medium?: number; low?: number }
 }
@@ -17,6 +18,8 @@ export type GenerateSummaryParams = {
   brandName?: string
   periodStart?: string
   periodEnd?: string
+  /** When "ar", summary is generated entirely in Modern Standard Arabic. Default "en" = unchanged English behavior. */
+  outputLanguage?: "en" | "ar"
 }
 
 export async function generateBrandProtectionSummary(params: GenerateSummaryParams): Promise<string> {
@@ -25,12 +28,14 @@ export async function generateBrandProtectionSummary(params: GenerateSummaryPara
     brandName = "Organization",
     periodStart = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString().split("T")[0],
     periodEnd = new Date().toISOString().split("T")[0],
+    outputLanguage = "en",
   } = params
 
   const {
     totalIncidents = 0,
     statusBreakdown = {},
     platformDistribution = {},
+    incidentTypeDistribution = {},
     monitoredIncidents = {},
     severityDistribution = {},
   } = dashboardData
@@ -72,10 +77,15 @@ export async function generateBrandProtectionSummary(params: GenerateSummaryPara
     }, 0),
   }
 
-  const dominantType = Object.entries(incidentTypes).reduce(
-    (max, [key, value]) => (value > max.value ? { key, value } : max),
-    { key: "other", value: 0 },
-  ).key
+  const dominantType = Object.keys(incidentTypeDistribution).length > 0
+    ? Object.entries(incidentTypeDistribution).reduce(
+        (max, [key, value]) => (value > max.value ? { key, value } : max),
+        { key: "Other", value: 0 },
+      ).key
+    : Object.entries(incidentTypes).reduce(
+        (max, [key, value]) => (value > max.value ? { key, value } : max),
+        { key: "other", value: 0 },
+      ).key
 
   const status = {
     resolved:
@@ -120,12 +130,13 @@ export async function generateBrandProtectionSummary(params: GenerateSummaryPara
     total_incidents: totalIncidents,
     severity,
     incident_types: incidentTypes,
+    actual_incident_types: incidentTypeDistribution,
     monitored_incidents: monitoredIncidentsData,
     status,
     dominant_incident_type: dominantType,
   }
 
-  const prompt = `You are an AI assistant generating a compact Brand Protection Summary for a dashboard pop-up. 
+  const promptEn = `You are an AI assistant generating a compact Brand Protection Summary for a dashboard pop-up. 
 Your response must be short, clear, and based only on the provided JSON. 
 
 Use the structure below: 
@@ -161,6 +172,35 @@ If any incidents are in "awaiting_feedback", clearly highlight that the client's
 
 ${JSON.stringify(inputData, null, 2)}`
 
+  const promptAr = `أنت مساعد ذكاء اصطناعي تُعدّ ملخصاً تنفيذياً مختصراً لحماية العلامة التجارية. اكتب الحصيلة بالكامل بالعربية الفصحى الحديثة فقط، اعتماداً حصرياً على بيانات JSON أدناه.
+
+استخدم الهيكل التالي حرفياً (مع الحفاظ على علامتي ** حول العناوين):
+
+**نظرة عامة**
+
+جملة واحدة قصيرة تلخص: اسم العلامة، الفترة، إجمالي الحوادث، النوع السائد، واتجاه الخطورة.
+
+**أبرز النقاط**
+
+نقطتان بنقطتين (-) في بداية كل سطر، مأخوذتان مباشرة من البيانات (الخطورة، القنوات، المراقبة، الحالة).
+
+**مجالات التركيز**
+
+نقطتان عمليتان (-)؛ إن وُجدت حوادث في awaiting_feedback فاذكر بوضوح حاجة لمدخلات العميل.
+
+**قواعد**
+- لا تخترع أرقاماً
+- لا تذكر JSON أو المعالجة الداخلية
+- نبرة تنفيذية
+- حوالي 60–80 كلمة كحد أقصى
+- العناوين بالعربية كما في المثال أعلاه مع **
+
+**البيانات (JSON)**
+
+${JSON.stringify(inputData, null, 2)}`
+
+  const prompt = outputLanguage === "ar" ? promptAr : promptEn
+
   const openaiApiKey = process.env.OPENAI_API_KEY
   if (!openaiApiKey) {
     throw new Error("OpenAI API key not configured")
@@ -178,12 +218,14 @@ ${JSON.stringify(inputData, null, 2)}`
         {
           role: "system",
           content:
-            "You are an expert executive report writer specializing in brand protection and digital risk management.",
+            outputLanguage === "ar"
+              ? "أنت خبير في كتابة التقارير التنفيذية لحماية العلامة التجارية والمخاطر الرقمية. تكتب بالعربية الفصحى فقط عند الطلب."
+              : "You are an expert executive report writer specializing in brand protection and digital risk management.",
         },
         { role: "user", content: prompt },
       ],
       temperature: 0.3,
-      max_tokens: 300,
+      max_tokens: outputLanguage === "ar" ? 450 : 300,
     }),
   })
 

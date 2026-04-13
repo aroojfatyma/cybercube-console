@@ -48,16 +48,21 @@ function KPICard({
   trendType?: "up" | "down"
   claims?: string
 }) {
+  const isEntityCard = claims != null
+
   return (
-    <div className="kpi-card">
+    <div className={`kpi-card${isEntityCard ? " entity-card" : ""}`}>
       <div className={`kpi-glow ${glowColor}`} />
       <div className="kpi-icon">{icon}</div>
       <div className="kpi-data">
-        <AnimatedValue value={value} />
-        <span className="kpi-label">{label}</span>
+        {isEntityCard && <span className="kpi-label">{label}</span>}
+        <div className={`kpi-value-wrap${isEntityCard ? " entity-value" : ""}`}>
+          <AnimatedValue value={value} />
+        </div>
+        {!isEntityCard && <span className="kpi-label">{label}</span>}
+        {claims != null && <span className="kpi-claims">{claims}</span>}
       </div>
       {trend != null && <div className={`kpi-trend ${trendType}`}>{trend}</div>}
-      {claims != null && <span className="kpi-claims">{claims}</span>}
     </div>
   )
 }

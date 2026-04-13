@@ -21,6 +21,8 @@ interface DeleteConfirmationModalProps {
   itemName?: string
   isLoading?: boolean
   error?: string | null
+  confirmLabel?: string
+  loadingLabel?: string
 }
 
 export function DeleteConfirmationModal({
@@ -32,6 +34,8 @@ export function DeleteConfirmationModal({
   itemName,
   isLoading = false,
   error = null,
+  confirmLabel = "Delete",
+  loadingLabel = "Deleting...",
 }: DeleteConfirmationModalProps) {
   const handleConfirm = async () => {
     try {
@@ -79,10 +83,10 @@ export function DeleteConfirmationModal({
             {isLoading ? (
               <>
                 <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                Deleting...
+                {loadingLabel}
               </>
             ) : (
-              "Delete"
+              confirmLabel
             )}
           </Button>
         </AlertDialogFooter>

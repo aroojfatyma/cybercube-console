@@ -18,7 +18,7 @@ interface AssetCacheEntry {
   data: any[]
   total: number | null
   timestamp: number
-  orgIds?: string[]
+  orgIds?: number[]
 }
 
 interface AssetsState {
@@ -39,10 +39,10 @@ const initialState: AssetsState = {
   pendingRequests: {},
 }
 
-const getCacheKey = (assetType: AssetType, orgIds?: string[]): string => {
+const getCacheKey = (assetType: AssetType, orgIds?: number[]): string => {
   // Create a copy of the array before sorting to avoid mutating read-only arrays
   const orgIdsKey = orgIds && orgIds.length > 0 
-    ? [...orgIds].sort().join(',') 
+    ? [...orgIds].sort((a, b) => a - b).join(',') 
     : 'all'
   return `${assetType}_${orgIdsKey}`
 }
@@ -53,7 +53,7 @@ const assetsSlice = createSlice({
   reducers: {
     setAssets: (
       state,
-      action: PayloadAction<{ assetType: AssetType; data: any[]; total?: number | null; orgIds?: string[] }>
+      action: PayloadAction<{ assetType: AssetType; data: any[]; total?: number | null; orgIds?: number[] }>
     ) => {
       const { assetType, data, total = null, orgIds } = action.payload
       const key = getCacheKey(assetType, orgIds)
@@ -68,7 +68,7 @@ const assetsSlice = createSlice({
     },
     setLoading: (
       state,
-      action: PayloadAction<{ assetType: AssetType; loading: boolean; orgIds?: string[] }>
+      action: PayloadAction<{ assetType: AssetType; loading: boolean; orgIds?: number[] }>
     ) => {
       const { assetType, loading, orgIds } = action.payload
       const key = getCacheKey(assetType, orgIds)
@@ -82,7 +82,7 @@ const assetsSlice = createSlice({
     },
     setError: (
       state,
-      action: PayloadAction<{ assetType: AssetType; error: string | null; orgIds?: string[] }>
+      action: PayloadAction<{ assetType: AssetType; error: string | null; orgIds?: number[] }>
     ) => {
       const { assetType, error, orgIds } = action.payload
       const key = getCacheKey(assetType, orgIds)
@@ -90,7 +90,7 @@ const assetsSlice = createSlice({
     },
     invalidateCache: (
       state,
-      action: PayloadAction<{ assetType?: AssetType; orgIds?: string[] }>
+      action: PayloadAction<{ assetType?: AssetType; orgIds?: number[] }>
     ) => {
       const { assetType, orgIds } = action.payload
       if (assetType) {
@@ -117,7 +117,7 @@ const assetsSlice = createSlice({
 export const { setAssets, setLoading, setError, invalidateCache, clearCache } = assetsSlice.actions
 
 // Selectors
-export const selectAssets = (assetType: AssetType, orgIds?: string[]) => (state: { assets: AssetsState }) => {
+export const selectAssets = (assetType: AssetType, orgIds?: number[]) => (state: { assets: AssetsState }) => {
   const key = getCacheKey(assetType, orgIds)
   const entry = state.assets.cache[key]
   
@@ -129,31 +129,31 @@ export const selectAssets = (assetType: AssetType, orgIds?: string[]) => (state:
   return null
 }
 
-export const selectAssetsLoading = (assetType: AssetType, orgIds?: string[]) => (state: { assets: AssetsState }) => {
+export const selectAssetsLoading = (assetType: AssetType, orgIds?: number[]) => (state: { assets: AssetsState }) => {
   const key = getCacheKey(assetType, orgIds)
   return state.assets.loading[key] || false
 }
 
-export const selectAssetsError = (assetType: AssetType, orgIds?: string[]) => (state: { assets: AssetsState }) => {
+export const selectAssetsError = (assetType: AssetType, orgIds?: number[]) => (state: { assets: AssetsState }) => {
   const key = getCacheKey(assetType, orgIds)
   return state.assets.errors[key] || null
 }
 
-export const selectIsCacheValid = (assetType: AssetType, orgIds?: string[]) => (state: { assets: AssetsState }) => {
+export const selectIsCacheValid = (assetType: AssetType, orgIds?: number[]) => (state: { assets: AssetsState }) => {
   const key = getCacheKey(assetType, orgIds)
   const entry = state.assets.cache[key]
   if (!entry) return false
   return Date.now() - entry.timestamp < CACHE_DURATION
 }
 
-export const selectAssetsTotal = (assetType: AssetType, orgIds?: string[]) => (state: { assets: AssetsState }) => {
+export const selectAssetsTotal = (assetType: AssetType, orgIds?: number[]) => (state: { assets: AssetsState }) => {
   const key = getCacheKey(assetType, orgIds)
   const entry = state.assets.cache[key]
   if (!entry || Date.now() - entry.timestamp >= CACHE_DURATION) return null
   return entry.total ?? null
 }
 
-export const selectIsPending = (assetType: AssetType, orgIds?: string[]) => (state: { assets: AssetsState }) => {
+export const selectIsPending = (assetType: AssetType, orgIds?: number[]) => (state: { assets: AssetsState }) => {
   const key = getCacheKey(assetType, orgIds)
   return state.assets.pendingRequests[key] || false
 }

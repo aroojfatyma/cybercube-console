@@ -7,6 +7,9 @@ export const maxDuration = 30
 import { NextResponse } from "next/server"
 import { getFeedCache, setFeedCache } from "@/lib/news-feed-cache"
 import { buildFeed } from "@/lib/news-feed-build"
+import { buildNewsNotificationEmit } from "@/lib/cubeintel-notification-build"
+import { emitDrpNotificationEvent } from "@/lib/drp-notification-emit"
+import { trackAndEmitNewNewsItems } from "@/lib/news-notification-tracker"
 
 const CACHE_CONTROL_HEADER = "public, s-maxage=120, stale-while-revalidate=60"
 
@@ -20,6 +23,9 @@ export async function GET() {
     }
 
     const body = await buildFeed()
+    trackAndEmitNewNewsItems(body, async (item) => {
+      await emitDrpNotificationEvent(buildNewsNotificationEmit(item))
+    })
     setFeedCache(body)
 
     return NextResponse.json(body, {

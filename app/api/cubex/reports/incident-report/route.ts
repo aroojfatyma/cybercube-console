@@ -6,11 +6,13 @@ import {
   type IncidentReportData,
 } from "@/lib/reports/incident-report-template"
 import { htmlToPdfBuffer } from "@/lib/reports/html-to-pdf"
+import { formatPlatformSourceLabel } from "@/lib/platform-source"
 
 type IncidentReportPayload = {
   organizationName: string
   incidentUrl: string
   incidentType: string
+  platformSource?: string
   incidentStatus: string
   incidentDate: string
   severity: string
@@ -116,6 +118,7 @@ export async function POST(request: NextRequest) {
       organizationName,
       incidentUrl,
       incidentType,
+      platformSource,
       incidentStatus,
       incidentDate,
       severity,
@@ -156,6 +159,7 @@ export async function POST(request: NextRequest) {
 Organization Name: ${organizationName}
 Incident URL: ${incidentUrl}
 Incident Type: ${incidentType}
+Platform Source: ${formatPlatformSourceLabel(platformSource || "unknown")}
 Incident Status: ${incidentStatus}
 Severity: ${severity}
 ${screenshotDataUri ? "An incident screenshot is attached for visual analysis." : "No screenshot was provided; base your analysis only on the metadata above."}`,
@@ -212,6 +216,7 @@ ${screenshotDataUri ? "An incident screenshot is attached for visual analysis." 
       logoDataUri: getLogoDataUri(),
       incidentSubject: incidentUrl,
       incidentType: incidentType || "—",
+      platformSource: formatPlatformSourceLabel(platformSource || "unknown"),
       incidentDate: incidentDateFormatted,
       severity: severity || "—",
       status: incidentStatus || "—",

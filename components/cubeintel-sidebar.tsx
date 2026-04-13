@@ -8,7 +8,6 @@ import { cn } from "@/lib/utils"
 import { useMemo } from "react"
 import {
   AlertTriangle,
-  Bell,
   Newspaper,
   PanelLeft,
   Plug,
@@ -79,7 +78,6 @@ const navGroups = [
   {
     title: "Settings",
     items: [
-      { icon: Bell, label: "Notifications", href: "/cubeintel/notifications", moduleKey: "notifications" },
       { icon: Plug, label: "Integrations", href: "/cubeintel/integrations", moduleKey: "integrations" },
     ],
   },
@@ -157,7 +155,7 @@ export function CubeIntelSidebar() {
         />
       </div>
 
-      <nav className="flex-1 space-y-6 overflow-y-auto p-4">
+      <nav className="flex-1 space-y-6 overflow-y-auto p-4 scrollbar-no-arrows">
         {navGroups.map((group) => (
           <div key={group.title} className="space-y-2">
             <p

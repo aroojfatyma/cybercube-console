@@ -1,15 +1,14 @@
 "use client"
 
 import { memo } from "react"
-import { Bell, Eye } from "lucide-react"
-import { Badge } from "@/components/ui/badge"
-import { Button } from "@/components/ui/button"
+import { Eye } from "lucide-react"
 import { useOrganizations } from "@/hooks/use-organizations"
 import { useCubeSightUI } from "@/hooks/use-cubesight-ui"
 import { PlatformSwitcher } from "@/components/platform-switcher"
 import { ProfileMenu } from "@/components/profile-menu"
 import { HeaderHomeButton } from "@/components/header-home-button"
 import { OrganizationMultiSelect } from "@/components/organization-multi-select"
+import { NotificationInboxPopover } from "@/components/notification-inbox-popover"
 
 export const TopHeader = memo(function TopHeader() {
   const { organizations, refetchOrganizations } = useOrganizations()
@@ -38,18 +37,18 @@ export const TopHeader = memo(function TopHeader() {
         <div className="flex items-center justify-end gap-1 sm:gap-2 min-w-0 flex-shrink-0 md:min-w-[140px] lg:min-w-[180px]">
           <div className="hidden md:flex min-w-0 flex-1 max-w-[160px] lg:max-w-[200px] xl:max-w-[240px]">
             <OrganizationMultiSelect
-              organizations={organizations.map((org) => ({ id: org.id, name: org.name }))}
+              organizations={organizations
+                .map((org) => ({
+                  id: org.numericId ?? Number(org.id),
+                  name: org.name,
+                }))
+                .filter((o) => Number.isFinite(o.id))}
               selectedIds={selectedOrganizations}
               onChange={setSelectedOrganizations}
               onRefetch={refetchOrganizations}
             />
           </div>
-          <Button variant="ghost" size="icon" className="relative h-8 w-8 flex-shrink-0">
-            <Bell className="h-4 w-4" />
-            <Badge className="absolute -right-1 -top-1 h-4 w-4 rounded-full bg-destructive p-0 text-[10px]">
-              3
-            </Badge>
-          </Button>
+          <NotificationInboxPopover />
           <ProfileMenu />
         </div>
       </header>

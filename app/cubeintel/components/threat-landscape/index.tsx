@@ -136,7 +136,7 @@ export default function ThreatLandscapeDashboard() {
   }
 
   return (
-    <div className="threat-landscape-dashboard">
+    <div className="threat-landscape-dashboard cubex-dashboard-content starfield">
       <div className="bg-particles">
         <div className="particle" />
         <div className="particle" />
@@ -144,7 +144,6 @@ export default function ThreatLandscapeDashboard() {
         <div className="particle" />
         <div className="particle" />
       </div>
-      <div className="grid-overlay" />
 
       <Header
         filters={filters}

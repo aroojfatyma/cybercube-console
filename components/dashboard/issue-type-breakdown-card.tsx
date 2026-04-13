@@ -78,7 +78,7 @@ export function IssueTypeBreakdownCard() {
       <div className="mt-4 pt-4 border-t border-border/40 flex items-center justify-between text-xs">
         <span className="text-muted-foreground">Total findings</span>
         <Link
-          href="/issues"
+          href="/cubesight/findings"
           className="flex items-center gap-1 text-primary font-medium hover:underline"
         >
           <span>{totalDisplay.toLocaleString()}</span>
@@ -106,7 +106,7 @@ function IssueTypeBar({
   const widthPct = maxCount > 0 ? Math.round((count / maxCount) * 100) : 0
 
   return (
-    <Link href="/issues" className="block space-y-1.5 group hover:opacity-90 transition-opacity">
+    <Link href="/cubesight/findings" className="block space-y-1.5 group hover:opacity-90 transition-opacity">
       <div className="flex items-center justify-between text-xs">
         <span className="text-muted-foreground group-hover:text-foreground transition-colors truncate pr-2">
           {typeName}

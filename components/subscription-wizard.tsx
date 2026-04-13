@@ -34,7 +34,8 @@ const creditGroups = [
     group: "CubeSight (EASM) Credits",
     credits: [
       { key: "cubesight_issues_rescan", label: "issues_rescan", unit: "credits" },
-      { key: "cubesight_third_party_monitoring", label: "third_party_monitoring", unit: "credits" },
+      { key: "cubesight_third_party_monitoring", label: "third_party_watchlist", unit: "credits" },
+      { key: "cubesight_tprm_vendors", label: "tprm_vendors", unit: "credits" },
       { key: "cubesight_vvip_monitoring", label: "vvip_monitoring", unit: "credits" },
       { key: "cubesight_user_seats", label: "user_seats", unit: "seats" },
     ],
@@ -849,6 +850,7 @@ export function SubscriptionWizard({
                       <p className="text-sm text-muted-foreground">
                         {Object.values(creditAllocations).reduce((sum, entry) => sum + entry.value, 0)} total credits
                         allocated, seats: {totalSeats}
+                        {` · Third party watchlist: ${creditAllocations["cubesight_third_party_monitoring"]?.value ?? 0} · TPRM vendors: ${creditAllocations["cubesight_tprm_vendors"]?.value ?? 0}`}
                       </p>
                     </div>
                     <div className="space-y-1">

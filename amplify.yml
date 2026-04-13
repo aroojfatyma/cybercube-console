@@ -89,6 +89,20 @@ frontend:
           else
             echo "WARNING: NEXT_PUBLIC_API_URL not found, using default"
           fi
+        - |
+          if [ -n "$NOTIFICATION_EVENT_EMIT_TOKEN" ]; then
+            export NOTIFICATION_EVENT_EMIT_TOKEN="$NOTIFICATION_EVENT_EMIT_TOKEN"
+            echo "NOTIFICATION_EVENT_EMIT_TOKEN is set (length: ${#NOTIFICATION_EVENT_EMIT_TOKEN})"
+          else
+            echo "WARNING: NOTIFICATION_EVENT_EMIT_TOKEN not found - notification event emission will be disabled"
+          fi
+        - |
+          if [ -n "$CUBEINTEL_INTERNAL_NOTIFICATION_SECRET" ]; then
+            export CUBEINTEL_INTERNAL_NOTIFICATION_SECRET="$CUBEINTEL_INTERNAL_NOTIFICATION_SECRET"
+            echo "CUBEINTEL_INTERNAL_NOTIFICATION_SECRET is set (length: ${#CUBEINTEL_INTERNAL_NOTIFICATION_SECRET})"
+          else
+            echo "WARNING: CUBEINTEL_INTERNAL_NOTIFICATION_SECRET not found - internal CubeIntel emit route will reject requests"
+          fi
         
         # ============================================
         # SendGrid Configuration Environment Variables
@@ -314,6 +328,14 @@ frontend:
           if [ -n "$LEAKRADAR_API_KEY" ]; then
             printf "LEAKRADAR_API_KEY=%s\n" "$LEAKRADAR_API_KEY" >> .env.production
           fi
+        - |
+          if [ -n "$NOTIFICATION_EVENT_EMIT_TOKEN" ]; then
+            printf "NOTIFICATION_EVENT_EMIT_TOKEN=%s\n" "$NOTIFICATION_EVENT_EMIT_TOKEN" >> .env.production
+          fi
+        - |
+          if [ -n "$CUBEINTEL_INTERNAL_NOTIFICATION_SECRET" ]; then
+            printf "CUBEINTEL_INTERNAL_NOTIFICATION_SECRET=%s\n" "$CUBEINTEL_INTERNAL_NOTIFICATION_SECRET" >> .env.production
+          fi
 
         # Now build the Next.js project
         # ============================================
@@ -325,6 +347,7 @@ frontend:
         - echo ""
         - echo "API Variables:"
         - env | grep -i "^NEXT_PUBLIC_API" || echo "  No NEXT_PUBLIC_API_* variables found"
+        - env | grep -i "NOTIFICATION_EVENT_EMIT_TOKEN\|CUBEINTEL_INTERNAL_NOTIFICATION_SECRET" || echo "  No notification emission variables found"
         - echo ""
         - echo "OpenAI Variables:"
         - env | grep -i "OPENAI" || echo "  No OPENAI_* variables found"

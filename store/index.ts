@@ -7,6 +7,7 @@ import assetsReducer from './slices/assetsSlice'
 import apiCacheReducer from './slices/apiCacheSlice'
 import dashboardReducer from './slices/dashboardSlice'
 import issuesReducer from './slices/issuesSlice'
+import notificationsReducer from './slices/notificationsSlice'
 
 // Persist configuration for auth and organizations
 const persistConfig = {
@@ -37,6 +38,7 @@ const rootReducer = combineReducers({
   apiCache: apiCacheReducer,
   dashboard: dashboardReducer,
   issues: issuesReducer,
+  notifications: notificationsReducer,
 })
 
 const persistedReducer = persistReducer(persistConfig, rootReducer)

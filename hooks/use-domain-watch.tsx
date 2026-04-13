@@ -1,13 +1,15 @@
 "use client"
 
-import { useState, useEffect, useCallback, useRef } from "react"
+import { useState, useEffect, useCallback, useMemo, useRef } from "react"
 import { useOrganizations } from "@/hooks/use-organizations"
+import { useCurrentUserProfile } from "@/hooks/use-current-user-profile"
 import { useThreatHubUI } from "@/hooks/use-threat-hub-ui"
 import { useWorkspaceApiOptions } from "@/contexts/workspace-api-options"
 import { apiClient } from "@/lib/api-client"
 import { extractArrayData } from "@/lib/api-utils"
 import { getOrgIdsToFetch, getNumericOrgId } from "@/lib/cubex-org-ids"
 import { getSafeDate, formatDate, normalizeStatus, normalizeSeverity } from "@/lib/finding-utils"
+import { normalizeReportedBy } from "@/app/cubex/(cubex-app)/workspace/utils/reported-by"
 
 export type DomainWatchFinding = {
   id: string
@@ -32,23 +34,45 @@ export type DomainWatchFinding = {
     tags: string[]
   }
   notes: string
+  reportedBy: string
   organization?: {
     id: string
     name: string
   }
 }
 
+type WorkspaceFetchOptions = {
+  enabled?: boolean
+  currentPage?: number
+  itemsPerPage?: number
+}
 
-export function useDomainWatch() {
+export function useDomainWatch(options?: WorkspaceFetchOptions) {
   const { organizations } = useOrganizations()
   const { selectedOrganizations } = useThreatHubUI()
+  const { isInternalUser, isLoading: isProfileLoading } = useCurrentUserProfile()
   const [findings, setFindings] = useState<DomainWatchFinding[]>([])
+  const [totalItems, setTotalItems] = useState(0)
   const [isLoading, setIsLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const fetchingRef = useRef(false)
   const hasInitializedFromStorage = useRef(false)
 
   const { useNumericOrgIdInGet } = useWorkspaceApiOptions()
+  const shouldUseUnscopedAllOrganizations =
+    selectedOrganizations.length === 0 && options?.enabled === true && isInternalUser
+  const effectiveOrgIdsToFetch = useMemo(() => {
+    if (selectedOrganizations.length > 0) {
+      return getOrgIdsToFetch(organizations, selectedOrganizations)
+    }
+
+    if (options?.enabled && !isInternalUser) {
+      if (isProfileLoading) return []
+      return organizations.map((organization) => organization.id).filter((organizationId): organizationId is string => Boolean(organizationId))
+    }
+
+    return getOrgIdsToFetch(organizations, selectedOrganizations)
+  }, [selectedOrganizations, organizations, options?.enabled, isInternalUser, isProfileLoading])
 
   // Fetch domain watch data from API
   const fetchDomainWatch = useCallback(async (force: boolean = false) => {
@@ -56,15 +80,125 @@ export function useDomainWatch() {
     if (!force && (fetchingRef.current || organizations.length === 0)) {
       return
     }
+
+    if (selectedOrganizations.length === 0 && options && !options.enabled) {
+      setFindings([])
+      setTotalItems(0)
+      setIsLoading(false)
+      return
+    }
     
     // When none selected (header "All organizations"): fetch all orgs. Otherwise use selected.
-    const orgsToFetch = getOrgIdsToFetch(organizations, selectedOrganizations)
+    const orgsToFetch = effectiveOrgIdsToFetch
     if (orgsToFetch.length === 0) return
     fetchingRef.current = true
     setIsLoading(true)
     setError(null)
     
     try {
+      if (shouldUseUnscopedAllOrganizations) {
+        const page = options.currentPage ?? 1
+        const limit = options.itemsPerPage ?? 10
+        const response = await apiClient.get<any>(
+          `/domain-watch/impersonated-domains?page=${page}&limit=${limit}`,
+          undefined,
+          true,
+        )
+
+        if (response.error) {
+          throw new Error(response.error)
+        }
+
+        const domainsPage = extractArrayData(response)
+        const transformedFindings: DomainWatchFinding[] = domainsPage.map((domain: any) => {
+          let screenshots: string[] = []
+          if (domain.screenshot) {
+            if (typeof domain.screenshot === 'string' && (domain.screenshot.startsWith('http://') || domain.screenshot.startsWith('https://'))) {
+              screenshots = [domain.screenshot]
+            }
+          }
+          if (Array.isArray(domain.screenshots) && domain.screenshots.length > 0) {
+            screenshots = [...screenshots, ...domain.screenshots.filter((s: string) => s && (s.startsWith('http://') || s.startsWith('https://')))]
+          }
+          if (screenshots.length === 0) {
+            screenshots = ["/placeholder.jpg"]
+          }
+
+          const fallbackDate = '2025-01-01T00:00:00.000Z'
+          const detectedAtDate = getSafeDate(domain, 'detectedAt', 'firstSeen', 'createdAt', 'date', 'created') || fallbackDate
+          const modifiedAtDate = getSafeDate(domain, 'updatedAt', 'modifiedAt', 'lastSeen', 'detectedAt', 'createdAt', 'date', 'updated') || detectedAtDate
+          const displayDate = getSafeDate(domain, 'createdAt', 'detectedAt', 'firstSeen', 'date', 'created') || detectedAtDate
+
+          const domainOrgId = domain.organization?.org_id || domain.organization?.organization_id || domain.organization?.id || domain.organizationId
+          const org = domainOrgId ? organizations.find(o => o.id === domainOrgId) : null
+
+          const createHash = (str: string): string => {
+            let hash = 0
+            for (let i = 0; i < str.length; i++) {
+              const char = str.charCodeAt(i)
+              hash = ((hash << 5) - hash) + char
+              hash = hash & hash
+            }
+            return Math.abs(hash).toString(36)
+          }
+
+          const domainKey = `${domain.url || domain.domain || 'unknown'}-${domain.createdAt || domain.detectedAt || 'no-date'}-${domain.id || 'no-id'}`
+          const fallbackId = domain.id ? `FND-${String(domain.id)}` : `FND-${createHash(domainKey)}`
+          const fallbackFindingId = domain.findingId
+            ? `FND-${String(domain.findingId)}`
+            : domain.id
+              ? `FND-${String(domain.id)}`
+              : `FND-${createHash(domainKey)}`
+
+          let domainUrl = domain.url || domain.domain || ""
+          if (
+            domainUrl &&
+            !domainUrl.startsWith('http://') &&
+            !domainUrl.startsWith('https://') &&
+            domainUrl.includes('.') &&
+            !domainUrl.includes('..') &&
+            domainUrl.trim().length > 0
+          ) {
+            domainUrl = `https://${domainUrl.trim()}`
+          }
+
+          const domainTitle = domain.title || domain.type || domain.domain || "Impersonated Domain"
+          const evidenceText = domain.description || domain.summary || domain.evidence || "No description available"
+          const tags = domain.tags || domain.metadata?.tags || []
+
+          return {
+            id: String(domain.incidentId || domain.id || fallbackId),
+            findingId: String(domain.findingId || domain.id || fallbackFindingId),
+            public_id: domain.public_id || domain.publicId || undefined,
+            section: "Domain Watch" as const,
+            subsection: "Impersonated Domain" as const,
+            title: domainTitle,
+            url: domainUrl,
+            severity: normalizeSeverity(domain.severity, "Low"),
+            status: normalizeStatus(domain.status || ""),
+            source: domain.source || "CyberCube",
+            created: formatDate(displayDate),
+            modified: formatDate(modifiedAtDate),
+            evidence: {
+              screenshots,
+              text: evidenceText,
+            },
+            metadata: {
+              platform: domain.platform || "Web",
+              type: domain.type || "Impersonated Domain",
+              tags: Array.isArray(tags) ? tags : [],
+            },
+            notes: domain.notes || domain.analystNotes || "",
+            reportedBy: normalizeReportedBy(domain.reportedBy),
+            organization: org ? { id: org.id, name: org.name } : undefined,
+          }
+        })
+
+        setFindings(transformedFindings)
+        setTotalItems(response.data?.total ?? transformedFindings.length)
+        return
+      }
+
       // Fetch domains for all selected organizations
       const allDomainsPromises = orgsToFetch.map(async (orgIdHash) => {
         // CubeX workspace page only: use numeric org ID in GET path; other pages use general endpoint + client filter
@@ -221,19 +355,22 @@ export function useDomainWatch() {
             tags: Array.isArray(tags) ? tags : [],
           },
           notes: domain.notes || domain.analystNotes || "",
+          reportedBy: normalizeReportedBy(domain.reportedBy),
           organization: org ? { id: org.id, name: org.name } : undefined,
         }
       })
       
       setFindings(transformedFindings)
+      setTotalItems(transformedFindings.length)
     } catch (err: any) {
       setError(err.message || "Failed to fetch domain watch data")
       setFindings([])
+      setTotalItems(0)
     } finally {
       setIsLoading(false)
       fetchingRef.current = false
     }
-  }, [selectedOrganizations, organizations, useNumericOrgIdInGet])
+  }, [selectedOrganizations, organizations, useNumericOrgIdInGet, options, effectiveOrgIdsToFetch, shouldUseUnscopedAllOrganizations])
 
   // Fetch when organization is selected or organizations are loaded
   useEffect(() => {
@@ -252,6 +389,7 @@ export function useDomainWatch() {
 
   return {
     findings,
+    totalItems,
     isLoading,
     error,
     refetch: () => fetchDomainWatch(true), // Force refetch to bypass guard

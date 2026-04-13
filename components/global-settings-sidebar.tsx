@@ -72,7 +72,7 @@ const GlobalSettingsSidebarContent = ({
           priority
         />
       </div>
-      <nav className="flex-1 space-y-4 overflow-y-auto p-4">
+      <nav className="flex-1 space-y-4 overflow-y-auto p-4 scrollbar-no-arrows">
         {navGroups.map((group) => (
           <div key={group.label} className="space-y-2">
             <p
@@ -209,7 +209,7 @@ export function GlobalSettingsSidebar() {
           priority
         />
       </div>
-      <nav className="flex-1 space-y-4 overflow-y-auto p-4">
+      <nav className="flex-1 space-y-4 overflow-y-auto p-4 scrollbar-no-arrows">
         {navGroups.map((group) => (
           <div key={group.label} className="space-y-2">
             <p

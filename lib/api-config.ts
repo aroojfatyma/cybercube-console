@@ -3,24 +3,52 @@
  * Centralized configuration for API endpoints.
  *
  * Two backends:
- * - drp-be (defaultBaseURL): auth, organizations, dashboard asset counts, subscriptions, etc.
+ * - drp-be (baseURL / defaultBaseURL): auth, organizations, users proxy routes, subscriptions, etc.
  * - jobs-server (scansApiBaseURL): scans API — list/delete scans, run-by-targets, job status.
+ *
+ * drp-be URL resolution:
+ * - Browser: NEXT_PUBLIC_API_URL (trimmed), else default below.
+ * - Server (Next API routes, etc.): DRP_BE_URL if set, else NEXT_PUBLIC_API_URL, else default.
  */
 
+const DEFAULT_DRP_BE_URL = 'http://13.60.45.212'
+
+function normalizeBaseUrl(url: string): string {
+  return url.trim().replace(/\/+$/, '')
+}
+
+function resolveDrpBeBaseURL(): string {
+  const raw =
+    typeof window === 'undefined'
+      ? process.env.DRP_BE_URL || process.env.NEXT_PUBLIC_API_URL
+      : process.env.NEXT_PUBLIC_API_URL
+  return normalizeBaseUrl(raw || DEFAULT_DRP_BE_URL)
+}
+
+const drpBeBaseURL = resolveDrpBeBaseURL()
+
 export const API_CONFIG = {
-  baseURL: process.env.NEXT_PUBLIC_API_URL || 'http://13.60.179.238',
+  baseURL: drpBeBaseURL,
   portalBaseURL: 'https://portal.attackmetricx.com',
-  /** drp-be: auth, orgs, dashboard asset counts, subscriptions */
-  defaultBaseURL: 'http://13.60.179.238', // Always use this for non-login/organization-limitations endpoints
+  /** Same as baseURL — used by getApiUrl() for non-portal paths */
+  defaultBaseURL: drpBeBaseURL,
   /** jobs-server: scans API (GET/DELETE /scans, run-by-targets, jobs). Override with JOBS_SERVER_URL. */
   scansApiBaseURL: process.env.JOBS_SERVER_URL || 'http://13.49.137.39:3000',
   timeout: 180000, // 3 minutes
+  /**
+   * drp-be Socket.IO notifications namespace URL.
+   * Connect with socket.io-client: io(API_CONFIG.notificationsSocketURL)
+   */
+  get notificationsSocketURL(): string {
+    const base = this.baseURL.replace(/\/$/, '')
+    return `${base}/notifications`
+  },
 }
 
 /**
  * Get the appropriate base URL based on the endpoint path
  * Login and organization-limitations endpoints use portal.attackmetricx.com
- * All other endpoints ALWAYS use http://13.60.179.238 (ignoring env var override)
+ * All other endpoints use the drp-be base URL (NEXT_PUBLIC_API_URL / DRP_BE_URL / default).
  */
 const getBaseUrlForPath = (path: string): string => {
   const lowerPath = path.toLowerCase()
@@ -34,7 +62,6 @@ const getBaseUrlForPath = (path: string): string => {
     return API_CONFIG.portalBaseURL
   }
   
-  // Always use the default base URL for all other endpoints (ignore env var)
   return API_CONFIG.defaultBaseURL
 }
 

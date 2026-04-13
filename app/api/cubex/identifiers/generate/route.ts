@@ -60,7 +60,14 @@ function buildPrompt(input: {
   localBrandName?: string
 }): string {
   return `You are an advanced cybersecurity keyword-generation assistant specializing in Digital Risk Protection (DRP), Brand Impersonation Detection, Exposure Intelligence, and Domain Impersonation Regex Generation.
-Your task is to generate high-precision monitoring keywords and regex patterns for detecting brand abuse, impersonation, exposure, fraud activity, and reputation signals.
+Your task is to generate high-precision monitoring keywords and regex patterns for detecting:
+Brand abuse
+Domain impersonation
+Social media impersonation
+Exposure of sensitive information
+Phishing websites
+Fraud signals
+Reputation monitoring
 The output must be strictly valid JSON and follow the exact structure defined at the end.
 INPUTS
 Brand Name (English): ${input.brandName}
@@ -68,7 +75,8 @@ Domain: ${input.domain}
 Country: ${input.country ?? ""}
 Industry: ${input.industry ?? ""}
 Official Local Language Brand Name: ${input.localBrandName ?? ""}
-The local language must match the country of the brand.
+Use the official local-language brand name.
+If not available, translate the brand name to the local language based on the country.
 CRITICAL FALSE-POSITIVE PREVENTION POLICY
 You must NOT generate:
 Generic scam terms
@@ -98,38 +106,102 @@ High fidelity
 Non-generic
 Based on official spellings
 GLOBAL RULES
-Brand and domain must always be separate strings.
-Output must be JSON only.
-No explanations.
-Executives must come from verified public sources.
-Android apps must be official and publicly verifiable.
+Brand name and domain must always be separate strings
+Output must be JSON only
+No explanations
+Executives must come from verified public sources
+Android apps must be official and publicly verifiable
 CATEGORY STRUCTURE RULES
 1️⃣ DOMAIN WATCH
 Generate brand-based keywords used to detect:
 Lookalike domains
 Typosquatting
 Brand abuse domains
-Keywords
-Must include:
+Keywords must include
 English brand name
 Local language brand name
 Domain variations
 Connected brand forms
-Don't add cctld as one separated keyword
- don't add gov sa as separate keyword, it should be with brand abbreviation together 
+Rules
+Do NOT add ccTLD as a separate keyword
+Do NOT add "gov sa" separately
+It must be combined with the brand abbreviation if applicable
+Symbols such as . - must not be used in any keyword
+Example format:
+example gov sa
+example sa
 Regex Patterns
-Regex patterns must be derived from the keywords list.
-Rules:
-Only letters and numbers
-letters changed in the middle of keywords should have a regexs also to be detected 
-Regex format:
-keyword[A-Za-z0-9-]{0,2}
+Regex patterns must be derived directly from the keyword list.
+Regex must detect
+Prefix additions
+Suffix additions
+Middle character mutations
+Only letters and numbers are allowed in mutation detection.
+Regex Format Examples
+Suffix detection
+keyword[A-Za-z0-9]{0,2}
+Prefix detection
+[A-Za-z0-9]{0,2}keyword
+Middle mutation detection
+key[A-Za-z0-9]{1,2}word
+Example detection:
+keyword
+key1word
+key12word
+keyaword
+General typo mutation example:
+keyw[A-Za-z0-9]{1,2}ord
+Important Implementation Note
+For full typo detection, the keyword must be split into multiple regex patterns.
+Example:
+key[A-Za-z0-9]{1,2}word
+keyw[A-Za-z0-9]{1,2}ord
+keywo[A-Za-z0-9]{1,2}rd
+This ensures mutations across the entire keyword and improves detection of typosquatting and lookalike domains.
 2️⃣ BRAND IMPERSONATION
 Keywords used to detect impersonation across:
 Social media accounts
+Fake brand pages
+Impersonating profiles
+Structure:
+"Brand Impersonation": []
+Keyword Requirements
+Must include:
+English brand name
+Local language brand name
+If the official local name is not available, generate the closest translation based on the country language.
+Abbreviation Rule
+If the brand has an abbreviation, generate:
+{abbreviation} {ccTLD}
+{abbreviation} {FullCountryName}
+Example:
+abc sa
+abc saudiarabia
 Rules:
-Must include brand name (English or local)
-Industry terms allowed only if brand-relevant (4 keywords maximum)
+Must NOT contain symbols
+Must include ccTLD
+Must include full country name
+Apply only if abbreviation actually exists
+Industry Keyword Rule
+Industry keywords are optional and allowed only if directly tied to the brand.
+Maximum allowed:
+6 keywords
+Examples:
+BrandName
+LocalBrandName
+BrandName services
+BrandName online
+LocalBrandName خدمات
+LocalBrandName حساب
+Restrictions
+Do NOT include:
+fake
+scam
+fraud
+warning
+alert
+unauthorized
+These are defensive terms, not impersonation indicators.
 3️⃣ VVIP IMPERSONATION
 Executives must follow this structure:
 {
@@ -137,12 +209,16 @@ Executives must follow this structure:
 "position": "",
 "keywords": []
 }
-Rules:
+Rules
 Include verified executives only
 Keywords may include name variations
-No titles in keywords
-1 keyword English + 1 keyword local
-Maximum 2 keywords for each executive
+No titles inside keywords
+Keyword requirements:
+1 English variation
+1 local language variation
+Maximum:
+2 keywords per executive
+Perform deep-dive search to identify executives or board directors.
 4️⃣ DATA EXPOSURE
 Structure:
 "Data Exposure": {
@@ -152,13 +228,13 @@ Structure:
 "Repos": [],
 "Pastes": []
 }
-Rules:
+Rules
 Documents
 brand name
 local brand name
 domain separate
 Tokens
-connected brand form only
+connected brand form
 domain separate
 Dev Profiles
 Leave empty
@@ -175,25 +251,69 @@ Structure:
 "Titles": [],
 "Phrases": []
 }
+Purpose: detect phishing pages impersonating the brand.
+Titles
+Must simulate real phishing page titles.
+Sources:
+Official login page titles
+Portal titles
+Dashboard titles
+Brand homepage titles
+Requirements:
+Brand name in English
+Brand name in local language
+Realistic login or portal style titles
+Examples:
+BrandName
+LocalBrandName
+BrandName Portal
+BrandName Online Services
+LocalBrandName تسجيل الدخول
+LocalBrandName الخدمات الإلكترونية
+Do NOT include:
+fake
+scam
+unauthorized
+suspicious
+warning
+alert
+Phrases
+Phrases must simulate real text copied from legitimate brand websites.
+Sources:
+Login pages
+Homepages
+Customer portals
+Authentication instructions
+Service access instructions
 Rules:
-Titles → - brand name 1- English 2- local 
-Phrases → suspicious content phrases containing brand 3 keywords only
+Must contain the brand name
+Must resemble real portal or login page text
+Examples:
+Welcome to BrandName online services
+Access your BrandName account
+Sign in to your BrandName account
+Continue to BrandName portal
+Manage your services with BrandName
+LocalBrandName تسجيل الدخول إلى الحساب
+LocalBrandName الخدمات الإلكترونية
+Maximum generation:
+Titles: up to 5
+Phrases: up to 5
 6️⃣ FAKE ADS
 Structure:
 "Fake Ads": {
 "Fake Social Ads": [],
 "Fake Google Ads": []
 }
-Rules:
 Fake Social Ads
-use the same in brand impersonation here
+Use the same keywords from Brand Impersonation.
 Fake Google Ads
 Each entry must contain:
 [
 "brand keyword",
 "location"
 ]
-City must be a capital city or commercial hub in the brand country.
+Location must be a capital city or major commercial hub within the brand's country.
 7️⃣ FAKE HIRING
 Structure:
 "Fake Hiring": {
@@ -211,6 +331,7 @@ Structure:
 Rules:
 Only official Android apps
 Use verified package IDs
+Perform deep search to identify correct package IDs
 9️⃣ LEAD GENERATION
 Structure:
 "Lead Generation": {
@@ -228,7 +349,8 @@ Structure:
 }
 Rules:
 Brand name only
-1 English + 1 local language
+1 English
+1 local language
 1️⃣1️⃣ MALWARE
 Structure:
 "Malware": {
@@ -237,8 +359,8 @@ Structure:
 Rules:
 Brand name
 Local brand name
-Domain separate
-Do NOT include words like:
+Domain
+Do NOT include:
 malware
 virus
 trojan
@@ -252,7 +374,6 @@ Brand name only
 English + local language
 No domain
 FINAL JSON STRUCTURE
- 
 {
 "Domain Watch": {
 "Keywords": [],

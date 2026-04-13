@@ -65,3 +65,67 @@ export async function GET(
     )
   }
 }
+
+/**
+ * Proxy PATCH /api/scans/[id] to jobs-server PATCH /scans/:id (e.g. update severity).
+ */
+export async function PATCH(
+  request: NextRequest,
+  { params }: { params: Promise<{ id: string }> }
+) {
+  const { id } = await params
+  const idNum = parseInt(id, 10)
+  if (!Number.isInteger(idNum) || idNum < 1) {
+    return NextResponse.json(
+      { error: 'Invalid scan ID' },
+      { status: 400 }
+    )
+  }
+
+  let body: { severity?: string | null } = {}
+  try {
+    body = await request.json()
+  } catch {
+    return NextResponse.json(
+      { error: 'Invalid JSON body' },
+      { status: 400 }
+    )
+  }
+
+  const base = getScansBaseUrl()
+  const url = base.replace(/\/$/, '') + `/scans/${idNum}`
+
+  try {
+    const res = await fetch(url, {
+      method: 'PATCH',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+        ...(request.headers.get('Authorization') ? { Authorization: request.headers.get('Authorization')! } : {}),
+      },
+      body: JSON.stringify({ severity: body.severity ?? null }),
+      cache: 'no-store',
+    })
+    const data = await res.json().catch(() => ({}))
+    if (!res.ok) {
+      return NextResponse.json(
+        { error: data?.message ?? data?.error ?? `Update failed (${res.status})` },
+        { status: res.status }
+      )
+    }
+    const includeInternalFields = isInternalRequest(request)
+    const dataForClient =
+      data && typeof data === 'object' && !Array.isArray(data)
+        ? includeInternalFields
+          ? data
+          : stripInternalScanFields(data as Record<string, unknown>)
+        : data
+    return NextResponse.json(dataForClient, { status: res.status })
+  } catch (err: unknown) {
+    console.error('[api/scans/[id]] PATCH proxy error:', err)
+    return NextResponse.json(
+      { error: err instanceof Error ? err.message : 'Failed to update scan' },
+      { status: 500 }
+    )
+  }
+}

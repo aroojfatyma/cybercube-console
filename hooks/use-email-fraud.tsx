@@ -1,13 +1,15 @@
 "use client"
 
-import { useState, useEffect, useCallback, useRef } from "react"
+import { useState, useEffect, useCallback, useMemo, useRef } from "react"
 import { useOrganizations } from "@/hooks/use-organizations"
+import { useCurrentUserProfile } from "@/hooks/use-current-user-profile"
 import { useThreatHubUI } from "@/hooks/use-threat-hub-ui"
 import { apiClient } from "@/lib/api-client"
 import { extractArrayData } from "@/lib/api-utils"
 import { useWorkspaceApiOptions } from "@/contexts/workspace-api-options"
 import { getOrgIdsToFetch, getNumericOrgId } from "@/lib/cubex-org-ids"
 import { getSafeDate, formatDate, normalizeStatus, normalizeSeverity } from "@/lib/finding-utils"
+import { normalizeReportedBy } from "@/app/cubex/(cubex-app)/workspace/utils/reported-by"
 
 export type EmailFraudFinding = {
   id: string
@@ -32,22 +34,40 @@ export type EmailFraudFinding = {
     tags: string[]
   }
   notes: string
+  reportedBy: string
   organization?: {
     id: string
     name: string
   }
 }
 
+type WorkspaceFetchOptions = {
+  enabled?: boolean
+  currentPage?: number
+  itemsPerPage?: number
+}
 
-export function useEmailFraud() {
+export function useEmailFraud(options?: WorkspaceFetchOptions) {
   const { organizations } = useOrganizations()
   const { selectedOrganizations } = useThreatHubUI()
+  const { isInternalUser, isLoading: isProfileLoading } = useCurrentUserProfile()
   const [findings, setFindings] = useState<EmailFraudFinding[]>([])
+  const [totalItems, setTotalItems] = useState(0)
   const [isLoading, setIsLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const fetchingRef = useRef(false)
   const hasInitializedFromStorage = useRef(false)
   const { useNumericOrgIdInGet } = useWorkspaceApiOptions()
+  const shouldUseUnscopedAllOrganizations =
+    selectedOrganizations.length === 0 && options?.enabled === true && isInternalUser
+  const effectiveOrgIdsToFetch = useMemo(() => {
+    if (selectedOrganizations.length > 0) return getOrgIdsToFetch(organizations, selectedOrganizations)
+    if (options?.enabled && !isInternalUser) {
+      if (isProfileLoading) return []
+      return organizations.map((organization) => organization.id).filter((organizationId): organizationId is string => Boolean(organizationId))
+    }
+    return getOrgIdsToFetch(organizations, selectedOrganizations)
+  }, [selectedOrganizations, organizations, options?.enabled, isInternalUser, isProfileLoading])
 
   // Fetch email fraud data from API
   const fetchEmailFraud = useCallback(async (force: boolean = false) => {
@@ -56,14 +76,33 @@ export function useEmailFraud() {
       return
     }
     
+    if (selectedOrganizations.length === 0 && options && !options.enabled) {
+      setFindings([])
+      setTotalItems(0)
+      setIsLoading(false)
+      return
+    }
+
     // When none selected (header "All organizations"): fetch all orgs. Otherwise use selected.
-    const orgsToFetch = getOrgIdsToFetch(organizations, selectedOrganizations)
+    const orgsToFetch = effectiveOrgIdsToFetch
     if (orgsToFetch.length === 0) return
     fetchingRef.current = true
     setIsLoading(true)
     setError(null)
     
     try {
+      let allFindings: any[] = []
+
+      if (shouldUseUnscopedAllOrganizations) {
+        const page = options.currentPage ?? 1
+        const limit = options.itemsPerPage ?? 10
+        const response = await apiClient.get<any>(`/incidents/email-fraud?page=${page}&limit=${limit}`, undefined, true)
+        if (response.error) {
+          throw new Error(response.error)
+        }
+        allFindings = extractArrayData(response)
+        setTotalItems(response.data?.total ?? allFindings.length)
+      } else {
       // Fetch email fraud findings for all selected organizations
       const allFindingsPromises = orgsToFetch.map(async (orgIdHash) => {
         // CubeX workspace page only: use numeric org ID in GET path; other pages use general endpoint + client filter
@@ -127,7 +166,9 @@ export function useEmailFraud() {
       
       // Wait for all requests to complete
       const allFindingsArrays = await Promise.all(allFindingsPromises)
-      const allFindings = allFindingsArrays.flat()
+      allFindings = allFindingsArrays.flat()
+      setTotalItems(allFindings.length)
+      }
       
       // Transform API response to match our finding structure
       const transformedFindings: EmailFraudFinding[] = allFindings.map((finding: any) => {
@@ -214,6 +255,7 @@ export function useEmailFraud() {
             tags: Array.isArray(tags) ? tags : [],
           },
           notes: finding.notes || finding.analystNotes || "",
+          reportedBy: normalizeReportedBy(finding.reportedBy),
           organization: org ? { id: org.id, name: org.name } : undefined,
         }
       })
@@ -222,11 +264,12 @@ export function useEmailFraud() {
     } catch (err: any) {
       setError(err.message || "Failed to fetch email fraud data")
       setFindings([])
+      setTotalItems(0)
     } finally {
       setIsLoading(false)
       fetchingRef.current = false
     }
-  }, [selectedOrganizations, organizations, useNumericOrgIdInGet])
+  }, [selectedOrganizations, organizations, options, useNumericOrgIdInGet, effectiveOrgIdsToFetch, shouldUseUnscopedAllOrganizations])
 
   // Fetch when organization is selected or organizations are loaded
   useEffect(() => {
@@ -245,6 +288,7 @@ export function useEmailFraud() {
 
   return {
     findings,
+    totalItems,
     isLoading,
     error,
     refetch: () => fetchEmailFraud(true), // Force refetch to bypass guard
