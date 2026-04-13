@@ -1,4 +1,100 @@
-import { TprmModulePlaceholder } from "@/components/tprm/tprm-module-placeholder"
+"use client"
+
+import Link from "next/link"
+import { useCallback, useEffect, useMemo, useState } from "react"
+import {
+  Activity,
+  AlertTriangle,
+  BarChart3,
+  Building2,
+  ChevronRight,
+  Eye,
+  Link2,
+  PieChartIcon,
+  Plus,
+  Radio,
+  Search,
+  Shield,
+  ShieldCheck,
+  Users,
+} from "lucide-react"
+import { toast } from "sonner"
+
+import { ComplianceAddVendorModal } from "@/components/compliance/add-vendor-modal"
+import { ComplianceExposureCards } from "@/components/compliance/exposure-cards"
+import { ComplianceKpiSparklineCard } from "@/components/compliance/kpi-sparkline-card"
+import { ComplianceRiskCategoryChart } from "@/components/compliance/risk-category-chart"
+import { ComplianceRiskTierPie } from "@/components/compliance/risk-tier-pie"
+import { ComplianceSecurityGauge } from "@/components/compliance/security-gauge"
+import { NavSidebar } from "@/components/nav-sidebar"
+import { TopHeader } from "@/components/top-header"
+import { TprmVendorRequestsDialog } from "@/components/tprm/vendor-requests-dialog"
+import { VendorRiskDashboardSkeleton } from "@/components/tprm/vendor-risk-skeletons"
+import { Badge } from "@/components/ui/badge"
+import { Button } from "@/components/ui/button"
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
+import { Input } from "@/components/ui/input"
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+import { Skeleton } from "@/components/ui/skeleton"
+import { useCubeSightUI } from "@/hooks/use-cubesight-ui"
+import { useCurrentUserProfile } from "@/hooks/use-current-user-profile"
+import { useOrganizations } from "@/hooks/use-organizations"
+import { apiClient } from "@/lib/api-client"
+import { buildCubeSightNumericOrgScope } from "@/lib/cubesight-org-scope"
+import type {
+  TprmDashboardResponse,
+  TprmOrganizationVendor,
+  TprmRiskTier,
+  TprmVendorMetricsOrg,
+} from "@/lib/tprm-types"
+import { securityScoreBand, tprmRiskTierBadgeClass } from "@/lib/tprm-vendor-ui"
+import { cn } from "@/lib/utils"
+
+const TOAST_ID_VENDOR_RISK_FETCH = "vendor-risk-fetch"
+const TOAST_ID_VENDOR_RISK_BG_FETCH = "vendor-risk-fetch-bg"
+const TOAST_ID_VENDOR_RISK_ORG = "vendor-risk-org"
+
+const TIER_OPTIONS: Array<{ id: "all" | TprmRiskTier; label: string }> = [
+  { id: "all", label: "All tiers" },
+  { id: "Low", label: "Low" },
+  { id: "Medium", label: "Medium" },
+  { id: "High", label: "High" },
+  { id: "Critical", label: "Critical" },
+]
+
+function vendorMetricsOrg(vendor: TprmOrganizationVendor): TprmVendorMetricsOrg {
+  return vendor.vendorOrganization ?? vendor.clientOrganization ?? null
+}
+
+function pickIndustry(org: TprmVendorMetricsOrg): string {
+  if (!org?.industry) return "N/A"
+  if (Array.isArray(org.industry)) {
+    const values = org.industry.map((value) => String(value).trim()).filter(Boolean)
+    return values.length > 0 ? values.join(", ") : "N/A"
+  }
+  const value = String(org.industry).trim()
+  return value || "N/A"
+}
+
+function pickOrgScore(org: TprmVendorMetricsOrg): number | null {
+  const raw = org?.easm_org_score
+  const value = typeof raw === "number" ? raw : Number(raw)
+  return Number.isFinite(value) ? value : null
+}
+
+function vendorDisplayName(vendor: TprmOrganizationVendor): string {
+  const brandName = vendor.vendorOrganization?.brandName?.trim()
+  return brandName || vendor.vendorDomain
+}
+
+function scoreBadgeClass(score: number | null): string {
+  if (score == null) return "border-border bg-muted/50 text-muted-foreground"
+  return securityScoreBand(Math.round(score)).badgeClass
+}
+
+function tierSelectClass(tier: TprmRiskTier): string {
+  return tprmRiskTierBadgeClass(tier)
+}
 
 export default function VendorRiskPage() {
   const { selectedOrganizations: selectedOrgIds } = useCubeSightUI()
