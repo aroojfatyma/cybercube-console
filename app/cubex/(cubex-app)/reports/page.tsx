@@ -8,13 +8,15 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/u
 import { Input } from "@/components/ui/input"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Switch } from "@/components/ui/switch"
+import { Textarea } from "@/components/ui/textarea"
 import { useOrganizations } from "@/hooks/use-organizations"
 import { useThreatHubUI } from "@/hooks/use-threat-hub-ui"
 import { useThreats, type Incident } from "@/hooks/use-threats"
 import { useToast } from "@/components/ui/use-toast"
 import { matchesSelectedOrganization } from "@/lib/cubex-org-ids"
+import { apiClient } from "@/lib/api-client"
 import { isSocialMediaDetailedIncidentType } from "@/lib/reports/social-media-detailed-types"
-import { BarChart3, Building2, CalendarClock, FileText, Globe, Mail, TimerReset } from "lucide-react"
+import { BarChart3, Building2, CalendarClock, FileText, Globe, Mail, Pencil, TimerReset, Trash2 } from "lucide-react"
 
 const incidentTypeDisplayLabels: Record<string, string> = {
   "brand-impersonation": "Brand Impersonation",
@@ -63,6 +65,106 @@ function normalizeDetectionSourceLabel(value?: string | null): "CyberCube" | "Me
     : "CyberCube"
 }
 
+type ScheduleFrequency = "DAILY" | "WEEKLY" | "MONTHLY" | "QUARTERLY"
+const FIXED_SCHEDULE_SUBJECT = "CubeX Scheduled Report"
+
+type ReportConfiguration = {
+  reportName: string
+  timeRange: string
+  sections: string[]
+  format: "pdf" | "pptx"
+  language: "en" | "ar"
+  customRange?: {
+    from: string
+    to: string
+  }
+}
+
+type ScheduledReport = {
+  id: string | number
+  organizationId?: string | number
+  name?: string
+  reportConfiguration?: ReportConfiguration
+  recipientEmails?: string[]
+  frequency: ScheduleFrequency
+  timezone: string
+  scheduleHour: number
+  scheduleMinute: number
+  dayOfWeek?: number | null
+  dayOfMonth?: number | null
+  enabled: boolean
+  nextRunAt?: string | null
+  lastRunAt?: string | null
+  createdAt?: string
+  updatedAt?: string
+}
+
+function normalizeScheduledReportsList(payload: unknown): ScheduledReport[] {
+  if (Array.isArray(payload)) return payload as ScheduledReport[]
+  if (!payload || typeof payload !== "object") return []
+  const obj = payload as Record<string, unknown>
+  if (Array.isArray(obj.data)) return obj.data as ScheduledReport[]
+  if (Array.isArray(obj.items)) return obj.items as ScheduledReport[]
+  if (Array.isArray(obj.schedules)) return obj.schedules as ScheduledReport[]
+  return []
+}
+
+function mapUiTimeRangeToApi(value: string): string {
+  const map: Record<string, string> = {
+    "Last 24 hours": "last_24_hours",
+    "Last 7 days": "last_7_days",
+    "Last 30 days": "last_30_days",
+    "Last 90 days": "last_90_days",
+    "Last year": "last_year",
+    "Custom Range": "custom_range",
+  }
+  return map[value] ?? "last_year"
+}
+
+function mapUiLanguageToApi(value: string): "en" | "ar" {
+  return value === "Arabic" ? "ar" : "en"
+}
+
+function mapUiFormatToApi(value: string): "pdf" | "pptx" {
+  return value === "PPTX Slide Deck" ? "pptx" : "pdf"
+}
+
+function parseRecipients(value: string): string[] {
+  return Array.from(
+    new Set(
+      value
+        .split(/[,\n;]+/)
+        .map((email) => email.trim().toLowerCase())
+        .filter(Boolean),
+    ),
+  )
+}
+
+function parseScheduleTime(value: string): { hour: number; minute: number } | null {
+  const [rawHour, rawMinute] = value.split(":")
+  const hour = Number(rawHour)
+  const minute = Number(rawMinute)
+  if (!Number.isInteger(hour) || !Number.isInteger(minute) || hour < 0 || hour > 23 || minute < 0 || minute > 59) {
+    return null
+  }
+  return { hour, minute }
+}
+
+function toTimeValue(hour: number, minute: number): string {
+  return `${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")}`
+}
+
+function formatApiDateTime(value?: string | null): string {
+  if (!value) return "—"
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return "—"
+  return date.toLocaleString()
+}
+
+function isSameJsonValue(a: unknown, b: unknown): boolean {
+  return JSON.stringify(a) === JSON.stringify(b)
+}
+
 export default function CubeXReportsPage() {
   const { selectedOrganizations } = useThreatHubUI()
   const { organizations } = useOrganizations()
@@ -76,20 +178,52 @@ export default function CubeXReportsPage() {
   const [selectedReportOrgId, setSelectedReportOrgId] = useState<string>("")
   const [isGenerating, setIsGenerating] = useState(false)
   const [scheduledEnabled, setScheduledEnabled] = useState(false)
-  const [scheduleFrequency, setScheduleFrequency] = useState("Weekly")
+  const [scheduleFrequency, setScheduleFrequency] = useState<ScheduleFrequency>("WEEKLY")
   const [scheduleTime, setScheduleTime] = useState("09:00")
-  const [scheduleStart, setScheduleStart] = useState("")
-  const [scheduleEnd, setScheduleEnd] = useState("")
-  const [scheduleRecipients, setScheduleRecipients] = useState("security@cybercube.com")
-  const [scheduleSubject, setScheduleSubject] = useState("CubeX Scheduled Report")
-  const [includePdf, setIncludePdf] = useState(true)
-  const [includeLink, setIncludeLink] = useState(true)
+  const [scheduleTimezone, setScheduleTimezone] = useState("UTC")
+  const [scheduleDayOfWeek, setScheduleDayOfWeek] = useState<number>(1)
+  const [scheduleDayOfMonth, setScheduleDayOfMonth] = useState<number>(1)
+  const [scheduleRecipients, setScheduleRecipients] = useState("")
   const [confirmScheduleOpen, setConfirmScheduleOpen] = useState(false)
+  const [isSavingSchedule, setIsSavingSchedule] = useState(false)
+  const [isLoadingSchedules, setIsLoadingSchedules] = useState(false)
+  const [scheduledReports, setScheduledReports] = useState<ScheduledReport[]>([])
+  const [activeScheduleId, setActiveScheduleId] = useState<string | null>(null)
+  const activeSchedule = useMemo(
+    () => (activeScheduleId ? scheduledReports.find((schedule) => String(schedule.id) === activeScheduleId) ?? null : null),
+    [activeScheduleId, scheduledReports],
+  )
 
   const reportOrgs = useMemo(
     () => organizations.filter((org) => matchesSelectedOrganization(org, selectedOrganizations)),
     [organizations, selectedOrganizations],
   )
+  const timezoneOptions = useMemo(() => {
+    const preferred = ["Asia/Riyadh", "UTC", "Asia/Dubai", "Europe/London"]
+    const fallback = ["America/New_York", "America/Los_Angeles", "Asia/Kolkata", "Asia/Singapore"]
+    const intlWithSupported = Intl as typeof Intl & { supportedValuesOf?: (key: string) => string[] }
+    const supported =
+      typeof intlWithSupported.supportedValuesOf === "function"
+        ? intlWithSupported.supportedValuesOf("timeZone")
+        : []
+
+    const merged = new Set<string>([...preferred, ...fallback, ...supported])
+    if (scheduleTimezone) {
+      merged.add(scheduleTimezone)
+    }
+
+    const remaining = Array.from(merged)
+      .filter((value) => !preferred.includes(value))
+      .sort((a, b) => a.localeCompare(b))
+    return [...preferred.filter((value) => merged.has(value)), ...remaining]
+  }, [scheduleTimezone])
+
+  useEffect(() => {
+    document.documentElement.classList.add("asset-stable-scroll")
+    return () => {
+      document.documentElement.classList.remove("asset-stable-scroll")
+    }
+  }, [])
 
   useEffect(() => {
     if (reportOrgs.length === 1 && !selectedReportOrgId) {
@@ -221,6 +355,276 @@ export default function CubeXReportsPage() {
       },
     }
   }, [reportIncidents])
+
+  useEffect(() => {
+    if (typeof Intl !== "undefined") {
+      const browserTimezone = Intl.DateTimeFormat().resolvedOptions().timeZone
+      if (browserTimezone) {
+        setScheduleTimezone(browserTimezone)
+      }
+    }
+  }, [])
+
+  const buildReportConfiguration = (): ReportConfiguration => {
+    const reportConfiguration: ReportConfiguration = {
+      reportName: FIXED_SCHEDULE_SUBJECT,
+      timeRange: mapUiTimeRangeToApi(timeRange),
+      sections: ["threats"],
+      format: mapUiFormatToApi(format),
+      language: mapUiLanguageToApi(language),
+    }
+
+    if (timeRange === "Custom Range" && customRange.from && customRange.to) {
+      reportConfiguration.customRange = {
+        from: customRange.from,
+        to: customRange.to,
+      }
+    }
+
+    return reportConfiguration
+  }
+
+  const fetchScheduledReports = async (orgId: string, options?: { bustCache?: boolean }) => {
+    setIsLoadingSchedules(true)
+    try {
+      const cacheBustSuffix = options?.bustCache ? `?_=${Date.now()}` : ""
+      const endpoint = `/organizations/${encodeURIComponent(orgId)}/scheduled-reports${cacheBustSuffix}`
+      const response = await apiClient.get<ScheduledReport[]>(endpoint, undefined, true)
+      if (response.error) {
+        throw new Error(response.error)
+      }
+      const list = normalizeScheduledReportsList(response.data)
+      setScheduledReports(list)
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Failed to load scheduled reports"
+      setScheduledReports([])
+      toast({
+        title: "Failed to load schedules",
+        description: message,
+        variant: "destructive",
+      })
+    } finally {
+      setIsLoadingSchedules(false)
+    }
+  }
+
+  useEffect(() => {
+    setScheduledReports([])
+    setActiveScheduleId(null)
+    if (!selectedReportOrgId) return
+    fetchScheduledReports(selectedReportOrgId, { bustCache: true })
+  }, [selectedReportOrgId])
+
+  const resetScheduleForm = () => {
+    setActiveScheduleId(null)
+    setScheduledEnabled(false)
+    setScheduleFrequency("WEEKLY")
+    setScheduleTime("09:00")
+    setScheduleDayOfWeek(1)
+    setScheduleDayOfMonth(1)
+    setScheduleRecipients("")
+  }
+
+  const applyScheduleToForm = (schedule: ScheduledReport) => {
+    setActiveScheduleId(String(schedule.id))
+    // Always open the editor when clicking the pencil icon,
+    // even if the saved schedule is currently paused.
+    setScheduledEnabled(true)
+    setScheduleFrequency(schedule.frequency)
+    setScheduleTime(toTimeValue(schedule.scheduleHour ?? 9, schedule.scheduleMinute ?? 0))
+    setScheduleTimezone(schedule.timezone || "UTC")
+    setScheduleDayOfWeek(Number(schedule.dayOfWeek ?? 1))
+    setScheduleDayOfMonth(Number(schedule.dayOfMonth ?? 1))
+    setScheduleRecipients((schedule.recipientEmails ?? []).join(", "))
+  }
+
+  const validateScheduleInput = () => {
+    if (!selectedReportOrgId) {
+      toast({ title: "Select organization", description: "Choose an organization before scheduling.", variant: "destructive" })
+      return null
+    }
+    const recipients = parseRecipients(scheduleRecipients)
+    if (recipients.length === 0) {
+      toast({ title: "Recipients required", description: "Add at least one recipient email.", variant: "destructive" })
+      return null
+    }
+    const parsedTime = parseScheduleTime(scheduleTime)
+    if (!parsedTime) {
+      toast({ title: "Invalid time", description: "Please provide a valid schedule time.", variant: "destructive" })
+      return null
+    }
+    if (scheduleFrequency === "WEEKLY" && (scheduleDayOfWeek < 0 || scheduleDayOfWeek > 6)) {
+      toast({ title: "Invalid weekday", description: "Select a weekday value from 0 to 6.", variant: "destructive" })
+      return null
+    }
+    if ((scheduleFrequency === "MONTHLY" || scheduleFrequency === "QUARTERLY") && (scheduleDayOfMonth < 1 || scheduleDayOfMonth > 31)) {
+      toast({ title: "Invalid day of month", description: "Select a day value from 1 to 31.", variant: "destructive" })
+      return null
+    }
+    return { recipients, parsedTime }
+  }
+
+  const handleSaveSchedule = async () => {
+    const validated = validateScheduleInput()
+    if (!validated || !selectedReportOrgId) return false
+
+    const isEditing = Boolean(activeScheduleId)
+    const { recipients, parsedTime } = validated
+    const payload: Record<string, unknown> = {
+      reportConfiguration: buildReportConfiguration(),
+      recipientEmails: recipients,
+      frequency: scheduleFrequency,
+      timezone: scheduleTimezone || "UTC",
+      scheduleHour: parsedTime.hour,
+      scheduleMinute: parsedTime.minute,
+      enabled: scheduledEnabled,
+    }
+
+    if (scheduleFrequency === "WEEKLY") {
+      payload.dayOfWeek = scheduleDayOfWeek
+    }
+    if (scheduleFrequency === "MONTHLY" || scheduleFrequency === "QUARTERLY") {
+      payload.dayOfMonth = scheduleDayOfMonth
+    }
+
+    let patchPayload: Record<string, unknown> | null = null
+    if (activeScheduleId && activeSchedule) {
+      patchPayload = {}
+      const previousReportConfiguration = activeSchedule.reportConfiguration ?? {}
+      if (!isSameJsonValue(payload.reportConfiguration, previousReportConfiguration)) {
+        patchPayload.reportConfiguration = payload.reportConfiguration
+      }
+      if (!isSameJsonValue(payload.recipientEmails, activeSchedule.recipientEmails ?? [])) {
+        patchPayload.recipientEmails = payload.recipientEmails
+      }
+      if (payload.frequency !== activeSchedule.frequency) {
+        patchPayload.frequency = payload.frequency
+      }
+      if (payload.timezone !== (activeSchedule.timezone || "UTC")) {
+        patchPayload.timezone = payload.timezone
+      }
+      if (payload.scheduleHour !== (activeSchedule.scheduleHour ?? 0)) {
+        patchPayload.scheduleHour = payload.scheduleHour
+      }
+      if (payload.scheduleMinute !== (activeSchedule.scheduleMinute ?? 0)) {
+        patchPayload.scheduleMinute = payload.scheduleMinute
+      }
+      if (payload.enabled !== Boolean(activeSchedule.enabled)) {
+        patchPayload.enabled = payload.enabled
+      }
+      if (payload.frequency === "WEEKLY" && payload.dayOfWeek !== activeSchedule.dayOfWeek) {
+        patchPayload.dayOfWeek = payload.dayOfWeek
+      }
+      if ((payload.frequency === "MONTHLY" || payload.frequency === "QUARTERLY") && payload.dayOfMonth !== activeSchedule.dayOfMonth) {
+        patchPayload.dayOfMonth = payload.dayOfMonth
+      }
+
+      if (Object.keys(patchPayload).length === 0) {
+        toast({
+          title: "No changes detected",
+          description: "Update at least one field before saving.",
+        })
+        return true
+      }
+    }
+
+    setIsSavingSchedule(true)
+    try {
+      const base = `/organizations/${encodeURIComponent(selectedReportOrgId)}/scheduled-reports`
+      const response = activeScheduleId
+        ? await apiClient.patch<ScheduledReport>(`${base}/${encodeURIComponent(activeScheduleId)}`, patchPayload ?? payload, undefined, true)
+        : await apiClient.post<ScheduledReport>(base, payload, undefined, true)
+
+      if (response.error) {
+        throw new Error(response.error)
+      }
+
+      toast({
+        title: isEditing ? "Schedule updated" : "Schedule activated",
+        description: "Scheduled report delivery has been saved.",
+      })
+
+      const savedRow = response.data && typeof response.data === "object" ? (response.data as ScheduledReport) : null
+      if (savedRow?.id !== undefined && savedRow?.id !== null) {
+        setScheduledReports((prev) => {
+          const id = String(savedRow.id)
+          const next = prev.filter((row) => String(row.id) !== id)
+          return [savedRow, ...next]
+        })
+      } else {
+        await fetchScheduledReports(selectedReportOrgId, { bustCache: true })
+      }
+
+      if (isEditing) {
+        resetScheduleForm()
+      }
+      return true
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Failed to save schedule"
+      toast({
+        title: "Unable to save schedule",
+        description: message,
+        variant: "destructive",
+      })
+      return false
+    } finally {
+      setIsSavingSchedule(false)
+    }
+  }
+
+  const handleDeleteSchedule = async (scheduleId: string | number) => {
+    if (!selectedReportOrgId) return
+    try {
+      const endpoint = `/organizations/${encodeURIComponent(selectedReportOrgId)}/scheduled-reports/${encodeURIComponent(String(scheduleId))}`
+      const response = await apiClient.delete(endpoint, undefined, true)
+      if (response.error) {
+        throw new Error(response.error)
+      }
+      toast({ title: "Schedule deleted", description: "Scheduled report has been removed." })
+      if (activeScheduleId === String(scheduleId)) {
+        resetScheduleForm()
+      }
+      await fetchScheduledReports(selectedReportOrgId, { bustCache: true })
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Failed to delete schedule"
+      toast({ title: "Delete failed", description: message, variant: "destructive" })
+    }
+  }
+
+  const handleToggleScheduledReport = async (schedule: ScheduledReport, enabled: boolean) => {
+    if (!selectedReportOrgId) return
+    // Optimistic update so the switch reflects immediately.
+    setScheduledReports((prev) =>
+      prev.map((row) => (String(row.id) === String(schedule.id) ? { ...row, enabled } : row)),
+    )
+    if (activeScheduleId === String(schedule.id)) {
+      setScheduledEnabled(enabled)
+    }
+    try {
+      const endpoint = `/organizations/${encodeURIComponent(selectedReportOrgId)}/scheduled-reports/${encodeURIComponent(String(schedule.id))}`
+      const response = await apiClient.patch(endpoint, { enabled }, undefined, true)
+      if (response.error) {
+        throw new Error(response.error)
+      }
+      toast({
+        title: enabled ? "Schedule enabled" : "Schedule paused",
+        description: enabled
+          ? "Scheduled report delivery has been re-enabled."
+          : "Scheduled report delivery has been paused.",
+      })
+      await fetchScheduledReports(selectedReportOrgId, { bustCache: true })
+    } catch (error) {
+      // Revert optimistic state on failure.
+      setScheduledReports((prev) =>
+        prev.map((row) => (String(row.id) === String(schedule.id) ? { ...row, enabled: !enabled } : row)),
+      )
+      if (activeScheduleId === String(schedule.id)) {
+        setScheduledEnabled(!enabled)
+      }
+      const message = error instanceof Error ? error.message : "Failed to update schedule status"
+      toast({ title: "Update failed", description: message, variant: "destructive" })
+    }
+  }
 
   const handleGenerateReport = async () => {
     if (!selectedReportOrgId || !selectedReportOrg) {
@@ -432,9 +836,8 @@ export default function CubeXReportsPage() {
                     <p className="text-sm font-semibold text-foreground">Scheduled report</p>
                     <p className="text-xs text-muted-foreground">Send this report automatically.</p>
                   </div>
-                  <Badge variant="secondary" className="shrink-0">Coming soon</Badge>
                 </div>
-                <Switch checked={false} disabled />
+                <Switch checked={scheduledEnabled} onCheckedChange={setScheduledEnabled} />
               </div>
               {!scheduledEnabled && (
                 <p className="text-xs text-muted-foreground">One-time report will be generated on demand.</p>
@@ -444,14 +847,15 @@ export default function CubeXReportsPage() {
                   <div className="grid gap-3 md:grid-cols-2">
                     <div className="space-y-2">
                       <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Frequency</p>
-                      <Select value={scheduleFrequency} onValueChange={setScheduleFrequency}>
+                      <Select value={scheduleFrequency} onValueChange={(value) => setScheduleFrequency(value as ScheduleFrequency)}>
                         <SelectTrigger className="h-9 w-full">
                           <SelectValue />
                         </SelectTrigger>
                         <SelectContent>
-                          <SelectItem value="Daily">Daily</SelectItem>
-                          <SelectItem value="Weekly">Weekly</SelectItem>
-                          <SelectItem value="Monthly">Monthly</SelectItem>
+                          <SelectItem value="DAILY">Daily</SelectItem>
+                          <SelectItem value="WEEKLY">Weekly</SelectItem>
+                          <SelectItem value="MONTHLY">Monthly</SelectItem>
+                          <SelectItem value="QUARTERLY">Quarterly</SelectItem>
                         </SelectContent>
                       </Select>
                     </div>
@@ -465,55 +869,130 @@ export default function CubeXReportsPage() {
                       />
                     </div>
                     <div className="space-y-2">
-                      <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Start Date</p>
-                      <Input
-                        type="date"
-                        value={scheduleStart}
-                        onChange={(event) => setScheduleStart(event.target.value)}
-                        className="h-9"
-                      />
+                      <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Timezone</p>
+                      <Select value={scheduleTimezone} onValueChange={setScheduleTimezone}>
+                        <SelectTrigger className="h-9 w-full">
+                          <SelectValue placeholder="Select timezone" />
+                        </SelectTrigger>
+                        <SelectContent className="max-h-64">
+                          {timezoneOptions.map((timezone) => (
+                            <SelectItem key={timezone} value={timezone}>
+                              {timezone}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
                     </div>
-                    <div className="space-y-2">
-                      <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">End Date (optional)</p>
-                      <Input
-                        type="date"
-                        value={scheduleEnd}
-                        onChange={(event) => setScheduleEnd(event.target.value)}
-                        className="h-9"
-                      />
-                    </div>
+                    {scheduleFrequency === "WEEKLY" && (
+                      <div className="space-y-2">
+                        <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Weekday</p>
+                        <Select value={String(scheduleDayOfWeek)} onValueChange={(v) => setScheduleDayOfWeek(Number(v))}>
+                          <SelectTrigger className="h-9 w-full">
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value="0">Sunday</SelectItem>
+                            <SelectItem value="1">Monday</SelectItem>
+                            <SelectItem value="2">Tuesday</SelectItem>
+                            <SelectItem value="3">Wednesday</SelectItem>
+                            <SelectItem value="4">Thursday</SelectItem>
+                            <SelectItem value="5">Friday</SelectItem>
+                            <SelectItem value="6">Saturday</SelectItem>
+                          </SelectContent>
+                        </Select>
+                      </div>
+                    )}
+                    {(scheduleFrequency === "MONTHLY" || scheduleFrequency === "QUARTERLY") && (
+                      <div className="space-y-2">
+                        <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Day of Month</p>
+                        <Input
+                          type="number"
+                          min={1}
+                          max={31}
+                          value={scheduleDayOfMonth}
+                          onChange={(event) => setScheduleDayOfMonth(Number(event.target.value))}
+                          className="h-9"
+                        />
+                      </div>
+                    )}
                   </div>
 
                   <div className="space-y-2">
                     <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Email Recipients</p>
-                    <Input
+                    <Textarea
                       value={scheduleRecipients}
                       onChange={(event) => setScheduleRecipients(event.target.value)}
-                      className="h-9"
-                      placeholder="security@company.com"
+                      className="min-h-[84px]"
+                      placeholder="security@company.com, soc@company.com"
                     />
+                    <p className="text-[11px] text-muted-foreground">
+                      Add multiple emails separated by comma, semicolon, or new line.
+                    </p>
                   </div>
                   <div className="space-y-2">
                     <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Subject Line</p>
                     <Input
-                      value={scheduleSubject}
-                      onChange={(event) => setScheduleSubject(event.target.value)}
+                      value={FIXED_SCHEDULE_SUBJECT}
+                      readOnly
+                      disabled
                       className="h-9"
                     />
                   </div>
-                  <div className="grid gap-2 text-sm">
-                    <label className="flex items-center gap-2">
-                      <Switch checked={includePdf} onCheckedChange={setIncludePdf} />
-                      Include PDF attachment
-                    </label>
-                    <label className="flex items-center gap-2">
-                      <Switch checked={includeLink} onCheckedChange={setIncludeLink} />
-                      Include download link
-                    </label>
+                  <div className="grid gap-2 sm:grid-cols-2">
+                    <Button className="w-full" onClick={() => setConfirmScheduleOpen(true)} disabled={isSavingSchedule}>
+                      {activeScheduleId ? "Update Schedule" : "Activate Schedule"}
+                    </Button>
+                    <Button className="w-full" variant="secondary" onClick={resetScheduleForm} disabled={isSavingSchedule}>
+                      Reset
+                    </Button>
                   </div>
-                  <Button className="w-full" onClick={() => setConfirmScheduleOpen(true)}>
-                    Activate Schedule
-                  </Button>
+                </div>
+              )}
+
+              {selectedReportOrgId && (
+                <div className="space-y-2">
+                  <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Saved Schedules</p>
+                  {isLoadingSchedules ? (
+                    <div className="rounded-lg border border-border/70 bg-muted/10 px-3 py-2 text-xs text-muted-foreground">
+                      Loading schedules...
+                    </div>
+                  ) : scheduledReports.length === 0 ? (
+                    <div className="rounded-lg border border-border/70 bg-muted/10 px-3 py-2 text-xs text-muted-foreground">
+                      No saved schedules for this organization.
+                    </div>
+                  ) : (
+                    <div className="space-y-2">
+                      {scheduledReports.map((schedule) => (
+                        <div key={String(schedule.id)} className="rounded-lg border border-border/70 bg-muted/10 px-3 py-2">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div>
+                              <p className="text-sm font-semibold text-foreground">
+                                {schedule.reportConfiguration?.reportName || schedule.name || "Scheduled report"}
+                              </p>
+                              <p className="text-xs text-muted-foreground">
+                                {schedule.frequency} at {toTimeValue(schedule.scheduleHour, schedule.scheduleMinute)} ({schedule.timezone || "UTC"})
+                              </p>
+                              <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                                <Mail className="h-3.5 w-3.5" />
+                                <span>{(schedule.recipientEmails ?? []).join(", ") || "No recipients"}</span>
+                              </p>
+                            </div>
+                            <div className="flex items-center gap-2">
+                              <Switch checked={Boolean(schedule.enabled)} onCheckedChange={(checked) => handleToggleScheduledReport(schedule, checked)} />
+                              <Button variant="ghost" size="icon" onClick={() => applyScheduleToForm(schedule)} aria-label="Edit schedule">
+                                <Pencil className="h-4 w-4" />
+                              </Button>
+                              <Button variant="ghost" size="icon" onClick={() => handleDeleteSchedule(schedule.id)} aria-label="Delete schedule">
+                                <Trash2 className="h-4 w-4" />
+                              </Button>
+                            </div>
+                          </div>
+                          <p className="mt-2 text-xs text-muted-foreground">Next run: {formatApiDateTime(schedule.nextRunAt)}</p>
+                          <p className="text-xs text-muted-foreground">Last run: {formatApiDateTime(schedule.lastRunAt)}</p>
+                        </div>
+                      ))}
+                    </div>
+                  )}
                 </div>
               )}
             </CardContent>
@@ -577,28 +1056,28 @@ export default function CubeXReportsPage() {
                   : "Dashboard summary"}
               </p>
             </div>
-            {reportType === "detailed-social-media" && (
-              <div className="rounded-lg border border-border/70 bg-muted/10 px-3 py-2">
-                <p className="text-xs uppercase tracking-wide text-muted-foreground">Matching incidents</p>
-                <p className="mt-1 font-semibold text-foreground">{socialMediaReportIncidents.length}</p>
-              </div>
-            )}
-            {scheduledEnabled && (
-              <div className="rounded-lg border border-border/70 bg-muted/10 px-3 py-2">
-                <p className="text-xs uppercase tracking-wide text-muted-foreground">Scheduled Delivery</p>
-                <p className="mt-1 flex items-center gap-2 font-semibold text-foreground">
-                  <CalendarClock className="h-4 w-4 text-muted-foreground" />
-                  {scheduleFrequency} at {scheduleTime}
-                </p>
-                <p className="mt-1 text-xs text-muted-foreground">
-                  Starts {scheduleStart || "not set"} {scheduleEnd ? `→ Ends ${scheduleEnd}` : ""}
-                </p>
-                <p className="mt-2 flex items-center gap-2 text-xs text-muted-foreground">
-                  <Mail className="h-3.5 w-3.5" />
-                  {scheduleRecipients}
-                </p>
-              </div>
-            )}
+              {reportType === "detailed-social-media" && (
+                <div className="rounded-lg border border-border/70 bg-muted/10 px-3 py-2">
+                  <p className="text-xs uppercase tracking-wide text-muted-foreground">Matching incidents</p>
+                  <p className="mt-1 font-semibold text-foreground">{socialMediaReportIncidents.length}</p>
+                </div>
+              )}
+              {scheduledEnabled && (
+                <div className="rounded-lg border border-border/70 bg-muted/10 px-3 py-2">
+                  <p className="text-xs uppercase tracking-wide text-muted-foreground">Scheduled Delivery</p>
+                  <p className="mt-1 flex items-center gap-2 font-semibold text-foreground">
+                    <CalendarClock className="h-4 w-4 text-muted-foreground" />
+                    {scheduleFrequency} at {scheduleTime}
+                  </p>
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    Timezone: {scheduleTimezone || "UTC"}
+                  </p>
+                  <p className="mt-2 flex items-center gap-2 text-xs text-muted-foreground">
+                    <Mail className="h-3.5 w-3.5" />
+                    {scheduleRecipients || "No recipients set"}
+                  </p>
+                </div>
+              )}
           </CardContent>
         </Card>
       </div>
@@ -606,7 +1085,7 @@ export default function CubeXReportsPage() {
       <Dialog open={confirmScheduleOpen} onOpenChange={setConfirmScheduleOpen}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Activate scheduled report?</DialogTitle>
+            <DialogTitle>{activeScheduleId ? "Update scheduled report?" : "Activate scheduled report?"}</DialogTitle>
           </DialogHeader>
           <p className="text-sm text-muted-foreground">
             This schedule will deliver reports to the selected recipients automatically.
@@ -616,11 +1095,15 @@ export default function CubeXReportsPage() {
               Cancel
             </Button>
             <Button
-              onClick={() => {
-                setConfirmScheduleOpen(false)
+              disabled={isSavingSchedule}
+              onClick={async () => {
+                const saved = await handleSaveSchedule()
+                if (saved) {
+                  setConfirmScheduleOpen(false)
+                }
               }}
             >
-              Confirm
+              {isSavingSchedule ? "Saving..." : "Confirm"}
             </Button>
           </div>
         </DialogContent>

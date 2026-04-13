@@ -1,38 +1,109 @@
 "use client"
 
+import { useMemo, useState } from "react"
 import { Card } from "@/components/ui/card"
-import { Badge } from "@/components/ui/badge"
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+export type IncidentSeverityLevel = "Critical" | "High" | "Medium" | "Low"
 
-export type MTTRGaugeData = {
-  mttrHours?: number
-  trendPercent?: number
-  /** 0–1, how much of the arc is filled (e.g. 0.65 = 65%) */
-  fillPercent?: number
+export type IncidentTypeSeverityItem = {
+  type: string
+  rawType?: string
+  severities: Record<IncidentSeverityLevel, number>
 }
 
-type MTTRGaugeProps = {
-  /** When provided, uses live data; otherwise shows placeholder (no mock numbers) */
-  data?: MTTRGaugeData | null
+type IncidentTypesBySeverityProps = {
+  data: IncidentTypeSeverityItem[]
+  isLoading?: boolean
 }
 
-export function MTTRGauge({ data = null }: MTTRGaugeProps) {
-  const hasData = data != null && typeof data.mttrHours === "number"
-  const mttrHours = hasData ? data.mttrHours! : null
-  const trendPercent = hasData && typeof data.trendPercent === "number" ? data.trendPercent : null
-  const fillPercent = hasData && typeof data.fillPercent === "number" ? data.fillPercent : 0
+const severityOrder: IncidentSeverityLevel[] = ["Critical", "High", "Medium", "Low"]
 
-  const size = 280
-  const center = size / 2
-  const radius = 96
-  const strokeWidth = 16
-  const arcPath = `M ${center - radius} ${center} A ${radius} ${radius} 0 0 1 ${center + radius} ${center}`
-  const markerAngle = (-35 * Math.PI) / 180
-  const markerInner = radius - 15
-  const markerOuter = radius + 15
-  const markerX1 = center + Math.cos(markerAngle) * markerInner
-  const markerY1 = center + Math.sin(markerAngle) * markerInner
-  const markerX2 = center + Math.cos(markerAngle) * markerOuter
-  const markerY2 = center + Math.sin(markerAngle) * markerOuter
+const severityColors: Record<IncidentSeverityLevel, string> = {
+  Critical: "#7C5BC8",
+  High: "#7d5fa8",
+  Medium: "#6A2FB4",
+  Low: "#362766",
+}
+
+function getTypeTotal(item: IncidentTypeSeverityItem) {
+  return severityOrder.reduce((sum, level) => sum + item.severities[level], 0)
+}
+
+export function IncidentTypesBySeverity({ data, isLoading = false }: IncidentTypesBySeverityProps) {
+  const [selectedType, setSelectedType] = useState<string>("__overall__")
+
+  const orderedData = useMemo(() => {
+    const severityWeight: Record<IncidentSeverityLevel, number> = {
+      Critical: 4,
+      High: 3,
+      Medium: 2,
+      Low: 1,
+    }
+
+    return [...data]
+      .filter((item) => getTypeTotal(item) > 0)
+      .sort((a, b) => {
+        const scoreA = severityOrder.reduce(
+          (sum, level) => sum + a.severities[level] * severityWeight[level],
+          0,
+        )
+        const scoreB = severityOrder.reduce(
+          (sum, level) => sum + b.severities[level] * severityWeight[level],
+          0,
+        )
+
+        if (scoreB !== scoreA) {
+          return scoreB - scoreA
+        }
+
+        return getTypeTotal(b) - getTypeTotal(a)
+      })
+  }, [data])
+
+  const hasData = orderedData.length > 0
+  const allTypesTotal = orderedData.reduce((sum, item) => sum + getTypeTotal(item), 0)
+  const selectedItem =
+    selectedType === "__overall__"
+      ? null
+      : orderedData.find((item) => (item.rawType || item.type) === selectedType) ?? null
+
+  const selectedSeverities = useMemo(() => {
+    if (selectedItem) {
+      return selectedItem.severities
+    }
+
+    return orderedData.reduce(
+      (acc, item) => {
+        severityOrder.forEach((level) => {
+          acc[level] += item.severities[level]
+        })
+        return acc
+      },
+      { Critical: 0, High: 0, Medium: 0, Low: 0 },
+    )
+  }, [orderedData, selectedItem])
+
+  const selectedTotal = severityOrder.reduce((sum, level) => sum + selectedSeverities[level], 0)
+
+  const pieBackground = useMemo(() => {
+    if (selectedTotal <= 0) {
+      return "conic-gradient(#3F2B63 0deg 360deg)"
+    }
+
+    let cumulative = 0
+    const segments = severityOrder.map((level) => {
+      const value = selectedSeverities[level]
+      if (value <= 0) {
+        return null
+      }
+      const start = (cumulative / selectedTotal) * 360
+      cumulative += value
+      const end = (cumulative / selectedTotal) * 360
+      return `${severityColors[level]} ${start}deg ${end}deg`
+    })
+
+    return `conic-gradient(${segments.filter(Boolean).join(", ")})`
+  }, [selectedSeverities, selectedTotal])
 
   return (
     <Card className="glass-card p-5 relative overflow-hidden flex flex-col h-full bg-card/50 border-white/5">
@@ -45,143 +116,75 @@ export function MTTRGauge({ data = null }: MTTRGaugeProps) {
         style={{ backgroundColor: "var(--chart-2)" }}
       />
 
-      <div className="relative flex flex-col h-full">
-        <div className="mb-2 flex items-center justify-between gap-2">
-          <h3 className="text-lg font-semibold tracking-tight">Mean Time To Resolution</h3>
-          {!hasData && (
-            <Badge variant="secondary" className="shrink-0 text-xs font-medium text-muted-foreground">
-              Coming soon
-            </Badge>
-          )}
-        </div>
-
-        <div className="relative flex-1 flex items-center justify-center">
-          <svg
-            width={size}
-            height={size}
-            viewBox={`0 0 ${size} ${size}`}
-            className="drop-shadow-[0_10px_20px_rgba(0,0,0,0.25)]"
-          >
-            <defs>
-              <linearGradient id="mttr-arc-dash" x1="0" y1="0" x2="1" y2="0">
-                <stop offset="0%" stopColor="var(--chart-1)" />
-                <stop offset="50%" stopColor="var(--primary)" />
-                <stop offset="100%" stopColor="var(--chart-2)" />
-              </linearGradient>
-              <filter id="mttr-glow-dash" x="-50%" y="-50%" width="200%" height="200%">
-                <feGaussianBlur stdDeviation="4" result="coloredBlur" />
-                <feMerge>
-                  <feMergeNode in="coloredBlur" />
-                  <feMergeNode in="SourceGraphic" />
-                </feMerge>
-              </filter>
-            </defs>
-
-            <path
-              d={arcPath}
-              fill="none"
-              stroke="currentColor"
-              strokeOpacity={0.08}
-              strokeWidth={strokeWidth}
-              strokeLinecap="round"
-              className="text-foreground"
-            />
-
-            {Array.from({ length: 9 }).map((_, i) => {
-              const angle = 180 + (i * (180 / 8))
-              const rad = (angle * Math.PI) / 180
-              const innerR = radius - 22
-              const outerR = radius - 30
-              const x1 = center + Math.cos(rad) * innerR
-              const y1 = center + Math.sin(rad) * innerR
-              const x2 = center + Math.cos(rad) * outerR
-              const y2 = center + Math.sin(rad) * outerR
-              return (
-                <line
-                  key={i}
-                  x1={x1}
-                  y1={y1}
-                  x2={x2}
-                  y2={y2}
-                  stroke="currentColor"
-                  className="text-muted-foreground/30"
-                  strokeWidth="2"
-                />
-              )
-            })}
-
-            <path
-              d={arcPath}
-              fill="none"
-              stroke="url(#mttr-arc-dash)"
-              strokeWidth={strokeWidth}
-              strokeLinecap="round"
-              strokeDasharray={`${Math.PI * radius}`}
-              strokeDashoffset={`${Math.PI * radius * (1 - fillPercent)}`}
-              filter="url(#mttr-glow-dash)"
-            />
-
-            {hasData && (
-              <>
-                <line
-                  x1={markerX1}
-                  y1={markerY1}
-                  x2={markerX2}
-                  y2={markerY2}
-                  stroke="var(--foreground)"
-                  strokeWidth="3"
-                  strokeLinecap="round"
-                />
-              </>
-            )}
-            <circle
-              cx={center}
-              cy={center}
-              r="6"
-              fill="var(--card)"
-              stroke="var(--foreground)"
-              strokeWidth="2"
-            />
-          </svg>
-
-          <div className="absolute inset-x-0 top-[55%] flex flex-col items-center justify-center text-center">
-            <div className="text-xs text-muted-foreground font-medium uppercase tracking-widest mb-1">
-              Current MTTR
-            </div>
-            {hasData ? (
-              <>
-                <div className="text-5xl font-bold text-foreground tracking-tighter flex items-baseline gap-1">
-                  {mttrHours}
-                  <span className="text-lg font-medium text-muted-foreground">hrs</span>
-                </div>
-                {trendPercent != null && (
-                  <div
-                    className={`flex items-center gap-1.5 mt-2 px-2.5 py-1 rounded-full border ${
-                      trendPercent <= 0
-                        ? "bg-emerald-500/10 border-emerald-500/20"
-                        : "bg-amber-500/10 border-amber-500/20"
-                    }`}
-                  >
-                    <span
-                      className={`w-1.5 h-1.5 rounded-full ${trendPercent <= 0 ? "bg-emerald-500" : "bg-amber-500"}`}
-                    />
-                    <span
-                      className={`text-xs font-medium ${trendPercent <= 0 ? "text-emerald-400" : "text-amber-400"}`}
-                    >
-                      {trendPercent <= 0 ? "" : "+"}
-                      {trendPercent}% vs last week
-                    </span>
-                  </div>
-                )}
-              </>
-            ) : (
-              <>
-                <div className="text-2xl font-medium text-muted-foreground">No data yet</div>
-                <div className="text-xs text-muted-foreground/80 mt-1">Live MTTR coming soon</div>
-              </>
-            )}
+      <div className="relative flex flex-col h-full min-h-0">
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+          <div className="space-y-0.5">
+            <h3 className="text-lg font-semibold tracking-tight">Incident Types by Severity</h3>
+            <p className="text-xs text-muted-foreground">Ranked by severity impact in selected timeframe</p>
+          </div>
+          <div className="rounded-md border border-border/50 bg-secondary/20 px-2 py-1 text-xs text-muted-foreground">
+            Total: <span className="font-medium text-foreground/90">{allTypesTotal}</span>
           </div>
         </div>
+
+        <div className="relative flex-1 min-h-0">
+          {isLoading ? (
+            <div className="flex h-full min-h-[180px] items-center justify-center">
+              <div className="h-6 w-6 rounded-full border-2 border-primary/50 border-t-primary animate-spin" />
+            </div>
+          ) : !hasData ? (
+            <div className="flex h-full min-h-[180px] items-center justify-center text-center">
+              <p className="text-sm text-muted-foreground">No severity breakdown available for this period.</p>
+            </div>
+          ) : (
+            <div className="flex h-full min-h-[220px] flex-col gap-4">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-xs text-muted-foreground">Scope:</span>
+                <Select value={selectedType} onValueChange={setSelectedType}>
+                  <SelectTrigger className="h-8 w-[220px] border-border/60 bg-background/40 text-xs">
+                    <SelectValue placeholder="Select incident type" />
+                  </SelectTrigger>
+                  <SelectContent className="border-border/60 bg-popover/95 backdrop-blur-sm">
+                    <SelectItem value="__overall__">Overall (All types)</SelectItem>
+                    {orderedData.map((item) => (
+                      <SelectItem key={item.rawType || item.type} value={item.rawType || item.type}>
+                        {item.type}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+
+              <div className="flex flex-1 flex-col items-center justify-center gap-5">
+                <div className="relative h-[170px] w-[170px]">
+                  <div className="h-full w-full rounded-full" style={{ background: pieBackground }} />
+                  <div className="absolute inset-[22%] flex flex-col items-center justify-center rounded-full bg-card/95 text-center">
+                    <span className="text-[10px] uppercase tracking-wide text-muted-foreground">Incidents</span>
+                    <span className="text-2xl font-semibold text-foreground">{selectedTotal}</span>
+                  </div>
+                </div>
+
+                <div className="w-full max-w-[280px] space-y-2">
+                  {severityOrder.map((level) => {
+                    const count = selectedSeverities[level]
+                    const pct = selectedTotal > 0 ? Math.round((count / selectedTotal) * 100) : 0
+                    return (
+                      <div key={`pie-${level}`} className="flex items-center justify-between gap-3 text-xs">
+                        <span className="inline-flex items-center gap-1.5 text-foreground/85">
+                          <span className="h-2 w-2 rounded-full" style={{ backgroundColor: severityColors[level] }} />
+                          {level}
+                        </span>
+                        <span className="text-muted-foreground">
+                          {count} ({pct}%)
+                        </span>
+                      </div>
+                    )
+                  })}
+                </div>
+              </div>
+            </div>
+          )}
+          </div>
       </div>
     </Card>
   )
