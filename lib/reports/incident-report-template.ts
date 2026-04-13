@@ -7,6 +7,7 @@ export type IncidentReportData = {
   logoDataUri: string
   incidentSubject: string
   incidentType: string
+  platformSource: string
   incidentDate: string
   severity: string
   status: string
@@ -37,6 +38,7 @@ export function buildIncidentReportHtml(data: IncidentReportData): string {
     logoDataUri,
     incidentSubject,
     incidentType,
+    platformSource,
     incidentDate,
     severity,
     status,
@@ -211,6 +213,8 @@ export function buildIncidentReportHtml(data: IncidentReportData): string {
                 <div class="meta-val">${escapeHtml(incidentSubject || "—")}</div>
                 <div class="meta-label">Incident Type</div>
                 <div class="meta-val">${escapeHtml(incidentType || "—")}</div>
+                <div class="meta-label">Platform Source</div>
+                <div class="meta-val">${escapeHtml(platformSource || "—")}</div>
                 <div class="meta-label">Incident Date</div>
                 <div class="meta-val">${escapeHtml(incidentDate || "—")}</div>
             </div>

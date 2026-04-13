@@ -29,6 +29,9 @@ export function getMessageForNotification(
       : rawSeverity
   const source = (payload.source as string) || "scan"
   const org = overrides?.organizationName ?? item.organizationName ?? "—"
+  const industry = (payload.industry as string) || ""
+  const region = (payload.region as string) || ""
+  const country = (payload.country as string) || ""
   const rawSubId = item.subjectIdOrUrl || ""
   const subId =
     !rawSubId || rawSubId.startsWith("/") || rawSubId.includes("/incidents/") || rawSubId.includes("/threathub/")
@@ -71,8 +74,35 @@ export function getMessageForNotification(
   msg = msg.replace(/\{victim_domain\}/g, (payload.victim_domain as string) || "—")
   msg = msg.replace(/\{news_title\}/g, (payload.news_title as string) || (payload.title as string) || "—")
   msg = msg.replace(/\{news_source\}/g, (payload.news_source as string) || (payload.source as string) || "—")
-  msg = msg.replace(/\{industry\}/g, (payload.industry as string) || "—")
-  msg = msg.replace(/\{country\}/g, (payload.country as string) || "—")
+  msg = msg.replace(/\{industry\}/g, industry || "—")
+  msg = msg.replace(/\{region\}/g, region || "—")
+  msg = msg.replace(/\{country\}/g, country || "—")
+
+  if (item.eventKey === "NEW_ADVERSARY_CLAIM_MATCH") {
+    const metadataParts = [
+      industry ? `Industry: ${industry}` : null,
+      region ? `Region: ${region}` : null,
+      country ? `Country: ${country}` : null,
+    ].filter(Boolean)
+
+    const victimName = (payload.victim_name as string) || ""
+    const victimDomain = (payload.victim_domain as string) || ""
+    const victimParts = [victimName, victimDomain].filter(Boolean)
+    const victimSegment = victimParts.length ? victimParts.join(" / ") : "—"
+    const metadataSegment = metadataParts.length ? metadataParts.join(", ") : "—"
+
+    return `A new adversary claim (${(payload.claim_category as string) || "—"}) involving ${(payload.threat_actor as string) || "—"} matched your CubeIntel rules for ${victimSegment} (${metadataSegment}).`
+  }
 
   return msg
+}
+
+export function getNotificationSubjectTitle(item: NotificationItem): string | null {
+  const payload = item.payload ?? {}
+  return (
+    (payload.claim_title as string) ||
+    (payload.news_title as string) ||
+    (payload.title as string) ||
+    null
+  )
 }

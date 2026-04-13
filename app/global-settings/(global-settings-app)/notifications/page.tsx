@@ -39,7 +39,7 @@ import {
   type DeliveryMethod,
   type NotificationEventOption,
 } from "@/types/notification-center"
-import { getMessageForNotification } from "@/lib/notification-message"
+import { getMessageForNotification, getNotificationSubjectTitle } from "@/lib/notification-message"
 
 const STEPS = [
   { label: "Select Platform", desc: "Choose CubeX, CubeSight, or CubeIntel." },
@@ -1080,6 +1080,7 @@ export default function GlobalNotificationsPage() {
                     const message = getMessageForNotification(item, {
                       organizationName: resolvedOrg ?? undefined,
                     })
+                    const subjectTitle = getNotificationSubjectTitle(item)
                     const href = resolveNotificationHref(item.subjectIdOrUrl, item.deepLink)
                     return (
                       <li
@@ -1100,6 +1101,11 @@ export default function GlobalNotificationsPage() {
                               {item.eventName ?? item.subjectType ?? "Notification"}
                             </span>
                           </div>
+                          {subjectTitle && (
+                            <p className="text-sm font-medium text-foreground/90 mt-1">
+                              {subjectTitle}
+                            </p>
+                          )}
                           {message && (
                             <p className="text-sm text-muted-foreground mt-1">
                               {message}

@@ -8,9 +8,17 @@ interface ComingSoonCardProps {
   description?: string
   icon: LucideIcon
   className?: string
+  /** Status pill text (default: "Coming soon") */
+  badgeText?: string
 }
 
-export function ComingSoonCard({ title, description, icon: Icon, className }: ComingSoonCardProps) {
+export function ComingSoonCard({
+  title,
+  description,
+  icon: Icon,
+  className,
+  badgeText = "Coming soon",
+}: ComingSoonCardProps) {
   return (
     <div
       className={cn(
@@ -30,7 +38,7 @@ export function ComingSoonCard({ title, description, icon: Icon, className }: Co
           <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-primary opacity-75" />
           <span className="relative inline-flex h-1.5 w-1.5 rounded-full bg-primary" />
         </span>
-        Coming soon
+        {badgeText}
       </div>
     </div>
   )

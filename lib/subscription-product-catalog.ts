@@ -31,7 +31,7 @@ const CUBESIGHT_MODULES: SubscriptionModule[] = [
   { key: "dns_monitoring", label: "DNS Monitoring" },
   { key: "defacement_monitoring", label: "Defacement Monitoring" },
   { key: "emerging_risks", label: "Emerging Risks" },
-  { key: "vendor_risk", label: "Vendor Risk" },
+  { key: "vendor_risk", label: "TPRM" },
   { key: "compliance", label: "Compliance" },
   { key: "risk_reports", label: "Risk Reports" },
   { key: "reporting", label: "Reporting" },
