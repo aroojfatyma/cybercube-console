@@ -63,6 +63,11 @@ export const ENDPOINT_CACHE_MAP: Record<string, CacheType> = {
   // Settings - very long cache (rarely changes)
   '/settings': CacheType.VERY_LONG,
   '/subscriptions': CacheType.LONG,
+
+  // Notifications - must stay fresh after emits and inbox/rule mutations.
+  // Client-side requests are routed through Next.js proxy endpoints.
+  '/notifications': CacheType.NO_CACHE,
+  '/api/proxy/notifications': CacheType.NO_CACHE,
   
   // Infostealer summary - short cache (changes when status changes)
   '/info-stealer/summary': CacheType.SHORT,

@@ -26,6 +26,7 @@ import { getMessageForNotification, getNotificationSubjectTitle } from "@/lib/no
 import { cn } from "@/lib/utils"
 
 const POPOVER_MAX_ITEMS = 15
+const POPOVER_FETCH_LIMIT = 50
 const NOTIFICATIONS_PAGE_INBOX_TAB = "/global-settings/notifications?tab=inbox"
 
 function resolveNotificationHref(item: NotificationItem): string | null {
@@ -36,7 +37,7 @@ function resolveNotificationHref(item: NotificationItem): string | null {
 export function NotificationInboxPopover() {
   const dispatch = useAppDispatch()
   const { refetch: refetchInbox } = useNotificationInbox({
-    limit: POPOVER_MAX_ITEMS,
+    limit: POPOVER_FETCH_LIMIT,
     refetchOnMount: false,
   })
   const { organizations: meOrgs } = useNotificationMeOrganizations()
