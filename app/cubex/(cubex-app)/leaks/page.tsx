@@ -19,7 +19,7 @@ import { useThreatHubUI } from "@/hooks/use-threat-hub-ui"
 import { useOrganizations } from "@/hooks/use-organizations"
 import { getOrgIdsToFetch } from "@/lib/cubex-org-ids"
 import { cn } from "@/lib/utils"
-import { Copy, Eye, EyeOff, ShieldAlert, User, Users, X, RefreshCw, Loader2, ChevronLeft, ChevronRight, Download, ArrowUp, ArrowDown, ArrowUpDown } from "lucide-react"
+import { Copy, Eye, EyeOff, ShieldAlert, User, Users, X, RefreshCw, Loader2, ChevronLeft, ChevronRight, Download, ArrowUp, ArrowDown, ArrowUpDown, Calendar } from "lucide-react"
 import { SearchableFilterSelect } from "@/components/searchable-filter-select"
 import { infostealerService } from "./services/infostealer-service"
 import { InfostealerLog, InfostealerType } from "@/types/leaks"
@@ -38,6 +38,81 @@ const reverseCategoryMap: Record<InfostealerType, string> = {
   "EMPLOYEE": "Employees",
   "THIRD_PARTY": "Third Party",
   "CUSTOMER": "Customers",
+}
+
+type LeakDatePreset = "all" | "last24" | "last7" | "last30" | "last90" | "last365" | "custom"
+
+const formatLocalDate = (date: Date) => {
+  const year = date.getFullYear()
+  const month = String(date.getMonth() + 1).padStart(2, "0")
+  const day = String(date.getDate()).padStart(2, "0")
+  return `${year}-${month}-${day}`
+}
+
+const getTodayDateString = () => formatLocalDate(new Date())
+
+const getPresetDateRange = (preset: LeakDatePreset) => {
+  if (preset === "all" || preset === "custom") {
+    return { startDate: "", endDate: "" }
+  }
+
+  const now = new Date()
+  const from = new Date(now)
+
+  switch (preset) {
+    case "last24":
+      from.setHours(now.getHours() - 24)
+      break
+    case "last7":
+      from.setDate(now.getDate() - 7)
+      break
+    case "last30":
+      from.setDate(now.getDate() - 30)
+      break
+    case "last90":
+      from.setDate(now.getDate() - 90)
+      break
+    case "last365":
+      from.setDate(now.getDate() - 365)
+      break
+  }
+
+  return {
+    startDate: formatLocalDate(from),
+    endDate: formatLocalDate(now),
+  }
+}
+
+const getLeakDatePresetLabel = (preset: LeakDatePreset) => {
+  switch (preset) {
+    case "last24":
+      return "Last 24 hours"
+    case "last7":
+      return "Last 7 days"
+    case "last30":
+      return "Last 30 days"
+    case "last90":
+      return "Last 90 days"
+    case "last365":
+      return "Last year"
+    case "custom":
+      return "Custom range"
+    default:
+      return "All time"
+  }
+}
+
+const getLeakDateLabel = (startDate: string, endDate: string) => {
+  if (startDate && endDate) {
+    return `${startDate} - ${endDate}`
+  }
+  if (startDate) {
+    return `From ${startDate}`
+  }
+  if (endDate) {
+    return `Until ${endDate}`
+  }
+  return ""
 }
 
 export default function LeaksPage() {
@@ -105,6 +180,9 @@ export default function LeaksPage() {
   const [debouncedSearch, setDebouncedSearch] = useState("")
   const [statusFilter, setStatusFilter] = useState<InfostealerLog["status"] | "all">("all")
   const [domainFilter, setDomainFilter] = useState<string>("all")
+  const [datePreset, setDatePreset] = useState<LeakDatePreset>("all")
+  const [customStartDate, setCustomStartDate] = useState("")
+  const [customEndDate, setCustomEndDate] = useState("")
   const [availableDomains, setAvailableDomains] = useState<string[]>([])
   const [selectedRows, setSelectedRows] = useState<string[]>([])
   const [bulkStatus, setBulkStatus] = useState<InfostealerLog["status"] | "">("")
@@ -137,9 +215,35 @@ export default function LeaksPage() {
     return () => clearTimeout(handler)
   }, [searchTerm])
 
+  const { effectiveStartDate, effectiveEndDate } = useMemo(() => {
+    if (datePreset === "custom") {
+      return {
+        effectiveStartDate: customStartDate,
+        effectiveEndDate: customEndDate,
+      }
+    }
+
+    const presetRange = getPresetDateRange(datePreset)
+    return {
+      effectiveStartDate: presetRange.startDate,
+      effectiveEndDate: presetRange.endDate,
+    }
+  }, [customEndDate, customStartDate, datePreset])
+
+  const hasInvalidDateRange = Boolean(
+    datePreset === "custom" && effectiveStartDate && effectiveEndDate && effectiveStartDate > effectiveEndDate
+  )
+
   // Fetch logs function
   const fetchLogs = useCallback(async () => {
     if (fetchingRef.current || orgsToFetch.length === 0) {
+      return
+    }
+
+    if (hasInvalidDateRange) {
+      setLogs([])
+      setTotalRecords(0)
+      setIsLoading(false)
       return
     }
 
@@ -154,6 +258,8 @@ export default function LeaksPage() {
         status: statusFilter,
         search: debouncedSearch,
         domain: domainFilter !== "all" ? domainFilter : undefined,
+        startDate: effectiveStartDate || undefined,
+        endDate: effectiveEndDate || undefined,
         orgId: useAllOrgReadMode ? undefined : orgsToFetch.join(','),
       })
 
@@ -174,7 +280,7 @@ export default function LeaksPage() {
       setIsLoading(false)
       fetchingRef.current = false
     }
-  }, [orgsToFetch, selectedCategory, page, pageSize, statusFilter, debouncedSearch, domainFilter, toast, useAllOrgReadMode])
+  }, [debouncedSearch, domainFilter, effectiveEndDate, effectiveStartDate, hasInvalidDateRange, orgsToFetch, page, pageSize, selectedCategory, statusFilter, toast, useAllOrgReadMode])
 
   // Fetch summary counts function
   const fetchSummary = useCallback(async () => {
@@ -265,7 +371,7 @@ export default function LeaksPage() {
     if (orgsToFetch.length > 0) {
       fetchLogs()
     }
-  }, [orgsToFetch, selectedCategory, page, pageSize, statusFilter, debouncedSearch, domainFilter, fetchLogs])
+  }, [orgsToFetch, selectedCategory, page, pageSize, statusFilter, debouncedSearch, domainFilter, effectiveStartDate, effectiveEndDate, fetchLogs])
 
   // Fetch summary on mount and when org changes
   useEffect(() => {
@@ -282,7 +388,7 @@ export default function LeaksPage() {
   useEffect(() => {
     setPage(1)
     setPageInput("1")
-  }, [searchTerm, selectedCategory, statusFilter, domainFilter, orgsToFetch])
+  }, [searchTerm, selectedCategory, statusFilter, domainFilter, effectiveStartDate, effectiveEndDate, orgsToFetch])
 
   // Sync pageInput with page when page changes externally
   useEffect(() => {
@@ -371,6 +477,7 @@ export default function LeaksPage() {
     }
 
     const idsToUpdate = selectedLogs.map((log) => String(log.id))
+    const previousStatusById = new Map(selectedLogs.map((log) => [String(log.id), log.status]))
 
     setLogs((prev) =>
       prev.map((log) => (selectedSet.has(String(log.id)) ? { ...log, status: bulkStatus } : log))
@@ -387,19 +494,71 @@ export default function LeaksPage() {
     })
 
     try {
-      await Promise.all(selectedLogs.map((log) => infostealerService.updateStatus(log.id, bulkStatus)))
+      const results = await Promise.allSettled(
+        selectedLogs.map((log) => infostealerService.updateStatus(log.id, bulkStatus))
+      )
+      const failedIds = results
+        .map((result, index) => (result.status === "rejected" ? idsToUpdate[index] : null))
+        .filter((id): id is string => id != null)
+      const successfulCount = results.length - failedIds.length
 
-      if (orgsToFetch.length > 0) {
+      if (failedIds.length > 0) {
+        const failedIdSet = new Set(failedIds)
+        setLogs((prev) =>
+          prev.map((log) => {
+            const logId = String(log.id)
+            if (!failedIdSet.has(logId)) {
+              return log
+            }
+            return {
+              ...log,
+              status: previousStatusById.get(logId) ?? log.status,
+            }
+          })
+        )
+        if (selectedLog && failedIdSet.has(String(selectedLog.id))) {
+          setSelectedLog((prev) =>
+            prev
+              ? {
+                  ...prev,
+                  status: previousStatusById.get(String(prev.id)) ?? prev.status,
+                }
+              : null
+          )
+        }
+      }
+
+      if (successfulCount > 0 && orgsToFetch.length > 0) {
         store.dispatch(clearCacheByPattern({ pattern: "/info-stealer/summary" }))
         await fetchSummary()
       }
 
-      toast({
-        title: "Statuses updated",
-        description: `Updated ${selectedLogs.length} infostealer record${selectedLogs.length === 1 ? "" : "s"} to ${bulkStatus}.`,
-      })
-      setSelectedRows([])
-      setBulkStatus("")
+      if (failedIds.length === 0) {
+        toast({
+          title: "Statuses updated",
+          description: `Updated ${selectedLogs.length} infostealer record${selectedLogs.length === 1 ? "" : "s"} to ${bulkStatus}.`,
+        })
+        setSelectedRows([])
+        setBulkStatus("")
+        return
+      }
+
+      if (successfulCount > 0) {
+        setSelectedRows(failedIds)
+        toast({
+          title: "Bulk update partially completed",
+          description: `Updated ${successfulCount} infostealer record${successfulCount === 1 ? "" : "s"}, ${failedIds.length} failed.`,
+          variant: "destructive",
+        })
+      } else {
+        setLogs(previousLogs)
+        setSelectedLog(previousSelectedLog)
+        toast({
+          title: "Bulk update failed",
+          description: "Failed to update selected statuses",
+          variant: "destructive",
+        })
+      }
     } catch (error) {
       console.error("Failed to bulk update status:", error)
       setLogs(previousLogs)
@@ -618,10 +777,12 @@ export default function LeaksPage() {
       status: statusFilter,
       search: debouncedSearch,
       domain: domainFilter !== "all" ? domainFilter : undefined,
+      startDate: effectiveStartDate || undefined,
+      endDate: effectiveEndDate || undefined,
       orgId: useAllOrgReadMode ? undefined : orgsToFetch.join(","),
     })
     return response
-  }, [debouncedSearch, domainFilter, orgsToFetch, statusFilter, useAllOrgReadMode])
+  }, [debouncedSearch, domainFilter, effectiveEndDate, effectiveStartDate, orgsToFetch, statusFilter, useAllOrgReadMode])
 
   const buildInfostealerExportRows = useCallback((items: InfostealerLog[]) => {
     return items.map((log) => ({
@@ -644,6 +805,15 @@ export default function LeaksPage() {
       toast({
         title: "Export unavailable",
         description: "No organizations are available to export.",
+        variant: "destructive",
+      })
+      return
+    }
+
+    if (hasInvalidDateRange) {
+      toast({
+        title: "Invalid date range",
+        description: "Start date cannot be after end date.",
         variant: "destructive",
       })
       return
@@ -736,6 +906,7 @@ export default function LeaksPage() {
     exportCategories,
     exportScope,
     fetchInfostealerPageForExport,
+    hasInvalidDateRange,
     logs,
     orgsToFetch.length,
     page,
@@ -760,12 +931,20 @@ export default function LeaksPage() {
   const showingFrom = totalRecords === 0 ? 0 : (page - 1) * pageSize + 1
   const showingTo = totalRecords === 0 ? 0 : Math.min(page * pageSize, totalRecords)
   const selectedLogKey = selectedLog ? String(selectedLog.id) : null
-  const hasActiveFilters = searchTerm.trim().length > 0 || statusFilter !== "all" || domainFilter !== "all"
+  const hasActiveFilters =
+    searchTerm.trim().length > 0 ||
+    statusFilter !== "all" ||
+    domainFilter !== "all" ||
+    Boolean(effectiveStartDate) ||
+    Boolean(effectiveEndDate)
 
   const clearAllFilters = () => {
     setSearchTerm("")
     setStatusFilter("all")
     setDomainFilter("all")
+    setDatePreset("all")
+    setCustomStartDate("")
+    setCustomEndDate("")
   }
 
   // Update selected log when logs change
@@ -920,7 +1099,7 @@ export default function LeaksPage() {
   useEffect(() => {
     setSelectedRows([])
     setBulkStatus("")
-  }, [selectedCategory, page, pageSize, debouncedSearch, statusFilter, domainFilter, orgsToFetch])
+  }, [selectedCategory, page, pageSize, debouncedSearch, statusFilter, domainFilter, effectiveStartDate, effectiveEndDate, orgsToFetch])
 
   return (
     <div className="space-y-6">
@@ -1054,51 +1233,104 @@ export default function LeaksPage() {
       </div>
 
       <Card className="border border-border/70 bg-card/70">
-        <CardHeader className="flex flex-col gap-2 md:flex-row md:items-center md:justify-between">
-          <div>
-            <CardTitle>{reverseCategoryMap[selectedCategory]} Logs</CardTitle>
-            <div className="flex items-center gap-2 mt-1">
-              {isLoading && <Loader2 className="w-4 h-4 animate-spin text-muted-foreground" />}
-              <p className="text-sm text-muted-foreground">
-                {domainFilter !== "all"
-                  ? `${totalRecords} filtered records`
-                  : `${totalRecords} records found`}
-              </p>
+        <CardHeader className="space-y-2">
+          <div className="flex flex-col gap-2 md:flex-row md:items-center md:justify-between">
+            <div>
+              <CardTitle>{reverseCategoryMap[selectedCategory]} Logs</CardTitle>
+              <div className="flex items-center gap-2 mt-1">
+                {isLoading && <Loader2 className="w-4 h-4 animate-spin text-muted-foreground" />}
+                <p className="text-sm text-muted-foreground">
+                  {hasActiveFilters
+                    ? `${totalRecords} filtered records`
+                    : `${totalRecords} records found`}
+                </p>
+              </div>
             </div>
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <Input
-              value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
-              placeholder="Search by ID, URL, username..."
-              className="h-9 w-full md:w-[240px]"
-            />
-            <Select 
-              value={statusFilter} 
-              onValueChange={(val) => setStatusFilter(val as InfostealerLog["status"] | "all")}
-            >
-              <SelectTrigger className="h-9 w-[160px]">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {statusOptions.map((status) => (
-                  <SelectItem key={status} value={status === "All Status" ? "all" : status}>
-                    {status}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-            <SearchableFilterSelect
-              value={domainFilter} 
-              onChange={setDomainFilter}
-              options={uniqueDomains}
-              allLabel="All Domains"
-              searchPlaceholder="Search domains..."
-              emptyMessage="No domain found."
-            />
+            <div className="flex flex-wrap items-center gap-2">
+              <Input
+                value={searchTerm}
+                onChange={(e) => setSearchTerm(e.target.value)}
+                placeholder="Search by ID, URL, username..."
+                className="h-9 w-full md:w-[240px]"
+              />
+              <Select value={datePreset} onValueChange={(value) => setDatePreset(value as LeakDatePreset)}>
+                <SelectTrigger className="h-9 w-full md:w-[170px]">
+                  <Calendar className="mr-2 h-4 w-4" />
+                  <SelectValue placeholder="Leak date">
+                    {getLeakDatePresetLabel(datePreset)}
+                  </SelectValue>
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">All time</SelectItem>
+                  <SelectItem value="last24">Last 24 hours</SelectItem>
+                  <SelectItem value="last7">Last 7 days</SelectItem>
+                  <SelectItem value="last30">Last 30 days</SelectItem>
+                  <SelectItem value="last90">Last 90 days</SelectItem>
+                  <SelectItem value="last365">Last year</SelectItem>
+                  <SelectItem value="custom">Custom range</SelectItem>
+                </SelectContent>
+              </Select>
+            {datePreset === "custom" && (
+              <>
+                <div className="flex items-center gap-2">
+                  <Calendar className="h-4 w-4 text-muted-foreground" />
+                  <span className="text-xs text-muted-foreground">From</span>
+                  <Input
+                    type="date"
+                    value={customStartDate}
+                    max={customEndDate || getTodayDateString()}
+                    onChange={(e) => setCustomStartDate(e.target.value)}
+                    aria-label="Leak date start"
+                    className="h-9 w-full md:w-[170px]"
+                  />
+                </div>
+                <div className="flex items-center gap-2">
+                  <Calendar className="h-4 w-4 text-muted-foreground" />
+                  <span className="text-xs text-muted-foreground">To</span>
+                  <Input
+                    type="date"
+                    value={customEndDate}
+                    min={customStartDate || undefined}
+                    max={getTodayDateString()}
+                    onChange={(e) => setCustomEndDate(e.target.value)}
+                    aria-label="Leak date end"
+                    className="h-9 w-full md:w-[170px]"
+                  />
+                </div>
+              </>
+            )}
+              <Select 
+                value={statusFilter} 
+                onValueChange={(val) => setStatusFilter(val as InfostealerLog["status"] | "all")}
+              >
+                <SelectTrigger className="h-9 w-[160px]">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {statusOptions.map((status) => (
+                    <SelectItem key={status} value={status === "All Status" ? "all" : status}>
+                      {status}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <SearchableFilterSelect
+                value={domainFilter} 
+                onChange={setDomainFilter}
+                options={uniqueDomains}
+                allLabel="All Domains"
+                searchPlaceholder="Search domains..."
+                emptyMessage="No domain found."
+              />
+            </div>
           </div>
         </CardHeader>
         <CardContent>
+          {hasInvalidDateRange && (
+            <p className="mb-4 text-xs text-destructive">
+              Start date cannot be after end date.
+            </p>
+          )}
           {hasActiveFilters && (
             <div className="mb-4 flex flex-wrap items-center gap-2">
               {searchTerm.trim() && (
@@ -1135,6 +1367,23 @@ export default function LeaksPage() {
                     className="rounded-sm p-0.5 hover:bg-black/10 dark:hover:bg-white/10"
                     onClick={() => setDomainFilter("all")}
                     aria-label="Clear domain filter"
+                  >
+                    <X className="h-3 w-3" />
+                  </button>
+                </Badge>
+              )}
+              {datePreset !== "all" && (
+                <Badge variant="secondary" className="gap-1 pr-1">
+                  Leak date: {datePreset === "custom" ? getLeakDateLabel(effectiveStartDate, effectiveEndDate) : getLeakDatePresetLabel(datePreset)}
+                  <button
+                    type="button"
+                    className="rounded-sm p-0.5 hover:bg-black/10 dark:hover:bg-white/10"
+                    onClick={() => {
+                      setDatePreset("all")
+                      setCustomStartDate("")
+                      setCustomEndDate("")
+                    }}
+                    aria-label="Clear leak date filter"
                   >
                     <X className="h-3 w-3" />
                   </button>
@@ -1414,7 +1663,7 @@ export default function LeaksPage() {
             <div className="mt-4 flex items-center justify-between text-xs text-muted-foreground">
               <div className="flex items-center gap-4">
                 <span>
-                  {domainFilter !== "all"
+                  {hasActiveFilters
                     ? `Showing ${showingFrom}-${showingTo} of ${totalRecords} filtered records`
                     : totalRecords === 0
                     ? "No records to display"

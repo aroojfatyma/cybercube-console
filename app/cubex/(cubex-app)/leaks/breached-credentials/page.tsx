@@ -27,7 +27,7 @@ import { useThreatHubUI } from "@/hooks/use-threat-hub-ui"
 import { useOrganizations } from "@/hooks/use-organizations"
 import { findOrganizationBySelectedId, getOrgIdsToFetch } from "@/lib/cubex-org-ids"
 import { cn } from "@/lib/utils"
-import { Copy, Download, Eye, EyeOff, FileJson, X, Loader2, ChevronLeft, ChevronRight, Check, ArrowUp, ArrowDown, ArrowUpDown, RefreshCw } from "lucide-react"
+import { Copy, Download, Eye, EyeOff, FileJson, X, Loader2, ChevronLeft, ChevronRight, Check, ArrowUp, ArrowDown, ArrowUpDown, RefreshCw, Calendar } from "lucide-react"
 import { SearchableFilterSelect } from "@/components/searchable-filter-select"
 import { breachService } from "../services/breach-service"
 import { BreachRecord } from "@/types/leaks"
@@ -52,6 +52,81 @@ const reverseStatusMap: Record<BreachRecord["status"], string> = {
 }
 
 const statusOptions = ["All Status", "New", "Under Review", "False Positive", "Resolved"]
+
+type LeakDatePreset = "all" | "last24" | "last7" | "last30" | "last90" | "last365" | "custom"
+
+const formatLocalDate = (date: Date) => {
+  const year = date.getFullYear()
+  const month = String(date.getMonth() + 1).padStart(2, "0")
+  const day = String(date.getDate()).padStart(2, "0")
+  return `${year}-${month}-${day}`
+}
+
+const getTodayDateString = () => formatLocalDate(new Date())
+
+const getPresetDateRange = (preset: LeakDatePreset) => {
+  if (preset === "all" || preset === "custom") {
+    return { startDate: "", endDate: "" }
+  }
+
+  const now = new Date()
+  const from = new Date(now)
+
+  switch (preset) {
+    case "last24":
+      from.setHours(now.getHours() - 24)
+      break
+    case "last7":
+      from.setDate(now.getDate() - 7)
+      break
+    case "last30":
+      from.setDate(now.getDate() - 30)
+      break
+    case "last90":
+      from.setDate(now.getDate() - 90)
+      break
+    case "last365":
+      from.setDate(now.getDate() - 365)
+      break
+  }
+
+  return {
+    startDate: formatLocalDate(from),
+    endDate: formatLocalDate(now),
+  }
+}
+
+const getLeakDatePresetLabel = (preset: LeakDatePreset) => {
+  switch (preset) {
+    case "last24":
+      return "Last 24 hours"
+    case "last7":
+      return "Last 7 days"
+    case "last30":
+      return "Last 30 days"
+    case "last90":
+      return "Last 90 days"
+    case "last365":
+      return "Last year"
+    case "custom":
+      return "Custom range"
+    default:
+      return "All time"
+  }
+}
+
+const getLeakDateLabel = (startDate: string, endDate: string) => {
+  if (startDate && endDate) {
+    return `${startDate} - ${endDate}`
+  }
+  if (startDate) {
+    return `From ${startDate}`
+  }
+  if (endDate) {
+    return `Until ${endDate}`
+  }
+  return ""
+}
 
 // Helper function to generate chart data from breach records
 const generateChartData = (records: BreachRecord[]) => {
@@ -176,6 +251,9 @@ export default function BreachedCredentialsPage() {
   const [searchTerm, setSearchTerm] = useState("")
   const [statusFilter, setStatusFilter] = useState<string>("all")
   const [sourceFilter, setSourceFilter] = useState<string>("all")
+  const [datePreset, setDatePreset] = useState<LeakDatePreset>("all")
+  const [customStartDate, setCustomStartDate] = useState("")
+  const [customEndDate, setCustomEndDate] = useState("")
   const [availableSources, setAvailableSources] = useState<string[]>([])
   
   // Sorting state
@@ -197,10 +275,35 @@ export default function BreachedCredentialsPage() {
   const POLL_INTERVAL_MS = 3000
   const MAX_POLL_MS = 10 * 60 * 1000
   const MAX_CONSECUTIVE_ERRORS = 3
+  const { effectiveStartDate, effectiveEndDate } = useMemo(() => {
+    if (datePreset === "custom") {
+      return {
+        effectiveStartDate: customStartDate,
+        effectiveEndDate: customEndDate,
+      }
+    }
+
+    const presetRange = getPresetDateRange(datePreset)
+    return {
+      effectiveStartDate: presetRange.startDate,
+      effectiveEndDate: presetRange.endDate,
+    }
+  }, [customEndDate, customStartDate, datePreset])
+  const hasInvalidDateRange = Boolean(
+    datePreset === "custom" && effectiveStartDate && effectiveEndDate && effectiveStartDate > effectiveEndDate
+  )
 
   // Fetch breaches from API with server-side pagination
   const fetchBreaches = useCallback(async () => {
     if (fetchingRef.current || orgsToFetch.length === 0) {
+      return
+    }
+
+    if (hasInvalidDateRange) {
+      setError(null)
+      setBreachRecords([])
+      setTotalRecords(0)
+      setIsLoading(false)
       return
     }
 
@@ -214,6 +317,8 @@ export default function BreachedCredentialsPage() {
         page: currentPage,
         limit: pageSize,
         source: sourceFilter !== "all" ? sourceFilter : undefined,
+        startDate: effectiveStartDate || undefined,
+        endDate: effectiveEndDate || undefined,
       })
       const allBreaches = response.items
       const totalCount = response.total
@@ -245,7 +350,7 @@ export default function BreachedCredentialsPage() {
       setIsLoading(false)
       fetchingRef.current = false
     }
-  }, [orgsToFetch, currentPage, pageSize, sourceFilter, toast, useAllOrgReadMode])
+  }, [currentPage, effectiveEndDate, effectiveStartDate, hasInvalidDateRange, orgsToFetch, pageSize, sourceFilter, toast, useAllOrgReadMode])
 
   const fetchFilterSources = useCallback(async () => {
     if (orgsToFetch.length === 0) {
@@ -277,7 +382,7 @@ export default function BreachedCredentialsPage() {
     if (orgsToFetch.length > 0) {
       fetchBreaches()
     }
-  }, [orgsToFetch, currentPage, pageSize, sourceFilter, fetchBreaches])
+  }, [orgsToFetch, currentPage, pageSize, sourceFilter, effectiveStartDate, effectiveEndDate, fetchBreaches])
 
   useEffect(() => {
     fetchFilterSources()
@@ -301,7 +406,7 @@ export default function BreachedCredentialsPage() {
       setCurrentPage(1)
       setPageInput("1")
     }
-  }, [orgsToFetch, pageSize, sourceFilter])
+  }, [orgsToFetch, pageSize, sourceFilter, effectiveStartDate, effectiveEndDate])
 
   // Sync pageInput with page when page changes externally
   useEffect(() => {
@@ -402,18 +507,26 @@ export default function BreachedCredentialsPage() {
   const totalPages = Math.max(1, Math.ceil(totalRecords / pageSize))
   const showingFrom = totalRecords === 0 ? 0 : (currentPage - 1) * pageSize + 1
   const showingTo = totalRecords === 0 ? 0 : Math.min(currentPage * pageSize, totalRecords)
-  const hasActiveFilters = searchTerm.trim().length > 0 || statusFilter !== "all" || sourceFilter !== "all"
+  const hasActiveFilters =
+    searchTerm.trim().length > 0 ||
+    statusFilter !== "all" ||
+    sourceFilter !== "all" ||
+    Boolean(effectiveStartDate) ||
+    Boolean(effectiveEndDate)
 
   const clearAllFilters = () => {
     setSearchTerm("")
     setStatusFilter("all")
     setSourceFilter("all")
+    setDatePreset("all")
+    setCustomStartDate("")
+    setCustomEndDate("")
   }
 
   useEffect(() => {
     setSelectedRows([])
     setBulkStatus("")
-  }, [currentPage, pageSize, searchTerm, statusFilter, sourceFilter, orgsToFetch])
+  }, [currentPage, pageSize, searchTerm, statusFilter, sourceFilter, effectiveStartDate, effectiveEndDate, orgsToFetch])
 
   const fetchBreachesPageForExport = useCallback(async (pageToFetch: number, limit: number) => {
     return breachService.getBreaches({
@@ -421,8 +534,10 @@ export default function BreachedCredentialsPage() {
       page: pageToFetch,
       limit,
       source: sourceFilter !== "all" ? sourceFilter : undefined,
+      startDate: effectiveStartDate || undefined,
+      endDate: effectiveEndDate || undefined,
     })
-  }, [orgsToFetch, sourceFilter, useAllOrgReadMode])
+  }, [effectiveEndDate, effectiveStartDate, orgsToFetch, sourceFilter, useAllOrgReadMode])
 
   const buildBreachExportRows = useCallback((records: BreachRecord[]) => {
     return records.map((record) => ({
@@ -442,6 +557,15 @@ export default function BreachedCredentialsPage() {
       toast({
         title: "Export unavailable",
         description: "No organizations are available to export.",
+        variant: "destructive",
+      })
+      return
+    }
+
+    if (hasInvalidDateRange) {
+      toast({
+        title: "Invalid date range",
+        description: "Start date cannot be after end date.",
         variant: "destructive",
       })
       return
@@ -515,6 +639,7 @@ export default function BreachedCredentialsPage() {
     exportScope,
     fetchBreachesPageForExport,
     filterAndSortBreaches,
+    hasInvalidDateRange,
     orgsToFetch.length,
     toast,
   ])
@@ -639,6 +764,7 @@ export default function BreachedCredentialsPage() {
 
     const previousRecords = [...breachRecords]
     const previousSelectedBreach = selectedBreach
+    const previousStatusById = new Map(selectedRecords.map((record) => [record.breach_id, record.status]))
 
     setBreachRecords((prev) =>
       prev.map((record) => (selectedSet.has(record.breach_id) ? { ...record, status: bulkStatus } : record))
@@ -655,7 +781,7 @@ export default function BreachedCredentialsPage() {
     })
 
     try {
-      const responses = await Promise.all(
+      const results = await Promise.allSettled(
         selectedRecords.map(async (record) => {
           const response = await breachService.updateStatus(record.id, bulkStatus)
           return {
@@ -664,28 +790,75 @@ export default function BreachedCredentialsPage() {
           }
         })
       )
+      const resolvedStatuses = new Map(
+        results
+          .filter((result): result is PromiseFulfilledResult<{ breachId: string; status: BreachRecord["status"] }> => result.status === "fulfilled")
+          .map((result) => [result.value.breachId, result.value.status])
+      )
+      const failedIds = results
+        .map((result, index) => (result.status === "rejected" ? selectedRecords[index]?.breach_id ?? null : null))
+        .filter((id): id is string => id != null)
+      const successfulCount = results.length - failedIds.length
+      const failedIdSet = new Set(failedIds)
 
-      const resolvedStatuses = new Map(responses.map((item) => [item.breachId, item.status]))
       setBreachRecords((prev) =>
         prev.map((record) => {
           const nextStatus = resolvedStatuses.get(record.breach_id)
-          return nextStatus ? { ...record, status: nextStatus } : record
+          if (nextStatus) {
+            return { ...record, status: nextStatus }
+          }
+          if (failedIdSet.has(record.breach_id)) {
+            return { ...record, status: previousStatusById.get(record.breach_id) ?? record.status }
+          }
+          return record
         })
       )
       if (selectedBreach) {
         const nextStatus = resolvedStatuses.get(selectedBreach.breach_id)
         if (nextStatus) {
           setSelectedBreach((prev) => (prev ? { ...prev, status: nextStatus } : null))
+        } else if (failedIdSet.has(selectedBreach.breach_id)) {
+          setSelectedBreach((prev) =>
+            prev
+              ? {
+                  ...prev,
+                  status: previousStatusById.get(prev.breach_id) ?? prev.status,
+                }
+              : null
+          )
         }
       }
 
-      store.dispatch(clearCacheByPattern({ pattern: "/breaches" }))
-      toast({
-        title: "Statuses updated",
-        description: `Updated ${selectedRecords.length} breach record${selectedRecords.length === 1 ? "" : "s"} to ${reverseStatusMap[bulkStatus] ?? bulkStatus}.`,
-      })
-      setSelectedRows([])
-      setBulkStatus("")
+      if (successfulCount > 0) {
+        store.dispatch(clearCacheByPattern({ pattern: "/breaches" }))
+      }
+
+      if (failedIds.length === 0) {
+        toast({
+          title: "Statuses updated",
+          description: `Updated ${selectedRecords.length} breach record${selectedRecords.length === 1 ? "" : "s"} to ${reverseStatusMap[bulkStatus] ?? bulkStatus}.`,
+        })
+        setSelectedRows([])
+        setBulkStatus("")
+        return
+      }
+
+      if (successfulCount > 0) {
+        setSelectedRows(failedIds)
+        toast({
+          title: "Bulk update partially completed",
+          description: `Updated ${successfulCount} breach record${successfulCount === 1 ? "" : "s"}, ${failedIds.length} failed.`,
+          variant: "destructive",
+        })
+      } else {
+        setBreachRecords(previousRecords)
+        setSelectedBreach(previousSelectedBreach)
+        toast({
+          title: "Bulk update failed",
+          description: "Failed to update selected statuses",
+          variant: "destructive",
+        })
+      }
     } catch (error) {
       console.error("Failed to bulk update breach statuses:", error)
       setBreachRecords(previousRecords)
@@ -1010,7 +1183,7 @@ export default function BreachedCredentialsPage() {
               <div className="flex items-center gap-2 mt-1">
                 {isLoading && <Loader2 className="w-4 h-4 animate-spin text-muted-foreground" />}
                 <p className="text-xs text-muted-foreground">
-                  {sourceFilter !== "all"
+                  {hasActiveFilters
                     ? `${totalRecords} filtered records`
                     : `${totalRecords} records found`}
                 </p>
@@ -1023,6 +1196,52 @@ export default function BreachedCredentialsPage() {
                 onChange={(event) => setSearchTerm(event.target.value)}
                 className="h-9 w-56"
               />
+              <Select value={datePreset} onValueChange={(value) => setDatePreset(value as LeakDatePreset)}>
+                <SelectTrigger className="h-9 w-full md:w-[170px]">
+                  <Calendar className="mr-2 h-4 w-4" />
+                  <SelectValue placeholder="Leak date">
+                    {getLeakDatePresetLabel(datePreset)}
+                  </SelectValue>
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">All time</SelectItem>
+                  <SelectItem value="last24">Last 24 hours</SelectItem>
+                  <SelectItem value="last7">Last 7 days</SelectItem>
+                  <SelectItem value="last30">Last 30 days</SelectItem>
+                  <SelectItem value="last90">Last 90 days</SelectItem>
+                  <SelectItem value="last365">Last year</SelectItem>
+                  <SelectItem value="custom">Custom range</SelectItem>
+                </SelectContent>
+              </Select>
+              {datePreset === "custom" && (
+                <>
+                  <div className="flex items-center gap-2">
+                    <Calendar className="h-4 w-4 text-muted-foreground" />
+                    <span className="text-xs text-muted-foreground">From</span>
+                    <Input
+                      type="date"
+                      value={customStartDate}
+                      max={customEndDate || getTodayDateString()}
+                      onChange={(event) => setCustomStartDate(event.target.value)}
+                      aria-label="Leak date start"
+                      className="h-9 w-full md:w-[170px]"
+                    />
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <Calendar className="h-4 w-4 text-muted-foreground" />
+                    <span className="text-xs text-muted-foreground">To</span>
+                    <Input
+                      type="date"
+                      value={customEndDate}
+                      min={customStartDate || undefined}
+                      max={getTodayDateString()}
+                      onChange={(event) => setCustomEndDate(event.target.value)}
+                      aria-label="Leak date end"
+                      className="h-9 w-full md:w-[170px]"
+                    />
+                  </div>
+                </>
+              )}
               <Select value={statusFilter} onValueChange={setStatusFilter}>
                 <SelectTrigger className="h-9 w-40">
                   <SelectValue />
@@ -1047,6 +1266,11 @@ export default function BreachedCredentialsPage() {
           </div>
         </CardHeader>
         <CardContent>
+          {hasInvalidDateRange && (
+            <p className="mb-4 text-xs text-destructive">
+              Start date cannot be after end date.
+            </p>
+          )}
           {hasActiveFilters && (
             <div className="mb-4 flex flex-wrap items-center gap-2">
               {searchTerm.trim() && (
@@ -1083,6 +1307,23 @@ export default function BreachedCredentialsPage() {
                     className="rounded-sm p-0.5 hover:bg-black/10 dark:hover:bg-white/10"
                     onClick={() => setSourceFilter("all")}
                     aria-label="Clear source filter"
+                  >
+                    <X className="h-3 w-3" />
+                  </button>
+                </Badge>
+              )}
+              {datePreset !== "all" && (
+                <Badge variant="secondary" className="gap-1 pr-1">
+                  Leak date: {datePreset === "custom" ? getLeakDateLabel(effectiveStartDate, effectiveEndDate) : getLeakDatePresetLabel(datePreset)}
+                  <button
+                    type="button"
+                    className="rounded-sm p-0.5 hover:bg-black/10 dark:hover:bg-white/10"
+                    onClick={() => {
+                      setDatePreset("all")
+                      setCustomStartDate("")
+                      setCustomEndDate("")
+                    }}
+                    aria-label="Clear leak date filter"
                   >
                     <X className="h-3 w-3" />
                   </button>
@@ -1345,7 +1586,7 @@ export default function BreachedCredentialsPage() {
             <div className="mt-4 flex items-center justify-between text-xs text-muted-foreground">
               <div className="flex items-center gap-4">
                 <span>
-                  {sourceFilter !== "all"
+                  {hasActiveFilters
                     ? `Showing ${showingFrom}-${showingTo} of ${totalRecords} filtered records`
                     : totalRecords === 0
                     ? "No records to display"

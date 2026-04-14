@@ -1,6 +1,6 @@
 "use client"
 
-import { useMemo } from "react"
+import { useEffect, useMemo, useRef } from "react"
 import { Card } from "@/components/ui/card"
 
 export type ActivityMonth = {
@@ -27,6 +27,7 @@ type ActivityTrackerProps = {
 }
 
 export function ActivityTracker({ dataPoints, subtitle, isLoading = false }: ActivityTrackerProps) {
+  const scrollContainerRef = useRef<HTMLDivElement | null>(null)
   const { activityData, gridLines, maxValue } = useMemo(() => {
     const data = dataPoints.map((item, i) => ({
       key: item.key,
@@ -46,6 +47,21 @@ export function ActivityTracker({ dataPoints, subtitle, isLoading = false }: Act
   }, [dataPoints])
   const hasData = activityData.some((item) => item.value > 0)
   const chartMinWidth = useMemo(() => Math.max(activityData.length * 62, 320), [activityData.length])
+
+  useEffect(() => {
+    if (isLoading || !hasData) return
+    const container = scrollContainerRef.current
+    if (!container) return
+
+    // Default to the latest buckets (right side) so users don't land on older empty periods.
+    const scrollToLatest = () => {
+      container.scrollLeft = container.scrollWidth
+    }
+
+    scrollToLatest()
+    const frameId = window.requestAnimationFrame(scrollToLatest)
+    return () => window.cancelAnimationFrame(frameId)
+  }, [activityData, hasData, isLoading])
 
   return (
     <Card className="glass-card p-5 relative overflow-hidden h-full w-full min-h-0 flex flex-col">
@@ -77,7 +93,7 @@ export function ActivityTracker({ dataPoints, subtitle, isLoading = false }: Act
                 ))}
               </div>
 
-              <div className="min-w-0 overflow-x-auto pb-1" style={{ scrollbarWidth: "thin" }}>
+              <div ref={scrollContainerRef} className="min-w-0 overflow-x-auto pb-1" style={{ scrollbarWidth: "thin" }}>
                 <div style={{ minWidth: `${chartMinWidth}px` }}>
                   <div className="relative h-[180px] pb-2">
                     <div className="absolute inset-x-0 top-0 bottom-0">
