@@ -3,6 +3,7 @@
 import { useMemo, useState } from "react"
 import { Card } from "@/components/ui/card"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+import { PieChart, Pie, Cell, ResponsiveContainer } from "recharts"
 export type IncidentSeverityLevel = "Critical" | "High" | "Medium" | "Low"
 
 export type IncidentTypeSeverityItem = {
@@ -19,10 +20,17 @@ type IncidentTypesBySeverityProps = {
 const severityOrder: IncidentSeverityLevel[] = ["Critical", "High", "Medium", "Low"]
 
 const severityColors: Record<IncidentSeverityLevel, string> = {
-  Critical: "#7C5BC8",
-  High: "#7d5fa8",
-  Medium: "#6A2FB4",
-  Low: "#362766",
+  Critical: "#B794F6",
+  High: "#9257c9",
+  Medium: "#673199",
+  Low: "#4C1D95",
+}
+
+type SeverityPieItem = {
+  level: IncidentSeverityLevel
+  value: number
+  percent: number
+  color: string
 }
 
 function getTypeTotal(item: IncidentTypeSeverityItem) {
@@ -31,6 +39,7 @@ function getTypeTotal(item: IncidentTypeSeverityItem) {
 
 export function IncidentTypesBySeverity({ data, isLoading = false }: IncidentTypesBySeverityProps) {
   const [selectedType, setSelectedType] = useState<string>("__overall__")
+  const [activeLevel, setActiveLevel] = useState<IncidentSeverityLevel | null>(null)
 
   const orderedData = useMemo(() => {
     const severityWeight: Record<IncidentSeverityLevel, number> = {
@@ -41,7 +50,6 @@ export function IncidentTypesBySeverity({ data, isLoading = false }: IncidentTyp
     }
 
     return [...data]
-      .filter((item) => getTypeTotal(item) > 0)
       .sort((a, b) => {
         const scoreA = severityOrder.reduce(
           (sum, level) => sum + a.severities[level] * severityWeight[level],
@@ -56,12 +64,17 @@ export function IncidentTypesBySeverity({ data, isLoading = false }: IncidentTyp
           return scoreB - scoreA
         }
 
-        return getTypeTotal(b) - getTypeTotal(a)
+        const totalDelta = getTypeTotal(b) - getTypeTotal(a)
+        if (totalDelta !== 0) {
+          return totalDelta
+        }
+
+        return a.type.localeCompare(b.type)
       })
   }, [data])
 
-  const hasData = orderedData.length > 0
   const allTypesTotal = orderedData.reduce((sum, item) => sum + getTypeTotal(item), 0)
+  const hasData = allTypesTotal > 0
   const selectedItem =
     selectedType === "__overall__"
       ? null
@@ -85,36 +98,27 @@ export function IncidentTypesBySeverity({ data, isLoading = false }: IncidentTyp
 
   const selectedTotal = severityOrder.reduce((sum, level) => sum + selectedSeverities[level], 0)
 
-  const pieBackground = useMemo(() => {
-    if (selectedTotal <= 0) {
-      return "conic-gradient(#3F2B63 0deg 360deg)"
-    }
-
-    let cumulative = 0
-    const segments = severityOrder.map((level) => {
-      const value = selectedSeverities[level]
-      if (value <= 0) {
-        return null
-      }
-      const start = (cumulative / selectedTotal) * 360
-      cumulative += value
-      const end = (cumulative / selectedTotal) * 360
-      return `${severityColors[level]} ${start}deg ${end}deg`
-    })
-
-    return `conic-gradient(${segments.filter(Boolean).join(", ")})`
-  }, [selectedSeverities, selectedTotal])
+  const pieData = useMemo(
+    () =>
+      severityOrder
+        .map((level) => {
+          const value = selectedSeverities[level]
+          const percent = selectedTotal > 0 ? Math.round((value / selectedTotal) * 100) : 0
+          return {
+            level,
+            value,
+            percent,
+            color: severityColors[level],
+          } as SeverityPieItem
+        })
+        .filter((item) => item.value > 0),
+    [selectedSeverities, selectedTotal],
+  )
 
   return (
     <Card className="glass-card p-5 relative overflow-hidden flex flex-col h-full bg-card/50 border-white/5">
-      <div
-        className="absolute -left-10 -top-8 w-40 h-40 rounded-full blur-[80px] opacity-20"
-        style={{ backgroundColor: "var(--chart-1)" }}
-      />
-      <div
-        className="absolute right-0 bottom-4 w-44 h-44 rounded-full blur-[90px] opacity-20"
-        style={{ backgroundColor: "var(--chart-2)" }}
-      />
+      <div className="absolute -left-10 -top-8 h-40 w-40 rounded-full blur-[80px] opacity-20" style={{ backgroundColor: "rgba(124, 91, 200, 0.18)" }} />
+      <div className="absolute bottom-4 right-0 h-44 w-44 rounded-full blur-[90px] opacity-20" style={{ backgroundColor: "rgba(125, 95, 168, 0.16)" }} />
 
       <div className="relative flex flex-col h-full min-h-0">
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
@@ -144,7 +148,7 @@ export function IncidentTypesBySeverity({ data, isLoading = false }: IncidentTyp
                   <SelectTrigger className="h-8 w-[220px] border-border/60 bg-background/40 text-xs">
                     <SelectValue placeholder="Select incident type" />
                   </SelectTrigger>
-                  <SelectContent className="border-border/60 bg-popover/95 backdrop-blur-sm">
+                  <SelectContent className="max-h-64 overflow-y-auto border-border/60 bg-popover/95 backdrop-blur-sm">
                     <SelectItem value="__overall__">Overall (All types)</SelectItem>
                     {orderedData.map((item) => (
                       <SelectItem key={item.rawType || item.type} value={item.rawType || item.type}>
@@ -156,9 +160,39 @@ export function IncidentTypesBySeverity({ data, isLoading = false }: IncidentTyp
               </div>
 
               <div className="flex flex-1 flex-col items-center justify-center gap-5">
-                <div className="relative h-[170px] w-[170px]">
-                  <div className="h-full w-full rounded-full" style={{ background: pieBackground }} />
-                  <div className="absolute inset-[22%] flex flex-col items-center justify-center rounded-full bg-card/95 text-center">
+                <div className="relative">
+                  <div className="absolute inset-[12%] rounded-full border border-white/10" />
+                  <div className="h-[170px] w-[170px] drop-shadow-[0_18px_34px_rgba(124,91,200,0.2)]">
+                    <ResponsiveContainer width="100%" height="100%">
+                      <PieChart>
+                        <Pie
+                          data={pieData}
+                          cx="50%"
+                          cy="50%"
+                          innerRadius={52}
+                          outerRadius={72}
+                          paddingAngle={2}
+                          dataKey="value"
+                          stroke="none"
+                          startAngle={90}
+                          endAngle={-270}
+                          onMouseEnter={(_, index) => setActiveLevel(pieData[index]?.level ?? null)}
+                          onMouseLeave={() => setActiveLevel(null)}
+                        >
+                          {pieData.map((entry) => (
+                            <Cell
+                              key={entry.level}
+                              fill={entry.color}
+                              stroke={activeLevel === entry.level ? "rgba(255,255,255,0.55)" : "none"}
+                              strokeWidth={activeLevel === entry.level ? 1.5 : 0}
+                              fillOpacity={activeLevel && activeLevel !== entry.level ? 0.35 : 1}
+                            />
+                          ))}
+                        </Pie>
+                      </PieChart>
+                    </ResponsiveContainer>
+                  </div>
+                  <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center">
                     <span className="text-[10px] uppercase tracking-wide text-muted-foreground">Incidents</span>
                     <span className="text-2xl font-semibold text-foreground">{selectedTotal}</span>
                   </div>
@@ -168,13 +202,21 @@ export function IncidentTypesBySeverity({ data, isLoading = false }: IncidentTyp
                   {severityOrder.map((level) => {
                     const count = selectedSeverities[level]
                     const pct = selectedTotal > 0 ? Math.round((count / selectedTotal) * 100) : 0
+                    const isActive = activeLevel === level
                     return (
-                      <div key={`pie-${level}`} className="flex items-center justify-between gap-3 text-xs">
+                      <div
+                        key={`pie-${level}`}
+                        className={`flex cursor-default items-center justify-between gap-3 rounded-md px-2 py-1 text-xs transition-colors ${
+                          isActive ? "bg-white/5" : ""
+                        }`}
+                        onMouseEnter={() => setActiveLevel(level)}
+                        onMouseLeave={() => setActiveLevel(null)}
+                      >
                         <span className="inline-flex items-center gap-1.5 text-foreground/85">
                           <span className="h-2 w-2 rounded-full" style={{ backgroundColor: severityColors[level] }} />
                           {level}
                         </span>
-                        <span className="text-muted-foreground">
+                        <span className={isActive ? "text-foreground" : "text-muted-foreground"}>
                           {count} ({pct}%)
                         </span>
                       </div>
