@@ -49,6 +49,8 @@ export interface GetBreachesParams {
   limit?: number
   source?: string | null
   domain?: string | null
+  startDate?: string | null
+  endDate?: string | null
 }
 
 export interface BreachesResponse {
@@ -98,7 +100,7 @@ const sanitizeFilterSource = (value: unknown): string | null => {
 
 export const breachService = {
   async getBreaches(params: GetBreachesParams): Promise<BreachesResponse> {
-    const { orgId, page = 1, limit = PAGE_SIZE, source, domain } = params
+    const { orgId, page = 1, limit = PAGE_SIZE, source, domain, startDate, endDate } = params
     const query = new URLSearchParams()
     query.set("page", String(page))
     query.set("limit", String(limit))
@@ -110,6 +112,12 @@ export const breachService = {
     }
     if (domain) {
       query.set("domain", domain)
+    }
+    if (startDate) {
+      query.set("startDate", startDate)
+    }
+    if (endDate) {
+      query.set("endDate", endDate)
     }
     const endpoint = `breaches?${query.toString()}`
     // Use skipOrgId=true since org scope is passed explicitly via query params.

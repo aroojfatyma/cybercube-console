@@ -11,6 +11,8 @@ export interface GetLogsParams {
   search?: string
   domain?: string | null
   orgId?: string | null
+  startDate?: string | null
+  endDate?: string | null
 }
 
 interface RawLogsResponse {
@@ -141,6 +143,12 @@ const buildQueryString = (params: GetLogsParams) => {
   if (params.orgId) {
     // IMPORTANT: The backend expects 'orgId' parameter for this specific endpoint (camelCase)
     query.set("orgId", params.orgId)
+  }
+  if (params.startDate) {
+    query.set("startDate", params.startDate)
+  }
+  if (params.endDate) {
+    query.set("endDate", params.endDate)
   }
   query.set("page", String(params.page ?? 1))
   query.set("limit", String(params.limit ?? DEFAULT_PAGE_SIZE))
