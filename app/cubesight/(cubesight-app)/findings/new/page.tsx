@@ -43,6 +43,7 @@ import { useAppDispatch } from "@/store/hooks"
 import { fetchScans } from "@/store/slices/issuesSlice"
 import { clearCachedScans } from "../scans-cache"
 import type { IssuesTaxonomy } from "../types"
+import { buildCubeSightNumericOrgScope } from "@/lib/cubesight-org-scope"
 
 const ASSET_TYPE_OPTIONS = [
   { value: "Domain", label: "Domain" },
@@ -131,141 +132,7 @@ function NewIssueForm() {
   const [assetTotal, setAssetTotal] = useState<number | null>(null)
   const assetSelectContentRef = useRef<HTMLDivElement>(null)
   const [isAssetSelectOpen, setIsAssetSelectOpen] = useState(false)
-  const dropdownRequestRef = useRef<{ org_id: string; asset_type: string }>({ org_id: "", asset_type: "" })
-
-  const hookAssetType = ASSET_TYPE_TO_HOOK[asset_type] ?? "domains"
-  const useAssetsForDropdown = asset_type !== "Domain" && asset_type !== "hostname"
-  const { data: assetsData, loading: loadingAssets } = useAssets({
-    assetType: hookAssetType,
-    orgIds: org_id ? [org_id] : [],
-    enabled: !!org_id && useAssetsForDropdown,
-  })
-
-  const limit = 100
-
-  // Fetch first page of domains or hostnames when org/type changes.
-  useEffect(() => {
-    if (!org_id || (asset_type !== "Domain" && asset_type !== "hostname")) {
-      setDropdownAssetList([])
-      setAssetTotal(null)
-      setAssetPage(1)
-      return
-    }
-    const requestOrgId = org_id
-    const requestAssetType = asset_type
-    dropdownRequestRef.current = { org_id, asset_type }
-    setDropdownAssetList([])
-    setAssetTotal(null)
-    setAssetPage(1)
-    setLoadingDropdownAssets(true)
-    const isStale = () =>
-      dropdownRequestRef.current.org_id !== requestOrgId || dropdownRequestRef.current.asset_type !== requestAssetType
-    const setFirstPage = (list: any[], total: number | null) => {
-      const options = list
-        .map((item: Record<string, unknown>) =>
-          getAssetValueAndId(item, requestAssetType === "Domain" ? "Domain" : "hostname")
-        )
-        .filter((o: { value: string; id: number }) => o.value !== "")
-      setDropdownAssetList(options)
-      setAssetTotal(total)
-      setAssetPage(1)
-    }
-    if (asset_type === "Domain") {
-      apiClient.getDomains(org_id, { page: 1, limit }).then((res) => {
-        if (isStale()) return
-        if (res.error) {
-          setDropdownAssetList([])
-          setAssetTotal(null)
-          return
-        }
-        const raw = res.data as any
-        const list = Array.isArray(raw) ? raw : raw?.data && Array.isArray(raw.data) ? raw.data : []
-        const total = typeof (res as any).total === "number" ? (res as any).total : raw?.total ?? null
-        setFirstPage(list, total)
-      }).finally(() => {
-        if (!isStale()) setLoadingDropdownAssets(false)
-      })
-    } else {
-      apiClient.getHostnames(org_id, { page: 1, limit }).then((res) => {
-        if (isStale()) return
-        if (res.error) {
-          setDropdownAssetList([])
-          setAssetTotal(null)
-          return
-        }
-        const raw = res.data as any
-        const list = Array.isArray(raw) ? raw : raw?.data && Array.isArray(raw.data) ? raw.data : []
-        const total = typeof (res as any).total === "number" ? (res as any).total : raw?.total ?? null
-        setFirstPage(list, total)
-      }).finally(() => {
-        if (!isStale()) setLoadingDropdownAssets(false)
-      })
-    }
-  }, [org_id, asset_type])
-
-  // Load next page and append (for scroll-to-end).
-  const loadMoreAssets = useCallback(() => {
-    if (!org_id || (asset_type !== "Domain" && asset_type !== "hostname")) return
-    const total = assetTotal ?? 0
-    if (dropdownAssetList.length >= total || loadingMoreAssets || loadingDropdownAssets) return
-    const nextPage = assetPage + 1
-    setLoadingMoreAssets(true)
-    const requestOrgId = org_id
-    const requestAssetType = asset_type
-    const isStale = () =>
-      dropdownRequestRef.current.org_id !== requestOrgId || dropdownRequestRef.current.asset_type !== requestAssetType
-    const appendPage = (list: any[]) => {
-      const options = list
-        .map((item: Record<string, unknown>) =>
-          getAssetValueAndId(item, requestAssetType === "Domain" ? "Domain" : "hostname")
-        )
-        .filter((o: { value: string; id: number }) => o.value !== "")
-      setDropdownAssetList((prev) => [...prev, ...options])
-      setAssetPage(nextPage)
-    }
-    if (asset_type === "Domain") {
-      apiClient.getDomains(org_id, { page: nextPage, limit }).then((res) => {
-        if (isStale()) return
-        if (res.error) return
-        const raw = res.data as any
-        const list = Array.isArray(raw) ? raw : raw?.data && Array.isArray(raw.data) ? raw.data : []
-        appendPage(list)
-      }).finally(() => {
-        if (!isStale()) setLoadingMoreAssets(false)
-      })
-    } else {
-      apiClient.getHostnames(org_id, { page: nextPage, limit }).then((res) => {
-        if (isStale()) return
-        if (res.error) return
-        const raw = res.data as any
-        const list = Array.isArray(raw) ? raw : raw?.data && Array.isArray(raw.data) ? raw.data : []
-        appendPage(list)
-      }).finally(() => {
-        if (!isStale()) setLoadingMoreAssets(false)
-      })
-    }
-  }, [org_id, asset_type, assetPage, assetTotal, dropdownAssetList.length, loadingMoreAssets, loadingDropdownAssets])
-
-  const assetOptions =
-    asset_type === "Domain" || asset_type === "hostname"
-      ? dropdownAssetList
-      : (Array.isArray(assetsData) ? assetsData : [])
-          .map((item: Record<string, unknown>) => getAssetValueAndId(item, asset_type))
-          .filter((o) => o.value !== "")
-  const loadingAssetOptions = asset_type === "Domain" || asset_type === "hostname" ? loadingDropdownAssets : loadingAssets
-  // For Domain/Hostname: always show dropdown when org is selected (even if 0 assets). For IP/Website: show dropdown only when we have options.
-  const showAssetSelect =
-    asset_type === "Domain" || asset_type === "hostname"
-      ? !!org_id
-      : assetOptions.length > 0 && !!org_id
-  const assetSelectValue = (() => {
-    if (!asset_value) return ASSET_VALUE_CUSTOM
-    const idx = assetOptions.findIndex(
-      (o) => o.value === asset_value && (asset_id ? String(o.id) === asset_id : true)
-    )
-    if (idx >= 0) return `${asset_value}${ASSET_OPTION_VALUE_SEP}${idx}`
-    return ASSET_VALUE_CUSTOM
-  })()
+  const dropdownRequestRef = useRef<{ scopeKey: string; asset_type: string }>({ scopeKey: "", asset_type: "" })
 
   // Organization list: same as global settings / findings list — single selected = only that org; multiple = only those; none = all orgs.
   const allOrgsWithId = organizations.filter((o) => o.numericId != null || o.id != null)
@@ -291,6 +158,182 @@ function NewIssueForm() {
             String(o.id) === String(selectedOrganizations[0])
         ) ?? orgOptions[0]
       : orgOptions[0]
+
+  /** When header filters org(s), asset APIs use these numeric ids; empty = "all orgs" (scope by form org only). */
+  const { numericIds: headerScopeNumericIds, isAllOrganizations: isHeaderAllOrganizations } = useMemo(
+    () => buildCubeSightNumericOrgScope(selectedOrganizations, organizations),
+    [selectedOrganizations, organizations]
+  )
+  const resolvedHeaderNumericOrgIds = useMemo(() => {
+    if (isHeaderAllOrganizations) return [] as number[]
+    if (headerScopeNumericIds.length > 0) return headerScopeNumericIds
+    return orgOptions
+      .map((o) => o.numericId)
+      .filter((n): n is number => n != null && Number.isInteger(n))
+  }, [isHeaderAllOrganizations, headerScopeNumericIds, orgOptions])
+
+  /** Query org for cs-domains / cs-hostnames: header scope when set, else form organization (all-orgs mode). */
+  const domainsHostnamesApiOrgParam = useMemo(() => {
+    if (resolvedHeaderNumericOrgIds.length > 0) return resolvedHeaderNumericOrgIds.join(",")
+    return org_id || ""
+  }, [resolvedHeaderNumericOrgIds, org_id])
+
+  const useAssetsOrgIds = useMemo(() => {
+    if (resolvedHeaderNumericOrgIds.length > 0) return resolvedHeaderNumericOrgIds
+    const o = orgOptions.find((x) => x.id === org_id || String(x.numericId) === org_id)
+    return o?.numericId != null && Number.isInteger(o.numericId) ? [o.numericId] : []
+  }, [resolvedHeaderNumericOrgIds, orgOptions, org_id])
+
+  const hookAssetType = ASSET_TYPE_TO_HOOK[asset_type] ?? "domains"
+  const useAssetsForDropdown = asset_type !== "Domain" && asset_type !== "hostname"
+  const { data: assetsData, loading: loadingAssets } = useAssets({
+    assetType: hookAssetType,
+    orgIds: useAssetsOrgIds,
+    enabled: useAssetsForDropdown && useAssetsOrgIds.length > 0,
+  })
+
+  const limit = 100
+
+  // Fetch first page of domains or hostnames when scope / form org / type changes.
+  useEffect(() => {
+    if (asset_type !== "Domain" && asset_type !== "hostname") {
+      setDropdownAssetList([])
+      setAssetTotal(null)
+      setAssetPage(1)
+      return
+    }
+    if (!domainsHostnamesApiOrgParam) {
+      setDropdownAssetList([])
+      setAssetTotal(null)
+      setAssetPage(1)
+      return
+    }
+    const requestScopeKey = domainsHostnamesApiOrgParam
+    const requestAssetType = asset_type
+    dropdownRequestRef.current = { scopeKey: requestScopeKey, asset_type }
+    setDropdownAssetList([])
+    setAssetTotal(null)
+    setAssetPage(1)
+    setLoadingDropdownAssets(true)
+    const isStale = () =>
+      dropdownRequestRef.current.scopeKey !== requestScopeKey ||
+      dropdownRequestRef.current.asset_type !== requestAssetType
+    const setFirstPage = (list: any[], total: number | null) => {
+      const options = list
+        .map((item: Record<string, unknown>) =>
+          getAssetValueAndId(item, requestAssetType === "Domain" ? "Domain" : "hostname")
+        )
+        .filter((o: { value: string; id: number }) => o.value !== "")
+      setDropdownAssetList(options)
+      setAssetTotal(total)
+      setAssetPage(1)
+    }
+    if (asset_type === "Domain") {
+      apiClient.getDomains(requestScopeKey, { page: 1, limit }).then((res) => {
+        if (isStale()) return
+        if (res.error) {
+          setDropdownAssetList([])
+          setAssetTotal(null)
+          return
+        }
+        const raw = res.data as any
+        const list = Array.isArray(raw) ? raw : raw?.data && Array.isArray(raw.data) ? raw.data : []
+        const total = typeof (res as any).total === "number" ? (res as any).total : raw?.total ?? null
+        setFirstPage(list, total)
+      }).finally(() => {
+        if (!isStale()) setLoadingDropdownAssets(false)
+      })
+    } else {
+      apiClient.getHostnames(requestScopeKey, { page: 1, limit }).then((res) => {
+        if (isStale()) return
+        if (res.error) {
+          setDropdownAssetList([])
+          setAssetTotal(null)
+          return
+        }
+        const raw = res.data as any
+        const list = Array.isArray(raw) ? raw : raw?.data && Array.isArray(raw.data) ? raw.data : []
+        const total = typeof (res as any).total === "number" ? (res as any).total : raw?.total ?? null
+        setFirstPage(list, total)
+      }).finally(() => {
+        if (!isStale()) setLoadingDropdownAssets(false)
+      })
+    }
+  }, [domainsHostnamesApiOrgParam, asset_type, limit])
+
+  // Load next page and append (for scroll-to-end).
+  const loadMoreAssets = useCallback(() => {
+    if (!domainsHostnamesApiOrgParam || (asset_type !== "Domain" && asset_type !== "hostname")) return
+    const total = assetTotal ?? 0
+    if (dropdownAssetList.length >= total || loadingMoreAssets || loadingDropdownAssets) return
+    const nextPage = assetPage + 1
+    setLoadingMoreAssets(true)
+    const requestScopeKey = domainsHostnamesApiOrgParam
+    const requestAssetType = asset_type
+    const isStale = () =>
+      dropdownRequestRef.current.scopeKey !== requestScopeKey ||
+      dropdownRequestRef.current.asset_type !== requestAssetType
+    const appendPage = (list: any[]) => {
+      const options = list
+        .map((item: Record<string, unknown>) =>
+          getAssetValueAndId(item, requestAssetType === "Domain" ? "Domain" : "hostname")
+        )
+        .filter((o: { value: string; id: number }) => o.value !== "")
+      setDropdownAssetList((prev) => [...prev, ...options])
+      setAssetPage(nextPage)
+    }
+    if (asset_type === "Domain") {
+      apiClient.getDomains(requestScopeKey, { page: nextPage, limit }).then((res) => {
+        if (isStale()) return
+        if (res.error) return
+        const raw = res.data as any
+        const list = Array.isArray(raw) ? raw : raw?.data && Array.isArray(raw.data) ? raw.data : []
+        appendPage(list)
+      }).finally(() => {
+        if (!isStale()) setLoadingMoreAssets(false)
+      })
+    } else {
+      apiClient.getHostnames(requestScopeKey, { page: nextPage, limit }).then((res) => {
+        if (isStale()) return
+        if (res.error) return
+        const raw = res.data as any
+        const list = Array.isArray(raw) ? raw : raw?.data && Array.isArray(raw.data) ? raw.data : []
+        appendPage(list)
+      }).finally(() => {
+        if (!isStale()) setLoadingMoreAssets(false)
+      })
+    }
+  }, [
+    domainsHostnamesApiOrgParam,
+    asset_type,
+    assetPage,
+    assetTotal,
+    dropdownAssetList.length,
+    loadingMoreAssets,
+    loadingDropdownAssets,
+    limit,
+  ])
+
+  const assetOptions =
+    asset_type === "Domain" || asset_type === "hostname"
+      ? dropdownAssetList
+      : (Array.isArray(assetsData) ? assetsData : [])
+          .map((item: Record<string, unknown>) => getAssetValueAndId(item, asset_type))
+          .filter((o) => o.value !== "")
+  const loadingAssetOptions = asset_type === "Domain" || asset_type === "hostname" ? loadingDropdownAssets : loadingAssets
+  // For Domain/Hostname: show when form org is set (all-orgs) or header already scopes orgs. For IP/Website: options + org context.
+  const showAssetSelect =
+    asset_type === "Domain" || asset_type === "hostname"
+      ? !!org_id || resolvedHeaderNumericOrgIds.length > 0
+      : assetOptions.length > 0 && (!!org_id || resolvedHeaderNumericOrgIds.length > 0)
+  const assetSelectValue = (() => {
+    if (!asset_value) return ASSET_VALUE_CUSTOM
+    const idx = assetOptions.findIndex(
+      (o) => o.value === asset_value && (asset_id ? String(o.id) === asset_id : true)
+    )
+    if (idx >= 0) return `${asset_value}${ASSET_OPTION_VALUE_SEP}${idx}`
+    return ASSET_VALUE_CUSTOM
+  })()
 
   useEffect(() => {
     if (defaultOrg && !org_id) {
