@@ -14,6 +14,7 @@ import {
 } from "@/components/ui/select"
 import { format } from "date-fns"
 import { fetchWithAuth } from "@/lib/utils"
+import { NEWS_PLACEHOLDER_IMAGE_ROUTE } from "@/lib/news-placeholder-image"
 
 interface NewsItem {
   id: string
@@ -249,20 +250,19 @@ export default function NewsArticlePage() {
         </Select>
       </div>
 
-      {article.image && (
-        <div className="w-full h-96 relative rounded-lg overflow-hidden bg-muted">
-          <Image
-            src={article.image}
-            alt={article.title}
-            fill
-            className="object-cover"
-            unoptimized
-            onError={(e) => {
-              e.currentTarget.style.display = "none"
-            }}
-          />
-        </div>
-      )}
+      <div className="w-full h-96 relative rounded-lg overflow-hidden bg-muted">
+        <Image
+          src={article.image || NEWS_PLACEHOLDER_IMAGE_ROUTE}
+          alt={article.title}
+          fill
+          className="object-cover"
+          unoptimized
+          onError={(e) => {
+            if (e.currentTarget.src.includes(NEWS_PLACEHOLDER_IMAGE_ROUTE)) return
+            e.currentTarget.src = NEWS_PLACEHOLDER_IMAGE_ROUTE
+          }}
+        />
+      </div>
 
       <div>
         <h1 className="text-3xl font-bold text-foreground mb-4">{article.title}</h1>

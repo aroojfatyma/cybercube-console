@@ -16,6 +16,7 @@ import {
 import { Filter, Calendar, Globe, Loader2, RefreshCw, Search } from "lucide-react"
 import ArticlePanel from "@/components/news/article-panel"
 import { CubeIntelPageHeader } from "@/components/cubeintel-page-header"
+import { NEWS_PLACEHOLDER_IMAGE_ROUTE } from "@/lib/news-placeholder-image"
 import { format } from "date-fns"
 
 interface NewsItem {
@@ -37,7 +38,7 @@ interface NewsItem {
   ttps?: string
 }
 
-const PLACEHOLDER_IMAGE = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='400' height='250'%3E%3Crect fill='%23171717' width='400' height='250'/%3E%3Ctext x='50%25' y='50%25' dominant-baseline='middle' text-anchor='middle' fill='%236e6ad5' font-family='Arial' font-size='18'%3ENo Image Available%3C/text%3E%3C/svg%3E"
+const PLACEHOLDER_IMAGE = NEWS_PLACEHOLDER_IMAGE_ROUTE
 
 const NEWS_FEED_STORAGE_KEY = "cubeintel-news-feed"
 const NEWS_FEED_STORAGE_TTL_MS = 5 * 60 * 1000 // 5 minutes
@@ -446,7 +447,8 @@ export default function NewsIntelligencePage() {
                       className="object-cover"
                       unoptimized
                       onError={(e) => {
-                        e.currentTarget.style.display = "none"
+                        if (e.currentTarget.src.includes(PLACEHOLDER_IMAGE)) return
+                        e.currentTarget.src = PLACEHOLDER_IMAGE
                       }}
                     />
                   </div>
