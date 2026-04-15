@@ -13,6 +13,7 @@ export type IncidentForExport = {
   summary: string
   url: string
   platformSource: string
+  platformSourceLabel?: string
   type: string
   severity: string
   status: string
@@ -56,7 +57,10 @@ export function rowFromIncident(incident: IncidentForExport): Record<string, str
   row["Incident ID"] = incident.id
   row["Title"] = incident.title ?? ""
   row["URL"] = incident.url ?? ""
-  row["Platform Source"] = formatPlatformSourceLabel(incident.platformSource)
+  row["Platform Source"] =
+    typeof incident.platformSourceLabel === "string" && incident.platformSourceLabel.trim().length > 0
+      ? incident.platformSourceLabel.trim()
+      : formatPlatformSourceLabel(incident.platformSource)
   row["Type"] = incident.type ?? ""
   row["Severity"] = incident.severity ?? ""
   row["Status"] = incident.status ?? ""

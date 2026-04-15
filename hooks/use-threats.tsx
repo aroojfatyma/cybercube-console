@@ -96,6 +96,8 @@ export type Incident = {
   summary: string
   url: string
   platformSource: string
+  platformSourceLabel?: string
+  platformSourceIconUrl?: string
   organizationId: string
   organizationName: string
   severity: "Critical" | "High" | "Medium" | "Low"
@@ -116,7 +118,7 @@ export type UseThreatsOptions = {
   allOrganizationsQueryParams?: Record<string, string>
 }
 
-const THREATS_CACHE_STORAGE_KEY = "cubex.threats-cache.v1"
+const THREATS_CACHE_STORAGE_KEY = "cubex.threats-cache.v2"
 const THREATS_CACHE_TTL_MS = 5 * 60 * 1000
 
 type ThreatsCacheEntry = {
@@ -509,6 +511,18 @@ export function useThreats(hookOptions?: UseThreatsOptions) {
           summary: threat.description || threat.summary || "No description available",
           url: resolveThreatUrl(threat) || threat.url || "",
           platformSource: String(threat.platformSource || threat.platform_source || threat.platform || "unknown"),
+          platformSourceLabel:
+            typeof threat.platformSourceLabel === "string"
+              ? threat.platformSourceLabel
+              : typeof threat.platform_source_label === "string"
+                ? threat.platform_source_label
+                : undefined,
+          platformSourceIconUrl:
+            typeof threat.platformSourceIconUrl === "string"
+              ? threat.platformSourceIconUrl
+              : typeof threat.platform_source_icon_url === "string"
+                ? threat.platform_source_icon_url
+                : undefined,
           organizationId: finalOrgId,
           organizationName: orgName,
           severity: normalizeSeverity(threat.severity || "Medium"),
