@@ -43,7 +43,6 @@ import { useAppDispatch } from "@/store/hooks"
 import { fetchScans } from "@/store/slices/issuesSlice"
 import { clearCachedScans } from "../scans-cache"
 import type { IssuesTaxonomy } from "../types"
-import { buildCubeSightNumericOrgScope } from "@/lib/cubesight-org-scope"
 
 const ASSET_TYPE_OPTIONS = [
   { value: "Domain", label: "Domain" },
@@ -159,30 +158,29 @@ function NewIssueForm() {
         ) ?? orgOptions[0]
       : orgOptions[0]
 
-  /** When header filters org(s), asset APIs use these numeric ids; empty = "all orgs" (scope by form org only). */
-  const { numericIds: headerScopeNumericIds, isAllOrganizations: isHeaderAllOrganizations } = useMemo(
-    () => buildCubeSightNumericOrgScope(selectedOrganizations, organizations),
-    [selectedOrganizations, organizations]
+  /** Form row for Organization * — asset APIs need numeric organization_id; form value may be id or numericId string. */
+  const selectedFormOrganization = useMemo(
+    () =>
+      orgOptions.find(
+        (x) => x.id === org_id || String(x.numericId) === org_id || String(x.id) === org_id
+      ),
+    [orgOptions, org_id]
   )
-  const resolvedHeaderNumericOrgIds = useMemo(() => {
-    if (isHeaderAllOrganizations) return [] as number[]
-    if (headerScopeNumericIds.length > 0) return headerScopeNumericIds
-    return orgOptions
-      .map((o) => o.numericId)
-      .filter((n): n is number => n != null && Number.isInteger(n))
-  }, [isHeaderAllOrganizations, headerScopeNumericIds, orgOptions])
 
-  /** Query org for cs-domains / cs-hostnames: header scope when set, else form organization (all-orgs mode). */
+  /** Query string for cs-domains / cs-hostnames: always the form-selected org (never the header). */
   const domainsHostnamesApiOrgParam = useMemo(() => {
-    if (resolvedHeaderNumericOrgIds.length > 0) return resolvedHeaderNumericOrgIds.join(",")
-    return org_id || ""
-  }, [resolvedHeaderNumericOrgIds, org_id])
+    const n = selectedFormOrganization?.numericId
+    if (n != null && Number.isInteger(n)) return String(n)
+    if (org_id && /^\d+$/.test(org_id)) return org_id
+    return ""
+  }, [selectedFormOrganization, org_id])
 
   const useAssetsOrgIds = useMemo(() => {
-    if (resolvedHeaderNumericOrgIds.length > 0) return resolvedHeaderNumericOrgIds
-    const o = orgOptions.find((x) => x.id === org_id || String(x.numericId) === org_id)
-    return o?.numericId != null && Number.isInteger(o.numericId) ? [o.numericId] : []
-  }, [resolvedHeaderNumericOrgIds, orgOptions, org_id])
+    const n = selectedFormOrganization?.numericId
+    if (n != null && Number.isInteger(n)) return [n]
+    if (org_id && /^\d+$/.test(org_id)) return [Number(org_id)]
+    return []
+  }, [selectedFormOrganization, org_id])
 
   const hookAssetType = ASSET_TYPE_TO_HOOK[asset_type] ?? "domains"
   const useAssetsForDropdown = asset_type !== "Domain" && asset_type !== "hostname"
@@ -194,7 +192,7 @@ function NewIssueForm() {
 
   const limit = 100
 
-  // Fetch first page of domains or hostnames when scope / form org / type changes.
+  // Fetch first page of domains or hostnames when form org / type changes.
   useEffect(() => {
     if (asset_type !== "Domain" && asset_type !== "hostname") {
       setDropdownAssetList([])
@@ -321,11 +319,11 @@ function NewIssueForm() {
           .map((item: Record<string, unknown>) => getAssetValueAndId(item, asset_type))
           .filter((o) => o.value !== "")
   const loadingAssetOptions = asset_type === "Domain" || asset_type === "hostname" ? loadingDropdownAssets : loadingAssets
-  // For Domain/Hostname: show when form org is set (all-orgs) or header already scopes orgs. For IP/Website: options + org context.
+  // For Domain/Hostname: show when form org is selected. For IP/Website: show when options exist for that org.
   const showAssetSelect =
     asset_type === "Domain" || asset_type === "hostname"
-      ? !!org_id || resolvedHeaderNumericOrgIds.length > 0
-      : assetOptions.length > 0 && (!!org_id || resolvedHeaderNumericOrgIds.length > 0)
+      ? !!org_id
+      : assetOptions.length > 0 && !!org_id
   const assetSelectValue = (() => {
     if (!asset_value) return ASSET_VALUE_CUSTOM
     const idx = assetOptions.findIndex(
