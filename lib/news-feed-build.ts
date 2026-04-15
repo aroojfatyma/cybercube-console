@@ -7,6 +7,11 @@ import type { NewsFeedBody, NewsFeedItem } from "@/lib/news-feed-cache"
 const MAX_ITEMS_PER_FEED = 10
 const PER_FEED_TIMEOUT_MS = 8_000
 
+interface RssFeedSource {
+  url: string
+  sourceName?: string
+}
+
 const parser = new Parser({
   customFields: {
     item: [
@@ -34,17 +39,41 @@ const parser = new Parser({
   },
 })
 
-const RSS_FEEDS = [
-  "https://feeds.feedburner.com/TheHackersNews?format=xml",
-  "https://krebsonsecurity.com/feed/",
-  "https://www.csoonline.com/feed",
-  "https://www.darkreading.com/rss.xml",
-  "https://feeds.feedburner.com/eset/blog",
-  "https://nakedsecurity.sophos.com/feed/",
-  "https://www.securitymagazine.com/rss/15",
-  "https://english.ncsc.nl/rss",
-  "https://www.cisa.gov/news-events/cybersecurity-advisories/all.xml",
+const RSS_FEEDS: RssFeedSource[] = [
+  { url: "https://feeds.feedburner.com/TheHackersNews?format=xml" },
+  { url: "https://krebsonsecurity.com/feed/", sourceName: "Krebs on Security" },
+  { url: "https://www.csoonline.com/feed", sourceName: "CSO Online" },
+  { url: "https://www.darkreading.com/rss.xml", sourceName: "Dark Reading" },
+  { url: "https://feeds.feedburner.com/eset/blog", sourceName: "ESET Blog" },
+  { url: "https://nakedsecurity.sophos.com/feed/", sourceName: "Naked Security" },
+  { url: "https://www.securitymagazine.com/rss/15", sourceName: "Security Magazine" },
+  { url: "https://english.ncsc.nl/rss", sourceName: "NCSC Netherlands" },
+  { url: "https://www.cisa.gov/news-events/cybersecurity-advisories/all.xml", sourceName: "CISA Advisories" },
+  { url: "https://www.bleepingcomputer.com/feed/", sourceName: "BleepingComputer" },
+  { url: "https://www.cyberscoop.com/feed/", sourceName: "CyberScoop" },
+  { url: "https://feeds.feedburner.com/securityweek", sourceName: "SecurityWeek" },
+  { url: "https://www.helpnetsecurity.com/feed/", sourceName: "Help Net Security" },
+  { url: "https://www.infosecurity-magazine.com/rss/news/", sourceName: "InfoSecurity Magazine" },
+  { url: "https://www.welivesecurity.com/feed/", sourceName: "WeLiveSecurity" },
+  { url: "https://news.sophos.com/en-us/feed/", sourceName: "Sophos News" },
+  { url: "https://www.trendmicro.com/en_us/research.html/rss.xml", sourceName: "Trend Micro Blog" },
+  { url: "https://securelist.com/feed/", sourceName: "Kaspersky Securelist" },
+  { url: "https://www.proofpoint.com/us/rss.xml", sourceName: "Proofpoint Blog" },
+  { url: "https://blog.rapid7.com/rss/", sourceName: "Rapid7 Blog" },
+  { url: "https://techcrunch.com/tag/security/feed/", sourceName: "TechCrunch Security" },
+  { url: "https://www.zdnet.com/topic/security/rss.xml", sourceName: "ZDNet Security" },
+  { url: "https://feeds.arstechnica.com/arstechnica/security", sourceName: "Ars Technica Security" },
+  { url: "https://www.wired.com/feed/category/security/latest/rss", sourceName: "Wired Security" },
+  { url: "https://cybernews.com/feed/", sourceName: "CyberNews" },
+  { url: "https://www.hackread.com/feed/", sourceName: "Hackread" },
+  { url: "https://securityaffairs.co/wordpress/feed", sourceName: "Security Affairs" },
+  { url: "https://gbhackers.com/feed/", sourceName: "GBHackers" },
+  { url: "https://latesthackingnews.com/feed/", sourceName: "Latest Hacking News" },
 ]
+
+const SOURCE_NAME_NORMALIZATIONS: Record<string, string> = {
+  "subscribe to security magazine": "Security Magazine",
+}
 
 function stripHtml(html: string): string {
   if (!html) return ""
@@ -73,11 +102,12 @@ function stripHtml(html: string): string {
 }
 
 async function processFeed(
-  feedUrl: string
+  feedSource: RssFeedSource
 ): Promise<{ items: NewsFeedItem[]; source: string; error?: string }> {
+  const { url: feedUrl, sourceName: sourceOverride } = feedSource
   try {
     const feed = await parser.parseURL(feedUrl)
-    const sourceName = feed.title || new URL(feedUrl).hostname
+    const sourceName = normalizeSourceName(sourceOverride || feed.title || new URL(feedUrl).hostname)
     const items: NewsFeedItem[] = []
     const itemsToProcess = (feed.items || []).slice(0, MAX_ITEMS_PER_FEED)
 
@@ -151,7 +181,7 @@ async function processFeed(
 
     return { items, source: sourceName }
   } catch (error) {
-    const sourceName = new URL(feedUrl).hostname
+    const sourceName = normalizeSourceName(feedSource.sourceName || new URL(feedSource.url).hostname)
     console.error(`[news/feed] Error fetching ${feedUrl}:`, error)
     return {
       items: [],
@@ -170,30 +200,92 @@ function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
   ])
 }
 
+function normalizeSourceName(sourceName: string): string {
+  const trimmed = sourceName.trim()
+  const normalized = SOURCE_NAME_NORMALIZATIONS[trimmed.toLowerCase()]
+  return normalized || trimmed
+}
+
+function normalizeLinkForDedupe(link: string): string {
+  if (!link) return ""
+
+  try {
+    const url = new URL(link)
+    url.hash = ""
+
+    const trackingParams = [
+      "utm_source",
+      "utm_medium",
+      "utm_campaign",
+      "utm_term",
+      "utm_content",
+      "utm_id",
+      "fbclid",
+      "gclid",
+      "mc_cid",
+      "mc_eid",
+    ]
+
+    for (const key of trackingParams) {
+      url.searchParams.delete(key)
+    }
+
+    const sortedParams = new URLSearchParams(
+      Array.from(url.searchParams.entries()).sort(([a], [b]) => a.localeCompare(b))
+    )
+    const pathname = url.pathname.replace(/\/+$/, "") || "/"
+    const search = sortedParams.toString()
+
+    return `${url.origin.toLowerCase()}${pathname}${search ? `?${search}` : ""}`
+  } catch {
+    return link.trim().replace(/\/+$/, "")
+  }
+}
+
+function normalizeTitleForDedupe(title: string): string {
+  return title
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}\s]/gu, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+}
+
+function getPublishedDay(pubDate: string): string {
+  if (!pubDate) return ""
+  const timestamp = new Date(pubDate).getTime()
+  if (Number.isNaN(timestamp)) return ""
+  return new Date(timestamp).toISOString().slice(0, 10)
+}
+
 export async function buildFeed(): Promise<NewsFeedBody> {
   const allNews: NewsFeedItem[] = []
-  const seenGuids = new Set<string>()
+  const seenArticleKeys = new Set<string>()
   const feedErrors: Array<{ source: string; error: string }> = []
 
-  const feedPromises = RSS_FEEDS.map((feedUrl) =>
-    withTimeout(processFeed(feedUrl), PER_FEED_TIMEOUT_MS)
+  const feedPromises = RSS_FEEDS.map((feedSource) =>
+    withTimeout(processFeed(feedSource), PER_FEED_TIMEOUT_MS)
   )
   const feedResults = await Promise.allSettled(feedPromises)
 
-  for (const result of feedResults) {
+  for (const [idx, result] of feedResults.entries()) {
     if (result.status === "fulfilled") {
       const { items, source, error } = result.value
       if (error) feedErrors.push({ source, error })
       for (const item of items) {
-        const dedupeKey = `${item.source}:${item.guid || item.id}`
-        if (seenGuids.has(dedupeKey)) continue
-        seenGuids.add(dedupeKey)
+        const normalizedLink = normalizeLinkForDedupe(item.link)
+        const normalizedTitle = normalizeTitleForDedupe(item.title)
+        const publishedDay = getPublishedDay(item.pubDate)
+        const dedupeKey = normalizedLink || `${normalizedTitle}:${publishedDay}`
+
+        if (dedupeKey && seenArticleKeys.has(dedupeKey)) continue
+        if (dedupeKey) seenArticleKeys.add(dedupeKey)
         allNews.push(item)
       }
     } else {
-      const idx = feedResults.indexOf(result)
-      const feedUrl = RSS_FEEDS[idx]
-      const sourceName = feedUrl ? new URL(feedUrl).hostname : "unknown"
+      const feedSource = RSS_FEEDS[idx]
+      const sourceName = feedSource
+        ? normalizeSourceName(feedSource.sourceName || new URL(feedSource.url).hostname)
+        : "unknown"
       feedErrors.push({
         source: sourceName,
         error: result.reason instanceof Error ? result.reason.message : "Failed to fetch feed",
