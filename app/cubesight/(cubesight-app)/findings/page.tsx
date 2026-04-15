@@ -651,11 +651,6 @@ export default function IssuesPage() {
                         <TableHead className={cn("min-w-[180px] pl-6 text-xs font-semibold uppercase tracking-wide text-muted-foreground bg-muted/20", !canDeleteIssue && "rounded-l-2xl")}>
                           Name
                         </TableHead>
-{isInternalUser && (
-                          <TableHead className="w-20 pl-5 text-xs font-semibold uppercase tracking-wide text-muted-foreground bg-muted/20" title="Internal: manually created vs scan">
-                            Source
-                          </TableHead>
-                        )}
                         <TableHead className="w-24 pl-5 text-xs font-semibold uppercase tracking-wide text-muted-foreground bg-muted/20">
                           Severity
                         </TableHead>
@@ -694,11 +689,6 @@ export default function IssuesPage() {
                             <TableCell className="bg-muted/20 pl-6 pr-4 py-4 rounded-l-2xl group-hover:bg-muted/30">
                               <Skeleton className="h-4 w-full max-w-[120px]" />
                             </TableCell>
-{isInternalUser && (
-                              <TableCell className="bg-muted/20 pl-5 pr-4 py-4 group-hover:bg-muted/30">
-                                <Skeleton className="h-5 w-14 rounded" />
-                              </TableCell>
-                            )}
                             <TableCell className="bg-muted/20 pl-5 pr-4 py-4 group-hover:bg-muted/30">
                               <Skeleton className="h-5 w-16 rounded" />
                             </TableCell>
@@ -727,7 +717,7 @@ export default function IssuesPage() {
                         ))}
                       {!loading && error && scans.length === 0 && (
                         <TableRow>
-                            <TableCell colSpan={(canDeleteIssue ? 10 : 9) + (isInternalUser ? 1 : 0)} className="py-16 text-center">
+                            <TableCell colSpan={canDeleteIssue ? 10 : 9} className="py-16 text-center">
                             <div className="flex flex-col items-center gap-3 text-muted-foreground">
                               <div className="flex h-12 w-12 items-center justify-center rounded-full bg-destructive/10">
                                 <AlertCircle className="h-5 w-5 text-destructive" />
@@ -742,7 +732,7 @@ export default function IssuesPage() {
                       )}
                       {!loading && !error && scans.length === 0 && (
                         <TableRow>
-                          <TableCell colSpan={(canDeleteIssue ? 10 : 9) + (isInternalUser ? 1 : 0)} className="py-16 text-center">
+                          <TableCell colSpan={canDeleteIssue ? 10 : 9} className="py-16 text-center">
                             <div className="flex flex-col items-center gap-3 text-muted-foreground">
                               <div className="flex h-12 w-12 items-center justify-center rounded-full bg-muted/40">
                                 <FileSearch className="h-5 w-5" />
@@ -759,7 +749,7 @@ export default function IssuesPage() {
                       )}
                       {!loading && !error && scans.length > 0 && scansWithScore.length === 0 && (
                         <TableRow>
-                          <TableCell colSpan={(canDeleteIssue ? 10 : 9) + (isInternalUser ? 1 : 0)} className="py-16 text-center">
+                          <TableCell colSpan={canDeleteIssue ? 10 : 9} className="py-16 text-center">
                             <div className="flex flex-col items-center gap-3 text-muted-foreground">
                               <div className="flex h-12 w-12 items-center justify-center rounded-full bg-muted/40">
                                 <FileSearch className="h-5 w-5" />
@@ -798,19 +788,6 @@ export default function IssuesPage() {
                                 {scan.findings?.[0]?.info?.name ?? scan.issues_taxonomy?.issue_name ?? scan.issue_key.replace(/-/g, " ")}
                               </div>
                             </TableCell>
-{isInternalUser && (
-                              <TableCell className="bg-muted/20 pl-5 pr-4 py-4 align-top text-sm transition group-hover:bg-muted/40">
-                                {scan.source === "manual" ? (
-                                  <span className="inline-flex items-center rounded-md bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground" title="Manually created (internal only)">
-                                    Manual
-                                  </span>
-                                ) : (
-                                  <span className="inline-flex items-center rounded-md bg-muted/60 px-2 py-0.5 text-xs font-medium text-muted-foreground" title="From scan (internal only)">
-                                    Scanned
-                                  </span>
-                                )}
-                              </TableCell>
-                            )}
                             <TableCell
                               className="bg-muted/20 pl-5 pr-4 py-4 align-top text-sm transition group-hover:bg-muted/40"
                               onClick={(e) => canChangeSeverity && e.stopPropagation()}
