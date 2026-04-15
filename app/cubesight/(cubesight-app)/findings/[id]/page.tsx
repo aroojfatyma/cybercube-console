@@ -14,7 +14,7 @@ import { usePermissions } from "@/hooks/use-permissions"
 import { apiClient } from "@/lib/api-client"
 import { store } from "@/store"
 import type { Scan, ScanFinding } from "../types"
-import { getCachedScanById, setCachedScans } from "../scans-cache"
+import { setCachedScans } from "../scans-cache"
 import { toast } from "sonner"
 import { isCreditLimitError } from "@/lib/credit-constants"
 
@@ -44,9 +44,8 @@ export default function IssueDetailPage() {
   const params = useParams()
   const id = params?.id as string
   const { isInternal: isInternalUser } = usePermissions()
-  const cachedScan = id ? getCachedScanById(id) : null
-  const [scan, setScan] = useState<Scan | null>(cachedScan)
-  const [loading, setLoading] = useState(!cachedScan)
+  const [scan, setScan] = useState<Scan | null>(null)
+  const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [rescanning, setRescanning] = useState(false)
   const [rescanCredit, setRescanCredit] = useState<{
@@ -247,11 +246,9 @@ export default function IssueDetailPage() {
   }
 
   useEffect(() => {
-    if (!id) return
-    const fromCache = getCachedScanById(id)
-    if (fromCache) {
-      setScan(fromCache)
+    if (!id) {
       setLoading(false)
+      setScan(null)
       return
     }
     setLoading(true)
@@ -263,18 +260,24 @@ export default function IssueDetailPage() {
     fetch(`/api/scans/${id}`, {
       method: "GET",
       headers,
-      cache: isInternalUser ? "no-store" : "default",
+      cache: "no-store",
     })
-      .then((res) => res.json().catch(() => ({})))
-      .then((data) => {
-        if (data?.error) {
-          setError(data.error)
+      .then(async (res) => {
+        const data = await res.json().catch(() => ({}))
+        if (!res.ok) {
+          const msg = data?.error ?? data?.message ?? `Failed to load scan (${res.status})`
+          setError(typeof msg === "string" ? msg : String(msg))
           setScan(null)
           return
         }
-        const scanData = data?.id != null ? data : null
+        if (data?.error) {
+          setError(typeof data.error === "string" ? data.error : String(data.error))
+          setScan(null)
+          return
+        }
+        const scanData = data?.id != null ? (data as Scan) : null
         setScan(scanData)
-        if (!scanData && data?.id == null) setError("Scan not found.")
+        if (!scanData) setError("Scan not found.")
       })
       .catch((err) => {
         setError(err?.message ?? "Failed to load scan")
@@ -318,8 +321,51 @@ export default function IssueDetailPage() {
   }
 
   const taxonomy = scan.issues_taxonomy
-  const severity =
-    taxonomy?.severity ?? scan.findings?.[0]?.info?.severity ?? (scan.findings?.length ? "—" : null)
+  const primaryFinding = scan.findings?.[0] ?? null
+  const info = primaryFinding?.info
+
+  /** Prefer manual / scan payload in `findings[].info` over `issues_taxonomy` for what the user entered or the scanner reported for this row. */
+  const displayTitle =
+    (info?.name && String(info.name).trim()) || taxonomy?.issue_name || "Finding"
+  const displaySeverity =
+    (info?.severity && String(info.severity).trim()) ||
+    taxonomy?.severity ||
+    (typeof (scan as { severity?: unknown }).severity === "string"
+      ? ((scan as { severity?: string }).severity ?? "").trim() || null
+      : null)
+
+  const descriptionFromFinding =
+    typeof info?.description === "string" && info.description.trim() ? info.description.trim() : ""
+  const impactFromFinding =
+    typeof info?.impact === "string" && info.impact.trim() ? info.impact.trim() : ""
+  const remediationFromFinding =
+    typeof info?.remediation === "string" && info.remediation.trim() ? info.remediation.trim() : ""
+
+  const hasStructuredTaxonomyImpact = Boolean(
+    taxonomy?.impact && (taxonomy.impact.summary || taxonomy.impact.details)
+  )
+  const hasStructuredTaxonomyRemediation = Boolean(
+    taxonomy?.remediation &&
+      (taxonomy.remediation.summary ||
+        (taxonomy.remediation.steps && taxonomy.remediation.steps.length > 0) ||
+        (taxonomy.remediation.validation_steps && taxonomy.remediation.validation_steps.length > 0))
+  )
+
+  const primaryFindingHasRichInfo = Boolean(
+    descriptionFromFinding ||
+      impactFromFinding ||
+      remediationFromFinding ||
+      (info?.name && String(info.name).trim()) ||
+      (info?.severity && String(info.severity).trim())
+  )
+
+  /** Additional rows only, when the first finding is already surfaced as the main content. */
+  const findingsForListCard =
+    scan.findings && scan.findings.length > 1
+      ? scan.findings.slice(1)
+      : !primaryFindingHasRichInfo && scan.findings && scan.findings.length > 0
+        ? scan.findings
+        : []
 
   return (
     <div className="flex min-h-screen w-full min-w-0">
@@ -337,7 +383,7 @@ export default function IssueDetailPage() {
           {/* Hero: title + asset + badges */}
           <header className="mb-8">
             <div className="flex flex-wrap items-center gap-2 text-sm mb-3">
-              {severity != null && getSeverityBadge(severity)}
+              {displaySeverity != null && displaySeverity !== "" && getSeverityBadge(displaySeverity)}
               <Badge
                 variant="outline"
                 className={
@@ -368,7 +414,7 @@ export default function IssueDetailPage() {
             </div>
             <div className="flex flex-wrap items-center justify-between gap-4">
               <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-balance">
-                {taxonomy?.issue_name ?? "Finding"}
+                {displayTitle}
               </h1>
               <div className="flex flex-wrap items-center gap-2 shrink-0">
                 {rescanCredit !== null && (
@@ -404,8 +450,24 @@ export default function IssueDetailPage() {
 
           <div className="grid gap-6 lg:grid-cols-3">
             <div className="space-y-6 lg:col-span-2">
-              {/* Impact */}
-              {taxonomy?.impact && (taxonomy.impact.summary || taxonomy.impact.details) && (
+              {/* Primary content from findings[].info (manual / scan payload for this issue) */}
+              {descriptionFromFinding && (
+                <Card>
+                  <CardHeader className="pb-2">
+                    <CardTitle className="text-base flex items-center gap-2">
+                      <FileText className="h-4 w-4 text-muted-foreground" />
+                      Description
+                    </CardTitle>
+                  </CardHeader>
+                  <CardContent>
+                    <p className="text-sm leading-relaxed text-muted-foreground whitespace-pre-wrap">
+                      {descriptionFromFinding}
+                    </p>
+                  </CardContent>
+                </Card>
+              )}
+
+              {(impactFromFinding || hasStructuredTaxonomyImpact) && (
                 <Card>
                   <CardHeader className="pb-2">
                     <CardTitle className="text-base flex items-center gap-2">
@@ -414,18 +476,23 @@ export default function IssueDetailPage() {
                     </CardTitle>
                   </CardHeader>
                   <CardContent className="space-y-2 text-sm">
-                    {taxonomy.impact.summary && (
-                      <p className="font-medium">{taxonomy.impact.summary}</p>
-                    )}
-                    {taxonomy.impact.details && (
-                      <p className="text-muted-foreground leading-relaxed">{taxonomy.impact.details}</p>
+                    {impactFromFinding ? (
+                      <p className="text-muted-foreground leading-relaxed whitespace-pre-wrap">{impactFromFinding}</p>
+                    ) : (
+                      <>
+                        {taxonomy?.impact?.summary && (
+                          <p className="font-medium">{taxonomy.impact.summary}</p>
+                        )}
+                        {taxonomy?.impact?.details && (
+                          <p className="text-muted-foreground leading-relaxed">{taxonomy.impact.details}</p>
+                        )}
+                      </>
                     )}
                   </CardContent>
                 </Card>
               )}
 
-              {/* Remediation */}
-              {taxonomy?.remediation && (
+              {(remediationFromFinding || hasStructuredTaxonomyRemediation) && (
                 <Card>
                   <CardHeader className="pb-2">
                     <CardTitle className="text-base flex items-center gap-2">
@@ -434,44 +501,57 @@ export default function IssueDetailPage() {
                     </CardTitle>
                   </CardHeader>
                   <CardContent className="space-y-3 text-sm">
-                    {taxonomy.remediation.summary && (
-                      <p className="font-medium">{taxonomy.remediation.summary}</p>
-                    )}
-                    {taxonomy.remediation.steps && taxonomy.remediation.steps.length > 0 && (
-                      <ol className="list-decimal list-inside space-y-1.5 text-muted-foreground">
-                        {taxonomy.remediation.steps.map((step, i) => (
-                          <li key={i} className="pl-1">{step}</li>
-                        ))}
-                      </ol>
-                    )}
-                    {taxonomy.remediation.validation_steps && taxonomy.remediation.validation_steps.length > 0 && (
-                      <div className="pt-2 border-t">
-                        <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide mb-1.5">Validation</p>
-                        <ul className="list-disc list-inside space-y-0.5 text-muted-foreground text-xs">
-                          {taxonomy.remediation.validation_steps.map((step, i) => (
-                            <li key={i}>{step}</li>
-                          ))}
-                        </ul>
-                      </div>
+                    {remediationFromFinding ? (
+                      <p className="text-muted-foreground leading-relaxed whitespace-pre-wrap">{remediationFromFinding}</p>
+                    ) : (
+                      taxonomy?.remediation && (
+                        <>
+                          {taxonomy.remediation.summary && (
+                            <p className="font-medium">{taxonomy.remediation.summary}</p>
+                          )}
+                          {taxonomy.remediation.steps && taxonomy.remediation.steps.length > 0 && (
+                            <ol className="list-decimal list-inside space-y-1.5 text-muted-foreground">
+                              {taxonomy.remediation.steps.map((step, i) => (
+                                <li key={i} className="pl-1">
+                                  {step}
+                                </li>
+                              ))}
+                            </ol>
+                          )}
+                          {taxonomy.remediation.validation_steps &&
+                            taxonomy.remediation.validation_steps.length > 0 && (
+                              <div className="pt-2 border-t">
+                                <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide mb-1.5">
+                                  Validation
+                                </p>
+                                <ul className="list-disc list-inside space-y-0.5 text-muted-foreground text-xs">
+                                  {taxonomy.remediation.validation_steps.map((step, i) => (
+                                    <li key={i}>{step}</li>
+                                  ))}
+                                </ul>
+                              </div>
+                            )}
+                        </>
+                      )
                     )}
                   </CardContent>
                 </Card>
               )}
 
-              {/* Scan results (findings array) */}
-              {scan.findings && scan.findings.length > 0 && (
+              {/* Extra finding rows (or full list when first finding has no structured info) */}
+              {findingsForListCard.length > 0 && (
                 <Card>
                   <CardHeader className="pb-2">
                     <CardTitle className="text-base flex items-center gap-2">
                       <ListChecks className="h-4 w-4 text-muted-foreground" />
-                      Scan results
+                      {primaryFindingHasRichInfo ? "Additional findings" : "Findings"}
                       <span className="text-sm font-normal text-muted-foreground">
-                        ({scan.findings.length})
+                        ({findingsForListCard.length})
                       </span>
                     </CardTitle>
                   </CardHeader>
                   <CardContent className="space-y-4">
-                    {scan.findings.map((finding: ScanFinding, idx: number) => (
+                    {findingsForListCard.map((finding: ScanFinding, idx: number) => (
                       <div key={idx} className="rounded-lg border bg-muted/20 p-4 space-y-2">
                         {finding.info?.name && <p className="font-medium">{finding.info.name}</p>}
                         {finding.info?.severity && getSeverityBadge(finding.info.severity)}
@@ -479,16 +559,46 @@ export default function IssueDetailPage() {
                           <p className="text-sm text-muted-foreground">{finding.info.description}</p>
                         )}
                         {finding.info?.impact && (
-                          <p className="text-sm"><span className="text-muted-foreground">Impact:</span> {finding.info.impact}</p>
+                          <p className="text-sm">
+                            <span className="text-muted-foreground">Impact:</span> {finding.info.impact}
+                          </p>
                         )}
                         {finding.info?.remediation && (
-                          <p className="text-sm"><span className="text-muted-foreground">Remediation:</span> {finding.info.remediation}</p>
+                          <p className="text-sm">
+                            <span className="text-muted-foreground">Remediation:</span> {finding.info.remediation}
+                          </p>
                         )}
                         {finding.host && (
                           <p className="text-xs font-mono text-muted-foreground">Host: {finding.host}</p>
                         )}
                       </div>
                     ))}
+                  </CardContent>
+                </Card>
+              )}
+
+              {/* Taxonomy reference when issue metadata exists (classification, not the finding body) */}
+              {taxonomy && (taxonomy.issue_key || taxonomy.issue_name) && (
+                <Card className="border-dashed">
+                  <CardHeader className="pb-2">
+                    <CardTitle className="text-base text-muted-foreground">Issue taxonomy (reference)</CardTitle>
+                  </CardHeader>
+                  <CardContent className="space-y-2 text-sm text-muted-foreground">
+                    {taxonomy.issue_name && taxonomy.issue_name !== displayTitle && (
+                      <p>
+                        <span className="font-medium text-foreground">Catalog name:</span> {taxonomy.issue_name}
+                      </p>
+                    )}
+                    {taxonomy.issue_key && (
+                      <p className="font-mono text-xs break-all">
+                        <span className="font-medium text-foreground">Issue key:</span> {taxonomy.issue_key}
+                      </p>
+                    )}
+                    {taxonomy.severity && taxonomy.severity !== displaySeverity && (
+                      <p>
+                        <span className="font-medium text-foreground">Catalog severity:</span> {taxonomy.severity}
+                      </p>
+                    )}
                   </CardContent>
                 </Card>
               )}
