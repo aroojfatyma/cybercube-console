@@ -13,6 +13,7 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 import { fetchWithAuth } from "@/lib/utils"
+import { NEWS_PLACEHOLDER_IMAGE_ROUTE } from "@/lib/news-placeholder-image"
 
 interface ArticlePanelProps {
   article: {
@@ -250,20 +251,19 @@ export default function ArticlePanel({
         </div>
 
         <div className="p-6 space-y-4">
-          {article.image && (
-            <div className="w-full h-64 relative rounded-lg overflow-hidden">
-              <Image
-                src={article.image}
-                alt={article.title}
-                fill
-                className="object-cover"
-                unoptimized
-                onError={(e) => {
-                  e.currentTarget.style.display = "none"
-                }}
-              />
-            </div>
-          )}
+          <div className="w-full h-64 relative rounded-lg overflow-hidden bg-muted">
+            <Image
+              src={article.image || NEWS_PLACEHOLDER_IMAGE_ROUTE}
+              alt={article.title}
+              fill
+              className="object-cover"
+              unoptimized
+              onError={(e) => {
+                if (e.currentTarget.src.includes(NEWS_PLACEHOLDER_IMAGE_ROUTE)) return
+                e.currentTarget.src = NEWS_PLACEHOLDER_IMAGE_ROUTE
+              }}
+            />
+          </div>
           <div>
             <h1 className="text-2xl font-bold mb-2">{article.title}</h1>
             <div className="flex items-center gap-4 text-sm text-muted-foreground mb-4">
