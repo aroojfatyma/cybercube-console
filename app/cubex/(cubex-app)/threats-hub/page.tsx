@@ -312,7 +312,7 @@ function PlatformSourceBadge({
       aria-label={`Platform source: ${displayLabel}`}
       className={`inline-flex items-center gap-1.5 rounded-full border px-2 py-1 text-[11px] font-semibold ${theme.className}`}
     >
-      <span className="flex h-5 w-5 items-center justify-center rounded-full bg-background/70 text-[10px] font-bold uppercase">
+      <span className="flex h-5 w-5 items-center justify-center rounded-full bg-white text-[10px] font-bold uppercase">
         {showBackendIcon ? (
           <img
             src={iconUrl}
