@@ -13,11 +13,19 @@ type IncidentReportPayload = {
   incidentUrl: string
   incidentType: string
   platformSource?: string
+  platformSourceLabel?: string
   incidentStatus: string
   incidentDate: string
   severity: string
   screenshotUrl?: string
   screenshotBase64?: string
+}
+
+function resolvePlatformSourceLabel(platformSource: string | undefined, platformSourceLabel: string | undefined): string {
+  if (typeof platformSourceLabel === "string" && platformSourceLabel.trim()) {
+    return platformSourceLabel.trim()
+  }
+  return formatPlatformSourceLabel(platformSource || "unknown")
 }
 
 const INCIDENT_SUMMARY_SYSTEM_PROMPT = `You are a cybersecurity analyst generating an Incident Summary and Recommendations for a security operations platform.
@@ -119,6 +127,7 @@ export async function POST(request: NextRequest) {
       incidentUrl,
       incidentType,
       platformSource,
+      platformSourceLabel,
       incidentStatus,
       incidentDate,
       severity,
@@ -140,6 +149,8 @@ export async function POST(request: NextRequest) {
       origin,
     )
 
+    const resolvedPlatformSourceLabel = resolvePlatformSourceLabel(platformSource, platformSourceLabel)
+
     const openaiApiKey = process.env.OPENAI_API_KEY
     if (!openaiApiKey) {
       return NextResponse.json(
@@ -159,7 +170,7 @@ export async function POST(request: NextRequest) {
 Organization Name: ${organizationName}
 Incident URL: ${incidentUrl}
 Incident Type: ${incidentType}
-Platform Source: ${formatPlatformSourceLabel(platformSource || "unknown")}
+Platform Source: ${resolvedPlatformSourceLabel}
 Incident Status: ${incidentStatus}
 Severity: ${severity}
 ${screenshotDataUri ? "An incident screenshot is attached for visual analysis." : "No screenshot was provided; base your analysis only on the metadata above."}`,
@@ -216,7 +227,7 @@ ${screenshotDataUri ? "An incident screenshot is attached for visual analysis." 
       logoDataUri: getLogoDataUri(),
       incidentSubject: incidentUrl,
       incidentType: incidentType || "—",
-      platformSource: formatPlatformSourceLabel(platformSource || "unknown"),
+      platformSource: resolvedPlatformSourceLabel,
       incidentDate: incidentDateFormatted,
       severity: severity || "—",
       status: incidentStatus || "—",

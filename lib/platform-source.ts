@@ -100,8 +100,13 @@ const PLATFORM_SOURCE_THEMES: Record<string, PlatformSourceTheme> = {
     shortLabel: "MF",
     className: "border-[#1299F3]/30 bg-[#1299F3]/15 text-[#1299F3]",
   },
+  website: {
+    label: "Website",
+    shortLabel: "?",
+    className: "border-border bg-muted/30 text-muted-foreground",
+  },
   unknown: {
-    label: "Unknown",
+    label: "Website",
     shortLabel: "?",
     className: "border-border bg-muted/30 text-muted-foreground",
   },

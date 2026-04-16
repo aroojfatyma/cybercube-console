@@ -284,26 +284,62 @@ function formatIncidentType(value: string | null | undefined): string {
 
 function PlatformSourceBadge({
   platformSource,
+  platformSourceLabel,
+  platformSourceIconUrl,
   showLabel = false,
 }: {
   platformSource: string | null | undefined
+  platformSourceLabel?: string | null
+  platformSourceIconUrl?: string | null
   showLabel?: boolean
 }) {
   const normalized = normalizePlatformSource(platformSource)
   const theme = getPlatformSourceTheme(normalized)
+  const [hasIconLoadError, setHasIconLoadError] = useState(false)
+  const displayLabel =
+    typeof platformSourceLabel === "string" && platformSourceLabel.trim().length > 0
+      ? platformSourceLabel.trim()
+      : formatPlatformSourceLabel(platformSource)
+  const iconUrl =
+    typeof platformSourceIconUrl === "string" && platformSourceIconUrl.trim().length > 0
+      ? platformSourceIconUrl.trim()
+      : ""
+  const showBackendIcon = iconUrl.length > 0 && !hasIconLoadError
 
   return (
     <span
-      title={theme.label}
-      aria-label={`Platform source: ${theme.label}`}
+      title={displayLabel}
+      aria-label={`Platform source: ${displayLabel}`}
       className={`inline-flex items-center gap-1.5 rounded-full border px-2 py-1 text-[11px] font-semibold ${theme.className}`}
     >
       <span className="flex h-5 w-5 items-center justify-center rounded-full bg-background/70 text-[10px] font-bold uppercase">
-        {normalized === "unknown" ? <Link2 className="h-3 w-3" /> : theme.shortLabel}
+        {showBackendIcon ? (
+          <img
+            src={iconUrl}
+            alt=""
+            className="h-3.5 w-3.5 object-contain"
+            loading="lazy"
+            onError={() => setHasIconLoadError(true)}
+          />
+        ) : normalized === "unknown" || normalized === "website" ? (
+          <Link2 className="h-3 w-3" />
+        ) : (
+          theme.shortLabel
+        )}
       </span>
-      {showLabel && <span>{theme.label}</span>}
+      {showLabel && <span>{displayLabel}</span>}
     </span>
   )
+}
+
+function getPlatformSourceDisplayLabel(
+  platformSource: string | null | undefined,
+  platformSourceLabel?: string | null,
+): string {
+  if (typeof platformSourceLabel === "string" && platformSourceLabel.trim().length > 0) {
+    return platformSourceLabel.trim()
+  }
+  return formatPlatformSourceLabel(platformSource)
 }
 
 type PreAuthorizationRule = {
@@ -703,6 +739,8 @@ export default function ThreatsHubPage() {
     summary: "",
     url: "",
     platformSource: "unknown",
+    platformSourceLabel: "Website",
+    platformSourceIconUrl: undefined,
     organizationId: "",
     organizationName: "",
     severity: "Low",
@@ -968,6 +1006,16 @@ export default function ThreatsHubPage() {
     }
     return ["all", ...Array.from(unique)]
   }, [incidentRows, platformFilter])
+
+  const platformLabelBySource = useMemo(() => {
+    return incidentRows.reduce<Record<string, string>>((acc, incident) => {
+      const normalized = normalizePlatformSource(incident.platformSource)
+      if (!acc[normalized]) {
+        acc[normalized] = getPlatformSourceDisplayLabel(incident.platformSource, incident.platformSourceLabel)
+      }
+      return acc
+    }, {})
+  }, [incidentRows])
 
   const hasClientOnlyAllOrganizationsFilter =
     isAllOrganizationsMode &&
@@ -1651,6 +1699,7 @@ export default function ThreatsHubPage() {
           incidentUrl: selectedIncident.url || "",
           incidentType: selectedIncident.type || "",
           platformSource: selectedIncident.platformSource || "unknown",
+          platformSourceLabel: selectedIncident.platformSourceLabel || undefined,
           incidentStatus: selectedIncident.status || "",
           incidentDate: selectedIncident.added || "",
           severity: selectedIncident.severity || "",
@@ -2469,6 +2518,7 @@ export default function ThreatsHubPage() {
                     summary: inc.summary,
                     url: inc.url,
                     platformSource: inc.platformSource,
+                    platformSourceLabel: inc.platformSourceLabel,
                     type: inc.type,
                     severity: inc.severity,
                     status: inc.status,
@@ -2626,7 +2676,9 @@ export default function ThreatsHubPage() {
                 <SelectContent>
                   {platformOptions.map((platform) => (
                     <SelectItem key={`platform-${platform}`} value={platform}>
-                      {platform === "all" ? "All Platforms" : formatPlatformSourceLabel(platform)}
+                      {platform === "all"
+                        ? "All Platforms"
+                        : (platformLabelBySource[platform] ?? formatPlatformSourceLabel(platform))}
                     </SelectItem>
                   ))}
                 </SelectContent>
@@ -2738,7 +2790,11 @@ export default function ThreatsHubPage() {
             {severityFilter !== "all" && <Badge variant="outline">Severity: {severityFilter}</Badge>}
             {typeFilter !== "all" && <Badge variant="outline">Category: {formatIncidentType(typeFilter)}</Badge>}
             {sourceFilter !== "all" && <Badge variant="outline">Source: {sourceFilter}</Badge>}
-            {platformFilter !== "all" && <Badge variant="outline">Platform: {formatPlatformSourceLabel(platformFilter)}</Badge>}
+            {platformFilter !== "all" && (
+              <Badge variant="outline">
+                Platform: {platformLabelBySource[platformFilter] ?? formatPlatformSourceLabel(platformFilter)}
+              </Badge>
+            )}
             {dateFilterMode === "custom" && (customStartDate || customEndDate) && (
               <Badge variant="outline">
                 Date: {customStartDate || "Any"} → {customEndDate || "Any"}
@@ -2870,7 +2926,12 @@ export default function ThreatsHubPage() {
                             <div className="rounded-md border border-border/50 bg-muted/5 px-3 py-2">
                               <p className="text-[11px] uppercase tracking-wide text-muted-foreground">Platform</p>
                               <div className="mt-1">
-                                <PlatformSourceBadge platformSource={incident.platformSource} showLabel />
+                                <PlatformSourceBadge
+                                  platformSource={incident.platformSource}
+                                  platformSourceLabel={incident.platformSourceLabel}
+                                  platformSourceIconUrl={incident.platformSourceIconUrl}
+                                  showLabel
+                                />
                               </div>
                             </div>
                             <div className="rounded-md border border-border/50 bg-muted/5 px-3 py-2">
@@ -2994,7 +3055,12 @@ export default function ThreatsHubPage() {
                           </TableCell>
                           {visibleColumns.platform && (
                             <TableCell>
-                              <PlatformSourceBadge platformSource={incident.platformSource} showLabel />
+                              <PlatformSourceBadge
+                                platformSource={incident.platformSource}
+                                platformSourceLabel={incident.platformSourceLabel}
+                                platformSourceIconUrl={incident.platformSourceIconUrl}
+                                showLabel
+                              />
                             </TableCell>
                           )}
                           {visibleColumns.type && <TableCell>{formatIncidentType(incident.type)}</TableCell>}
@@ -3212,7 +3278,13 @@ export default function ThreatsHubPage() {
                 <div className="grid gap-3 sm:grid-cols-2">
                   {[
                     { label: "Incident type", value: formatIncidentType(selectedIncident.type) },
-                    { label: "Platform source", value: formatPlatformSourceLabel(selectedIncident.platformSource) },
+                    {
+                      label: "Platform source",
+                      value: getPlatformSourceDisplayLabel(
+                        selectedIncident.platformSource,
+                        selectedIncident.platformSourceLabel,
+                      ),
+                    },
                     { label: "Detection source", value: selectedIncident.source },
                     { label: "Created", value: formatLocalDateTime(selectedIncident.added) },
                     { label: "Last modified", value: formatLocalDateTime(selectedIncident.modified) },
