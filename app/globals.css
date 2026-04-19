@@ -430,20 +430,20 @@
 
 /* Theme-aware radar scan backgrounds */
 .dark .radar-scan-bg::before {
-  background: radial-gradient(circle, rgba(138, 91, 245, 0.25), transparent 55%);
-  opacity: 0.6;
+  background: radial-gradient(circle, rgba(124, 103, 186, 0.24), transparent 55%);
+  opacity: 0.55;
 }
 
 .dark .radar-scan-bg::after {
   background:
     conic-gradient(
       from 0deg,
-      rgba(138, 91, 245, 0) 0deg,
-      rgba(138, 91, 245, 0.35) 20deg,
-      rgba(138, 91, 245, 0) 50deg,
-      rgba(138, 91, 245, 0) 360deg
+      rgba(124, 103, 186, 0) 0deg,
+      rgba(124, 103, 186, 0.3) 20deg,
+      rgba(124, 103, 186, 0) 50deg,
+      rgba(124, 103, 186, 0) 360deg
     );
-  opacity: 0.7;
+  opacity: 0.62;
 }
 
 .cyber-light .radar-scan-bg::before {
@@ -530,7 +530,9 @@
 
 /* Theme-aware landing page backgrounds */
 .dark .landing-page-bg {
-  background: radial-gradient(circle at top, rgba(123, 90, 176, 0.22), transparent 55%);
+  background:
+    radial-gradient(circle at top, rgba(255, 255, 255, 0.05), transparent 55%),
+    var(--background);
 }
 
 .cyber-light .landing-page-bg {
@@ -547,7 +549,7 @@
 }
 
 .dark .landing-page-gradient {
-  background: linear-gradient(160deg, rgba(20, 16, 34, 0.92) 0%, rgba(42, 32, 72, 0.96) 45%, rgba(26, 20, 46, 0.98) 100%);
+  background: linear-gradient(160deg, #1e1f23 0%, #22242a 45%, #1b1c20 100%);
 }
 
 .cyber-light .landing-page-gradient {

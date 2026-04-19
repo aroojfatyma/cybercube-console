@@ -686,6 +686,8 @@ export default function ThreatsHubPage() {
   const [editNoteText, setEditNoteText] = useState("")
   const [deletingNoteId, setDeletingNoteId] = useState<number | null>(null)
   const [isUpdatingNote, setIsUpdatingNote] = useState(false)
+  const [targetCommentId, setTargetCommentId] = useState<string | null>(null)
+  const [highlightedCommentId, setHighlightedCommentId] = useState<string | null>(null)
   const [changeLogs, setChangeLogs] = useState<any[]>([])
   const [isLoadingChangeLogs, setIsLoadingChangeLogs] = useState(false)
   const commentsEndRef = useRef<HTMLDivElement | null>(null)
@@ -1298,6 +1300,7 @@ export default function ThreatsHubPage() {
   }, [selectedIncident, activeSidePanelTab, isSidePanelOpen])
 
   const hasAppliedQuery = useRef(false)
+  const lastHandledNotificationTarget = useRef("")
 
   useEffect(() => {
     if (hasAppliedQuery.current) return
@@ -1309,7 +1312,6 @@ export default function ThreatsHubPage() {
     const statusParam = searchParams.get("status")
     const categoryParam = searchParams.get("category")
     const severityParam = searchParams.get("severity")
-    const incidentIdParam = searchParams.get("incidentId")
     const findingIdParam = searchParams.get("findingId")
     const qParam = searchParams.get("q")
 
@@ -1344,21 +1346,57 @@ export default function ThreatsHubPage() {
       setGlobalSearchQuery(findingIdParam)
     }
 
-    if (incidentIdParam) {
-      const normalized = incidentIdParam.toLowerCase().startsWith("inc-")
-        ? incidentIdParam.slice(4)
-        : incidentIdParam
-      const match = incidentRows.find((incident) => incident.id === normalized)
-      if (match) {
-        setActiveIncidentId(match.id)
-        setIsSidePanelOpen(true)
-        setActiveSidePanelTab("details")
-      } else {
-        setGlobalSearchQuery(incidentIdParam)
+    hasAppliedQuery.current = true
+  }, [incidentRows, searchParams, setSelectedOrganizations])
+
+  useEffect(() => {
+    if (!searchParams) return
+
+    const incidentIdParam = searchParams.get("incidentId")
+    if (!incidentIdParam) return
+
+    const tabParam = searchParams.get("tab")
+    const commentIdParam = searchParams.get("commentId") ?? searchParams.get("noteId")
+    const orgIdsParam = searchParams.get("orgIds")
+    const normalized = incidentIdParam.toLowerCase().startsWith("inc-")
+      ? incidentIdParam.slice(4)
+      : incidentIdParam
+    const targetTab = tabParam === "comments" || Boolean(commentIdParam) ? "comments" : "details"
+    const shouldOpenPanel = targetTab === "comments"
+    const targetKey = `${normalized}|${targetTab}|${commentIdParam ?? ""}|${orgIdsParam ?? ""}`
+
+    if (lastHandledNotificationTarget.current === targetKey) return
+
+    if (orgIdsParam) {
+      const parsedOrgIds = orgIdsParam
+        .split(",")
+        .map((id) => Number(id.trim()))
+        .filter((id) => Number.isFinite(id))
+      if (parsedOrgIds.length > 0) {
+        setSelectedOrganizations(parsedOrgIds)
       }
     }
 
-    hasAppliedQuery.current = true
+    // Notification deep-links should focus the target incident, not the user's previous filters.
+    setStatusFilter("all")
+    setSeverityFilter("all")
+    setTypeFilter("all")
+    setSourceFilter("all")
+    setPlatformFilter("all")
+    setDateFilterMode("last365")
+    setCustomStartDate("")
+    setCustomEndDate("")
+    setCurrentPage(1)
+    setGlobalSearchQuery(incidentIdParam)
+
+    const match = incidentRows.find((incident) => incident.id === normalized)
+    if (!match) return
+
+    setActiveIncidentId(match.id)
+    setIsSidePanelOpen(shouldOpenPanel)
+    setActiveSidePanelTab(targetTab)
+    setTargetCommentId(commentIdParam)
+    lastHandledNotificationTarget.current = targetKey
   }, [incidentRows, searchParams, setSelectedOrganizations])
 
   const openIncident = (incidentId: string, defaultTab = "details") => {
@@ -1782,8 +1820,30 @@ export default function ThreatsHubPage() {
       setChangeLogs([])
       setEditingNoteId(null)
       setEditNoteText("")
+      setHighlightedCommentId(null)
     }
   }, [isSidePanelOpen, activeIncidentId, fetchNotes, fetchChangeLogs])
+
+  useEffect(() => {
+    if (!targetCommentId || activeSidePanelTab !== "comments" || notes.length === 0) return
+
+    const normalizedTarget = String(targetCommentId)
+    const targetNote = notes.find((note) => String(note.id) === normalizedTarget)
+    if (!targetNote) return
+
+    const targetElement = document.getElementById(`comment-note-${normalizedTarget}`)
+    if (!targetElement) return
+
+    targetElement.scrollIntoView({ behavior: "smooth", block: "center" })
+    setHighlightedCommentId(normalizedTarget)
+    setTargetCommentId(null)
+
+    const timer = window.setTimeout(() => {
+      setHighlightedCommentId((current) => (current === normalizedTarget ? null : current))
+    }, 2200)
+
+    return () => window.clearTimeout(timer)
+  }, [targetCommentId, activeSidePanelTab, notes])
 
   const handlePostComment = async () => {
     if (!newCommentText.trim() || !activeIncidentId) return
@@ -3670,8 +3730,9 @@ export default function ThreatsHubPage() {
                         : "bg-primary text-primary-foreground"
                       return (
                         <div
+                          id={`comment-note-${note.id}`}
                           key={note.id}
-                          className={`animate-in fade-in-0 slide-in-from-bottom-1 rounded-xl border px-4 py-3 text-sm shadow-sm transition ${bubbleBg}`}
+                          className={`animate-in fade-in-0 slide-in-from-bottom-1 rounded-xl border px-4 py-3 text-sm shadow-sm transition ${bubbleBg} ${highlightedCommentId === String(note.id) ? "ring-2 ring-primary/60" : ""}`}
                         >
                           <div className="flex items-start justify-between gap-3">
                             <div className="flex min-w-0 flex-1 items-start gap-3">

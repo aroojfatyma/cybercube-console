@@ -146,7 +146,7 @@ export default function IssueDetailPage() {
         await new Promise((r) => setTimeout(r, 10000))
         try {
           const jobRes = await fetch(
-            `/api/scans/jobs/${encodeURIComponent(String(jobId))}?t=${Date.now()}`,
+            `/api/scans/jobs/${encodeURIComponent(String(jobId))}`,
             {
               method: "GET",
               headers: { Accept: "application/json", "Cache-Control": "no-cache", Pragma: "no-cache" },

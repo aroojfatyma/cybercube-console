@@ -70,10 +70,13 @@ const FIXED_SCHEDULE_SUBJECT = "CubeX Scheduled Report"
 
 type ReportConfiguration = {
   reportName: string
-  timeRange: string
   sections: string[]
-  format: "pdf" | "pptx"
+  timeRange?: string
+  reportType?: "executive_summary" | "social_media" | "detailed_social_media"
+  format?: "pdf" | "pptx"
   language: "en" | "ar"
+  organizationId?: string
+  organizationName?: string
   customRange?: {
     from: string
     to: string
@@ -84,6 +87,7 @@ type ScheduledReport = {
   id: string | number
   organizationId?: string | number
   name?: string
+  reportType?: "executive_summary" | "social_media" | "detailed_social_media"
   reportConfiguration?: ReportConfiguration
   recipientEmails?: string[]
   frequency: ScheduleFrequency
@@ -109,24 +113,41 @@ function normalizeScheduledReportsList(payload: unknown): ScheduledReport[] {
   return []
 }
 
-function mapUiTimeRangeToApi(value: string): string {
-  const map: Record<string, string> = {
-    "Last 24 hours": "last_24_hours",
-    "Last 7 days": "last_7_days",
-    "Last 30 days": "last_30_days",
-    "Last 90 days": "last_90_days",
-    "Last year": "last_year",
-    "Custom Range": "custom_range",
-  }
-  return map[value] ?? "last_year"
-}
-
 function mapUiLanguageToApi(value: string): "en" | "ar" {
   return value === "Arabic" ? "ar" : "en"
 }
 
+function mapApiLanguageToUi(value?: string): "English" | "Arabic" {
+  return value === "ar" ? "Arabic" : "English"
+}
+
 function mapUiFormatToApi(value: string): "pdf" | "pptx" {
   return value === "PPTX Slide Deck" ? "pptx" : "pdf"
+}
+
+function mapApiFormatToUi(value?: string): "PDF Document" | "PPTX Slide Deck" {
+  return value === "pptx" ? "PPTX Slide Deck" : "PDF Document"
+}
+
+function mapUiReportTypeToApi(value: "executive-summary" | "detailed-social-media"): "executive_summary" | "social_media" {
+  return value === "detailed-social-media" ? "social_media" : "executive_summary"
+}
+
+function mapApiReportTypeToUi(value?: string): "executive-summary" | "detailed-social-media" {
+  return value === "social_media" || value === "detailed_social_media" ? "detailed-social-media" : "executive-summary"
+}
+
+function formatScheduledReportTypeLabel(value?: string): string {
+  if (value === "social_media" || value === "detailed_social_media") return "Detailed social media"
+  return "Executive summary"
+}
+
+function formatScheduledLanguageLabel(value?: string): string {
+  return value === "ar" ? "Arabic" : "English"
+}
+
+function formatScheduledFormatLabel(value?: string): string {
+  return value === "pptx" ? "PPTX Document" : "PDF Document"
 }
 
 function parseRecipients(value: string): string[] {
@@ -178,6 +199,8 @@ export default function CubeXReportsPage() {
   const [selectedReportOrgId, setSelectedReportOrgId] = useState<string>("")
   const [isGenerating, setIsGenerating] = useState(false)
   const [scheduledEnabled, setScheduledEnabled] = useState(false)
+  const [scheduleReportType, setScheduleReportType] = useState<"executive-summary" | "detailed-social-media">("executive-summary")
+  const [scheduleLanguage, setScheduleLanguage] = useState<"English" | "Arabic">("English")
   const [scheduleFrequency, setScheduleFrequency] = useState<ScheduleFrequency>("WEEKLY")
   const [scheduleTime, setScheduleTime] = useState("09:00")
   const [scheduleTimezone, setScheduleTimezone] = useState("UTC")
@@ -368,17 +391,10 @@ export default function CubeXReportsPage() {
   const buildReportConfiguration = (): ReportConfiguration => {
     const reportConfiguration: ReportConfiguration = {
       reportName: FIXED_SCHEDULE_SUBJECT,
-      timeRange: mapUiTimeRangeToApi(timeRange),
       sections: ["threats"],
       format: mapUiFormatToApi(format),
-      language: mapUiLanguageToApi(language),
-    }
-
-    if (timeRange === "Custom Range" && customRange.from && customRange.to) {
-      reportConfiguration.customRange = {
-        from: customRange.from,
-        to: customRange.to,
-      }
+      language: mapUiLanguageToApi(scheduleLanguage),
+      organizationName: selectedReportOrg?.name ?? "",
     }
 
     return reportConfiguration
@@ -418,6 +434,8 @@ export default function CubeXReportsPage() {
   const resetScheduleForm = () => {
     setActiveScheduleId(null)
     setScheduledEnabled(false)
+    setScheduleReportType("executive-summary")
+    setScheduleLanguage("English")
     setScheduleFrequency("WEEKLY")
     setScheduleTime("09:00")
     setScheduleDayOfWeek(1)
@@ -426,6 +444,7 @@ export default function CubeXReportsPage() {
   }
 
   const applyScheduleToForm = (schedule: ScheduledReport) => {
+    const configuration: Partial<ReportConfiguration> = schedule.reportConfiguration ?? {}
     setActiveScheduleId(String(schedule.id))
     // Always open the editor when clicking the pencil icon,
     // even if the saved schedule is currently paused.
@@ -436,6 +455,13 @@ export default function CubeXReportsPage() {
     setScheduleDayOfWeek(Number(schedule.dayOfWeek ?? 1))
     setScheduleDayOfMonth(Number(schedule.dayOfMonth ?? 1))
     setScheduleRecipients((schedule.recipientEmails ?? []).join(", "))
+    setScheduleReportType(mapApiReportTypeToUi(schedule.reportType ?? configuration.reportType))
+    setScheduleLanguage(mapApiLanguageToUi(configuration.language))
+    setFormat(mapApiFormatToUi(configuration.format))
+    const configOrgId = configuration.organizationId || (schedule.organizationId != null ? String(schedule.organizationId) : "")
+    if (configOrgId && reportOrgs.some((org) => org.id === configOrgId)) {
+      setSelectedReportOrgId(configOrgId)
+    }
   }
 
   const validateScheduleInput = () => {
@@ -472,6 +498,7 @@ export default function CubeXReportsPage() {
     const { recipients, parsedTime } = validated
     const payload: Record<string, unknown> = {
       reportConfiguration: buildReportConfiguration(),
+      reportType: mapUiReportTypeToApi(scheduleReportType),
       recipientEmails: recipients,
       frequency: scheduleFrequency,
       timezone: scheduleTimezone || "UTC",
@@ -490,9 +517,13 @@ export default function CubeXReportsPage() {
     let patchPayload: Record<string, unknown> | null = null
     if (activeScheduleId && activeSchedule) {
       patchPayload = {}
-      const previousReportConfiguration = activeSchedule.reportConfiguration ?? {}
+      const previousReportConfiguration: Partial<ReportConfiguration> = activeSchedule.reportConfiguration ?? {}
       if (!isSameJsonValue(payload.reportConfiguration, previousReportConfiguration)) {
         patchPayload.reportConfiguration = payload.reportConfiguration
+      }
+      const previousReportType = activeSchedule.reportType ?? previousReportConfiguration.reportType
+      if (payload.reportType !== previousReportType) {
+        patchPayload.reportType = payload.reportType
       }
       if (!isSameJsonValue(payload.recipientEmails, activeSchedule.recipientEmails ?? [])) {
         patchPayload.recipientEmails = payload.recipientEmails
@@ -554,10 +585,7 @@ export default function CubeXReportsPage() {
       } else {
         await fetchScheduledReports(selectedReportOrgId, { bustCache: true })
       }
-
-      if (isEditing) {
-        resetScheduleForm()
-      }
+      resetScheduleForm()
       return true
     } catch (error) {
       const message = error instanceof Error ? error.message : "Failed to save schedule"
@@ -846,15 +874,39 @@ export default function CubeXReportsPage() {
                 <div className="space-y-4">
                   <div className="grid gap-3 md:grid-cols-2">
                     <div className="space-y-2">
+                      <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Report Type</p>
+                      <Select value={scheduleReportType} onValueChange={(v) => setScheduleReportType(v as "executive-summary" | "detailed-social-media")}>
+                        <SelectTrigger className="h-9 w-full">
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="executive-summary">Executive summary</SelectItem>
+                          <SelectItem value="detailed-social-media">Detailed social media report</SelectItem>
+                        </SelectContent>
+                      </Select>
+                    </div>
+                    <div className="space-y-2">
+                      <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Language</p>
+                      <Select value={scheduleLanguage} onValueChange={(v) => setScheduleLanguage(v as "English" | "Arabic")}>
+                        <SelectTrigger className="h-9 w-full">
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="English">English</SelectItem>
+                          <SelectItem value="Arabic">Arabic</SelectItem>
+                        </SelectContent>
+                      </Select>
+                    </div>
+                    <div className="space-y-2">
                       <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Frequency</p>
                       <Select value={scheduleFrequency} onValueChange={(value) => setScheduleFrequency(value as ScheduleFrequency)}>
                         <SelectTrigger className="h-9 w-full">
                           <SelectValue />
                         </SelectTrigger>
                         <SelectContent>
-                          <SelectItem value="DAILY">Daily</SelectItem>
-                          <SelectItem value="WEEKLY">Weekly</SelectItem>
-                          <SelectItem value="MONTHLY">Monthly</SelectItem>
+                          <SelectItem value="DAILY">Last 24 hours</SelectItem>
+                          <SelectItem value="WEEKLY">Last 7 days</SelectItem>
+                          <SelectItem value="MONTHLY">Last 30 days</SelectItem>
                           <SelectItem value="QUARTERLY">Quarterly</SelectItem>
                         </SelectContent>
                       </Select>
@@ -964,6 +1016,20 @@ export default function CubeXReportsPage() {
                     <div className="space-y-2">
                       {scheduledReports.map((schedule) => (
                         <div key={String(schedule.id)} className="rounded-lg border border-border/70 bg-muted/10 px-3 py-2">
+                          {(() => {
+                            const config: Partial<ReportConfiguration> = schedule.reportConfiguration ?? {}
+                            const reportTypeLabel = formatScheduledReportTypeLabel(schedule.reportType ?? config.reportType)
+                            const languageLabel = formatScheduledLanguageLabel(config.language)
+                            const formatLabel = formatScheduledFormatLabel(config.format)
+                            const orgLabel = config.organizationName || selectedReportOrg?.name || "—"
+                            return (
+                              <>
+                                <p className="mb-1 text-[11px] text-muted-foreground">
+                                  {reportTypeLabel} • {languageLabel} • {formatLabel} • {orgLabel}
+                                </p>
+                              </>
+                            )
+                          })()}
                           <div className="flex flex-wrap items-center justify-between gap-2">
                             <div>
                               <p className="text-sm font-semibold text-foreground">
