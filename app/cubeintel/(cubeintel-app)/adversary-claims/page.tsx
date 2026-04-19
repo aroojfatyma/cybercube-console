@@ -1,10 +1,12 @@
 "use client"
 
+import Image from "next/image"
 import { useState, useEffect, useCallback, useRef, useMemo } from "react"
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
 import { Input } from "@/components/ui/input"
+import { Checkbox } from "@/components/ui/checkbox"
 import {
   Select,
   SelectContent,
@@ -12,12 +14,13 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select"
-import { Search, Loader2, X, LayoutGrid, Table, ZoomIn, Edit, Trash2, Sparkles } from "lucide-react"
+import { Search, Loader2, X, LayoutGrid, Table, Edit, Trash2, Sparkles, Upload, FileSpreadsheet } from "lucide-react"
 import { format } from "date-fns"
 import { CubeIntelPageHeader } from "@/components/cubeintel-page-header"
 import { ActiveFilters } from "@/components/ui/active-filters"
 import { Pagination } from "@/components/ui/pagination-simple"
-import { fetchWithAuth } from "@/lib/utils"
+import { usePermissions } from "@/hooks/use-permissions"
+import { cn, fetchWithAuth, getAuthToken } from "@/lib/utils"
 
 interface Claim {
   id: string
@@ -99,7 +102,21 @@ const formatPublishedDateTable = (dateString: string) => {
   }
 }
 
+const CLAIM_CATEGORIES = [
+  "Ransomware",
+  "Data Breach",
+  "Data Leak",
+  "Malware",
+  "DDoS Attack",
+  "Phishing",
+  "Defacement",
+  "Combo List",
+  "Logs",
+  "Alert",
+] as const
+
 export default function AdversaryClaimsPage() {
+  const { isInternal } = usePermissions()
   const [claims, setClaims] = useState<Claim[]>([])
   const [page, setPage] = useState(1)
   const [totalPages, setTotalPages] = useState(1)
@@ -126,6 +143,8 @@ export default function AdversaryClaimsPage() {
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false)
   const [claimToDelete, setClaimToDelete] = useState<Claim | null>(null)
   const [saving, setSaving] = useState(false)
+  const [showDeleteSuccess, setShowDeleteSuccess] = useState(false)
+  const [deletedClaimName, setDeletedClaimName] = useState("")
   const [showAIReport, setShowAIReport] = useState(false)
   const [aiReportData, setAiReportData] = useState<{
     claim: Claim
@@ -133,6 +152,24 @@ export default function AdversaryClaimsPage() {
     generatedAt: string
   } | null>(null)
   const [reportError, setReportError] = useState<string | null>(null)
+  const [showImportModal, setShowImportModal] = useState(false)
+  const [importFile, setImportFile] = useState<File | null>(null)
+  const [importing, setImporting] = useState(false)
+  const [importResults, setImportResults] = useState<{
+    total: number
+    created: number
+    failed: number
+    errors: Array<{ row: number; error: string }>
+  } | null>(null)
+  const [importError, setImportError] = useState<string | null>(null)
+  const [showBulkDeleteConfirm, setShowBulkDeleteConfirm] = useState(false)
+  const [showNewClaimModal, setShowNewClaimModal] = useState(false)
+  const [showEditModal, setShowEditModal] = useState(false)
+  const [editingClaim, setEditingClaim] = useState<Claim | null>(null)
+  const [editingImagePreviews, setEditingImagePreviews] = useState<string[]>([])
+  const [editingImageFiles, setEditingImageFiles] = useState<File[]>([])
+  const [editingExistingImages, setEditingExistingImages] = useState<{ uuid: string; data: string }[]>([])
+  const [editingImagesToRemove, setEditingImagesToRemove] = useState<string[]>([])
   const [filters, setFilters] = useState({
     keyword: "",
     category: "all",
@@ -143,6 +180,26 @@ export default function AdversaryClaimsPage() {
   })
   const [zoomedImage, setZoomedImage] = useState<string | null>(null)
   const [zoomLevel, setZoomLevel] = useState(1)
+  const [selectedClaimIds, setSelectedClaimIds] = useState<Set<string>>(new Set())
+  const [newClaimForm, setNewClaimForm] = useState({
+    claimType: "manual",
+    id: "",
+    source: "",
+    title: "",
+    category: "",
+    threatActor: "",
+    content: "",
+    publishedDate: new Date().toISOString().slice(0, 16),
+    victimRegion: "",
+    victimIndustry: "",
+    victimName: "",
+    victimDomain: "",
+    country: "",
+    subregion: "",
+    claimUrl: "",
+  })
+  const [imagePreviews, setImagePreviews] = useState<string[]>([])
+  const [imageFiles, setImageFiles] = useState<File[]>([])
 
   const fetchThreatFeed = useCallback(
     async (pageNum: number = 1) => {
@@ -247,7 +304,12 @@ export default function AdversaryClaimsPage() {
 
   useEffect(() => {
     setPage(1)
+    setSelectedClaimIds(new Set())
   }, [filters.category, filters.threatActor, filters.victimKey, filters.victimValue, filters.keyword, filters.claimType])
+
+  useEffect(() => {
+    setPage(1)
+  }, [itemsPerPage])
 
   useEffect(() => {
     fetchThreatFeed(page)
@@ -317,6 +379,20 @@ export default function AdversaryClaimsPage() {
     }
   }, [selectedClaim])
 
+  useEffect(() => {
+    setSelectedClaimIds((prev) => {
+      if (prev.size === 0) return prev
+      const currentClaimIds = new Set(claims.map((claim) => claim.id))
+      const cleaned = new Set<string>()
+      prev.forEach((id) => {
+        if (currentClaimIds.has(id)) {
+          cleaned.add(id)
+        }
+      })
+      return cleaned.size === prev.size ? prev : cleaned
+    })
+  }, [claims])
+
   // Escape key closes zoom modal
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -324,10 +400,506 @@ export default function AdversaryClaimsPage() {
         setZoomedImage(null)
         setZoomLevel(1)
       }
+      if (e.key === "Escape" && showAIReport) {
+        setShowAIReport(false)
+        setAiReportData(null)
+        setReportError(null)
+      }
+      if (e.key === "Escape" && showDeleteSuccess) {
+        setShowDeleteSuccess(false)
+        setDeletedClaimName("")
+      }
+      if (e.key === "Escape" && showImportModal) {
+        setShowImportModal(false)
+        setImportFile(null)
+        setImportResults(null)
+        setImportError(null)
+      }
+      if (e.key === "Escape" && showBulkDeleteConfirm) {
+        setShowBulkDeleteConfirm(false)
+      }
     }
     window.addEventListener("keydown", handleKeyDown)
     return () => window.removeEventListener("keydown", handleKeyDown)
-  }, [zoomedImage])
+  }, [zoomedImage, showAIReport, showDeleteSuccess, showImportModal, showBulkDeleteConfirm])
+
+  const handleImageUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(e.target.files || [])
+    if (files.length > 0) {
+      const newFiles = [...imageFiles, ...files]
+      setImageFiles(newFiles)
+
+      const newPreviews: string[] = []
+      let loadedCount = 0
+
+      files.forEach((file) => {
+        const reader = new FileReader()
+        reader.onloadend = () => {
+          newPreviews.push(reader.result as string)
+          loadedCount++
+          if (loadedCount === files.length) {
+            setImagePreviews((prev) => [...prev, ...newPreviews])
+          }
+        }
+        reader.readAsDataURL(file)
+      })
+    }
+    e.target.value = ""
+  }
+
+  const handleRemoveImage = (index: number) => {
+    setImagePreviews((prev) => prev.filter((_, i) => i !== index))
+    setImageFiles((prev) => prev.filter((_, i) => i !== index))
+  }
+
+  const resetNewClaimForm = () => {
+    setNewClaimForm({
+      claimType: "manual",
+      id: "",
+      source: "",
+      title: "",
+      category: "",
+      threatActor: "",
+      content: "",
+      publishedDate: new Date().toISOString().slice(0, 16),
+      victimRegion: "",
+      victimIndustry: "",
+      victimName: "",
+      victimDomain: "",
+      country: "",
+      subregion: "",
+      claimUrl: "",
+    })
+    setImagePreviews([])
+    setImageFiles([])
+  }
+
+  const handleCreateClaim = async () => {
+    if (!isInternal) return
+
+    if (!newClaimForm.title || !newClaimForm.category || !newClaimForm.threatActor || !newClaimForm.content) {
+      alert("Please fill in all required fields")
+      return
+    }
+
+    if (newClaimForm.claimType === "api") {
+      const normalizedId = newClaimForm.id.trim().toUpperCase()
+      if (!normalizedId) {
+        alert("Please provide the Falcon claim ID for API claims")
+        return
+      }
+
+      if (!newClaimForm.source) {
+        alert("Please select a source for API claims")
+        return
+      }
+    }
+
+    setSaving(true)
+    try {
+      const images = imagePreviews.length > 0 ? imagePreviews : undefined
+      const normalizedApiId = newClaimForm.claimType === "api"
+        ? newClaimForm.id.trim().toUpperCase()
+        : undefined
+
+      const response = await fetchWithAuth("/api/threat/claim", {
+        method: "POST",
+        body: JSON.stringify({
+          claimType: newClaimForm.claimType,
+          id: normalizedApiId,
+          source: newClaimForm.claimType === "api" ? newClaimForm.source : undefined,
+          title: newClaimForm.title,
+          category: newClaimForm.category,
+          threatActor: newClaimForm.threatActor,
+          content: newClaimForm.content,
+          publishedDate: new Date(newClaimForm.publishedDate).toISOString(),
+          victimRegion: newClaimForm.victimRegion || undefined,
+          victimIndustry: newClaimForm.victimIndustry || undefined,
+          victimName: newClaimForm.victimName || undefined,
+          victimDomain: newClaimForm.victimDomain || undefined,
+          country: newClaimForm.country || undefined,
+          subregion: newClaimForm.subregion || undefined,
+          claimUrl: newClaimForm.claimUrl || undefined,
+          image: images,
+        }),
+      })
+
+      if (!response.ok) {
+        const errorData = await response.json()
+        alert(errorData.error || "Failed to create claim")
+        setSaving(false)
+        return
+      }
+
+      setShowNewClaimModal(false)
+      resetNewClaimForm()
+      setPage(1)
+      fetchThreatFeed(1)
+    } catch (err: any) {
+      alert(err.message || "Failed to create claim")
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const handleEditClick = async (claim: Claim) => {
+    if (!isInternal) return
+
+    if (!claim.isManual) {
+      alert("API claims cannot be edited. Only manually added claims can be modified.")
+      return
+    }
+
+    setEditingClaim(claim)
+    setEditingImagePreviews([])
+    setEditingImageFiles([])
+    setEditingImagesToRemove([])
+
+    if (claim.imageUuids && claim.imageUuids.length > 0) {
+      setEditingExistingImages([])
+      const existingImages: { uuid: string; data: string }[] = []
+
+      try {
+        const imagePromises = claim.imageUuids.map(async (uuid) => {
+          try {
+            const response = await fetchWithAuth(`/api/threat/image?uuid=${uuid}`)
+            if (response.ok) {
+              const data = await response.json()
+              if (data.image) {
+                let imageData = data.image
+                if (!imageData.startsWith("data:")) {
+                  imageData = `data:image/png;base64,${imageData}`
+                }
+                return { uuid, data: imageData }
+              }
+            }
+          } catch {
+            // ignore and skip image
+          }
+          return null
+        })
+
+        const results = await Promise.all(imagePromises)
+        results.forEach((result) => {
+          if (result) existingImages.push(result)
+        })
+        setEditingExistingImages(existingImages)
+      } catch {
+        setEditingExistingImages([])
+      }
+    } else {
+      setEditingExistingImages([])
+    }
+
+    setShowEditModal(true)
+    setSelectedClaim(null)
+  }
+
+  const handleEditImageUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(e.target.files || [])
+    if (files.length > 0) {
+      const newFiles = [...editingImageFiles, ...files]
+      setEditingImageFiles(newFiles)
+
+      const newPreviews: string[] = []
+      let loadedCount = 0
+
+      files.forEach((file) => {
+        const reader = new FileReader()
+        reader.onloadend = () => {
+          newPreviews.push(reader.result as string)
+          loadedCount++
+          if (loadedCount === files.length) {
+            setEditingImagePreviews((prev) => [...prev, ...newPreviews])
+          }
+        }
+        reader.readAsDataURL(file)
+      })
+    }
+    e.target.value = ""
+  }
+
+  const handleRemoveEditImage = (index: number, isExisting: boolean, uuid?: string) => {
+    if (isExisting && uuid) {
+      setEditingImagesToRemove((prev) => [...prev, uuid])
+      setEditingExistingImages((prev) => prev.filter((img) => img.uuid !== uuid))
+    } else {
+      setEditingImagePreviews((prev) => prev.filter((_, i) => i !== index))
+      setEditingImageFiles((prev) => prev.filter((_, i) => i !== index))
+    }
+  }
+
+  const handleSaveEdit = async () => {
+    if (!isInternal) return
+    if (!editingClaim) return
+
+    if (!editingClaim.title || !editingClaim.category || !editingClaim.threatActor || !editingClaim.content) {
+      alert("Please fill in all required fields")
+      return
+    }
+
+    if (!editingClaim.isManual) {
+      alert("Only manual claims can be edited")
+      return
+    }
+
+    setSaving(true)
+    try {
+      const newImages = editingImagePreviews.length > 0 ? editingImagePreviews : undefined
+      const removeUuids = editingImagesToRemove.length > 0 ? editingImagesToRemove : undefined
+
+      const response = await fetchWithAuth(`/api/threat/claim/${editingClaim.id}`, {
+        method: "PUT",
+        body: JSON.stringify({
+          title: editingClaim.title,
+          category: editingClaim.category,
+          threatActor: editingClaim.threatActor,
+          content: editingClaim.content,
+          publishedDate: editingClaim.publishedDate,
+          victimRegion: editingClaim.victimRegion || undefined,
+          victimIndustry: editingClaim.victimIndustry || undefined,
+          victimName: editingClaim.victimName || undefined,
+          victimDomain: editingClaim.victimDomain || undefined,
+          country: editingClaim.country || undefined,
+          subregion: editingClaim.subregion || undefined,
+          claimUrl: editingClaim.claimUrl || undefined,
+          image: newImages,
+          removeImageUuids: removeUuids,
+        }),
+      })
+
+      if (!response.ok) {
+        let errorMessage = "Failed to update claim"
+        try {
+          const errorData = await response.json()
+          errorMessage = errorData.error || errorMessage
+        } catch {
+          try {
+            errorMessage = await response.text()
+          } catch {
+            errorMessage = `Server returned ${response.status} ${response.statusText}`
+          }
+        }
+        alert(errorMessage)
+        setSaving(false)
+        return
+      }
+
+      try {
+        await response.json()
+      } catch {
+        // empty response is fine
+      }
+
+      setShowEditModal(false)
+      setEditingClaim(null)
+      fetchThreatFeed(page)
+    } catch (err: any) {
+      alert(err.message || "Failed to update claim")
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const handleDeleteClick = (claim: Claim) => {
+    if (!isInternal) return
+
+    setClaimToDelete(claim)
+    setShowDeleteConfirm(true)
+    setSelectedClaim(null)
+  }
+
+  const confirmDelete = async () => {
+    if (!isInternal) return
+    if (!claimToDelete) return
+
+    if (!claimToDelete.isManual) {
+      alert("Only manual claims can be deleted")
+      setShowDeleteConfirm(false)
+      setClaimToDelete(null)
+      return
+    }
+
+    setSaving(true)
+    try {
+      const response = await fetchWithAuth(`/api/threat/claim/${claimToDelete.id}`, {
+        method: "DELETE",
+      })
+
+      if (!response.ok) {
+        const errorData = await response.json()
+        alert(errorData.error || "Failed to delete claim")
+        setSaving(false)
+        return
+      }
+
+      const deletedName = claimToDelete.title
+      setSelectedClaimIds((prev) => {
+        const newSet = new Set(prev)
+        newSet.delete(claimToDelete.id)
+        return newSet
+      })
+      setShowDeleteConfirm(false)
+      setClaimToDelete(null)
+      setSelectedClaim(null)
+      setDeletedClaimName(deletedName)
+      setShowDeleteSuccess(true)
+      fetchThreatFeed(page)
+    } catch (err: any) {
+      alert(err.message || "Failed to delete claim")
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const toggleClaimSelection = (claimId: string, isManual: boolean) => {
+    if (!isInternal) return
+    if (!isManual) return
+
+    setSelectedClaimIds((prev) => {
+      const newSet = new Set(prev)
+      if (newSet.has(claimId)) {
+        newSet.delete(claimId)
+      } else {
+        newSet.add(claimId)
+      }
+      return newSet
+    })
+  }
+
+  const selectAllManualClaims = () => {
+    if (!isInternal) return
+    const manualClaimIds = claims.filter((claim) => claim.isManual).map((claim) => claim.id)
+    setSelectedClaimIds(new Set(manualClaimIds))
+  }
+
+  const deselectAll = () => {
+    setSelectedClaimIds(new Set())
+  }
+
+  const handleBulkDelete = async () => {
+    if (!isInternal) return
+    if (selectedClaimIds.size === 0) return
+
+    setSaving(true)
+    try {
+      const deletePromises = Array.from(selectedClaimIds).map(async (claimId) => {
+        try {
+          const response = await fetchWithAuth(`/api/threat/claim/${claimId}`, {
+            method: "DELETE",
+          })
+          return response.ok
+        } catch {
+          return false
+        }
+      })
+
+      const results = await Promise.all(deletePromises)
+      const successCount = results.filter(Boolean).length
+      const failedCount = results.length - successCount
+
+      if (successCount > 0) {
+        setSelectedClaimIds(new Set())
+        setShowBulkDeleteConfirm(false)
+        fetchThreatFeed(page)
+
+        if (failedCount > 0) {
+          alert(`Deleted ${successCount} claim(s). ${failedCount} claim(s) failed to delete.`)
+        } else {
+          setDeletedClaimName(`${successCount} claim(s)`)
+          setShowDeleteSuccess(true)
+        }
+      } else {
+        alert("Failed to delete claims. Please try again.")
+      }
+    } catch (err: any) {
+      alert(err.message || "Failed to delete claims")
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const handleFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
+    if (!isInternal) return
+    const file = e.target.files?.[0]
+    if (file) {
+      const fileName = file.name.toLowerCase()
+      const isValidType = fileName.endsWith(".xlsx") || fileName.endsWith(".csv") || fileName.endsWith(".xls")
+
+      if (!isValidType) {
+        alert("Invalid file type. Please upload .xlsx or .csv file")
+        e.target.value = ""
+        return
+      }
+
+      const MAX_FILE_SIZE = 5 * 1024 * 1024
+      if (file.size > MAX_FILE_SIZE) {
+        alert("File size exceeds 5MB limit")
+        e.target.value = ""
+        return
+      }
+
+      setImportFile(file)
+      setImportError(null)
+      setImportResults(null)
+    }
+  }
+
+  const handleImportClaims = async () => {
+    if (!isInternal) return
+    if (!importFile) {
+      alert("Please select a file to import")
+      return
+    }
+
+    setImporting(true)
+    setImportError(null)
+    setImportResults(null)
+
+    try {
+      const formData = new FormData()
+      formData.append("file", importFile)
+
+      const token = getAuthToken()
+
+      const response = await fetch("/api/threat/claim/import", {
+        method: "POST",
+        headers: token ? {
+          Authorization: `Bearer ${token}`,
+        } : {},
+        body: formData,
+      })
+
+      if (!response.ok) {
+        const errorData = await response.json()
+        setImportError(errorData.error || "Failed to import claims")
+        setImporting(false)
+        return
+      }
+
+      const data = await response.json()
+
+      if (data.success) {
+        setImportResults({
+          total: data.total || 0,
+          created: data.created || 0,
+          failed: data.failed || 0,
+          errors: data.errors || [],
+        })
+
+        if (data.created > 0) {
+          setPage(1)
+          fetchThreatFeed(1)
+        }
+      } else {
+        setImportError(data.error || "Import failed")
+      }
+    } catch (err: any) {
+      setImportError(err.message || "Failed to import claims")
+    } finally {
+      setImporting(false)
+    }
+  }
 
   const getVictimKeyPlural = (key: string) => {
     switch (key) {
@@ -532,11 +1104,28 @@ export default function AdversaryClaimsPage() {
     }
   }
 
+  const manualClaimsCount = claims.filter((claim) => claim.isManual).length
+  const allManualSelected = manualClaimsCount > 0 && claims.filter((claim) => claim.isManual).every((claim) => selectedClaimIds.has(claim.id))
+  const selectedManualCount = Array.from(selectedClaimIds).filter((id) =>
+    claims.some((claim) => claim.id === id && claim.isManual)
+  ).length
+
   return (
     <div className="space-y-6">
       <CubeIntelPageHeader
         title="Adversary Claims"
         description="Threat intelligence feed of actor breach claims."
+        actions={isInternal ? (
+          <div className="flex flex-wrap gap-2">
+            <Button variant="outline" onClick={() => setShowImportModal(true)}>
+              <Upload className="w-4 h-4 mr-2" />
+              Import Claims
+            </Button>
+            <Button onClick={() => setShowNewClaimModal(true)}>
+              New Claim
+            </Button>
+          </div>
+        ) : undefined}
       />
 
       {/* Search and Filters - full column width like Rules Lab */}
@@ -750,13 +1339,53 @@ export default function AdversaryClaimsPage() {
                 <div className="overflow-x-auto">
                   <table className="w-full">
                     <thead>
+                      {isInternal && selectedManualCount > 0 && (
+                        <tr className="border-b border-border bg-muted/30">
+                          <th colSpan={8} className="p-3">
+                            <div className="flex items-center justify-between gap-3">
+                              <span className="text-sm text-muted-foreground">
+                                {selectedManualCount} claim(s) selected
+                              </span>
+                              <Button
+                                variant="outline"
+                                size="sm"
+                                className="border-destructive text-destructive hover:bg-destructive/10 hover:text-destructive"
+                                onClick={(e) => {
+                                  e.stopPropagation()
+                                  setShowBulkDeleteConfirm(true)
+                                }}
+                                disabled={saving}
+                              >
+                                <Trash2 className="w-3 h-3 mr-1" />
+                                Delete Selected
+                              </Button>
+                            </div>
+                          </th>
+                        </tr>
+                      )}
                       <tr className="border-b border-border">
+                        {isInternal && (
+                          <th className="text-left py-3 px-4 text-xs font-medium text-muted-foreground tracking-wider w-12">
+                            <Checkbox
+                              checked={allManualSelected}
+                              onCheckedChange={(checked) => {
+                                if (checked) {
+                                  selectAllManualClaims()
+                                } else {
+                                  deselectAll()
+                                }
+                              }}
+                              disabled={manualClaimsCount === 0}
+                            />
+                          </th>
+                        )}
                         <th className="text-left py-3 px-4 text-xs font-medium text-muted-foreground tracking-wider">Title</th>
                         <th className="text-left py-3 px-4 text-xs font-medium text-muted-foreground tracking-wider">Category</th>
                         <th className="text-left py-3 px-4 text-xs font-medium text-muted-foreground tracking-wider">Threat Actor</th>
                         <th className="text-left py-3 px-4 text-xs font-medium text-muted-foreground tracking-wider">Victim</th>
                         <th className="text-left py-3 px-4 text-xs font-medium text-muted-foreground tracking-wider">Published</th>
                         <th className="text-left py-3 px-4 text-xs font-medium text-muted-foreground tracking-wider">Source</th>
+                        <th className="text-left py-3 px-4 text-xs font-medium text-muted-foreground tracking-wider">Actions</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -766,6 +1395,15 @@ export default function AdversaryClaimsPage() {
                           className="border-b border-border hover:bg-muted/50 transition-colors cursor-pointer"
                           onClick={() => setSelectedClaim(claim)}
                         >
+                          {isInternal && (
+                            <td className="py-3 px-4" onClick={(e) => e.stopPropagation()}>
+                              <Checkbox
+                                checked={selectedClaimIds.has(claim.id)}
+                                onCheckedChange={() => toggleClaimSelection(claim.id, claim.isManual || false)}
+                                disabled={!claim.isManual}
+                              />
+                            </td>
+                          )}
                           <td className="py-3 px-4">
                             <div className="text-sm font-medium max-w-xs truncate" title={claim.title}>
                               {claim.title}
@@ -802,6 +1440,44 @@ export default function AdversaryClaimsPage() {
                                 {claim.source.charAt(0).toUpperCase() + claim.source.slice(1)}
                               </Badge>
                             )}
+                          </td>
+                          <td className="py-3 px-4">
+                            <div className="flex items-center gap-2" onClick={(e) => e.stopPropagation()}>
+                              {isInternal && (
+                                <>
+                                  <Button
+                                    variant="ghost"
+                                    size="sm"
+                                    className="h-8 w-8 p-0"
+                                    onClick={() => handleEditClick(claim)}
+                                    disabled={!claim.isManual}
+                                    title="Edit Claim"
+                                  >
+                                    <Edit className="w-4 h-4" />
+                                  </Button>
+                                  <Button
+                                    variant="ghost"
+                                    size="sm"
+                                    className="h-8 w-8 p-0 text-destructive hover:text-destructive hover:bg-destructive/10"
+                                    onClick={() => handleDeleteClick(claim)}
+                                    disabled={!claim.isManual}
+                                    title="Delete Claim"
+                                  >
+                                    <Trash2 className="w-4 h-4" />
+                                  </Button>
+                                </>
+                              )}
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                className="h-8 w-8 p-0"
+                                onClick={() => handleAIReport(claim)}
+                                disabled={generatingReport}
+                                title="Generate AI Report"
+                              >
+                                <Sparkles className="w-4 h-4" />
+                              </Button>
+                            </div>
                           </td>
                         </tr>
                       ))}
@@ -1016,29 +1692,27 @@ export default function AdversaryClaimsPage() {
 
               {/* Action Buttons */}
               <div className="flex gap-2 pt-4 border-t border-border">
-                <Button
-                  variant="outline"
-                  onClick={() => {
-                    // Edit functionality - can be implemented when API is ready
-                    alert("Edit functionality coming soon")
-                  }}
-                  disabled={!selectedClaim.isManual || saving}
-                >
-                  <Edit className="w-4 h-4 mr-2" />
-                  Edit Claim
-                </Button>
-                <Button
-                  variant="outline"
-                  className="border-destructive text-destructive hover:bg-destructive/10 hover:text-destructive"
-                  onClick={() => {
-                    setClaimToDelete(selectedClaim)
-                    setShowDeleteConfirm(true)
-                  }}
-                  disabled={!selectedClaim.isManual || saving}
-                >
-                  <Trash2 className="w-4 h-4 mr-2" />
-                  Delete Claim
-                </Button>
+                {isInternal && (
+                  <>
+                    <Button
+                      variant="outline"
+                      onClick={() => handleEditClick(selectedClaim)}
+                      disabled={!selectedClaim.isManual || saving}
+                    >
+                      <Edit className="w-4 h-4 mr-2" />
+                      Edit Claim
+                    </Button>
+                    <Button
+                      variant="outline"
+                      className="border-destructive text-destructive hover:bg-destructive/10 hover:text-destructive"
+                      onClick={() => handleDeleteClick(selectedClaim)}
+                      disabled={!selectedClaim.isManual || saving}
+                    >
+                      <Trash2 className="w-4 h-4 mr-2" />
+                      Delete Claim
+                    </Button>
+                  </>
+                )}
                 <Button
                   variant="outline"
                   onClick={() => {
@@ -1130,8 +1804,8 @@ export default function AdversaryClaimsPage() {
       )}
 
       {/* Delete Confirmation Modal */}
-      {showDeleteConfirm && claimToDelete && (
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-[60]">
+      {isInternal && showDeleteConfirm && claimToDelete && (
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50">
           <Card className="w-full max-w-md">
             <CardHeader>
               <CardTitle>Delete Claim</CardTitle>
@@ -1154,29 +1828,7 @@ export default function AdversaryClaimsPage() {
                 </Button>
                 <Button
                   className="flex-1 bg-destructive hover:bg-destructive/90 text-destructive-foreground"
-                  onClick={async () => {
-                    if (!claimToDelete) return
-                    setSaving(true)
-                    try {
-                      const response = await fetchWithAuth(`/api/threat/claim/${claimToDelete.id}`, {
-                        method: "DELETE",
-                      })
-                      if (response.ok) {
-                        setShowDeleteConfirm(false)
-                        setClaimToDelete(null)
-                        setSelectedClaim(null)
-                        // Refresh claims list
-                        fetchThreatFeed(page)
-                      } else {
-                        const errorData = await response.json()
-                        alert(errorData.error || "Failed to delete claim")
-                      }
-                    } catch (err: any) {
-                      alert(err.message || "Failed to delete claim")
-                    } finally {
-                      setSaving(false)
-                    }
-                  }}
+                  onClick={confirmDelete}
                   disabled={saving}
                 >
                   {saving ? "Deleting..." : "Delete"}
@@ -1184,6 +1836,693 @@ export default function AdversaryClaimsPage() {
               </div>
         </CardContent>
       </Card>
+        </div>
+      )}
+
+      {isInternal && showNewClaimModal && (
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50">
+          <Card className="w-full max-w-2xl max-h-[90vh] overflow-y-auto" onClick={(e) => e.stopPropagation()}>
+            <CardHeader className="flex flex-row items-center justify-between">
+              <CardTitle>New Claim</CardTitle>
+              <Button
+                variant="ghost"
+                onClick={() => {
+                  setShowNewClaimModal(false)
+                  resetNewClaimForm()
+                }}
+              >
+                <X className="w-4 h-4" />
+              </Button>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              <div>
+                <label className="text-sm font-medium mb-2 block">Claim Type *</label>
+                <Select
+                  value={newClaimForm.claimType}
+                  onValueChange={(value) => setNewClaimForm({
+                    ...newClaimForm,
+                    claimType: value,
+                    id: value === "api" ? newClaimForm.id : "",
+                    source: value === "api" ? newClaimForm.source : "",
+                  })}
+                >
+                  <SelectTrigger>
+                    <SelectValue placeholder="Select claim type" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="manual">Manual Claim</SelectItem>
+                    <SelectItem value="api">API Claim</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+
+              {newClaimForm.claimType === "api" && (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  <div>
+                    <label className="text-sm font-medium mb-2 block">Falcon Claim ID *</label>
+                    <Input
+                      value={newClaimForm.id}
+                      onChange={(e) => setNewClaimForm({ ...newClaimForm, id: e.target.value.toUpperCase() })}
+                      placeholder="POST-C88057428795A763"
+                    />
+                    <p className="text-xs text-muted-foreground mt-2">
+                      Paste the Falcon claim ID exactly as shown in FalconFeeds.
+                    </p>
+                  </div>
+                  <div>
+                    <label className="text-sm font-medium mb-2 block">Source *</label>
+                    <Select
+                      value={newClaimForm.source}
+                      onValueChange={(value) => setNewClaimForm({ ...newClaimForm, source: value })}
+                    >
+                      <SelectTrigger>
+                        <SelectValue placeholder="Select source" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="openweb">Openweb</SelectItem>
+                        <SelectItem value="tor">Tor</SelectItem>
+                        <SelectItem value="telegram">Telegram</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+                </div>
+              )}
+
+              <div>
+                <label className="text-sm font-medium mb-2 block">Title *</label>
+                <Input
+                  value={newClaimForm.title}
+                  onChange={(e) => setNewClaimForm({ ...newClaimForm, title: e.target.value })}
+                  placeholder="Enter claim title"
+                />
+              </div>
+
+              <div>
+                <label className="text-sm font-medium mb-2 block">Category *</label>
+                <Select
+                  value={newClaimForm.category}
+                  onValueChange={(value) => setNewClaimForm({ ...newClaimForm, category: value })}
+                >
+                  <SelectTrigger>
+                    <SelectValue placeholder="Select category" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {CLAIM_CATEGORIES.map((category) => (
+                      <SelectItem key={category} value={category}>
+                        {category}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+
+              <div>
+                <label className="text-sm font-medium mb-2 block">Threat Actor Name *</label>
+                <Input
+                  value={newClaimForm.threatActor}
+                  onChange={(e) => setNewClaimForm({ ...newClaimForm, threatActor: e.target.value })}
+                  placeholder="Enter threat actor name"
+                />
+              </div>
+
+              <div>
+                <label className="text-sm font-medium mb-2 block">Description / Content *</label>
+                <textarea
+                  value={newClaimForm.content}
+                  onChange={(e) => setNewClaimForm({ ...newClaimForm, content: e.target.value })}
+                  placeholder="Enter claim description"
+                  rows={6}
+                  className={cn(
+                    "flex w-full rounded-md border border-input bg-background px-3 py-2 text-sm",
+                    "placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                    "disabled:cursor-not-allowed disabled:opacity-50 resize-none"
+                  )}
+                />
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div>
+                  <label className="text-sm font-medium mb-2 block">Victim Region</label>
+                  <Input
+                    value={newClaimForm.victimRegion}
+                    onChange={(e) => setNewClaimForm({ ...newClaimForm, victimRegion: e.target.value })}
+                    placeholder="e.g., United States"
+                  />
+                </div>
+                <div>
+                  <label className="text-sm font-medium mb-2 block">Victim Industry</label>
+                  <Input
+                    value={newClaimForm.victimIndustry}
+                    onChange={(e) => setNewClaimForm({ ...newClaimForm, victimIndustry: e.target.value })}
+                    placeholder="e.g., Healthcare"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div>
+                  <label className="text-sm font-medium mb-2 block">Victim Name</label>
+                  <Input
+                    value={newClaimForm.victimName}
+                    onChange={(e) => setNewClaimForm({ ...newClaimForm, victimName: e.target.value })}
+                    placeholder="Organization name"
+                  />
+                </div>
+                <div>
+                  <label className="text-sm font-medium mb-2 block">Victim Domain</label>
+                  <Input
+                    value={newClaimForm.victimDomain}
+                    onChange={(e) => setNewClaimForm({ ...newClaimForm, victimDomain: e.target.value })}
+                    placeholder="example.com"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div>
+                  <label className="text-sm font-medium mb-2 block">Country</label>
+                  <Input
+                    value={newClaimForm.country}
+                    onChange={(e) => setNewClaimForm({ ...newClaimForm, country: e.target.value })}
+                    placeholder="e.g., United States"
+                  />
+                </div>
+                <div>
+                  <label className="text-sm font-medium mb-2 block">Subregion</label>
+                  <Input
+                    value={newClaimForm.subregion}
+                    onChange={(e) => setNewClaimForm({ ...newClaimForm, subregion: e.target.value })}
+                    placeholder="e.g., Northern America"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="text-sm font-medium mb-2 block">Claim URL</label>
+                <Input
+                  value={newClaimForm.claimUrl}
+                  onChange={(e) => setNewClaimForm({ ...newClaimForm, claimUrl: e.target.value })}
+                  placeholder="https://example.com/claim"
+                />
+              </div>
+
+              <div>
+                <label className="text-sm font-medium mb-2 block">Published Date *</label>
+                <Input
+                  type="datetime-local"
+                  value={newClaimForm.publishedDate}
+                  onChange={(e) => setNewClaimForm({ ...newClaimForm, publishedDate: e.target.value })}
+                />
+              </div>
+
+              <div>
+                <label className="text-sm font-medium mb-2 block">Screenshot Upload (Multiple images supported)</label>
+                <Input type="file" accept="image/*" multiple onChange={handleImageUpload} />
+                {imagePreviews.length > 0 && (
+                  <div className="mt-2 space-y-2">
+                    {imagePreviews.map((preview, index) => (
+                      <div key={`${preview}-${index}`} className="relative w-full h-48 rounded-lg overflow-hidden bg-muted group">
+                        <Image
+                          src={preview}
+                          alt={`Preview ${index + 1}`}
+                          fill
+                          className="object-contain"
+                          unoptimized
+                        />
+                        <button
+                          type="button"
+                          onClick={() => handleRemoveImage(index)}
+                          className="absolute top-2 right-2 bg-destructive hover:bg-destructive/90 text-destructive-foreground rounded-full p-1 opacity-0 group-hover:opacity-100 transition-opacity"
+                        >
+                          <X className="w-4 h-4" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              <div className="flex gap-2 pt-4 border-t border-border">
+                <Button
+                  variant="outline"
+                  className="flex-1"
+                  onClick={() => {
+                    setShowNewClaimModal(false)
+                    resetNewClaimForm()
+                  }}
+                >
+                  Cancel
+                </Button>
+                <Button className="flex-1" onClick={handleCreateClaim} disabled={saving}>
+                  {saving ? "Saving..." : "Save"}
+                </Button>
+              </div>
+            </CardContent>
+          </Card>
+        </div>
+      )}
+
+      {isInternal && showEditModal && editingClaim && (
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50">
+          <Card className="w-full max-w-2xl max-h-[90vh] overflow-y-auto" onClick={(e) => e.stopPropagation()}>
+            <CardHeader className="flex flex-row items-center justify-between">
+              <CardTitle>Edit Claim</CardTitle>
+              <Button
+                variant="ghost"
+                onClick={() => {
+                  setShowEditModal(false)
+                  setEditingClaim(null)
+                }}
+              >
+                <X className="w-4 h-4" />
+              </Button>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              <div>
+                <label className="text-sm font-medium mb-2 block">Title *</label>
+                <Input
+                  value={editingClaim.title}
+                  onChange={(e) => setEditingClaim({ ...editingClaim, title: e.target.value })}
+                  placeholder="Enter claim title"
+                />
+              </div>
+
+              <div>
+                <label className="text-sm font-medium mb-2 block">Category *</label>
+                <Select
+                  value={editingClaim.category}
+                  onValueChange={(value) => setEditingClaim({ ...editingClaim, category: value })}
+                >
+                  <SelectTrigger>
+                    <SelectValue placeholder="Select category" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {CLAIM_CATEGORIES.map((category) => (
+                      <SelectItem key={category} value={category}>
+                        {category}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+
+              <div>
+                <label className="text-sm font-medium mb-2 block">Threat Actor Name *</label>
+                <Input
+                  value={editingClaim.threatActor}
+                  onChange={(e) => setEditingClaim({ ...editingClaim, threatActor: e.target.value })}
+                  placeholder="Enter threat actor name"
+                />
+              </div>
+
+              <div>
+                <label className="text-sm font-medium mb-2 block">Description / Content *</label>
+                <textarea
+                  value={editingClaim.content}
+                  onChange={(e) => setEditingClaim({ ...editingClaim, content: e.target.value })}
+                  placeholder="Enter claim description"
+                  rows={6}
+                  className={cn(
+                    "flex w-full rounded-md border border-input bg-background px-3 py-2 text-sm",
+                    "placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                    "disabled:cursor-not-allowed disabled:opacity-50 resize-none"
+                  )}
+                />
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div>
+                  <label className="text-sm font-medium mb-2 block">Victim Region</label>
+                  <Input
+                    value={editingClaim.victimRegion || ""}
+                    onChange={(e) => setEditingClaim({ ...editingClaim, victimRegion: e.target.value })}
+                    placeholder="e.g., United States"
+                  />
+                </div>
+                <div>
+                  <label className="text-sm font-medium mb-2 block">Victim Industry</label>
+                  <Input
+                    value={editingClaim.victimIndustry || ""}
+                    onChange={(e) => setEditingClaim({ ...editingClaim, victimIndustry: e.target.value })}
+                    placeholder="e.g., Healthcare"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div>
+                  <label className="text-sm font-medium mb-2 block">Victim Name</label>
+                  <Input
+                    value={editingClaim.victimName || ""}
+                    onChange={(e) => setEditingClaim({ ...editingClaim, victimName: e.target.value })}
+                    placeholder="Organization name"
+                  />
+                </div>
+                <div>
+                  <label className="text-sm font-medium mb-2 block">Victim Domain</label>
+                  <Input
+                    value={editingClaim.victimDomain || ""}
+                    onChange={(e) => setEditingClaim({ ...editingClaim, victimDomain: e.target.value })}
+                    placeholder="example.com"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div>
+                  <label className="text-sm font-medium mb-2 block">Country</label>
+                  <Input
+                    value={editingClaim.country || ""}
+                    onChange={(e) => setEditingClaim({ ...editingClaim, country: e.target.value })}
+                    placeholder="e.g., United States"
+                  />
+                </div>
+                <div>
+                  <label className="text-sm font-medium mb-2 block">Subregion</label>
+                  <Input
+                    value={editingClaim.subregion || ""}
+                    onChange={(e) => setEditingClaim({ ...editingClaim, subregion: e.target.value })}
+                    placeholder="e.g., Northern America"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="text-sm font-medium mb-2 block">Claim URL</label>
+                <Input
+                  value={editingClaim.claimUrl || ""}
+                  onChange={(e) => setEditingClaim({ ...editingClaim, claimUrl: e.target.value })}
+                  placeholder="https://example.com/claim"
+                />
+              </div>
+
+              <div>
+                <label className="text-sm font-medium mb-2 block">Published Date *</label>
+                <Input
+                  type="datetime-local"
+                  value={(() => {
+                    try {
+                      if (editingClaim.publishedDate) {
+                        const date = new Date(editingClaim.publishedDate)
+                        if (!Number.isNaN(date.getTime())) {
+                          return date.toISOString().slice(0, 16)
+                        }
+                      }
+                      return new Date().toISOString().slice(0, 16)
+                    } catch {
+                      return new Date().toISOString().slice(0, 16)
+                    }
+                  })()}
+                  onChange={(e) => {
+                    try {
+                      const dateValue = new Date(e.target.value)
+                      if (!Number.isNaN(dateValue.getTime())) {
+                        setEditingClaim({
+                          ...editingClaim,
+                          publishedDate: dateValue.toISOString(),
+                        })
+                      }
+                    } catch {
+                      // ignore invalid date
+                    }
+                  }}
+                />
+              </div>
+
+              <div>
+                <label className="text-sm font-medium mb-2 block">Screenshots</label>
+
+                {editingExistingImages.length > 0 && (
+                  <div className="mb-4 space-y-2">
+                    <p className="text-xs text-muted-foreground mb-2">Existing Images:</p>
+                    {editingExistingImages.map((img, index) => (
+                      <div key={img.uuid} className="relative w-full h-48 rounded-lg overflow-hidden bg-muted group">
+                        <Image
+                          src={img.data}
+                          alt={`Existing ${index + 1}`}
+                          fill
+                          className="object-contain"
+                          unoptimized
+                        />
+                        <button
+                          type="button"
+                          onClick={() => handleRemoveEditImage(index, true, img.uuid)}
+                          className="absolute top-2 right-2 bg-destructive hover:bg-destructive/90 text-destructive-foreground rounded-full p-1 opacity-0 group-hover:opacity-100 transition-opacity"
+                        >
+                          <X className="w-4 h-4" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                <div>
+                  <p className="text-xs text-muted-foreground mb-2">Add New Images:</p>
+                  <Input type="file" accept="image/*" multiple onChange={handleEditImageUpload} />
+                  {editingImagePreviews.length > 0 && (
+                    <div className="mt-2 space-y-2">
+                      {editingImagePreviews.map((preview, index) => (
+                        <div key={`${preview}-${index}`} className="relative w-full h-48 rounded-lg overflow-hidden bg-muted group">
+                          <Image
+                            src={preview}
+                            alt={`New Preview ${index + 1}`}
+                            fill
+                            className="object-contain"
+                            unoptimized
+                          />
+                          <button
+                            type="button"
+                            onClick={() => handleRemoveEditImage(index, false)}
+                            className="absolute top-2 right-2 bg-destructive hover:bg-destructive/90 text-destructive-foreground rounded-full p-1 opacity-0 group-hover:opacity-100 transition-opacity"
+                          >
+                            <X className="w-4 h-4" />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              <div className="flex gap-2 pt-4 border-t border-border">
+                <Button
+                  variant="outline"
+                  className="flex-1"
+                  onClick={() => {
+                    setShowEditModal(false)
+                    setEditingClaim(null)
+                  }}
+                >
+                  Cancel
+                </Button>
+                <Button className="flex-1" onClick={handleSaveEdit} disabled={saving}>
+                  {saving ? "Saving..." : "Save"}
+                </Button>
+              </div>
+            </CardContent>
+          </Card>
+        </div>
+      )}
+
+      {isInternal && showBulkDeleteConfirm && (
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50">
+          <Card className="w-full max-w-md">
+            <CardHeader>
+              <CardTitle>Delete Selected Claims</CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              <p className="text-sm text-muted-foreground">
+                Are you sure you want to delete {selectedManualCount} selected claim(s)? This action cannot be undone.
+              </p>
+              <div className="flex gap-2 pt-4">
+                <Button
+                  variant="outline"
+                  className="flex-1"
+                  onClick={() => setShowBulkDeleteConfirm(false)}
+                  disabled={saving}
+                >
+                  Cancel
+                </Button>
+                <Button
+                  className="flex-1 bg-destructive hover:bg-destructive/90 text-destructive-foreground"
+                  onClick={handleBulkDelete}
+                  disabled={saving}
+                >
+                  {saving ? "Deleting..." : `Delete ${selectedManualCount} Claim(s)`}
+                </Button>
+              </div>
+            </CardContent>
+          </Card>
+        </div>
+      )}
+
+      {isInternal && showDeleteSuccess && (
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50">
+          <Card className="w-full max-w-md">
+            <CardHeader>
+              <CardTitle>Deletion Complete</CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              <p className="text-sm text-muted-foreground">
+                {deletedClaimName.includes("claim(s)")
+                  ? `${deletedClaimName} have been successfully deleted.`
+                  : `The claim "${deletedClaimName}" has been successfully deleted.`}
+              </p>
+              <div className="flex gap-2 pt-4">
+                <Button
+                  className="flex-1"
+                  onClick={() => {
+                    setShowDeleteSuccess(false)
+                    setDeletedClaimName("")
+                  }}
+                >
+                  OK
+                </Button>
+              </div>
+            </CardContent>
+          </Card>
+        </div>
+      )}
+
+      {isInternal && showImportModal && (
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50">
+          <Card className="w-full max-w-2xl max-h-[90vh] overflow-y-auto" onClick={(e) => e.stopPropagation()}>
+            <CardHeader className="flex flex-row items-center justify-between">
+              <CardTitle>Import Claims</CardTitle>
+              <Button
+                variant="ghost"
+                onClick={() => {
+                  setShowImportModal(false)
+                  setImportFile(null)
+                  setImportResults(null)
+                  setImportError(null)
+                }}
+              >
+                <X className="w-4 h-4" />
+              </Button>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              {!importResults ? (
+                <>
+                  <div>
+                    <label className="text-sm font-medium mb-2 block">Select Excel or CSV File</label>
+                    <div className="flex flex-col gap-3">
+                      <Input
+                        type="file"
+                        accept=".xlsx,.csv,.xls"
+                        onChange={handleFileSelect}
+                        disabled={importing}
+                      />
+                      {importFile && (
+                        <div className="flex items-center gap-2 text-sm text-muted-foreground">
+                          <FileSpreadsheet className="w-4 h-4" />
+                          <span className="text-foreground">{importFile.name}</span>
+                          <span>({(importFile.size / 1024).toFixed(2)} KB)</span>
+                        </div>
+                      )}
+                    </div>
+                    <p className="text-xs text-muted-foreground mt-2">
+                      Supported formats: .xlsx, .csv, .xls (Max 5MB)
+                    </p>
+                  </div>
+
+                  {importError && (
+                    <Card className="bg-destructive/10 border-destructive">
+                      <CardContent className="p-4">
+                        <p className="text-destructive text-sm">{importError}</p>
+                      </CardContent>
+                    </Card>
+                  )}
+
+                  <div className="flex gap-2 pt-4 border-t border-border">
+                    <Button
+                      variant="outline"
+                      className="flex-1"
+                      onClick={() => {
+                        setShowImportModal(false)
+                        setImportFile(null)
+                        setImportError(null)
+                      }}
+                      disabled={importing}
+                    >
+                      Cancel
+                    </Button>
+                    <Button className="flex-1" onClick={handleImportClaims} disabled={!importFile || importing}>
+                      {importing ? (
+                        <>
+                          <Loader2 className="w-4 h-4 mr-2 animate-spin" />
+                          Importing...
+                        </>
+                      ) : (
+                        <>
+                          <Upload className="w-4 h-4 mr-2" />
+                          Import
+                        </>
+                      )}
+                    </Button>
+                  </div>
+                </>
+              ) : (
+                <>
+                  <div className="rounded-lg border border-border bg-muted/30 p-4">
+                    <h3 className="text-sm font-medium mb-3">Import Results</h3>
+                    <div className="grid grid-cols-3 gap-4">
+                      <div>
+                        <div className="text-xs text-muted-foreground mb-1">Total Rows</div>
+                        <div className="text-lg font-bold">{importResults.total}</div>
+                      </div>
+                      <div>
+                        <div className="text-xs text-muted-foreground mb-1">Successfully Created</div>
+                        <div className="text-lg font-bold text-green-600">{importResults.created}</div>
+                      </div>
+                      <div>
+                        <div className="text-xs text-muted-foreground mb-1">Failed</div>
+                        <div className="text-lg font-bold text-destructive">{importResults.failed}</div>
+                      </div>
+                    </div>
+                  </div>
+
+                  {importResults.errors.length > 0 && (
+                    <div>
+                      <h3 className="text-sm font-medium mb-3">Error Details</h3>
+                      <div className="rounded-lg border border-border bg-muted/30 p-4 max-h-64 overflow-y-auto">
+                        <table className="w-full text-sm">
+                          <thead>
+                            <tr className="border-b border-border">
+                              <th className="text-left text-muted-foreground py-2 px-2">Row</th>
+                              <th className="text-left text-muted-foreground py-2 px-2">Error</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {importResults.errors.map((item, index) => (
+                              <tr key={`${item.row}-${index}`} className="border-b border-border/50 last:border-b-0">
+                                <td className="py-2 px-2 align-top">{item.row}</td>
+                                <td className="py-2 px-2 text-destructive">{item.error}</td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+                  )}
+
+                  <div className="flex gap-2 pt-4 border-t border-border">
+                    <Button
+                      className="flex-1"
+                      onClick={() => {
+                        setShowImportModal(false)
+                        setImportFile(null)
+                        setImportResults(null)
+                        setImportError(null)
+                      }}
+                    >
+                      Done
+                    </Button>
+                  </div>
+                </>
+              )}
+            </CardContent>
+          </Card>
         </div>
       )}
 

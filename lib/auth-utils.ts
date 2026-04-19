@@ -3,7 +3,8 @@
  * For use in Next.js API routes
  */
 
-import { NextRequest } from 'next/server'
+import { NextRequest, NextResponse } from 'next/server'
+import { safeFetchWithAuth } from '@/lib/api-utils'
 
 /**
  * Extract and validate Bearer token from request headers
@@ -51,6 +52,71 @@ export function requireAuth(request: NextRequest) {
       }
     )
   }
+  return null
+}
+
+type RequestUserProfile = {
+  userType?: string
+  role?: string
+}
+
+/**
+ * Resolve the current user profile from the backend using the bearer token.
+ */
+export async function getCurrentUserProfile(
+  request: NextRequest
+): Promise<RequestUserProfile | null> {
+  if (!isAuthenticated(request)) {
+    return null
+  }
+
+  try {
+    const profileRes = await safeFetchWithAuth(request, '/auth/profile', { method: 'GET' }, true)
+    if (profileRes.status >= 400 || !profileRes.data || typeof profileRes.data !== 'object') {
+      return null
+    }
+
+    return profileRes.data as RequestUserProfile
+  } catch {
+    return null
+  }
+}
+
+/**
+ * Returns true for internal/system/admin users and false for client users.
+ */
+export async function isInternalUserRequest(request: NextRequest): Promise<boolean> {
+  const profile = await getCurrentUserProfile(request)
+  if (!profile) return false
+
+  const normalizedUserType = String(profile.userType ?? '').toLowerCase()
+  if (normalizedUserType === 'internal' || normalizedUserType === 'system' || normalizedUserType === 'admin') {
+    return true
+  }
+
+  const normalizedRole = String(profile.role ?? '').toLowerCase()
+  return normalizedRole.includes('internal') || normalizedRole.includes('admin')
+}
+
+/**
+ * Returns a 401/403 response when the current request is not from an internal user.
+ */
+export async function requireInternalUser(request: NextRequest): Promise<NextResponse | null> {
+  if (!isAuthenticated(request)) {
+    return NextResponse.json(
+      { error: 'Unauthorized. Please authenticate first.' },
+      { status: 401 }
+    )
+  }
+
+  const isInternal = await isInternalUserRequest(request)
+  if (!isInternal) {
+    return NextResponse.json(
+      { error: 'Forbidden. This action is restricted to internal users.' },
+      { status: 403 }
+    )
+  }
+
   return null
 }
 
