@@ -87,10 +87,12 @@ export default function OrganizationDetailPage({ params }: { params: Promise<{ i
   const [isAddingDomains, setIsAddingDomains] = useState(false)
   const [scanFrequency, setScanFrequency] = useState("daily")
   const [findingsScanFrequency, setFindingsScanFrequency] = useState("daily")
+  const [ipCveScanFrequency, setIpCveScanFrequency] = useState("daily")
   const [findingsScanAssetInputs, setFindingsScanAssetInputs] = useState<string[]>(["Domain"])
   const [findingsScanStatus, setFindingsScanStatus] = useState<string | null>(null)
   const [isScanning, setIsScanning] = useState(false)
   const [isFindingsScanning, setIsFindingsScanning] = useState(false)
+  const [isIpCveScanning, setIsIpCveScanning] = useState(false)
   const [scanAssets, setScanAssets] = useState<{
     domains: any[]
     certificates: any[]
@@ -148,7 +150,16 @@ export default function OrganizationDetailPage({ params }: { params: Promise<{ i
     return org.org_id ?? org.organization_id ?? org.id ?? null
   }, [])
 
-  const FINDINGS_SCAN_ASSET_TYPE_OPTIONS = ['Domain', 'Hostname', 'IP', 'Website']
+  const FINDINGS_SCAN_ASSET_OPTIONS: { value: string; label: string }[] = [
+    { value: 'Domain', label: 'Domain' },
+    { value: 'Hostname', label: 'Hostname' },
+    { value: 'IP', label: 'IP' },
+    { value: 'IP-CVE', label: 'IP-CVE' },
+    { value: 'Website', label: 'Website' },
+  ]
+  const findingsScanLabelByValue = Object.fromEntries(FINDINGS_SCAN_ASSET_OPTIONS.map((o) => [o.value, o.label]))
+
+  const findingsAssetInputForApi = (v: string) => (v === 'Website' ? 'Web' : v)
 
   useEffect(() => {
     if (!resolvedParams) return
@@ -1330,7 +1341,7 @@ export default function OrganizationDetailPage({ params }: { params: Promise<{ i
                             {findingsScanAssetInputs.length === 0
                               ? "Select types..."
                               : findingsScanAssetInputs.length <= 2
-                                ? findingsScanAssetInputs.join(", ")
+                                ? findingsScanAssetInputs.map((v) => findingsScanLabelByValue[v] ?? v).join(", ")
                                 : `${findingsScanAssetInputs.length} types selected`}
                           </span>
                           <ChevronDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
@@ -1338,22 +1349,22 @@ export default function OrganizationDetailPage({ params }: { params: Promise<{ i
                       </PopoverTrigger>
                       <PopoverContent className="w-[260px] p-2" align="start">
                         <div className="max-h-[280px] overflow-y-auto space-y-2">
-                          {FINDINGS_SCAN_ASSET_TYPE_OPTIONS.map((option) => (
+                          {FINDINGS_SCAN_ASSET_OPTIONS.map((option) => (
                             <label
-                              key={option}
+                              key={option.value}
                               className="flex items-center gap-2 rounded-md px-2 py-1.5 text-sm cursor-pointer hover:bg-accent"
                             >
                               <Checkbox
-                                checked={findingsScanAssetInputs.includes(option)}
+                                checked={findingsScanAssetInputs.includes(option.value)}
                                 onCheckedChange={(checked) => {
                                   if (checked) {
-                                    setFindingsScanAssetInputs((prev) => [...prev, option].sort())
+                                    setFindingsScanAssetInputs((prev) => [...prev, option.value].sort())
                                   } else {
-                                    setFindingsScanAssetInputs((prev) => prev.filter((t) => t !== option))
+                                    setFindingsScanAssetInputs((prev) => prev.filter((t) => t !== option.value))
                                   }
                                 }}
                               />
-                              {option}
+                              {option.label}
                             </label>
                           ))}
                         </div>
@@ -1437,7 +1448,7 @@ export default function OrganizationDetailPage({ params }: { params: Promise<{ i
                               method: 'POST',
                               headers: { 'Content-Type': 'application/json' },
                               body: JSON.stringify({
-                                asset_input: assetInput === 'Website' ? 'Web' : assetInput,
+                                asset_input: findingsAssetInputForApi(assetInput),
                                 org_id: numericOrgId,
                                 ...(targets.length > 0 ? { targets } : {}),
                               }),
@@ -1479,7 +1490,7 @@ export default function OrganizationDetailPage({ params }: { params: Promise<{ i
                             while (pollAttempts < maxPollAttempts) {
                               await new Promise((r) => setTimeout(r, 10000))
                               try {
-                                const jobRes = await fetch(`/api/scans/jobs/${encodeURIComponent(jobId)}?t=${Date.now()}`, {
+                                const jobRes = await fetch(`/api/scans/jobs/${encodeURIComponent(jobId)}`, {
                                   method: 'GET',
                                   headers: { Accept: 'application/json', 'Cache-Control': 'no-cache', Pragma: 'no-cache' },
                                   cache: 'no-store',
@@ -1536,6 +1547,149 @@ export default function OrganizationDetailPage({ params }: { params: Promise<{ i
                       )}
                     </Button>
                   </div>
+                </div>
+              )}
+            </CardContent>
+          </Card>
+
+          {/* IP-CVE initial scan (findings on IPs; taxonomy asset_input IP-CVE) */}
+          <Card>
+            <CardHeader>
+              <CardTitle>IP-CVE – Initial Scan</CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              <div className="space-y-2">
+                <Label htmlFor="ipCveScanFrequency">Frequency</Label>
+                {canEditOrganization ? (
+                  <Select value={ipCveScanFrequency} onValueChange={setIpCveScanFrequency}>
+                    <SelectTrigger id="ipCveScanFrequency" className="w-full md:w-[300px]">
+                      <SelectValue placeholder="Select frequency" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="hourly">Hourly</SelectItem>
+                      <SelectItem value="daily">Daily</SelectItem>
+                      <SelectItem value="weekly">Weekly</SelectItem>
+                      <SelectItem value="monthly">Monthly</SelectItem>
+                    </SelectContent>
+                  </Select>
+                ) : (
+                  <p className="text-sm text-muted-foreground capitalize">{ipCveScanFrequency}</p>
+                )}
+                <p className="text-xs text-muted-foreground">
+                  Starts a CVE offline job for every IP in cs_ip for this organization. Polls job status until completion (same as other initial scans).
+                </p>
+              </div>
+              {canEditOrganization && (
+                <div className="pt-4">
+                  <Button
+                    onClick={async () => {
+                      if (!resolvedParams?.id) {
+                        toast.error('Organization ID not found')
+                        return
+                      }
+                      const orgId = getOrgIdFromOrganization(organization) || resolvedParams.id
+                      if (!orgId) {
+                        toast.error('Organization ID not found')
+                        return
+                      }
+                      const numericOrgId = typeof organization?.id === 'number' ? organization.id : Number(resolvedParams.id)
+                      if (!numericOrgId || Number.isNaN(numericOrgId)) {
+                        toast.error('Organization ID must be numeric for IP-CVE scan.')
+                        return
+                      }
+                      setIsIpCveScanning(true)
+                      try {
+                        const token =
+                          typeof window !== 'undefined'
+                            ? localStorage.getItem('cybercube_token') || localStorage.getItem('cyber_cube_auth_token')
+                            : null
+                        const runRes = await fetch('/api/scans/cve-offline/by-organization', {
+                          method: 'POST',
+                          headers: {
+                            'Content-Type': 'application/json',
+                            ...(token ? { Authorization: `Bearer ${token}` } : {}),
+                          },
+                          body: JSON.stringify({ organization_id: numericOrgId }),
+                        })
+                        const data = await runRes.json().catch(() => ({}))
+                        if (!runRes.ok) {
+                          toast.error(data?.error ?? data?.message ?? 'IP-CVE scan failed')
+                          return
+                        }
+                        const jobId = data?.jobId ?? data?.job_id ?? data?.id
+                        if (!jobId) {
+                          toast.warning('No job ID returned from IP-CVE scan.')
+                          return
+                        }
+                        const scanToastId = toast.loading('IP-CVE scan running…', {
+                          duration: Number.POSITIVE_INFINITY,
+                          description: (
+                            <div className="mt-2 w-full">
+                              <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted">
+                                <div
+                                  className="h-full rounded-full bg-primary"
+                                  style={{
+                                    width: '40%',
+                                    animation: 'scan-running-bar 1.5s ease-in-out infinite',
+                                  }}
+                                />
+                              </div>
+                            </div>
+                          ),
+                        })
+                        let pollAttempts = 0
+                        const maxPollAttempts = 180
+                        let jobFailed = false
+                        while (pollAttempts < maxPollAttempts) {
+                          await new Promise((r) => setTimeout(r, 10000))
+                          try {
+                            const jobRes = await fetch(`/api/scans/jobs/${encodeURIComponent(jobId)}`, {
+                              method: 'GET',
+                              headers: { Accept: 'application/json', 'Cache-Control': 'no-cache', Pragma: 'no-cache' },
+                              cache: 'no-store',
+                            })
+                            if (!jobRes.ok) continue
+                            const jobData = await jobRes.json()
+                            const raw = jobData?.status ?? jobData?.state ?? jobData?.job?.status ?? 'pending'
+                            const normalized = String(raw).toLowerCase()
+                            if (normalized === 'completed' || normalized === 'complete' || normalized === 'success') {
+                              toast.dismiss(scanToastId)
+                              toast.success('IP-CVE scan completed.')
+                              break
+                            }
+                            if (normalized === 'failed' || normalized === 'error') {
+                              toast.dismiss(scanToastId)
+                              toast.error(jobData?.message ?? jobData?.error ?? `IP-CVE scan failed: ${raw}`)
+                              jobFailed = true
+                              break
+                            }
+                          } catch {
+                            /* continue polling */
+                          }
+                          pollAttempts++
+                        }
+                        if (pollAttempts >= maxPollAttempts && !jobFailed) {
+                          toast.dismiss(scanToastId)
+                          toast.warning('IP-CVE scan still in progress. Check jobs API for status.')
+                        }
+                      } catch (err: any) {
+                        toast.error(err?.message ?? 'Failed to initiate IP-CVE scan')
+                      } finally {
+                        setIsIpCveScanning(false)
+                      }
+                    }}
+                    disabled={isIpCveScanning}
+                    className="w-full sm:w-auto"
+                  >
+                    {isIpCveScanning ? (
+                      'Scanning…'
+                    ) : (
+                      <>
+                        <Scan className="mr-2 h-4 w-4" />
+                        Start IP-CVE Scan
+                      </>
+                    )}
+                  </Button>
                 </div>
               )}
             </CardContent>
