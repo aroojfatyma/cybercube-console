@@ -41,6 +41,7 @@ import {
   type NotificationEventOption,
 } from "@/types/notification-center"
 import { getMessageForNotification, getNotificationSubjectTitle } from "@/lib/notification-message"
+import { resolveNotificationHref } from "@/lib/notification-link"
 
 const STEPS = [
   { label: "Select Platform", desc: "Choose CubeX, CubeSight, or CubeIntel." },
@@ -79,11 +80,6 @@ function formatCubeIntelConditions(conditions?: CubeIntelNotificationConditions)
   if (adversaryTextTerms?.length) parts.push(`Adversary text terms: ${adversaryTextTerms.join(", ")}`)
   if (newsTextTerms?.length) parts.push(`News text terms: ${newsTextTerms.join(", ")}`)
   return parts.length ? parts.join(" | ") : null
-}
-
-function resolveNotificationHref(subjectIdOrUrl?: string, deepLink?: string): string | null {
-  const href = deepLink ?? subjectIdOrUrl
-  return href && href.startsWith("/") ? href : null
 }
 
 function ruleDisplayName(rule: { platform: string; events: string[] }, eventLabels: Map<string, string>): string {
@@ -1081,7 +1077,7 @@ export default function GlobalNotificationsPage() {
                       organizationName: resolvedOrg ?? undefined,
                     })
                     const subjectTitle = getNotificationSubjectTitle(item)
-                    const href = resolveNotificationHref(item.subjectIdOrUrl, item.deepLink)
+                    const href = resolveNotificationHref(item)
                     return (
                       <li
                         key={item.id}
@@ -1123,7 +1119,14 @@ export default function GlobalNotificationsPage() {
                           </p>
                           {href && (
                             <Button variant="link" size="sm" className="mt-1 h-auto px-0 text-xs" asChild>
-                              <Link href={href}>
+                              <Link
+                                href={href}
+                                onClick={() => {
+                                  if (!item.read) {
+                                    void markInboxRead(item.id)
+                                  }
+                                }}
+                              >
                                 Open item
                               </Link>
                             </Button>
