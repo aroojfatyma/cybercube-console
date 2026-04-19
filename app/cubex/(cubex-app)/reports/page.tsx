@@ -199,6 +199,8 @@ export default function CubeXReportsPage() {
   const [selectedReportOrgId, setSelectedReportOrgId] = useState<string>("")
   const [isGenerating, setIsGenerating] = useState(false)
   const [scheduledEnabled, setScheduledEnabled] = useState(false)
+  const [scheduleReportType, setScheduleReportType] = useState<"executive-summary" | "detailed-social-media">("executive-summary")
+  const [scheduleLanguage, setScheduleLanguage] = useState<"English" | "Arabic">("English")
   const [scheduleFrequency, setScheduleFrequency] = useState<ScheduleFrequency>("WEEKLY")
   const [scheduleTime, setScheduleTime] = useState("09:00")
   const [scheduleTimezone, setScheduleTimezone] = useState("UTC")
@@ -391,7 +393,7 @@ export default function CubeXReportsPage() {
       reportName: FIXED_SCHEDULE_SUBJECT,
       sections: ["threats"],
       format: mapUiFormatToApi(format),
-      language: mapUiLanguageToApi(language),
+      language: mapUiLanguageToApi(scheduleLanguage),
       organizationName: selectedReportOrg?.name ?? "",
     }
 
@@ -432,6 +434,8 @@ export default function CubeXReportsPage() {
   const resetScheduleForm = () => {
     setActiveScheduleId(null)
     setScheduledEnabled(false)
+    setScheduleReportType("executive-summary")
+    setScheduleLanguage("English")
     setScheduleFrequency("WEEKLY")
     setScheduleTime("09:00")
     setScheduleDayOfWeek(1)
@@ -451,8 +455,8 @@ export default function CubeXReportsPage() {
     setScheduleDayOfWeek(Number(schedule.dayOfWeek ?? 1))
     setScheduleDayOfMonth(Number(schedule.dayOfMonth ?? 1))
     setScheduleRecipients((schedule.recipientEmails ?? []).join(", "))
-    setReportType(mapApiReportTypeToUi(schedule.reportType ?? configuration.reportType))
-    setLanguage(mapApiLanguageToUi(configuration.language))
+    setScheduleReportType(mapApiReportTypeToUi(schedule.reportType ?? configuration.reportType))
+    setScheduleLanguage(mapApiLanguageToUi(configuration.language))
     setFormat(mapApiFormatToUi(configuration.format))
     const configOrgId = configuration.organizationId || (schedule.organizationId != null ? String(schedule.organizationId) : "")
     if (configOrgId && reportOrgs.some((org) => org.id === configOrgId)) {
@@ -494,7 +498,7 @@ export default function CubeXReportsPage() {
     const { recipients, parsedTime } = validated
     const payload: Record<string, unknown> = {
       reportConfiguration: buildReportConfiguration(),
-      reportType: mapUiReportTypeToApi(reportType),
+      reportType: mapUiReportTypeToApi(scheduleReportType),
       recipientEmails: recipients,
       frequency: scheduleFrequency,
       timezone: scheduleTimezone || "UTC",
@@ -869,6 +873,30 @@ export default function CubeXReportsPage() {
               {scheduledEnabled && (
                 <div className="space-y-4">
                   <div className="grid gap-3 md:grid-cols-2">
+                    <div className="space-y-2">
+                      <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Report Type</p>
+                      <Select value={scheduleReportType} onValueChange={(v) => setScheduleReportType(v as "executive-summary" | "detailed-social-media")}>
+                        <SelectTrigger className="h-9 w-full">
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="executive-summary">Executive summary</SelectItem>
+                          <SelectItem value="detailed-social-media">Detailed social media report</SelectItem>
+                        </SelectContent>
+                      </Select>
+                    </div>
+                    <div className="space-y-2">
+                      <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Language</p>
+                      <Select value={scheduleLanguage} onValueChange={(v) => setScheduleLanguage(v as "English" | "Arabic")}>
+                        <SelectTrigger className="h-9 w-full">
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="English">English</SelectItem>
+                          <SelectItem value="Arabic">Arabic</SelectItem>
+                        </SelectContent>
+                      </Select>
+                    </div>
                     <div className="space-y-2">
                       <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Frequency</p>
                       <Select value={scheduleFrequency} onValueChange={(value) => setScheduleFrequency(value as ScheduleFrequency)}>
