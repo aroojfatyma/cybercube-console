@@ -235,13 +235,12 @@ function OrganizationCard({
 }
 
 export default function CubeVisionDashboardPage() {
-  const { selectedOrganizations } = useCubeVisionUI()
+  const { activeCollection } = useCubeVisionUI()
 
-  const selectedOrgLabel = useMemo(() => {
-    if (selectedOrganizations.length === 0) return "All organizations"
-    if (selectedOrganizations.length === 1) return "1 organization selected"
-    return `${selectedOrganizations.length} organizations selected`
-  }, [selectedOrganizations])
+  const collectionContextLabel = useMemo(
+    () => (activeCollection ? `Collection: ${activeCollection.name}` : "Collection: not selected"),
+    [activeCollection],
+  )
 
   return (
     <div className="space-y-6">
@@ -252,8 +251,8 @@ export default function CubeVisionDashboardPage() {
               <Sparkles className="h-3.5 w-3.5" />
               CubeVISION
             </Badge>
-            <Badge variant="outline">{selectedOrgLabel}</Badge>
-            <Badge variant="outline">Collection: {collectionSummary.name}</Badge>
+            <Badge variant="outline">{collectionContextLabel}</Badge>
+            <Badge variant="outline">Mock data preview</Badge>
           </div>
           <div>
             <h1 className="text-3xl font-semibold tracking-tight text-foreground">Dashboard</h1>

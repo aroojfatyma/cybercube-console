@@ -203,7 +203,7 @@ function severityTone(severity: IssueRow["severity"]) {
 }
 
 export default function CubeVisionEasmPage() {
-  const { selectedOrganizations } = useCubeVisionUI()
+  const { activeCollection } = useCubeVisionUI()
   const [assetSearch, setAssetSearch] = useState("")
   const [assetType, setAssetType] = useState<string>("All")
   const [assetOrg, setAssetOrg] = useState<string>("All")
@@ -212,11 +212,10 @@ export default function CubeVisionEasmPage() {
   const [issueOrg, setIssueOrg] = useState<string>("All")
   const [issueAgeRange, setIssueAgeRange] = useState<string>("All Time")
 
-  const selectedOrgLabel = useMemo(() => {
-    if (selectedOrganizations.length === 0) return "All organizations"
-    if (selectedOrganizations.length === 1) return "1 organization selected"
-    return `${selectedOrganizations.length} organizations selected`
-  }, [selectedOrganizations])
+  const collectionContextLabel = useMemo(
+    () => (activeCollection ? `Collection: ${activeCollection.name}` : "Collection: not selected"),
+    [activeCollection],
+  )
 
   const totals = useMemo(() => {
     const totalAssets = orgExposure.reduce((sum, row) => sum + row.totalAssets, 0)
@@ -284,7 +283,7 @@ export default function CubeVisionEasmPage() {
               <Globe className="h-3.5 w-3.5" />
               Attack Surface
             </Badge>
-            <Badge variant="outline">{selectedOrgLabel}</Badge>
+            <Badge variant="outline">{collectionContextLabel}</Badge>
           </div>
           <div>
             <h1 className="text-3xl font-semibold tracking-tight text-foreground">Attack Surface</h1>

@@ -1,23 +1,24 @@
 "use client"
 
-import { useMemo, useState } from "react"
+import Link from "next/link"
+import { useEffect, useMemo, useState } from "react"
 import {
-  AlertTriangle,
+  Archive,
   Building2,
   Check,
-  CheckCircle2,
   Globe,
   Layers,
+  MoreHorizontal,
   Pencil,
   Plus,
   Radio,
   Search,
   Shield,
-  Trash2,
+  Users,
 } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import {
   Dialog,
   DialogContent,
@@ -26,6 +27,13 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu"
 import { Input } from "@/components/ui/input"
 import {
   Select,
@@ -37,118 +45,28 @@ import {
 import {
   Sheet,
   SheetContent,
-  SheetDescription,
   SheetFooter,
   SheetHeader,
   SheetTitle,
 } from "@/components/ui/sheet"
-import { useCubeVisionUI } from "@/hooks/use-cubevision-ui"
+import { CountryMultiSelect } from "@/components/organization/country-multi-select"
+import { usePermissions } from "@/hooks/use-permissions"
 import { cn } from "@/lib/utils"
-
-type Sector = "Banking" | "Telecom" | "Insurance" | "Healthcare" | "Energy" | "Government"
-type Visibility = "Private" | "Shared"
-type RiskLevel = "HIGH" | "MED" | "LOW"
-type Platform = "CubeSight" | "CubeX" | "CubeIntel"
-
-type CollectionRecord = {
-  id: string
-  name: string
-  sector: Sector
-  region: string
-  visibility: Visibility
-  platforms: Platform[]
-  entities: number
-  openAlerts: number
-  avgCompositeScore: number
-  riskLevel: RiskLevel
-  reportFrequency: "Weekly" | "Monthly" | "Quarterly"
-  alertThreshold: "All" | "Critical+High" | "Critical"
-  lastUpdated: string
-}
-
-const initialCollections: CollectionRecord[] = [
-  {
-    id: "banking-gcc",
-    name: "GCC Banking Sector Q2 2026",
-    sector: "Banking",
-    region: "GCC",
-    visibility: "Private",
-    platforms: ["CubeSight", "CubeX", "CubeIntel"],
-    entities: 12,
-    openAlerts: 28,
-    avgCompositeScore: 58,
-    riskLevel: "HIGH",
-    reportFrequency: "Monthly",
-    alertThreshold: "Critical+High",
-    lastUpdated: "2 min ago",
-  },
-  {
-    id: "telecom-mena",
-    name: "MENA Telecom Providers",
-    sector: "Telecom",
-    region: "MENA",
-    visibility: "Shared",
-    platforms: ["CubeSight", "CubeX"],
-    entities: 5,
-    openAlerts: 11,
-    avgCompositeScore: 42,
-    riskLevel: "MED",
-    reportFrequency: "Monthly",
-    alertThreshold: "Critical+High",
-    lastUpdated: "14 min ago",
-  },
-  {
-    id: "insurance-gcc",
-    name: "KSA + UAE Insurance Group",
-    sector: "Insurance",
-    region: "GCC",
-    visibility: "Private",
-    platforms: ["CubeSight", "CubeIntel"],
-    entities: 6,
-    openAlerts: 4,
-    avgCompositeScore: 31,
-    riskLevel: "LOW",
-    reportFrequency: "Quarterly",
-    alertThreshold: "All",
-    lastUpdated: "2 hours ago",
-  },
-  {
-    id: "gov-gcc",
-    name: "GCC Government Entities",
-    sector: "Government",
-    region: "GCC",
-    visibility: "Private",
-    platforms: ["CubeSight", "CubeX", "CubeIntel"],
-    entities: 9,
-    openAlerts: 21,
-    avgCompositeScore: 44,
-    riskLevel: "MED",
-    reportFrequency: "Weekly",
-    alertThreshold: "Critical+High",
-    lastUpdated: "5 min ago",
-  },
-]
-
-const allPlatforms: Platform[] = ["CubeSight", "CubeX", "CubeIntel"]
-const sectorOptions: Array<"All" | Sector> = ["All", "Banking", "Telecom", "Insurance", "Healthcare", "Energy", "Government"]
+import {
+  allPlatforms,
+  getCubeVisionCollectionsFromStorage,
+  initialCollections,
+  persistCubeVisionCollections,
+  sectorOptions,
+  type CollectionRecord,
+  type Platform,
+  type Sector,
+} from "@/app/cubevision/collections/collection-data"
 
 const platformStyles: Record<Platform, string> = {
   CubeSight: "border-sky-500/30 bg-sky-500/10 text-sky-500",
   CubeX: "border-violet-500/30 bg-violet-500/10 text-violet-500",
   CubeIntel: "border-amber-500/30 bg-amber-500/10 text-amber-500",
-}
-
-function riskStyles(level: RiskLevel) {
-  if (level === "HIGH") return "border-rose-500/30 bg-rose-500/10 text-rose-500"
-  if (level === "MED") return "border-orange-500/30 bg-orange-500/10 text-orange-500"
-  return "border-emerald-500/30 bg-emerald-500/10 text-emerald-500"
-}
-
-function scoreText(score: number) {
-  if (score >= 70) return "text-rose-500"
-  if (score >= 50) return "text-orange-500"
-  if (score >= 30) return "text-sky-500"
-  return "text-emerald-500"
 }
 
 function platformIcon(platform: Platform) {
@@ -166,6 +84,10 @@ function collectionInitials(name: string) {
     .toUpperCase()
 }
 
+function totalAssignedUsers(collection: CollectionRecord) {
+  return collection.assignedUsers.view + collection.assignedUsers.manage
+}
+
 function CollectionFormDialog({
   open,
   onOpenChange,
@@ -180,25 +102,24 @@ function CollectionFormDialog({
   onSave: (value: CollectionRecord) => void
 }) {
   const [name, setName] = useState(initialValue?.name ?? "")
+  const [description, setDescription] = useState(initialValue?.description ?? "")
   const [sector, setSector] = useState<Sector>(initialValue?.sector ?? "Banking")
-  const [region, setRegion] = useState(initialValue?.region ?? "GCC")
-  const [visibility, setVisibility] = useState<Visibility>(initialValue?.visibility ?? "Private")
-  const [reportFrequency, setReportFrequency] = useState<CollectionRecord["reportFrequency"]>(
-    initialValue?.reportFrequency ?? "Monthly",
-  )
-  const [alertThreshold, setAlertThreshold] = useState<CollectionRecord["alertThreshold"]>(
-    initialValue?.alertThreshold ?? "Critical+High",
-  )
+  const [countries, setCountries] = useState<string[]>(initialValue?.countries ?? [])
+  const [subscriptionTag, setSubscriptionTag] = useState(initialValue?.subscriptionTag ?? "")
   const [platforms, setPlatforms] = useState<Platform[]>(initialValue?.platforms ?? ["CubeSight", "CubeX", "CubeIntel"])
 
   const resetFromInitial = () => {
     setName(initialValue?.name ?? "")
+    setDescription(initialValue?.description ?? "")
     setSector(initialValue?.sector ?? "Banking")
-    setRegion(initialValue?.region ?? "GCC")
-    setVisibility(initialValue?.visibility ?? "Private")
-    setReportFrequency(initialValue?.reportFrequency ?? "Monthly")
-    setAlertThreshold(initialValue?.alertThreshold ?? "Critical+High")
+    setCountries(initialValue?.countries ?? [])
+    setSubscriptionTag(initialValue?.subscriptionTag ?? "")
     setPlatforms(initialValue?.platforms ?? ["CubeSight", "CubeX", "CubeIntel"])
+  }
+
+  const handleOpenChange = (nextOpen: boolean) => {
+    if (!nextOpen) resetFromInitial()
+    onOpenChange(nextOpen)
   }
 
   const togglePlatform = (platform: Platform) => {
@@ -207,31 +128,36 @@ function CollectionFormDialog({
     )
   }
 
-  const handleOpenChange = (nextOpen: boolean) => {
-    if (!nextOpen) resetFromInitial()
-    onOpenChange(nextOpen)
-  }
-
   const handleSave = () => {
-    const base = initialValue ?? {
-      id: `${name.toLowerCase().replace(/[^a-z0-9]+/g, "-")}-${Date.now()}`,
-      entities: 0,
-      openAlerts: 0,
-      avgCompositeScore: 0,
-      riskLevel: "LOW" as RiskLevel,
-      lastUpdated: "just now",
-    }
+    const base =
+      initialValue ??
+      ({
+        id: `${name.toLowerCase().replace(/[^a-z0-9]+/g, "-")}-${Date.now()}`,
+        entityCount: 0,
+        totalIncidents: 0,
+        totalAssets: 0,
+        lastSynced: "Pending first sync",
+        subscriptionTag: "",
+        assignedUsers: { view: 0, manage: 0 },
+        syncStatus: [],
+        auditLog: [],
+      } satisfies Omit<CollectionRecord, "name" | "description" | "sector" | "countries" | "platforms">)
+
+    const nextPlatforms = platforms.length > 0 ? platforms : ["CubeSight"]
 
     onSave({
       ...base,
       name: name.trim() || "Untitled Collection",
+      description: description.trim(),
       sector,
-      region,
-      visibility,
-      reportFrequency,
-      alertThreshold,
-      platforms: platforms.length > 0 ? platforms : ["CubeSight"],
-      lastUpdated: "just now",
+      countries,
+      platforms: nextPlatforms,
+      subscriptionTag: subscriptionTag.trim() || "Unlinked subscription",
+      lastSynced: initialValue?.lastSynced ?? "Pending first sync",
+      syncStatus:
+        initialValue?.syncStatus.length
+          ? initialValue.syncStatus.filter((item) => nextPlatforms.includes(item.platform))
+          : nextPlatforms.map((platform) => ({ platform, lastSynced: "Pending first sync" })),
     })
 
     handleOpenChange(false)
@@ -243,7 +169,7 @@ function CollectionFormDialog({
         <DialogHeader>
           <DialogTitle>{mode === "create" ? "New Collection" : "Edit Collection"}</DialogTitle>
           <DialogDescription>
-            Configure the collection identity, platform coverage, and reporting settings.
+            This is the listing-page scaffold for collection management. The full 4-step wizard can replace this later.
           </DialogDescription>
         </DialogHeader>
 
@@ -254,70 +180,54 @@ function CollectionFormDialog({
               <Input value={name} onChange={(event) => setName(event.target.value)} placeholder="Enter collection name" />
             </div>
             <div className="space-y-2">
-              <label className="text-sm font-medium text-foreground">Region</label>
-              <Input value={region} onChange={(event) => setRegion(event.target.value)} placeholder="GCC" />
-            </div>
-          </div>
-
-          <div className="grid gap-4 sm:grid-cols-3">
-            <div className="space-y-2">
               <label className="text-sm font-medium text-foreground">Sector</label>
               <Select value={sector} onValueChange={(value) => setSector(value as Sector)}>
                 <SelectTrigger className="w-full">
                   <SelectValue placeholder="Select sector" />
                 </SelectTrigger>
                 <SelectContent>
-                  {sectorOptions.filter((value) => value !== "All").map((value) => (
-                    <SelectItem key={value} value={value}>
-                      {value}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-            <div className="space-y-2">
-              <label className="text-sm font-medium text-foreground">Visibility</label>
-              <Select value={visibility} onValueChange={(value) => setVisibility(value as Visibility)}>
-                <SelectTrigger className="w-full">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="Private">Private</SelectItem>
-                  <SelectItem value="Shared">Shared</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-            <div className="space-y-2">
-              <label className="text-sm font-medium text-foreground">Report Frequency</label>
-              <Select value={reportFrequency} onValueChange={(value) => setReportFrequency(value as CollectionRecord["reportFrequency"])}>
-                <SelectTrigger className="w-full">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="Weekly">Weekly</SelectItem>
-                  <SelectItem value="Monthly">Monthly</SelectItem>
-                  <SelectItem value="Quarterly">Quarterly</SelectItem>
+                  {sectorOptions
+                    .filter((value) => value !== "All")
+                    .map((value) => (
+                      <SelectItem key={value} value={value}>
+                        {value}
+                      </SelectItem>
+                    ))}
                 </SelectContent>
               </Select>
             </div>
           </div>
 
           <div className="space-y-2">
-            <label className="text-sm font-medium text-foreground">Alert Threshold</label>
-            <Select value={alertThreshold} onValueChange={(value) => setAlertThreshold(value as CollectionRecord["alertThreshold"])}>
-              <SelectTrigger className="w-full">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="All">All</SelectItem>
-                <SelectItem value="Critical+High">Critical + High</SelectItem>
-                <SelectItem value="Critical">Critical only</SelectItem>
-              </SelectContent>
-            </Select>
+            <label className="text-sm font-medium text-foreground">Description</label>
+            <Input
+              value={description}
+              onChange={(event) => setDescription(event.target.value)}
+              placeholder="Optional description"
+            />
+          </div>
+
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div className="space-y-2">
+              <label className="text-sm font-medium text-foreground">Countries</label>
+              <CountryMultiSelect
+                selectedCountries={countries}
+                onChange={setCountries}
+                placeholder="Select countries..."
+              />
+            </div>
+            <div className="space-y-2">
+              <label className="text-sm font-medium text-foreground">Subscription Tag</label>
+              <Input
+                value={subscriptionTag}
+                onChange={(event) => setSubscriptionTag(event.target.value)}
+                placeholder="Linked subscription"
+              />
+            </div>
           </div>
 
           <div className="space-y-3">
-            <label className="text-sm font-medium text-foreground">Platforms</label>
+            <label className="text-sm font-medium text-foreground">Platform Scope</label>
             <div className="grid gap-3 sm:grid-cols-3">
               {allPlatforms.map((platform) => {
                 const active = platforms.includes(platform)
@@ -328,7 +238,9 @@ function CollectionFormDialog({
                     onClick={() => togglePlatform(platform)}
                     className={cn(
                       "rounded-xl border p-4 text-left transition-colors",
-                      active ? platformStyles[platform] : "border-border bg-muted/20 text-muted-foreground hover:bg-muted/30",
+                      active
+                        ? platformStyles[platform]
+                        : "border-border bg-muted/20 text-muted-foreground hover:bg-muted/30",
                     )}
                   >
                     <div className="mb-2 flex items-center justify-between">
@@ -340,10 +252,10 @@ function CollectionFormDialog({
                     </div>
                     <p className="text-xs opacity-80">
                       {platform === "CubeSight"
-                        ? "Attack surface and vulnerability coverage"
+                        ? "Attack surface coverage"
                         : platform === "CubeX"
-                          ? "Brand abuse and phishing coverage"
-                          : "Threat intelligence and leak visibility"}
+                          ? "Brand abuse coverage"
+                          : "Threat intelligence coverage"}
                     </p>
                   </button>
                 )
@@ -363,7 +275,7 @@ function CollectionFormDialog({
   )
 }
 
-function DeleteCollectionDialog({
+function ArchiveCollectionDialog({
   target,
   onConfirm,
   onOpenChange,
@@ -376,9 +288,11 @@ function DeleteCollectionDialog({
     <Dialog open={!!target} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
-          <DialogTitle>Delete Collection</DialogTitle>
+          <DialogTitle>Archive Collection</DialogTitle>
           <DialogDescription>
-            {target ? `Are you sure you want to delete ${target.name}? This action cannot be undone.` : ""}
+            {target
+              ? `Archive ${target.name}? Internal users can restore this later once real backend support is available.`
+              : ""}
           </DialogDescription>
         </DialogHeader>
         <DialogFooter>
@@ -386,7 +300,7 @@ function DeleteCollectionDialog({
             Cancel
           </Button>
           <Button variant="destructive" onClick={onConfirm}>
-            Delete
+            Archive
           </Button>
         </DialogFooter>
       </DialogContent>
@@ -398,14 +312,14 @@ function CollectionDetailsSheet({
   collection,
   open,
   onOpenChange,
+  isInternal,
   onEdit,
-  onSetActive,
 }: {
   collection: CollectionRecord | null
   open: boolean
   onOpenChange: (open: boolean) => void
+  isInternal: boolean
   onEdit: () => void
-  onSetActive: () => void
 }) {
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
@@ -419,21 +333,18 @@ function CollectionDetailsSheet({
                 </div>
                 <div>
                   <SheetTitle>{collection.name}</SheetTitle>
-                  <SheetDescription>
-                    {collection.sector} · {collection.region}
-                  </SheetDescription>
+                  <p className="text-sm text-muted-foreground">{collection.description || collection.sector}</p>
                 </div>
               </div>
             </SheetHeader>
 
             <div className="flex-1 space-y-6 overflow-auto px-4 pb-4">
               <div className="flex flex-wrap gap-2">
-                <Badge className={riskStyles(collection.riskLevel)} variant="outline">
-                  {collection.riskLevel}
-                </Badge>
-                <Badge variant="outline">{collection.visibility}</Badge>
+                <Badge variant="outline">{collection.sector}</Badge>
+                <Badge variant="outline">{collection.subscriptionTag}</Badge>
                 {collection.platforms.map((platform) => (
                   <Badge key={platform} variant="outline" className={platformStyles[platform]}>
+                    {platformIcon(platform)}
                     {platform}
                   </Badge>
                 ))}
@@ -442,21 +353,21 @@ function CollectionDetailsSheet({
               <div className="grid gap-3 sm:grid-cols-3">
                 <Card className="py-4">
                   <CardContent className="px-4">
-                    <p className="text-xs text-muted-foreground">Entities</p>
-                    <p className="mt-1 text-2xl font-semibold text-foreground">{collection.entities}</p>
+                    <p className="text-xs text-muted-foreground">Entities Monitored</p>
+                    <p className="mt-1 text-2xl font-semibold text-foreground">{collection.entityCount}</p>
                   </CardContent>
                 </Card>
                 <Card className="py-4">
                   <CardContent className="px-4">
-                    <p className="text-xs text-muted-foreground">Open Alerts</p>
-                    <p className="mt-1 text-2xl font-semibold text-rose-500">{collection.openAlerts}</p>
+                    <p className="text-xs text-muted-foreground">Total Incidents</p>
+                    <p className="mt-1 text-2xl font-semibold text-foreground">{collection.totalIncidents}</p>
                   </CardContent>
                 </Card>
                 <Card className="py-4">
                   <CardContent className="px-4">
-                    <p className="text-xs text-muted-foreground">Risk Score</p>
-                    <p className={cn("mt-1 text-2xl font-semibold", scoreText(collection.avgCompositeScore))}>
-                      {collection.avgCompositeScore}
+                    <p className="text-xs text-muted-foreground">Total Assets</p>
+                    <p className="mt-1 text-2xl font-semibold text-foreground">
+                      {collection.totalAssets.toLocaleString()}
                     </p>
                   </CardContent>
                 </Card>
@@ -464,47 +375,96 @@ function CollectionDetailsSheet({
 
               <Card>
                 <CardHeader>
-                  <CardTitle className="text-base">Collection Settings</CardTitle>
+                  <CardTitle className="text-base">Scope</CardTitle>
+                </CardHeader>
+                <CardContent className="space-y-4 text-sm">
+                  <div>
+                    <p className="mb-2 text-xs uppercase tracking-wide text-muted-foreground">Countries</p>
+                    <div className="flex flex-wrap gap-2">
+                      {collection.countries.map((country) => (
+                        <Badge key={country} variant="secondary">
+                          {country}
+                        </Badge>
+                      ))}
+                    </div>
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <span className="text-muted-foreground">Last Synced</span>
+                    <span className="font-medium text-foreground">{collection.lastSynced}</span>
+                  </div>
+                </CardContent>
+              </Card>
+
+              <Card>
+                <CardHeader>
+                  <CardTitle className="text-base">Access & Subscription</CardTitle>
                 </CardHeader>
                 <CardContent className="space-y-3 text-sm">
                   <div className="flex items-center justify-between">
-                    <span className="text-muted-foreground">Sector</span>
-                    <span className="font-medium text-foreground">{collection.sector}</span>
+                    <span className="text-muted-foreground">Assigned Users</span>
+                    <span className="font-medium text-foreground">{totalAssignedUsers(collection)}</span>
                   </div>
                   <div className="flex items-center justify-between">
-                    <span className="text-muted-foreground">Region</span>
-                    <span className="font-medium text-foreground">{collection.region}</span>
+                    <span className="text-muted-foreground">Manage Access</span>
+                    <span className="font-medium text-foreground">{collection.assignedUsers.manage}</span>
                   </div>
                   <div className="flex items-center justify-between">
-                    <span className="text-muted-foreground">Visibility</span>
-                    <span className="font-medium text-foreground">{collection.visibility}</span>
+                    <span className="text-muted-foreground">View Access</span>
+                    <span className="font-medium text-foreground">{collection.assignedUsers.view}</span>
                   </div>
                   <div className="flex items-center justify-between">
-                    <span className="text-muted-foreground">Alert Threshold</span>
-                    <span className="font-medium text-foreground">{collection.alertThreshold}</span>
+                    <span className="text-muted-foreground">Subscription Tag</span>
+                    <span className="font-medium text-foreground">{collection.subscriptionTag}</span>
                   </div>
-                  <div className="flex items-center justify-between">
-                    <span className="text-muted-foreground">Report Frequency</span>
-                    <span className="font-medium text-foreground">{collection.reportFrequency}</span>
-                  </div>
-                  <div className="flex items-center justify-between">
-                    <span className="text-muted-foreground">Last Updated</span>
-                    <span className="font-medium text-foreground">{collection.lastUpdated}</span>
-                  </div>
+                </CardContent>
+              </Card>
+
+              <Card>
+                <CardHeader>
+                  <CardTitle className="text-base">Platform Sync</CardTitle>
+                </CardHeader>
+                <CardContent className="space-y-3 text-sm">
+                  {collection.syncStatus.map((item) => (
+                    <div key={item.platform} className="flex items-center justify-between rounded-lg border bg-muted/20 p-3">
+                      <div className="flex items-center gap-2">
+                        {platformIcon(item.platform)}
+                        <span className="font-medium text-foreground">{item.platform}</span>
+                      </div>
+                      <span className="text-muted-foreground">{item.lastSynced}</span>
+                    </div>
+                  ))}
+                </CardContent>
+              </Card>
+
+              <Card>
+                <CardHeader>
+                  <CardTitle className="text-base">Audit Log</CardTitle>
+                </CardHeader>
+                <CardContent className="space-y-3 text-sm">
+                  {collection.auditLog.map((item) => (
+                    <div key={`${item.action}-${item.timestamp}`} className="rounded-lg border bg-muted/20 p-3">
+                      <p className="font-medium text-foreground">{item.action}</p>
+                      <div className="mt-1 flex items-center justify-between text-xs text-muted-foreground">
+                        <span>{item.actor}</span>
+                        <span>{item.timestamp}</span>
+                      </div>
+                    </div>
+                  ))}
                 </CardContent>
               </Card>
             </div>
 
             <SheetFooter className="border-t">
               <div className="flex w-full flex-col gap-2 sm:flex-row sm:justify-end">
-                <Button variant="outline" onClick={onEdit}>
-                  <Pencil className="h-4 w-4" />
-                  Edit
+                <Button asChild variant="outline">
+                  <Link href={`/cubevision/collections/${collection.id}`}>Open Detail Page</Link>
                 </Button>
-                <Button onClick={onSetActive}>
-                  <CheckCircle2 className="h-4 w-4" />
-                  Set Active
-                </Button>
+                {isInternal && (
+                  <Button variant="outline" onClick={onEdit}>
+                    <Pencil className="h-4 w-4" />
+                    Edit
+                  </Button>
+                )}
               </div>
             </SheetFooter>
           </>
@@ -516,42 +476,68 @@ function CollectionDetailsSheet({
 
 function CollectionCard({
   collection,
-  isActive,
-  onSetActive,
-  onViewDetails,
+  isInternal,
+  onOpenDetails,
   onEdit,
-  onDelete,
+  onArchive,
 }: {
   collection: CollectionRecord
-  isActive: boolean
-  onSetActive: () => void
-  onViewDetails: () => void
+  isInternal: boolean
+  onOpenDetails: () => void
   onEdit: () => void
-  onDelete: () => void
+  onArchive: () => void
 }) {
   return (
-    <Card className={cn("border-border/70 transition-colors hover:border-primary/30", isActive && "border-primary/50")}>
+    <Card
+      className="cursor-pointer border-border/70 transition-colors hover:border-primary/30"
+      onClick={onOpenDetails}
+    >
       <CardContent className="space-y-4 p-5">
         <div className="flex items-start gap-3">
           <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border bg-muted/30 font-semibold text-foreground">
             {collectionInitials(collection.name)}
           </div>
           <div className="min-w-0 flex-1">
-            <div className="mb-1 flex items-center gap-2">
-              <p className="truncate text-sm font-semibold text-foreground">{collection.name}</p>
-              {isActive && (
-                <Badge variant="outline" className="border-primary/30 bg-primary/10 text-primary">
-                  Active
-                </Badge>
-              )}
-            </div>
-            <p className="text-xs text-muted-foreground">
-              {collection.sector} · {collection.region}
-            </p>
+            <p className="truncate text-sm font-semibold text-foreground">{collection.name}</p>
+            <p className="mt-1 text-xs text-muted-foreground">{collection.sector}</p>
           </div>
-          <Badge variant="outline" className={riskStyles(collection.riskLevel)}>
-            {collection.riskLevel}
-          </Badge>
+          {isInternal && (
+            <div className="flex items-center gap-1" onClick={(event) => event.stopPropagation()}>
+              <Button variant="ghost" size="icon-sm" onClick={onEdit} aria-label={`Edit ${collection.name}`}>
+                <Pencil className="h-4 w-4" />
+              </Button>
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button variant="ghost" size="icon-sm" aria-label={`More actions for ${collection.name}`}>
+                    <MoreHorizontal className="h-4 w-4" />
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end">
+                  <DropdownMenuItem onClick={onOpenDetails}>
+                    <Users className="h-4 w-4" />
+                    Assign Users
+                  </DropdownMenuItem>
+                  <DropdownMenuItem onClick={onEdit}>
+                    <Pencil className="h-4 w-4" />
+                    Edit
+                  </DropdownMenuItem>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem variant="destructive" onClick={onArchive}>
+                    <Archive className="h-4 w-4" />
+                    Archive
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            </div>
+          )}
+        </div>
+
+        <div className="flex flex-wrap gap-2">
+          {collection.countries.map((country) => (
+            <Badge key={country} variant="secondary">
+              {country}
+            </Badge>
+          ))}
         </div>
 
         <div className="flex flex-wrap gap-2">
@@ -566,40 +552,35 @@ function CollectionCard({
         <div className="grid grid-cols-3 gap-2">
           <div className="rounded-lg border bg-muted/20 p-3 text-center">
             <p className="text-[11px] uppercase tracking-wide text-muted-foreground">Entities</p>
-            <p className="mt-1 text-lg font-semibold text-foreground">{collection.entities}</p>
+            <p className="mt-1 text-lg font-semibold text-foreground">{collection.entityCount}</p>
           </div>
           <div className="rounded-lg border bg-muted/20 p-3 text-center">
-            <p className="text-[11px] uppercase tracking-wide text-muted-foreground">Alerts</p>
-            <p className="mt-1 text-lg font-semibold text-rose-500">{collection.openAlerts}</p>
+            <p className="text-[11px] uppercase tracking-wide text-muted-foreground">Incidents</p>
+            <p className="mt-1 text-lg font-semibold text-foreground">{collection.totalIncidents}</p>
           </div>
           <div className="rounded-lg border bg-muted/20 p-3 text-center">
-            <p className="text-[11px] uppercase tracking-wide text-muted-foreground">Risk</p>
-            <p className={cn("mt-1 text-lg font-semibold", scoreText(collection.avgCompositeScore))}>
-              {collection.avgCompositeScore}
-            </p>
+            <p className="text-[11px] uppercase tracking-wide text-muted-foreground">Assets</p>
+            <p className="mt-1 text-lg font-semibold text-foreground">{collection.totalAssets.toLocaleString()}</p>
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
-          {!isActive ? (
-            <Button variant="outline" size="sm" onClick={onSetActive}>
-              <CheckCircle2 className="h-4 w-4" />
-              Set Active
-            </Button>
-          ) : (
-            <span className="text-xs text-muted-foreground">Updated {collection.lastUpdated}</span>
-          )}
-          <Button variant="ghost" size="sm" onClick={onViewDetails}>
-            View Details
-          </Button>
-          <div className="ml-auto flex items-center gap-1">
-            <Button variant="ghost" size="icon-sm" onClick={onEdit} aria-label={`Edit ${collection.name}`}>
-              <Pencil className="h-4 w-4" />
-            </Button>
-            <Button variant="ghost" size="icon-sm" className="text-destructive" onClick={onDelete} aria-label={`Delete ${collection.name}`}>
-              <Trash2 className="h-4 w-4" />
-            </Button>
+        <div className="grid gap-3 text-xs text-muted-foreground sm:grid-cols-2">
+          <div className="rounded-lg border bg-muted/20 p-3">
+            <p className="uppercase tracking-wide">Last Synced</p>
+            <p className="mt-1 text-sm font-medium text-foreground">{collection.lastSynced}</p>
           </div>
+          <div className="rounded-lg border bg-muted/20 p-3">
+            <p className="uppercase tracking-wide">Subscription</p>
+            <p className="mt-1 text-sm font-medium text-foreground">{collection.subscriptionTag}</p>
+          </div>
+        </div>
+
+        <div className="flex items-center justify-between rounded-lg border bg-muted/10 px-3 py-2 text-xs text-muted-foreground">
+          <span className="flex items-center gap-2">
+            <Users className="h-3.5 w-3.5" />
+            {totalAssignedUsers(collection)} users assigned
+          </span>
+          <span>Open details</span>
         </div>
       </CardContent>
     </Card>
@@ -607,49 +588,56 @@ function CollectionCard({
 }
 
 export default function CubeVisionCollectionsPage() {
-  const { selectedOrganizations } = useCubeVisionUI()
+  const { isInternal } = usePermissions()
   const [collections, setCollections] = useState(initialCollections)
-  const [activeCollectionId, setActiveCollectionId] = useState(initialCollections[0]?.id ?? "")
+  const [hasHydratedCollections, setHasHydratedCollections] = useState(false)
   const [search, setSearch] = useState("")
   const [sectorFilter, setSectorFilter] = useState<"All" | Sector>("All")
-  const [sortKey, setSortKey] = useState<"risk" | "alerts" | "name">("risk")
-  const [createOpen, setCreateOpen] = useState(false)
+  const [countryFilter, setCountryFilter] = useState("All")
   const [editTarget, setEditTarget] = useState<CollectionRecord | null>(null)
-  const [deleteTarget, setDeleteTarget] = useState<CollectionRecord | null>(null)
+  const [archiveTarget, setArchiveTarget] = useState<CollectionRecord | null>(null)
   const [detailTarget, setDetailTarget] = useState<CollectionRecord | null>(null)
 
-  const filteredCollections = useMemo(() => {
-    const next = collections.filter((collection) => {
-      if (sectorFilter !== "All" && collection.sector !== sectorFilter) return false
-      if (search.trim() && !collection.name.toLowerCase().includes(search.trim().toLowerCase())) return false
-      return true
-    })
+  useEffect(() => {
+    if (typeof window === "undefined") return
+    setCollections(getCubeVisionCollectionsFromStorage())
+    setHasHydratedCollections(true)
+  }, [])
 
-    return next.sort((a, b) => {
-      if (sortKey === "name") return a.name.localeCompare(b.name)
-      if (sortKey === "alerts") return b.openAlerts - a.openAlerts
-      return b.avgCompositeScore - a.avgCompositeScore
-    })
-  }, [collections, sectorFilter, search, sortKey])
+  useEffect(() => {
+    if (typeof window === "undefined") return
+    if (!hasHydratedCollections) return
+    persistCubeVisionCollections(collections)
+  }, [collections, hasHydratedCollections])
 
-  const totalEntities = useMemo(() => collections.reduce((sum, collection) => sum + collection.entities, 0), [collections])
-  const totalAlerts = useMemo(() => collections.reduce((sum, collection) => sum + collection.openAlerts, 0), [collections])
-  const highRiskCount = useMemo(() => collections.filter((collection) => collection.riskLevel === "HIGH").length, [collections])
-  const activeCollection = useMemo(
-    () => collections.find((collection) => collection.id === activeCollectionId) ?? null,
-    [collections, activeCollectionId],
+  const availableCountries = useMemo(
+    () =>
+      Array.from(new Set(collections.flatMap((collection) => collection.countries)))
+        .sort((a, b) => a.localeCompare(b)),
+    [collections],
   )
 
-  const selectedOrgLabel = useMemo(() => {
-    if (selectedOrganizations.length === 0) return "All organizations"
-    if (selectedOrganizations.length === 1) return "1 organization selected"
-    return `${selectedOrganizations.length} organizations selected`
-  }, [selectedOrganizations])
+  const filteredCollections = useMemo(() => {
+    return collections.filter((collection) => {
+      if (sectorFilter !== "All" && collection.sector !== sectorFilter) return false
+      if (countryFilter !== "All" && !collection.countries.includes(countryFilter)) return false
 
-  const handleCreate = (collection: CollectionRecord) => {
-    setCollections((current) => [collection, ...current])
-    setActiveCollectionId(collection.id)
-  }
+      if (!search.trim()) return true
+
+      const query = search.trim().toLowerCase()
+      return (
+        collection.name.toLowerCase().includes(query) ||
+        collection.description.toLowerCase().includes(query) ||
+        collection.subscriptionTag.toLowerCase().includes(query) ||
+        collection.countries.some((country) => country.toLowerCase().includes(query))
+      )
+    })
+  }, [collections, countryFilter, search, sectorFilter])
+
+  const totalEntities = useMemo(
+    () => collections.reduce((sum, collection) => sum + collection.entityCount, 0),
+    [collections],
+  )
 
   const handleEdit = (updatedCollection: CollectionRecord) => {
     setCollections((current) =>
@@ -659,15 +647,11 @@ export default function CubeVisionCollectionsPage() {
     setDetailTarget(updatedCollection)
   }
 
-  const handleDelete = () => {
-    if (!deleteTarget) return
-    setCollections((current) => current.filter((collection) => collection.id !== deleteTarget.id))
-    if (activeCollectionId === deleteTarget.id) {
-      const nextActive = collections.find((collection) => collection.id !== deleteTarget.id)
-      if (nextActive) setActiveCollectionId(nextActive.id)
-    }
-    setDeleteTarget(null)
-    setDetailTarget(null)
+  const handleArchive = () => {
+    if (!archiveTarget) return
+    setCollections((current) => current.filter((collection) => collection.id !== archiveTarget.id))
+    setArchiveTarget(null)
+    if (detailTarget?.id === archiveTarget.id) setDetailTarget(null)
   }
 
   return (
@@ -679,22 +663,26 @@ export default function CubeVisionCollectionsPage() {
               <Layers className="h-3.5 w-3.5" />
               Collections
             </Badge>
-            <Badge variant="outline">{selectedOrgLabel}</Badge>
           </div>
           <div>
             <h1 className="text-3xl font-semibold tracking-tight text-foreground">Collections</h1>
             <p className="text-sm text-muted-foreground">
-              Manage supervisory collections, track active scopes, and review grouped risk across monitored entities.
+              Configure regulator monitoring scopes, linked platforms, and access boundaries for CubeVISION.
             </p>
           </div>
         </div>
-        <Button onClick={() => setCreateOpen(true)}>
-          <Plus className="h-4 w-4" />
-          New Collection
-        </Button>
+
+        {isInternal && (
+          <Button asChild>
+            <Link href="/cubevision/collections/new">
+            <Plus className="h-4 w-4" />
+            New Collection
+            </Link>
+          </Button>
+        )}
       </div>
 
-      <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
+      <div className="grid gap-4 md:grid-cols-2">
         <Card className="border-border/70">
           <CardContent className="p-5">
             <p className="text-xs uppercase tracking-wide text-muted-foreground">Total Collections</p>
@@ -703,74 +691,50 @@ export default function CubeVisionCollectionsPage() {
         </Card>
         <Card className="border-border/70">
           <CardContent className="p-5">
-            <p className="text-xs uppercase tracking-wide text-muted-foreground">Entities Monitored</p>
+            <p className="text-xs uppercase tracking-wide text-muted-foreground">Total Entities Monitored</p>
             <p className="mt-2 text-3xl font-bold text-foreground">{totalEntities}</p>
-          </CardContent>
-        </Card>
-        <Card className="border-border/70">
-          <CardContent className="p-5">
-            <p className="text-xs uppercase tracking-wide text-muted-foreground">Open Alerts</p>
-            <p className="mt-2 text-3xl font-bold text-rose-500">{totalAlerts}</p>
-          </CardContent>
-        </Card>
-        <Card className="border-border/70">
-          <CardContent className="p-5">
-            <p className="text-xs uppercase tracking-wide text-muted-foreground">High Risk</p>
-            <p className="mt-2 text-3xl font-bold text-orange-500">{highRiskCount}</p>
           </CardContent>
         </Card>
       </div>
 
       <Card className="border-border/70">
-        <CardContent className="flex flex-col gap-4 p-4 lg:flex-row lg:items-center">
-          <div className="flex flex-wrap gap-2">
-            {sectorOptions.map((sector) => (
-              <Button
-                key={sector}
-                variant={sectorFilter === sector ? "secondary" : "outline"}
-                size="sm"
-                onClick={() => setSectorFilter(sector)}
-              >
-                {sector}
-              </Button>
-            ))}
+        <CardContent className="flex flex-col gap-3 p-4 lg:flex-row lg:items-center">
+          <div className="relative min-w-[240px] flex-1">
+            <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+            <Input
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+              className="pl-9"
+              placeholder="Search collections..."
+            />
           </div>
-          <div className="lg:ml-auto flex flex-col gap-3 sm:flex-row sm:items-center">
-            <div className="relative min-w-[240px]">
-              <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-              <Input value={search} onChange={(event) => setSearch(event.target.value)} className="pl-9" placeholder="Search collections..." />
-            </div>
-            <Select value={sortKey} onValueChange={(value) => setSortKey(value as "risk" | "alerts" | "name")}>
-              <SelectTrigger className="w-full sm:w-[160px]">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="risk">Risk Score</SelectItem>
-                <SelectItem value="alerts">Open Alerts</SelectItem>
-                <SelectItem value="name">Name</SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
+          <Select value={sectorFilter} onValueChange={(value) => setSectorFilter(value as "All" | Sector)}>
+            <SelectTrigger className="w-full lg:w-[220px]">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {sectorOptions.map((sector) => (
+                <SelectItem key={sector} value={sector}>
+                  {sector}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          <Select value={countryFilter} onValueChange={setCountryFilter}>
+            <SelectTrigger className="w-full lg:w-[220px]">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="All">All Countries</SelectItem>
+              {availableCountries.map((country) => (
+                <SelectItem key={country} value={country}>
+                  {country}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
         </CardContent>
       </Card>
-
-      {activeCollection && (
-        <Card className="border-primary/20 bg-primary/5">
-          <CardContent className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-primary/20 bg-primary/10 font-semibold text-primary">
-              {collectionInitials(activeCollection.name)}
-            </div>
-            <div className="space-y-1">
-              <p className="text-sm font-medium text-foreground">
-                Active collection: <span className="text-primary">{activeCollection.name}</span>
-              </p>
-              <p className="text-xs text-muted-foreground">
-                Current CubeVISION dashboards and future workflows are scoped to this collection.
-              </p>
-            </div>
-          </CardContent>
-        </Card>
-      )}
 
       {filteredCollections.length === 0 ? (
         <Card className="border-dashed">
@@ -778,7 +742,7 @@ export default function CubeVisionCollectionsPage() {
             <Building2 className="h-10 w-10 text-muted-foreground" />
             <div>
               <p className="text-sm font-medium text-foreground">No collections found</p>
-              <p className="text-xs text-muted-foreground">Try a different sector filter or search term.</p>
+              <p className="text-xs text-muted-foreground">Try a different search, sector, or country filter.</p>
             </div>
           </CardContent>
         </Card>
@@ -788,38 +752,40 @@ export default function CubeVisionCollectionsPage() {
             <CollectionCard
               key={collection.id}
               collection={collection}
-              isActive={collection.id === activeCollectionId}
-              onSetActive={() => setActiveCollectionId(collection.id)}
-              onViewDetails={() => setDetailTarget(collection)}
+              isInternal={isInternal}
+              onOpenDetails={() => setDetailTarget(collection)}
               onEdit={() => setEditTarget(collection)}
-              onDelete={() => setDeleteTarget(collection)}
+              onArchive={() => setArchiveTarget(collection)}
             />
           ))}
         </div>
       )}
 
-      <CollectionFormDialog open={createOpen} onOpenChange={setCreateOpen} mode="create" onSave={handleCreate} />
-      <CollectionFormDialog
-        open={!!editTarget}
-        onOpenChange={(open) => !open && setEditTarget(null)}
-        mode="edit"
-        initialValue={editTarget}
-        onSave={handleEdit}
-      />
-      <DeleteCollectionDialog target={deleteTarget} onConfirm={handleDelete} onOpenChange={(open) => !open && setDeleteTarget(null)} />
+      {isInternal && (
+        <>
+          <CollectionFormDialog
+            open={!!editTarget}
+            onOpenChange={(open) => !open && setEditTarget(null)}
+            mode="edit"
+            initialValue={editTarget}
+            onSave={handleEdit}
+          />
+          <ArchiveCollectionDialog
+            target={archiveTarget}
+            onConfirm={handleArchive}
+            onOpenChange={(open) => !open && setArchiveTarget(null)}
+          />
+        </>
+      )}
+
       <CollectionDetailsSheet
         collection={detailTarget}
         open={!!detailTarget}
         onOpenChange={(open) => !open && setDetailTarget(null)}
+        isInternal={isInternal}
         onEdit={() => {
           setEditTarget(detailTarget)
           setDetailTarget(null)
-        }}
-        onSetActive={() => {
-          if (detailTarget) {
-            setActiveCollectionId(detailTarget.id)
-            setDetailTarget(null)
-          }
         }}
       />
     </div>
