@@ -23,16 +23,12 @@ import { apiClient } from "@/lib/api-client"
 import { useNotificationInbox } from "@/hooks/use-notification-inbox"
 import { useNotificationMeOrganizations } from "@/hooks/use-notification-me-organizations"
 import { getMessageForNotification, getNotificationSubjectTitle } from "@/lib/notification-message"
+import { resolveNotificationHref } from "@/lib/notification-link"
 import { cn } from "@/lib/utils"
 
 const POPOVER_MAX_ITEMS = 15
 const POPOVER_FETCH_LIMIT = 50
 const NOTIFICATIONS_PAGE_INBOX_TAB = "/global-settings/notifications?tab=inbox"
-
-function resolveNotificationHref(item: NotificationItem): string | null {
-  const href = item.deepLink ?? item.subjectIdOrUrl
-  return href && href.startsWith("/") ? href : null
-}
 
 export function NotificationInboxPopover() {
   const dispatch = useAppDispatch()
@@ -205,7 +201,12 @@ function PopoverNotificationRow({
           )}
           {href && (
             <Button variant="link" size="sm" className="h-auto px-0 pt-1 text-xs" asChild>
-              <Link href={href}>
+              <Link
+                href={href}
+                onClick={() => {
+                  if (!item.read) onMarkRead()
+                }}
+              >
                 Open notification
               </Link>
             </Button>
