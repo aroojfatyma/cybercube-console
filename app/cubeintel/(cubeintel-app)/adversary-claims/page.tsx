@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
 import { Input } from "@/components/ui/input"
 import { Checkbox } from "@/components/ui/checkbox"
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import {
   Select,
   SelectContent,
@@ -14,11 +15,12 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select"
-import { Search, Loader2, X, LayoutGrid, Table, Edit, Trash2, Sparkles, Upload, FileSpreadsheet } from "lucide-react"
+import { Search, Loader2, X, LayoutGrid, Table, Edit, Trash2, Sparkles, Upload, FileSpreadsheet, ChevronDown, ChevronUp, Check, Calendar } from "lucide-react"
 import { format } from "date-fns"
 import { CubeIntelPageHeader } from "@/components/cubeintel-page-header"
 import { ActiveFilters } from "@/components/ui/active-filters"
 import { Pagination } from "@/components/ui/pagination-simple"
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible"
 import { usePermissions } from "@/hooks/use-permissions"
 import { cn, fetchWithAuth, getAuthToken } from "@/lib/utils"
 
@@ -115,6 +117,222 @@ const CLAIM_CATEGORIES = [
   "Alert",
 ] as const
 
+type DateFilterMode = "all" | "last7" | "last30" | "last90" | "last365" | "custom"
+
+function getDateFilterLabel(mode: DateFilterMode) {
+  switch (mode) {
+    case "last7":
+      return "Last 7 days"
+    case "last30":
+      return "Last 30 days"
+    case "last90":
+      return "Last 90 days"
+    case "last365":
+      return "Last year"
+    case "custom":
+      return "Custom range"
+    default:
+      return "All dates"
+  }
+}
+
+function resolvePublishedDateRange(
+  mode: DateFilterMode,
+  customStartDate: string,
+  customEndDate: string
+) {
+  if (mode === "all") {
+    return { start: "", end: "" }
+  }
+
+  if (mode === "custom") {
+    return { start: customStartDate, end: customEndDate }
+  }
+
+  const now = new Date()
+  const formatDate = (date: Date) => date.toISOString().slice(0, 10)
+  const start = new Date(now)
+
+  if (mode === "last7") {
+    start.setDate(now.getDate() - 7)
+  } else if (mode === "last30") {
+    start.setDate(now.getDate() - 30)
+  } else if (mode === "last90") {
+    start.setDate(now.getDate() - 90)
+  } else if (mode === "last365") {
+    start.setDate(now.getDate() - 365)
+  }
+
+  return {
+    start: formatDate(start),
+    end: formatDate(now),
+  }
+}
+
+function DeferredFilterSelect({
+  label,
+  value,
+  allLabel,
+  placeholder,
+  options,
+  onValueChange,
+}: {
+  label: string
+  value: string
+  allLabel: string
+  placeholder: string
+  options: string[]
+  onValueChange: (value: string) => void
+}) {
+  const [open, setOpen] = useState(false)
+
+  const cleanedOptions = useMemo(
+    () => options.filter((option) => option && option.trim() !== ""),
+    [options]
+  )
+
+  const selectedLabel = value === "all"
+    ? allLabel
+    : cleanedOptions.find((option) => option === value) || value || placeholder
+
+  return (
+    <div className="space-y-1.5">
+      <label className="text-xs font-medium text-muted-foreground">{label}</label>
+      <Select value={value} onValueChange={onValueChange} open={open} onOpenChange={setOpen}>
+        <SelectTrigger className="w-full">
+          <span className={cn("line-clamp-1 text-left", value === "all" ? "text-muted-foreground" : "")}>
+            {selectedLabel}
+          </span>
+        </SelectTrigger>
+        <SelectContent>
+          <SelectItem value="all">{allLabel}</SelectItem>
+          {open
+            ? cleanedOptions.map((option) => (
+                <SelectItem key={option} value={option}>
+                  {option}
+                </SelectItem>
+              ))
+            : value !== "all" && (
+                <SelectItem value={value}>{selectedLabel}</SelectItem>
+              )}
+        </SelectContent>
+      </Select>
+    </div>
+  )
+}
+
+function SearchableFilterSelect({
+  label,
+  value,
+  allLabel,
+  placeholder,
+  options,
+  onValueChange,
+}: {
+  label: string
+  value: string
+  allLabel: string
+  placeholder: string
+  options: string[]
+  onValueChange: (value: string) => void
+}) {
+  const [open, setOpen] = useState(false)
+  const [query, setQuery] = useState("")
+
+  const cleanedOptions = useMemo(
+    () => Array.from(new Set(options.filter((option) => option && option.trim() !== ""))),
+    [options]
+  )
+
+  const selectedLabel = value === "all"
+    ? allLabel
+    : cleanedOptions.find((option) => option === value) || value || placeholder
+
+  const filteredOptions = useMemo(() => {
+    const normalizedQuery = query.trim().toLowerCase()
+
+    if (!normalizedQuery) {
+      return cleanedOptions
+    }
+
+    return cleanedOptions.filter((option) => option.toLowerCase().includes(normalizedQuery))
+  }, [cleanedOptions, query])
+
+  return (
+    <div className="space-y-1.5">
+      <label className="text-xs font-medium text-muted-foreground">{label}</label>
+      <Popover
+        open={open}
+        onOpenChange={(nextOpen) => {
+          setOpen(nextOpen)
+          if (!nextOpen) {
+            setQuery("")
+          }
+        }}
+      >
+        <PopoverTrigger asChild>
+          <Button
+            type="button"
+            variant="outline"
+            role="combobox"
+            aria-expanded={open}
+            className="h-9 w-full justify-between bg-transparent font-normal"
+          >
+            <span className={cn("truncate text-left", value === "all" ? "text-muted-foreground" : "")}>
+              {selectedLabel}
+            </span>
+            <ChevronDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
+          </Button>
+        </PopoverTrigger>
+        <PopoverContent className="w-[var(--radix-popover-trigger-width)] p-0" align="start">
+          <div className="border-b p-2">
+            <Input
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              placeholder={`Search ${label.toLowerCase()}...`}
+              className="h-8"
+            />
+          </div>
+          <div className="max-h-72 overflow-y-auto p-1">
+            <button
+              type="button"
+              className="hover:bg-accent hover:text-accent-foreground flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-sm text-left"
+              onClick={() => {
+                onValueChange("all")
+                setOpen(false)
+              }}
+            >
+              <Check className={cn("h-4 w-4 shrink-0", value === "all" ? "opacity-100" : "opacity-0")} />
+              <span className="truncate">{allLabel}</span>
+            </button>
+
+            {filteredOptions.map((option) => (
+              <button
+                key={option}
+                type="button"
+                className="hover:bg-accent hover:text-accent-foreground flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-sm text-left"
+                onClick={() => {
+                  onValueChange(option)
+                  setOpen(false)
+                }}
+              >
+                <Check className={cn("h-4 w-4 shrink-0", value === option ? "opacity-100" : "opacity-0")} />
+                <span className="truncate">{option}</span>
+              </button>
+            ))}
+
+            {filteredOptions.length === 0 ? (
+              <div className="px-2 py-6 text-center text-sm text-muted-foreground">
+                No {label.toLowerCase()} found.
+              </div>
+            ) : null}
+          </div>
+        </PopoverContent>
+      </Popover>
+    </div>
+  )
+}
+
 export default function AdversaryClaimsPage() {
   const { isInternal } = usePermissions()
   const [claims, setClaims] = useState<Claim[]>([])
@@ -174,10 +392,17 @@ export default function AdversaryClaimsPage() {
     keyword: "",
     category: "all",
     threatActor: "all",
-    victimKey: "all",
-    victimValue: "all",
+    dateFilterMode: "all" as DateFilterMode,
+    customStartDate: "",
+    customEndDate: "",
+    victimRegion: "all",
+    victimIndustry: "all",
+    victimName: "all",
+    victimDomain: "all",
+    country: "all",
     claimType: "all" as "all" | "manual" | "api",
   })
+  const [showAdditionalFilters, setShowAdditionalFilters] = useState(false)
   const [zoomedImage, setZoomedImage] = useState<string | null>(null)
   const [zoomLevel, setZoomLevel] = useState(1)
   const [selectedClaimIds, setSelectedClaimIds] = useState<Set<string>>(new Set())
@@ -210,6 +435,12 @@ export default function AdversaryClaimsPage() {
       setError(null)
 
       try {
+        const publishedDateRange = resolvePublishedDateRange(
+          filters.dateFilterMode,
+          filters.customStartDate,
+          filters.customEndDate
+        )
+
         const params = new URLSearchParams({
           page: pageNum.toString(),
           limit: itemsPerPage.toString(),
@@ -221,24 +452,26 @@ export default function AdversaryClaimsPage() {
         if (filters.threatActor !== "all") {
           params.append("threatActor", filters.threatActor)
         }
-        if (filters.victimKey !== "all" && filters.victimValue !== "all") {
-          switch (filters.victimKey) {
-            case "Region":
-              params.append("victimRegion", filters.victimValue)
-              break
-            case "Industry":
-              params.append("victimIndustry", filters.victimValue)
-              break
-            case "Organization":
-              params.append("victimName", filters.victimValue)
-              break
-            case "Site":
-              params.append("victimDomain", filters.victimValue)
-              break
-            case "Country":
-              params.append("country", filters.victimValue)
-              break
-          }
+        if (publishedDateRange.start) {
+          params.append("publishedDateStart", publishedDateRange.start)
+        }
+        if (publishedDateRange.end) {
+          params.append("publishedDateEnd", publishedDateRange.end)
+        }
+        if (filters.victimRegion !== "all") {
+          params.append("victimRegion", filters.victimRegion)
+        }
+        if (filters.victimIndustry !== "all") {
+          params.append("victimIndustry", filters.victimIndustry)
+        }
+        if (filters.victimName !== "all") {
+          params.append("victimName", filters.victimName)
+        }
+        if (filters.victimDomain !== "all") {
+          params.append("victimDomain", filters.victimDomain)
+        }
+        if (filters.country !== "all") {
+          params.append("country", filters.country)
         }
         if (filters.keyword) {
           params.append("keyword", filters.keyword)
@@ -305,7 +538,7 @@ export default function AdversaryClaimsPage() {
   useEffect(() => {
     setPage(1)
     setSelectedClaimIds(new Set())
-  }, [filters.category, filters.threatActor, filters.victimKey, filters.victimValue, filters.keyword, filters.claimType])
+  }, [filters.category, filters.threatActor, filters.dateFilterMode, filters.customStartDate, filters.customEndDate, filters.victimRegion, filters.victimIndustry, filters.victimName, filters.victimDomain, filters.country, filters.keyword, filters.claimType])
 
   useEffect(() => {
     setPage(1)
@@ -314,7 +547,7 @@ export default function AdversaryClaimsPage() {
   useEffect(() => {
     fetchThreatFeed(page)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [page, filters.category, filters.threatActor, filters.victimKey, filters.victimValue, filters.keyword, filters.claimType, itemsPerPage])
+  }, [page, filters.category, filters.threatActor, filters.dateFilterMode, filters.customStartDate, filters.customEndDate, filters.victimRegion, filters.victimIndustry, filters.victimName, filters.victimDomain, filters.country, filters.keyword, filters.claimType, itemsPerPage])
 
   // Load screenshots when user clicks "Load Screenshot" (same API as sample)
   const handleLoadScreenshots = async () => {
@@ -901,42 +1134,43 @@ export default function AdversaryClaimsPage() {
     }
   }
 
-  const getVictimKeyPlural = (key: string) => {
-    switch (key) {
-      case "Region":
-        return "Regions"
-      case "Industry":
-        return "Industries"
-      case "Organization":
-        return "Organizations"
-      case "Site":
-        return "Sites"
-      case "Country":
-        return "Countries"
-      case "Subregion":
-        return "Subregions"
-      default:
-        return key
-    }
-  }
-
   const uniqueThreatActors = filterOptions.threatActors
-  const uniqueVictimValues = useMemo(() => {
-    switch (filters.victimKey) {
-      case "Region":
-        return filterOptions.victimRegions
-      case "Industry":
-        return filterOptions.victimIndustries
-      case "Organization":
-        return filterOptions.victimNames
-      case "Site":
-        return filterOptions.victimDomains
-      case "Country":
-        return filterOptions.countries
-      default:
-        return []
-    }
-  }, [filters.victimKey, filterOptions])
+  const hasAdditionalFiltersActive = useMemo(
+    () =>
+      filters.victimRegion !== "all" ||
+      filters.victimIndustry !== "all" ||
+      filters.victimName !== "all" ||
+      filters.victimDomain !== "all" ||
+      filters.country !== "all",
+    [filters.victimRegion, filters.victimIndustry, filters.victimName, filters.victimDomain, filters.country]
+  )
+
+  const additionalFilterConfigs = [
+    {
+      key: "victimRegion",
+      label: "Region",
+      options: filterOptions.victimRegions,
+      allLabel: "All Regions",
+    },
+    {
+      key: "country",
+      label: "Country",
+      options: filterOptions.countries,
+      allLabel: "All Countries",
+    },
+    {
+      key: "victimIndustry",
+      label: "Industry",
+      options: filterOptions.victimIndustries,
+      allLabel: "All Industries",
+    },
+    {
+      key: "victimName",
+      label: "Organization",
+      options: filterOptions.victimNames,
+      allLabel: "All Organizations",
+    },
+  ] as const
 
   const activeFilters = []
   if (filters.category !== "all") {
@@ -955,14 +1189,39 @@ export default function AdversaryClaimsPage() {
       onRemove: () => setFilters({ ...filters, threatActor: "all" }),
     })
   }
-  if (filters.victimKey !== "all" && filters.victimValue !== "all") {
+  if (filters.dateFilterMode !== "all") {
+    const customRangeValue = filters.customStartDate && filters.customEndDate
+      ? `${filters.customStartDate} to ${filters.customEndDate}`
+      : filters.customStartDate
+        ? `From ${filters.customStartDate}`
+        : filters.customEndDate
+          ? `Until ${filters.customEndDate}`
+          : "Custom range"
+
     activeFilters.push({
-      key: "victim",
-      label: filters.victimKey,
-      value: filters.victimValue,
-      onRemove: () => setFilters({ ...filters, victimKey: "all", victimValue: "all" }),
+      key: "dateFilter",
+      label: "Date",
+      value: filters.dateFilterMode === "custom" ? customRangeValue : getDateFilterLabel(filters.dateFilterMode),
+      onRemove: () =>
+        setFilters({
+          ...filters,
+          dateFilterMode: "all",
+          customStartDate: "",
+          customEndDate: "",
+        }),
     })
   }
+  additionalFilterConfigs.forEach((filterConfig) => {
+    const value = filters[filterConfig.key]
+    if (value !== "all") {
+      activeFilters.push({
+        key: filterConfig.key,
+        label: filterConfig.label,
+        value,
+        onRemove: () => setFilters({ ...filters, [filterConfig.key]: "all" }),
+      })
+    }
+  })
   if (filters.keyword) {
     activeFilters.push({
       key: "keyword",
@@ -985,8 +1244,14 @@ export default function AdversaryClaimsPage() {
       keyword: "",
       category: "all",
       threatActor: "all",
-      victimKey: "all",
-      victimValue: "all",
+      dateFilterMode: "all",
+      customStartDate: "",
+      customEndDate: "",
+      victimRegion: "all",
+      victimIndustry: "all",
+      victimName: "all",
+      victimDomain: "all",
+      country: "all",
       claimType: "all",
     })
   }
@@ -1131,102 +1396,149 @@ export default function AdversaryClaimsPage() {
       {/* Search and Filters - full column width like Rules Lab */}
       <Card className="border-border">
         <CardContent className="p-4 space-y-4">
-          <div className="relative w-full">
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground pointer-events-none" />
-            <Input
-              placeholder="Search claims by title, content, threat actor, or victim..."
-              value={filters.keyword}
-              onChange={(e) => setFilters({ ...filters, keyword: e.target.value })}
-              className="pl-10 w-full"
-            />
+          <div className="space-y-1.5">
+            <label className="text-xs font-medium text-muted-foreground">Search</label>
+            <div className="relative w-full">
+              <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground pointer-events-none" />
+              <Input
+                placeholder="Search claims by title, content, threat actor, or victim..."
+                value={filters.keyword}
+                onChange={(e) => setFilters({ ...filters, keyword: e.target.value })}
+                className="pl-10 w-full"
+              />
+            </div>
           </div>
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-4 w-full">
-            <Select
-              value={filters.category}
-              onValueChange={(value) => setFilters({ ...filters, category: value })}
-            >
-              <SelectTrigger className="w-full">
-                <SelectValue placeholder="Category" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">All Categories</SelectItem>
-                {filterOptions.categories
-                  .filter((cat) => cat && cat.trim() !== "")
-                  .map((category) => (
-                    <SelectItem key={category} value={category}>
-                      {category}
-                    </SelectItem>
-                  ))}
-              </SelectContent>
-            </Select>
-            <Select
-              value={filters.threatActor}
-              onValueChange={(value) => setFilters({ ...filters, threatActor: value })}
-            >
-              <SelectTrigger className="w-full">
-                <SelectValue placeholder="Threat Actor" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">All Threat Actors</SelectItem>
-                {uniqueThreatActors
-                  .filter((actor) => actor && actor.trim() !== "")
-                  .map((actor) => (
-                    <SelectItem key={actor} value={actor}>
-                      {actor}
-                    </SelectItem>
-                  ))}
-              </SelectContent>
-            </Select>
-            <Select
-              value={filters.claimType}
-              onValueChange={(value: "all" | "manual" | "api") => setFilters({ ...filters, claimType: value })}
-            >
-              <SelectTrigger className="w-full">
-                <SelectValue placeholder="Claim Type" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">All</SelectItem>
-                <SelectItem value="manual">Manual</SelectItem>
-                <SelectItem value="api">API Fetched</SelectItem>
-              </SelectContent>
-            </Select>
-            <Select
-              value={filters.victimKey}
-              onValueChange={(value) => setFilters({ ...filters, victimKey: value, victimValue: "all" })}
-            >
-              <SelectTrigger className="w-full">
-                <SelectValue placeholder="Victim Filter" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">No Victim Filter</SelectItem>
-                <SelectItem value="Region">Region</SelectItem>
-                <SelectItem value="Industry">Industry</SelectItem>
-                <SelectItem value="Organization">Organization</SelectItem>
-                <SelectItem value="Site">Site</SelectItem>
-                <SelectItem value="Country">Country</SelectItem>
-              </SelectContent>
-            </Select>
-            {filters.victimKey !== "all" && (
-              <Select
-                value={filters.victimValue}
-                onValueChange={(value) => setFilters({ ...filters, victimValue: value })}
-              >
-                <SelectTrigger className="w-full">
-                  <SelectValue placeholder={`Select ${filters.victimKey}`} />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="all">All {getVictimKeyPlural(filters.victimKey)}</SelectItem>
-                  {uniqueVictimValues
-                    .filter((value: string) => value && value.trim() !== "")
-                    .map((value: string) => (
-                      <SelectItem key={value} value={value}>
-                        {value}
-                      </SelectItem>
-                    ))}
-                </SelectContent>
-              </Select>
-            )}
-          </div>
+          <Collapsible open={showAdditionalFilters} onOpenChange={setShowAdditionalFilters} className="space-y-4">
+            <div className={`grid grid-cols-1 md:grid-cols-2 ${isInternal ? "xl:grid-cols-5" : "xl:grid-cols-4"} gap-4 w-full`}>
+              <DeferredFilterSelect
+                label="Category"
+                value={filters.category}
+                allLabel="All Categories"
+                placeholder="Category"
+                options={filterOptions.categories}
+                onValueChange={(value) => setFilters({ ...filters, category: value })}
+              />
+              <DeferredFilterSelect
+                label="Threat Actor"
+                value={filters.threatActor}
+                allLabel="All Threat Actors"
+                placeholder="Threat Actor"
+                options={uniqueThreatActors}
+                onValueChange={(value) => setFilters({ ...filters, threatActor: value })}
+              />
+              {isInternal ? (
+                <DeferredFilterSelect
+                  label="Claim Type"
+                  value={filters.claimType}
+                  allLabel="All Claims"
+                  placeholder="Claim Type"
+                  options={["manual", "api"]}
+                  onValueChange={(value) => setFilters({ ...filters, claimType: value as "all" | "manual" | "api" })}
+                />
+              ) : null}
+              <div className="space-y-1.5">
+                <label className="text-xs font-medium text-muted-foreground">Date</label>
+                <Select
+                  value={filters.dateFilterMode}
+                  onValueChange={(value) =>
+                    setFilters({
+                      ...filters,
+                      dateFilterMode: value as DateFilterMode,
+                      ...(value === "custom"
+                        ? {}
+                        : {
+                            customStartDate: "",
+                            customEndDate: "",
+                          }),
+                    })
+                  }
+                >
+                  <SelectTrigger className="w-full bg-transparent">
+                    <div className="flex items-center gap-2 truncate">
+                      <Calendar className="h-4 w-4 shrink-0" />
+                      <SelectValue placeholder="Select date range">
+                        {getDateFilterLabel(filters.dateFilterMode)}
+                      </SelectValue>
+                    </div>
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="all">All dates</SelectItem>
+                    <SelectItem value="last7">Last 7 days</SelectItem>
+                    <SelectItem value="last30">Last 30 days</SelectItem>
+                    <SelectItem value="last90">Last 90 days</SelectItem>
+                    <SelectItem value="last365">Last year</SelectItem>
+                    <SelectItem value="custom">Custom range</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="space-y-1.5">
+                <label className="text-xs font-medium text-muted-foreground">Additional Filters</label>
+                <CollapsibleTrigger asChild>
+                  <Button variant="outline" className="w-full justify-between">
+                    <span>
+                      {showAdditionalFilters
+                        ? "Hide Filters"
+                        : hasAdditionalFiltersActive
+                          ? "Filters Applied"
+                          : "Show Filters"}
+                    </span>
+                    {showAdditionalFilters ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+                  </Button>
+                </CollapsibleTrigger>
+              </div>
+            </div>
+            {filters.dateFilterMode === "custom" ? (
+              <div className="rounded-lg border border-border bg-muted/20 p-4">
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  <div className="space-y-1.5">
+                    <label className="text-xs font-medium text-muted-foreground">From</label>
+                    <Input
+                      type="date"
+                      value={filters.customStartDate}
+                      onChange={(e) => setFilters({ ...filters, customStartDate: e.target.value })}
+                      className="w-full"
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <label className="text-xs font-medium text-muted-foreground">To</label>
+                    <Input
+                      type="date"
+                      value={filters.customEndDate}
+                      onChange={(e) => setFilters({ ...filters, customEndDate: e.target.value })}
+                      className="w-full"
+                    />
+                  </div>
+                </div>
+              </div>
+            ) : null}
+            <CollapsibleContent className="rounded-lg border border-border bg-muted/20 p-4">
+              <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4">
+                {additionalFilterConfigs.map((filterConfig) => (
+                  filterConfig.options.length > 250 ? (
+                    <SearchableFilterSelect
+                      key={filterConfig.key}
+                      label={filterConfig.label}
+                      value={filters[filterConfig.key]}
+                      allLabel={filterConfig.allLabel}
+                      placeholder={filterConfig.label}
+                      options={filterConfig.options}
+                      onValueChange={(value) => setFilters({ ...filters, [filterConfig.key]: value })}
+                    />
+                  ) : (
+                    <DeferredFilterSelect
+                      key={filterConfig.key}
+                      label={filterConfig.label}
+                      value={filters[filterConfig.key]}
+                      allLabel={filterConfig.allLabel}
+                      placeholder={filterConfig.label}
+                      options={filterConfig.options}
+                      onValueChange={(value) => setFilters({ ...filters, [filterConfig.key]: value })}
+                    />
+                  )
+                ))}
+              </div>
+            </CollapsibleContent>
+          </Collapsible>
           {activeFilters.length > 0 && (
             <ActiveFilters filters={activeFilters} onClearAll={handleClearAllFilters} />
           )}
