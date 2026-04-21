@@ -680,6 +680,8 @@ export default function CubeXReportsPage() {
               language,
               incidents: socialMediaReportIncidents.map((i) => ({
                 platformSource: i.platformSource,
+                platformSourceLabel: i.platformSourceLabel,
+                platformSourceIconUrl: i.platformSourceIconUrl,
                 url: i.url,
                 type: i.type,
                 severity: i.severity,
