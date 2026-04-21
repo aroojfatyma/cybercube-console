@@ -75,7 +75,6 @@ const SOON_MODULE_KEYS = new Set([
   "emerging_risks",
   "compliance",
   "risk_reports",
-  "reporting",
 ])
 
 type NavItem = {
