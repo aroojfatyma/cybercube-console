@@ -22,6 +22,7 @@ export type SocialMediaDetailedReportData = {
     label: string
     count: number
     faviconDomain?: string
+    faviconUrl?: string
   }>
   typeDistribution: { brand: number; fakeAds: number }
   severity: { critical: number; high: number; medium: number; low: number }
@@ -45,11 +46,16 @@ function escapeHtml(text: string): string {
 
 const COVER_DOTS = Array.from({ length: 64 }, () => '<div class="cover-dot"></div>').join("")
 
-function faviconImg(domain: string | undefined): string {
-  if (!domain) {
+function faviconImg(domain: string | undefined, url?: string): string {
+  const src = typeof url === "string" && url.trim().length > 0
+    ? url.trim()
+    : domain
+      ? `https://www.google.com/s2/favicons?domain=${encodeURIComponent(domain)}&sz=32`
+      : ""
+
+  if (!src) {
     return `<div class="favicon-placeholder" aria-hidden="true"></div>`
   }
-  const src = `https://www.google.com/s2/favicons?domain=${encodeURIComponent(domain)}&sz=32`
   return `<img src="${src}" alt="" class="favicon-img" />`
 }
 
@@ -149,7 +155,7 @@ function buildSocialMediaDetailedSlices(
       ? platformRows
           .map((row) => {
             const wp = maxBar > 0 ? (row.count / maxBar) * 100 : 0
-            const fav = faviconImg(row.faviconDomain)
+            const fav = faviconImg(row.faviconDomain, row.faviconUrl)
             return `
         <div class="bar-row">
           <div class="bar-label">${fav}<span>${escapeHtml(row.label)}</span></div>

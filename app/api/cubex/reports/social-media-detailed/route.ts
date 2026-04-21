@@ -7,9 +7,8 @@ import {
   isSocialMediaDetailedIncidentType,
 } from "@/lib/reports/social-media-detailed-types"
 import {
-  aggregatePlatformCounts,
-  buildPlatformBarRows,
   inferPlatformBucket,
+  getPlatformFaviconDomain,
   getPlatformLabel,
 } from "@/lib/reports/social-media-platform-buckets"
 import {
@@ -45,11 +44,20 @@ function normalizeIncidentStatus(raw: string | undefined): string {
 
 type IncidentPayload = {
   platformSource?: string
+  platformSourceLabel?: string
+  platformSourceIconUrl?: string
   url?: string
   type?: string
   severity?: string
   status?: string
   added?: string
+}
+
+type PlatformRow = {
+  label: string
+  count: number
+  faviconDomain?: string
+  faviconUrl?: string
 }
 
 /** Avoid runaway PDF generation if the client sends a huge array. */
@@ -119,6 +127,87 @@ function formatTableDate(iso: string, locale: "en" | "ar"): string {
     : d.toLocaleDateString("en-US", { year: "numeric", month: "short", day: "numeric" })
 }
 
+function normalizeOptionalText(value: string | undefined): string | undefined {
+  if (typeof value !== "string") return undefined
+  const normalized = value.trim()
+  return normalized || undefined
+}
+
+function resolveIncidentSource(
+  incident: IncidentPayload,
+  locale: "en" | "ar",
+): {
+  label: string
+  faviconDomain?: string
+  faviconUrl?: string
+  groupingKey: string
+} {
+  const platformSource = incident.platformSource || ""
+  const url = (incident.url || "").trim()
+  const backendLabel = normalizeOptionalText(incident.platformSourceLabel)
+  const backendIconUrl = normalizeOptionalText(incident.platformSourceIconUrl)
+  const bucket = inferPlatformBucket(platformSource, url)
+  const fallbackLabel = getPlatformLabel(bucket, locale)
+
+  return {
+    label: backendLabel ?? fallbackLabel,
+    faviconDomain: getPlatformFaviconDomain(bucket),
+    faviconUrl: backendIconUrl,
+    groupingKey: (backendLabel || bucket).trim().toLowerCase(),
+  }
+}
+
+function buildPlatformRows(
+  incidents: IncidentPayload[],
+  locale: "en" | "ar",
+): PlatformRow[] {
+  const grouped = new Map<string, PlatformRow & { rank: number }>()
+
+  incidents.forEach((incident, index) => {
+    const source = resolveIncidentSource(incident, locale)
+    const existing = grouped.get(source.groupingKey)
+
+    if (existing) {
+      existing.count += 1
+      if (!existing.faviconUrl && source.faviconUrl) {
+        existing.faviconUrl = source.faviconUrl
+      }
+      if (!existing.faviconDomain && source.faviconDomain) {
+        existing.faviconDomain = source.faviconDomain
+      }
+      return
+    }
+
+    grouped.set(source.groupingKey, {
+      label: source.label,
+      count: 1,
+      faviconDomain: source.faviconDomain,
+      faviconUrl: source.faviconUrl,
+      rank: index,
+    })
+  })
+
+  const sorted = [...grouped.values()].sort((a, b) => b.count - a.count || a.rank - b.rank)
+  const top5 = sorted.slice(0, 5)
+  const restSum = sorted.slice(5).reduce((sum, row) => sum + row.count, 0)
+
+  const rows: PlatformRow[] = top5.map(({ label, count, faviconDomain, faviconUrl }) => ({
+    label,
+    count,
+    faviconDomain,
+    faviconUrl,
+  }))
+
+  if (restSum > 0) {
+    rows.push({
+      label: locale === "ar" ? "أخرى" : "Others",
+      count: restSum,
+    })
+  }
+
+  return rows
+}
+
 export async function POST(request: NextRequest) {
   try {
     const body = await request.json()
@@ -176,17 +265,7 @@ export async function POST(request: NextRequest) {
       takedownCompleted: incidents.filter((i) => normalizeIncidentStatus(i.status) === "Takedown Completed").length,
     }
 
-    const platformCounts = aggregatePlatformCounts(
-      incidents.map((i) => ({
-        platformSource: i.platformSource || "",
-        url: (i.url || "").trim(),
-      })),
-    )
-    const platformRows = buildPlatformBarRows(platformCounts, locale).map((row) => ({
-      label: row.label,
-      count: row.count,
-      faviconDomain: row.faviconDomain,
-    }))
+    const platformRows = buildPlatformRows(incidents, locale)
 
     const typeDistribution = {
       brand: incidents.filter((i) => isBrandImpersonationType(i.type)).length,
@@ -207,8 +286,7 @@ export async function POST(request: NextRequest) {
         return (Number.isNaN(tb) ? 0 : tb) - (Number.isNaN(ta) ? 0 : ta)
       })
       .map((i) => {
-        const bucket = inferPlatformBucket(i.platformSource || "", (i.url || "").trim())
-        const sourceLabel = getPlatformLabel(bucket, locale)
+        const sourceLabel = resolveIncidentSource(i, locale).label
         const sevRaw = i.severity
         return {
           dateStr: formatTableDate(i.added || "", locale),
@@ -250,6 +328,7 @@ export async function POST(request: NextRequest) {
       })
       const bodyPdf = await htmlToPdfBuffer(bodyHtml, {
         waitForFonts: isArabic,
+        waitForImages: true,
         pageMargins: {
           top: "18mm",
           bottom: "36mm",

@@ -169,18 +169,17 @@ function parseDateOffset(detected: string) {
 }
 
 export default function CubeVisionBrandPage() {
-  const { selectedOrganizations } = useCubeVisionUI()
+  const { activeCollection } = useCubeVisionUI()
   const [statusFilter, setStatusFilter] = useState<IncidentStatus | "All">("All")
   const [typeFilter, setTypeFilter] = useState<IncidentType | "All">("All")
   const [dateFilter, setDateFilter] = useState("All Time")
   const [search, setSearch] = useState("")
   const [selectedCase, setSelectedCase] = useState<BrandCase | null>(null)
 
-  const selectedOrgLabel = useMemo(() => {
-    if (selectedOrganizations.length === 0) return "All organizations"
-    if (selectedOrganizations.length === 1) return "1 organization selected"
-    return `${selectedOrganizations.length} organizations selected`
-  }, [selectedOrganizations])
+  const collectionContextLabel = useMemo(
+    () => (activeCollection ? `Collection: ${activeCollection.name}` : "Collection: not selected"),
+    [activeCollection],
+  )
 
   const totals = useMemo(() => {
     const totalCases = cases.length
@@ -303,7 +302,7 @@ export default function CubeVisionBrandPage() {
               <Shield className="h-3.5 w-3.5" />
               Brand Protection
             </Badge>
-            <Badge variant="outline">{selectedOrgLabel}</Badge>
+            <Badge variant="outline">{collectionContextLabel}</Badge>
           </div>
           <div>
             <h1 className="text-3xl font-semibold tracking-tight text-foreground">Brand Protection</h1>

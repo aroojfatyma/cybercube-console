@@ -288,7 +288,7 @@ function getThreatContext(threat: ThreatRow) {
 }
 
 export default function CubeVisionThreatIntelPage() {
-  const { selectedOrganizations } = useCubeVisionUI()
+  const { activeCollection } = useCubeVisionUI()
   const [typeFilter, setTypeFilter] = useState<string>("All")
   const [attackTypeFilter, setAttackTypeFilter] = useState<string>("All")
   const [severityFilter, setSeverityFilter] = useState<string>("All")
@@ -296,11 +296,10 @@ export default function CubeVisionThreatIntelPage() {
   const [search, setSearch] = useState("")
   const [selectedThreat, setSelectedThreat] = useState<ThreatRow | null>(null)
 
-  const selectedOrgLabel = useMemo(() => {
-    if (selectedOrganizations.length === 0) return "All organizations"
-    if (selectedOrganizations.length === 1) return "1 organization selected"
-    return `${selectedOrganizations.length} organizations selected`
-  }, [selectedOrganizations])
+  const collectionContextLabel = useMemo(
+    () => (activeCollection ? `Collection: ${activeCollection.name}` : "Collection: not selected"),
+    [activeCollection],
+  )
 
   const totals = useMemo(() => {
     const credentialLeaks = orgIntel.reduce((sum, row) => sum + row.credentialLeaks, 0)
@@ -361,7 +360,7 @@ export default function CubeVisionThreatIntelPage() {
               <Zap className="h-3.5 w-3.5" />
               Threat Intelligence
             </Badge>
-            <Badge variant="outline">{selectedOrgLabel}</Badge>
+            <Badge variant="outline">{collectionContextLabel}</Badge>
           </div>
           <div>
             <h1 className="text-3xl font-semibold tracking-tight text-foreground">Threat Intelligence</h1>

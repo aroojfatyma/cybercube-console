@@ -29,7 +29,7 @@ const tabs: Array<{ id: SettingsTab; label: string; icon: React.ComponentType<{ 
 ]
 
 export default function CubeVisionSettingsPage() {
-  const { selectedOrganizations } = useCubeVisionUI()
+  const { activeCollection } = useCubeVisionUI()
   const [activeTab, setActiveTab] = useState<SettingsTab>("profile")
   const [name, setName] = useState("Hassan Zia")
   const [organization, setOrganization] = useState("CyberCube Regulatory Team")
@@ -43,11 +43,10 @@ export default function CubeVisionSettingsPage() {
 
   const apiKey = "cvapi_prod_xK8mN2pLqR4vT7wY9zA3bC5dE6fG0hI"
 
-  const selectedOrgLabel = useMemo(() => {
-    if (selectedOrganizations.length === 0) return "All organizations"
-    if (selectedOrganizations.length === 1) return "1 organization selected"
-    return `${selectedOrganizations.length} organizations selected`
-  }, [selectedOrganizations])
+  const collectionContextLabel = useMemo(
+    () => (activeCollection ? `Collection: ${activeCollection.name}` : "Collection: not selected"),
+    [activeCollection],
+  )
 
   function handleSave() {
     setSaved(true)
@@ -65,7 +64,7 @@ export default function CubeVisionSettingsPage() {
       <div className="space-y-2">
         <div className="flex flex-wrap items-center gap-2">
           <Badge variant="secondary">Settings</Badge>
-          <Badge variant="outline">{selectedOrgLabel}</Badge>
+          <Badge variant="outline">{collectionContextLabel}</Badge>
         </div>
         <div>
           <h1 className="text-3xl font-semibold tracking-tight text-foreground">Settings</h1>

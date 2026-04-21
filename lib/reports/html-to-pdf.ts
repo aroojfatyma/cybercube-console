@@ -5,6 +5,8 @@ export type HtmlToPdfOptions = {
   landscape?: boolean
   /** Wait for webfonts (e.g. Cairo for Arabic PDF). */
   waitForFonts?: boolean
+  /** Wait briefly for HTML images to either load or error before rendering the PDF. */
+  waitForImages?: boolean
   /**
    * When true (default), CSS `@page` size wins over `format` (recommended for A4 HTML).
    * Setting false forces `format` + margins only and can letterbox or scale content oddly.
@@ -55,7 +57,13 @@ export async function htmlToPdfBuffer(
   html: string,
   options: HtmlToPdfOptions = {},
 ): Promise<Buffer> {
-  const { landscape = false, waitForFonts = false, pdfHeaderFooter, preferCSSPageSize = true } = options
+  const {
+    landscape = false,
+    waitForFonts = false,
+    waitForImages = false,
+    pdfHeaderFooter,
+    preferCSSPageSize = true,
+  } = options
   const margin = resolvePdfMargin(options)
   const useHeaderFooter = Boolean(
     pdfHeaderFooter?.display &&
@@ -73,6 +81,38 @@ export async function htmlToPdfBuffer(
         //
       }
       await new Promise((r) => setTimeout(r, 2500))
+    }
+    if (waitForImages) {
+      try {
+        await page.evaluate(async () => {
+          const images = Array.from(document.images)
+          if (images.length === 0) return
+
+          await Promise.all(
+            images.map(
+              (img) =>
+                new Promise<void>((resolve) => {
+                  if (img.complete) {
+                    resolve()
+                    return
+                  }
+
+                  const done = () => {
+                    img.removeEventListener("load", done)
+                    img.removeEventListener("error", done)
+                    resolve()
+                  }
+
+                  img.addEventListener("load", done, { once: true })
+                  img.addEventListener("error", done, { once: true })
+                  window.setTimeout(done, 5000)
+                }),
+            ),
+          )
+        })
+      } catch {
+        //
+      }
     }
     // Default 800×600 makes %-width layouts narrow; match ~A4 width so content fills the print area.
     const pdfViewportWidth = 1200
