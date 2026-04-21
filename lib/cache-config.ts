@@ -77,6 +77,9 @@ export const ENDPOINT_CACHE_MAP: Record<string, CacheType> = {
 
   // TPRM (vendor risk) — changes on approve/reject/tier/update; Redux GET cache caused stale UI
   '/api/proxy/tprm/': CacheType.NO_CACHE,
+
+  // CubeVISION collections must stay fresh after create/delete/selector changes.
+  '/api/proxy/cubevision/collections': CacheType.NO_CACHE,
 }
 
 /**

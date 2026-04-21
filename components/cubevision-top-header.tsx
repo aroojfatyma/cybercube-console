@@ -9,47 +9,63 @@ import { NotificationInboxPopover } from "@/components/notification-inbox-popove
 import { PlatformSwitcher } from "@/components/platform-switcher"
 import { ProfileMenu } from "@/components/profile-menu"
 import {
-  CUBEVISION_COLLECTIONS_STORAGE_KEY,
+  CUBEVISION_ACTIVE_COLLECTION_STORAGE_KEY,
   CUBEVISION_COLLECTIONS_UPDATED_EVENT,
-  initialCollections,
-  getCubeVisionCollectionsFromStorage,
 } from "@/app/cubevision/collections/collection-data"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+import { getCubeVisionCollectionSelector, type CubeVisionCollectionSelectorItem } from "@/lib/cubevision/collections-api"
 
 export function CubeVisionTopHeader() {
   const pathname = usePathname()
   const { activeCollectionId, setActiveCollectionId } = useCubeVisionUI()
-  const [collections, setCollections] = useState(initialCollections)
+  const [collections, setCollections] = useState<CubeVisionCollectionSelectorItem[]>([])
 
   useEffect(() => {
-    const refreshCollections = () => {
-      setCollections(getCubeVisionCollectionsFromStorage())
-    }
+    let cancelled = false
 
-    refreshCollections()
+    const refreshCollections = async () => {
+      try {
+        const nextCollections = await getCubeVisionCollectionSelector()
+        if (cancelled) return
 
-    const handleStorageChange = (event: StorageEvent) => {
-      if (event.key === CUBEVISION_COLLECTIONS_STORAGE_KEY) {
-        refreshCollections()
+        setCollections(nextCollections)
+        if (!activeCollectionId && nextCollections.length > 0) {
+          setActiveCollectionId(nextCollections[0].id)
+        } else if (activeCollectionId && !nextCollections.some((collection) => collection.id === activeCollectionId)) {
+          setActiveCollectionId(nextCollections[0]?.id ?? null)
+        }
+      } catch {
+        if (!cancelled) {
+          setCollections([])
+        }
       }
     }
 
-    window.addEventListener("storage", handleStorageChange)
-    window.addEventListener(CUBEVISION_COLLECTIONS_UPDATED_EVENT, refreshCollections)
-    return () => {
-      window.removeEventListener("storage", handleStorageChange)
-      window.removeEventListener(CUBEVISION_COLLECTIONS_UPDATED_EVENT, refreshCollections)
+    void refreshCollections()
+
+    const handleStorageChange = (event: StorageEvent) => {
+      if (event.key === CUBEVISION_ACTIVE_COLLECTION_STORAGE_KEY) {
+        setActiveCollectionId(event.newValue || null)
+      }
     }
-  }, [])
+
+    const handleCollectionsUpdated = () => {
+      void refreshCollections()
+    }
+
+    window.addEventListener("storage", handleStorageChange)
+    window.addEventListener(CUBEVISION_COLLECTIONS_UPDATED_EVENT, handleCollectionsUpdated)
+    return () => {
+      cancelled = true
+      window.removeEventListener("storage", handleStorageChange)
+      window.removeEventListener(CUBEVISION_COLLECTIONS_UPDATED_EVENT, handleCollectionsUpdated)
+    }
+  }, [activeCollectionId, pathname, setActiveCollectionId])
 
   const selectedCollectionLabel = useMemo(() => {
     const activeCollection = collections.find((collection) => collection.id === activeCollectionId)
     return activeCollection?.name ?? "Select collection"
   }, [collections, activeCollectionId])
-
-  useEffect(() => {
-    setCollections(getCubeVisionCollectionsFromStorage())
-  }, [pathname])
 
   return (
     <>

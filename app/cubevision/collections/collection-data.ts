@@ -12,6 +12,18 @@ export type Sector =
 
 export type Platform = "CubeSight" | "CubeX" | "CubeIntel"
 
+export type CollectionAssignedUserDetail = {
+  userId: number
+  accessLevel: "VIEW" | "MANAGE"
+}
+
+export type CollectionSubscriptionLink = {
+  subscriptionId: number
+  tag: string
+  details: Record<string, unknown>
+  allowedUserIds: number[]
+}
+
 export type CollectionRecord = {
   id: string
   name: string
@@ -19,6 +31,7 @@ export type CollectionRecord = {
   sector: Sector
   countries: string[]
   platforms: Platform[]
+  entityIds?: number[]
   entityCount: number
   totalIncidents: number
   totalAssets: number
@@ -32,6 +45,8 @@ export type CollectionRecord = {
     platform: Platform
     lastSynced: string
   }>
+  assignedUserDetails?: CollectionAssignedUserDetail[]
+  subscriptionLinks?: CollectionSubscriptionLink[]
   auditLog: Array<{
     action: string
     actor: string
