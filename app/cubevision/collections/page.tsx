@@ -829,24 +829,9 @@ export default function CubeVisionCollectionsPage() {
         )}
       </div>
 
-      <div className="grid gap-4 md:grid-cols-2">
-        <Card className="border-border/70">
-          <CardContent className="p-5">
-            <p className="text-xs uppercase tracking-wide text-muted-foreground">Total Collections</p>
-            <p className="mt-2 text-3xl font-bold text-primary">{collections.length}</p>
-          </CardContent>
-        </Card>
-        <Card className="border-border/70">
-          <CardContent className="p-5">
-            <p className="text-xs uppercase tracking-wide text-muted-foreground">Total Entities Monitored</p>
-            <p className="mt-2 text-3xl font-bold text-foreground">{totalEntities}</p>
-          </CardContent>
-        </Card>
-      </div>
-
       <Card className="border-border/70">
-        <CardContent className="flex flex-col gap-3 p-4 lg:flex-row lg:items-center">
-          <div className="relative min-w-[240px] flex-1">
+        <CardContent className="flex flex-col gap-3 p-4 xl:flex-row xl:items-center">
+          <div className="relative min-w-[240px] flex-1 xl:min-w-[320px]">
             <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
             <Input
               value={search}
@@ -856,7 +841,7 @@ export default function CubeVisionCollectionsPage() {
             />
           </div>
           <Select value={sectorFilter} onValueChange={(value) => setSectorFilter(value as "All" | Sector)}>
-            <SelectTrigger className="w-full lg:w-[220px]">
+            <SelectTrigger className="w-full xl:w-[220px]">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -868,7 +853,7 @@ export default function CubeVisionCollectionsPage() {
             </SelectContent>
           </Select>
           <Select value={countryFilter} onValueChange={setCountryFilter}>
-            <SelectTrigger className="w-full lg:w-[220px]">
+            <SelectTrigger className="w-full xl:w-[220px]">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -880,6 +865,17 @@ export default function CubeVisionCollectionsPage() {
               ))}
             </SelectContent>
           </Select>
+
+          <div className="grid gap-3 sm:grid-cols-2 xl:min-w-[360px] xl:grid-cols-2">
+            <div className="rounded-lg border border-border/70 bg-muted/20 px-4 py-3">
+              <p className="text-[11px] uppercase tracking-wide text-muted-foreground">Total Collections</p>
+              <p className="mt-1 text-2xl font-bold text-primary">{collections.length}</p>
+            </div>
+            <div className="rounded-lg border border-border/70 bg-muted/20 px-4 py-3">
+              <p className="text-[11px] uppercase tracking-wide text-muted-foreground">Total Entities Monitored</p>
+              <p className="mt-1 text-2xl font-bold text-foreground">{totalEntities}</p>
+            </div>
+          </div>
         </CardContent>
       </Card>
 

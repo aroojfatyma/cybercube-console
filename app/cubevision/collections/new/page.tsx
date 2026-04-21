@@ -235,7 +235,7 @@ export default function CubeVisionNewCollectionPage() {
               <div className="space-y-2">
                 <label className="text-sm font-medium text-foreground">Sector</label>
                 <Select value={sector} onValueChange={(value) => setSector(value as Sector)}>
-                  <SelectTrigger>
+                  <SelectTrigger className="w-full">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
