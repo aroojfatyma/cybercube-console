@@ -17,16 +17,14 @@ import { useOrganizations } from "@/hooks/use-organizations"
 import { useCubeVisionUI } from "@/hooks/use-cubevision-ui"
 import { usePermissions } from "@/hooks/use-permissions"
 import {
-  CUBEVISION_ACTIVE_COLLECTION_STORAGE_KEY,
+  CUBEVISION_COLLECTIONS_UPDATED_EVENT,
   allPlatforms,
-  getCubeVisionCollectionsFromStorage,
-  persistCubeVisionCollections,
   sectorOptions,
-  type CollectionRecord,
   type Platform,
   type Sector,
 } from "@/app/cubevision/collections/collection-data"
 import { cn } from "@/lib/utils"
+import { createCubeVisionCollection } from "@/lib/cubevision/collections-api"
 
 const STEPS = ["Identity", "Platform Scope", "Entities", "Review & Confirm"] as const
 
@@ -40,10 +38,6 @@ function platformIcon(platform: Platform) {
   if (platform === "CubeSight") return <Layers className="h-4 w-4" />
   if (platform === "CubeX") return <Shield className="h-4 w-4" />
   return <Radio className="h-4 w-4" />
-}
-
-function createCollectionId(name: string) {
-  return `${name.toLowerCase().replace(/[^a-z0-9]+/g, "-")}-${Date.now()}`
 }
 
 export default function CubeVisionNewCollectionPage() {
@@ -85,6 +79,13 @@ export default function CubeVisionNewCollectionPage() {
     [organizationOptions, selectedEntityIds],
   )
 
+  const getOrganizationSubtitle = (org: { industry?: string; domain?: string }) => {
+    const parts = [org.industry, org.domain].filter(
+      (value): value is string => Boolean(value) && value !== "Unknown" && value !== "—",
+    )
+    return parts.join(" · ")
+  }
+
   const identityComplete = name.trim().length > 0 && countries.length > 0
   const platformScopeComplete = platforms.length > 0
   const entitiesComplete = selectedEntityIds.length > 0
@@ -120,49 +121,25 @@ export default function CubeVisionNewCollectionPage() {
     setIsSubmitting(true)
 
     try {
-      const timestamp = new Date().toLocaleString("en-GB", {
-        day: "2-digit",
-        month: "short",
-        year: "numeric",
-        hour: "2-digit",
-        minute: "2-digit",
-      })
-
-      const newCollection: CollectionRecord = {
-        id: createCollectionId(name),
-        name: name.trim(),
-        description: description.trim(),
+      const createdCollection = await createCubeVisionCollection({
+        name,
+        description,
         sector,
         countries,
         platforms,
-        entityCount: selectedEntityIds.length,
-        totalIncidents: 0,
-        totalAssets: 0,
-        lastSynced: "Pending first sync",
-        subscriptionTag: "Unlinked subscription",
-        assignedUsers: { view: 0, manage: 0 },
-        syncStatus: platforms.map((platform) => ({
-          platform,
-          lastSynced: "Pending first sync",
-        })),
-        auditLog: [
-          {
-            action: "Collection created",
-            actor: "Current user",
-            timestamp,
-          },
-        ],
+        entityIds: selectedEntityIds,
+      })
+
+      if (!createdCollection) {
+        throw new Error("Collection was not created.")
       }
 
-                  const nextCollections = [newCollection, ...getCubeVisionCollectionsFromStorage()]
-
-                  persistCubeVisionCollections(nextCollections)
-                  window.localStorage.setItem(CUBEVISION_ACTIVE_COLLECTION_STORAGE_KEY, newCollection.id)
-                  setActiveCollectionId(newCollection.id)
-      toast.success("Collection wizard scaffold completed.")
+      setActiveCollectionId(createdCollection.id)
+      window.dispatchEvent(new CustomEvent(CUBEVISION_COLLECTIONS_UPDATED_EVENT))
+      toast.success("Collection created successfully.")
       router.push("/cubevision/collections")
     } catch {
-      toast.error("Failed to save the collection draft.")
+      toast.error("Failed to create the collection.")
     } finally {
       setIsSubmitting(false)
     }
@@ -369,9 +346,9 @@ export default function CubeVisionNewCollectionPage() {
                     <div key={org.id} className="flex items-center justify-between rounded-lg border bg-background p-3">
                       <div>
                         <p className="text-sm font-medium text-foreground">{org.name}</p>
-                        <p className="text-xs text-muted-foreground">
-                          {org.industry} · {org.domain}
-                        </p>
+                        {getOrganizationSubtitle(org) ? (
+                          <p className="text-xs text-muted-foreground">{getOrganizationSubtitle(org)}</p>
+                        ) : null}
                       </div>
                       <Badge variant="secondary">Included</Badge>
                     </div>
@@ -424,7 +401,10 @@ export default function CubeVisionNewCollectionPage() {
                 <div className="space-y-2">
                   {selectedOrganizations.map((org) => (
                     <div key={org.id} className="rounded-lg border bg-muted/20 px-3 py-2 text-sm text-foreground">
-                      {org.name}
+                      <div>{org.name}</div>
+                      {getOrganizationSubtitle(org) ? (
+                        <div className="text-xs text-muted-foreground">{getOrganizationSubtitle(org)}</div>
+                      ) : null}
                     </div>
                   ))}
                 </div>
@@ -435,7 +415,7 @@ export default function CubeVisionNewCollectionPage() {
           <Card className="border-border/70">
             <CardHeader>
               <CardTitle>Creation Summary</CardTitle>
-              <CardDescription>This will be saved as frontend mock data until backend integration is ready.</CardDescription>
+              <CardDescription>This will be submitted to the live CubeVISION collections backend.</CardDescription>
             </CardHeader>
             <CardContent className="space-y-4 text-sm">
               <div className="flex items-center justify-between">
@@ -451,8 +431,8 @@ export default function CubeVisionNewCollectionPage() {
                 <span className="font-medium text-foreground">{selectedEntityIds.length}</span>
               </div>
               <div className="rounded-xl border bg-primary/5 p-4 text-muted-foreground">
-                The backend-ready version of this flow will later persist subscription links, assigned users, sync metadata,
-                and audit history.
+                Subscription links, assigned users, platform sync metadata, and audit history are managed after creation on
+                the collection record.
               </div>
             </CardContent>
           </Card>

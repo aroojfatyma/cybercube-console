@@ -2,12 +2,14 @@
 
 import Link from "next/link"
 import { useEffect, useMemo, useState } from "react"
+import { useRouter } from "next/navigation"
 import {
   Archive,
   Building2,
   Check,
   Globe,
   Layers,
+  Loader2,
   MoreHorizontal,
   Pencil,
   Plus,
@@ -16,6 +18,7 @@ import {
   Shield,
   Users,
 } from "lucide-react"
+import { toast } from "sonner"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
@@ -50,18 +53,19 @@ import {
   SheetTitle,
 } from "@/components/ui/sheet"
 import { CountryMultiSelect } from "@/components/organization/country-multi-select"
+import { useOrganizations } from "@/hooks/use-organizations"
 import { usePermissions } from "@/hooks/use-permissions"
+import { useCubeVisionUI } from "@/hooks/use-cubevision-ui"
 import { cn } from "@/lib/utils"
 import {
+  CUBEVISION_COLLECTIONS_UPDATED_EVENT,
   allPlatforms,
-  getCubeVisionCollectionsFromStorage,
-  initialCollections,
-  persistCubeVisionCollections,
   sectorOptions,
   type CollectionRecord,
   type Platform,
   type Sector,
 } from "@/app/cubevision/collections/collection-data"
+import { deleteCubeVisionCollection, getCubeVisionCollections } from "@/lib/cubevision/collections-api"
 
 const platformStyles: Record<Platform, string> = {
   CubeSight: "border-sky-500/30 bg-sky-500/10 text-sky-500",
@@ -169,7 +173,7 @@ function CollectionFormDialog({
         <DialogHeader>
           <DialogTitle>{mode === "create" ? "New Collection" : "Edit Collection"}</DialogTitle>
           <DialogDescription>
-            This is the listing-page scaffold for collection management. The full 4-step wizard can replace this later.
+            Edit wiring is being completed against the live CubeVISION collections API.
           </DialogDescription>
         </DialogHeader>
 
@@ -268,39 +272,47 @@ function CollectionFormDialog({
           <Button variant="outline" onClick={() => handleOpenChange(false)}>
             Cancel
           </Button>
-          <Button onClick={handleSave}>{mode === "create" ? "Create Collection" : "Save Changes"}</Button>
+            <Button onClick={handleSave}>{mode === "create" ? "Create Collection" : "Save Changes"}</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>
   )
 }
 
-function ArchiveCollectionDialog({
+function DeleteCollectionDialog({
   target,
+  isDeleting,
   onConfirm,
   onOpenChange,
 }: {
   target: CollectionRecord | null
+  isDeleting: boolean
   onConfirm: () => void
   onOpenChange: (open: boolean) => void
 }) {
   return (
-    <Dialog open={!!target} onOpenChange={onOpenChange}>
+    <Dialog
+      open={!!target}
+      onOpenChange={(open) => {
+        if (!isDeleting) onOpenChange(open)
+      }}
+    >
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
-          <DialogTitle>Archive Collection</DialogTitle>
+          <DialogTitle>Delete Collection</DialogTitle>
           <DialogDescription>
             {target
-              ? `Archive ${target.name}? Internal users can restore this later once real backend support is available.`
+              ? `Delete ${target.name}? This will permanently remove it through the live CubeVISION collections API.`
               : ""}
           </DialogDescription>
         </DialogHeader>
         <DialogFooter>
-          <Button variant="outline" onClick={() => onOpenChange(false)}>
+          <Button variant="outline" onClick={() => onOpenChange(false)} disabled={isDeleting}>
             Cancel
           </Button>
-          <Button variant="destructive" onClick={onConfirm}>
-            Archive
+          <Button variant="destructive" onClick={onConfirm} disabled={isDeleting}>
+            {isDeleting ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
+            {isDeleting ? "Deleting..." : "Delete"}
           </Button>
         </DialogFooter>
       </DialogContent>
@@ -313,14 +325,55 @@ function CollectionDetailsSheet({
   open,
   onOpenChange,
   isInternal,
+  onOpenDetailPage,
   onEdit,
 }: {
   collection: CollectionRecord | null
   open: boolean
   onOpenChange: (open: boolean) => void
   isInternal: boolean
+  onOpenDetailPage: () => void
   onEdit: () => void
 }) {
+  const { organizations } = useOrganizations()
+  const resolvedEntities = useMemo(() => {
+    if (!collection?.entityIds?.length) return []
+
+    const orgByNumericId = new Map(
+      organizations
+        .filter((org) => Number.isFinite(org.numericId))
+        .map((org) => [Number(org.numericId), org]),
+    )
+
+    return collection.entityIds.map((entityId) => {
+      const org = orgByNumericId.get(entityId)
+      if (!org) {
+        return {
+          id: entityId,
+          name: `Organization #${entityId}`,
+          industry: "",
+          domain: "",
+          resolved: false,
+        }
+      }
+
+      return {
+        id: entityId,
+        name: org.name,
+        industry: org.industry !== "Unknown" ? org.industry : "",
+        domain: org.primaryDomain ?? "",
+        resolved: true,
+      }
+    })
+  }, [collection?.entityIds, organizations])
+
+  const visibleEntities = useMemo(() => resolvedEntities.slice(0, 4), [resolvedEntities])
+  const remainingEntitiesCount = Math.max(0, resolvedEntities.length - visibleEntities.length)
+  const unresolvedEntitiesCount = useMemo(
+    () => resolvedEntities.filter((entity) => !entity.resolved).length,
+    [resolvedEntities],
+  )
+
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent side="right" className="w-full sm:max-w-xl">
@@ -392,6 +445,44 @@ function CollectionDetailsSheet({
                     <span className="text-muted-foreground">Last Synced</span>
                     <span className="font-medium text-foreground">{collection.lastSynced}</span>
                   </div>
+
+                  <div>
+                    <p className="mb-2 text-xs uppercase tracking-wide text-muted-foreground">Entities</p>
+                    {visibleEntities.length === 0 ? (
+                      <div className="rounded-lg border border-dashed px-3 py-3 text-sm text-muted-foreground">
+                        No linked entities yet.
+                      </div>
+                    ) : (
+                      <div className="space-y-2">
+                        {visibleEntities.map((entity) => (
+                          <div key={entity.id} className="rounded-lg border bg-muted/20 p-3">
+                            <div className="flex items-center justify-between gap-3">
+                              <div>
+                                <p className="font-medium text-foreground">{entity.name}</p>
+                                <p className="text-xs text-muted-foreground">
+                                  {[entity.industry, entity.domain].filter(Boolean).join(" · ") || `Organization ID ${entity.id}`}
+                                </p>
+                              </div>
+                              <Badge variant={entity.resolved ? "outline" : "secondary"}>
+                                {entity.resolved ? "In Scope" : "Unresolved"}
+                              </Badge>
+                            </div>
+                          </div>
+                        ))}
+                        {remainingEntitiesCount > 0 ? (
+                          <div className="rounded-lg border border-dashed px-3 py-2 text-xs text-muted-foreground">
+                            +{remainingEntitiesCount} more linked entities
+                          </div>
+                        ) : null}
+                        {unresolvedEntitiesCount > 0 ? (
+                          <div className="rounded-lg border border-dashed px-3 py-2 text-xs text-muted-foreground">
+                            {unresolvedEntitiesCount} {unresolvedEntitiesCount === 1 ? "entity is" : "entities are"} not
+                            currently resolvable from the loaded Settings organization list.
+                          </div>
+                        ) : null}
+                      </div>
+                    )}
+                  </div>
                 </CardContent>
               </Card>
 
@@ -441,8 +532,8 @@ function CollectionDetailsSheet({
                   <CardTitle className="text-base">Audit Log</CardTitle>
                 </CardHeader>
                 <CardContent className="space-y-3 text-sm">
-                  {collection.auditLog.map((item) => (
-                    <div key={`${item.action}-${item.timestamp}`} className="rounded-lg border bg-muted/20 p-3">
+                  {collection.auditLog.map((item, index) => (
+                    <div key={`${item.action}-${item.actor}-${item.timestamp}-${index}`} className="rounded-lg border bg-muted/20 p-3">
                       <p className="font-medium text-foreground">{item.action}</p>
                       <div className="mt-1 flex items-center justify-between text-xs text-muted-foreground">
                         <span>{item.actor}</span>
@@ -456,8 +547,8 @@ function CollectionDetailsSheet({
 
             <SheetFooter className="border-t">
               <div className="flex w-full flex-col gap-2 sm:flex-row sm:justify-end">
-                <Button asChild variant="outline">
-                  <Link href={`/cubevision/collections/${collection.id}`}>Open Detail Page</Link>
+                <Button variant="outline" onClick={onOpenDetailPage}>
+                  Open Detail Page
                 </Button>
                 {isInternal && (
                   <Button variant="outline" onClick={onEdit}>
@@ -524,7 +615,7 @@ function CollectionCard({
                   <DropdownMenuSeparator />
                   <DropdownMenuItem variant="destructive" onClick={onArchive}>
                     <Archive className="h-4 w-4" />
-                    Archive
+                    Delete
                   </DropdownMenuItem>
                 </DropdownMenuContent>
               </DropdownMenu>
@@ -588,27 +679,98 @@ function CollectionCard({
 }
 
 export default function CubeVisionCollectionsPage() {
+  const router = useRouter()
   const { isInternal } = usePermissions()
-  const [collections, setCollections] = useState(initialCollections)
-  const [hasHydratedCollections, setHasHydratedCollections] = useState(false)
+  const { activeCollectionId, setActiveCollectionId } = useCubeVisionUI()
+  const [collections, setCollections] = useState<CollectionRecord[]>([])
+  const [isLoadingCollections, setIsLoadingCollections] = useState(true)
+  const [isDeletingCollection, setIsDeletingCollection] = useState(false)
+  const [collectionsError, setCollectionsError] = useState<string | null>(null)
   const [search, setSearch] = useState("")
   const [sectorFilter, setSectorFilter] = useState<"All" | Sector>("All")
   const [countryFilter, setCountryFilter] = useState("All")
-  const [editTarget, setEditTarget] = useState<CollectionRecord | null>(null)
   const [archiveTarget, setArchiveTarget] = useState<CollectionRecord | null>(null)
   const [detailTarget, setDetailTarget] = useState<CollectionRecord | null>(null)
 
   useEffect(() => {
-    if (typeof window === "undefined") return
-    setCollections(getCubeVisionCollectionsFromStorage())
-    setHasHydratedCollections(true)
-  }, [])
+    let cancelled = false
 
-  useEffect(() => {
-    if (typeof window === "undefined") return
-    if (!hasHydratedCollections) return
-    persistCubeVisionCollections(collections)
-  }, [collections, hasHydratedCollections])
+    const loadCollections = async () => {
+      setIsLoadingCollections(true)
+      setCollectionsError(null)
+      try {
+        const nextCollections = await getCubeVisionCollections()
+        if (cancelled) return
+
+        setCollections(nextCollections)
+        setIsLoadingCollections(false)
+
+        if (nextCollections.length === 0 && activeCollectionId) {
+          setActiveCollectionId(null)
+          return
+        }
+
+        if (activeCollectionId && !nextCollections.some((collection) => collection.id === activeCollectionId)) {
+          setActiveCollectionId(nextCollections[0]?.id ?? null)
+        }
+      } catch {
+        if (cancelled) return
+        setCollections([])
+        setCollectionsError("Failed to load collections.")
+        setIsLoadingCollections(false)
+      }
+    }
+
+    const handleCollectionsUpdated = () => {
+      void loadCollections()
+    }
+
+    void loadCollections()
+    window.addEventListener(CUBEVISION_COLLECTIONS_UPDATED_EVENT, handleCollectionsUpdated)
+
+    return () => {
+      cancelled = true
+      window.removeEventListener(CUBEVISION_COLLECTIONS_UPDATED_EVENT, handleCollectionsUpdated)
+    }
+  }, [activeCollectionId, setActiveCollectionId])
+
+  const handleOpenDetailPage = (collectionId: string) => {
+    setDetailTarget(null)
+    router.push(`/cubevision/collections/${collectionId}`)
+  }
+
+  const handleEdit = (collectionId: string) => {
+    setDetailTarget(null)
+    router.push(`/cubevision/collections/${collectionId}?edit=1`)
+  }
+
+  const handleArchive = async () => {
+    if (!archiveTarget || isDeletingCollection) return
+
+    const archivedId = archiveTarget.id
+    const archivedName = archiveTarget.name
+    setIsDeletingCollection(true)
+    const success = await deleteCubeVisionCollection(archivedId)
+
+    if (!success) {
+      setIsDeletingCollection(false)
+      toast.error("Failed to delete the collection.")
+      return
+    }
+
+    const remainingCollections = collections.filter((collection) => collection.id !== archivedId)
+    setCollections(remainingCollections)
+    setArchiveTarget(null)
+    if (detailTarget?.id === archivedId) setDetailTarget(null)
+    if (activeCollectionId === archivedId) {
+      const nextActive = remainingCollections[0]?.id ?? null
+      setActiveCollectionId(nextActive)
+    }
+
+    window.dispatchEvent(new CustomEvent(CUBEVISION_COLLECTIONS_UPDATED_EVENT))
+    setIsDeletingCollection(false)
+    toast.success(`${archivedName} deleted.`)
+  }
 
   const availableCountries = useMemo(
     () =>
@@ -638,21 +800,6 @@ export default function CubeVisionCollectionsPage() {
     () => collections.reduce((sum, collection) => sum + collection.entityCount, 0),
     [collections],
   )
-
-  const handleEdit = (updatedCollection: CollectionRecord) => {
-    setCollections((current) =>
-      current.map((collection) => (collection.id === updatedCollection.id ? updatedCollection : collection)),
-    )
-    setEditTarget(null)
-    setDetailTarget(updatedCollection)
-  }
-
-  const handleArchive = () => {
-    if (!archiveTarget) return
-    setCollections((current) => current.filter((collection) => collection.id !== archiveTarget.id))
-    setArchiveTarget(null)
-    if (detailTarget?.id === archiveTarget.id) setDetailTarget(null)
-  }
 
   return (
     <div className="space-y-6">
@@ -736,7 +883,22 @@ export default function CubeVisionCollectionsPage() {
         </CardContent>
       </Card>
 
-      {filteredCollections.length === 0 ? (
+      {collectionsError ? (
+        <Card className="border-destructive/30">
+          <CardContent className="py-6 text-sm text-destructive">
+            Failed to load CubeVISION collections from backend.
+          </CardContent>
+        </Card>
+      ) : null}
+
+      {isLoadingCollections ? (
+        <Card className="border-dashed">
+          <CardContent className="flex items-center justify-center gap-3 py-16 text-sm text-muted-foreground">
+            <Loader2 className="h-4 w-4 animate-spin" />
+            <span>Loading collections...</span>
+          </CardContent>
+        </Card>
+      ) : filteredCollections.length === 0 ? (
         <Card className="border-dashed">
           <CardContent className="flex flex-col items-center justify-center gap-3 py-16 text-center">
             <Building2 className="h-10 w-10 text-muted-foreground" />
@@ -754,7 +916,7 @@ export default function CubeVisionCollectionsPage() {
               collection={collection}
               isInternal={isInternal}
               onOpenDetails={() => setDetailTarget(collection)}
-              onEdit={() => setEditTarget(collection)}
+              onEdit={() => handleEdit(collection.id)}
               onArchive={() => setArchiveTarget(collection)}
             />
           ))}
@@ -763,17 +925,13 @@ export default function CubeVisionCollectionsPage() {
 
       {isInternal && (
         <>
-          <CollectionFormDialog
-            open={!!editTarget}
-            onOpenChange={(open) => !open && setEditTarget(null)}
-            mode="edit"
-            initialValue={editTarget}
-            onSave={handleEdit}
-          />
-          <ArchiveCollectionDialog
+          <DeleteCollectionDialog
             target={archiveTarget}
+            isDeleting={isDeletingCollection}
             onConfirm={handleArchive}
-            onOpenChange={(open) => !open && setArchiveTarget(null)}
+            onOpenChange={(open) => {
+              if (!open && !isDeletingCollection) setArchiveTarget(null)
+            }}
           />
         </>
       )}
@@ -783,9 +941,11 @@ export default function CubeVisionCollectionsPage() {
         open={!!detailTarget}
         onOpenChange={(open) => !open && setDetailTarget(null)}
         isInternal={isInternal}
+        onOpenDetailPage={() => {
+          if (detailTarget) handleOpenDetailPage(detailTarget.id)
+        }}
         onEdit={() => {
-          setEditTarget(detailTarget)
-          setDetailTarget(null)
+          if (detailTarget) handleEdit(detailTarget.id)
         }}
       />
     </div>

@@ -2,19 +2,21 @@
 
 import Link from "next/link"
 import { useCallback, useEffect, useMemo, useState } from "react"
-import { useParams, useRouter } from "next/navigation"
+import { useParams, useRouter, useSearchParams } from "next/navigation"
 import {
   ArrowLeft,
   Building2,
   Check,
   Globe,
   Layers,
+  Loader2,
   Pencil,
   Radio,
   Save,
   Shield,
   Users,
 } from "lucide-react"
+import { toast } from "sonner"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
@@ -22,21 +24,24 @@ import { Input } from "@/components/ui/input"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Textarea } from "@/components/ui/textarea"
 import { CountryMultiSelect } from "@/components/organization/country-multi-select"
+import { OrganizationMultiSelect } from "@/components/organization-multi-select"
+import { useOrganizations } from "@/hooks/use-organizations"
 import { useCubeVisionUI } from "@/hooks/use-cubevision-ui"
 import { usePermissions } from "@/hooks/use-permissions"
+import { COUNTRIES_SORTED } from "@/lib/organization-data"
 import { cn } from "@/lib/utils"
 import {
   allPlatforms,
-  CUBEVISION_COLLECTIONS_STORAGE_KEY,
   CUBEVISION_COLLECTIONS_UPDATED_EVENT,
-  getCubeVisionCollectionById,
-  getCubeVisionCollectionsFromStorage,
-  persistCubeVisionCollections,
   sectorOptions,
   type CollectionRecord,
   type Platform,
   type Sector,
 } from "@/app/cubevision/collections/collection-data"
+import {
+  getCubeVisionCollectionById as getCubeVisionCollectionByIdFromApi,
+  updateCubeVisionCollection,
+} from "@/lib/cubevision/collections-api"
 
 const platformStyles: Record<Platform, string> = {
   CubeSight: "border-sky-500/30 bg-sky-500/10 text-sky-500",
@@ -54,76 +59,157 @@ function totalAssignedUsers(collection: CollectionRecord) {
   return collection.assignedUsers.view + collection.assignedUsers.manage
 }
 
-function buildEntityPreview(collection: CollectionRecord) {
-  const domainBase = collection.name.toLowerCase().replace(/[^a-z0-9]+/g, "")
-  const visibleRows = Math.min(collection.entityCount, 4)
+const CANONICAL_COUNTRY_NAME_BY_VALUE = new Map(
+  COUNTRIES_SORTED.flatMap((country) => [
+    [country.name.toLowerCase(), country.name],
+    [country.code.toLowerCase(), country.name],
+  ]),
+)
 
-  return Array.from({ length: visibleRows }, (_, index) => ({
-    name: `${collection.sector} Entity ${index + 1}`,
-    industry: collection.sector,
-    domain: `${domainBase || "collection"}-${index + 1}.example.com`,
-  }))
-}
+function normalizeCountrySelection(countries: string[]): string[] {
+  const seen = new Set<string>()
 
-function buildAccessPreview(collection: CollectionRecord) {
-  const manageRows = Array.from({ length: collection.assignedUsers.manage }, (_, index) => ({
-    name: `Collection Manager ${index + 1}`,
-    email: `manager${index + 1}@cybercube.io`,
-    level: "Manage" as const,
-  }))
+  return countries.flatMap((country) => {
+    const canonical =
+      CANONICAL_COUNTRY_NAME_BY_VALUE.get(country.trim().toLowerCase()) ?? country.trim()
 
-  const viewRows = Array.from({ length: collection.assignedUsers.view }, (_, index) => ({
-    name: `Regulator Viewer ${index + 1}`,
-    email: `viewer${index + 1}@cybercube.io`,
-    level: "View" as const,
-  }))
+    if (!canonical || seen.has(canonical)) {
+      return []
+    }
 
-  return [...manageRows, ...viewRows].slice(0, 6)
+    seen.add(canonical)
+    return [canonical]
+  })
 }
 
 export default function CubeVisionCollectionDetailPage() {
   const params = useParams<{ id: string }>()
   const router = useRouter()
+  const searchParams = useSearchParams()
   const { isInternal } = usePermissions()
+  const { organizations, refetchOrganizations } = useOrganizations()
   const { setActiveCollectionId } = useCubeVisionUI()
   const collectionId = typeof params.id === "string" ? params.id : ""
 
   const [collection, setCollection] = useState<CollectionRecord | null>(null)
   const [draft, setDraft] = useState<CollectionRecord | null>(null)
   const [isEditing, setIsEditing] = useState(false)
+  const [isLoadingCollection, setIsLoadingCollection] = useState(true)
+  const [isSaving, setIsSaving] = useState(false)
 
-  const loadCollection = useCallback(() => {
+  const loadCollection = useCallback(async () => {
     if (!collectionId) return
-    const record = getCubeVisionCollectionById(collectionId)
-    setCollection(record)
-    setDraft(record)
-    if (record) {
-      setActiveCollectionId(record.id)
+
+    setIsLoadingCollection(true)
+    try {
+      const record = await getCubeVisionCollectionByIdFromApi(collectionId)
+      const normalizedRecord = record
+        ? {
+            ...record,
+            countries: normalizeCountrySelection(record.countries),
+          }
+        : null
+
+      setCollection(normalizedRecord)
+      setDraft(normalizedRecord)
+      if (normalizedRecord) {
+        setActiveCollectionId(normalizedRecord.id)
+      }
+    } finally {
+      setIsLoadingCollection(false)
     }
   }, [collectionId, setActiveCollectionId])
 
   useEffect(() => {
-    loadCollection()
+    void loadCollection()
   }, [loadCollection])
 
   useEffect(() => {
-    const handleStorageChange = (event: StorageEvent) => {
-      if (event.key === CUBEVISION_COLLECTIONS_STORAGE_KEY) {
-        loadCollection()
-      }
+    const handleCollectionsUpdated = () => {
+      void loadCollection()
     }
 
-    window.addEventListener("storage", handleStorageChange)
-    window.addEventListener(CUBEVISION_COLLECTIONS_UPDATED_EVENT, loadCollection)
+    window.addEventListener(CUBEVISION_COLLECTIONS_UPDATED_EVENT, handleCollectionsUpdated)
 
     return () => {
-      window.removeEventListener("storage", handleStorageChange)
-      window.removeEventListener(CUBEVISION_COLLECTIONS_UPDATED_EVENT, loadCollection)
+      window.removeEventListener(CUBEVISION_COLLECTIONS_UPDATED_EVENT, handleCollectionsUpdated)
     }
   }, [loadCollection])
 
-  const entityPreview = useMemo(() => (collection ? buildEntityPreview(collection) : []), [collection])
-  const accessPreview = useMemo(() => (collection ? buildAccessPreview(collection) : []), [collection])
+  useEffect(() => {
+    if (isInternal && searchParams.get("edit") === "1") {
+      setIsEditing(true)
+    }
+  }, [isInternal, searchParams])
+
+  const mappedEntities = useMemo(() => {
+    const targetEntityIds = (isEditing ? draft?.entityIds : collection?.entityIds) ?? []
+    if (!targetEntityIds.length) return []
+
+    const orgByNumericId = new Map(
+      organizations
+        .filter((org) => Number.isFinite(org.numericId))
+        .map((org) => [Number(org.numericId), org]),
+    )
+
+    return targetEntityIds.map((entityId) => {
+      const org = orgByNumericId.get(entityId)
+      if (!org) {
+        return {
+          id: entityId,
+          name: `Organization #${entityId}`,
+          industry: "",
+          domain: "",
+          resolved: false,
+        }
+      }
+
+      return {
+        id: entityId,
+        name: org.name,
+        industry: org.industry !== "Unknown" ? org.industry : "",
+        domain: org.primaryDomain ?? "",
+        resolved: true,
+      }
+    })
+  }, [collection?.entityIds, draft?.entityIds, isEditing, organizations])
+
+  const entityPreview = useMemo(() => mappedEntities.slice(0, 6), [mappedEntities])
+  const unresolvedEntityCount = useMemo(
+    () => mappedEntities.filter((entity) => !entity.resolved).length,
+    [mappedEntities],
+  )
+
+  const accessPreview = useMemo(
+    () =>
+      (collection?.assignedUserDetails ?? []).map((user) => ({
+        key: `${user.userId}-${user.accessLevel}`,
+        name: `User #${user.userId}`,
+        email: `Access level: ${user.accessLevel}`,
+        level: user.accessLevel === "MANAGE" ? "Manage" : "View",
+      })),
+    [collection],
+  )
+
+  const subscriptionDetailsPreview = useMemo(
+    () =>
+      (collection?.subscriptionLinks ?? []).map((link) => ({
+        ...link,
+        detailEntries: Object.entries(link.details ?? {}).slice(0, 4),
+      })),
+    [collection],
+  )
+
+  const organizationOptions = useMemo(
+    () =>
+      organizations
+        .map((org) => ({
+          id: org.numericId ?? Number(org.id),
+          name: org.name,
+        }))
+        .filter((org) => Number.isFinite(org.id)),
+    [organizations],
+  )
 
   const togglePlatform = (platform: Platform) => {
     setDraft((current) => {
@@ -147,48 +233,61 @@ export default function CubeVisionCollectionDetailPage() {
     setIsEditing(false)
   }
 
-  const handleSave = () => {
-    if (!draft) return
+  const handleSave = async () => {
+    if (!draft || !collection || isSaving) return
 
-    const timestamp = new Date().toLocaleString("en-GB", {
-      day: "2-digit",
-      month: "short",
-      year: "numeric",
-      hour: "2-digit",
-      minute: "2-digit",
-    })
+    setIsSaving(true)
 
-    const nextPlatforms = draft.platforms.length > 0 ? draft.platforms : ["CubeSight"]
-    const updatedCollection: CollectionRecord = {
-      ...draft,
-      name: draft.name.trim() || "Untitled Collection",
-      description: draft.description.trim(),
-      countries: draft.countries,
-      subscriptionTag: draft.subscriptionTag.trim() || "Unlinked subscription",
-      platforms: nextPlatforms,
-      syncStatus:
-        draft.syncStatus.length > 0
-          ? nextPlatforms.map((platform) => draft.syncStatus.find((item) => item.platform === platform) ?? { platform, lastSynced: "Pending first sync" })
-          : nextPlatforms.map((platform) => ({ platform, lastSynced: "Pending first sync" })),
-      auditLog: [
-        {
-          action: "Collection updated",
-          actor: "Current user",
-          timestamp,
-        },
-        ...draft.auditLog,
-      ].slice(0, 10),
+    try {
+      const nextPlatforms = draft.platforms.length > 0 ? draft.platforms : ["CubeSight"]
+      const updatedCollection = await updateCubeVisionCollection(collection.id, {
+        name: draft.name,
+        description: draft.description,
+        sector: draft.sector,
+        countries: normalizeCountrySelection(draft.countries),
+        platforms: nextPlatforms,
+        entityIds: draft.entityIds ?? [],
+      })
+
+      if (!updatedCollection) {
+        toast.error("Failed to save collection changes.")
+        return
+      }
+
+      setCollection(updatedCollection)
+      setDraft({
+        ...updatedCollection,
+        countries: normalizeCountrySelection(updatedCollection.countries),
+      })
+      setActiveCollectionId(updatedCollection.id)
+      setIsEditing(false)
+      window.dispatchEvent(new CustomEvent(CUBEVISION_COLLECTIONS_UPDATED_EVENT))
+      toast.success("Collection updated successfully.")
+    } catch {
+      toast.error("Failed to save collection changes.")
+    } finally {
+      setIsSaving(false)
     }
+  }
 
-    const nextCollections = getCubeVisionCollectionsFromStorage().map((item) =>
-      item.id === updatedCollection.id ? updatedCollection : item,
+  if (isLoadingCollection) {
+    return (
+      <div className="space-y-6">
+        <Button variant="outline" asChild>
+          <Link href="/cubevision/collections">
+            <ArrowLeft className="h-4 w-4" />
+            Back to Collections
+          </Link>
+        </Button>
+
+        <Card className="border-border/70">
+          <CardContent className="flex min-h-[320px] items-center justify-center gap-3 text-sm text-muted-foreground">
+            <Loader2 className="h-4 w-4 animate-spin" />
+            <span>Loading collection...</span>
+          </CardContent>
+        </Card>
+      </div>
     )
-
-    persistCubeVisionCollections(nextCollections)
-    setCollection(updatedCollection)
-    setDraft(updatedCollection)
-    setActiveCollectionId(updatedCollection.id)
-    setIsEditing(false)
   }
 
   if (!collection || !draft) {
@@ -207,7 +306,7 @@ export default function CubeVisionCollectionDetailPage() {
             <div>
               <p className="text-lg font-semibold text-foreground">Collection not found</p>
               <p className="text-sm text-muted-foreground">
-                This mock record may have been archived or removed from local storage.
+                This collection may have been deleted or may no longer be accessible.
               </p>
             </div>
             <Button variant="outline" onClick={() => router.push("/cubevision/collections")}>
@@ -234,7 +333,7 @@ export default function CubeVisionCollectionDetailPage() {
           <div>
             <h1 className="text-3xl font-semibold tracking-tight text-foreground">{collection.name}</h1>
             <p className="text-sm text-muted-foreground">
-              Frontend scaffold for the collection detail/edit page, ready to be swapped to real backend-backed data later.
+              Review the live collection record, including scope, sync status, subscription tag, access summary, and audit trail.
             </p>
           </div>
         </div>
@@ -254,12 +353,12 @@ export default function CubeVisionCollectionDetailPage() {
           )}
           {isInternal && isEditing && (
             <>
-              <Button variant="outline" onClick={handleCancelEdit}>
+              <Button variant="outline" onClick={handleCancelEdit} disabled={isSaving}>
                 Cancel
               </Button>
-              <Button onClick={handleSave}>
-                <Save className="h-4 w-4" />
-                Save Changes
+              <Button onClick={handleSave} disabled={isSaving}>
+                {isSaving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
+                {isSaving ? "Saving..." : "Save Changes"}
               </Button>
             </>
           )}
@@ -432,27 +531,56 @@ export default function CubeVisionCollectionDetailPage() {
             <CardHeader>
               <CardTitle>Entity Workspace</CardTitle>
               <CardDescription>
-                This uses mock entity previews for now. The live page will use Settings organizations as the single source of truth.
+                Resolved against the shared Settings organizations list when matching organization IDs are available.
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-3">
+              {isEditing ? (
+                <div className="space-y-2">
+                  <label className="text-sm font-medium text-foreground">Linked Entities</label>
+                  <OrganizationMultiSelect
+                    organizations={organizationOptions}
+                    selectedIds={draft.entityIds ?? []}
+                    onChange={(entityIds) =>
+                      setDraft((current) => (current ? { ...current, entityIds } : current))
+                    }
+                    onRefetch={refetchOrganizations}
+                  />
+                  <p className="text-xs text-muted-foreground">
+                    Select one or more organizations from Settings to include in this collection.
+                  </p>
+                </div>
+              ) : null}
+              {entityPreview.length === 0 ? (
+                <div className="rounded-lg border border-dashed px-3 py-6 text-sm text-muted-foreground">
+                  {isEditing
+                    ? "No entities selected for this collection yet."
+                    : "No entities are currently linked to this collection."}
+                </div>
+              ) : null}
               {entityPreview.map((entity) => (
-                <div key={entity.domain} className="flex items-center justify-between rounded-lg border bg-muted/20 p-3">
+                <div key={entity.id} className="flex items-center justify-between rounded-lg border bg-muted/20 p-3">
                   <div>
                     <p className="text-sm font-medium text-foreground">{entity.name}</p>
                     <p className="text-xs text-muted-foreground">
-                      {entity.industry} · {entity.domain}
+                      {[entity.industry, entity.domain].filter(Boolean).join(" · ") || `Organization ID ${entity.id}`}
                     </p>
                   </div>
-                  <Badge variant="outline">
+                  <Badge variant={entity.resolved ? "outline" : "secondary"}>
                     <Building2 className="h-3.5 w-3.5" />
-                    In Scope
+                    {entity.resolved ? "In Scope" : "Unresolved"}
                   </Badge>
                 </div>
               ))}
               {collection.entityCount > entityPreview.length && (
                 <div className="rounded-lg border border-dashed px-3 py-2 text-sm text-muted-foreground">
-                  +{collection.entityCount - entityPreview.length} more entities will be shown once backend-backed organization mapping is wired.
+                  +{collection.entityCount - entityPreview.length} more linked entities are available in this collection.
+                </div>
+              )}
+              {unresolvedEntityCount > 0 && (
+                <div className="rounded-lg border border-dashed px-3 py-2 text-sm text-muted-foreground">
+                  {unresolvedEntityCount} linked {unresolvedEntityCount === 1 ? "entity is" : "entities are"} not currently
+                  resolvable from the loaded Settings organization list.
                 </div>
               )}
             </CardContent>
@@ -463,96 +591,81 @@ export default function CubeVisionCollectionDetailPage() {
           <Card className="border-border/70">
             <CardHeader>
               <CardTitle>Access & Subscription</CardTitle>
-              <CardDescription>Assignment counts are editable for internal users in this scaffold.</CardDescription>
+              <CardDescription>Live backend summary for assigned-user counts and linked subscription context.</CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">
               <div className="space-y-2">
                 <label className="text-sm font-medium text-foreground">Subscription Tag</label>
-                {isEditing ? (
-                  <Input
-                    value={draft.subscriptionTag}
-                    onChange={(event) =>
-                      setDraft((current) => (current ? { ...current, subscriptionTag: event.target.value } : current))
-                    }
-                  />
-                ) : (
-                  <div className="rounded-lg border bg-muted/20 px-3 py-2 text-sm text-foreground">
-                    {collection.subscriptionTag}
-                  </div>
-                )}
+                <div className="rounded-lg border bg-muted/20 px-3 py-2 text-sm text-foreground">
+                  {collection.subscriptionTag}
+                </div>
               </div>
 
               <div className="grid gap-3 sm:grid-cols-2">
                 <div className="space-y-2">
                   <label className="text-sm font-medium text-foreground">Manage Access</label>
-                  {isEditing ? (
-                    <Input
-                      type="number"
-                      min={0}
-                      value={draft.assignedUsers.manage}
-                      onChange={(event) =>
-                        setDraft((current) =>
-                          current
-                            ? {
-                                ...current,
-                                assignedUsers: {
-                                  ...current.assignedUsers,
-                                  manage: Math.max(0, Number(event.target.value) || 0),
-                                },
-                              }
-                            : current,
-                        )
-                      }
-                    />
-                  ) : (
-                    <div className="rounded-lg border bg-muted/20 px-3 py-2 text-sm text-foreground">
-                      {collection.assignedUsers.manage}
-                    </div>
-                  )}
+                  <div className="rounded-lg border bg-muted/20 px-3 py-2 text-sm text-foreground">
+                    {collection.assignedUsers.manage}
+                  </div>
                 </div>
                 <div className="space-y-2">
                   <label className="text-sm font-medium text-foreground">View Access</label>
-                  {isEditing ? (
-                    <Input
-                      type="number"
-                      min={0}
-                      value={draft.assignedUsers.view}
-                      onChange={(event) =>
-                        setDraft((current) =>
-                          current
-                            ? {
-                                ...current,
-                                assignedUsers: {
-                                  ...current.assignedUsers,
-                                  view: Math.max(0, Number(event.target.value) || 0),
-                                },
-                              }
-                            : current,
-                        )
-                      }
-                    />
-                  ) : (
-                    <div className="rounded-lg border bg-muted/20 px-3 py-2 text-sm text-foreground">
-                      {collection.assignedUsers.view}
-                    </div>
-                  )}
+                  <div className="rounded-lg border bg-muted/20 px-3 py-2 text-sm text-foreground">
+                    {collection.assignedUsers.view}
+                  </div>
                 </div>
               </div>
 
               <div className="rounded-xl border bg-muted/10 p-4 text-sm text-muted-foreground">
-                The live backend version will replace these mock counters with actual subscription-linked user assignments and access levels.
+                User assignments and access levels are enforced by backend. This page currently shows the live summary counts only.
+              </div>
+
+              <div className="space-y-3">
+                <label className="text-sm font-medium text-foreground">Linked Subscriptions</label>
+                {subscriptionDetailsPreview.length === 0 ? (
+                  <div className="rounded-lg border border-dashed px-3 py-4 text-sm text-muted-foreground">
+                    No subscription links are currently attached to this collection.
+                  </div>
+                ) : (
+                  subscriptionDetailsPreview.map((link) => (
+                    <div key={link.subscriptionId} className="rounded-lg border bg-muted/20 p-3">
+                      <div className="flex items-center justify-between gap-3">
+                        <div>
+                          <p className="text-sm font-medium text-foreground">{link.tag}</p>
+                          <p className="text-xs text-muted-foreground">Subscription #{link.subscriptionId}</p>
+                        </div>
+                        <Badge variant="secondary">{link.allowedUserIds.length} allowed users</Badge>
+                      </div>
+                      {link.detailEntries.length > 0 ? (
+                        <div className="mt-3 grid gap-2 sm:grid-cols-2">
+                          {link.detailEntries.map(([key, value]) => (
+                            <div key={key} className="rounded-md border bg-background/70 px-2 py-1.5 text-xs">
+                              <span className="text-muted-foreground">{key}: </span>
+                              <span className="text-foreground">{String(value)}</span>
+                            </div>
+                          ))}
+                        </div>
+                      ) : null}
+                    </div>
+                  ))
+                )}
               </div>
             </CardContent>
           </Card>
 
           <Card className="border-border/70">
             <CardHeader>
-              <CardTitle>Assigned Users Preview</CardTitle>
-              <CardDescription>Mock roster generated from the current view/manage counts.</CardDescription>
+              <CardTitle>Assigned Users</CardTitle>
+              <CardDescription>Live user assignments returned by the backend for this collection.</CardDescription>
             </CardHeader>
             <CardContent className="space-y-3">
+              {accessPreview.length === 0 ? (
+                <div className="rounded-lg border border-dashed px-3 py-4 text-sm text-muted-foreground">
+                  No users are currently assigned to this collection.
+                </div>
+              ) : null}
               {accessPreview.map((user) => (
-                <div key={`${user.level}-${user.email}`} className="flex items-center justify-between rounded-lg border bg-muted/20 p-3">
+                <div key={user.key} className="flex items-center justify-between rounded-lg border bg-muted/20 p-3">
                   <div>
                     <p className="text-sm font-medium text-foreground">{user.name}</p>
                     <p className="text-xs text-muted-foreground">{user.email}</p>
@@ -560,11 +673,6 @@ export default function CubeVisionCollectionDetailPage() {
                   <Badge variant={user.level === "Manage" ? "default" : "secondary"}>{user.level}</Badge>
                 </div>
               ))}
-              {totalAssignedUsers(collection) > accessPreview.length && (
-                <div className="rounded-lg border border-dashed px-3 py-2 text-sm text-muted-foreground">
-                  +{totalAssignedUsers(collection) - accessPreview.length} more assigned users in the live backend roster.
-                </div>
-              )}
             </CardContent>
           </Card>
 
@@ -589,11 +697,11 @@ export default function CubeVisionCollectionDetailPage() {
           <Card className="border-border/70">
             <CardHeader>
               <CardTitle>Audit Log</CardTitle>
-              <CardDescription>Recent collection lifecycle changes in this mock record.</CardDescription>
+              <CardDescription>Recent collection lifecycle changes returned by the backend.</CardDescription>
             </CardHeader>
             <CardContent className="space-y-3">
-              {collection.auditLog.map((item) => (
-                <div key={`${item.action}-${item.timestamp}`} className="rounded-lg border bg-muted/20 p-3">
+              {collection.auditLog.map((item, index) => (
+                <div key={`${item.action}-${item.actor}-${item.timestamp}-${index}`} className="rounded-lg border bg-muted/20 p-3">
                   <p className="text-sm font-medium text-foreground">{item.action}</p>
                   <div className="mt-1 flex items-center justify-between text-xs text-muted-foreground">
                     <span>{item.actor}</span>
@@ -609,8 +717,8 @@ export default function CubeVisionCollectionDetailPage() {
               <CardTitle>Implementation Note</CardTitle>
             </CardHeader>
             <CardContent className="text-sm text-muted-foreground">
-              This page is intentionally frontend-only for now. It is shaped around the future backend contract: collection identity,
-              platform scope, linked subscription, assigned users, sync metadata, and audit history.
+              Identity and scope edits on this page now save to the live CubeVISION collections backend. Subscription-linked
+              user assignment management can be wired next as a dedicated flow.
             </CardContent>
           </Card>
         </div>
