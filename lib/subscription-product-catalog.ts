@@ -4,6 +4,7 @@
  * - CubeSight: nav-sidebar (EASM)
  * - CubeX: cubex-sidebar (DRP)
  * - CubeIntel: cubeintel-sidebar
+ * - CubeVISION: cubevision-sidebar
  */
 
 export interface SubscriptionModule {
@@ -14,8 +15,8 @@ export interface SubscriptionModule {
 export interface SubscriptionProduct {
   name: string
   label: string
-  /** API product value: EASM | DRP | CUBEINTEL */
-  product: "EASM" | "DRP" | "CUBEINTEL"
+  /** API product value: EASM | DRP | CUBEINTEL | CUBEVISION */
+  product: "EASM" | "DRP" | "CUBEINTEL" | "CUBEVISION"
   modules: SubscriptionModule[]
 }
 
@@ -64,6 +65,20 @@ const CUBEINTEL_MODULES: SubscriptionModule[] = [
   { key: "integrations", label: "Integrations" },
 ]
 
+/** CubeVISION – matches cubevision-sidebar.tsx */
+const CUBEVISION_MODULES: SubscriptionModule[] = [
+  { key: "dashboard", label: "Dashboard" },
+  { key: "collections", label: "Collections" },
+  { key: "easm", label: "Attack Surface" },
+  { key: "brand", label: "Brand Protection" },
+  { key: "intel", label: "Threat Intelligence" },
+  { key: "correlation", label: "Correlation" },
+  { key: "alerts", label: "Alerts Center" },
+  { key: "kpis", label: "KPIs" },
+  { key: "reports", label: "Reports" },
+  { key: "settings", label: "Settings" },
+]
+
 export const subscriptionProductCatalog: SubscriptionProduct[] = [
   {
     name: "CubeSight",
@@ -82,5 +97,11 @@ export const subscriptionProductCatalog: SubscriptionProduct[] = [
     label: "CubeIntel",
     product: "CUBEINTEL",
     modules: CUBEINTEL_MODULES,
+  },
+  {
+    name: "CubeVISION",
+    label: "CubeVISION",
+    product: "CUBEVISION",
+    modules: CUBEVISION_MODULES,
   },
 ]

@@ -5,6 +5,7 @@ import { AuditLogTimeline } from "@/components/audit-log-timeline"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
+import { Checkbox } from "@/components/ui/checkbox"
 import { Input } from "@/components/ui/input"
 import { SearchableOrganizationSelect } from "@/components/searchable-organization-select"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
@@ -16,6 +17,14 @@ import { subscriptionProductCatalog } from "@/lib/subscription-product-catalog"
 import { ShieldCheck, Loader2 } from "lucide-react"
 import { apiClient } from "@/lib/api-client"
 import { extractDomainsFromRawData } from "@/lib/api-utils"
+import {
+  getCubeVisionCollectionSelector,
+  type CubeVisionCollectionSelectorItem,
+} from "@/lib/cubevision/collections-api"
+import {
+  getCubeVisionCollectionsBySubscriptionId,
+  type SubscriptionCubeVisionCollectionAssignment,
+} from "@/lib/cubevision/subscription-collections-api"
 import { toast } from "sonner"
 
 const STEPS = [
@@ -85,6 +94,7 @@ export type SubscriptionWizardState = {
   rateLimit: string
   inviteClients: boolean
   availableOrganizations: any[]
+  selectedCubeVisionCollectionIds: string[]
 }
 
 /** All products disabled, sections collapsed, no modules enabled (subscription creation default). */
@@ -149,6 +159,12 @@ export function SubscriptionWizard({
   const [isActivated, setIsActivated] = useState(false)
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [prefillApplied, setPrefillApplied] = useState(false)
+  const [cubeVisionCollectionOptions, setCubeVisionCollectionOptions] = useState<CubeVisionCollectionSelectorItem[]>([])
+  const [cubeVisionAssignedCollections, setCubeVisionAssignedCollections] = useState<
+    SubscriptionCubeVisionCollectionAssignment[]
+  >([])
+  const [selectedCubeVisionCollectionIds, setSelectedCubeVisionCollectionIds] = useState<string[]>([])
+  const [isLoadingCubeVisionCollections, setIsLoadingCubeVisionCollections] = useState(false)
 
   // Prefill from initialData (edit mode)
   useEffect(() => {
@@ -167,6 +183,9 @@ export function SubscriptionWizard({
     if (initialData.rateLimit != null) setRateLimit(initialData.rateLimit)
     if (initialData.inviteClients != null) setInviteClients(initialData.inviteClients)
     if (initialData.availableOrganizations != null) setAvailableOrganizations(initialData.availableOrganizations)
+    if (initialData.selectedCubeVisionCollectionIds != null) {
+      setSelectedCubeVisionCollectionIds(initialData.selectedCubeVisionCollectionIds)
+    }
     setPrefillApplied(true)
   }, [mode, initialData, prefillApplied])
 
@@ -188,6 +207,46 @@ export function SubscriptionWizard({
     }
     fetchOrganizations()
   }, [])
+
+  useEffect(() => {
+    let cancelled = false
+
+    const fetchCubeVisionCollections = async () => {
+      setIsLoadingCubeVisionCollections(true)
+      try {
+        const [collections, assignments] = await Promise.all([
+          getCubeVisionCollectionSelector(),
+          mode === "edit" && subscriptionId
+            ? getCubeVisionCollectionsBySubscriptionId(subscriptionId)
+            : Promise.resolve([]),
+        ])
+
+        if (cancelled) return
+
+        setCubeVisionCollectionOptions(collections)
+        setCubeVisionAssignedCollections(assignments)
+
+        if (mode === "edit") {
+          setSelectedCubeVisionCollectionIds(assignments.map((assignment) => assignment.id))
+        }
+      } catch (err: any) {
+        if (cancelled) return
+        setCubeVisionCollectionOptions([])
+        setCubeVisionAssignedCollections([])
+        toast.error(err?.message || "Failed to load CubeVISION collections")
+      } finally {
+        if (!cancelled) {
+          setIsLoadingCubeVisionCollections(false)
+        }
+      }
+    }
+
+    void fetchCubeVisionCollections()
+
+    return () => {
+      cancelled = true
+    }
+  }, [mode, subscriptionId])
 
   const nameError =
     subscriptionName.trim().length > 0 &&
@@ -220,6 +279,30 @@ export function SubscriptionWizard({
   }, [productState])
 
   const totalSeats = useMemo(() => creditAllocations["cubesight_user_seats"]?.value ?? 0, [creditAllocations])
+  const isCubeVisionEnabled = productState.CubeVISION?.enabled ?? false
+
+  const cubeVisionCollectionRows = useMemo(() => {
+    const byId = new Map<string, SubscriptionCubeVisionCollectionAssignment>()
+
+    cubeVisionCollectionOptions.forEach((collection) => {
+      byId.set(collection.id, {
+        id: collection.id,
+        name: collection.name,
+        platforms: collection.platforms,
+      })
+    })
+
+    cubeVisionAssignedCollections.forEach((assignment) => {
+      byId.set(assignment.id, assignment)
+    })
+
+    return Array.from(byId.values()).sort((left, right) => left.name.localeCompare(right.name))
+  }, [cubeVisionAssignedCollections, cubeVisionCollectionOptions])
+
+  const cubeVisionSelectedCollections = useMemo(
+    () => cubeVisionCollectionRows.filter((collection) => selectedCubeVisionCollectionIds.includes(collection.id)),
+    [cubeVisionCollectionRows, selectedCubeVisionCollectionIds],
+  )
 
   const hasAtLeastOneOrg = orgs.length > 0
   const hasAtLeastOneDomain = orgs.some((org) => org.domains.length > 0)
@@ -255,6 +338,7 @@ export function SubscriptionWizard({
       rateLimit,
       inviteClients,
       availableOrganizations,
+      selectedCubeVisionCollectionIds,
     }),
     [
       subscriptionName,
@@ -271,6 +355,7 @@ export function SubscriptionWizard({
       rateLimit,
       inviteClients,
       availableOrganizations,
+      selectedCubeVisionCollectionIds,
     ],
   )
 
@@ -569,6 +654,7 @@ export function SubscriptionWizard({
                 {subscriptionProductCatalog.map((product) => {
                   const current = productState[product.name]
                   const hasModule = Object.values(current?.modules ?? {}).some(Boolean)
+                  const isCubeVisionProduct = product.name === "CubeVISION"
                   return (
                     <Card key={product.name} className="border border-border/80">
                       <CardHeader className="flex flex-row items-center justify-between">
@@ -638,6 +724,83 @@ export function SubscriptionWizard({
                           <p className="text-xs text-amber-300">
                             Select at least one module to keep {product.label} enabled.
                           </p>
+                        ) : null}
+                        {isCubeVisionProduct && current?.enabled ? (
+                          <div className="space-y-3 rounded-lg border border-border/70 bg-muted/10 p-3">
+                            <div className="space-y-1">
+                              <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                                Collection Access
+                              </p>
+                              <p className="text-xs text-muted-foreground">
+                                Optionally assign one or more CubeVISION collections during provisioning. You can still
+                                adjust them later from the subscription details page.
+                              </p>
+                            </div>
+                            {isLoadingCubeVisionCollections ? (
+                              <div className="flex items-center gap-2 text-sm text-muted-foreground">
+                                <Loader2 className="h-4 w-4 animate-spin" />
+                                Loading CubeVISION collections...
+                              </div>
+                            ) : cubeVisionCollectionRows.length === 0 ? (
+                              <div className="rounded-md border border-dashed border-border px-3 py-4 text-xs text-muted-foreground">
+                                No CubeVISION collections are available yet.
+                              </div>
+                            ) : (
+                              <div className="space-y-2">
+                                {cubeVisionCollectionRows.map((collection) => {
+                                  const isSelected = selectedCubeVisionCollectionIds.includes(collection.id)
+                                  return (
+                                    <label
+                                      key={collection.id}
+                                      className="flex cursor-pointer items-start gap-3 rounded-lg border border-border/70 bg-background/60 px-3 py-3"
+                                    >
+                                      <Checkbox
+                                        checked={isSelected}
+                                        onCheckedChange={(checked) => {
+                                          setSelectedCubeVisionCollectionIds((currentIds) => {
+                                            if (checked) {
+                                              return currentIds.includes(collection.id)
+                                                ? currentIds
+                                                : [...currentIds, collection.id]
+                                            }
+                                            return currentIds.filter((id) => id !== collection.id)
+                                          })
+                                        }}
+                                      />
+                                      <div className="min-w-0 flex-1 space-y-2">
+                                        <div className="flex flex-wrap items-start justify-between gap-2">
+                                          <div className="min-w-0">
+                                            <p className="truncate text-sm font-medium text-foreground">
+                                              {collection.name}
+                                            </p>
+                                            <p className="text-xs text-muted-foreground">
+                                              Collection ID {collection.id}
+                                            </p>
+                                          </div>
+                                          <Badge variant={isSelected ? "default" : "outline"}>
+                                            {isSelected ? "Selected" : "Available"}
+                                          </Badge>
+                                        </div>
+                                        <div className="flex flex-wrap gap-2">
+                                          {collection.platforms.length > 0 ? (
+                                            collection.platforms.map((platform) => (
+                                              <Badge key={`${collection.id}-${platform}`} variant="outline">
+                                                {platform}
+                                              </Badge>
+                                            ))
+                                          ) : (
+                                            <span className="text-xs text-muted-foreground">
+                                              No platform scope returned.
+                                            </span>
+                                          )}
+                                        </div>
+                                      </div>
+                                    </label>
+                                  )
+                                })}
+                              </div>
+                            )}
+                          </div>
                         ) : null}
                       </CardContent>
                     </Card>
@@ -843,6 +1006,26 @@ export function SubscriptionWizard({
                         )}
                       </div>
                     </div>
+                    {isCubeVisionEnabled ? (
+                      <div className="space-y-1">
+                        <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                          CubeVISION Collections
+                        </p>
+                        <div className="flex flex-wrap gap-2">
+                          {cubeVisionSelectedCollections.length > 0 ? (
+                            cubeVisionSelectedCollections.map((collection) => (
+                              <Badge key={collection.id} variant="outline">
+                                {collection.name}
+                              </Badge>
+                            ))
+                          ) : (
+                            <span className="text-xs text-muted-foreground">
+                              CubeVISION is enabled with no collection assignments yet.
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    ) : null}
                     <div className="space-y-1">
                       <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                         Credits Allocation

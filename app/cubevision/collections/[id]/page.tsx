@@ -14,7 +14,6 @@ import {
   Radio,
   Save,
   Shield,
-  Users,
 } from "lucide-react"
 import { toast } from "sonner"
 import { Badge } from "@/components/ui/badge"
@@ -28,6 +27,7 @@ import { OrganizationMultiSelect } from "@/components/organization-multi-select"
 import { useOrganizations } from "@/hooks/use-organizations"
 import { useCubeVisionUI } from "@/hooks/use-cubevision-ui"
 import { usePermissions } from "@/hooks/use-permissions"
+import { apiClient } from "@/lib/api-client"
 import { COUNTRIES_SORTED } from "@/lib/organization-data"
 import { cn } from "@/lib/utils"
 import {
@@ -43,6 +43,18 @@ import {
   updateCubeVisionCollection,
 } from "@/lib/cubevision/collections-api"
 
+type AvailableCollectionUser = {
+  id: number
+  name: string
+  email: string
+  userType: string
+}
+
+type CollectionLinkedSubscription = {
+  id: number
+  name: string
+}
+
 const platformStyles: Record<Platform, string> = {
   CubeSight: "border-sky-500/30 bg-sky-500/10 text-sky-500",
   CubeX: "border-violet-500/30 bg-violet-500/10 text-violet-500",
@@ -53,10 +65,6 @@ function platformIcon(platform: Platform) {
   if (platform === "CubeSight") return <Globe className="h-3.5 w-3.5" />
   if (platform === "CubeX") return <Shield className="h-3.5 w-3.5" />
   return <Radio className="h-3.5 w-3.5" />
-}
-
-function totalAssignedUsers(collection: CollectionRecord) {
-  return collection.assignedUsers.view + collection.assignedUsers.manage
 }
 
 const CANONICAL_COUNTRY_NAME_BY_VALUE = new Map(
@@ -96,6 +104,10 @@ export default function CubeVisionCollectionDetailPage() {
   const [isEditing, setIsEditing] = useState(false)
   const [isLoadingCollection, setIsLoadingCollection] = useState(true)
   const [isSaving, setIsSaving] = useState(false)
+  const [availableUsers, setAvailableUsers] = useState<AvailableCollectionUser[]>([])
+  const [isLoadingUsers, setIsLoadingUsers] = useState(false)
+  const [userSearch, setUserSearch] = useState("")
+  const [linkedSubscriptions, setLinkedSubscriptions] = useState<Record<number, CollectionLinkedSubscription>>({})
 
   const loadCollection = useCallback(async () => {
     if (!collectionId) return
@@ -142,6 +154,123 @@ export default function CubeVisionCollectionDetailPage() {
     }
   }, [isInternal, searchParams])
 
+  const loadAvailableUsers = useCallback(async () => {
+    if (!isInternal) return
+
+    setIsLoadingUsers(true)
+    try {
+      const response = await apiClient.get<
+        Array<{
+          id?: number
+          userId?: number
+          firstname?: string
+          lastname?: string
+          username?: string
+          email?: string
+          userType?: string
+          type?: string
+        }>
+      >("/users/list")
+
+      if (response.error) {
+        throw new Error(response.error)
+      }
+
+      const rows = Array.isArray(response.data)
+        ? response.data
+        : Array.isArray((response.data as { data?: unknown[] } | undefined)?.data)
+          ? ((response.data as { data?: unknown[] }).data as Array<Record<string, unknown>>)
+          : []
+
+      const userById = new Map<number, AvailableCollectionUser>()
+      rows.forEach((row) => {
+        const numericId = Number(row.userId ?? row.id)
+        if (!Number.isInteger(numericId) || numericId <= 0 || userById.has(numericId)) return
+
+        const name = [row.firstname, row.lastname].filter(Boolean).join(" ").trim()
+        userById.set(numericId, {
+          id: numericId,
+          name: name || row.username || row.email || `User #${numericId}`,
+          email: row.email || "",
+          userType: row.userType || row.type || "",
+        })
+      })
+
+      setAvailableUsers(Array.from(userById.values()))
+    } catch (error: any) {
+      toast.error(error?.message || "Failed to load available users")
+      setAvailableUsers([])
+    } finally {
+      setIsLoadingUsers(false)
+    }
+  }, [isInternal])
+
+  useEffect(() => {
+    void loadAvailableUsers()
+  }, [loadAvailableUsers])
+
+  useEffect(() => {
+    const subscriptionIds = (collection?.subscriptionLinks ?? [])
+      .map((link) => link.subscriptionId)
+      .filter((id): id is number => Number.isInteger(id) && id > 0)
+
+    if (subscriptionIds.length === 0) {
+      setLinkedSubscriptions({})
+      return
+    }
+
+    let cancelled = false
+
+    const loadLinkedSubscriptions = async () => {
+      try {
+        const entries = await Promise.all(
+          Array.from(new Set(subscriptionIds)).map(async (subscriptionId) => {
+            const response = await apiClient.get<{
+              id?: string | number
+              subscriptionName?: string
+              name?: string
+            }>(`/subscriptions/${subscriptionId}`)
+
+            if (response.error) return null
+
+            const body =
+              response.data && typeof response.data === "object" && "data" in response.data
+                ? ((response.data as { data?: { id?: string | number; subscriptionName?: string; name?: string } })
+                    .data ??
+                    null)
+                : response.data
+
+            if (!body) return null
+
+            return [
+              subscriptionId,
+              {
+                id: subscriptionId,
+                name: body.subscriptionName?.trim() || body.name?.trim() || `Subscription #${subscriptionId}`,
+              },
+            ] as const
+          }),
+        )
+
+        if (cancelled) return
+
+        setLinkedSubscriptions(
+          Object.fromEntries(entries.filter((entry): entry is readonly [number, CollectionLinkedSubscription] => Boolean(entry))),
+        )
+      } catch {
+        if (!cancelled) {
+          setLinkedSubscriptions({})
+        }
+      }
+    }
+
+    void loadLinkedSubscriptions()
+
+    return () => {
+      cancelled = true
+    }
+  }, [collection?.subscriptionLinks])
+
   const mappedEntities = useMemo(() => {
     const targetEntityIds = (isEditing ? draft?.entityIds : collection?.entityIds) ?? []
     if (!targetEntityIds.length) return []
@@ -184,8 +313,8 @@ export default function CubeVisionCollectionDetailPage() {
     () =>
       (collection?.assignedUserDetails ?? []).map((user) => ({
         key: `${user.userId}-${user.accessLevel}`,
-        name: `User #${user.userId}`,
-        email: `Access level: ${user.accessLevel}`,
+        name: user.displayName || `User #${user.userId}`,
+        email: user.email || `User ID ${user.userId}`,
         level: user.accessLevel === "MANAGE" ? "Manage" : "View",
       })),
     [collection],
@@ -200,6 +329,21 @@ export default function CubeVisionCollectionDetailPage() {
     [collection],
   )
 
+  const resolvedSubscriptionTag = useMemo(() => {
+    const primaryLink = collection?.subscriptionLinks?.[0]
+    if (!primaryLink) return collection?.subscriptionTag ?? "Unlinked subscription"
+
+    const linkedSubscription = linkedSubscriptions[primaryLink.subscriptionId]
+    const tag = primaryLink.tag?.trim() || collection?.subscriptionTag || ""
+    const looksGeneric = /^Subscription\s+#\d+$/i.test(tag)
+
+    if (linkedSubscription?.name && (!tag || looksGeneric)) {
+      return linkedSubscription.name
+    }
+
+    return tag || linkedSubscription?.name || `Subscription #${primaryLink.subscriptionId}`
+  }, [collection?.subscriptionLinks, collection?.subscriptionTag, linkedSubscriptions])
+
   const organizationOptions = useMemo(
     () =>
       organizations
@@ -210,6 +354,43 @@ export default function CubeVisionCollectionDetailPage() {
         .filter((org) => Number.isFinite(org.id)),
     [organizations],
   )
+
+  const editingAssignedUsers = useMemo(
+    () => draft?.assignedUserDetails ?? [],
+    [draft?.assignedUserDetails],
+  )
+
+  const currentAssignedUsers = useMemo(
+    () => (isEditing ? editingAssignedUsers : collection?.assignedUserDetails ?? []),
+    [collection?.assignedUserDetails, editingAssignedUsers, isEditing],
+  )
+
+  const currentAssignedUserCounts = useMemo(
+    () =>
+      currentAssignedUsers.reduce(
+        (acc, user) => {
+          if (user.accessLevel === "MANAGE") acc.manage += 1
+          else acc.view += 1
+          return acc
+        },
+        { view: 0, manage: 0 },
+      ),
+    [currentAssignedUsers],
+  )
+
+  const filteredAvailableUsers = useMemo(() => {
+    const assignedIds = new Set(editingAssignedUsers.map((user) => user.userId))
+    const query = userSearch.trim().toLowerCase()
+
+    return availableUsers
+      .filter((user) => !assignedIds.has(user.id))
+      .filter((user) => {
+        if (!query) return true
+        return user.name.toLowerCase().includes(query) || user.email.toLowerCase().includes(query)
+      })
+      .sort((left, right) => left.name.localeCompare(right.name))
+      .slice(0, 8)
+  }, [availableUsers, editingAssignedUsers, userSearch])
 
   const togglePlatform = (platform: Platform) => {
     setDraft((current) => {
@@ -230,7 +411,51 @@ export default function CubeVisionCollectionDetailPage() {
 
   const handleCancelEdit = () => {
     setDraft(collection)
+    setUserSearch("")
     setIsEditing(false)
+  }
+
+  const handleAddAssignedUser = (user: AvailableCollectionUser) => {
+    setDraft((current) => {
+      if (!current) return current
+      const existing = current.assignedUserDetails ?? []
+      if (existing.some((item) => item.userId === user.id)) return current
+
+      return {
+        ...current,
+        assignedUserDetails: [
+          ...existing,
+          {
+            userId: user.id,
+            accessLevel: "VIEW",
+            displayName: user.name,
+            email: user.email || undefined,
+          },
+        ],
+      }
+    })
+  }
+
+  const handleAssignedUserAccessChange = (userId: number, accessLevel: "VIEW" | "MANAGE") => {
+    setDraft((current) => {
+      if (!current) return current
+      return {
+        ...current,
+        assignedUserDetails: (current.assignedUserDetails ?? []).map((user) =>
+          user.userId === userId ? { ...user, accessLevel } : user,
+        ),
+      }
+    })
+  }
+
+  const handleRemoveAssignedUser = (userId: number) => {
+    setDraft((current) => {
+      if (!current) return current
+      return {
+        ...current,
+        assignedUserDetails: (current.assignedUserDetails ?? []).filter((user) => user.userId !== userId),
+      }
+    })
   }
 
   const handleSave = async () => {
@@ -247,6 +472,10 @@ export default function CubeVisionCollectionDetailPage() {
         countries: normalizeCountrySelection(draft.countries),
         platforms: nextPlatforms,
         entityIds: draft.entityIds ?? [],
+        assignedUsers: (draft.assignedUserDetails ?? []).map((user) => ({
+          userId: user.userId,
+          accessLevel: user.accessLevel,
+        })),
       })
 
       if (!updatedCollection) {
@@ -260,6 +489,7 @@ export default function CubeVisionCollectionDetailPage() {
         countries: normalizeCountrySelection(updatedCollection.countries),
       })
       setActiveCollectionId(updatedCollection.id)
+      setUserSearch("")
       setIsEditing(false)
       window.dispatchEvent(new CustomEvent(CUBEVISION_COLLECTIONS_UPDATED_EVENT))
       toast.success("Collection updated successfully.")
@@ -375,7 +605,9 @@ export default function CubeVisionCollectionDetailPage() {
         <Card className="border-border/70">
           <CardContent className="p-5">
             <p className="text-xs uppercase tracking-wide text-muted-foreground">Assigned Users</p>
-            <p className="mt-2 text-3xl font-semibold text-foreground">{totalAssignedUsers(collection)}</p>
+            <p className="mt-2 text-3xl font-semibold text-foreground">
+              {currentAssignedUserCounts.view + currentAssignedUserCounts.manage}
+            </p>
           </CardContent>
         </Card>
         <Card className="border-border/70">
@@ -597,7 +829,7 @@ export default function CubeVisionCollectionDetailPage() {
               <div className="space-y-2">
                 <label className="text-sm font-medium text-foreground">Subscription Tag</label>
                 <div className="rounded-lg border bg-muted/20 px-3 py-2 text-sm text-foreground">
-                  {collection.subscriptionTag}
+                  {resolvedSubscriptionTag}
                 </div>
               </div>
 
@@ -605,19 +837,15 @@ export default function CubeVisionCollectionDetailPage() {
                 <div className="space-y-2">
                   <label className="text-sm font-medium text-foreground">Manage Access</label>
                   <div className="rounded-lg border bg-muted/20 px-3 py-2 text-sm text-foreground">
-                    {collection.assignedUsers.manage}
+                    {currentAssignedUserCounts.manage}
                   </div>
                 </div>
                 <div className="space-y-2">
                   <label className="text-sm font-medium text-foreground">View Access</label>
                   <div className="rounded-lg border bg-muted/20 px-3 py-2 text-sm text-foreground">
-                    {collection.assignedUsers.view}
+                    {currentAssignedUserCounts.view}
                   </div>
                 </div>
-              </div>
-
-              <div className="rounded-xl border bg-muted/10 p-4 text-sm text-muted-foreground">
-                User assignments and access levels are enforced by backend. This page currently shows the live summary counts only.
               </div>
 
               <div className="space-y-3">
@@ -631,7 +859,9 @@ export default function CubeVisionCollectionDetailPage() {
                     <div key={link.subscriptionId} className="rounded-lg border bg-muted/20 p-3">
                       <div className="flex items-center justify-between gap-3">
                         <div>
-                          <p className="text-sm font-medium text-foreground">{link.tag}</p>
+                          <p className="text-sm font-medium text-foreground">
+                            {linkedSubscriptions[link.subscriptionId]?.name || link.tag}
+                          </p>
                           <p className="text-xs text-muted-foreground">Subscription #{link.subscriptionId}</p>
                         </div>
                         <Badge variant="secondary">{link.allowedUserIds.length} allowed users</Badge>
@@ -656,23 +886,123 @@ export default function CubeVisionCollectionDetailPage() {
           <Card className="border-border/70">
             <CardHeader>
               <CardTitle>Assigned Users</CardTitle>
-              <CardDescription>Live user assignments returned by the backend for this collection.</CardDescription>
+              <CardDescription>Live user assignments for this collection, with internal edit support.</CardDescription>
             </CardHeader>
             <CardContent className="space-y-3">
-              {accessPreview.length === 0 ? (
-                <div className="rounded-lg border border-dashed px-3 py-4 text-sm text-muted-foreground">
-                  No users are currently assigned to this collection.
-                </div>
-              ) : null}
-              {accessPreview.map((user) => (
-                <div key={user.key} className="flex items-center justify-between rounded-lg border bg-muted/20 p-3">
-                  <div>
-                    <p className="text-sm font-medium text-foreground">{user.name}</p>
-                    <p className="text-xs text-muted-foreground">{user.email}</p>
+              {isEditing ? (
+                <>
+                  <div className="space-y-2">
+                    <label className="text-sm font-medium text-foreground">Add User</label>
+                    <Input
+                      value={userSearch}
+                      onChange={(event) => setUserSearch(event.target.value)}
+                      placeholder="Search users by name or email..."
+                    />
+                    {isLoadingUsers ? (
+                      <div className="flex items-center gap-2 rounded-lg border border-dashed px-3 py-4 text-sm text-muted-foreground">
+                        <Loader2 className="h-4 w-4 animate-spin" />
+                        Loading available users...
+                      </div>
+                    ) : filteredAvailableUsers.length > 0 ? (
+                      <div className="space-y-2">
+                        {filteredAvailableUsers.map((user) => (
+                          <div
+                            key={user.id}
+                            className="flex items-center justify-between gap-3 rounded-lg border bg-muted/10 px-3 py-3"
+                          >
+                            <div className="min-w-0">
+                              <p className="truncate text-sm font-medium text-foreground">{user.name}</p>
+                              <p className="truncate text-xs text-muted-foreground">
+                                {user.email || `User ID ${user.id}`}
+                              </p>
+                            </div>
+                            <Button
+                              type="button"
+                              variant="outline"
+                              className="bg-transparent"
+                              onClick={() => handleAddAssignedUser(user)}
+                            >
+                              Add
+                            </Button>
+                          </div>
+                        ))}
+                      </div>
+                    ) : (
+                      <div className="rounded-lg border border-dashed px-3 py-4 text-sm text-muted-foreground">
+                        {availableUsers.length === 0
+                          ? "No users are available to assign right now."
+                          : "No additional users match your search."}
+                      </div>
+                    )}
                   </div>
-                  <Badge variant={user.level === "Manage" ? "default" : "secondary"}>{user.level}</Badge>
-                </div>
-              ))}
+
+                  <div className="space-y-3">
+                    <label className="text-sm font-medium text-foreground">Assigned Roster</label>
+                    {editingAssignedUsers.length === 0 ? (
+                      <div className="rounded-lg border border-dashed px-3 py-4 text-sm text-muted-foreground">
+                        No users are currently assigned to this collection.
+                      </div>
+                    ) : (
+                      editingAssignedUsers.map((user) => (
+                        <div
+                          key={user.userId}
+                          className="flex flex-col gap-3 rounded-lg border bg-muted/20 p-3 sm:flex-row sm:items-center sm:justify-between"
+                        >
+                          <div className="min-w-0">
+                            <p className="truncate text-sm font-medium text-foreground">
+                              {user.displayName || `User #${user.userId}`}
+                            </p>
+                            <p className="truncate text-xs text-muted-foreground">
+                              {user.email || `User ID ${user.userId}`}
+                            </p>
+                          </div>
+                          <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+                            <Select
+                              value={user.accessLevel}
+                              onValueChange={(value) =>
+                                handleAssignedUserAccessChange(user.userId, value as "VIEW" | "MANAGE")
+                              }
+                            >
+                              <SelectTrigger className="w-full sm:w-[150px]">
+                                <SelectValue />
+                              </SelectTrigger>
+                              <SelectContent>
+                                <SelectItem value="VIEW">View</SelectItem>
+                                <SelectItem value="MANAGE">Manage</SelectItem>
+                              </SelectContent>
+                            </Select>
+                            <Button
+                              type="button"
+                              variant="outline"
+                              className="bg-transparent"
+                              onClick={() => handleRemoveAssignedUser(user.userId)}
+                            >
+                              Remove
+                            </Button>
+                          </div>
+                        </div>
+                      ))
+                    )}
+                  </div>
+                </>
+              ) : (
+                <>
+                  {accessPreview.length === 0 ? (
+                    <div className="rounded-lg border border-dashed px-3 py-4 text-sm text-muted-foreground">
+                      No users are currently assigned to this collection.
+                    </div>
+                  ) : null}
+                  {accessPreview.map((user) => (
+                    <div key={user.key} className="flex items-center justify-between rounded-lg border bg-muted/20 p-3">
+                      <div>
+                        <p className="text-sm font-medium text-foreground">{user.name}</p>
+                        <p className="text-xs text-muted-foreground">{user.email}</p>
+                      </div>
+                      <Badge variant={user.level === "Manage" ? "default" : "secondary"}>{user.level}</Badge>
+                    </div>
+                  ))}
+                </>
+              )}
             </CardContent>
           </Card>
 
@@ -717,8 +1047,8 @@ export default function CubeVisionCollectionDetailPage() {
               <CardTitle>Implementation Note</CardTitle>
             </CardHeader>
             <CardContent className="text-sm text-muted-foreground">
-              Identity and scope edits on this page now save to the live CubeVISION collections backend. Subscription-linked
-              user assignment management can be wired next as a dedicated flow.
+              Identity, scope, and assigned-user access changes on this page now save to the live CubeVISION collections
+              backend. Subscription-linked assignment and sync-management flows can be expanded next as dedicated actions.
             </CardContent>
           </Card>
         </div>

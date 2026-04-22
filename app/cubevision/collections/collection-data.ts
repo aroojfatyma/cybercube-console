@@ -15,6 +15,8 @@ export type Platform = "CubeSight" | "CubeX" | "CubeIntel"
 export type CollectionAssignedUserDetail = {
   userId: number
   accessLevel: "VIEW" | "MANAGE"
+  displayName?: string
+  email?: string
 }
 
 export type CollectionSubscriptionLink = {

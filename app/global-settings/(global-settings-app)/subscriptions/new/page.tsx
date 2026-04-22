@@ -10,6 +10,7 @@ import { clearCacheByPattern } from "@/store/slices/apiCacheSlice"
 import { SubscriptionWizard, type SubscriptionWizardState } from "@/components/subscription-wizard"
 import { subscriptionProductCatalog } from "@/lib/subscription-product-catalog"
 import { apiClient } from "@/lib/api-client"
+import { updateCubeVisionCollectionsForSubscription } from "@/lib/cubevision/subscription-collections-api"
 import { toast } from "sonner"
 import { useAuth } from "@/contexts/auth-context"
 
@@ -43,6 +44,7 @@ export default function NewSubscriptionPage() {
       graceDays,
       slaTier,
       availableOrganizations,
+      selectedCubeVisionCollectionIds,
     } = state
 
     if (!name.trim()) {
@@ -81,6 +83,7 @@ export default function NewSubscriptionPage() {
     if (prodState.CubeSight?.enabled) platformAccess.push("EASM")
     if (prodState.CubeX?.enabled) platformAccess.push("DRP")
     if (prodState.CubeIntel?.enabled) platformAccess.push("CUBEINTEL")
+    if (prodState.CubeVISION?.enabled) platformAccess.push("CUBEVISION")
     if (platformAccess.length === 0) {
       toast.error("At least one product must be enabled")
       return
@@ -155,6 +158,19 @@ export default function NewSubscriptionPage() {
           const errorMsg = err?.response?.data?.message || err?.message || "Failed to set modules"
           toast.error(Array.isArray(errorMsg) ? errorMsg.join(". ") : errorMsg)
           return
+        }
+      }
+
+      if (prodState.CubeVISION?.enabled) {
+        try {
+          await updateCubeVisionCollectionsForSubscription(subscriptionId, selectedCubeVisionCollectionIds)
+        } catch (err: any) {
+          const errorMsg = err?.response?.data?.message || err?.message || "Failed to assign CubeVISION collections"
+          toast.warning(
+            `Subscription created, but CubeVISION collections could not be assigned: ${
+              Array.isArray(errorMsg) ? errorMsg.join(". ") : errorMsg
+            }. You can update them from the subscription details page.`,
+          )
         }
       }
 

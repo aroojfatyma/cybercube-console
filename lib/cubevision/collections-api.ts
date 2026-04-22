@@ -16,6 +16,9 @@ type BackendAccessLevel = "VIEW" | "MANAGE"
 type BackendAssignedUser = {
   userId?: number
   accessLevel?: BackendAccessLevel
+  firstname?: string
+  lastname?: string
+  email?: string
 }
 
 type BackendSubscriptionLink = {
@@ -71,6 +74,10 @@ export type UpdateCubeVisionCollectionInput = Partial<{
   countries: string[]
   platforms: Platform[]
   entityIds: number[]
+  assignedUsers: Array<{
+    userId: number
+    accessLevel: BackendAccessLevel
+  }>
 }>
 
 const COUNTRY_LABEL_BY_CODE: Record<string, string> = {
@@ -195,10 +202,14 @@ function normalizeAssignedUserDetails(
   return (assignedUsers ?? []).flatMap((user) => {
     if (!Number.isFinite(user.userId)) return []
 
+    const displayName = [user.firstname?.trim(), user.lastname?.trim()].filter(Boolean).join(" ").trim()
+
     return [
       {
         userId: Number(user.userId),
         accessLevel: user.accessLevel === "MANAGE" ? "MANAGE" : "VIEW",
+        displayName: displayName || undefined,
+        email: user.email?.trim() || undefined,
       },
     ]
   })
@@ -382,6 +393,7 @@ export async function updateCubeVisionCollection(
   if (input.countries !== undefined) payload.countries = normalizeCountriesForApi(input.countries)
   if (input.platforms !== undefined) payload.platforms = normalizePlatformsForApi(input.platforms)
   if (input.entityIds !== undefined) payload.entityIds = input.entityIds
+  if (input.assignedUsers !== undefined) payload.assignedUsers = input.assignedUsers
 
   const response = await apiClient.patch<BackendCollection>(
     `/cubevision/collections/${encodeURIComponent(id)}`,
