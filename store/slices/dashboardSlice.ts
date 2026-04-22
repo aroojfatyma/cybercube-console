@@ -88,69 +88,69 @@ const initialState: DashboardState = {
 }
 
 export type FetchDashboardPayload = {
-  /** org_id (string) for drp-be assets */
+  /** Cache key for org + timeline combination */
+  cacheKey: string
+  /** org_id (string) for drp-be */
   orgKey: string
-  /** numeric org id for jobs-server scans/issues; when set, sent as org_id_numeric */
-  orgKeyNumeric?: string
+  /** Required timeline start date (YYYY-MM-DD) */
+  startDate: string
+  /** Optional timeline end date (YYYY-MM-DD) */
+  endDate?: string
 }
 
-/** Dedupe in-flight requests: multiple dispatches for same orgKey share one fetch. */
-const inFlightByOrgKey = new Map<string, Promise<DashboardData>>()
+/** Dedupe in-flight requests: multiple dispatches for same org+timeline share one fetch. */
+const inFlightByCacheKey = new Map<string, Promise<DashboardData>>()
 
 export const fetchDashboardData = createAsyncThunk<
   DashboardData,
-  FetchDashboardPayload | string,
+  FetchDashboardPayload,
   { state: RootState }
 >(
   'dashboard/fetch',
   async (payload, { getState }) => {
-    const orgKey = typeof payload === 'string' ? payload : payload.orgKey
-    const orgKeyNumeric = typeof payload === 'string' ? undefined : payload.orgKeyNumeric
-    const existing = inFlightByOrgKey.get(orgKey)
+    const { cacheKey, orgKey, startDate, endDate } = payload
+    const existing = inFlightByCacheKey.get(cacheKey)
     if (existing) return existing
 
     const promise = (async (): Promise<DashboardData> => {
       const params = new URLSearchParams()
       if (orgKey) params.set('org_id', orgKey)
-      if (orgKeyNumeric) params.set('org_id_numeric', orgKeyNumeric)
+      params.set('startDate', startDate)
+      if (endDate) params.set('endDate', endDate)
       const qs = params.toString()
       const suffix = qs ? `?${qs}` : ''
-      const token = getState().auth?.token ?? null
+      const stateToken = getState().auth?.token ?? null
+      const localStorageToken =
+        typeof window !== 'undefined'
+          ? window.localStorage.getItem('cybercube_token') || window.localStorage.getItem('cyber_cube_auth_token')
+          : null
+      const token = stateToken || localStorageToken
       const headers: HeadersInit = { Accept: 'application/json' }
       if (token) (headers as Record<string, string>)['Authorization'] = `Bearer ${token}`
       const fetchOpts: RequestInit = { method: 'GET', headers, credentials: 'include' }
-      const [assetsRes, issuesRes] = await Promise.all([
-        fetch(`/api/dashboard/assets${suffix}`, fetchOpts),
-        fetch(`/api/dashboard/issues${suffix}`, fetchOpts),
-      ])
-      const assetsJson = await assetsRes.json().catch(() => ({}))
-      const issuesJson = await issuesRes.json().catch(() => ({}))
-      if (!assetsRes.ok) {
+      const dashboardRes = await fetch(`/api/dashboard${suffix}`, fetchOpts)
+      const dashboardJson = await dashboardRes.json().catch(() => ({}))
+      if (!dashboardRes.ok) {
         throw new Error(
-          (assetsJson as { error?: string })?.error ?? 'Failed to load dashboard asset counts'
-        )
-      }
-      if (!issuesRes.ok) {
-        throw new Error(
-          (issuesJson as { error?: string })?.error ?? 'Failed to load dashboard issue metrics'
+          (dashboardJson as { error?: string })?.error ?? 'Failed to load dashboard data'
         )
       }
       return {
         assetCounts:
-          (assetsJson as { assetCounts?: DashboardAssetCounts }).assetCounts ?? defaultAssetCounts,
-        keyMetrics: (issuesJson as { keyMetrics?: KeyMetrics }).keyMetrics ?? defaultKeyMetrics,
+          (dashboardJson as { assetCounts?: DashboardAssetCounts }).assetCounts ?? defaultAssetCounts,
+        keyMetrics: (dashboardJson as { keyMetrics?: KeyMetrics }).keyMetrics ?? defaultKeyMetrics,
         severityCounts:
-          (issuesJson as { severityCounts?: SeverityCounts }).severityCounts ?? defaultSeverityCounts,
+          (dashboardJson as { severityCounts?: SeverityCounts }).severityCounts ?? defaultSeverityCounts,
         issueTypeCounts:
-          (issuesJson as { issueTypeCounts?: Record<string, number> }).issueTypeCounts ?? {},
-        totalIssues: Number((issuesJson as { totalIssues?: number }).totalIssues) ?? 0,
+          (dashboardJson as { issueTypeCounts?: Record<string, number> }).issueTypeCounts ?? {},
+        totalIssues: Number((dashboardJson as { totalIssues?: number }).totalIssues) ?? 0,
       }
     })()
-    inFlightByOrgKey.set(orgKey, promise)
+    inFlightByCacheKey.set(cacheKey, promise)
     try {
       return await promise
     } finally {
-      inFlightByOrgKey.delete(orgKey)
+      inFlightByCacheKey.delete(cacheKey)
     }
   }
 )
@@ -169,14 +169,14 @@ const dashboardSlice = createSlice({
       .addCase(fetchDashboardData.pending, (state, action) => {
         state.loading = true
         state.error = null
-        state.loadingOrgKey = typeof action.meta.arg === 'string' ? action.meta.arg : action.meta.arg.orgKey
+        state.loadingOrgKey = action.meta.arg.cacheKey
       })
       .addCase(fetchDashboardData.fulfilled, (state, action) => {
         state.loading = false
         state.loadingOrgKey = null
         state.error = null
-        const orgKey = typeof action.meta.arg === 'string' ? action.meta.arg : action.meta.arg.orgKey
-        state.dataByOrgKey[orgKey] = { data: action.payload, ts: Date.now() }
+        const cacheKey = action.meta.arg.cacheKey
+        state.dataByOrgKey[cacheKey] = { data: action.payload, ts: Date.now() }
       })
       .addCase(fetchDashboardData.rejected, (state, action) => {
         state.loading = false
