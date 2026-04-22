@@ -1,7 +1,6 @@
 "use client"
 
 import Link from "next/link"
-import { Clock, Sparkles } from "lucide-react"
 import type { DashboardAssetCounts } from "@/hooks/use-dashboard-data"
 
 export function AssetsOverviewCard({
@@ -19,17 +18,6 @@ export function AssetsOverviewCard({
 
   return (
     <div className="relative min-w-0">
-        <div className="mb-3 flex flex-wrap items-center justify-end gap-2 sm:gap-3 lg:absolute lg:-top-16 lg:right-0 lg:mb-0 z-10">
-            <button className="flex items-center gap-2 rounded-full border border-border/50 bg-background/50 px-3 py-2 text-xs sm:text-sm font-medium shadow-sm transition-all hover:-translate-y-0.5 hover:bg-background hover:shadow-md hover:border-primary/30 active:scale-95 backdrop-blur-md whitespace-nowrap shrink-0">
-                <Clock className="h-3.5 w-3.5 sm:h-4 sm:w-4 text-primary shrink-0" />
-                <span>Range</span>
-            </button>
-            <button className="flex items-center gap-2 rounded-full border border-border/50 bg-background/50 px-3 py-2 text-xs sm:text-sm font-medium shadow-sm transition-all hover:-translate-y-0.5 hover:bg-background hover:shadow-md hover:border-primary/30 active:scale-95 backdrop-blur-md group whitespace-nowrap shrink-0">
-                <Sparkles className="h-3.5 w-3.5 sm:h-4 sm:w-4 text-amber-500 group-hover:rotate-12 transition-transform shrink-0" />
-                <span>AI Summary</span>
-            </button>
-        </div>
-
         <div className="dashboard-card min-h-[200px] sm:min-h-[220px] md:min-h-[240px] lg:min-h-[260px] xl:min-h-[280px] animate-fade-in-left relative overflow-hidden group flex flex-col">
             <div className="flex items-center justify-between mb-2 sm:mb-3 relative z-10 shrink-0">
                 <Link href="/cubesight/assets" className="text-xs font-medium uppercase tracking-wide text-muted-foreground truncate min-w-0 hover:text-foreground transition-colors">
