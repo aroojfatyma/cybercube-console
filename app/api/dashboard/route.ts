@@ -1,40 +1,37 @@
 import { NextRequest, NextResponse } from 'next/server'
-import {
-  fetchDashboardAssetCounts,
-  fetchDashboardIssuesStats,
-  getScansBaseUrl,
-  mergeDashboardPayload,
-  resolveDashboardOrgContext,
-} from '@/lib/dashboard-bff'
+import { safeFetchWithAuth } from '@/lib/api-utils'
 
 /**
  * GET /api/dashboard
- * Full payload (assets + issues). Same behavior as parallel GET /api/dashboard/assets + /issues.
- * Kept for backward compatibility and single-hop clients.
+ * Proxies dashboard aggregation to drp-be /dashboard.
+ * Supports timeline params (startDate required, endDate optional).
  */
 export async function GET(request: NextRequest) {
   try {
     const { searchParams } = new URL(request.url)
-    const orgIdParam = searchParams.get('org_id') ?? ''
-    const orgIdNumericParam = searchParams.get('org_id_numeric') ?? ''
+    const endpointParams = new URLSearchParams()
+    const orgId = searchParams.get('org_id')
+    const startDate = searchParams.get('startDate')
+    const endDate = searchParams.get('endDate')
+    const assetsOnly = searchParams.get('assets_only')
 
-    const resolved = await resolveDashboardOrgContext(request, orgIdParam, orgIdNumericParam)
-    if (!resolved.ok) return resolved.errorResponse
+    if (orgId) endpointParams.set('org_id', orgId)
+    if (startDate) endpointParams.set('startDate', startDate)
+    if (endDate) endpointParams.set('endDate', endDate)
+    if (assetsOnly) endpointParams.set('assets_only', assetsOnly)
 
-    const ctx = resolved.ctx
-    const scansBase = getScansBaseUrl()
+    const endpoint = `/dashboard${endpointParams.toString() ? `?${endpointParams.toString()}` : ''}`
+    const { data, status } = await safeFetchWithAuth(
+      request,
+      endpoint,
+      { method: 'GET' },
+      true,
+    )
 
-    const [assetCounts, stats] = await Promise.all([
-      fetchDashboardAssetCounts(request, ctx),
-      fetchDashboardIssuesStats(scansBase, ctx),
-    ])
-
-    const body = mergeDashboardPayload(assetCounts, stats)
-
-    return NextResponse.json(body, {
-      status: 200,
+    return NextResponse.json(data, {
+      status,
       headers: {
-        'Cache-Control': 'public, s-maxage=60, stale-while-revalidate=120',
+        'Cache-Control': 'no-store, max-age=0',
       },
     })
   } catch (error: unknown) {
