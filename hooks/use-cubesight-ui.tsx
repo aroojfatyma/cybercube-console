@@ -1,8 +1,12 @@
 "use client"
 
 import { createContext, type ReactNode, useContext, useMemo, useState, useEffect, useCallback } from "react"
+import type { CubeSightDateFilterMode } from "@/lib/cubesight-timeline"
 
 const SHARED_SELECTED_ORGS_STORAGE_KEY = "shared.selectedOrganizations"
+const CUBESIGHT_DATE_FILTER_MODE_KEY = "cubesight.dateFilterMode"
+const CUBESIGHT_CUSTOM_START_DATE_KEY = "cubesight.customStartDate"
+const CUBESIGHT_CUSTOM_END_DATE_KEY = "cubesight.customEndDate"
 
 function normalizeToNumberIds(parsed: unknown): number[] {
   if (!Array.isArray(parsed)) return []
@@ -14,12 +18,21 @@ function normalizeToNumberIds(parsed: unknown): number[] {
 type CubeSightUIContextValue = {
   selectedOrganizations: number[]
   setSelectedOrganizations: (ids: number[]) => void
+  dateFilterMode: CubeSightDateFilterMode
+  setDateFilterMode: (mode: CubeSightDateFilterMode) => void
+  customStartDate: string
+  setCustomStartDate: (value: string) => void
+  customEndDate: string
+  setCustomEndDate: (value: string) => void
 }
 
 const CubeSightUIContext = createContext<CubeSightUIContextValue | undefined>(undefined)
 
 export function CubeSightUIProvider({ children }: { children: ReactNode }) {
   const [selectedOrganizations, setSelectedOrganizations] = useState<number[]>([])
+  const [dateFilterMode, setDateFilterMode] = useState<CubeSightDateFilterMode>("last365")
+  const [customStartDate, setCustomStartDate] = useState("")
+  const [customEndDate, setCustomEndDate] = useState("")
   const [hasHydratedSelectedOrganizations, setHasHydratedSelectedOrganizations] = useState(false)
 
   // Load persisted selected organizations from localStorage on mount
@@ -39,6 +52,33 @@ export function CubeSightUIProvider({ children }: { children: ReactNode }) {
     }
   }, [])
 
+  useEffect(() => {
+    if (typeof window === "undefined") return
+    try {
+      const storedDateFilterMode = window.localStorage.getItem(CUBESIGHT_DATE_FILTER_MODE_KEY)
+      if (
+        storedDateFilterMode === "last24" ||
+        storedDateFilterMode === "last7" ||
+        storedDateFilterMode === "last30" ||
+        storedDateFilterMode === "last90" ||
+        storedDateFilterMode === "last365" ||
+        storedDateFilterMode === "custom"
+      ) {
+        setDateFilterMode(storedDateFilterMode)
+      }
+      const storedCustomStartDate = window.localStorage.getItem(CUBESIGHT_CUSTOM_START_DATE_KEY)
+      if (storedCustomStartDate) {
+        setCustomStartDate(storedCustomStartDate)
+      }
+      const storedCustomEndDate = window.localStorage.getItem(CUBESIGHT_CUSTOM_END_DATE_KEY)
+      if (storedCustomEndDate) {
+        setCustomEndDate(storedCustomEndDate)
+      }
+    } catch (error) {
+      console.error("Failed to load cubesight timeline settings", error)
+    }
+  }, [])
+
   // Persist selected organizations to localStorage
   useEffect(() => {
     if (typeof window === "undefined") return
@@ -53,6 +93,26 @@ export function CubeSightUIProvider({ children }: { children: ReactNode }) {
       detail: { selectedOrganizations },
     }))
   }, [selectedOrganizations, hasHydratedSelectedOrganizations])
+
+  useEffect(() => {
+    if (typeof window === "undefined") return
+    try {
+      window.localStorage.setItem(CUBESIGHT_DATE_FILTER_MODE_KEY, dateFilterMode)
+      if (customStartDate) {
+        window.localStorage.setItem(CUBESIGHT_CUSTOM_START_DATE_KEY, customStartDate)
+      } else {
+        window.localStorage.removeItem(CUBESIGHT_CUSTOM_START_DATE_KEY)
+      }
+
+      if (customEndDate) {
+        window.localStorage.setItem(CUBESIGHT_CUSTOM_END_DATE_KEY, customEndDate)
+      } else {
+        window.localStorage.removeItem(CUBESIGHT_CUSTOM_END_DATE_KEY)
+      }
+    } catch (error) {
+      console.error("Failed to persist cubesight timeline settings", error)
+    }
+  }, [dateFilterMode, customStartDate, customEndDate])
 
   // Listen for storage changes from other tabs/windows
   useEffect(() => {
@@ -96,8 +156,20 @@ export function CubeSightUIProvider({ children }: { children: ReactNode }) {
     () => ({
       selectedOrganizations,
       setSelectedOrganizations: handleSetSelectedOrganizations,
+      dateFilterMode,
+      setDateFilterMode,
+      customStartDate,
+      setCustomStartDate,
+      customEndDate,
+      setCustomEndDate,
     }),
-    [selectedOrganizations, handleSetSelectedOrganizations],
+    [
+      selectedOrganizations,
+      handleSetSelectedOrganizations,
+      dateFilterMode,
+      customStartDate,
+      customEndDate,
+    ],
   )
 
   return <CubeSightUIContext.Provider value={value}>{children}</CubeSightUIContext.Provider>
