@@ -80,6 +80,10 @@ export const ENDPOINT_CACHE_MAP: Record<string, CacheType> = {
 
   // CubeVISION collections must stay fresh after create/delete/selector changes.
   '/api/proxy/cubevision/collections': CacheType.NO_CACHE,
+
+  // Tag Inventory must reflect create/edit/archive/delete immediately in UI.
+  '/api/proxy/tag-inventory': CacheType.NO_CACHE,
+  '/tag-inventory': CacheType.NO_CACHE,
 }
 
 /**
