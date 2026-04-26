@@ -153,6 +153,7 @@ type OrganizationOption = {
 type TagInventoryItem = {
   id: string | number
   name: string
+  description?: string | null
   platform?: string
   status?: string
   color?: string | null
@@ -668,6 +669,7 @@ export default function ThreatsHubPage() {
   const [activeSidePanelTab, setActiveSidePanelTab] = useState("details")
   const [activeScreenshot, setActiveScreenshot] = useState("")
   const [isDescriptionExpanded, setIsDescriptionExpanded] = useState(false)
+  const [isTagsExpanded, setIsTagsExpanded] = useState(false)
   const [viewMode, setViewMode] = useState<ViewMode>("cards")
   const [visibleColumns, setVisibleColumns] = useState<Record<ColumnKey, boolean>>({
     platform: true,
@@ -870,6 +872,17 @@ export default function ThreatsHubPage() {
     return map
   }, [tagInventory])
 
+  const tagDescriptionByName = useMemo(() => {
+    const map = new Map<string, string>()
+    tagInventory.forEach((tag) => {
+      const normalizedName = (tag.name || "").trim().toLowerCase()
+      const description = (tag.description || "").trim()
+      if (!normalizedName || !description) return
+      map.set(normalizedName, description)
+    })
+    return map
+  }, [tagInventory])
+
   const inventoryTagOptions = useMemo(
     () =>
       Array.from(
@@ -895,12 +908,16 @@ export default function ThreatsHubPage() {
   )
 
   const combinedTagOptions = useMemo(() => {
-    const cubexInventoryOnly = [...inventoryTagOptions]
-    if (tagFilter !== "all" && !cubexInventoryOnly.includes(tagFilter)) {
-      cubexInventoryOnly.push(tagFilter)
+    const inventorySet = new Set(inventoryTagOptions)
+    const orgScopedTags = incidentTagOptions.filter((tag) => inventorySet.has(tag))
+
+    // Keep currently selected tag visible even if data changed after selection.
+    if (tagFilter !== "all" && !orgScopedTags.includes(tagFilter)) {
+      orgScopedTags.push(tagFilter)
     }
-    return cubexInventoryOnly.sort((a, b) => a.localeCompare(b))
-  }, [inventoryTagOptions, tagFilter])
+
+    return Array.from(new Set(orgScopedTags)).sort((a, b) => a.localeCompare(b))
+  }, [incidentTagOptions, inventoryTagOptions, tagFilter])
 
   /** Org to show in Pre-Auth: current selection, or first selected when multiple are selected. */
   const effectivePreAuthOrgId = useMemo(() => {
@@ -1331,6 +1348,46 @@ export default function ThreatsHubPage() {
     [paginatedIncidents],
   )
 
+  const hasActiveFilters = useMemo(
+    () =>
+      statusFilter !== "all" ||
+      severityFilter !== "all" ||
+      typeFilter !== "all" ||
+      sourceFilter !== "all" ||
+      platformFilter !== "all" ||
+      tagFilter !== "all" ||
+      dateFilterMode !== "last365" ||
+      customStartDate.trim().length > 0 ||
+      customEndDate.trim().length > 0 ||
+      globalSearchQuery.trim().length > 0,
+    [
+      statusFilter,
+      severityFilter,
+      typeFilter,
+      sourceFilter,
+      platformFilter,
+      tagFilter,
+      dateFilterMode,
+      customStartDate,
+      customEndDate,
+      globalSearchQuery,
+    ],
+  )
+
+  const resetAllFilters = useCallback(() => {
+    setStatusFilter("all")
+    setSeverityFilter("all")
+    setTypeFilter("all")
+    setSourceFilter("all")
+    setPlatformFilter("all")
+    setTagFilter("all")
+    setDateFilterMode("last365")
+    setCustomStartDate("")
+    setCustomEndDate("")
+    setGlobalSearchQuery("")
+    setCurrentPage(1)
+  }, [])
+
   const allPageSelected =
     pageIncidentIds.length > 0 &&
     pageIncidentIds.every((id) => selectedIncidentIds.includes(id))
@@ -1385,6 +1442,7 @@ export default function ThreatsHubPage() {
   useEffect(() => {
     setActiveScreenshot(selectedIncident.screenshots[0])
     setIsDescriptionExpanded(false)
+    setIsTagsExpanded(false)
   }, [selectedIncident])
 
   // Escape key closes screenshot zoom modal (same as adversary-claims)
@@ -2951,6 +3009,15 @@ export default function ThreatsHubPage() {
                   <SelectItem value="custom">Custom range</SelectItem>
                 </SelectContent>
               </Select>
+              <Button
+                variant="ghost"
+                size="sm"
+                className="h-9 px-3"
+                onClick={resetAllFilters}
+                disabled={!hasActiveFilters}
+              >
+                Reset
+              </Button>
               {viewMode === "table" && (
                 <DropdownMenu>
                   <DropdownMenuTrigger asChild>
@@ -3126,7 +3193,7 @@ export default function ThreatsHubPage() {
                                           event.stopPropagation()
                                           setTagFilter(tag)
                                         }}
-                                        className="inline-flex h-5 items-center gap-1 rounded-full border border-border/60 bg-muted/20 px-2 text-[10px] font-medium text-foreground hover:bg-muted/40"
+                                        className="inline-flex h-5 cursor-pointer items-center gap-1 rounded-full border border-border/60 bg-muted/20 px-2 text-[10px] font-medium text-foreground transition hover:border-primary/50 hover:bg-muted/40"
                                         title={`Filter by tag: ${tag}`}
                                       >
                                         <span
@@ -3354,7 +3421,7 @@ export default function ThreatsHubPage() {
                                         event.stopPropagation()
                                         setTagFilter(tag)
                                       }}
-                                      className="inline-flex h-5 items-center gap-1 rounded-full border border-border/60 bg-muted/20 px-2 text-[10px] font-medium hover:bg-muted/40"
+                                      className="inline-flex h-5 cursor-pointer items-center gap-1 rounded-full border border-border/60 bg-muted/20 px-2 text-[10px] font-medium transition hover:border-primary/50 hover:bg-muted/40"
                                       title={`Filter by tag: ${tag}`}
                                     >
                                       <span
@@ -3595,17 +3662,6 @@ export default function ThreatsHubPage() {
                 </div>
 
                 <div className="rounded-xl border border-border bg-muted/20 p-4">
-                  <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Tags</p>
-                  {selectedIncident.tags?.length ? (
-                    <p className="mt-2 text-sm text-foreground break-words">
-                      {selectedIncident.tags.join(", ")}
-                    </p>
-                  ) : (
-                    <p className="mt-2 text-sm text-muted-foreground">No tags</p>
-                  )}
-                </div>
-
-                <div className="rounded-xl border border-border bg-muted/20 p-4">
                   <button
                     type="button"
                     className="flex w-full items-center justify-between text-sm font-semibold text-foreground"
@@ -3638,6 +3694,35 @@ export default function ThreatsHubPage() {
                       </p>
                     )
                   })()}
+                </div>
+
+                <div className="rounded-xl border border-border bg-muted/20 p-4">
+                  <button
+                    type="button"
+                    className="flex w-full items-center justify-between text-sm font-semibold text-foreground"
+                    onClick={() => setIsTagsExpanded((prev) => !prev)}
+                  >
+                    Tags
+                    {isTagsExpanded ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
+                  </button>
+                  {isTagsExpanded &&
+                    (selectedIncident.tags?.length ? (
+                      <div className="mt-3 space-y-3 text-sm">
+                        {selectedIncident.tags.map((tag) => {
+                          const normalizedTag = (tag || "").trim()
+                          if (!normalizedTag) return null
+                          const description = tagDescriptionByName.get(normalizedTag.toLowerCase())
+                          return (
+                            <div key={`${selectedIncident.id}-side-tag-${normalizedTag}`} className="space-y-1">
+                              <p className="font-semibold text-foreground">{normalizedTag}</p>
+                              <p className="text-muted-foreground">{description || "No description available."}</p>
+                            </div>
+                          )
+                        })}
+                      </div>
+                    ) : (
+                      <p className="mt-3 text-sm text-muted-foreground">No tags</p>
+                    ))}
                 </div>
 
                 <div className="space-y-3">

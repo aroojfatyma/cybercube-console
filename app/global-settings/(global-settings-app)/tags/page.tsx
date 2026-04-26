@@ -450,7 +450,7 @@ export default function TagInventoryPage() {
                 <TableHead className="pl-6">Tag</TableHead>
                 <TableHead>Tag ID</TableHead>
                 <TableHead>Platform</TableHead>
-                <TableHead>Description</TableHead>
+                <TableHead className="w-[360px]">Description</TableHead>
                 <TableHead>Status</TableHead>
                 <TableHead>Updated</TableHead>
                 <TableHead className="text-right">Actions</TableHead>
@@ -491,7 +491,15 @@ export default function TagInventoryPage() {
                           {platformLabel(tag.platform)}
                         </Badge>
                       </TableCell>
-                      <TableCell>{tag.description?.trim() || "-"}</TableCell>
+                      <TableCell className="max-w-[360px]">
+                        {tag.description?.trim() ? (
+                          <span className="block truncate" title={tag.description.trim()}>
+                            {tag.description.trim()}
+                          </span>
+                        ) : (
+                          "-"
+                        )}
+                      </TableCell>
                       <TableCell>
                         <Badge
                           variant="outline"
