@@ -1696,18 +1696,34 @@ function WorkspacePageContent() {
     }
   }, [filteredActiveFindings, refetchFunctions, toast])
 
-  // Handle bulk tag assignment
+  // Handle bulk tag add/remove
   const handleBulkTagChange = useCallback(
-    async (findingIds: string[], tags: string[]) => {
-      if (findingIds.length === 0 || tags.length === 0) return
+    async (findingIds: string[], tagsToAdd: string[], tagsToRemove: string[] = []) => {
+      if (findingIds.length === 0 || (tagsToAdd.length === 0 && tagsToRemove.length === 0)) return
 
       setIsBulkUpdating(true)
 
       try {
         const findingsToUpdate = filteredActiveFindings.filter((finding) => findingIds.includes(finding.id))
+        const removeLookup = new Set(tagsToRemove.map((tag) => tag.trim().toLowerCase()).filter(Boolean))
+        const addList = Array.from(new Set(tagsToAdd.map((tag) => tag.trim()).filter(Boolean)))
 
         const updatePromises = findingsToUpdate.map((finding) => {
-          const mergedTags = Array.from(new Set([...getFindingTags(finding), ...tags]))
+          const existingTags = getFindingTags(finding).map((tag) => String(tag || "").trim()).filter(Boolean)
+          const nextTagsByLower = new Map<string, string>()
+
+          existingTags.forEach((tag) => {
+            const key = tag.toLowerCase()
+            if (removeLookup.has(key)) return
+            if (!nextTagsByLower.has(key)) nextTagsByLower.set(key, tag)
+          })
+
+          addList.forEach((tag) => {
+            const key = tag.toLowerCase()
+            if (!nextTagsByLower.has(key)) nextTagsByLower.set(key, tag)
+          })
+
+          const nextTags = Array.from(nextTagsByLower.values())
 
           let urlValue = ""
           if (finding.section === "Domain Watch") {
@@ -1722,7 +1738,7 @@ function WorkspacePageContent() {
             finding,
             {
               url: urlValue,
-              tags: mergedTags.join(", "),
+              tags: nextTags.join(", "),
               severity: finding.severity || "Medium",
               organizationId: extractOrgIdFromFinding(finding, availableOrganizations[0]?.id || selectedOrganizationId),
             },
@@ -1766,19 +1782,19 @@ function WorkspacePageContent() {
         if (errorCount === 0) {
           toast({
             title: "Success",
-            description: `Tags applied to ${successCount} finding${successCount > 1 ? "s" : ""}.`,
+            description: `Tags updated for ${successCount} finding${successCount > 1 ? "s" : ""}.`,
           })
         } else {
           toast({
             title: "Partial Success",
-            description: `${successCount} tagged, ${errorCount} failed. ${errors.slice(0, 3).join(". ")}${errors.length > 3 ? "..." : ""}`,
+            description: `${successCount} updated, ${errorCount} failed. ${errors.slice(0, 3).join(". ")}${errors.length > 3 ? "..." : ""}`,
             variant: "destructive",
           })
         }
       } catch (error: any) {
         toast({
           title: "Error",
-          description: error?.message || "Failed to apply tags",
+          description: error?.message || "Failed to update tags",
           variant: "destructive",
         })
       } finally {

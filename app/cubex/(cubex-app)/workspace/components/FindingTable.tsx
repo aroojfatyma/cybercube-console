@@ -33,7 +33,7 @@ type FindingTableProps = {
   onBulkDelete: (findingIds: string[]) => void
   onBulkSeverityChange: (findingIds: string[], severity: string) => void
   onBulkStatusChange: (findingIds: string[], status: string) => void
-  onBulkTagChange: (findingIds: string[], tags: string[]) => Promise<void> | void
+  onBulkTagChange: (findingIds: string[], tagsToAdd: string[], tagsToRemove?: string[]) => Promise<void> | void
   bulkTagOptions: string[]
   isLoadingBulkTagOptions?: boolean
   getTagColor?: (tag: string) => string | undefined
@@ -94,6 +94,7 @@ export function FindingTable({
   const [bulkSeverity, setBulkSeverity] = useState<string>("")
   const [bulkStatus, setBulkStatus] = useState<string>("")
   const [bulkTags, setBulkTags] = useState<string[]>([])
+  const [bulkTagsToRemove, setBulkTagsToRemove] = useState<string[]>([])
   const [clientCurrentPage, setClientCurrentPage] = useState<number>(1)
   const [clientItemsPerPage, setClientItemsPerPage] = useState<number>(10)
   const currentPage = paginationMode === "server" ? (controlledCurrentPage ?? 1) : clientCurrentPage
@@ -156,6 +157,24 @@ export function FindingTable({
     return findings.filter((f) => selectedFindingIds.has(f.id))
   }, [findings, selectedFindingIds])
 
+  const selectedAssignedTags = useMemo(() => {
+    const tags = new Set<string>()
+    selectedFindings.forEach((finding) => {
+      const findingTags = getFindingTags?.(finding) || []
+      findingTags.forEach((tag) => {
+        const normalizedTag = String(tag || "").trim()
+        if (normalizedTag) tags.add(normalizedTag)
+      })
+    })
+    return Array.from(tags).sort((a, b) => a.localeCompare(b))
+  }, [getFindingTags, selectedFindings])
+
+  useEffect(() => {
+    setBulkTagsToRemove((prev) =>
+      prev.filter((tag) => selectedAssignedTags.some((assignedTag) => assignedTag.toLowerCase() === tag.toLowerCase())),
+    )
+  }, [selectedAssignedTags])
+
   const canChangeStatus = useMemo(() => {
     return selectedFindings.filter((f) => {
       const currentStatus = statusOverrides[f.id] ?? f.status
@@ -188,9 +207,10 @@ export function FindingTable({
   }
 
   const handleBulkTagApply = async () => {
-    if (selectedFindingIds.size > 0 && bulkTags.length > 0) {
-      await onBulkTagChange(Array.from(selectedFindingIds), bulkTags)
+    if (selectedFindingIds.size > 0 && (bulkTags.length > 0 || bulkTagsToRemove.length > 0)) {
+      await onBulkTagChange(Array.from(selectedFindingIds), bulkTags, bulkTagsToRemove)
       setBulkTags([])
+      setBulkTagsToRemove([])
       setSelectedFindingIds(new Set())
     }
   }
@@ -312,11 +332,48 @@ export function FindingTable({
               ))}
             </SelectContent>
           </Select>
+          {selectedAssignedTags.length > 0 && (
+            <div className="flex max-w-[420px] flex-wrap items-center gap-1.5">
+              {selectedAssignedTags.map((tag) => {
+                const markedForRemoval = bulkTagsToRemove.some((value) => value.toLowerCase() === tag.toLowerCase())
+                return (
+                  <button
+                    key={`workspace-selected-tag-${tag}`}
+                    type="button"
+                    onClick={() =>
+                      setBulkTagsToRemove((prev) =>
+                        prev.some((value) => value.toLowerCase() === tag.toLowerCase())
+                          ? prev.filter((value) => value.toLowerCase() !== tag.toLowerCase())
+                          : [...prev, tag],
+                      )
+                    }
+                    className={cn(
+                      "inline-flex items-center gap-1 rounded-full border px-2 py-1 text-[11px] transition",
+                      markedForRemoval
+                        ? "border-rose-500/60 bg-rose-500/15 text-rose-200"
+                        : "border-border/70 bg-muted/30 text-foreground hover:bg-muted/50",
+                    )}
+                  >
+                    <span
+                      className={cn("h-2 w-2 rounded-full", markedForRemoval && "opacity-60")}
+                      style={{ backgroundColor: getTagColor?.(tag) || "#ef4444" }}
+                    />
+                    <span className={markedForRemoval ? "line-through opacity-90" : ""}>{tag}</span>
+                    <X className="h-3 w-3" />
+                  </button>
+                )
+              })}
+            </div>
+          )}
           <div className="flex items-center gap-2">
             <div className="w-[220px]">
               <StringMultiSelect
                 selectedValues={bulkTags}
-                onChange={setBulkTags}
+                onChange={(values) => {
+                  setBulkTags(values)
+                  const selectedLookup = new Set(values.map((tag) => tag.toLowerCase()))
+                  setBulkTagsToRemove((prev) => prev.filter((tag) => !selectedLookup.has(tag.toLowerCase())))
+                }}
                 options={bulkTagOptions}
                 getColor={getTagColor}
                 selectionDisplay="badges"
@@ -333,7 +390,7 @@ export function FindingTable({
               size="sm"
               variant="default"
               onClick={handleBulkTagApply}
-              disabled={isBulkDeleting || isBulkUpdating || bulkTags.length === 0}
+              disabled={isBulkDeleting || isBulkUpdating || (bulkTags.length === 0 && bulkTagsToRemove.length === 0)}
             >
               Assign Tag
             </Button>

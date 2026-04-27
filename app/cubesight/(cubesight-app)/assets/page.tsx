@@ -1275,6 +1275,7 @@ export default function AssetsPage() {
   const [contextFilters, setContextFilters] = useState<Record<string, string[]>>({})
   const [selectedAssetIds, setSelectedAssetIds] = useState<string[]>([])
   const [bulkTags, setBulkTags] = useState<string[]>([])
+  const [bulkTagsToRemove, setBulkTagsToRemove] = useState<string[]>([])
   const [isBulkTagging, setIsBulkTagging] = useState(false)
   const [tagInventory, setTagInventory] = useState<TagInventoryItem[]>([])
   const [isLoadingTagInventory, setIsLoadingTagInventory] = useState(false)
@@ -1298,6 +1299,7 @@ export default function AssetsPage() {
     setTagFilter("all")
     setSelectedAssetIds([])
     setBulkTags([])
+    setBulkTagsToRemove([])
     setCurrentPage(1) // Reset to first page when switching asset types
     setIsSwitching(true)
     // Refetch assets when active type changes
@@ -1606,6 +1608,20 @@ export default function AssetsPage() {
   const pageAssetIds = useMemo(() => paginatedRows.map((row) => row.id), [paginatedRows])
   const allPageSelected = pageAssetIds.length > 0 && pageAssetIds.every((id) => selectedAssetIds.includes(id))
   const somePageSelected = pageAssetIds.some((id) => selectedAssetIds.includes(id)) && !allPageSelected
+  const selectedRowsForBulkTag = useMemo(
+    () => filteredRows.filter((row) => selectedAssetIds.includes(row.id)),
+    [filteredRows, selectedAssetIds],
+  )
+  const selectedAssignedTags = useMemo(() => {
+    const tags = new Set<string>()
+    selectedRowsForBulkTag.forEach((row) => {
+      getAssetTags(row).forEach((tag) => {
+        const normalizedTag = String(tag || "").trim()
+        if (normalizedTag) tags.add(normalizedTag)
+      })
+    })
+    return Array.from(tags).sort((a, b) => a.localeCompare(b))
+  }, [getAssetTags, selectedRowsForBulkTag])
   const hasFilteredRows = filteredRows.length > 0
   const hasContextFiltersApplied = useMemo(
     () => Object.values(contextFilters).some((values) => Array.isArray(values) && values.length > 0),
@@ -1629,6 +1645,12 @@ export default function AssetsPage() {
     setSelectedAssetIds((prev) => prev.filter((id) => availableIds.has(id)))
   }, [filteredRows])
 
+  useEffect(() => {
+    setBulkTagsToRemove((prev) =>
+      prev.filter((tag) => selectedAssignedTags.some((assignedTag) => assignedTag.toLowerCase() === tag.toLowerCase())),
+    )
+  }, [selectedAssignedTags])
+
   const toggleAssetSelection = useCallback((assetId: string) => {
     setSelectedAssetIds((prev) =>
       prev.includes(assetId) ? prev.filter((id) => id !== assetId) : [...prev, assetId],
@@ -1644,13 +1666,27 @@ export default function AssetsPage() {
   }, [allPageSelected, pageAssetIds])
 
   const handleBulkAssignTags = useCallback(async () => {
-    if (selectedAssetIds.length === 0 || bulkTags.length === 0) return
+    if (selectedAssetIds.length === 0 || (bulkTags.length === 0 && bulkTagsToRemove.length === 0)) return
     setIsBulkTagging(true)
     try {
-      const selectedRows = filteredRows.filter((row) => selectedAssetIds.includes(row.id))
+      const selectedRows = selectedRowsForBulkTag
       const selectedRowIdSet = new Set(selectedRows.map((row) => row.id))
+      const removeLookup = new Set(bulkTagsToRemove.map((tag) => String(tag || "").trim().toLowerCase()).filter(Boolean))
+      const addList = Array.from(new Set(bulkTags.map((tag) => String(tag || "").trim()).filter(Boolean)))
       const mergedTagsById = new Map<string, string[]>(
-        selectedRows.map((row) => [row.id, Array.from(new Set([...getAssetTags(row), ...bulkTags]))]),
+        selectedRows.map((row) => {
+          const nextByLower = new Map<string, string>()
+          getAssetTags(row).forEach((tag) => {
+            const key = tag.toLowerCase()
+            if (removeLookup.has(key)) return
+            if (!nextByLower.has(key)) nextByLower.set(key, tag)
+          })
+          addList.forEach((tag) => {
+            const key = tag.toLowerCase()
+            if (!nextByLower.has(key)) nextByLower.set(key, tag)
+          })
+          return [row.id, Array.from(nextByLower.values())]
+        }),
       )
 
       // Optimistic local update so tags appear immediately without manual refresh.
@@ -1677,7 +1713,7 @@ export default function AssetsPage() {
       const endpoint = ASSET_TYPE_ENDPOINT[activeType]
       const results = await Promise.allSettled(
         selectedRows.map((row) => {
-          const mergedTags = mergedTagsById.get(row.id) ?? Array.from(new Set([...getAssetTags(row), ...bulkTags]))
+          const mergedTags = mergedTagsById.get(row.id) ?? getAssetTags(row)
           return apiClient.patch(`${endpoint}/${encodeURIComponent(row.id)}`, { tags: mergedTags }, undefined, true)
         }),
       )
@@ -1694,25 +1730,28 @@ export default function AssetsPage() {
 
       toast.success(
         failedCount === 0
-          ? `Tags assigned to ${successCount} asset(s).`
-          : `Tags assigned to ${successCount} asset(s), ${failedCount} failed.`,
+          ? `Tags updated for ${successCount} asset(s).`
+          : `Tags updated for ${successCount} asset(s), ${failedCount} failed.`,
       )
 
       setSelectedAssetIds([])
       setBulkTags([])
+      setBulkTagsToRemove([])
     } catch (error: any) {
-      toast.error(error?.message || "Failed to assign tags")
+      toast.error(error?.message || "Failed to update tags")
     } finally {
       setIsBulkTagging(false)
     }
   }, [
     activeType,
     bulkTags,
+    bulkTagsToRemove,
     filteredRows,
     getAssetTags,
     refetchAssets,
     refreshCurrentAssetPage,
     selectedAssetIds,
+    selectedRowsForBulkTag,
   ])
 
   const stats = useMemo<StatDef[]>(() => {
@@ -1938,10 +1977,47 @@ export default function AssetsPage() {
                 {canManageAssetTags && selectedAssetIds.length > 0 && (
                   <div className="mb-3 flex flex-wrap items-center gap-2 rounded-lg border border-border bg-card/60 p-3">
                     <span className="text-sm font-medium text-foreground">{selectedAssetIds.length} selected</span>
+                    {selectedAssignedTags.length > 0 && (
+                      <div className="flex max-w-[420px] flex-wrap items-center gap-1.5">
+                        {selectedAssignedTags.map((tag) => {
+                          const markedForRemoval = bulkTagsToRemove.some((value) => value.toLowerCase() === tag.toLowerCase())
+                          return (
+                            <button
+                              key={`assets-selected-tag-${tag}`}
+                              type="button"
+                              onClick={() =>
+                                setBulkTagsToRemove((prev) =>
+                                  prev.some((value) => value.toLowerCase() === tag.toLowerCase())
+                                    ? prev.filter((value) => value.toLowerCase() !== tag.toLowerCase())
+                                    : [...prev, tag],
+                                )
+                              }
+                              className={cn(
+                                "inline-flex items-center gap-1 rounded-full border px-2 py-1 text-[11px] transition",
+                                markedForRemoval
+                                  ? "border-rose-500/60 bg-rose-500/15 text-rose-200"
+                                  : "border-border/70 bg-muted/30 text-foreground hover:bg-muted/50",
+                              )}
+                            >
+                              <span
+                                className={cn("h-2 w-2 rounded-full", markedForRemoval && "opacity-60")}
+                                style={{ backgroundColor: tagColorByName.get(tag) || FALLBACK_TAG_COLORS[0] }}
+                              />
+                              <span className={markedForRemoval ? "line-through opacity-90" : ""}>{tag}</span>
+                              <X className="h-3 w-3" />
+                            </button>
+                          )
+                        })}
+                      </div>
+                    )}
                     <div className="w-[220px]">
                       <StringMultiSelect
                         selectedValues={bulkTags}
-                        onChange={setBulkTags}
+                        onChange={(values) => {
+                          setBulkTags(values)
+                          const selectedLookup = new Set(values.map((tag) => tag.toLowerCase()))
+                          setBulkTagsToRemove((prev) => prev.filter((tag) => !selectedLookup.has(tag.toLowerCase())))
+                        }}
                         options={inventoryTagOptions}
                         getColor={(tag) => tagColorByName.get(tag) || FALLBACK_TAG_COLORS[0]}
                         selectionDisplay="first-or-count"
@@ -1957,9 +2033,9 @@ export default function AssetsPage() {
                     <Button
                       size="sm"
                       onClick={handleBulkAssignTags}
-                      disabled={isBulkTagging || bulkTags.length === 0}
+                      disabled={isBulkTagging || (bulkTags.length === 0 && bulkTagsToRemove.length === 0)}
                     >
-                      {isBulkTagging ? "Assigning..." : "Assign Tag"}
+                      {isBulkTagging ? "Updating..." : "Assign Tag"}
                     </Button>
                   </div>
                 )}
