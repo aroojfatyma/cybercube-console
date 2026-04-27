@@ -70,9 +70,10 @@ export function SearchableFilterSelect({
                   onChange("all")
                   setOpen(false)
                 }}
+                className="justify-between"
               >
-                <Check className={cn("h-4 w-4", value === "all" ? "opacity-100" : "opacity-0")} />
-                {allLabel}
+                <span className="truncate">{allLabel}</span>
+                <Check className={cn("ml-2 h-4 w-4 shrink-0", value === "all" ? "opacity-100" : "opacity-0")} />
               </CommandItem>
               {dedupedOptions.map((option) => (
                 <CommandItem
@@ -82,9 +83,10 @@ export function SearchableFilterSelect({
                     onChange(option)
                     setOpen(false)
                   }}
+                  className="justify-between"
                 >
-                  <Check className={cn("h-4 w-4", value === option ? "opacity-100" : "opacity-0")} />
                   <span className="truncate">{option}</span>
+                  <Check className={cn("ml-2 h-4 w-4 shrink-0", value === option ? "opacity-100" : "opacity-0")} />
                 </CommandItem>
               ))}
             </CommandGroup>

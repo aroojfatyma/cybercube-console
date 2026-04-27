@@ -92,6 +92,7 @@ export type TimelineEvent = {
 export type Incident = {
   id: string
   findingId: string
+  tagTargetIds?: string[]
   title: string
   summary: string
   url: string
@@ -504,9 +505,36 @@ export function useThreats(hookOptions?: UseThreatsOptions) {
         const rawFindingId = threat.findingId || threat.id || fallbackFindingId
         const safeFindingId = String(rawFindingId)
         
+        const resolvedIncidentId = String(threat.incidentId || threat.id || fallbackId)
+        const rawTagCandidates = [
+          resolvedIncidentId,
+          safeFindingId,
+          threat.incidentId != null ? String(threat.incidentId) : null,
+          threat.findingId != null ? String(threat.findingId) : null,
+          threat.id != null ? String(threat.id) : null,
+          threat.incident_id != null ? String(threat.incident_id) : null,
+          threat.finding_id != null ? String(threat.finding_id) : null,
+          threat.incidentUUID != null ? String(threat.incidentUUID) : null,
+          threat.incidentUuid != null ? String(threat.incidentUuid) : null,
+          threat.uuid != null ? String(threat.uuid) : null,
+          threat.threatId != null ? String(threat.threatId) : null,
+          threat.threat_id != null ? String(threat.threat_id) : null,
+          threat.recordId != null ? String(threat.recordId) : null,
+          threat.incident?.id != null ? String(threat.incident.id) : null,
+          threat.finding?.id != null ? String(threat.finding.id) : null,
+        ]
+          .filter((value): value is string => Boolean(value && String(value).trim().length > 0))
+          .flatMap((value) => {
+            const normalized = value.trim()
+            const stripped = normalized.replace(/^(INC-|FND-)/i, "")
+            return stripped && stripped !== normalized ? [normalized, stripped] : [normalized]
+          })
+        const tagTargetIds = Array.from(new Set(rawTagCandidates))
+
         return {
-          id: String(threat.incidentId || threat.id || fallbackId),
+          id: resolvedIncidentId,
           findingId: safeFindingId,
+          tagTargetIds,
           title: threat.title || threat.type || "Threat",
           summary: threat.description || threat.summary || "No description available",
           url: resolveThreatUrl(threat) || threat.url || "",

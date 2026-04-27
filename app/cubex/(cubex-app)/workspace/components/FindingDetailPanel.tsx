@@ -15,6 +15,7 @@ type FindingDetailPanelProps = {
   isLoadingDomainDetails: boolean
   domainDetails: any
   reportedBy?: string | null
+  getTagColor?: (tag: string) => string | undefined
 }
 
 export function FindingDetailPanel({
@@ -24,6 +25,7 @@ export function FindingDetailPanel({
   isLoadingDomainDetails,
   domainDetails,
   reportedBy = null,
+  getTagColor,
 }: FindingDetailPanelProps) {
   const panelRef = useRef<HTMLDivElement>(null)
 
@@ -243,11 +245,29 @@ export function FindingDetailPanel({
                   <CardTitle className="text-base">Tags</CardTitle>
                 </CardHeader>
                 <CardContent className="flex flex-wrap gap-2">
-                  {finding.metadata?.tags?.map((tag: string) => (
-                    <Badge key={tag} variant="outline">
-                      {tag}
-                    </Badge>
-                  )) || <span className="text-xs text-muted-foreground">No tags</span>}
+                  {(() => {
+                    const tags = (
+                      Array.isArray(finding.metadata?.tags)
+                        ? finding.metadata.tags
+                        : Array.isArray(finding.tags)
+                          ? finding.tags
+                          : []
+                    )
+                      .map((tag: unknown) => String(tag || "").trim())
+                      .filter((tag: string) => tag.length > 0)
+                    if (tags.length === 0) {
+                      return <span className="text-xs text-muted-foreground">No tags</span>
+                    }
+                    return tags.map((tag: string) => (
+                      <Badge key={tag} variant="outline" className="gap-1">
+                        <span
+                          className="inline-block h-2 w-2 rounded-full"
+                          style={{ backgroundColor: getTagColor?.(tag) || "currentColor" }}
+                        />
+                        {tag}
+                      </Badge>
+                    ))
+                  })()}
                 </CardContent>
               </Card>
             </>

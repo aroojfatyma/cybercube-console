@@ -11,6 +11,7 @@ import { SubscriptionWizard, type SubscriptionWizardState, type OrgEntry } from 
 import { subscriptionProductCatalog } from "@/lib/subscription-product-catalog"
 import { extractDomainsFromRawData } from "@/lib/api-utils"
 import { apiClient } from "@/lib/api-client"
+import { updateCubeVisionCollectionsForSubscription } from "@/lib/cubevision/subscription-collections-api"
 import { toast } from "sonner"
 import { Loader2 } from "lucide-react"
 
@@ -115,7 +116,10 @@ function creditBalancesToAllocations(
   return out
 }
 
-function buildProductStateFromModuleAccesses(moduleAccesses: Array<{ product?: string; subModules?: string[] }> | undefined) {
+function buildProductStateFromModuleAccesses(
+  moduleAccesses: Array<{ product?: string; subModules?: string[] }> | undefined,
+  platformAccess: string[] | undefined,
+) {
   const base = Object.fromEntries(
     subscriptionProductCatalog.map((product) => [
       product.name,
@@ -129,10 +133,27 @@ function buildProductStateFromModuleAccesses(moduleAccesses: Array<{ product?: s
       },
     ]),
   )
+
+  ;(platformAccess ?? []).forEach((productCode) => {
+    const productConfig = subscriptionProductCatalog.find((product) => product.product === productCode)
+    if (productConfig && base[productConfig.name]) {
+      base[productConfig.name].enabled = true
+      base[productConfig.name].expanded = true
+    }
+  })
+
   if (!moduleAccesses?.length) return base
   moduleAccesses.forEach((ma: any) => {
     const productName =
-      ma.product === "EASM" ? "CubeSight" : ma.product === "DRP" ? "CubeX" : ma.product === "CUBEINTEL" ? "CubeIntel" : ma.product ?? ""
+      ma.product === "EASM"
+        ? "CubeSight"
+        : ma.product === "DRP"
+          ? "CubeX"
+          : ma.product === "CUBEINTEL"
+            ? "CubeIntel"
+            : ma.product === "CUBEVISION"
+              ? "CubeVISION"
+              : ma.product ?? ""
     if (base[productName]) {
       base[productName].enabled = true
       base[productName].expanded = true
@@ -239,7 +260,7 @@ export default function EditSubscriptionPage() {
         }),
       )
 
-      const productState = buildProductStateFromModuleAccesses(sub.moduleAccesses)
+      const productState = buildProductStateFromModuleAccesses(sub.moduleAccesses, sub.platformAccess)
       const creditAllocations = creditBalancesToAllocations(
         Array.isArray(creditsRes?.data) ? (creditsRes.data as Array<{ product?: string; creditType?: string; balance?: number; unit?: string }>) : undefined,
         sub.numberOfUsers,
@@ -289,6 +310,7 @@ export default function EditSubscriptionPage() {
       graceDays,
       slaTier,
       availableOrganizations,
+      selectedCubeVisionCollectionIds,
     } = state
 
     if (!name.trim()) {
@@ -308,6 +330,7 @@ export default function EditSubscriptionPage() {
     if (prodState.CubeSight?.enabled) platformAccess.push("EASM")
     if (prodState.CubeX?.enabled) platformAccess.push("DRP")
     if (prodState.CubeIntel?.enabled) platformAccess.push("CUBEINTEL")
+    if (prodState.CubeVISION?.enabled) platformAccess.push("CUBEVISION")
     const totalSeats = credits["cubesight_user_seats"]?.value ?? 0
     const numberOfUsers = totalSeats || 1
     const initialCount = initialNumberOfUsersRef.current
@@ -353,6 +376,20 @@ export default function EditSubscriptionPage() {
           toast.error(Array.isArray(errorMsg) ? errorMsg.join(". ") : errorMsg)
           return
         }
+      }
+
+      try {
+        await updateCubeVisionCollectionsForSubscription(
+          id,
+          prodState.CubeVISION?.enabled ? selectedCubeVisionCollectionIds : [],
+        )
+      } catch (err: any) {
+        const errorMsg = err?.response?.data?.message || err?.message || "Failed to update CubeVISION collections"
+        toast.warning(
+          `Subscription updated, but CubeVISION collections could not be synced: ${
+            Array.isArray(errorMsg) ? errorMsg.join(". ") : errorMsg
+          }. You can retry from the subscription details page.`,
+        )
       }
 
       const isDraft = (statusValue || status || "").toLowerCase() === "draft"

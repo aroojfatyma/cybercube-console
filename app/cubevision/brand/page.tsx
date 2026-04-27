@@ -1,29 +1,36 @@
 "use client"
 
-import { useMemo, useState } from "react"
+import { useEffect, useMemo, useState } from "react"
 import {
   AlertTriangle,
   BellRing,
-  CheckCircle2,
+  Building2,
+  CalendarRange,
+  ChevronDown,
+  FileText,
+  Globe,
+  Mail,
+  MessageSquareWarning,
   Search,
   Shield,
+  Smartphone,
   Sparkles,
 } from "lucide-react"
 import {
   Bar,
   BarChart,
   CartesianGrid,
-  Cell,
-  Pie,
-  PieChart,
   ResponsiveContainer,
   Tooltip,
   XAxis,
   YAxis,
 } from "recharts"
 import { Badge } from "@/components/ui/badge"
+import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
+import { Checkbox } from "@/components/ui/checkbox"
 import { Input } from "@/components/ui/input"
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import {
   Select,
   SelectContent,
@@ -41,10 +48,11 @@ import {
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { useCubeVisionUI } from "@/hooks/use-cubevision-ui"
+import { useOrganizations } from "@/hooks/use-organizations"
 import { cn } from "@/lib/utils"
 
 type IncidentStatus = "Awaiting Feedback" | "In Progress" | "Resolved"
-type IncidentPriority = "High" | "Medium" | "Low"
+type IncidentSeverity = "Critical" | "High" | "Medium" | "Low"
 type IncidentType =
   | "Domain Phishing"
   | "Typosquatting"
@@ -58,38 +66,35 @@ type IncidentType =
   | "Malware Distribution"
   | "SMS Phishing"
 
-type BrandCase = {
+type TimeRangeKey = "7d" | "30d" | "90d" | "1y" | "custom"
+
+type BrandIncident = {
   id: string
-  org: string
+  entity: string
   type: IncidentType
-  status: IncidentStatus
   platform: string
-  detected: string
-  priority: IncidentPriority
+  severity: IncidentSeverity
+  status: IncidentStatus
+  detectedAt: string
+  indicator: string
+  tags: string[]
 }
 
-const cases: BrandCase[] = [
-  { id: "c1", org: "Al Rajhi Bank", type: "Domain Phishing", status: "Awaiting Feedback", platform: "alrajhi-secure.com", detected: "Mar 16", priority: "High" },
-  { id: "c2", org: "SABB", type: "Typosquatting", status: "Awaiting Feedback", platform: "sabb-online.com", detected: "Mar 15", priority: "High" },
-  { id: "c3", org: "Al Rajhi Bank", type: "Rogue App", status: "In Progress", platform: "Google Play", detected: "Mar 14", priority: "High" },
-  { id: "c4", org: "Qatar National Bank", type: "Social Impersonation", status: "Awaiting Feedback", platform: "Twitter / X", detected: "Mar 16", priority: "Medium" },
-  { id: "c5", org: "Emirates NBD", type: "Domain Phishing", status: "Awaiting Feedback", platform: "emiratesnbd-auth.io", detected: "Mar 13", priority: "High" },
-  { id: "c6", org: "SABB", type: "BEC / Email Fraud", status: "In Progress", platform: "Email (BEC)", detected: "Mar 11", priority: "High" },
-  { id: "c7", org: "Riyad Bank", type: "Fake Advertisement", status: "Awaiting Feedback", platform: "Google Ads", detected: "Mar 16", priority: "Medium" },
-  { id: "c8", org: "SNB", type: "Fake Job Listing", status: "Awaiting Feedback", platform: "LinkedIn", detected: "Mar 10", priority: "Medium" },
-  { id: "c9", org: "First Abu Dhabi Bank", type: "Data Exposure", status: "Resolved", platform: "Dark Web Forum", detected: "Mar 8", priority: "High" },
-  { id: "c10", org: "GIB", type: "Social Impersonation", status: "Resolved", platform: "Instagram", detected: "Mar 6", priority: "Low" },
-  { id: "c11", org: "Al Rajhi Bank", type: "Fake Advertisement", status: "Awaiting Feedback", platform: "Meta Ads", detected: "Mar 16", priority: "Medium" },
-  { id: "c12", org: "ANB", type: "Domain Phishing", status: "In Progress", platform: "anb-secure.net", detected: "Mar 9", priority: "High" },
-  { id: "c13", org: "BSF", type: "BEC / Email Fraud", status: "Awaiting Feedback", platform: "Email (Spoofing)", detected: "Mar 16", priority: "Medium" },
-  { id: "c14", org: "Qatar National Bank", type: "SMS Phishing", status: "In Progress", platform: "SMS Gateway", detected: "Mar 13", priority: "High" },
-  { id: "c15", org: "Emirates NBD", type: "Typosquatting", status: "Resolved", platform: "emiratesnbd-app.com", detected: "Mar 5", priority: "Medium" },
-  { id: "c16", org: "FAB", type: "Dark Web Mention", status: "In Progress", platform: "BreachForums", detected: "Mar 14", priority: "High" },
-  { id: "c17", org: "Riyad Bank", type: "Rogue App", status: "Awaiting Feedback", platform: "Google Play", detected: "Mar 17", priority: "High" },
-  { id: "c18", org: "SABB", type: "SMS Phishing", status: "Resolved", platform: "SMS Aggregator", detected: "Mar 2", priority: "Medium" },
+const INCIDENT_TYPES: IncidentType[] = [
+  "Domain Phishing",
+  "Typosquatting",
+  "Rogue App",
+  "Social Impersonation",
+  "Dark Web Mention",
+  "BEC / Email Fraud",
+  "Fake Advertisement",
+  "Fake Job Listing",
+  "Data Exposure",
+  "Malware Distribution",
+  "SMS Phishing",
 ]
 
-const typeColors: Record<IncidentType, string> = {
+const TYPE_COLORS: Record<IncidentType, string> = {
   "Domain Phishing": "#f43f5e",
   Typosquatting: "#f97316",
   "Rogue App": "#ec4899",
@@ -103,18 +108,51 @@ const typeColors: Record<IncidentType, string> = {
   "SMS Phishing": "#fb923c",
 }
 
-const techniqueMap: Record<IncidentType, string> = {
-  "Domain Phishing": "Credential Harvesting",
-  Typosquatting: "Brand Confusion / Redirect",
-  "Rogue App": "Malware / Cred Theft",
-  "Social Impersonation": "Social Engineering",
-  "Dark Web Mention": "Data Monetization",
-  "BEC / Email Fraud": "Executive Impersonation",
-  "Fake Advertisement": "Investment / Loan Scam",
-  "Fake Job Listing": "Personal Info Harvesting",
-  "Data Exposure": "Unauthorized Data Access",
-  "Malware Distribution": "Trojan / Spyware Drop",
-  "SMS Phishing": "OTP Harvesting",
+const TIME_RANGE_OPTIONS: Array<{ key: TimeRangeKey; label: string }> = [
+  { key: "7d", label: "7 days" },
+  { key: "30d", label: "30 days" },
+  { key: "90d", label: "90 days" },
+  { key: "1y", label: "1 year" },
+  { key: "custom", label: "Custom range" },
+]
+
+const TIME_RANGE_DAYS: Record<Exclude<TimeRangeKey, "custom">, number> = {
+  "7d": 7,
+  "30d": 30,
+  "90d": 90,
+  "1y": 365,
+}
+
+const PLATFORM_TILE_STYLES = [
+  "from-fuchsia-500/15 to-rose-500/5",
+  "from-sky-500/15 to-indigo-500/5",
+  "from-emerald-500/15 to-teal-500/5",
+  "from-amber-500/15 to-orange-500/5",
+  "from-violet-500/15 to-fuchsia-500/5",
+  "from-cyan-500/15 to-blue-500/5",
+]
+
+const MOST_TARGETED_ORG_COLORS = {
+  awaiting: "#7d5fa8",
+  inProgress: "#362766",
+  resolved: "#160f39",
+}
+
+type ChartThemeColors = {
+  axisText: string
+  tooltipBackground: string
+  tooltipBorder: string
+  tooltipText: string
+  grid: string
+  cursor: string
+}
+
+function resolveCssVariableColor(variableName: string, fallback: string) {
+  if (typeof window === "undefined") return fallback
+  const rawValue = window.getComputedStyle(document.documentElement).getPropertyValue(variableName).trim()
+  if (!rawValue) return fallback
+  if (rawValue.startsWith("#") || rawValue.startsWith("rgb") || rawValue.startsWith("hsl")) return rawValue
+  return `hsl(${rawValue})`
 }
 
 function statusClass(status: IncidentStatus) {
@@ -123,180 +161,505 @@ function statusClass(status: IncidentStatus) {
   return "border-emerald-500/30 bg-emerald-500/10 text-emerald-500"
 }
 
-function priorityClass(priority: IncidentPriority) {
-  if (priority === "High") return "text-rose-500"
-  if (priority === "Medium") return "text-orange-500"
-  return "text-muted-foreground"
+function severityClass(severity: IncidentSeverity) {
+  if (severity === "Critical") return "border-rose-500/30 bg-rose-500/10 text-rose-500"
+  if (severity === "High") return "border-orange-500/30 bg-orange-500/10 text-orange-500"
+  if (severity === "Medium") return "border-sky-500/30 bg-sky-500/10 text-sky-500"
+  return "border-emerald-500/30 bg-emerald-500/10 text-emerald-500"
 }
 
-function getIncidentDescription(type: IncidentType, platform: string) {
+function formatDateShort(value: string) {
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return value
+  return new Intl.DateTimeFormat("en-GB", { day: "2-digit", month: "short" }).format(date)
+}
+
+function slugify(value: string) {
+  return value.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/(^-|-$)/g, "")
+}
+
+function indicatorForType(type: IncidentType, entity: string, index: number) {
+  const slug = slugify(entity) || "entity"
+  switch (type) {
+    case "Domain Phishing":
+      return `${slug}-secure-${index + 1}.com`
+    case "Typosquatting":
+      return `${slug}-verify-${index + 1}.net`
+    case "Rogue App":
+      return `package.${slug}.mobile.secure`
+    case "Social Impersonation":
+      return `@${slug.slice(0, 14) || "brand"}support`
+    case "Dark Web Mention":
+      return `Mention thread #${1200 + index}`
+    case "BEC / Email Fraud":
+      return `spoof-${slug}@alerts-mail.com`
+    case "Fake Advertisement":
+      return `${slug} campaign #${index + 1}`
+    case "Fake Job Listing":
+      return `${slug} careers post #${index + 1}`
+    case "Data Exposure":
+      return `archive-${slug}-${index + 1}.zip`
+    case "Malware Distribution":
+      return `${slug}-update-client.exe`
+    case "SMS Phishing":
+      return `sms-${slug}-${1000 + index}`
+  }
+}
+
+function platformForType(type: IncidentType, entity: string, index: number) {
+  const slug = slugify(entity) || "entity"
+  switch (type) {
+    case "Domain Phishing":
+      return `${slug}-auth.com`
+    case "Typosquatting":
+      return `${slug}-online.net`
+    case "Rogue App":
+      return index % 2 === 0 ? "Google Play" : "Apple App Store"
+    case "Social Impersonation":
+      return ["X / Twitter", "LinkedIn", "Instagram"][index % 3]
+    case "Dark Web Mention":
+      return ["BreachForums", "Dark Web Forum", "Telegram"][index % 3]
+    case "BEC / Email Fraud":
+      return "Email"
+    case "Fake Advertisement":
+      return index % 2 === 0 ? "Google Ads" : "Meta Ads"
+    case "Fake Job Listing":
+      return "LinkedIn"
+    case "Data Exposure":
+      return "Dark Web Forum"
+    case "Malware Distribution":
+      return "Fake Download Portal"
+    case "SMS Phishing":
+      return "SMS Gateway"
+  }
+}
+
+function platformIcon(platform: string) {
+  const lower = platform.toLowerCase()
+  if (lower.includes("domain") || lower.includes(".com") || lower.includes(".net")) {
+    return Globe
+  }
+  if (lower.includes("google play") || lower.includes("apple")) {
+    return Smartphone
+  }
+  if (lower.includes("email")) {
+    return Mail
+  }
+  if (lower.includes("sms")) {
+    return MessageSquareWarning
+  }
+  return Shield
+}
+
+function incidentDescription(incident: BrandIncident) {
   const descriptions: Record<IncidentType, string> = {
-    "Domain Phishing": `A phishing domain (${platform}) was detected mimicking the organization's web presence and attempting to harvest customer credentials.`,
-    Typosquatting: `A typosquatted domain (${platform}) was registered to imitate the brand and redirect users into fraudulent journeys.`,
-    "Rogue App": `A rogue mobile application on ${platform} is impersonating the official brand and may be used for credential theft or malware delivery.`,
-    "Social Impersonation": `A fake social profile on ${platform} is impersonating the organization and pushing fraudulent offers or support messages.`,
-    "Dark Web Mention": `The organization was referenced on ${platform} in a threat, sale, or exposure context that may warrant client notification and monitoring.`,
-    "BEC / Email Fraud": `A business email compromise signal was detected through ${platform}, suggesting impersonation or spoofing of internal communications.`,
-    "Fake Advertisement": `Fraudulent advertisements on ${platform} are using the brand to lure users into scams or fake acquisition funnels.`,
-    "Fake Job Listing": `A fake job listing on ${platform} is using the organization's identity to harvest applicant data.`,
-    "Data Exposure": `Potentially sensitive organizational information was found exposed on ${platform} and may indicate leakage or unauthorized sharing.`,
-    "Malware Distribution": `Malicious content tied to ${platform} is using the brand as cover to distribute malware or trojanized software.`,
-    "SMS Phishing": `A smishing campaign through ${platform} is using brand cues to collect OTPs, credentials, or other sensitive details.`,
+    "Domain Phishing": `A phishing domain (${incident.platform}) is mimicking the organization's web presence and attempting to harvest credentials.`,
+    Typosquatting: `A typosquatted domain on ${incident.platform} is redirecting users into a fraudulent brand journey.`,
+    "Rogue App": `A rogue mobile app on ${incident.platform} is impersonating the official brand and may be used for credential theft or malware delivery.`,
+    "Social Impersonation": `A fake social profile on ${incident.platform} is impersonating the organization and pushing fraudulent support or promotional messages.`,
+    "Dark Web Mention": `The organization has been referenced on ${incident.platform} in a sale, leak, or exposure context that warrants review.`,
+    "BEC / Email Fraud": `A business email compromise signal on ${incident.platform} suggests spoofing, impersonation, or fraudulent payment redirection.`,
+    "Fake Advertisement": `Fraudulent advertisements on ${incident.platform} are using the brand to lure users into phishing or scam funnels.`,
+    "Fake Job Listing": `A fake job listing on ${incident.platform} is using the organization's identity to harvest applicant information.`,
+    "Data Exposure": `Potentially sensitive organizational data has been observed on ${incident.platform}, suggesting leakage or unauthorized sharing.`,
+    "Malware Distribution": `Malicious content on ${incident.platform} is using the brand as cover to distribute malware or trojanized downloads.`,
+    "SMS Phishing": `A smishing campaign through ${incident.platform} is using brand cues to collect OTPs, credentials, or personal details.`,
   }
 
-  return descriptions[type]
+  return descriptions[incident.type]
 }
 
-function parseDateOffset(detected: string) {
-  const months: Record<string, number> = {
-    Jan: 1,
-    Feb: 2,
-    Mar: 3,
-    Apr: 4,
-    May: 5,
-    Jun: 6,
-    Jul: 7,
-    Aug: 8,
-    Sep: 9,
-    Oct: 10,
-    Nov: 11,
-    Dec: 12,
-  }
-  const [monthLabel, dayLabel] = detected.split(" ")
-  const month = months[monthLabel] ?? 3
-  const day = Number.parseInt(dayLabel, 10)
-  return (3 - month) * 30 + (18 - day)
+function buildScopedIncidents(entities: string[]): BrandIncident[] {
+  if (entities.length === 0) return []
+
+  const severitySequence: IncidentSeverity[] = [
+    "Critical",
+    "High",
+    "High",
+    "Medium",
+    "High",
+    "Low",
+  ]
+  const statusSequence: IncidentStatus[] = [
+    "Awaiting Feedback",
+    "In Progress",
+    "Resolved",
+    "Awaiting Feedback",
+    "In Progress",
+  ]
+  const tagSequence = [
+    ["phishing", "impersonation"],
+    ["brand abuse", "social"],
+    ["rogue app", "mobile"],
+    ["fraud", "bec"],
+    ["abuse", "ad scam"],
+  ]
+  const daysAgoSeed = [1, 2, 4, 6, 9, 14, 21, 33, 48, 65, 84, 112, 154, 210, 278, 342]
+  const count = Math.max(30, entities.length * 8)
+  const now = Date.now()
+
+  return Array.from({ length: count }, (_, index) => {
+    const entity = entities[index % entities.length]
+    const type = INCIDENT_TYPES[index % INCIDENT_TYPES.length]
+    const severity = severitySequence[index % severitySequence.length]
+    const status = statusSequence[(index + entity.length) % statusSequence.length]
+    const detectedAt = new Date(now - (daysAgoSeed[index % daysAgoSeed.length] + Math.floor(index / 8) * 7) * 86400000)
+    const platform = platformForType(type, entity, index)
+
+    return {
+      id: `BP-${String(index + 1).padStart(4, "0")}`,
+      entity,
+      type,
+      platform,
+      severity,
+      status,
+      detectedAt: detectedAt.toISOString(),
+      indicator: indicatorForType(type, entity, index),
+      tags: tagSequence[index % tagSequence.length],
+    }
+  })
 }
 
 export default function CubeVisionBrandPage() {
   const { activeCollection } = useCubeVisionUI()
-  const [statusFilter, setStatusFilter] = useState<IncidentStatus | "All">("All")
-  const [typeFilter, setTypeFilter] = useState<IncidentType | "All">("All")
-  const [dateFilter, setDateFilter] = useState("All Time")
-  const [search, setSearch] = useState("")
-  const [selectedCase, setSelectedCase] = useState<BrandCase | null>(null)
+  const { organizations } = useOrganizations()
+  const [activeTab, setActiveTab] = useState("overview")
+  const [timeRange, setTimeRange] = useState<TimeRangeKey>("1y")
+  const [customRange, setCustomRange] = useState<{ from: string; to: string }>({ from: "", to: "" })
+  const [isTimeRangeOpen, setIsTimeRangeOpen] = useState(false)
+  const [isGeneratingSummary, setIsGeneratingSummary] = useState(false)
+  const [generatedSummary, setGeneratedSummary] = useState<string | null>(null)
+  const [entityFilter, setEntityFilter] = useState<string[]>([])
+  const [incidentTypeFilter, setIncidentTypeFilter] = useState<string>("All")
+  const [platformFilter, setPlatformFilter] = useState<string[]>([])
+  const [severityFilter, setSeverityFilter] = useState<string>("All")
+  const [statusFilter, setStatusFilter] = useState<string>("All")
+  const [incidentSearch, setIncidentSearch] = useState("")
+  const [pageSize, setPageSize] = useState("25")
+  const [page, setPage] = useState(1)
+  const [selectedIncidentIds, setSelectedIncidentIds] = useState<string[]>([])
+  const [selectedIncident, setSelectedIncident] = useState<BrandIncident | null>(null)
+  const [chartThemeColors, setChartThemeColors] = useState<ChartThemeColors>({
+    axisText: "#94a3b8",
+    tooltipBackground: "#111827",
+    tooltipBorder: "#334155",
+    tooltipText: "#f8fafc",
+    grid: "#334155",
+    cursor: "rgba(125, 95, 168, 0.08)",
+  })
+
+  useEffect(() => {
+    const updateChartThemeColors = () => {
+      setChartThemeColors({
+        axisText: resolveCssVariableColor("--muted-foreground", "#94a3b8"),
+        tooltipBackground: resolveCssVariableColor("--card", "#111827"),
+        tooltipBorder: resolveCssVariableColor("--border", "#334155"),
+        tooltipText: resolveCssVariableColor("--foreground", "#f8fafc"),
+        grid: resolveCssVariableColor("--border", "#334155"),
+        cursor: "rgba(125, 95, 168, 0.08)",
+      })
+    }
+
+    updateChartThemeColors()
+
+    const observer = new MutationObserver(() => {
+      updateChartThemeColors()
+    })
+
+    observer.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ["class", "style", "data-theme"],
+    })
+
+    return () => observer.disconnect()
+  }, [])
+
+  const collectionEntities = useMemo(() => {
+    const ids = activeCollection?.entityIds ?? []
+    if (!ids.length) return []
+
+    const orgById = new Map(
+      organizations
+        .filter((org) => Number.isFinite(org.numericId))
+        .map((org) => [Number(org.numericId), org]),
+    )
+
+    return ids.map((id, index) => {
+      const org = orgById.get(id)
+      return {
+        id,
+        name: org?.name || `Collection Entity ${index + 1}`,
+        domain: org?.primaryDomain || "",
+      }
+    })
+  }, [activeCollection?.entityIds, organizations])
 
   const collectionContextLabel = useMemo(
     () => (activeCollection ? `Collection: ${activeCollection.name}` : "Collection: not selected"),
     [activeCollection],
   )
 
+  const supportsBrandProtection = activeCollection?.platforms.includes("CubeX") ?? false
+
+  const scopedIncidents = useMemo(
+    () => buildScopedIncidents(collectionEntities.map((entity) => entity.name)),
+    [collectionEntities],
+  )
+
+  const timeFilteredIncidents = useMemo(() => {
+    const now = new Date()
+    if (timeRange === "custom") {
+      if (!customRange.from || !customRange.to) return scopedIncidents
+      const from = new Date(customRange.from)
+      const to = new Date(customRange.to)
+      to.setHours(23, 59, 59, 999)
+      return scopedIncidents.filter((incident) => {
+        const detectedAt = new Date(incident.detectedAt)
+        return detectedAt >= from && detectedAt <= to
+      })
+    }
+
+    const maxAgeDays = TIME_RANGE_DAYS[timeRange]
+    return scopedIncidents.filter((incident) => {
+      const detectedAt = new Date(incident.detectedAt)
+      const ageDays = (now.getTime() - detectedAt.getTime()) / 86400000
+      return ageDays <= maxAgeDays
+    })
+  }, [customRange.from, customRange.to, scopedIncidents, timeRange])
+
+  const typeBreakdown = useMemo(
+    () =>
+      Object.entries(
+        timeFilteredIncidents.reduce<Record<string, number>>((accumulator, incident) => {
+          accumulator[incident.type] = (accumulator[incident.type] ?? 0) + 1
+          return accumulator
+        }, {}),
+      )
+        .map(([type, count]) => ({
+          type: type as IncidentType,
+          count,
+          color: TYPE_COLORS[type as IncidentType],
+        }))
+        .sort((left, right) => right.count - left.count),
+    [timeFilteredIncidents],
+  )
+
+  const platformDistribution = useMemo(
+    () =>
+      Object.entries(
+        timeFilteredIncidents.reduce<Record<string, number>>((accumulator, incident) => {
+          accumulator[incident.platform] = (accumulator[incident.platform] ?? 0) + 1
+          return accumulator
+        }, {}),
+      )
+        .map(([platform, count]) => ({ platform, count }))
+        .sort((left, right) => right.count - left.count)
+        .slice(0, 8),
+    [timeFilteredIncidents],
+  )
+
+  const mostTargetedOrgData = useMemo(
+    () =>
+      collectionEntities
+        .map((entity) => {
+          const incidents = timeFilteredIncidents.filter((incident) => incident.entity === entity.name)
+          return {
+            entity: entity.name,
+            shortName: entity.name.length > 18 ? `${entity.name.slice(0, 18)}...` : entity.name,
+            awaiting: incidents.filter((incident) => incident.status === "Awaiting Feedback").length,
+            inProgress: incidents.filter((incident) => incident.status === "In Progress").length,
+            resolved: incidents.filter((incident) => incident.status === "Resolved").length,
+            total: incidents.length,
+          }
+        })
+        .sort((left, right) => right.total - left.total),
+    [collectionEntities, timeFilteredIncidents],
+  )
+
+  const orgExposure = useMemo(
+    () =>
+      collectionEntities.map((entity) => {
+        const incidents = timeFilteredIncidents.filter((incident) => incident.entity === entity.name)
+        return {
+          entity: entity.name,
+          phishing: incidents.filter(
+            (incident) => incident.type === "Domain Phishing" || incident.type === "Typosquatting",
+          ).length,
+          apps: incidents.filter((incident) => incident.type === "Rogue App").length,
+          social: incidents.filter((incident) => incident.type === "Social Impersonation").length,
+          abuse: incidents.filter(
+            (incident) =>
+              incident.type === "Fake Advertisement" ||
+              incident.type === "BEC / Email Fraud" ||
+              incident.type === "Dark Web Mention",
+          ).length,
+          total: incidents.length,
+        }
+      }),
+    [collectionEntities, timeFilteredIncidents],
+  )
+
+  const recentIncidents = useMemo(
+    () =>
+      [...timeFilteredIncidents]
+        .sort((left, right) => new Date(right.detectedAt).getTime() - new Date(left.detectedAt).getTime())
+        .slice(0, 8),
+    [timeFilteredIncidents],
+  )
+
   const totals = useMemo(() => {
-    const totalCases = cases.length
-    const awaiting = cases.filter((item) => item.status === "Awaiting Feedback").length
-    const inProgress = cases.filter((item) => item.status === "In Progress").length
-    const resolved = cases.filter((item) => item.status === "Resolved").length
-    const highPriority = cases.filter((item) => item.priority === "High").length
-    const takedownRate = Math.round((resolved / totalCases) * 100)
-    return { totalCases, awaiting, inProgress, resolved, highPriority, takedownRate }
-  }, [])
+    const total = timeFilteredIncidents.length
+    const awaiting = timeFilteredIncidents.filter((incident) => incident.status === "Awaiting Feedback").length
+    const inProgress = timeFilteredIncidents.filter((incident) => incident.status === "In Progress").length
+    const resolved = timeFilteredIncidents.filter((incident) => incident.status === "Resolved").length
+    const actionable = inProgress + resolved
+    return {
+      total,
+      awaiting,
+      inProgress,
+      resolved,
+      takedownRate: actionable > 0 ? Math.round((resolved / actionable) * 100) : 0,
+    }
+  }, [timeFilteredIncidents])
 
-  const typeBreakdown = useMemo(() => {
-    return Object.entries(
-      cases.reduce<Record<string, number>>((accumulator, item) => {
-        accumulator[item.type] = (accumulator[item.type] ?? 0) + 1
-        return accumulator
-      }, {}),
-    )
-      .map(([name, value]) => ({
-        name: name as IncidentType,
-        value,
-        color: typeColors[name as IncidentType],
-      }))
-      .sort((a, b) => b.value - a.value)
-  }, [])
-
-  const orgCounts = useMemo(() => {
-    return Object.entries(
-      cases.reduce<Record<string, number>>((accumulator, item) => {
-        accumulator[item.org] = (accumulator[item.org] ?? 0) + 1
-        return accumulator
-      }, {}),
-    )
-      .map(([name, value]) => ({ name, shortName: name.split(" ").slice(0, 2).join(" "), value }))
-      .sort((a, b) => b.value - a.value)
-      .slice(0, 6)
-  }, [])
-
-  const techniqueBreakdown = useMemo(() => {
-    return Object.entries(
-      cases.reduce<Record<string, number>>((accumulator, item) => {
-        const technique = techniqueMap[item.type]
-        accumulator[technique] = (accumulator[technique] ?? 0) + 1
-        return accumulator
-      }, {}),
-    )
-      .sort((a, b) => b[1] - a[1])
-      .slice(0, 5)
-  }, [])
-
-  const channelBreakdown = useMemo(() => {
-    return Object.entries(
-      cases.reduce<Record<string, number>>((accumulator, item) => {
-        const channel =
-          item.platform.includes(".com") || item.platform.includes(".io") || item.platform.includes(".net")
-            ? "Phishing Domain"
-            : item.platform
-        accumulator[channel] = (accumulator[channel] ?? 0) + 1
-        return accumulator
-      }, {}),
-    )
-      .sort((a, b) => b[1] - a[1])
-      .slice(0, 6)
-  }, [])
-
-  const orgExposure = useMemo(() => {
-    return orgCounts.map((org) => {
-      const orgCases = cases.filter((item) => item.org === org.name)
-      return {
-        name: org.name,
-        phishing: orgCases.filter((item) => item.type === "Domain Phishing" || item.type === "Typosquatting").length,
-        apps: orgCases.filter((item) => item.type === "Rogue App").length,
-        social: orgCases.filter((item) => item.type === "Social Impersonation").length,
-        darkWeb: orgCases.filter((item) => item.type === "Dark Web Mention").length,
-        bec: orgCases.filter((item) => item.type === "BEC / Email Fraud").length,
-        total: orgCases.length,
-      }
-    })
-  }, [orgCounts])
-
-  const filteredCases = useMemo(() => {
-    return cases.filter((item) => {
-      if (statusFilter !== "All" && item.status !== statusFilter) return false
-      if (typeFilter !== "All" && item.type !== typeFilter) return false
-
-      if (dateFilter !== "All Time") {
-        const maxAge = dateFilter === "Last 7 Days" ? 7 : dateFilter === "Last 14 Days" ? 14 : 30
-        if (parseDateOffset(item.detected) > maxAge) return false
-      }
-
-      if (search.trim()) {
-        const query = search.toLowerCase()
-        return (
-          item.org.toLowerCase().includes(query) ||
-          item.type.toLowerCase().includes(query) ||
-          item.platform.toLowerCase().includes(query)
-        )
-      }
-
-      return true
-    })
-  }, [dateFilter, search, statusFilter, typeFilter])
-
-  const recentCases = useMemo(() => {
-    return [...cases]
-      .sort((a, b) => parseDateOffset(a.detected) - parseDateOffset(b.detected))
-      .slice(0, 8)
-  }, [])
+  const filteredIncidents = useMemo(
+    () =>
+      timeFilteredIncidents.filter((incident) => {
+        if (entityFilter.length > 0 && !entityFilter.includes(incident.entity)) return false
+        if (incidentTypeFilter !== "All" && incident.type !== incidentTypeFilter) return false
+        if (platformFilter.length > 0 && !platformFilter.includes(incident.platform)) return false
+        if (severityFilter !== "All" && incident.severity !== severityFilter) return false
+        if (statusFilter !== "All" && incident.status !== statusFilter) return false
+        if (incidentSearch.trim()) {
+          const query = incidentSearch.trim().toLowerCase()
+          return (
+            incident.id.toLowerCase().includes(query) ||
+            incident.entity.toLowerCase().includes(query) ||
+            incident.type.toLowerCase().includes(query) ||
+            incident.platform.toLowerCase().includes(query) ||
+            incident.indicator.toLowerCase().includes(query)
+          )
+        }
+        return true
+      }),
+    [
+      entityFilter,
+      incidentSearch,
+      incidentTypeFilter,
+      platformFilter,
+      severityFilter,
+      statusFilter,
+      timeFilteredIncidents,
+    ],
+  )
 
   const mostAbusedType = typeBreakdown[0]
-  const topChannel = channelBreakdown[0]
-  const topTechnique = techniqueBreakdown[0]
+  const topPlatform = platformDistribution[0]
+
+  const summaryText = useMemo(() => {
+    if (!activeCollection) return ""
+    return `${activeCollection.name} currently shows ${totals.total} scoped incidents over the selected range, led by ${
+      mostAbusedType?.type ?? "mixed abuse signals"
+    }. ${
+      topPlatform ? `${topPlatform.platform} is the top platform by volume.` : "Platform distribution remains balanced."
+    } The takedown rate is ${totals.takedownRate}%, indicating how much of the actively handled workload has been resolved so far.`
+  }, [activeCollection, mostAbusedType?.type, topPlatform, totals.takedownRate, totals.total])
+
+  const totalPages = Math.max(1, Math.ceil(filteredIncidents.length / Number(pageSize)))
+  const paginatedIncidents = useMemo(() => {
+    const size = Number(pageSize)
+    const start = (page - 1) * size
+    return filteredIncidents.slice(start, start + size)
+  }, [filteredIncidents, page, pageSize])
+
+  useEffect(() => {
+    setPage(1)
+  }, [entityFilter, incidentTypeFilter, incidentSearch, pageSize, platformFilter, severityFilter, statusFilter, timeRange, customRange.from, customRange.to])
+
+  useEffect(() => {
+    setSelectedIncidentIds([])
+  }, [page, pageSize, filteredIncidents.length])
+
+  const selectedOnPage = paginatedIncidents.filter((incident) => selectedIncidentIds.includes(incident.id)).length
+  const allCurrentPageSelected = paginatedIncidents.length > 0 && selectedOnPage === paginatedIncidents.length
+
+  const timeRangeLabel = useMemo(() => {
+    if (timeRange === "custom") {
+      if (customRange.from && customRange.to) return `${customRange.from} -> ${customRange.to}`
+      return "Custom range"
+    }
+    return TIME_RANGE_OPTIONS.find((option) => option.key === timeRange)?.label ?? "1 year"
+  }, [customRange.from, customRange.to, timeRange])
+
+  const handleGenerateSummary = () => {
+    setIsGeneratingSummary(true)
+    window.setTimeout(() => {
+      setGeneratedSummary(summaryText)
+      setIsGeneratingSummary(false)
+    }, 700)
+  }
+
+  const handleBulkAction = (action: "notify" | "escalate" | "report") => {
+    if (selectedIncidentIds.length === 0) return
+    const label =
+      action === "notify" ? "Notify" : action === "escalate" ? "Escalate" : "Generate report"
+    const suffix = selectedIncidentIds.length === 1 ? "incident" : "incidents"
+    window.alert(`${label} action placeholder for ${selectedIncidentIds.length} selected ${suffix}.`)
+  }
+
+  if (!activeCollection) {
+    return (
+      <Card className="border-border/70">
+        <CardContent className="flex min-h-[320px] flex-col items-center justify-center gap-3 text-center">
+          <Shield className="h-10 w-10 text-muted-foreground" />
+          <div>
+            <p className="text-lg font-semibold text-foreground">No active collection selected</p>
+            <p className="text-sm text-muted-foreground">
+              Select a collection from the top bar to scope Brand Protection.
+            </p>
+          </div>
+        </CardContent>
+      </Card>
+    )
+  }
+
+  if (!supportsBrandProtection) {
+    return (
+      <div className="space-y-4">
+        <div className="space-y-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <Badge variant="secondary" className="gap-1.5">
+              <Shield className="h-3.5 w-3.5" />
+              Brand Protection
+            </Badge>
+            <Badge variant="outline">{collectionContextLabel}</Badge>
+          </div>
+          <h1 className="text-3xl font-semibold tracking-tight text-foreground">Brand Protection</h1>
+          <p className="text-sm text-muted-foreground">
+            Monitor phishing, impersonation, rogue apps, fake ads, BEC, and abuse signals across the active collection.
+          </p>
+        </div>
+
+        <Card className="border-border/70">
+          <CardContent className="flex min-h-[280px] flex-col items-center justify-center gap-4 text-center">
+            <AlertTriangle className="h-10 w-10 text-amber-500" />
+            <div className="space-y-2">
+              <p className="text-lg font-semibold text-foreground">CubeX is not enabled for this collection</p>
+              <p className="max-w-2xl text-sm text-muted-foreground">
+                Brand Protection is scoped to the active collection and requires CubeX platform coverage. Add CubeX to
+                this collection to enable brand abuse monitoring here.
+              </p>
+            </div>
+          </CardContent>
+        </Card>
+      </div>
+    )
+  }
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4">
       <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
-        <div className="space-y-2">
+        <div className="space-y-1">
           <div className="flex flex-wrap items-center gap-2">
             <Badge variant="secondary" className="gap-1.5">
               <Shield className="h-3.5 w-3.5" />
@@ -307,231 +670,282 @@ export default function CubeVisionBrandPage() {
           <div>
             <h1 className="text-3xl font-semibold tracking-tight text-foreground">Brand Protection</h1>
             <p className="text-sm text-muted-foreground">
-              Monitor phishing, impersonation, rogue apps, fake ads, BEC, and abuse signals across the active portfolio.
+              Monitor phishing, impersonation, rogue apps, fake ads, BEC, and abuse signals across the active collection.
             </p>
           </div>
         </div>
-        <Card className="max-w-md border-primary/20 bg-primary/5">
-          <CardContent className="flex items-start gap-3 p-4">
+
+        <div className="flex flex-wrap items-center gap-2">
+          <Popover open={isTimeRangeOpen} onOpenChange={setIsTimeRangeOpen}>
+            <PopoverTrigger asChild>
+              <Button variant="outline" className="min-w-[180px] justify-between bg-transparent">
+                <span className="flex items-center gap-2">
+                  <CalendarRange className="h-4 w-4" />
+                  {timeRangeLabel}
+                </span>
+                <ChevronDown className="h-4 w-4 text-muted-foreground" />
+              </Button>
+            </PopoverTrigger>
+            <PopoverContent align="end" className="w-[320px] p-3">
+              <div className="space-y-3">
+                <div>
+                  <p className="text-sm font-medium text-foreground">Time Range</p>
+                  <p className="text-xs text-muted-foreground">
+                    This filter applies globally to both Overview and Incidents.
+                  </p>
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  {TIME_RANGE_OPTIONS.map((option) => (
+                    <Button
+                      key={option.key}
+                      type="button"
+                      variant={timeRange === option.key ? "default" : "outline"}
+                      className={cn("justify-start", timeRange !== option.key && "bg-transparent")}
+                      onClick={() => setTimeRange(option.key)}
+                    >
+                      {option.label}
+                    </Button>
+                  ))}
+                </div>
+                {timeRange === "custom" ? (
+                  <div className="grid gap-2 sm:grid-cols-2">
+                    <Input
+                      type="date"
+                      value={customRange.from}
+                      onChange={(event) => setCustomRange((current) => ({ ...current, from: event.target.value }))}
+                    />
+                    <Input
+                      type="date"
+                      value={customRange.to}
+                      onChange={(event) => setCustomRange((current) => ({ ...current, to: event.target.value }))}
+                    />
+                  </div>
+                ) : null}
+              </div>
+            </PopoverContent>
+          </Popover>
+
+          <Button onClick={handleGenerateSummary} disabled={isGeneratingSummary}>
+            {isGeneratingSummary ? <Sparkles className="h-4 w-4 animate-pulse" /> : <Sparkles className="h-4 w-4" />}
+            {generatedSummary ? "Regenerate AI Brand Summary" : "Generate AI Brand Summary"}
+          </Button>
+        </div>
+      </div>
+
+      {generatedSummary ? (
+        <Card className="border-primary/20 bg-primary/5">
+          <CardContent className="flex gap-3 p-4">
             <div className="mt-0.5 rounded-lg bg-primary/15 p-2 text-primary">
               <Sparkles className="h-4 w-4" />
             </div>
-            <div>
-              <p className="text-sm font-medium text-foreground">CubeAI Brand Summary</p>
-              <p className="text-xs leading-5 text-muted-foreground">
-                Brand abuse is currently concentrated in phishing domains, impersonation-led social engineering, and
-                customer-facing scam channels that warrant continued takedown and escalation workflows.
-              </p>
+            <div className="space-y-1">
+              <p className="text-sm font-medium text-foreground">AI Brand Summary</p>
+              <p className="text-sm leading-6 text-muted-foreground">{generatedSummary}</p>
             </div>
           </CardContent>
         </Card>
-      </div>
+      ) : null}
 
-      <Tabs defaultValue="overview" className="space-y-4">
+      <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-4">
         <TabsList>
           <TabsTrigger value="overview">Overview</TabsTrigger>
           <TabsTrigger value="incidents">Incidents</TabsTrigger>
         </TabsList>
 
-        <TabsContent value="overview" className="space-y-6">
-          <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
+        <TabsContent value="overview" className="space-y-4">
+          <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
             <Card className="border-border/70">
               <CardContent className="p-5">
                 <p className="text-xs uppercase tracking-wide text-muted-foreground">Total Incidents</p>
-                <p className="mt-2 text-3xl font-bold text-foreground">{totals.totalCases}</p>
+                <p className="mt-2 text-3xl font-semibold text-foreground">{totals.total}</p>
+                <p className="mt-1 text-sm text-muted-foreground">Across all entities in this collection</p>
               </CardContent>
             </Card>
-            <Card className="border-border/70">
-              <CardContent className="p-5">
-                <p className="text-xs uppercase tracking-wide text-muted-foreground">Awaiting Feedback</p>
-                <p className="mt-2 text-3xl font-bold text-rose-500">{totals.awaiting}</p>
-              </CardContent>
-            </Card>
-            <Card className="border-border/70">
-              <CardContent className="p-5">
-                <p className="text-xs uppercase tracking-wide text-muted-foreground">In Progress</p>
-                <p className="mt-2 text-3xl font-bold text-orange-500">{totals.inProgress}</p>
-              </CardContent>
-            </Card>
-            <Card className="border-border/70">
-              <CardContent className="p-5">
-                <p className="text-xs uppercase tracking-wide text-muted-foreground">Resolved</p>
-                <p className="mt-2 text-3xl font-bold text-emerald-500">{totals.resolved}</p>
-              </CardContent>
-            </Card>
-          </div>
 
-          <div className="grid gap-4 xl:grid-cols-4">
+            <Card className="border-border/70">
+              <CardContent className="space-y-3 p-5">
+                <p className="text-xs uppercase tracking-wide text-muted-foreground">Breakdown by Type</p>
+                {typeBreakdown.slice(0, 4).map((item) => (
+                  <div key={item.type} className="flex items-center justify-between gap-3">
+                    <div className="flex items-center gap-2">
+                      <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: item.color }} />
+                      <span className="text-sm text-foreground">{item.type}</span>
+                    </div>
+                    <span className="text-sm font-semibold text-foreground">{item.count}</span>
+                  </div>
+                ))}
+              </CardContent>
+            </Card>
+
             <Card className="border-border/70">
               <CardContent className="p-5">
                 <p className="text-xs uppercase tracking-wide text-muted-foreground">Most Abused Type</p>
-                <p className="mt-2 text-lg font-semibold text-foreground">{mostAbusedType?.name ?? "—"}</p>
-                <p className="mt-1 text-sm text-muted-foreground">{mostAbusedType?.value ?? 0} active cases</p>
+                <p className="mt-2 text-xl font-semibold text-foreground">{mostAbusedType?.type ?? "No incidents"}</p>
+                <p className="mt-1 text-sm text-muted-foreground">{mostAbusedType?.count ?? 0} incidents</p>
               </CardContent>
             </Card>
+
             <Card className="border-border/70">
               <CardContent className="p-5">
-                <p className="text-xs uppercase tracking-wide text-muted-foreground">Top Channel</p>
-                <p className="mt-2 text-lg font-semibold text-foreground">{topChannel?.[0] ?? "—"}</p>
-                <p className="mt-1 text-sm text-muted-foreground">{topChannel?.[1] ?? 0} incidents</p>
+                <p className="text-xs uppercase tracking-wide text-muted-foreground">Top Platform</p>
+                <p className="mt-2 text-xl font-semibold text-foreground">{topPlatform?.platform ?? "No incidents"}</p>
+                <p className="mt-1 text-sm text-muted-foreground">{topPlatform?.count ?? 0} incidents</p>
               </CardContent>
             </Card>
-            <Card className="border-border/70">
-              <CardContent className="p-5">
-                <p className="text-xs uppercase tracking-wide text-muted-foreground">Top Technique</p>
-                <p className="mt-2 text-lg font-semibold text-foreground">{topTechnique?.[0] ?? "—"}</p>
-                <p className="mt-1 text-sm text-muted-foreground">{topTechnique?.[1] ?? 0} mapped cases</p>
-              </CardContent>
-            </Card>
+
             <Card className="border-border/70">
               <CardContent className="p-5">
                 <p className="text-xs uppercase tracking-wide text-muted-foreground">Takedown Rate</p>
-                <p className="mt-2 text-3xl font-bold text-emerald-500">{totals.takedownRate}%</p>
-                <p className="mt-1 text-sm text-muted-foreground">{totals.resolved} of {totals.totalCases} resolved</p>
+                <p className="mt-2 text-3xl font-semibold text-emerald-500">{totals.takedownRate}%</p>
+                <p className="mt-1 text-sm text-muted-foreground">
+                  Based on resolved vs. in-progress and resolved incidents
+                </p>
+              </CardContent>
+            </Card>
+
+            <Card className="border-border/70">
+              <CardContent className="p-5">
+                <p className="text-xs uppercase tracking-wide text-muted-foreground">Top Technique</p>
+                <p className="mt-2 text-xl font-semibold text-foreground">Placeholder</p>
+                <p className="mt-1 text-sm text-muted-foreground">
+                  Tag-based technique logic will be defined later.
+                </p>
               </CardContent>
             </Card>
           </div>
 
-          <div className="grid gap-4 xl:grid-cols-[1fr_1fr]">
+          <div className="grid gap-4 xl:grid-cols-[1.1fr_0.9fr]">
             <Card className="border-border/70">
               <CardHeader>
-                <CardTitle className="text-base">Incident Type Breakdown</CardTitle>
-                <CardDescription>Distribution across brand threat categories</CardDescription>
-              </CardHeader>
-              <CardContent className="flex flex-col gap-4 lg:flex-row lg:items-center">
-                <div className="h-[220px] w-full max-w-[220px] shrink-0">
-                  <ResponsiveContainer width="100%" height="100%">
-                    <PieChart>
-                      <Pie data={typeBreakdown} dataKey="value" innerRadius={52} outerRadius={84} paddingAngle={3}>
-                        {typeBreakdown.map((item) => (
-                          <Cell key={item.name} fill={item.color} />
-                        ))}
-                      </Pie>
-                      <Tooltip
-                        contentStyle={{
-                          background: "hsl(var(--card))",
-                          border: "1px solid hsl(var(--border))",
-                          borderRadius: 10,
-                        }}
-                      />
-                    </PieChart>
-                  </ResponsiveContainer>
-                </div>
-                <div className="flex-1 space-y-3">
-                  {typeBreakdown.map((item) => (
-                    <div key={item.name} className="flex items-center gap-3">
-                      <span className="h-3 w-3 rounded-sm" style={{ background: item.color }} />
-                      <span className="flex-1 text-sm text-muted-foreground">{item.name}</span>
-                      <span className="text-sm font-semibold text-foreground">{item.value}</span>
-                    </div>
-                  ))}
-                </div>
-              </CardContent>
-            </Card>
-
-            <Card className="border-border/70">
-              <CardHeader>
-                <CardTitle className="text-base">Most Targeted Organizations</CardTitle>
-                <CardDescription>Organizations with the highest incident concentration</CardDescription>
+                <CardTitle className="text-base">Most Targeted Org</CardTitle>
+                <CardDescription>
+                  Stacked status composition per entity across the active collection.
+                </CardDescription>
               </CardHeader>
               <CardContent className="h-[320px]">
                 <ResponsiveContainer width="100%" height="100%">
-                  <BarChart data={orgCounts} layout="vertical" margin={{ left: 10, right: 20, top: 10 }}>
-                    <CartesianGrid stroke="hsl(var(--border))" strokeDasharray="3 3" horizontal={false} />
-                    <XAxis type="number" tickLine={false} axisLine={false} tick={{ fontSize: 11, fill: "hsl(var(--muted-foreground))" }} />
-                    <YAxis
+                  <BarChart data={mostTargetedOrgData} margin={{ top: 10, right: 12, left: 0, bottom: 8 }}>
+                    <CartesianGrid stroke={chartThemeColors.grid} strokeDasharray="3 3" vertical={false} />
+                    <XAxis
                       dataKey="shortName"
-                      type="category"
-                      width={110}
                       tickLine={false}
                       axisLine={false}
-                      tick={{ fontSize: 11, fill: "hsl(var(--muted-foreground))" }}
+                      tick={{ fontSize: 11, fill: chartThemeColors.axisText }}
+                    />
+                    <YAxis
+                      tickLine={false}
+                      axisLine={false}
+                      tick={{ fontSize: 11, fill: chartThemeColors.axisText }}
+                      allowDecimals={false}
                     />
                     <Tooltip
                       contentStyle={{
-                        background: "hsl(var(--card))",
-                        border: "1px solid hsl(var(--border))",
+                        background: chartThemeColors.tooltipBackground,
+                        border: `1px solid ${chartThemeColors.tooltipBorder}`,
                         borderRadius: 10,
+                        color: chartThemeColors.tooltipText,
                       }}
+                      labelStyle={{ color: chartThemeColors.tooltipText, fontWeight: 600 }}
+                      itemStyle={{ color: chartThemeColors.tooltipText }}
+                      cursor={{ fill: chartThemeColors.cursor }}
                     />
-                    <Bar dataKey="value" fill="#8b5cf6" radius={[0, 4, 4, 0]} />
+                    <Bar
+                      dataKey="awaiting"
+                      stackId="status"
+                      fill={MOST_TARGETED_ORG_COLORS.awaiting}
+                      radius={[4, 4, 0, 0]}
+                    />
+                    <Bar dataKey="inProgress" stackId="status" fill={MOST_TARGETED_ORG_COLORS.inProgress} />
+                    <Bar
+                      dataKey="resolved"
+                      stackId="status"
+                      fill={MOST_TARGETED_ORG_COLORS.resolved}
+                      radius={[4, 4, 0, 0]}
+                    />
                   </BarChart>
                 </ResponsiveContainer>
+                <div className="mt-3 flex flex-wrap gap-2 text-xs text-muted-foreground">
+                  <span className="inline-flex items-center gap-1">
+                    <span
+                      className="h-2 w-2 rounded-full"
+                      style={{ backgroundColor: MOST_TARGETED_ORG_COLORS.awaiting }}
+                    />{" "}
+                    Awaiting
+                  </span>
+                  <span className="inline-flex items-center gap-1">
+                    <span
+                      className="h-2 w-2 rounded-full"
+                      style={{ backgroundColor: MOST_TARGETED_ORG_COLORS.inProgress }}
+                    />{" "}
+                    In Progress
+                  </span>
+                  <span className="inline-flex items-center gap-1">
+                    <span
+                      className="h-2 w-2 rounded-full"
+                      style={{ backgroundColor: MOST_TARGETED_ORG_COLORS.resolved }}
+                    />{" "}
+                    Resolved
+                  </span>
+                </div>
               </CardContent>
             </Card>
-          </div>
 
-          <div className="grid gap-4 xl:grid-cols-[1fr_1fr]">
             <Card className="border-border/70">
               <CardHeader>
-                <CardTitle className="text-base">Attack Techniques Used</CardTitle>
-                <CardDescription>Mapped tactics behind brand abuse cases</CardDescription>
+                <CardTitle className="text-base">Platform Distribution</CardTitle>
+                <CardDescription>Designed view of where incidents are surfacing most often.</CardDescription>
               </CardHeader>
-              <CardContent className="space-y-3">
-                {techniqueBreakdown.map(([technique, count], index) => {
-                  const percentage = techniqueBreakdown[0]?.[1]
-                    ? Math.round((count / techniqueBreakdown[0][1]) * 100)
-                    : 0
-                  const colors = ["bg-rose-500", "bg-orange-500", "bg-violet-500", "bg-sky-500", "bg-emerald-500"]
+              <CardContent className="grid gap-3 sm:grid-cols-2">
+                {platformDistribution.map((item, index) => {
+                  const Icon = platformIcon(item.platform)
                   return (
-                    <div key={technique} className="space-y-1.5">
-                      <div className="flex items-center justify-between gap-3">
-                        <span className="text-sm text-foreground">{technique}</span>
-                        <span className="text-sm font-semibold text-foreground">{count}</span>
+                    <div
+                      key={item.platform}
+                      className={cn(
+                        "rounded-xl border bg-gradient-to-br p-4",
+                        PLATFORM_TILE_STYLES[index % PLATFORM_TILE_STYLES.length],
+                      )}
+                    >
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="rounded-lg border bg-background/70 p-2 text-foreground">
+                          <Icon className="h-4 w-4" />
+                        </div>
+                        <span className="text-lg font-semibold text-foreground">{item.count}</span>
                       </div>
-                      <div className="h-2 overflow-hidden rounded-full bg-muted">
-                        <div className={cn("h-full rounded-full", colors[index % colors.length])} style={{ width: `${percentage}%` }} />
-                      </div>
+                      <p className="mt-3 text-sm font-medium text-foreground">{item.platform}</p>
                     </div>
                   )
                 })}
               </CardContent>
             </Card>
-
-            <Card className="border-border/70">
-              <CardHeader>
-                <CardTitle className="text-base">Channel Distribution</CardTitle>
-                <CardDescription>Where brand abuse is showing up most often</CardDescription>
-              </CardHeader>
-              <CardContent className="flex flex-wrap gap-2">
-                {channelBreakdown.map(([channel, count]) => (
-                  <div key={channel} className="rounded-full border bg-muted/30 px-3 py-1.5 text-sm">
-                    <span className="text-foreground">{channel}</span>
-                    <span className="ml-2 font-semibold text-primary">{count}</span>
-                  </div>
-                ))}
-              </CardContent>
-            </Card>
           </div>
 
-          <div className="grid gap-4 xl:grid-cols-[1.15fr_0.85fr]">
+          <div className="grid gap-4 xl:grid-cols-[1.1fr_0.9fr]">
             <Card className="border-border/70">
               <CardHeader>
-                <CardTitle className="text-base">Organization Exposure</CardTitle>
-                <CardDescription>Cross-organization view of brand abuse categories</CardDescription>
+                <CardTitle className="text-base">Org Exposure</CardTitle>
+                <CardDescription>Breakdown of incident categories per entity in the active collection.</CardDescription>
               </CardHeader>
               <CardContent>
                 <Table>
                   <TableHeader>
                     <TableRow>
-                      <TableHead>Organization</TableHead>
+                      <TableHead>Entity</TableHead>
                       <TableHead>Phishing</TableHead>
                       <TableHead>Apps</TableHead>
                       <TableHead>Social</TableHead>
-                      <TableHead>Dark Web</TableHead>
-                      <TableHead>BEC</TableHead>
+                      <TableHead>Abuse</TableHead>
                       <TableHead>Total</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
                     {orgExposure.map((item) => (
-                      <TableRow key={item.name}>
-                        <TableCell className="font-medium">{item.name}</TableCell>
-                        <TableCell className={item.phishing > 0 ? "font-semibold text-rose-500" : "text-muted-foreground"}>{item.phishing || "—"}</TableCell>
-                        <TableCell className={item.apps > 0 ? "font-semibold text-orange-500" : "text-muted-foreground"}>{item.apps || "—"}</TableCell>
-                        <TableCell className={item.social > 0 ? "font-semibold text-violet-500" : "text-muted-foreground"}>{item.social || "—"}</TableCell>
-                        <TableCell className={item.darkWeb > 0 ? "font-semibold text-sky-500" : "text-muted-foreground"}>{item.darkWeb || "—"}</TableCell>
-                        <TableCell className={item.bec > 0 ? "font-semibold text-rose-500" : "text-muted-foreground"}>{item.bec || "—"}</TableCell>
+                      <TableRow key={item.entity}>
+                        <TableCell className="font-medium">{item.entity}</TableCell>
+                        <TableCell>{item.phishing || "—"}</TableCell>
+                        <TableCell>{item.apps || "—"}</TableCell>
+                        <TableCell>{item.social || "—"}</TableCell>
+                        <TableCell>{item.abuse || "—"}</TableCell>
                         <TableCell className="font-semibold text-foreground">{item.total}</TableCell>
                       </TableRow>
                     ))}
@@ -543,25 +957,33 @@ export default function CubeVisionBrandPage() {
             <Card className="border-border/70">
               <CardHeader>
                 <CardTitle className="text-base">Recent Incidents</CardTitle>
-                <CardDescription>Newest brand protection signals</CardDescription>
+                <CardDescription>Latest incidents across the active collection.</CardDescription>
               </CardHeader>
               <CardContent className="space-y-3">
-                {recentCases.map((item) => (
+                {recentIncidents.map((incident) => (
                   <button
-                    key={item.id}
+                    key={incident.id}
                     type="button"
-                    onClick={() => setSelectedCase(item)}
+                    onClick={() => setSelectedIncident(incident)}
                     className="w-full rounded-xl border bg-muted/20 p-3 text-left transition-colors hover:bg-muted/40"
                   >
-                    <div className="mb-2 flex items-center gap-2">
-                      <span className="text-sm font-semibold text-foreground">{item.org}</span>
-                      <Badge variant="outline" className={statusClass(item.status)}>
-                        {item.status}
-                      </Badge>
-                      <span className="ml-auto text-xs text-muted-foreground">{item.detected}</span>
+                    <div className="flex items-start gap-3">
+                      <div className="rounded-lg border bg-background/70 p-2">
+                        <Building2 className="h-4 w-4 text-muted-foreground" />
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="text-sm font-semibold text-foreground">{incident.entity}</span>
+                          <Badge variant="outline" className={severityClass(incident.severity)}>
+                            {incident.severity}
+                          </Badge>
+                        </div>
+                        <p className="mt-1 text-sm text-muted-foreground">{incident.type}</p>
+                        <p className="mt-1 text-xs text-muted-foreground">
+                          {incident.platform} • {formatDateShort(incident.detectedAt)}
+                        </p>
+                      </div>
                     </div>
-                    <p className="text-sm text-muted-foreground">{item.type}</p>
-                    <p className="mt-1 font-mono text-xs text-foreground">{item.platform}</p>
                   </button>
                 ))}
               </CardContent>
@@ -569,170 +991,361 @@ export default function CubeVisionBrandPage() {
           </div>
         </TabsContent>
 
-        <TabsContent value="incidents" className="space-y-6">
-          <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
-            <Card className="border-border/70">
-              <CardContent className="p-5">
-                <p className="text-xs uppercase tracking-wide text-muted-foreground">Total Incidents</p>
-                <p className="mt-2 text-3xl font-bold text-foreground">{totals.totalCases}</p>
-              </CardContent>
-            </Card>
-            <Card className="border-border/70">
-              <CardContent className="p-5">
-                <p className="text-xs uppercase tracking-wide text-muted-foreground">Awaiting Feedback</p>
-                <p className="mt-2 text-3xl font-bold text-rose-500">{totals.awaiting}</p>
-              </CardContent>
-            </Card>
-            <Card className="border-border/70">
-              <CardContent className="p-5">
-                <p className="text-xs uppercase tracking-wide text-muted-foreground">In Progress</p>
-                <p className="mt-2 text-3xl font-bold text-orange-500">{totals.inProgress}</p>
-              </CardContent>
-            </Card>
-            <Card className="border-border/70">
-              <CardContent className="p-5">
-                <p className="text-xs uppercase tracking-wide text-muted-foreground">High Priority</p>
-                <p className="mt-2 text-3xl font-bold text-rose-500">{totals.highPriority}</p>
-              </CardContent>
-            </Card>
-          </div>
+        <TabsContent value="incidents" className="space-y-4">
+          <div className="grid gap-4 xl:grid-cols-[320px_minmax(0,1fr)]">
+            <Card className="h-fit border-border/70 xl:sticky xl:top-20">
+              <CardHeader>
+                <CardTitle className="text-base">Incident Filters</CardTitle>
+                <CardDescription>
+                  Use CubeX-style regulator controls to focus the collection’s incident queue.
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="space-y-5">
+                <div className="space-y-2">
+                  <label className="text-sm font-medium text-foreground">Search</label>
+                  <div className="relative">
+                    <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+                    <Input
+                      value={incidentSearch}
+                      onChange={(event) => setIncidentSearch(event.target.value)}
+                      className="pl-9"
+                      placeholder="Incident ID, entity, type, platform"
+                    />
+                  </div>
+                </div>
 
-          <Card className="border-border/70">
-            <CardContent className="flex flex-col gap-3 p-4 lg:flex-row lg:items-center">
-              <div className="relative min-w-[260px] flex-1">
-                <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-                <Input value={search} onChange={(event) => setSearch(event.target.value)} className="pl-9" placeholder="Search incidents..." />
-              </div>
-              <Select value={statusFilter} onValueChange={(value) => setStatusFilter(value as IncidentStatus | "All")}>
-                <SelectTrigger className="w-full lg:w-[220px]">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="All">All Statuses</SelectItem>
-                  <SelectItem value="Awaiting Feedback">Awaiting Feedback</SelectItem>
-                  <SelectItem value="In Progress">In Progress</SelectItem>
-                  <SelectItem value="Resolved">Resolved</SelectItem>
-                </SelectContent>
-              </Select>
-              <Select value={typeFilter} onValueChange={(value) => setTypeFilter(value as IncidentType | "All")}>
-                <SelectTrigger className="w-full lg:w-[240px]">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="All">All Types</SelectItem>
-                  {Object.keys(typeColors).map((type) => (
-                    <SelectItem key={type} value={type}>
-                      {type}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-              <Select value={dateFilter} onValueChange={setDateFilter}>
-                <SelectTrigger className="w-full lg:w-[180px]">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="All Time">All Time</SelectItem>
-                  <SelectItem value="Last 7 Days">Last 7 Days</SelectItem>
-                  <SelectItem value="Last 14 Days">Last 14 Days</SelectItem>
-                  <SelectItem value="Last 30 Days">Last 30 Days</SelectItem>
-                </SelectContent>
-              </Select>
-            </CardContent>
-          </Card>
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between">
+                    <label className="text-sm font-medium text-foreground">Entity</label>
+                    {entityFilter.length > 0 ? (
+                      <Button variant="ghost" size="sm" onClick={() => setEntityFilter([])}>
+                        Clear
+                      </Button>
+                    ) : null}
+                  </div>
+                  <div className="space-y-2 rounded-xl border bg-muted/10 p-3">
+                    {collectionEntities.map((entity) => (
+                      <label key={entity.id} className="flex items-center gap-3 text-sm">
+                        <Checkbox
+                          checked={entityFilter.includes(entity.name)}
+                          onCheckedChange={(checked) =>
+                            setEntityFilter((current) =>
+                              checked ? [...current, entity.name] : current.filter((value) => value !== entity.name),
+                            )
+                          }
+                        />
+                        <span>{entity.name}</span>
+                      </label>
+                    ))}
+                  </div>
+                </div>
 
-          <Card className="border-border/70">
-            <CardHeader>
-              <CardTitle className="text-base">Incident Queue</CardTitle>
-              <CardDescription>{filteredCases.length} incidents currently match the active filters</CardDescription>
-            </CardHeader>
-            <CardContent>
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Organization</TableHead>
-                    <TableHead>Type</TableHead>
-                    <TableHead>Platform / Indicator</TableHead>
-                    <TableHead>Status</TableHead>
-                    <TableHead>Priority</TableHead>
-                    <TableHead>Detected</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {filteredCases.map((item) => (
-                    <TableRow
-                      key={item.id}
-                      className="cursor-pointer"
-                      onClick={() => setSelectedCase(item)}
+                <div className="space-y-2">
+                  <label className="text-sm font-medium text-foreground">Incident Type</label>
+                  <Select value={incidentTypeFilter} onValueChange={setIncidentTypeFilter}>
+                    <SelectTrigger>
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="All">All incident types</SelectItem>
+                      {INCIDENT_TYPES.map((type) => (
+                        <SelectItem key={type} value={type}>
+                          {type}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between">
+                    <label className="text-sm font-medium text-foreground">Platform</label>
+                    {platformFilter.length > 0 ? (
+                      <Button variant="ghost" size="sm" onClick={() => setPlatformFilter([])}>
+                        Clear
+                      </Button>
+                    ) : null}
+                  </div>
+                  <div className="space-y-2 rounded-xl border bg-muted/10 p-3">
+                    {platformDistribution.map((item) => (
+                      <label key={item.platform} className="flex items-center gap-3 text-sm">
+                        <Checkbox
+                          checked={platformFilter.includes(item.platform)}
+                          onCheckedChange={(checked) =>
+                            setPlatformFilter((current) =>
+                              checked ? [...current, item.platform] : current.filter((value) => value !== item.platform),
+                            )
+                          }
+                        />
+                        <span>{item.platform}</span>
+                      </label>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-1">
+                  <div className="space-y-2">
+                    <label className="text-sm font-medium text-foreground">Severity</label>
+                    <Select value={severityFilter} onValueChange={setSeverityFilter}>
+                      <SelectTrigger>
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="All">All severities</SelectItem>
+                        {["Critical", "High", "Medium", "Low"].map((severity) => (
+                          <SelectItem key={severity} value={severity}>
+                            {severity}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+
+                  <div className="space-y-2">
+                    <label className="text-sm font-medium text-foreground">Status</label>
+                    <Select value={statusFilter} onValueChange={setStatusFilter}>
+                      <SelectTrigger>
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="All">All statuses</SelectItem>
+                        {["Awaiting Feedback", "In Progress", "Resolved"].map((status) => (
+                          <SelectItem key={status} value={status}>
+                            {status}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                </div>
+
+                <div className="space-y-2">
+                  <label className="text-sm font-medium text-foreground">Date Range</label>
+                  <div className="rounded-xl border bg-muted/10 p-3 text-sm text-muted-foreground">
+                    Global range: <span className="font-medium text-foreground">{timeRangeLabel}</span>
+                  </div>
+                </div>
+
+                <div className="space-y-2">
+                  <label className="text-sm font-medium text-foreground">Actions</label>
+                  <div className="grid gap-2">
+                    <Button onClick={() => handleBulkAction("notify")} disabled={selectedIncidentIds.length === 0}>
+                      <BellRing className="h-4 w-4" />
+                      Notify
+                    </Button>
+                    <Button
+                      variant="outline"
+                      className="bg-transparent"
+                      onClick={() => handleBulkAction("escalate")}
+                      disabled={selectedIncidentIds.length === 0}
                     >
-                      <TableCell className="font-medium">{item.org}</TableCell>
-                      <TableCell>
-                        <div className="flex items-center gap-2">
-                          <span className="h-2 w-2 rounded-full" style={{ background: typeColors[item.type] }} />
-                          <span className="text-sm text-foreground">{item.type}</span>
-                        </div>
-                      </TableCell>
-                      <TableCell className="font-mono text-xs text-muted-foreground">{item.platform}</TableCell>
-                      <TableCell>
-                        <Badge variant="outline" className={statusClass(item.status)}>
-                          {item.status}
-                        </Badge>
-                      </TableCell>
-                      <TableCell className={cn("font-semibold", priorityClass(item.priority))}>{item.priority}</TableCell>
-                      <TableCell className="text-muted-foreground">{item.detected}</TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            </CardContent>
-          </Card>
+                      <AlertTriangle className="h-4 w-4" />
+                      Escalate
+                    </Button>
+                    <Button
+                      variant="outline"
+                      className="bg-transparent"
+                      onClick={() => handleBulkAction("report")}
+                      disabled={selectedIncidentIds.length === 0}
+                    >
+                      <FileText className="h-4 w-4" />
+                      Generate Report
+                    </Button>
+                  </div>
+                  <p className="text-xs text-muted-foreground">
+                    {selectedIncidentIds.length === 0
+                      ? "Select incidents from the table to enable regulator actions."
+                      : `${selectedIncidentIds.length} incidents selected.`}
+                  </p>
+                </div>
+              </CardContent>
+            </Card>
+
+            <div className="space-y-4">
+              <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+                <Card className="border-border/70">
+                  <CardContent className="p-5">
+                    <p className="text-xs uppercase tracking-wide text-muted-foreground">Total Incidents</p>
+                    <p className="mt-2 text-3xl font-semibold text-foreground">{totals.total}</p>
+                  </CardContent>
+                </Card>
+                <Card className="border-border/70">
+                  <CardContent className="p-5">
+                    <p className="text-xs uppercase tracking-wide text-muted-foreground">Awaiting</p>
+                    <p className="mt-2 text-3xl font-semibold text-rose-500">{totals.awaiting}</p>
+                  </CardContent>
+                </Card>
+                <Card className="border-border/70">
+                  <CardContent className="p-5">
+                    <p className="text-xs uppercase tracking-wide text-muted-foreground">In Progress</p>
+                    <p className="mt-2 text-3xl font-semibold text-orange-500">{totals.inProgress}</p>
+                  </CardContent>
+                </Card>
+                <Card className="border-border/70">
+                  <CardContent className="p-5">
+                    <p className="text-xs uppercase tracking-wide text-muted-foreground">Resolved</p>
+                    <p className="mt-2 text-3xl font-semibold text-emerald-500">{totals.resolved}</p>
+                  </CardContent>
+                </Card>
+              </div>
+
+              <Card className="border-border/70">
+                <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                  <div>
+                    <CardTitle className="text-base">Incidents Table</CardTitle>
+                    <CardDescription>
+                      {filteredIncidents.length} incidents match the active collection, time range, and current filters.
+                    </CardDescription>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <span className="text-sm text-muted-foreground">Rows</span>
+                    <Select value={pageSize} onValueChange={setPageSize}>
+                      <SelectTrigger className="w-[90px]">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="25">25</SelectItem>
+                        <SelectItem value="50">50</SelectItem>
+                        <SelectItem value="100">100</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+                </CardHeader>
+                <CardContent className="space-y-4">
+                  <Table>
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead className="w-[48px]">
+                          <Checkbox
+                            checked={allCurrentPageSelected}
+                            onCheckedChange={(checked) => {
+                              if (checked) {
+                                setSelectedIncidentIds((current) =>
+                                  Array.from(new Set([...current, ...paginatedIncidents.map((incident) => incident.id)])),
+                                )
+                              } else {
+                                setSelectedIncidentIds((current) =>
+                                  current.filter((id) => !paginatedIncidents.some((incident) => incident.id === id)),
+                                )
+                              }
+                            }}
+                          />
+                        </TableHead>
+                        <TableHead>Incident ID</TableHead>
+                        <TableHead>Entity</TableHead>
+                        <TableHead>Type</TableHead>
+                        <TableHead>Platform</TableHead>
+                        <TableHead>Severity</TableHead>
+                        <TableHead>Status</TableHead>
+                        <TableHead className="text-right">Details</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {paginatedIncidents.map((incident) => (
+                        <TableRow key={incident.id}>
+                          <TableCell>
+                            <Checkbox
+                              checked={selectedIncidentIds.includes(incident.id)}
+                              onCheckedChange={(checked) =>
+                                setSelectedIncidentIds((current) =>
+                                  checked ? [...current, incident.id] : current.filter((id) => id !== incident.id),
+                                )
+                              }
+                            />
+                          </TableCell>
+                          <TableCell className="font-medium text-foreground">{incident.id}</TableCell>
+                          <TableCell>{incident.entity}</TableCell>
+                          <TableCell>
+                            <div className="flex items-center gap-2">
+                              <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: TYPE_COLORS[incident.type] }} />
+                              <span>{incident.type}</span>
+                            </div>
+                          </TableCell>
+                          <TableCell>{incident.platform}</TableCell>
+                          <TableCell>
+                            <Badge variant="outline" className={severityClass(incident.severity)}>
+                              {incident.severity}
+                            </Badge>
+                          </TableCell>
+                          <TableCell>
+                            <Badge variant="outline" className={statusClass(incident.status)}>
+                              {incident.status}
+                            </Badge>
+                          </TableCell>
+                          <TableCell className="text-right">
+                            <Button variant="outline" className="bg-transparent" onClick={() => setSelectedIncident(incident)}>
+                              Details
+                            </Button>
+                          </TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+
+                  <div className="flex flex-col gap-3 border-t pt-4 sm:flex-row sm:items-center sm:justify-between">
+                    <p className="text-sm text-muted-foreground">
+                      Page {page} of {totalPages} • Showing {paginatedIncidents.length} of {filteredIncidents.length} incidents
+                    </p>
+                    <div className="flex items-center gap-2">
+                      <Button variant="outline" className="bg-transparent" disabled={page === 1} onClick={() => setPage((current) => Math.max(1, current - 1))}>
+                        Previous
+                      </Button>
+                      <Button variant="outline" className="bg-transparent" disabled={page >= totalPages} onClick={() => setPage((current) => Math.min(totalPages, current + 1))}>
+                        Next
+                      </Button>
+                    </div>
+                  </div>
+                </CardContent>
+              </Card>
+            </div>
+          </div>
         </TabsContent>
       </Tabs>
 
-      <Sheet open={!!selectedCase} onOpenChange={(open) => !open && setSelectedCase(null)}>
+      <Sheet open={!!selectedIncident} onOpenChange={(open) => !open && setSelectedIncident(null)}>
         <SheetContent className="w-full overflow-y-auto sm:max-w-xl">
-          {selectedCase && (
+          {selectedIncident ? (
             <>
               <SheetHeader>
-                <SheetTitle>{selectedCase.type}</SheetTitle>
-                <SheetDescription>{selectedCase.org}</SheetDescription>
+                <SheetTitle>{selectedIncident.type}</SheetTitle>
+                <SheetDescription>{selectedIncident.entity}</SheetDescription>
               </SheetHeader>
 
               <div className="mt-6 space-y-6">
                 <div className="flex flex-wrap items-center gap-2">
-                  <Badge variant="outline" className={statusClass(selectedCase.status)}>
-                    {selectedCase.status}
+                  <Badge variant="outline" className={severityClass(selectedIncident.severity)}>
+                    {selectedIncident.severity}
                   </Badge>
-                  <Badge variant="outline" className={priorityClass(selectedCase.priority)}>
-                    {selectedCase.priority} Priority
+                  <Badge variant="outline" className={statusClass(selectedIncident.status)}>
+                    {selectedIncident.status}
                   </Badge>
                 </div>
 
                 <div className="rounded-xl border bg-muted/20 p-4">
                   <p className="mb-2 text-xs uppercase tracking-wide text-muted-foreground">Description</p>
-                  <p className="text-sm leading-6 text-foreground">
-                    {getIncidentDescription(selectedCase.type, selectedCase.platform)}
-                  </p>
+                  <p className="text-sm leading-6 text-foreground">{incidentDescription(selectedIncident)}</p>
                 </div>
 
                 <div className="space-y-3">
                   <div className="flex items-center justify-between gap-4 border-b pb-3">
-                    <span className="text-sm text-muted-foreground">Organization</span>
-                    <span className="text-sm font-medium text-foreground">{selectedCase.org}</span>
+                    <span className="text-sm text-muted-foreground">Incident ID</span>
+                    <span className="text-sm font-medium text-foreground">{selectedIncident.id}</span>
                   </div>
                   <div className="flex items-center justify-between gap-4 border-b pb-3">
-                    <span className="text-sm text-muted-foreground">Platform / Indicator</span>
-                    <span className="font-mono text-xs text-foreground">{selectedCase.platform}</span>
+                    <span className="text-sm text-muted-foreground">Entity</span>
+                    <span className="text-sm font-medium text-foreground">{selectedIncident.entity}</span>
+                  </div>
+                  <div className="flex items-center justify-between gap-4 border-b pb-3">
+                    <span className="text-sm text-muted-foreground">Platform</span>
+                    <span className="text-sm font-medium text-foreground">{selectedIncident.platform}</span>
+                  </div>
+                  <div className="flex items-center justify-between gap-4 border-b pb-3">
+                    <span className="text-sm text-muted-foreground">Indicator</span>
+                    <span className="font-mono text-xs text-foreground">{selectedIncident.indicator}</span>
                   </div>
                   <div className="flex items-center justify-between gap-4 border-b pb-3">
                     <span className="text-sm text-muted-foreground">Detected</span>
-                    <span className="text-sm font-medium text-foreground">{selectedCase.detected}</span>
-                  </div>
-                  <div className="flex items-center justify-between gap-4 border-b pb-3">
-                    <span className="text-sm text-muted-foreground">Recommended Action</span>
-                    <span className="text-sm font-medium text-foreground">
-                      {selectedCase.status === "Resolved" ? "Monitor" : "Escalate / Takedown"}
-                    </span>
+                    <span className="text-sm font-medium text-foreground">{formatDateShort(selectedIncident.detectedAt)}</span>
                   </div>
                 </div>
 
@@ -740,22 +1353,28 @@ export default function CubeVisionBrandPage() {
                   <div className="rounded-xl border bg-muted/20 p-4">
                     <BellRing className="mb-2 h-4 w-4 text-primary" />
                     <p className="text-sm font-medium text-foreground">Notify</p>
-                    <p className="mt-1 text-xs text-muted-foreground">Stakeholder or client notification workflow placeholder.</p>
+                    <p className="mt-1 text-xs text-muted-foreground">
+                      Notify the relevant entity or internal team about this incident.
+                    </p>
                   </div>
                   <div className="rounded-xl border bg-muted/20 p-4">
                     <AlertTriangle className="mb-2 h-4 w-4 text-orange-500" />
                     <p className="text-sm font-medium text-foreground">Escalate</p>
-                    <p className="mt-1 text-xs text-muted-foreground">Case escalation path for high-risk brand abuse.</p>
+                    <p className="mt-1 text-xs text-muted-foreground">
+                      Escalate this incident into a regulator workflow when context demands it.
+                    </p>
                   </div>
                   <div className="rounded-xl border bg-muted/20 p-4">
-                    <CheckCircle2 className="mb-2 h-4 w-4 text-emerald-500" />
-                    <p className="text-sm font-medium text-foreground">Track Resolution</p>
-                    <p className="mt-1 text-xs text-muted-foreground">Follow takedown, investigation, and closure progress.</p>
+                    <FileText className="mb-2 h-4 w-4 text-emerald-500" />
+                    <p className="text-sm font-medium text-foreground">Generate Report</p>
+                    <p className="mt-1 text-xs text-muted-foreground">
+                      Prepare incident material for export or follow-up reporting.
+                    </p>
                   </div>
                 </div>
               </div>
             </>
-          )}
+          ) : null}
         </SheetContent>
       </Sheet>
     </div>

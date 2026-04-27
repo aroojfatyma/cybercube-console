@@ -22,6 +22,8 @@ import { Textarea } from "@/components/ui/textarea"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { useToast } from "@/components/ui/use-toast"
 import { SearchableOrganizationSelect } from "@/components/searchable-organization-select"
+import { SearchableFilterSelect } from "@/components/searchable-filter-select"
+import { StringMultiSelect } from "@/components/ui/string-multi-select"
 import {
   Select,
   SelectContent,
@@ -148,6 +150,32 @@ type OrganizationOption = {
   name: string
 }
 
+type TagInventoryItem = {
+  id: string | number
+  name: string
+  description?: string | null
+  platform?: string
+  status?: string
+  color?: string | null
+}
+
+type BulkTagRowResult = {
+  incidentId: string
+  type?: string
+  status: "updated" | "skipped" | "failed"
+  reason?: string
+  tagApplied: boolean
+  threatStatusApplied: boolean
+}
+
+type BulkTagResponse = {
+  updated: number
+  skipped: number
+  failed: number
+  message: string
+  results: BulkTagRowResult[]
+}
+
 // Types are now imported from useThreats hook
 
 /** Severity chip colors (hex + white text). */
@@ -204,6 +232,16 @@ const severityFilterTagStyles: Record<string, string> = {
   Medium: "border-transparent bg-[#CA8A04] text-white",
   Low: "border-transparent bg-[#374151] text-white",
 }
+
+const FALLBACK_TAG_COLORS = [
+  "#f43f5e",
+  "#3b82f6",
+  "#10b981",
+  "#f59e0b",
+  "#8b5cf6",
+  "#06b6d4",
+  "#22c55e",
+]
 
 function StatusChip({ status, className = "" }: { status: string; className?: string }) {
   const Icon = statusIcons[status]
@@ -631,6 +669,7 @@ export default function ThreatsHubPage() {
   const [activeSidePanelTab, setActiveSidePanelTab] = useState("details")
   const [activeScreenshot, setActiveScreenshot] = useState("")
   const [isDescriptionExpanded, setIsDescriptionExpanded] = useState(false)
+  const [isTagsExpanded, setIsTagsExpanded] = useState(false)
   const [viewMode, setViewMode] = useState<ViewMode>("cards")
   const [visibleColumns, setVisibleColumns] = useState<Record<ColumnKey, boolean>>({
     platform: true,
@@ -650,8 +689,9 @@ export default function ThreatsHubPage() {
   const [isBulkActionSubmitting, setIsBulkActionSubmitting] = useState(false)
   const [bulkActionFormError, setBulkActionFormError] = useState<string | null>(null)
   const [bulkTags, setBulkTags] = useState<string[]>([])
-  const [availableTags, setAvailableTags] = useState<string[]>(["Brand Abuse", "Phishing", "VVIP", "Urgent"])
-  const [newTagInput, setNewTagInput] = useState("")
+  const [tagFilter, setTagFilter] = useState("all")
+  const [tagInventory, setTagInventory] = useState<TagInventoryItem[]>([])
+  const [isLoadingTagInventory, setIsLoadingTagInventory] = useState(false)
   const [bulkAttachmentUrl, setBulkAttachmentUrl] = useState("")
   const [bulkAttachmentFile, setBulkAttachmentFile] = useState<File | null>(null)
   const [bulkScreenshotUrl, setBulkScreenshotUrl] = useState("")
@@ -801,6 +841,83 @@ export default function ThreatsHubPage() {
         .filter((name): name is string => Boolean(name)),
     [organizationNameById, organizations, selectedOrganizations],
   )
+
+  const fetchCubexTagInventory = useCallback(async () => {
+    setIsLoadingTagInventory(true)
+    try {
+      const response = await apiClient.get<TagInventoryItem[]>("/tag-inventory/platform/CUBEX", undefined, true)
+      if (response.error) {
+        setTagInventory([])
+        return
+      }
+      setTagInventory(extractArrayData(response))
+    } catch {
+      setTagInventory([])
+    } finally {
+      setIsLoadingTagInventory(false)
+    }
+  }, [])
+
+  useEffect(() => {
+    void fetchCubexTagInventory()
+  }, [fetchCubexTagInventory])
+
+  const tagColorByName = useMemo(() => {
+    const map = new Map<string, string>()
+    tagInventory.forEach((tag, index) => {
+      const normalizedName = (tag.name || "").trim()
+      if (!normalizedName) return
+      map.set(normalizedName, tag.color || FALLBACK_TAG_COLORS[index % FALLBACK_TAG_COLORS.length])
+    })
+    return map
+  }, [tagInventory])
+
+  const tagDescriptionByName = useMemo(() => {
+    const map = new Map<string, string>()
+    tagInventory.forEach((tag) => {
+      const normalizedName = (tag.name || "").trim().toLowerCase()
+      const description = (tag.description || "").trim()
+      if (!normalizedName || !description) return
+      map.set(normalizedName, description)
+    })
+    return map
+  }, [tagInventory])
+
+  const inventoryTagOptions = useMemo(
+    () =>
+      Array.from(
+        new Set(
+          tagInventory
+            .map((tag) => (tag.name || "").trim())
+            .filter((name) => name.length > 0),
+        ),
+      ),
+    [tagInventory],
+  )
+
+  const incidentTagOptions = useMemo(
+    () =>
+      Array.from(
+        new Set(
+          incidentRows.flatMap((incident) =>
+            (incident.tags || []).map((tag) => (tag || "").trim()).filter((tag) => tag.length > 0),
+          ),
+        ),
+      ),
+    [incidentRows],
+  )
+
+  const combinedTagOptions = useMemo(() => {
+    const inventorySet = new Set(inventoryTagOptions)
+    const orgScopedTags = incidentTagOptions.filter((tag) => inventorySet.has(tag))
+
+    // Keep currently selected tag visible even if data changed after selection.
+    if (tagFilter !== "all" && !orgScopedTags.includes(tagFilter)) {
+      orgScopedTags.push(tagFilter)
+    }
+
+    return Array.from(new Set(orgScopedTags)).sort((a, b) => a.localeCompare(b))
+  }, [incidentTagOptions, inventoryTagOptions, tagFilter])
 
   /** Org to show in Pre-Auth: current selection, or first selected when multiple are selected. */
   const effectivePreAuthOrgId = useMemo(() => {
@@ -1084,6 +1201,7 @@ export default function ThreatsHubPage() {
           : sourceFilter === "all" || incident.source === sourceFilter
       const matchesPlatform =
         platformFilter === "all" || normalizePlatformSource(incident.platformSource) === platformFilter
+      const matchesTag = tagFilter === "all" || (incident.tags || []).some((tag) => tag === tagFilter)
       const matchesOrganization =
         selectedOrganizations.length === 0 ||
         selectedOrgIds.includes(incident.organizationId) ||
@@ -1106,6 +1224,7 @@ export default function ThreatsHubPage() {
         matchesType &&
         matchesSource &&
         matchesPlatform &&
+        matchesTag &&
         matchesOrganization &&
         matchesDate
       )
@@ -1120,6 +1239,7 @@ export default function ThreatsHubPage() {
     typeFilter,
     sourceFilter,
     platformFilter,
+    tagFilter,
     dateFilterMode,
     customStartDate,
     customEndDate,
@@ -1176,6 +1296,7 @@ export default function ThreatsHubPage() {
     typeFilter,
     sourceFilter,
     platformFilter,
+    tagFilter,
     dateFilterMode,
     customStartDate,
     customEndDate,
@@ -1226,6 +1347,46 @@ export default function ThreatsHubPage() {
     () => paginatedIncidents.map((incident) => incident.id),
     [paginatedIncidents],
   )
+
+  const hasActiveFilters = useMemo(
+    () =>
+      statusFilter !== "all" ||
+      severityFilter !== "all" ||
+      typeFilter !== "all" ||
+      sourceFilter !== "all" ||
+      platformFilter !== "all" ||
+      tagFilter !== "all" ||
+      dateFilterMode !== "last365" ||
+      customStartDate.trim().length > 0 ||
+      customEndDate.trim().length > 0 ||
+      globalSearchQuery.trim().length > 0,
+    [
+      statusFilter,
+      severityFilter,
+      typeFilter,
+      sourceFilter,
+      platformFilter,
+      tagFilter,
+      dateFilterMode,
+      customStartDate,
+      customEndDate,
+      globalSearchQuery,
+    ],
+  )
+
+  const resetAllFilters = useCallback(() => {
+    setStatusFilter("all")
+    setSeverityFilter("all")
+    setTypeFilter("all")
+    setSourceFilter("all")
+    setPlatformFilter("all")
+    setTagFilter("all")
+    setDateFilterMode("last365")
+    setCustomStartDate("")
+    setCustomEndDate("")
+    setGlobalSearchQuery("")
+    setCurrentPage(1)
+  }, [])
 
   const allPageSelected =
     pageIncidentIds.length > 0 &&
@@ -1281,6 +1442,7 @@ export default function ThreatsHubPage() {
   useEffect(() => {
     setActiveScreenshot(selectedIncident.screenshots[0])
     setIsDescriptionExpanded(false)
+    setIsTagsExpanded(false)
   }, [selectedIncident])
 
   // Escape key closes screenshot zoom modal (same as adversary-claims)
@@ -1981,20 +2143,89 @@ export default function ThreatsHubPage() {
   }
 
   const bulkApplyTags = async (incidentIds: string[], tags: string[]) => {
-    const response = await apiClient.post(
+    const normalizedIds = Array.from(
+      new Set(incidentIds.map((id) => String(id).trim()).filter((id) => id.length > 0)),
+    )
+
+    if (normalizedIds.length === 0) {
+      return { ok: false as const, error: "No incident IDs provided." }
+    }
+
+    const response = await apiClient.post<BulkTagResponse>(
       "/organizations/incidents/tags",
-      { incidentIds, tags },
+      { incidentIds: normalizedIds, tags },
       undefined,
       true,
     )
+
     if (response.error) {
-      return { ok: false as const, error: response.error }
+      return {
+        ok: false as const,
+        error: response.error || "Failed to apply tags.",
+      }
     }
+
+    const payload = (response.data || {}) as Partial<BulkTagResponse>
+    const updated = typeof payload.updated === "number" ? payload.updated : 0
+    const skipped = typeof payload.skipped === "number" ? payload.skipped : 0
+    const failed = typeof payload.failed === "number" ? payload.failed : 0
+    const perRowResults = Array.isArray(payload.results) ? payload.results : []
+
+    const failedRows = perRowResults.filter((row) => row.status === "failed")
+    const skippedRows = perRowResults.filter((row) => row.status === "skipped")
+
     toast({
-      title: "Success",
-      description: `Tags added to ${incidentIds.length} incident(s).`,
+      title: failed > 0 ? "Partial success" : updated > 0 ? "Success" : "No changes",
+      description:
+        failed > 0
+          ? `Tags processed: ${updated} updated, ${skipped} skipped, ${failed} failed.`
+          : updated > 0
+            ? "Tags assigned successfully."
+            : "No new tag changes were needed.",
+      variant: failed > 0 ? "destructive" : "default",
     })
-    return { ok: true as const }
+
+    if (skippedRows.length > 0) {
+      const sample = skippedRows
+        .slice(0, 2)
+        .map((row) => `${row.incidentId}${row.reason ? ` (${row.reason})` : ""}`)
+        .join(", ")
+      toast({
+        title: "Info",
+        description:
+          skippedRows.length > 2
+            ? `${skippedRows.length} incident(s) were skipped (no change). ${sample}...`
+            : `${skippedRows.length} incident(s) were skipped (no change). ${sample}`,
+      })
+    }
+
+    const failedDetails = failedRows
+      .slice(0, 5)
+      .map((row) => `${row.incidentId}: ${row.reason || "Unknown failure"}`)
+
+    const refreshTargets = Array.from(
+      new Set(
+        (perRowResults.length > 0 ? perRowResults.map((row) => row.incidentId) : normalizedIds)
+          .map((id) => String(id || "").trim())
+          .filter((id) => id.length > 0),
+      ),
+    )
+
+    await Promise.allSettled(
+      refreshTargets.map((incidentId) =>
+        apiClient.get(`/organizations/threat/${encodeURIComponent(incidentId)}`, undefined, true),
+      ),
+    )
+
+    return {
+      ok: true as const,
+      error:
+        failedRows.length > 0
+          ? failedRows.length > 5
+            ? `${failedDetails.join(" | ")} | ...and ${failedRows.length - 5} more failed.`
+            : failedDetails.join(" | ")
+          : undefined,
+    }
   }
 
   const bulkUploadAttachment = async (incidentIds: string[], attachmentUrl: string) => {
@@ -2233,6 +2464,9 @@ export default function ThreatsHubPage() {
     setActiveBulkAction(action)
     if (action === "uploadScreenshot" || action === "uploadAttachment") setBulkUploadError(null)
     if (action === "requestTakedown") setBulkTakedownError(null)
+    if (action === "bulkTag") {
+      void fetchCubexTagInventory()
+    }
   }
 
   const resetBulkInputs = () => {
@@ -2291,6 +2525,13 @@ export default function ThreatsHubPage() {
           setBulkActionFormError(result.error || "Failed to add tags. Please try again.")
           toast({ title: "Error", description: result.error, variant: "destructive" })
           return
+        }
+        if (result.error) {
+          toast({
+            title: "Row-level failures",
+            description: result.error,
+            variant: "destructive",
+          })
         }
       } else if (activeBulkAction === "uploadAttachment") {
         let attachmentUrl = bulkAttachmentUrl.trim()
@@ -2743,6 +2984,15 @@ export default function ThreatsHubPage() {
                   ))}
                 </SelectContent>
               </Select>
+              <SearchableFilterSelect
+                value={tagFilter}
+                onChange={setTagFilter}
+                options={combinedTagOptions}
+                allLabel="All Tags"
+                searchPlaceholder="Search tags..."
+                emptyMessage="No tags found."
+                className="h-9 min-w-[170px]"
+              />
               <Select
                 value={dateFilterMode}
                 onValueChange={(value) => setDateFilterMode(value as DateFilterMode)}
@@ -2759,6 +3009,15 @@ export default function ThreatsHubPage() {
                   <SelectItem value="custom">Custom range</SelectItem>
                 </SelectContent>
               </Select>
+              <Button
+                variant="ghost"
+                size="sm"
+                className="h-9 px-3"
+                onClick={resetAllFilters}
+                disabled={!hasActiveFilters}
+              >
+                Reset
+              </Button>
               {viewMode === "table" && (
                 <DropdownMenu>
                   <DropdownMenuTrigger asChild>
@@ -2855,6 +3114,7 @@ export default function ThreatsHubPage() {
                 Platform: {platformLabelBySource[platformFilter] ?? formatPlatformSourceLabel(platformFilter)}
               </Badge>
             )}
+            {tagFilter !== "all" && <Badge variant="outline">Tag: {tagFilter}</Badge>}
             {dateFilterMode === "custom" && (customStartDate || customEndDate) && (
               <Badge variant="outline">
                 Date: {customStartDate || "Any"} → {customEndDate || "Any"}
@@ -2922,6 +3182,31 @@ export default function ThreatsHubPage() {
                                       {incident.organizationName}
                                     </Badge>
                                   </>
+                                )}
+                                {incident.tags?.length > 0 && (
+                                  <div className="flex flex-wrap items-center gap-1.5">
+                                    {incident.tags.slice(0, 3).map((tag) => (
+                                      <button
+                                        key={`${incident.id}-card-tag-${tag}`}
+                                        type="button"
+                                        onClick={(event) => {
+                                          event.stopPropagation()
+                                          setTagFilter(tag)
+                                        }}
+                                        className="inline-flex h-5 cursor-pointer items-center gap-1 rounded-full border border-border/60 bg-muted/20 px-2 text-[10px] font-medium text-foreground transition hover:border-primary/50 hover:bg-muted/40"
+                                        title={`Filter by tag: ${tag}`}
+                                      >
+                                        <span
+                                          className="inline-block h-2 w-2 rounded-full"
+                                          style={{ backgroundColor: tagColorByName.get(tag) || FALLBACK_TAG_COLORS[0] }}
+                                        />
+                                        <span className="truncate max-w-[120px]">{tag}</span>
+                                      </button>
+                                    ))}
+                                    {incident.tags.length > 3 && (
+                                      <span className="text-[10px] text-muted-foreground">+{incident.tags.length - 3}</span>
+                                    )}
+                                  </div>
                                 )}
                               </div>
                               <div className="flex min-w-0 w-full items-center gap-2">
@@ -3127,9 +3412,29 @@ export default function ThreatsHubPage() {
                           {visibleColumns.tags && (
                             <TableCell className="max-w-[260px]">
                               {incident.tags?.length ? (
-                                <span className="block text-xs text-muted-foreground line-clamp-2">
-                                  {incident.tags.join(", ")}
-                                </span>
+                                <div className="flex flex-wrap items-center gap-1">
+                                  {incident.tags.slice(0, 4).map((tag) => (
+                                    <button
+                                      key={`${incident.id}-table-tag-${tag}`}
+                                      type="button"
+                                      onClick={(event) => {
+                                        event.stopPropagation()
+                                        setTagFilter(tag)
+                                      }}
+                                      className="inline-flex h-5 cursor-pointer items-center gap-1 rounded-full border border-border/60 bg-muted/20 px-2 text-[10px] font-medium transition hover:border-primary/50 hover:bg-muted/40"
+                                      title={`Filter by tag: ${tag}`}
+                                    >
+                                      <span
+                                        className="inline-block h-2 w-2 rounded-full"
+                                        style={{ backgroundColor: tagColorByName.get(tag) || FALLBACK_TAG_COLORS[0] }}
+                                      />
+                                      <span className="truncate max-w-[120px]">{tag}</span>
+                                    </button>
+                                  ))}
+                                  {incident.tags.length > 4 && (
+                                    <span className="text-[10px] text-muted-foreground">+{incident.tags.length - 4}</span>
+                                  )}
+                                </div>
                               ) : (
                                 <span className="text-xs text-muted-foreground">—</span>
                               )}
@@ -3357,17 +3662,6 @@ export default function ThreatsHubPage() {
                 </div>
 
                 <div className="rounded-xl border border-border bg-muted/20 p-4">
-                  <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Tags</p>
-                  {selectedIncident.tags?.length ? (
-                    <p className="mt-2 text-sm text-foreground break-words">
-                      {selectedIncident.tags.join(", ")}
-                    </p>
-                  ) : (
-                    <p className="mt-2 text-sm text-muted-foreground">No tags</p>
-                  )}
-                </div>
-
-                <div className="rounded-xl border border-border bg-muted/20 p-4">
                   <button
                     type="button"
                     className="flex w-full items-center justify-between text-sm font-semibold text-foreground"
@@ -3400,6 +3694,35 @@ export default function ThreatsHubPage() {
                       </p>
                     )
                   })()}
+                </div>
+
+                <div className="rounded-xl border border-border bg-muted/20 p-4">
+                  <button
+                    type="button"
+                    className="flex w-full items-center justify-between text-sm font-semibold text-foreground"
+                    onClick={() => setIsTagsExpanded((prev) => !prev)}
+                  >
+                    Tags
+                    {isTagsExpanded ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
+                  </button>
+                  {isTagsExpanded &&
+                    (selectedIncident.tags?.length ? (
+                      <div className="mt-3 space-y-3 text-sm">
+                        {selectedIncident.tags.map((tag) => {
+                          const normalizedTag = (tag || "").trim()
+                          if (!normalizedTag) return null
+                          const description = tagDescriptionByName.get(normalizedTag.toLowerCase())
+                          return (
+                            <div key={`${selectedIncident.id}-side-tag-${normalizedTag}`} className="space-y-1">
+                              <p className="font-semibold text-foreground">{normalizedTag}</p>
+                              <p className="text-muted-foreground">{description || "No description available."}</p>
+                            </div>
+                          )
+                        })}
+                      </div>
+                    ) : (
+                      <p className="mt-3 text-sm text-muted-foreground">No tags</p>
+                    ))}
                 </div>
 
                 <div className="space-y-3">
@@ -4170,47 +4493,28 @@ export default function ThreatsHubPage() {
 
           {activeBulkAction === "bulkTag" && (
             <div className="space-y-4">
-              <div className="grid gap-2 sm:grid-cols-2">
-                {availableTags.map((tag) => (
-                  <label key={tag} className="flex items-center gap-2 text-sm">
-                    <Checkbox
-                      checked={bulkTags.includes(tag)}
-                      onCheckedChange={() => {
-                        setBulkActionFormError(null)
-                        setBulkTags((prev) =>
-                          prev.includes(tag) ? prev.filter((item) => item !== tag) : [...prev, tag],
-                        )
-                      }}
-                    />
-                    {tag}
-                  </label>
-                ))}
-              </div>
-              <div className="flex flex-wrap items-center gap-2">
-                <Input
-                  value={newTagInput}
-                  onChange={(event) => setNewTagInput(event.target.value)}
-                  placeholder="Add new tag"
-                  className="h-9 w-full sm:w-auto"
-                />
-                <Button
-                  type="button"
-                  variant="outline"
-                  className="bg-transparent"
-                  onClick={() => {
-                    const nextTag = newTagInput.trim()
-                    if (!nextTag) return
-                    if (!availableTags.includes(nextTag)) {
-                      setAvailableTags((prev) => [...prev, nextTag])
-                    }
-                    setBulkTags((prev) => (prev.includes(nextTag) ? prev : [...prev, nextTag]))
-                    setNewTagInput("")
+              <div className="space-y-2">
+                <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Tags</p>
+                <StringMultiSelect
+                  selectedValues={bulkTags}
+                  onChange={(values) => {
                     setBulkActionFormError(null)
+                    setBulkTags(values)
                   }}
-                >
-                  Add Tag
-                </Button>
+                  options={inventoryTagOptions}
+                  getColor={(value) => tagColorByName.get(value) || FALLBACK_TAG_COLORS[0]}
+                  placeholder="Select one or more tags"
+                  searchPlaceholder="Search CubeX tags..."
+                  emptyMessage="No active CubeX tags found."
+                  loading={isLoadingTagInventory}
+                  loadingMessage="Loading CubeX tags..."
+                />
               </div>
+              {!isLoadingTagInventory && inventoryTagOptions.length === 0 ? (
+                <p className="text-xs text-muted-foreground">
+                  No active CubeX tags in Tag Inventory. Create tags from Settings then try again.
+                </p>
+              ) : null}
             </div>
           )}
 

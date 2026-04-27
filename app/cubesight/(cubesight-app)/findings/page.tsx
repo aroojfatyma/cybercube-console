@@ -53,7 +53,6 @@ import type { Scan } from "./types"
 import { clearCachedScans, getCachedScansOrDeriveFromAll, setCachedScans } from "./scans-cache"
 import { DeleteConfirmationModal } from "@/components/shared/delete-confirmation-modal"
 import { toast } from "sonner"
-import { scanHasScore } from "./utils"
 import { getFindingsOrgQueryKey } from "@/lib/cubesight-findings-org"
 import { buildCubeSightNumericOrgScope } from "@/lib/cubesight-org-scope"
 
@@ -202,37 +201,35 @@ export default function IssuesPage() {
   const allowedOrgIdsRef = useRef(allowedOrgIds)
   allowedOrgIdsRef.current = allowedOrgIds
 
-  const scansWithScore = useMemo(() => scans.filter(scanHasScore), [scans])
-
   const uniqueIssueTypes = useMemo(() => {
     const set = new Set<string>()
-    scansWithScore.forEach((s) => {
+    scans.forEach((s) => {
       const t = s.issues_taxonomy?.issue_type
       if (t && String(t).trim()) set.add(String(t).trim())
     })
     return Array.from(set).sort()
-  }, [scansWithScore])
+  }, [scans])
 
   const uniqueExposureVectors = useMemo(() => {
     const set = new Set<string>()
-    scansWithScore.forEach((s) => {
+    scans.forEach((s) => {
       const v = s.issues_taxonomy?.exposure_vector ?? s.issues_taxonomy?.exposure_domain
       if (v && String(v).trim()) set.add(String(v).trim())
     })
     return Array.from(set).sort()
-  }, [scansWithScore])
+  }, [scans])
 
   const uniqueAssetTypes = useMemo(() => {
     const set = new Set<string>()
-    scansWithScore.forEach((s) => {
+    scans.forEach((s) => {
       const t = s.asset_type
       if (t && String(t).trim()) set.add(String(t).trim())
     })
     return Array.from(set).sort()
-  }, [scansWithScore])
+  }, [scans])
 
   const filteredScans = useMemo(() => {
-    return scansWithScore.filter((scan) => {
+    return scans.filter((scan) => {
       const q = assetSearch.trim().toLowerCase()
       if (q) {
         const asset = (scan.asset_value ?? "").toLowerCase()
@@ -284,7 +281,7 @@ export default function IssuesPage() {
       }
       return true
     })
-  }, [scansWithScore, assetSearch, issueTypeFilter, exposureVectorFilter, severityFilter, statusFilter, assetTypeFilter, dateFrom, dateTo])
+  }, [scans, assetSearch, issueTypeFilter, exposureVectorFilter, severityFilter, statusFilter, assetTypeFilter, dateFrom, dateTo])
 
   const totalForPagination = filteredScans.length
   const totalPages = Math.ceil(totalForPagination / itemsPerPage) || 1
@@ -623,8 +620,8 @@ export default function IssuesPage() {
                     ? "Loading…"
                     : scans.length === 0
                       ? "No scans"
-                      : scansWithScore.length === 0
-                        ? "No findings with scores"
+                      : totalForPagination === 0
+                        ? "No matching findings"
                         : `Showing ${startIndex + 1} to ${Math.min(endIndex, totalForPagination)} of ${totalForPagination.toLocaleString()} finding${totalForPagination === 1 ? "" : "s"}`}
                 </p>
               </div>
@@ -741,23 +738,6 @@ export default function IssuesPage() {
                                 <p className="text-sm font-medium text-foreground">No scans found</p>
                                 <p className="text-xs text-muted-foreground">
                                   Run an initial scan from Global Settings → Organization to see findings here.
-                                </p>
-                              </div>
-                            </div>
-                          </TableCell>
-                        </TableRow>
-                      )}
-                      {!loading && !error && scans.length > 0 && scansWithScore.length === 0 && (
-                        <TableRow>
-                          <TableCell colSpan={canDeleteIssue ? 10 : 9} className="py-16 text-center">
-                            <div className="flex flex-col items-center gap-3 text-muted-foreground">
-                              <div className="flex h-12 w-12 items-center justify-center rounded-full bg-muted/40">
-                                <FileSearch className="h-5 w-5" />
-                              </div>
-                              <div>
-                                <p className="text-sm font-medium text-foreground">No findings with scores</p>
-                                <p className="text-xs text-muted-foreground">
-                                  Only items with a score are counted as issues. Current scans have no score.
                                 </p>
                               </div>
                             </div>
@@ -901,8 +881,8 @@ export default function IssuesPage() {
                     ? "Loading…"
                     : scans.length === 0
                       ? "0 results"
-                      : scansWithScore.length === 0
-                        ? "0 findings with scores"
+                      : totalForPagination === 0
+                        ? "0 results"
                         : `Showing ${startIndex + 1} to ${Math.min(endIndex, totalForPagination)} of ${totalForPagination.toLocaleString()} results`}
                 </div>
                 <div className="flex items-center gap-2">

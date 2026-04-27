@@ -7,6 +7,7 @@ import { Card, CardContent } from "@/components/ui/card"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
+import { StringMultiSelect } from "@/components/ui/string-multi-select"
 import { cn } from "@/lib/utils"
 import { Edit, Trash2, X, ArrowUp, ArrowDown, ArrowUpDown, Loader2 } from "lucide-react"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
@@ -32,6 +33,12 @@ type FindingTableProps = {
   onBulkDelete: (findingIds: string[]) => void
   onBulkSeverityChange: (findingIds: string[], severity: string) => void
   onBulkStatusChange: (findingIds: string[], status: string) => void
+  onBulkTagChange: (findingIds: string[], tags: string[]) => Promise<void> | void
+  bulkTagOptions: string[]
+  isLoadingBulkTagOptions?: boolean
+  getTagColor?: (tag: string) => string | undefined
+  getFindingTags?: (finding: Finding) => string[]
+  onTagClick?: (tag: string) => void
   isBulkDeleting: boolean
   isBulkUpdating: boolean
   sortColumn: "Finding" | "Severity" | "Status" | "Created" | "Last Modified"
@@ -64,6 +71,12 @@ export function FindingTable({
   onBulkDelete,
   onBulkSeverityChange,
   onBulkStatusChange,
+  onBulkTagChange,
+  bulkTagOptions,
+  isLoadingBulkTagOptions = false,
+  getTagColor,
+  getFindingTags,
+  onTagClick,
   isBulkDeleting,
   isBulkUpdating,
   sortColumn,
@@ -80,6 +93,7 @@ export function FindingTable({
   const [selectedFindingIds, setSelectedFindingIds] = useState<Set<string>>(new Set())
   const [bulkSeverity, setBulkSeverity] = useState<string>("")
   const [bulkStatus, setBulkStatus] = useState<string>("")
+  const [bulkTags, setBulkTags] = useState<string[]>([])
   const [clientCurrentPage, setClientCurrentPage] = useState<number>(1)
   const [clientItemsPerPage, setClientItemsPerPage] = useState<number>(10)
   const currentPage = paginationMode === "server" ? (controlledCurrentPage ?? 1) : clientCurrentPage
@@ -97,13 +111,20 @@ export function FindingTable({
     return findings.slice(startIndex, endIndex)
   }, [findings, paginationMode, startIndex, endIndex])
 
-  // Reset to page 1 and clear selections when findings change or items per page changes
+  // Keep selection consistent with current findings and pagination changes.
   useEffect(() => {
     if (paginationMode === "client") {
       setClientCurrentPage(1)
     }
-    setSelectedFindingIds(new Set())
   }, [findings.length, itemsPerPage, paginationMode])
+
+  useEffect(() => {
+    const availableIds = new Set(findings.map((finding) => finding.id))
+    setSelectedFindingIds((prev) => {
+      const next = new Set(Array.from(prev).filter((id) => availableIds.has(id)))
+      return next.size === prev.size ? prev : next
+    })
+  }, [findings])
 
   const startItem = totalFindings === 0 ? 0 : startIndex + 1
   const endItem = Math.min(endIndex, totalFindings)
@@ -162,6 +183,14 @@ export function FindingTable({
       const changeableIds = canChangeStatus.map((f) => f.id)
       onBulkStatusChange(changeableIds, status)
       setBulkStatus("")
+      setSelectedFindingIds(new Set())
+    }
+  }
+
+  const handleBulkTagApply = async () => {
+    if (selectedFindingIds.size > 0 && bulkTags.length > 0) {
+      await onBulkTagChange(Array.from(selectedFindingIds), bulkTags)
+      setBulkTags([])
       setSelectedFindingIds(new Set())
     }
   }
@@ -240,9 +269,9 @@ export function FindingTable({
 
       {canEdit && selectedFindingIds.size > 0 && (
         <div className="flex flex-wrap items-center gap-2 rounded-lg border border-border bg-card/60 p-3">
-          <span className="text-sm font-medium text-foreground">
+          <Badge variant="secondary" className="h-8 rounded-full px-3 text-sm font-medium">
             {selectedFindingIds.size} selected
-          </span>
+          </Badge>
           <Button
             size="sm"
             variant="destructive"
@@ -283,7 +312,33 @@ export function FindingTable({
               ))}
             </SelectContent>
           </Select>
-          {canChangeStatus.length < selectedFindingIds.size && (
+          <div className="flex items-center gap-2">
+            <div className="w-[220px]">
+              <StringMultiSelect
+                selectedValues={bulkTags}
+                onChange={setBulkTags}
+                options={bulkTagOptions}
+                getColor={getTagColor}
+                selectionDisplay="badges"
+                selectedCountLabel="selected"
+                placeholder="Tags"
+                searchPlaceholder="Search CubeX tags..."
+                emptyMessage="No active CubeX tags found."
+                loading={isLoadingBulkTagOptions}
+                loadingMessage="Loading CubeX tags..."
+                disabled={isBulkDeleting || isBulkUpdating}
+              />
+            </div>
+            <Button
+              size="sm"
+              variant="default"
+              onClick={handleBulkTagApply}
+              disabled={isBulkDeleting || isBulkUpdating || bulkTags.length === 0}
+            >
+              Assign Tag
+            </Button>
+          </div>
+          {canChangeStatus.length > 0 && canChangeStatus.length < selectedFindingIds.size && (
             <span className="text-xs text-muted-foreground">
               ({canChangeStatus.length} can change status)
             </span>
@@ -326,6 +381,11 @@ export function FindingTable({
                         <ArrowUpDown className="h-3 w-3 text-muted-foreground" />
                       )}
                     </div>
+                  </TableHead>
+                  <TableHead 
+                    className="w-[18%] min-w-[170px] max-w-[240px]"
+                  >
+                    Tags
                   </TableHead>
                   <TableHead 
                     className="w-[11%] min-w-[100px] max-w-[150px] cursor-pointer hover:bg-muted/50 select-none"
@@ -500,6 +560,54 @@ export function FindingTable({
                             ) : null
                           })()}
                         </div>
+                      </TableCell>
+                      <TableCell className="w-[18%] min-w-[170px] max-w-[240px]">
+                        {(() => {
+                          const tags = getFindingTags
+                            ? getFindingTags(finding)
+                            : (
+                                Array.isArray(finding.metadata?.tags)
+                                  ? finding.metadata.tags
+                                  : []
+                              )
+                                .map((tag: unknown) => String(tag || "").trim())
+                                .filter((tag: string) => tag.length > 0)
+
+                          if (tags.length === 0) {
+                            return <span className="text-xs text-muted-foreground">No tags</span>
+                          }
+
+                          const visibleTags = tags.slice(0, 3)
+                          const remaining = tags.length - visibleTags.length
+                          return (
+                            <div className="flex flex-wrap gap-1">
+                              {visibleTags.map((tag: string) => (
+                                <Badge
+                                  key={`${finding.id}-${tag}`}
+                                  variant="secondary"
+                                  className={cn(
+                                    "max-w-[150px] gap-1 truncate",
+                                    onTagClick && "cursor-pointer hover:bg-muted",
+                                  )}
+                                  onClick={(event) => {
+                                    if (!onTagClick) return
+                                    event.stopPropagation()
+                                    onTagClick(tag)
+                                  }}
+                                >
+                                  <span
+                                    className="inline-block h-2 w-2 rounded-full"
+                                    style={{ backgroundColor: getTagColor?.(tag) || "currentColor" }}
+                                  />
+                                  <span className="truncate">{tag}</span>
+                                </Badge>
+                              ))}
+                              {remaining > 0 && (
+                                <span className="text-xs text-muted-foreground">+{remaining} more</span>
+                              )}
+                            </div>
+                          )
+                        })()}
                       </TableCell>
                       <TableCell className="w-[11%] min-w-[100px] max-w-[150px]">
                         {(() => {

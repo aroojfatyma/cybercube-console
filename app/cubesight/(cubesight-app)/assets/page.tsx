@@ -12,10 +12,13 @@ import { Input } from "@/components/ui/input"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Separator } from "@/components/ui/separator"
 import { Skeleton } from "@/components/ui/skeleton"
+import { Checkbox } from "@/components/ui/checkbox"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command"
+import { SearchableFilterSelect } from "@/components/searchable-filter-select"
+import { StringMultiSelect } from "@/components/ui/string-multi-select"
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -28,6 +31,7 @@ import { useAssets } from "@/hooks/use-assets"
 import { toast } from "sonner"
 import { transformAssets } from "@/lib/asset-transform"
 import { apiClient } from "@/lib/api-client"
+import { extractArrayData } from "@/lib/api-utils"
 import { DeleteConfirmationModal } from "@/components/shared/delete-confirmation-modal"
 import {
   Dialog,
@@ -113,6 +117,24 @@ export type AssetRow = {
   detail: AssetDetail
   [key: string]: string | AssetDetail
 }
+
+type TagInventoryItem = {
+  id: string | number
+  name: string
+  platform?: string
+  status?: string
+  color?: string | null
+}
+
+const FALLBACK_TAG_COLORS = [
+  "#f43f5e",
+  "#3b82f6",
+  "#10b981",
+  "#f59e0b",
+  "#8b5cf6",
+  "#06b6d4",
+  "#22c55e",
+]
 
 type ColumnDef = {
   key: string
@@ -931,6 +953,41 @@ export default function AssetsPage() {
     }
   }, [activeType, orgIdForApi, itemsPerPage, currentPage])
 
+  const refreshCurrentAssetPage = useCallback(async (cacheBust: boolean = false) => {
+    const endpoint = ASSET_TYPE_ENDPOINT[activeType]
+    const params = new URLSearchParams()
+    if (orgIdForApi) {
+      const ids = orgIdForApi
+        .split(",")
+        .map((value) => value.trim())
+        .filter((value) => /^\d+$/.test(value))
+      if (ids.length === 1) {
+        params.append("organization_id", ids[0])
+      } else if (ids.length > 1) {
+        params.append("organization_ids", ids.join(","))
+      }
+    }
+    params.append("page", String(currentPage))
+    params.append("limit", String(itemsPerPage))
+    if (cacheBust) {
+      params.append("_ts", String(Date.now()))
+    }
+    const query = params.toString()
+    const res = await apiClient.get<{
+      data?: any[]
+      total?: number
+    } | any[]>(`${endpoint}${query ? `?${query}` : ""}`, undefined, true)
+    const rawData = res.data && typeof res.data === "object" && "data" in res.data
+      ? (res.data as { data?: any[] }).data
+      : res.data
+    const list = Array.isArray(rawData) ? rawData : []
+    const total = res.data && typeof res.data === "object" && "total" in res.data
+      ? (res.data as { total?: number }).total
+      : list.length
+    setCurrentPageData(list)
+    setCurrentPageTotal(typeof total === "number" ? total : list.length)
+  }, [activeType, currentPage, itemsPerPage, orgIdForApi])
+
   const countsByType = useMemo<Record<AssetTypeId, number>>(
     () => ({
       domains: domainsRes.total ?? (Array.isArray(domainsRes.data) ? domainsRes.data.length : 0),
@@ -1214,7 +1271,13 @@ export default function AssetsPage() {
   const [searchQuery, setSearchQuery] = useState("")
   const [statusFilter, setStatusFilter] = useState("All")
   const [riskFilter, setRiskFilter] = useState("All")
+  const [tagFilter, setTagFilter] = useState("all")
   const [contextFilters, setContextFilters] = useState<Record<string, string[]>>({})
+  const [selectedAssetIds, setSelectedAssetIds] = useState<string[]>([])
+  const [bulkTags, setBulkTags] = useState<string[]>([])
+  const [isBulkTagging, setIsBulkTagging] = useState(false)
+  const [tagInventory, setTagInventory] = useState<TagInventoryItem[]>([])
+  const [isLoadingTagInventory, setIsLoadingTagInventory] = useState(false)
   const [selectedAsset, setSelectedAsset] = useState<AssetRow | null>(null)
 
   const handleRowClick = useCallback((row: AssetRow) => {
@@ -1232,6 +1295,9 @@ export default function AssetsPage() {
     setSelectedAsset(null)
     setStatusFilter("All")
     setRiskFilter("All")
+    setTagFilter("all")
+    setSelectedAssetIds([])
+    setBulkTags([])
     setCurrentPage(1) // Reset to first page when switching asset types
     setIsSwitching(true)
     // Refetch assets when active type changes
@@ -1243,6 +1309,75 @@ export default function AssetsPage() {
 
   const activeRows = assetsByType[activeType]
   const activeColumns = columnsByType[activeType]
+  const canManageAssetTags = isInternalUser
+
+  const fetchCubeSightTagInventory = useCallback(async () => {
+    setIsLoadingTagInventory(true)
+    try {
+      const response = await apiClient.get<TagInventoryItem[]>("/tag-inventory/platform/CUBESIGHT", undefined, true)
+      if (response.error) {
+        setTagInventory([])
+        return
+      }
+      const allTags = extractArrayData(response)
+      const activeTagsOnly = allTags.filter((tag) => String(tag?.status || "ACTIVE").toUpperCase() === "ACTIVE")
+      setTagInventory(activeTagsOnly)
+    } catch {
+      setTagInventory([])
+    } finally {
+      setIsLoadingTagInventory(false)
+    }
+  }, [])
+
+  useEffect(() => {
+    void fetchCubeSightTagInventory()
+  }, [fetchCubeSightTagInventory])
+
+  const tagColorByName = useMemo(() => {
+    const map = new Map<string, string>()
+    tagInventory.forEach((tag, index) => {
+      const normalizedName = (tag.name || "").trim()
+      if (!normalizedName) return
+      map.set(normalizedName, tag.color || FALLBACK_TAG_COLORS[index % FALLBACK_TAG_COLORS.length])
+    })
+    return map
+  }, [tagInventory])
+
+  const inventoryTagOptions = useMemo(
+    () =>
+      Array.from(
+        new Set(
+          tagInventory
+            .map((tag) => (tag.name || "").trim())
+            .filter((name) => name.length > 0),
+        ),
+      ).sort((a, b) => a.localeCompare(b)),
+    [tagInventory],
+  )
+
+  const getAssetTags = useCallback((row: AssetRow): string[] => {
+    const rawTags = (row as any)?.tags ?? row?.detail?.tags
+    if (Array.isArray(rawTags)) {
+      return rawTags
+        .map((tag: unknown) => String(tag || "").trim())
+        .filter((tag: string) => tag.length > 0)
+    }
+    if (typeof rawTags === "string") {
+      return rawTags
+        .split(",")
+        .map((tag) => tag.trim())
+        .filter((tag) => tag.length > 0)
+    }
+    return []
+  }, [])
+
+  useEffect(() => {
+    if (!selectedAsset) return
+    const refreshed = activeRows.find((row) => row.id === selectedAsset.id)
+    if (refreshed) {
+      setSelectedAsset(refreshed)
+    }
+  }, [activeRows, selectedAsset])
 
   // Build hostname -> associated ports map using IP and open-ports datasets
   const hostPortsByHostname = useMemo(() => {
@@ -1430,6 +1565,8 @@ export default function AssetsPage() {
     return activeRows.filter((row) => {
       const matchesStatus = statusFilter === "All" || getAssetStatus(row) === statusFilter
       const matchesRisk = riskFilter === "All" || row.risk === riskFilter
+      const rowTags = getAssetTags(row)
+      const matchesTag = tagFilter === "all" || rowTags.includes(tagFilter)
       const matchesContext = contextFiltersForType.every((filter) => {
         const selectedValues = contextFilters[filter.key] ?? []
         if (selectedValues.length === 0) return true
@@ -1445,9 +1582,20 @@ export default function AssetsPage() {
           const value = row[field]
           return typeof value === "string" && value.toLowerCase().includes(query)
         })
-      return matchesStatus && matchesRisk && matchesContext && matchesSearch
+      return matchesStatus && matchesRisk && matchesTag && matchesContext && matchesSearch
     })
-  }, [activeRows, contextFilters, contextFiltersForType, getFilterValuesForRow, riskFilter, searchFields, searchQuery, statusFilter])
+  }, [
+    activeRows,
+    contextFilters,
+    contextFiltersForType,
+    getAssetTags,
+    getFilterValuesForRow,
+    riskFilter,
+    searchFields,
+    searchQuery,
+    statusFilter,
+    tagFilter,
+  ])
 
   // Pagination: API returns one page per request; total from response
   const totalFromApi = currentPageTotal ?? 0
@@ -1455,6 +1603,9 @@ export default function AssetsPage() {
   const startIndex = (currentPage - 1) * itemsPerPage
   const endIndex = Math.min(startIndex + itemsPerPage, totalFromApi)
   const paginatedRows = useMemo(() => filteredRows, [filteredRows])
+  const pageAssetIds = useMemo(() => paginatedRows.map((row) => row.id), [paginatedRows])
+  const allPageSelected = pageAssetIds.length > 0 && pageAssetIds.every((id) => selectedAssetIds.includes(id))
+  const somePageSelected = pageAssetIds.some((id) => selectedAssetIds.includes(id)) && !allPageSelected
   const hasFilteredRows = filteredRows.length > 0
   const hasContextFiltersApplied = useMemo(
     () => Object.values(contextFilters).some((values) => Array.isArray(values) && values.length > 0),
@@ -1464,13 +1615,105 @@ export default function AssetsPage() {
     searchQuery.trim().length > 0 ||
     hasContextFiltersApplied ||
     statusFilter !== "All" ||
-    riskFilter !== "All"
+    riskFilter !== "All" ||
+    tagFilter !== "all"
   const paginationLocked = !hasFilteredRows || hasClientSideFilters
 
   // Reset to page 1 when filters change
   useEffect(() => {
     setCurrentPage(1)
-  }, [searchQuery, statusFilter, riskFilter, contextFilters])
+  }, [searchQuery, statusFilter, riskFilter, tagFilter, contextFilters])
+
+  useEffect(() => {
+    const availableIds = new Set(filteredRows.map((row) => row.id))
+    setSelectedAssetIds((prev) => prev.filter((id) => availableIds.has(id)))
+  }, [filteredRows])
+
+  const toggleAssetSelection = useCallback((assetId: string) => {
+    setSelectedAssetIds((prev) =>
+      prev.includes(assetId) ? prev.filter((id) => id !== assetId) : [...prev, assetId],
+    )
+  }, [])
+
+  const toggleSelectAllFiltered = useCallback(() => {
+    if (allPageSelected) {
+      setSelectedAssetIds((prev) => prev.filter((id) => !pageAssetIds.includes(id)))
+      return
+    }
+    setSelectedAssetIds((prev) => Array.from(new Set([...prev, ...pageAssetIds])))
+  }, [allPageSelected, pageAssetIds])
+
+  const handleBulkAssignTags = useCallback(async () => {
+    if (selectedAssetIds.length === 0 || bulkTags.length === 0) return
+    setIsBulkTagging(true)
+    try {
+      const selectedRows = filteredRows.filter((row) => selectedAssetIds.includes(row.id))
+      const selectedRowIdSet = new Set(selectedRows.map((row) => row.id))
+      const mergedTagsById = new Map<string, string[]>(
+        selectedRows.map((row) => [row.id, Array.from(new Set([...getAssetTags(row), ...bulkTags]))]),
+      )
+
+      // Optimistic local update so tags appear immediately without manual refresh.
+      setCurrentPageData((prev) =>
+        prev.map((raw: any) => {
+          const rawId = String(raw?.id ?? "")
+          if (!selectedRowIdSet.has(rawId)) return raw
+          const nextTags = mergedTagsById.get(rawId) ?? []
+          return { ...raw, tags: nextTags }
+        }),
+      )
+      setSelectedAsset((prev) => {
+        if (!prev || !selectedRowIdSet.has(prev.id)) return prev
+        const nextTags = mergedTagsById.get(prev.id) ?? getAssetTags(prev)
+        return {
+          ...prev,
+          detail: {
+            ...prev.detail,
+            tags: nextTags,
+          },
+        }
+      })
+
+      const endpoint = ASSET_TYPE_ENDPOINT[activeType]
+      const results = await Promise.allSettled(
+        selectedRows.map((row) => {
+          const mergedTags = mergedTagsById.get(row.id) ?? Array.from(new Set([...getAssetTags(row), ...bulkTags]))
+          return apiClient.patch(`${endpoint}/${encodeURIComponent(row.id)}`, { tags: mergedTags }, undefined, true)
+        }),
+      )
+
+      const successCount = results.filter(
+        (result) => result.status === "fulfilled" && !result.value.error,
+      ).length
+      const failedCount = selectedRows.length - successCount
+
+      if (successCount > 0) {
+        await new Promise((resolve) => setTimeout(resolve, 500))
+        await Promise.allSettled([refetchAssets(), refreshCurrentAssetPage(true)])
+      }
+
+      toast.success(
+        failedCount === 0
+          ? `Tags assigned to ${successCount} asset(s).`
+          : `Tags assigned to ${successCount} asset(s), ${failedCount} failed.`,
+      )
+
+      setSelectedAssetIds([])
+      setBulkTags([])
+    } catch (error: any) {
+      toast.error(error?.message || "Failed to assign tags")
+    } finally {
+      setIsBulkTagging(false)
+    }
+  }, [
+    activeType,
+    bulkTags,
+    filteredRows,
+    getAssetTags,
+    refetchAssets,
+    refreshCurrentAssetPage,
+    selectedAssetIds,
+  ])
 
   const stats = useMemo<StatDef[]>(() => {
     switch (activeType) {
@@ -1649,6 +1892,15 @@ export default function AssetsPage() {
                 </div>
                 <Separator className="hidden h-9 lg:block" orientation="vertical" />
                 <div className="flex flex-wrap items-center gap-2">
+                  <SearchableFilterSelect
+                    value={tagFilter}
+                    onChange={setTagFilter}
+                    options={inventoryTagOptions}
+                    allLabel="All tags"
+                    searchPlaceholder="Search tags..."
+                    emptyMessage={isLoadingTagInventory ? "Loading CubeSight tags..." : "No CubeSight tags found."}
+                    className="h-9 w-[180px]"
+                  />
                   {contextFiltersForType.map((filter) => (
                     <FilterMultiSelect
                       key={filter.key}
@@ -1683,6 +1935,34 @@ export default function AssetsPage() {
                 </div>
               </CardHeader>
               <CardContent className="p-2">
+                {canManageAssetTags && selectedAssetIds.length > 0 && (
+                  <div className="mb-3 flex flex-wrap items-center gap-2 rounded-lg border border-border bg-card/60 p-3">
+                    <span className="text-sm font-medium text-foreground">{selectedAssetIds.length} selected</span>
+                    <div className="w-[220px]">
+                      <StringMultiSelect
+                        selectedValues={bulkTags}
+                        onChange={setBulkTags}
+                        options={inventoryTagOptions}
+                        getColor={(tag) => tagColorByName.get(tag) || FALLBACK_TAG_COLORS[0]}
+                        selectionDisplay="first-or-count"
+                        selectedCountLabel="selected"
+                        placeholder="Tags"
+                        searchPlaceholder="Search CubeSight tags..."
+                        emptyMessage="No active CubeSight tags found."
+                        loading={isLoadingTagInventory}
+                        loadingMessage="Loading CubeSight tags..."
+                        disabled={isBulkTagging}
+                      />
+                    </div>
+                    <Button
+                      size="sm"
+                      onClick={handleBulkAssignTags}
+                      disabled={isBulkTagging || bulkTags.length === 0}
+                    >
+                      {isBulkTagging ? "Assigning..." : "Assign Tag"}
+                    </Button>
+                  </div>
+                )}
                 <div className="max-h-[620px] overflow-auto">
                   <TooltipProvider>
                     <Table className={cn(
@@ -1691,6 +1971,15 @@ export default function AssetsPage() {
                     )}>
                       <TableHeader className="sticky top-0 z-10 bg-card/95 backdrop-blur">
                         <TableRow>
+                          {canManageAssetTags && (
+                            <TableHead className="w-[48px] min-w-[48px]">
+                              <Checkbox
+                                checked={allPageSelected ? true : somePageSelected ? "indeterminate" : false}
+                                onCheckedChange={toggleSelectAllFiltered}
+                                onClick={(event) => event.stopPropagation()}
+                              />
+                            </TableHead>
+                          )}
                           {activeColumns.map((column) => (
                             <TableHead
                               key={column.key}
@@ -1715,12 +2004,17 @@ export default function AssetsPage() {
                         {(pageLoading || isSwitching || apiLoading) &&
                           Array.from({ length: 6 }).map((_, rowIndex) => (
                             <TableRow key={`skeleton-${rowIndex}`} className="group">
+                              {canManageAssetTags && (
+                                <TableCell className="bg-muted/20 px-2 py-4 rounded-l-2xl group-hover:bg-muted/30">
+                                  <Skeleton className="h-4 w-4 rounded" />
+                                </TableCell>
+                              )}
                               {activeColumns.map((column, colIndex) => (
                                 <TableCell
                                   key={column.key}
                                   className={cn(
                                     "bg-muted/20 px-4 py-4",
-                                    colIndex === 0 && "rounded-l-2xl",
+                                    colIndex === 0 && !canManageAssetTags && "rounded-l-2xl",
                                     column.className,
                                     "group-hover:bg-muted/30",
                                   )}
@@ -1735,7 +2029,7 @@ export default function AssetsPage() {
                           ))}
                         {!pageLoading && !isSwitching && !apiLoading && apiError && (
                           <TableRow>
-                            <TableCell colSpan={activeColumns.length + 1} className="py-16 text-center">
+                            <TableCell colSpan={activeColumns.length + (canManageAssetTags ? 2 : 1)} className="py-16 text-center">
                               <div className="flex flex-col items-center gap-3 text-muted-foreground">
                                 <div className="flex h-12 w-12 items-center justify-center rounded-full bg-destructive/10">
                                   <AlertCircle className="h-5 w-5 text-destructive" />
@@ -1752,7 +2046,7 @@ export default function AssetsPage() {
                         )}
                         {!isSwitching && !apiLoading && !apiError && filteredRows.length === 0 && activeRows.length === 0 && (
                           <TableRow>
-                            <TableCell colSpan={activeColumns.length + 1} className="py-16 text-center">
+                            <TableCell colSpan={activeColumns.length + (canManageAssetTags ? 2 : 1)} className="py-16 text-center">
                               <div className="flex flex-col items-center gap-3 text-muted-foreground">
                                 <div className="flex h-12 w-12 items-center justify-center rounded-full bg-muted/40">
                                   <FileSearch className="h-5 w-5" />
@@ -1773,7 +2067,7 @@ export default function AssetsPage() {
                         )}
                         {!pageLoading && !isSwitching && !apiLoading && !apiError && filteredRows.length === 0 && activeRows.length > 0 && (
                           <TableRow>
-                            <TableCell colSpan={activeColumns.length + 1} className="py-16 text-center">
+                            <TableCell colSpan={activeColumns.length + (canManageAssetTags ? 2 : 1)} className="py-16 text-center">
                               <div className="flex flex-col items-center gap-3 text-muted-foreground">
                                 <div className="flex h-12 w-12 items-center justify-center rounded-full bg-muted/40">
                                   <FileSearch className="h-5 w-5" />
@@ -1802,6 +2096,9 @@ export default function AssetsPage() {
                               canEdit={isInternalUser || profileUserType === null}
                               canDelete={isInternalUser || profileUserType === null}
                               canRequestRemoval={isClientUser || profileUserType === null}
+                              canSelect={canManageAssetTags}
+                              isSelected={selectedAssetIds.includes(row.id)}
+                              onToggleSelection={toggleAssetSelection}
                               router={router}
                             />
                           ))}
@@ -1875,6 +2172,7 @@ export default function AssetsPage() {
           asset={selectedAsset}
           assetType={activeType}
           onClose={handleCloseDrawer}
+          getTagColor={(tag) => tagColorByName.get(tag) || FALLBACK_TAG_COLORS[0]}
           ipsList={Array.isArray(ipsRes?.data) ? ipsRes.data : undefined}
           portsList={Array.isArray(portsServicesRes?.data) ? portsServicesRes.data : undefined}
           assetListsByType={{
@@ -2100,6 +2398,9 @@ const AssetTableRow = React.memo(({
   canEdit,
   canDelete,
   canRequestRemoval,
+  canSelect,
+  isSelected,
+  onToggleSelection,
   router,
 }: {
   row: AssetRow
@@ -2112,6 +2413,9 @@ const AssetTableRow = React.memo(({
   canEdit: boolean
   canDelete: boolean
   canRequestRemoval: boolean
+  canSelect: boolean
+  isSelected: boolean
+  onToggleSelection: (assetId: string) => void
   router: ReturnType<typeof useRouter>
 }) => {
 
@@ -2141,12 +2445,23 @@ const AssetTableRow = React.memo(({
       className="group cursor-pointer transition"
       onClick={() => onRowClick(row)}
     >
+      {canSelect && (
+        <TableCell
+          className="bg-muted/20 px-2 py-4 align-top rounded-l-2xl transition group-hover:bg-muted/40"
+          onClick={(event) => event.stopPropagation()}
+        >
+          <Checkbox
+            checked={isSelected}
+            onCheckedChange={() => onToggleSelection(row.id)}
+          />
+        </TableCell>
+      )}
       {activeColumns.map((column, index) => (
         <TableCell
           key={column.key}
           className={cn(
             "bg-muted/20 px-3 sm:px-4 py-4 align-top text-sm transition group-hover:bg-muted/40",
-            index === 0 && "rounded-l-2xl",
+            index === 0 && !canSelect && "rounded-l-2xl",
             column.key === "attributes" 
               ? "w-auto min-w-0 max-w-none overflow-hidden" 
               : column.className,
@@ -2228,7 +2543,9 @@ const AssetTableRow = React.memo(({
     prevProps.activeColumns.length === nextProps.activeColumns.length &&
     prevProps.canEdit === nextProps.canEdit &&
     prevProps.canDelete === nextProps.canDelete &&
-    prevProps.canRequestRemoval === nextProps.canRequestRemoval
+    prevProps.canRequestRemoval === nextProps.canRequestRemoval &&
+    prevProps.canSelect === nextProps.canSelect &&
+    prevProps.isSelected === nextProps.isSelected
   )
 })
 
@@ -3201,7 +3518,7 @@ const ASSET_TYPE_TO_TAB: Record<string, AssetTypeId> = {
   social: "social",
 }
 
-const AssetDetailDrawer = React.memo(({ asset, assetType, onClose, ipsList, portsList, assetListsByType }: { asset: AssetRow; assetType?: AssetTypeId; onClose: () => void; ipsList?: any[]; portsList?: any[]; assetListsByType?: Partial<Record<AssetTypeId, any[]>> }) => {
+const AssetDetailDrawer = React.memo(({ asset, assetType, onClose, getTagColor, ipsList, portsList, assetListsByType }: { asset: AssetRow; assetType?: AssetTypeId; onClose: () => void; getTagColor?: (tag: string) => string | undefined; ipsList?: any[]; portsList?: any[]; assetListsByType?: Partial<Record<AssetTypeId, any[]>> }) => {
   const inferredDomain = asset.detail?.metadata?.some((m: any) => m.label === "Domain") ||
     (asset as any).domainStatus !== undefined
   const inferredHostname = asset.detail?.metadata?.some((m: any) => m.label === "Hostname") ||
@@ -4660,22 +4977,39 @@ const AssetDetailDrawer = React.memo(({ asset, assetType, onClose, ipsList, port
           )}
 
           {/* Tags */}
-          {asset.detail.tags.length > 0 && (
-            <Card>
-              <CardHeader>
-                <CardTitle className="text-base">Tags</CardTitle>
-              </CardHeader>
-              <CardContent>
-                <div className="flex flex-wrap gap-2">
-                  {asset.detail.tags.map((tag) => (
-                    <Badge key={tag} variant="outline">
-                      {tag}
-                    </Badge>
-                  ))}
-                </div>
-              </CardContent>
-            </Card>
-          )}
+          <Card>
+            <CardHeader>
+              <CardTitle className="text-base">Tags</CardTitle>
+            </CardHeader>
+            <CardContent>
+              {(() => {
+                const rawTags = Array.isArray((asset as any)?.tags)
+                  ? (asset as any).tags
+                  : Array.isArray(asset.detail?.tags)
+                    ? asset.detail.tags
+                    : []
+                const tags = rawTags
+                  .map((tag: unknown) => String(tag || "").trim())
+                  .filter((tag: string) => tag.length > 0)
+                if (tags.length === 0) {
+                  return <p className="text-sm text-muted-foreground">No tags assigned.</p>
+                }
+                return (
+                  <div className="flex flex-wrap gap-2">
+                    {tags.map((tag: string) => (
+                      <Badge key={tag} variant="outline" className="gap-1">
+                        <span
+                          className="inline-block h-2 w-2 rounded-full"
+                          style={{ backgroundColor: getTagColor?.(tag) || "currentColor" }}
+                        />
+                        {tag}
+                      </Badge>
+                    ))}
+                  </div>
+                )
+              })()}
+            </CardContent>
+          </Card>
             </div>
           </div>
         </div>

@@ -347,7 +347,12 @@ export default function GlobalUsersPage() {
   const subscriptionModuleOptions = useMemo(() => {
     const details = subscriptionDetails as { moduleAccesses?: Array<{ product?: string; subModules?: string[] }> } | null
     if (!details?.moduleAccesses?.length) return []
-    const productNameMap: Record<string, string> = { EASM: "CubeSight", DRP: "CubeX", CUBEINTEL: "CubeIntel" }
+    const productNameMap: Record<string, string> = {
+      EASM: "CubeSight",
+      DRP: "CubeX",
+      CUBEINTEL: "CubeIntel",
+      CUBEVISION: "CubeVISION",
+    }
     const out: { key: string; label: string }[] = []
     details.moduleAccesses.forEach((ma: any) => {
       const productName = productNameMap[ma.product] || ma.product
