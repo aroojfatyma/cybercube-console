@@ -2127,6 +2127,9 @@ function WorkspacePageContent() {
         formSeverity={formSeverity}
         formStatus={formStatus}
         formReportedBy={formReportedBy}
+        tagOptions={inventoryTagOptions}
+        getTagColor={getTagColor}
+        isLoadingTagOptions={isLoadingTagInventory}
         formOrganizationId={formOrganizationId}
         availableOrganizations={availableOrganizations}
         workspaceSections={workspaceSections}

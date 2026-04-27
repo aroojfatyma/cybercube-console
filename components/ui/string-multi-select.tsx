@@ -27,6 +27,7 @@ export const StringMultiSelect = memo(function StringMultiSelect({
   disabled = false,
   selectionDisplay = "badges",
   selectedCountLabel = "selected",
+  triggerClassName,
 }: {
   selectedValues: string[]
   onChange: (values: string[]) => void
@@ -40,6 +41,7 @@ export const StringMultiSelect = memo(function StringMultiSelect({
   disabled?: boolean
   selectionDisplay?: "badges" | "count" | "first-or-count"
   selectedCountLabel?: string
+  triggerClassName?: string
 }) {
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState("")
@@ -76,7 +78,7 @@ export const StringMultiSelect = memo(function StringMultiSelect({
       <PopoverTrigger asChild>
         <Button
           variant="outline"
-          className="h-9 w-full min-w-0 justify-between gap-2 bg-transparent"
+          className={`h-9 w-full min-w-0 justify-between gap-2 bg-transparent ${triggerClassName ?? ""}`}
           disabled={disabled}
         >
           <div className="flex min-w-0 flex-1 items-center gap-1 overflow-hidden">

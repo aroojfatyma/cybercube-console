@@ -6,6 +6,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+import { StringMultiSelect } from "@/components/ui/string-multi-select"
 import { SearchableOrganizationSelect } from "@/components/searchable-organization-select"
 import { getFindingConfig } from "../config/finding-config"
 import { severityMap, statusOptions, apiToStatusMap } from "../utils/finding-helpers"
@@ -34,6 +35,9 @@ type FindingFormDialogProps = {
   formSeverity: string
   formStatus: string
   formReportedBy?: string
+  tagOptions?: string[]
+  getTagColor?: (tag: string) => string | undefined
+  isLoadingTagOptions?: boolean
   formOrganizationId: string | null
   availableOrganizations: Array<{ id: string; name: string }>
   workspaceSections: WorkspaceSection[]
@@ -65,6 +69,9 @@ export function FindingFormDialog({
   formSeverity,
   formStatus,
   formReportedBy = DEFAULT_REPORTED_BY,
+  tagOptions = [],
+  getTagColor,
+  isLoadingTagOptions = false,
   formOrganizationId,
   availableOrganizations,
   workspaceSections,
@@ -85,6 +92,8 @@ export function FindingFormDialog({
 }: FindingFormDialogProps) {
   const [urlTouched, setUrlTouched] = useState(false)
   const [urlError, setUrlError] = useState<string | null>(null)
+  const [tagsTouched, setTagsTouched] = useState(false)
+  const [tagsError, setTagsError] = useState<string | null>(null)
   
   // State for Exposed Emails rows (for bulk add)
   type ExposedEmailRow = { id: string; url: string; email: string }
@@ -95,6 +104,8 @@ export function FindingFormDialog({
   useEffect(() => {
     setUrlTouched(false)
     setUrlError(null)
+    setTagsTouched(false)
+    setTagsError(null)
     setRowErrors({})
     
     // Initialize Exposed Emails rows
@@ -131,6 +142,22 @@ export function FindingFormDialog({
       return [sectionLabel]
     }
     return section.subsections
+  }
+
+  const selectedTagValues = useMemo(
+    () =>
+      formTags
+        .split(",")
+        .map((tag) => tag.trim())
+        .filter((tag) => tag.length > 0),
+    [formTags],
+  )
+
+  const handleTagsChange = (values: string[]) => {
+    onTagsChange(values.join(", "))
+    if (tagsError) {
+      setTagsError(null)
+    }
   }
 
   const config = getFindingConfig(formSection, formSubsection)
@@ -755,6 +782,12 @@ export function FindingFormDialog({
   // Handle form submit with validation
   const handleSubmit = () => {
     setUrlTouched(true)
+    setTagsTouched(true)
+
+    if (selectedTagValues.length === 0) {
+      setTagsError("Select at least one tag.")
+      return
+    }
     
     // Special handling for Exposed Emails with two-field approach
     if (formSubsection === "Exposed Emails") {
@@ -1014,11 +1047,21 @@ export function FindingFormDialog({
           </div>
           <div className="space-y-2">
             <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Tags</p>
-            <Input
-              placeholder="login, brand, phishing"
-              value={formTags}
-              onChange={(e) => onTagsChange(e.target.value)}
+            <StringMultiSelect
+              selectedValues={selectedTagValues}
+              onChange={handleTagsChange}
+              options={tagOptions}
+              getColor={getTagColor}
+              placeholder="Select one or more tags"
+              searchPlaceholder="Search CubeX tags..."
+              emptyMessage="No active CubeX tags found."
+              loading={isLoadingTagOptions}
+              loadingMessage="Loading CubeX tags..."
+              triggerClassName={tagsTouched && tagsError ? "border-red-500 focus-visible:ring-red-500" : undefined}
             />
+            {tagsTouched && tagsError ? (
+              <p className="text-xs text-red-500">{tagsError}</p>
+            ) : null}
           </div>
           <div className="space-y-2">
             <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Reported By</p>

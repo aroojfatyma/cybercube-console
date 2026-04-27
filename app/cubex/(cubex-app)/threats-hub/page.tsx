@@ -177,6 +177,23 @@ type BulkTagResponse = {
 }
 type TagBulkOperation = "add" | "remove" | "set"
 
+function normalizeTagList(tags: string[] | undefined | null): string[] {
+  return Array.from(
+    new Set(
+      (tags || [])
+        .map((tag) => String(tag || "").trim())
+        .filter((tag) => tag.length > 0),
+    ),
+  )
+}
+
+function areTagListsEquivalent(left: string[] | undefined | null, right: string[] | undefined | null): boolean {
+  const leftNormalized = normalizeTagList(left).map((tag) => tag.toLowerCase()).sort()
+  const rightNormalized = normalizeTagList(right).map((tag) => tag.toLowerCase()).sort()
+  if (leftNormalized.length !== rightNormalized.length) return false
+  return leftNormalized.every((tag, index) => tag === rightNormalized[index])
+}
+
 // Types are now imported from useThreats hook
 
 /** Severity chip colors (hex + white text). */
@@ -2382,10 +2399,53 @@ export default function ThreatsHubPage() {
       })
     }
 
+    const expectedTagsByIncident = new Map<string, string[]>()
     await Promise.allSettled(
-      normalizedIds.map((incidentId) =>
-        apiClient.get(`/organizations/threat/${encodeURIComponent(incidentId)}`, undefined, true),
-      ),
+      normalizedIds.map(async (incidentId) => {
+        const selectedIncident = incidentRows.find((incident) => incident.id === incidentId)
+        let existingTags = normalizeTagList(selectedIncident?.tags)
+
+        if (!selectedIncident) {
+          const incidentResponse = await apiClient.get<{ tags?: string[] }>(
+            `/organizations/threat/${encodeURIComponent(incidentId)}`,
+            undefined,
+            true,
+          )
+          existingTags = normalizeTagList(incidentResponse.data?.tags)
+        }
+
+        let nextTags = existingTags
+        if (removeList.length > 0) {
+          const removeLookup = new Set(removeList.map((tag) => tag.toLowerCase()))
+          nextTags = nextTags.filter((tag) => !removeLookup.has(tag.toLowerCase()))
+        }
+        if (addList.length > 0) {
+          const existingLookup = new Set(nextTags.map((tag) => tag.toLowerCase()))
+          const additions = addList.filter((tag) => !existingLookup.has(tag.toLowerCase()))
+          nextTags = [...nextTags, ...additions]
+        }
+
+        expectedTagsByIncident.set(incidentId, nextTags)
+      }),
+    )
+
+    await Promise.allSettled(
+      Array.from(expectedTagsByIncident.entries()).map(async ([incidentId, expectedTags]) => {
+        for (let attempt = 0; attempt < 4; attempt += 1) {
+          const incidentResponse = await apiClient.get<{ tags?: string[] }>(
+            `/organizations/threat/${encodeURIComponent(incidentId)}`,
+            undefined,
+            true,
+          )
+          const responseTags = normalizeTagList(incidentResponse.data?.tags)
+          if (areTagListsEquivalent(responseTags, expectedTags)) {
+            return
+          }
+          if (attempt < 3) {
+            await new Promise((resolve) => window.setTimeout(resolve, 350))
+          }
+        }
+      }),
     )
 
     const failedRows = allFailedRows
