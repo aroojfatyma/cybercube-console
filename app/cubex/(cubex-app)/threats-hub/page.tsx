@@ -187,13 +187,6 @@ function normalizeTagList(tags: string[] | undefined | null): string[] {
   )
 }
 
-function areTagListsEquivalent(left: string[] | undefined | null, right: string[] | undefined | null): boolean {
-  const leftNormalized = normalizeTagList(left).map((tag) => tag.toLowerCase()).sort()
-  const rightNormalized = normalizeTagList(right).map((tag) => tag.toLowerCase()).sort()
-  if (leftNormalized.length !== rightNormalized.length) return false
-  return leftNormalized.every((tag, index) => tag === rightNormalized[index])
-}
-
 // Types are now imported from useThreats hook
 
 /** Severity chip colors (hex + white text). */
@@ -682,7 +675,7 @@ export default function ThreatsHubPage() {
           },
     [allOrgQueryParams, isAllOrganizationsMode],
   )
-  const { incidents: incidentRows, isLoading, error, refetch } = useThreats(threatHookOptions)
+  const { incidents: incidentRows, isLoading, error, refetch, applyLocalTagOverrides } = useThreats(threatHookOptions)
   const [isSidePanelOpen, setIsSidePanelOpen] = useState(false)
   const [activeSidePanelTab, setActiveSidePanelTab] = useState("details")
   const [activeScreenshot, setActiveScreenshot] = useState("")
@@ -2399,22 +2392,27 @@ export default function ThreatsHubPage() {
       })
     }
 
-    const expectedTagsByIncident = new Map<string, string[]>()
-    await Promise.allSettled(
-      normalizedIds.map(async (incidentId) => {
-        const selectedIncident = incidentRows.find((incident) => incident.id === incidentId)
-        let existingTags = normalizeTagList(selectedIncident?.tags)
+    const failedRows = allFailedRows
+      .filter((row) => row.status === "failed")
+      .map((row) => ({
+        ...row,
+        entityId: String(row.entityId || "").trim(),
+      }))
+      .filter((row) => row.entityId.length > 0)
 
-        if (!selectedIncident) {
-          const incidentResponse = await apiClient.get<{ tags?: string[] }>(
-            `/organizations/threat/${encodeURIComponent(incidentId)}`,
-            undefined,
-            true,
-          )
-          existingTags = normalizeTagList(incidentResponse.data?.tags)
+    const failedIncidentIds = new Set(failedRows.map((row) => row.entityId))
+    const nextTagsByIncident = Object.fromEntries(
+      normalizedIds.flatMap((incidentId) => {
+        if (failedIncidentIds.has(incidentId)) {
+          return []
         }
 
-        let nextTags = existingTags
+        const selectedIncident = incidentRows.find((incident) => incident.id === incidentId)
+        if (!selectedIncident) {
+          return []
+        }
+
+        let nextTags = normalizeTagList(selectedIncident.tags)
         if (removeList.length > 0) {
           const removeLookup = new Set(removeList.map((tag) => tag.toLowerCase()))
           nextTags = nextTags.filter((tag) => !removeLookup.has(tag.toLowerCase()))
@@ -2425,36 +2423,11 @@ export default function ThreatsHubPage() {
           nextTags = [...nextTags, ...additions]
         }
 
-        expectedTagsByIncident.set(incidentId, nextTags)
+        return [[incidentId, nextTags]]
       }),
     )
 
-    await Promise.allSettled(
-      Array.from(expectedTagsByIncident.entries()).map(async ([incidentId, expectedTags]) => {
-        for (let attempt = 0; attempt < 4; attempt += 1) {
-          const incidentResponse = await apiClient.get<{ tags?: string[] }>(
-            `/organizations/threat/${encodeURIComponent(incidentId)}`,
-            undefined,
-            true,
-          )
-          const responseTags = normalizeTagList(incidentResponse.data?.tags)
-          if (areTagListsEquivalent(responseTags, expectedTags)) {
-            return
-          }
-          if (attempt < 3) {
-            await new Promise((resolve) => window.setTimeout(resolve, 350))
-          }
-        }
-      }),
-    )
-
-    const failedRows = allFailedRows
-      .filter((row) => row.status === "failed")
-      .map((row) => ({
-        ...row,
-        entityId: String(row.entityId || "").trim(),
-      }))
-      .filter((row) => row.entityId.length > 0)
+    applyLocalTagOverrides(nextTagsByIncident)
 
     const failedDetails = failedRows
       .slice(0, 5)
