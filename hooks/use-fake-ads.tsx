@@ -6,6 +6,7 @@ import { useCurrentUserProfile } from "@/hooks/use-current-user-profile"
 import { useThreatHubUI } from "@/hooks/use-threat-hub-ui"
 import { apiClient } from "@/lib/api-client"
 import { extractArrayData } from "@/lib/api-utils"
+import { fetchAllPaginatedApiData } from "@/lib/paginated-api"
 import { useWorkspaceApiOptions } from "@/contexts/workspace-api-options"
 import { getOrgIdsToFetch, getNumericOrgId } from "@/lib/cubex-org-ids"
 import { getSafeDate, formatDate, normalizeStatus, normalizeSeverity } from "@/lib/finding-utils"
@@ -215,9 +216,8 @@ export function useFakeAds(options?: WorkspaceFetchOptions) {
           ? `/malvertising/social-media-ads/organization/${numericOrgId}`
           : `/malvertising/social-media-ads`
         
-        const socialMediaResponse = await apiClient.get<any[]>(
+        const socialMediaResponse = await fetchAllPaginatedApiData<any>(
           socialMediaEndpoint, 
-          undefined, 
           numericOrgId ? true : false // skipOrgId = true if org is in path
         )
         
@@ -226,9 +226,8 @@ export function useFakeAds(options?: WorkspaceFetchOptions) {
           ? `/malvertising/google-ads/organization/${numericOrgId}`
           : `/malvertising/google-ads`
         
-        const googleAdsResponse = await apiClient.get<any[]>(
+        const googleAdsResponse = await fetchAllPaginatedApiData<any>(
           googleAdsEndpoint, 
-          undefined, 
           numericOrgId ? true : false // skipOrgId = true if org is in path
         )
         
@@ -236,7 +235,7 @@ export function useFakeAds(options?: WorkspaceFetchOptions) {
         let socialMediaAds: any[] = []
         if (socialMediaResponse.error) {
           // If org-specific endpoint fails, try the general endpoint
-          const fallbackResponse = await apiClient.get<any[]>("/malvertising/social-media-ads", undefined, false)
+          const fallbackResponse = await fetchAllPaginatedApiData<any>("/malvertising/social-media-ads", false)
           if (!fallbackResponse.error && fallbackResponse.data) {
             const allAds = extractArrayData(fallbackResponse)
             // Filter by organization if possible - match by org_id hash
@@ -262,7 +261,7 @@ export function useFakeAds(options?: WorkspaceFetchOptions) {
         let googleAds: any[] = []
         if (googleAdsResponse.error) {
           // If org-specific endpoint fails, try the general endpoint
-          const fallbackResponse = await apiClient.get<any[]>("/malvertising/google-ads", undefined, false)
+          const fallbackResponse = await fetchAllPaginatedApiData<any>("/malvertising/google-ads", false)
           if (!fallbackResponse.error && fallbackResponse.data) {
             const allAds = extractArrayData(fallbackResponse)
             // Filter by organization if possible - match by org_id hash

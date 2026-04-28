@@ -6,6 +6,7 @@ import { useCurrentUserProfile } from "@/hooks/use-current-user-profile"
 import { useThreatHubUI } from "@/hooks/use-threat-hub-ui"
 import { apiClient } from "@/lib/api-client"
 import { extractArrayData } from "@/lib/api-utils"
+import { fetchAllPaginatedApiData } from "@/lib/paginated-api"
 import { useWorkspaceApiOptions } from "@/contexts/workspace-api-options"
 import { getOrgIdsToFetch, getNumericOrgId } from "@/lib/cubex-org-ids"
 import { getSafeDate, formatDate, normalizeStatus, normalizeSeverity } from "@/lib/finding-utils"
@@ -253,12 +254,12 @@ export function useDataExposure(options?: WorkspaceFetchOptions) {
         
         // Fetch all endpoints in parallel
         const [docsResponse, emailsResponse, tokensResponse, reposResponse, bucketsResponse, pastesResponse] = await Promise.allSettled([
-          apiClient.get<any[]>(docsEndpoint, undefined, numericOrgId ? true : false),
-          apiClient.get<any[]>(emailsEndpoint, undefined, numericOrgId ? true : false),
-          apiClient.get<any[]>(tokensEndpoint, undefined, numericOrgId ? true : false),
-          apiClient.get<any[]>(reposEndpoint, undefined, numericOrgId ? true : false),
-          apiClient.get<any[]>(bucketsEndpoint, undefined, numericOrgId ? true : false),
-          apiClient.get<any[]>(pastesEndpoint, undefined, numericOrgId ? true : false),
+          fetchAllPaginatedApiData<any>(docsEndpoint, numericOrgId ? true : false),
+          fetchAllPaginatedApiData<any>(emailsEndpoint, numericOrgId ? true : false),
+          fetchAllPaginatedApiData<any>(tokensEndpoint, numericOrgId ? true : false),
+          fetchAllPaginatedApiData<any>(reposEndpoint, numericOrgId ? true : false),
+          fetchAllPaginatedApiData<any>(bucketsEndpoint, numericOrgId ? true : false),
+          fetchAllPaginatedApiData<any>(pastesEndpoint, numericOrgId ? true : false),
         ])
         
         // Helper to extract response from Promise.allSettled result
@@ -283,7 +284,7 @@ export function useDataExposure(options?: WorkspaceFetchOptions) {
           
           if (response.error) {
             // If org-specific endpoint fails, try the general endpoint
-            const fallbackResponse = await apiClient.get<any[]>(fallbackEndpoint, undefined, false)
+            const fallbackResponse = await fetchAllPaginatedApiData<any>(fallbackEndpoint, false)
             if (!fallbackResponse.error && fallbackResponse.data) {
               const allItems = extractArrayData(fallbackResponse)
               // Filter by organization if possible - match by org_id hash
