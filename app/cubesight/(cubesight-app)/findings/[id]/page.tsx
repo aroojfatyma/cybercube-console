@@ -6,14 +6,14 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Separator } from "@/components/ui/separator"
-import { ArrowLeft, Calendar, FileText, ShieldAlert, Wrench, ListChecks, RefreshCw } from "lucide-react"
+import { ArrowLeft, Calendar, FileText, ShieldAlert, Wrench, RefreshCw } from "lucide-react"
 import Link from "next/link"
 import { useParams } from "next/navigation"
 import { useEffect, useState, useCallback } from "react"
 import { usePermissions } from "@/hooks/use-permissions"
 import { apiClient } from "@/lib/api-client"
 import { store } from "@/store"
-import type { Scan, ScanFinding } from "../types"
+import type { Scan } from "../types"
 import { setCachedScans } from "../scans-cache"
 import { toast } from "sonner"
 import { isCreditLimitError } from "@/lib/credit-constants"
@@ -351,22 +351,6 @@ export default function IssueDetailPage() {
         (taxonomy.remediation.validation_steps && taxonomy.remediation.validation_steps.length > 0))
   )
 
-  const primaryFindingHasRichInfo = Boolean(
-    descriptionFromFinding ||
-      impactFromFinding ||
-      remediationFromFinding ||
-      (info?.name && String(info.name).trim()) ||
-      (info?.severity && String(info.severity).trim())
-  )
-
-  /** Additional rows only, when the first finding is already surfaced as the main content. */
-  const findingsForListCard =
-    scan.findings && scan.findings.length > 1
-      ? scan.findings.slice(1)
-      : !primaryFindingHasRichInfo && scan.findings && scan.findings.length > 0
-        ? scan.findings
-        : []
-
   return (
     <div className="flex min-h-screen w-full min-w-0">
       <NavSidebar />
@@ -533,71 +517,6 @@ export default function IssueDetailPage() {
                             )}
                         </>
                       )
-                    )}
-                  </CardContent>
-                </Card>
-              )}
-
-              {/* Extra finding rows (or full list when first finding has no structured info) */}
-              {findingsForListCard.length > 0 && (
-                <Card>
-                  <CardHeader className="pb-2">
-                    <CardTitle className="text-base flex items-center gap-2">
-                      <ListChecks className="h-4 w-4 text-muted-foreground" />
-                      {primaryFindingHasRichInfo ? "Additional findings" : "Findings"}
-                      <span className="text-sm font-normal text-muted-foreground">
-                        ({findingsForListCard.length})
-                      </span>
-                    </CardTitle>
-                  </CardHeader>
-                  <CardContent className="space-y-4">
-                    {findingsForListCard.map((finding: ScanFinding, idx: number) => (
-                      <div key={idx} className="rounded-lg border bg-muted/20 p-4 space-y-2">
-                        {finding.info?.name && <p className="font-medium">{finding.info.name}</p>}
-                        {finding.info?.severity && getSeverityBadge(finding.info.severity)}
-                        {finding.info?.description && (
-                          <p className="text-sm text-muted-foreground">{finding.info.description}</p>
-                        )}
-                        {finding.info?.impact && (
-                          <p className="text-sm">
-                            <span className="text-muted-foreground">Impact:</span> {finding.info.impact}
-                          </p>
-                        )}
-                        {finding.info?.remediation && (
-                          <p className="text-sm">
-                            <span className="text-muted-foreground">Remediation:</span> {finding.info.remediation}
-                          </p>
-                        )}
-                        {finding.host && (
-                          <p className="text-xs font-mono text-muted-foreground">Host: {finding.host}</p>
-                        )}
-                      </div>
-                    ))}
-                  </CardContent>
-                </Card>
-              )}
-
-              {/* Taxonomy reference when issue metadata exists (classification, not the finding body) */}
-              {taxonomy && (taxonomy.issue_key || taxonomy.issue_name) && (
-                <Card className="border-dashed">
-                  <CardHeader className="pb-2">
-                    <CardTitle className="text-base text-muted-foreground">Issue taxonomy (reference)</CardTitle>
-                  </CardHeader>
-                  <CardContent className="space-y-2 text-sm text-muted-foreground">
-                    {taxonomy.issue_name && taxonomy.issue_name !== displayTitle && (
-                      <p>
-                        <span className="font-medium text-foreground">Catalog name:</span> {taxonomy.issue_name}
-                      </p>
-                    )}
-                    {taxonomy.issue_key && (
-                      <p className="font-mono text-xs break-all">
-                        <span className="font-medium text-foreground">Issue key:</span> {taxonomy.issue_key}
-                      </p>
-                    )}
-                    {taxonomy.severity && taxonomy.severity !== displaySeverity && (
-                      <p>
-                        <span className="font-medium text-foreground">Catalog severity:</span> {taxonomy.severity}
-                      </p>
                     )}
                   </CardContent>
                 </Card>

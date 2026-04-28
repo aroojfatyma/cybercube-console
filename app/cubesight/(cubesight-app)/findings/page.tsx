@@ -59,6 +59,11 @@ import { buildCubeSightNumericOrgScope } from "@/lib/cubesight-org-scope"
 const SEVERITY_OPTIONS = ["All", "Critical", "High", "Medium", "Low", "Informational"] as const
 const SEVERITY_DROPDOWN_OPTIONS = ["Critical", "High", "Medium", "Low", "Informational"] as const
 const STATUS_OPTIONS = ["All", "Running", "Completed", "Failed"] as const
+type FindingRow = {
+  rowKey: string
+  scan: Scan
+  findingInfo: NonNullable<Scan["findings"]>[number]["info"] | undefined
+}
 
 /** Display label for asset_type in the filter dropdown (e.g. ip → IP, website → Website). */
 function assetTypeLabel(value: string): string {
@@ -77,7 +82,7 @@ function assetTypeLabel(value: string): string {
 export default function IssuesPage() {
   const router = useRouter()
   const searchParams = useSearchParams()
-  const { selectedOrganizations } = useCubeSightUI()
+  const { selectedOrganizations, hasHydratedSelectedOrganizations } = useCubeSightUI()
   const { organizations } = useOrganizations()
 
   useEffect(() => {
@@ -228,12 +233,27 @@ export default function IssuesPage() {
     return Array.from(set).sort()
   }, [scans])
 
-  const filteredScans = useMemo(() => {
-    return scans.filter((scan) => {
+  const findingRows = useMemo<FindingRow[]>(() => {
+    return scans.flatMap((scan) => {
+      const findings = Array.isArray(scan.findings) ? scan.findings : []
+      if (findings.length === 0) {
+        return [{ rowKey: `${scan.id}-fallback`, scan, findingInfo: undefined }]
+      }
+      return findings.map((finding, idx) => ({
+        rowKey: `${scan.id}-${idx}`,
+        scan,
+        findingInfo: finding.info,
+      }))
+    })
+  }, [scans])
+
+  const filteredFindingRows = useMemo(() => {
+    return findingRows.filter((row) => {
+      const { scan, findingInfo } = row
       const q = assetSearch.trim().toLowerCase()
       if (q) {
         const asset = (scan.asset_value ?? "").toLowerCase()
-        const issueName = (scan.findings?.[0]?.info?.name ?? scan.issues_taxonomy?.issue_name ?? "").toLowerCase()
+        const issueName = (findingInfo?.name ?? scan.issues_taxonomy?.issue_name ?? "").toLowerCase()
         const matchesAsset = asset.includes(q)
         const matchesIssueName = issueName.includes(q)
         if (!matchesAsset && !matchesIssueName) return false
@@ -247,7 +267,7 @@ export default function IssuesPage() {
         if (v !== exposureVectorFilter) return false
       }
       if (severityFilter !== "All") {
-        const s = (scan.issues_taxonomy?.severity ?? "").toLowerCase()
+        const s = (findingInfo?.severity ?? scan.issues_taxonomy?.severity ?? "").toLowerCase()
         const want = severityFilter.toLowerCase()
         const norm = s === "info" ? "informational" : s
         const wantNorm = want === "info" ? "informational" : want
@@ -281,15 +301,15 @@ export default function IssuesPage() {
       }
       return true
     })
-  }, [scans, assetSearch, issueTypeFilter, exposureVectorFilter, severityFilter, statusFilter, assetTypeFilter, dateFrom, dateTo])
+  }, [findingRows, assetSearch, issueTypeFilter, exposureVectorFilter, severityFilter, statusFilter, assetTypeFilter, dateFrom, dateTo])
 
-  const totalForPagination = filteredScans.length
+  const totalForPagination = filteredFindingRows.length
   const totalPages = Math.ceil(totalForPagination / itemsPerPage) || 1
   const startIndex = (currentPage - 1) * itemsPerPage
   const endIndex = startIndex + itemsPerPage
-  const paginatedScans = useMemo(
-    () => filteredScans.slice(startIndex, endIndex),
-    [filteredScans, startIndex, endIndex]
+  const paginatedFindingRows = useMemo(
+    () => filteredFindingRows.slice(startIndex, endIndex),
+    [filteredFindingRows, startIndex, endIndex]
   )
 
   useEffect(() => {
@@ -348,10 +368,11 @@ export default function IssuesPage() {
   )
 
   const toggleSelectAll = () => {
-    if (selectedIds.length >= paginatedScans.length) {
+    const pageScanIds = Array.from(new Set(paginatedFindingRows.map((row) => row.scan.id)))
+    if (pageScanIds.length > 0 && pageScanIds.every((id) => selectedIds.includes(id))) {
       dispatch(setSelectedIds([]))
     } else {
-      dispatch(setSelectedIds(paginatedScans.map((s) => s.id)))
+      dispatch(setSelectedIds(pageScanIds))
     }
   }
 
@@ -400,6 +421,7 @@ export default function IssuesPage() {
   const forceRefresh = searchParams.get("refresh") === "1"
 
   useEffect(() => {
+    if (!hasHydratedSelectedOrganizations) return
     if (allowedOrgIds.length === 0) {
       dispatch(setScansFromCache([]))
       return
@@ -410,7 +432,7 @@ export default function IssuesPage() {
       return
     }
     dispatch(fetchScans({ orgKey, allowedOrgIds, includeInternalFields: isInternalUser }))
-  }, [orgKey, allowedOrgIds, isInternalUser, dispatch, forceRefresh])
+  }, [orgKey, allowedOrgIds, isInternalUser, dispatch, forceRefresh, hasHydratedSelectedOrganizations])
 
   useEffect(() => {
     if (scans.length > 0) setCachedScans(orgKey, scans)
@@ -619,7 +641,7 @@ export default function IssuesPage() {
                   {loading
                     ? "Loading…"
                     : scans.length === 0
-                      ? "No scans"
+                      ? "No findings"
                       : totalForPagination === 0
                         ? "No matching findings"
                         : `Showing ${startIndex + 1} to ${Math.min(endIndex, totalForPagination)} of ${totalForPagination.toLocaleString()} finding${totalForPagination === 1 ? "" : "s"}`}
@@ -638,7 +660,12 @@ export default function IssuesPage() {
                         {canDeleteIssue && (
                           <TableHead className="w-12 pl-4 pr-2 rounded-l-2xl text-xs font-semibold uppercase tracking-wide text-muted-foreground bg-muted/20">
                             <Checkbox
-                              checked={paginatedScans.length > 0 && selectedIds.length >= paginatedScans.length}
+                              checked={
+                                paginatedFindingRows.length > 0 &&
+                                Array.from(new Set(paginatedFindingRows.map((row) => row.scan.id))).every((id) =>
+                                  selectedIds.includes(id)
+                                )
+                              }
                               onCheckedChange={toggleSelectAll}
                               onClick={(e) => e.stopPropagation()}
                               aria-label="Select all on page"
@@ -745,9 +772,12 @@ export default function IssuesPage() {
                         </TableRow>
                       )}
                       {!loading &&
-                        paginatedScans.map((scan) => (
+                        paginatedFindingRows.map((row) => {
+                          const scan = row.scan
+                          const findingInfo = row.findingInfo
+                          return (
                           <TableRow
-                            key={scan.id}
+                            key={row.rowKey}
                             className="group cursor-pointer transition"
                             onClick={() => router.push(`/cubesight/findings/${scan.id}`)}
                           >
@@ -764,8 +794,8 @@ export default function IssuesPage() {
                               </TableCell>
                             )}
                             <TableCell className={cn("bg-muted/20 pl-6 pr-4 py-4 align-top text-sm transition group-hover:bg-muted/40 overflow-hidden", canDeleteIssue ? "" : "rounded-l-2xl")}>
-                              <div className="min-w-0 overflow-hidden font-medium truncate" title={scan.findings?.[0]?.info?.name ?? scan.issues_taxonomy?.issue_name ?? scan.issue_key}>
-                                {scan.findings?.[0]?.info?.name ?? scan.issues_taxonomy?.issue_name ?? scan.issue_key.replace(/-/g, " ")}
+                              <div className="min-w-0 overflow-hidden font-medium truncate" title={findingInfo?.name ?? scan.issues_taxonomy?.issue_name ?? scan.issue_key}>
+                                {findingInfo?.name ?? scan.issues_taxonomy?.issue_name ?? scan.issue_key.replace(/-/g, " ")}
                               </div>
                             </TableCell>
                             <TableCell
@@ -802,7 +832,7 @@ export default function IssuesPage() {
                                   </SelectContent>
                                 </Select>
                               ) : (
-                                getSeverityBadge(scan.issues_taxonomy?.severity) ?? (
+                                getSeverityBadge(findingInfo?.severity ?? scan.issues_taxonomy?.severity) ?? (
                                   <Badge variant="outline">—</Badge>
                                 )
                               )}
@@ -870,7 +900,8 @@ export default function IssuesPage() {
                               </div>
                             </TableCell>
                           </TableRow>
-                        ))}
+                          )
+                        })}
                     </TableBody>
                   </Table>
                 </TooltipProvider>
