@@ -121,12 +121,21 @@ export type UseThreatsOptions = {
 
 const THREATS_CACHE_STORAGE_KEY = "cubex.threats-cache.v2"
 const THREATS_CACHE_TTL_MS = 5 * 60 * 1000
+const THREAT_TAG_OVERRIDES_STORAGE_KEY = "cubex.threats-tag-overrides.v1"
+const THREAT_TAG_OVERRIDE_TTL_MS = 5 * 60 * 1000
 
 type ThreatsCacheEntry = {
   key: string
   timestamp: number
   incidents: Incident[]
 }
+
+type ThreatTagOverrideEntry = {
+  tags: string[]
+  timestamp: number
+}
+
+type ThreatTagOverrides = Record<string, ThreatTagOverrideEntry>
 
 function getThreatsCacheKey(orgIds: string[]): string {
   return orgIds.slice().sort().join(",")
@@ -168,6 +177,107 @@ function writeThreatsCache(cacheKey: string, incidents: Incident[]): void {
   } catch {
     // Ignore cache write failures (e.g. storage quota) and keep live fetch behavior.
   }
+}
+
+function normalizeIncidentTags(tags: string[] | undefined | null): string[] {
+  return Array.from(
+    new Set(
+      (tags || [])
+        .map((tag) => String(tag || "").trim())
+        .filter((tag) => tag.length > 0),
+    ),
+  )
+}
+
+function areIncidentTagsEqual(left: string[] | undefined | null, right: string[] | undefined | null): boolean {
+  const leftNormalized = normalizeIncidentTags(left).map((tag) => tag.toLowerCase()).sort()
+  const rightNormalized = normalizeIncidentTags(right).map((tag) => tag.toLowerCase()).sort()
+  if (leftNormalized.length !== rightNormalized.length) return false
+  return leftNormalized.every((tag, index) => tag === rightNormalized[index])
+}
+
+function readThreatTagOverrides(): ThreatTagOverrides {
+  if (typeof window === "undefined") return {}
+
+  try {
+    const raw = window.localStorage.getItem(THREAT_TAG_OVERRIDES_STORAGE_KEY)
+    if (!raw) return {}
+
+    const parsed = JSON.parse(raw) as Record<string, Partial<ThreatTagOverrideEntry>>
+    const now = Date.now()
+    const nextOverrides: ThreatTagOverrides = {}
+
+    Object.entries(parsed || {}).forEach(([incidentId, override]) => {
+      const normalizedIncidentId = String(incidentId || "").trim()
+      const timestamp = Number(override?.timestamp)
+      if (!normalizedIncidentId || !Number.isFinite(timestamp)) {
+        return
+      }
+      if (now - timestamp > THREAT_TAG_OVERRIDE_TTL_MS) {
+        return
+      }
+
+      nextOverrides[normalizedIncidentId] = {
+        tags: normalizeIncidentTags(Array.isArray(override?.tags) ? override.tags : []),
+        timestamp,
+      }
+    })
+
+    return nextOverrides
+  } catch {
+    return {}
+  }
+}
+
+function writeThreatTagOverrides(overrides: ThreatTagOverrides): void {
+  if (typeof window === "undefined") return
+
+  try {
+    if (Object.keys(overrides).length === 0) {
+      window.localStorage.removeItem(THREAT_TAG_OVERRIDES_STORAGE_KEY)
+      return
+    }
+
+    window.localStorage.setItem(THREAT_TAG_OVERRIDES_STORAGE_KEY, JSON.stringify(overrides))
+  } catch {
+    // Ignore override write failures and keep live behavior.
+  }
+}
+
+function applyThreatTagOverrides(incidents: Incident[]): Incident[] {
+  const overrides = readThreatTagOverrides()
+  const overrideEntries = Object.entries(overrides)
+  if (overrideEntries.length === 0 || incidents.length === 0) {
+    return incidents
+  }
+
+  let didApply = false
+  let didPrune = false
+  const nextIncidents = incidents.map((incident) => {
+    const override = overrides[incident.id]
+    if (!override) {
+      return incident
+    }
+
+    const normalizedOverrideTags = normalizeIncidentTags(override.tags)
+    if (areIncidentTagsEqual(incident.tags, normalizedOverrideTags)) {
+      delete overrides[incident.id]
+      didPrune = true
+      return incident
+    }
+
+    didApply = true
+    return {
+      ...incident,
+      tags: normalizedOverrideTags,
+    }
+  })
+
+  if (didPrune) {
+    writeThreatTagOverrides(overrides)
+  }
+
+  return didApply ? nextIncidents : incidents
 }
 
 function extractPaginatedThreats<T>(response: { data?: T[] | { data?: T[]; total?: number }; total?: number }) {
@@ -579,9 +689,10 @@ export function useThreats(hookOptions?: UseThreatsOptions) {
       if (latestRequestIdRef.current !== requestId) {
         return
       }
-      setIncidents(transformedIncidents)
+      const incidentsWithTagOverrides = applyThreatTagOverrides(transformedIncidents)
+      setIncidents(incidentsWithTagOverrides)
       if (cacheKey) {
-        writeThreatsCache(cacheKey, transformedIncidents)
+        writeThreatsCache(cacheKey, incidentsWithTagOverrides)
       }
     } catch (err: any) {
       if (latestRequestIdRef.current !== requestId) {
@@ -607,6 +718,59 @@ export function useThreats(hookOptions?: UseThreatsOptions) {
     shouldUseUnscopedAllOrganizations,
     hookOptions?.allOrganizationsQueryParams,
   ])
+
+  const applyLocalTagOverrides = useCallback((tagUpdates: Record<string, string[]>) => {
+    const normalizedEntries = Array.from(
+      new Map(
+        Object.entries(tagUpdates || {}).flatMap(([incidentId, tags]) => {
+          const normalizedIncidentId = String(incidentId || "").trim()
+          if (!normalizedIncidentId) {
+            return []
+          }
+
+          return [[normalizedIncidentId, normalizeIncidentTags(tags)]]
+        }),
+      ).entries(),
+    )
+
+    if (normalizedEntries.length === 0) {
+      return
+    }
+
+    const now = Date.now()
+    const nextOverrides = readThreatTagOverrides()
+    normalizedEntries.forEach(([incidentId, tags]) => {
+      nextOverrides[incidentId] = { tags, timestamp: now }
+    })
+    writeThreatTagOverrides(nextOverrides)
+
+    const cacheKey =
+      !shouldUseUnscopedAllOrganizations && effectiveOrgIdsToFetch.length > 0
+        ? getThreatsCacheKey(effectiveOrgIdsToFetch)
+        : null
+
+    setIncidents((prev) => {
+      let didChange = false
+      const nextIncidents = prev.map((incident) => {
+        const updatedTags = normalizedEntries.find(([incidentId]) => incidentId === incident.id)?.[1]
+        if (!updatedTags || areIncidentTagsEqual(incident.tags, updatedTags)) {
+          return incident
+        }
+
+        didChange = true
+        return {
+          ...incident,
+          tags: updatedTags,
+        }
+      })
+
+      if (didChange && cacheKey) {
+        writeThreatsCache(cacheKey, nextIncidents)
+      }
+
+      return didChange ? nextIncidents : prev
+    })
+  }, [effectiveOrgIdsToFetch, shouldUseUnscopedAllOrganizations])
 
   useEffect(() => {
     if (!currentScopeKey) {
@@ -661,8 +825,12 @@ export function useThreats(hookOptions?: UseThreatsOptions) {
     const cachedIncidents = readThreatsCache(cacheKey)
 
     if (cachedIncidents && cachedIncidents.length > 0) {
-      setIncidents(cachedIncidents)
-      setTotalItems(cachedIncidents.length)
+      const incidentsWithTagOverrides = applyThreatTagOverrides(cachedIncidents)
+      setIncidents(incidentsWithTagOverrides)
+      setTotalItems(incidentsWithTagOverrides.length)
+      if (incidentsWithTagOverrides !== cachedIncidents) {
+        writeThreatsCache(cacheKey, incidentsWithTagOverrides)
+      }
     }
   }, [effectiveOrgIdsToFetch, organizations, hasHydratedSelectedOrganizations, shouldUseUnscopedAllOrganizations, currentScopeKey])
 
@@ -695,5 +863,6 @@ export function useThreats(hookOptions?: UseThreatsOptions) {
     isLoading,
     error,
     refetch,
+    applyLocalTagOverrides,
   }
 }

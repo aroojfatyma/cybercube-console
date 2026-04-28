@@ -284,13 +284,11 @@ export async function updateFinding(
   }
 
   // Handle tags
-  if (formData.tags) {
+  // Important: allow explicit empty array for full tag removal.
+  if (formData.tags !== undefined) {
     const tagsField = configWithRefetch.fields.tags
     if (tagsField?.transform) {
-      const tags = tagsField.transform(formData.tags)
-      if (tags.length > 0) {
-        requestBody.tags = tags
-      }
+      requestBody.tags = tagsField.transform(formData.tags)
     }
   }
 

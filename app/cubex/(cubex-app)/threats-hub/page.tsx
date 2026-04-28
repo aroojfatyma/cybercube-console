@@ -160,12 +160,12 @@ type TagInventoryItem = {
 }
 
 type BulkTagRowResult = {
-  incidentId: string
-  type?: string
+  entityId: string
+  entityType: "incident" | "asset"
   status: "updated" | "skipped" | "failed"
   reason?: string
-  tagApplied: boolean
-  threatStatusApplied: boolean
+  tagsBefore?: string[]
+  tagsAfter?: string[]
 }
 
 type BulkTagResponse = {
@@ -174,6 +174,17 @@ type BulkTagResponse = {
   failed: number
   message: string
   results: BulkTagRowResult[]
+}
+type TagBulkOperation = "add" | "remove" | "set"
+
+function normalizeTagList(tags: string[] | undefined | null): string[] {
+  return Array.from(
+    new Set(
+      (tags || [])
+        .map((tag) => String(tag || "").trim())
+        .filter((tag) => tag.length > 0),
+    ),
+  )
 }
 
 // Types are now imported from useThreats hook
@@ -664,7 +675,7 @@ export default function ThreatsHubPage() {
           },
     [allOrgQueryParams, isAllOrganizationsMode],
   )
-  const { incidents: incidentRows, isLoading, error, refetch } = useThreats(threatHookOptions)
+  const { incidents: incidentRows, isLoading, error, refetch, applyLocalTagOverrides } = useThreats(threatHookOptions)
   const [isSidePanelOpen, setIsSidePanelOpen] = useState(false)
   const [activeSidePanelTab, setActiveSidePanelTab] = useState("details")
   const [activeScreenshot, setActiveScreenshot] = useState("")
@@ -689,6 +700,7 @@ export default function ThreatsHubPage() {
   const [isBulkActionSubmitting, setIsBulkActionSubmitting] = useState(false)
   const [bulkActionFormError, setBulkActionFormError] = useState<string | null>(null)
   const [bulkTags, setBulkTags] = useState<string[]>([])
+  const [bulkTagsToRemove, setBulkTagsToRemove] = useState<string[]>([])
   const [tagFilter, setTagFilter] = useState("all")
   const [tagInventory, setTagInventory] = useState<TagInventoryItem[]>([])
   const [isLoadingTagInventory, setIsLoadingTagInventory] = useState(false)
@@ -1394,6 +1406,25 @@ export default function ThreatsHubPage() {
   const somePageSelected = pageIncidentIds.some((id) => selectedIncidentIds.includes(id))
   const headerCheckboxState = allPageSelected ? true : somePageSelected ? "indeterminate" : false
 
+  const selectedBulkIncidents = useMemo(
+    () =>
+      selectedIncidentIds
+        .map((id) => incidentRows.find((incident) => incident.id === id))
+        .filter((incident): incident is Incident => Boolean(incident)),
+    [selectedIncidentIds, incidentRows],
+  )
+
+  const selectedAssignedTags = useMemo(() => {
+    const tags = new Set<string>()
+    selectedBulkIncidents.forEach((incident) => {
+      ;(incident.tags || []).forEach((tag) => {
+        const normalizedTag = String(tag || "").trim()
+        if (normalizedTag) tags.add(normalizedTag)
+      })
+    })
+    return Array.from(tags).sort((a, b) => a.localeCompare(b))
+  }, [selectedBulkIncidents])
+
   const hasAnySelectedClosed = useMemo(
     () =>
       selectedIncidentIds.some((id) => {
@@ -1444,6 +1475,13 @@ export default function ThreatsHubPage() {
     setIsDescriptionExpanded(false)
     setIsTagsExpanded(false)
   }, [selectedIncident])
+
+  useEffect(() => {
+    if (activeBulkAction !== "bulkTag") return
+    setBulkTagsToRemove((prev) =>
+      prev.filter((tag) => selectedAssignedTags.some((assignedTag) => assignedTag.toLowerCase() === tag.toLowerCase())),
+    )
+  }, [activeBulkAction, selectedAssignedTags])
 
   // Escape key closes screenshot zoom modal (same as adversary-claims)
   useEffect(() => {
@@ -2142,18 +2180,35 @@ export default function ThreatsHubPage() {
     })
   }
 
-  const bulkApplyTags = async (incidentIds: string[], tags: string[]) => {
+  const runIncidentBulkTagOperation = async (
+    incidentIds: string[],
+    operation: TagBulkOperation,
+    tags: string[],
+  ) => {
     const normalizedIds = Array.from(
       new Set(incidentIds.map((id) => String(id).trim()).filter((id) => id.length > 0)),
     )
 
     if (normalizedIds.length === 0) {
-      return { ok: false as const, error: "No incident IDs provided." }
+      return { ok: false as const, error: "No incident IDs provided." as string }
+    }
+    if (tags.length === 0) {
+      return {
+        ok: true as const,
+        updated: 0,
+        skipped: 0,
+        failedRows: [] as BulkTagRowResult[],
+      }
     }
 
     const response = await apiClient.post<BulkTagResponse>(
-      "/organizations/incidents/tags",
-      { incidentIds: normalizedIds, tags },
+      "/tags/bulk",
+      {
+        entityType: "incident",
+        entityIds: normalizedIds,
+        operation,
+        tags,
+      },
       undefined,
       true,
     )
@@ -2161,66 +2216,227 @@ export default function ThreatsHubPage() {
     if (response.error) {
       return {
         ok: false as const,
-        error: response.error || "Failed to apply tags.",
+        error: response.error || "Failed to update tags.",
       }
     }
 
     const payload = (response.data || {}) as Partial<BulkTagResponse>
-    const updated = typeof payload.updated === "number" ? payload.updated : 0
-    const skipped = typeof payload.skipped === "number" ? payload.skipped : 0
-    const failed = typeof payload.failed === "number" ? payload.failed : 0
     const perRowResults = Array.isArray(payload.results) ? payload.results : []
+    const normalizedBulkTags = Array.from(new Set(tags.map((tag) => String(tag || "").trim()).filter(Boolean)))
 
-    const failedRows = perRowResults.filter((row) => row.status === "failed")
-    const skippedRows = perRowResults.filter((row) => row.status === "skipped")
+    const fallbackTargets = perRowResults
+      .filter((row) => {
+        if (row.status !== "skipped" && row.status !== "failed") return false
+        const reason = String(row.reason || "").toLowerCase()
+        return reason.includes("does not support tags")
+      })
+      .map((row) => String(row.entityId || "").trim())
+      .filter((id) => id.length > 0)
 
-    toast({
-      title: failed > 0 ? "Partial success" : updated > 0 ? "Success" : "No changes",
-      description:
-        failed > 0
-          ? `Tags processed: ${updated} updated, ${skipped} skipped, ${failed} failed.`
-          : updated > 0
-            ? "Tags assigned successfully."
-            : "No new tag changes were needed.",
-      variant: failed > 0 ? "destructive" : "default",
-    })
+    if (fallbackTargets.length > 0) {
+      const fallbackResults = await Promise.allSettled(
+        fallbackTargets.map(async (incidentId) => {
+          const selectedIncident = incidentRows.find((incident) => incident.id === incidentId)
+          let existingTags = (selectedIncident?.tags || [])
+            .map((tag) => String(tag || "").trim())
+            .filter(Boolean)
 
-    if (skippedRows.length > 0) {
-      const sample = skippedRows
-        .slice(0, 2)
-        .map((row) => `${row.incidentId}${row.reason ? ` (${row.reason})` : ""}`)
-        .join(", ")
-      toast({
-        title: "Info",
-        description:
-          skippedRows.length > 2
-            ? `${skippedRows.length} incident(s) were skipped (no change). ${sample}...`
-            : `${skippedRows.length} incident(s) were skipped (no change). ${sample}`,
+          if (!selectedIncident) {
+            const incidentResponse = await apiClient.get<{ tags?: string[] }>(
+              `/organizations/threat/${encodeURIComponent(incidentId)}`,
+              undefined,
+              true,
+            )
+            existingTags = (incidentResponse.data?.tags || [])
+              .map((tag) => String(tag || "").trim())
+              .filter(Boolean)
+          }
+
+          let nextTags: string[] = []
+          if (operation === "remove") {
+            const removeLookup = new Set(normalizedBulkTags.map((tag) => tag.toLowerCase()))
+            nextTags = existingTags.filter((tag) => !removeLookup.has(tag.toLowerCase()))
+          } else if (operation === "add") {
+            nextTags = Array.from(new Set([...existingTags, ...normalizedBulkTags]))
+          } else {
+            nextTags = normalizedBulkTags
+          }
+
+          const existingLookup = new Set(existingTags.map((tag) => tag.toLowerCase()))
+          const nextLookup = new Set(nextTags.map((tag) => tag.toLowerCase()))
+          const isChanged =
+            existingLookup.size !== nextLookup.size || Array.from(existingLookup).some((tag) => !nextLookup.has(tag))
+
+          if (!isChanged) {
+            return {
+              incidentId,
+              status: "skipped" as const,
+              reason: "No changes applied",
+            }
+          }
+
+          const patchResponse = await apiClient.patch(
+            `/organizations/threat/${encodeURIComponent(incidentId)}`,
+            { tags: nextTags },
+            undefined,
+            true,
+          )
+          if (patchResponse.error) {
+            return {
+              incidentId,
+              status: "failed" as const,
+              reason: patchResponse.error || "Failed to update tags via fallback patch.",
+            }
+          }
+
+          return {
+            incidentId,
+            status: "updated" as const,
+            reason: "Updated via PATCH fallback",
+          }
+        }),
+      )
+
+      fallbackResults.forEach((result, index) => {
+        const incidentId = fallbackTargets[index]
+        const rowIndex = perRowResults.findIndex((row) => String(row.entityId || "").trim() === incidentId)
+        if (rowIndex < 0) return
+
+        if (result.status === "fulfilled") {
+          perRowResults[rowIndex] = {
+            ...perRowResults[rowIndex],
+            status: result.value.status,
+            reason: result.value.reason,
+          }
+        } else {
+          perRowResults[rowIndex] = {
+            ...perRowResults[rowIndex],
+            status: "failed",
+            reason: result.reason instanceof Error ? result.reason.message : "Fallback patch failed.",
+          }
+        }
       })
     }
 
+    const updated =
+      perRowResults.length > 0
+        ? perRowResults.filter((row) => row.status === "updated").length
+        : typeof payload.updated === "number"
+          ? payload.updated
+          : 0
+    const skipped =
+      perRowResults.length > 0
+        ? perRowResults.filter((row) => row.status === "skipped").length
+        : typeof payload.skipped === "number"
+          ? payload.skipped
+          : 0
+    const failedRows = perRowResults.filter((row) => row.status === "failed")
+    return {
+      ok: true as const,
+      updated,
+      skipped,
+      failedRows,
+    }
+  }
+
+  const bulkApplyTags = async (incidentIds: string[], tagsToAdd: string[], tagsToRemove: string[]) => {
+    const normalizedIds = Array.from(
+      new Set(incidentIds.map((id) => String(id).trim()).filter((id) => id.length > 0)),
+    )
+    if (normalizedIds.length === 0) {
+      return { ok: false as const, error: "No incident IDs provided." }
+    }
+
+    const addList = Array.from(new Set(tagsToAdd.map((tag) => tag.trim()).filter((tag) => tag.length > 0)))
+    const removeList = Array.from(new Set(tagsToRemove.map((tag) => tag.trim()).filter((tag) => tag.length > 0)))
+
+    let totalUpdated = 0
+    let totalSkipped = 0
+    const allFailedRows: BulkTagRowResult[] = []
+
+    if (removeList.length > 0) {
+      const removeResult = await runIncidentBulkTagOperation(normalizedIds, "remove", removeList)
+      if (!removeResult.ok) {
+        return { ok: false as const, error: removeResult.error || "Failed to remove tags." }
+      }
+      totalUpdated += removeResult.updated
+      totalSkipped += removeResult.skipped
+      allFailedRows.push(...removeResult.failedRows)
+    }
+
+    if (addList.length > 0) {
+      const addResult = await runIncidentBulkTagOperation(normalizedIds, "add", addList)
+      if (!addResult.ok) {
+        return { ok: false as const, error: addResult.error || "Failed to add tags." }
+      }
+      totalUpdated += addResult.updated
+      totalSkipped += addResult.skipped
+      allFailedRows.push(...addResult.failedRows)
+    }
+
+    toast({
+      title: allFailedRows.length > 0 ? "Partial success" : totalUpdated > 0 ? "Success" : "No changes",
+      description:
+        allFailedRows.length > 0
+          ? `Tags processed: ${totalUpdated} updated, ${totalSkipped} skipped, ${allFailedRows.length} failed.`
+          : totalUpdated > 0
+            ? "Tags updated successfully."
+            : "No tag changes were needed.",
+      variant: allFailedRows.length > 0 ? "destructive" : "default",
+    })
+
+    if (totalSkipped > 0) {
+      toast({
+        title: "Info",
+        description: `${totalSkipped} incident(s) skipped (no change).`,
+      })
+    }
+
+    const failedRows = allFailedRows
+      .filter((row) => row.status === "failed")
+      .map((row) => ({
+        ...row,
+        entityId: String(row.entityId || "").trim(),
+      }))
+      .filter((row) => row.entityId.length > 0)
+
+    const failedIncidentIds = new Set(failedRows.map((row) => row.entityId))
+    const nextTagsByIncident = Object.fromEntries(
+      normalizedIds.flatMap((incidentId) => {
+        if (failedIncidentIds.has(incidentId)) {
+          return []
+        }
+
+        const selectedIncident = incidentRows.find((incident) => incident.id === incidentId)
+        if (!selectedIncident) {
+          return []
+        }
+
+        let nextTags = normalizeTagList(selectedIncident.tags)
+        if (removeList.length > 0) {
+          const removeLookup = new Set(removeList.map((tag) => tag.toLowerCase()))
+          nextTags = nextTags.filter((tag) => !removeLookup.has(tag.toLowerCase()))
+        }
+        if (addList.length > 0) {
+          const existingLookup = new Set(nextTags.map((tag) => tag.toLowerCase()))
+          const additions = addList.filter((tag) => !existingLookup.has(tag.toLowerCase()))
+          nextTags = [...nextTags, ...additions]
+        }
+
+        return [[incidentId, nextTags]]
+      }),
+    )
+
+    applyLocalTagOverrides(nextTagsByIncident)
+
     const failedDetails = failedRows
       .slice(0, 5)
-      .map((row) => `${row.incidentId}: ${row.reason || "Unknown failure"}`)
-
-    const refreshTargets = Array.from(
-      new Set(
-        (perRowResults.length > 0 ? perRowResults.map((row) => row.incidentId) : normalizedIds)
-          .map((id) => String(id || "").trim())
-          .filter((id) => id.length > 0),
-      ),
-    )
-
-    await Promise.allSettled(
-      refreshTargets.map((incidentId) =>
-        apiClient.get(`/organizations/threat/${encodeURIComponent(incidentId)}`, undefined, true),
-      ),
-    )
+      .map((item) => `${item.entityId}: ${item.reason || "Unknown failure"}`)
 
     return {
       ok: true as const,
       error:
-        failedRows.length > 0
+        failedDetails.length > 0
           ? failedRows.length > 5
             ? `${failedDetails.join(" | ")} | ...and ${failedRows.length - 5} more failed.`
             : failedDetails.join(" | ")
@@ -2465,12 +2681,14 @@ export default function ThreatsHubPage() {
     if (action === "uploadScreenshot" || action === "uploadAttachment") setBulkUploadError(null)
     if (action === "requestTakedown") setBulkTakedownError(null)
     if (action === "bulkTag") {
+      setBulkTagsToRemove([])
       void fetchCubexTagInventory()
     }
   }
 
   const resetBulkInputs = () => {
     setBulkTags([])
+    setBulkTagsToRemove([])
     setBulkAttachmentUrl("")
     setBulkAttachmentFile(null)
     setBulkScreenshotUrl("")
@@ -2487,8 +2705,8 @@ export default function ThreatsHubPage() {
     if (!activeBulkAction) return
     if (isBulkActionSubmitting) return
     setBulkActionFormError(null)
-    if (activeBulkAction === "bulkTag" && bulkTags.length === 0) {
-      setBulkActionFormError("Select at least one tag before confirming.")
+    if (activeBulkAction === "bulkTag" && bulkTags.length === 0 && bulkTagsToRemove.length === 0) {
+      setBulkActionFormError("Select tags to add or remove before confirming.")
       return
     }
     if (activeBulkAction === "uploadAttachment" && !bulkAttachmentFile && !bulkAttachmentUrl.trim()) {
@@ -2520,9 +2738,11 @@ export default function ThreatsHubPage() {
         }
         await bulkReopenIncidents(selectedClosedIncidentIds)
       } else if (activeBulkAction === "bulkTag") {
-        const result = await bulkApplyTags(selectedIncidentIds, bulkTags)
+        const removeLookup = new Set(bulkTagsToRemove.map((tag) => tag.toLowerCase()))
+        const tagsToAdd = bulkTags.filter((tag) => !removeLookup.has(tag.toLowerCase()))
+        const result = await bulkApplyTags(selectedIncidentIds, tagsToAdd, bulkTagsToRemove)
         if (!result.ok) {
-          setBulkActionFormError(result.error || "Failed to add tags. Please try again.")
+          setBulkActionFormError(result.error || "Failed to update tags. Please try again.")
           toast({ title: "Error", description: result.error, variant: "destructive" })
           return
         }
@@ -4493,6 +4713,49 @@ export default function ThreatsHubPage() {
 
           {activeBulkAction === "bulkTag" && (
             <div className="space-y-4">
+              <div className="space-y-2">
+                <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Assigned tags</p>
+                {selectedAssignedTags.length > 0 ? (
+                  <div className="flex flex-wrap gap-2">
+                    {selectedAssignedTags.map((tag) => {
+                      const markedForRemoval = bulkTagsToRemove.some((value) => value.toLowerCase() === tag.toLowerCase())
+                      return (
+                        <button
+                          key={`bulk-selected-tag-${tag}`}
+                          type="button"
+                          onClick={() => {
+                            setBulkActionFormError(null)
+                            setBulkTagsToRemove((prev) =>
+                              prev.some((value) => value.toLowerCase() === tag.toLowerCase())
+                                ? prev.filter((value) => value.toLowerCase() !== tag.toLowerCase())
+                                : [...prev, tag],
+                            )
+                          }}
+                          className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs transition ${
+                            markedForRemoval
+                              ? "border-rose-500/60 bg-rose-500/15 text-rose-200"
+                              : "border-border/70 bg-muted/30 text-foreground hover:bg-muted/50"
+                          }`}
+                        >
+                          <span
+                            className={`h-2 w-2 rounded-full ${markedForRemoval ? "opacity-60" : ""}`}
+                            style={{ backgroundColor: tagColorByName.get(tag) || FALLBACK_TAG_COLORS[0] }}
+                          />
+                          <span className={markedForRemoval ? "line-through opacity-90" : ""}>{tag}</span>
+                          <X className="h-3 w-3" />
+                        </button>
+                      )
+                    })}
+                  </div>
+                ) : (
+                  <p className="text-xs text-muted-foreground">No tags currently assigned.</p>
+                )}
+                {bulkTagsToRemove.length > 0 ? (
+                  <p className="text-xs text-rose-200">
+                    {bulkTagsToRemove.length} tag{bulkTagsToRemove.length === 1 ? "" : "s"} will be removed on confirm.
+                  </p>
+                ) : null}
+              </div>
               <div className="space-y-2">
                 <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Tags</p>
                 <StringMultiSelect
