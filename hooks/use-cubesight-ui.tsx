@@ -18,6 +18,7 @@ function normalizeToNumberIds(parsed: unknown): number[] {
 type CubeSightUIContextValue = {
   selectedOrganizations: number[]
   setSelectedOrganizations: (ids: number[]) => void
+  hasHydratedSelectedOrganizations: boolean
   dateFilterMode: CubeSightDateFilterMode
   setDateFilterMode: (mode: CubeSightDateFilterMode) => void
   customStartDate: string
@@ -156,6 +157,7 @@ export function CubeSightUIProvider({ children }: { children: ReactNode }) {
     () => ({
       selectedOrganizations,
       setSelectedOrganizations: handleSetSelectedOrganizations,
+      hasHydratedSelectedOrganizations,
       dateFilterMode,
       setDateFilterMode,
       customStartDate,
@@ -166,6 +168,7 @@ export function CubeSightUIProvider({ children }: { children: ReactNode }) {
     [
       selectedOrganizations,
       handleSetSelectedOrganizations,
+      hasHydratedSelectedOrganizations,
       dateFilterMode,
       customStartDate,
       customEndDate,
