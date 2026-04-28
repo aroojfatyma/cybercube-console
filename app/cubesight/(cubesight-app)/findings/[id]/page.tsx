@@ -522,32 +522,6 @@ export default function IssueDetailPage() {
                 </Card>
               )}
 
-              {/* Taxonomy reference when issue metadata exists (classification, not the finding body) */}
-              {taxonomy && (taxonomy.issue_key || taxonomy.issue_name) && (
-                <Card className="border-dashed">
-                  <CardHeader className="pb-2">
-                    <CardTitle className="text-base text-muted-foreground">Issue taxonomy (reference)</CardTitle>
-                  </CardHeader>
-                  <CardContent className="space-y-2 text-sm text-muted-foreground">
-                    {taxonomy.issue_name && taxonomy.issue_name !== displayTitle && (
-                      <p>
-                        <span className="font-medium text-foreground">Catalog name:</span> {taxonomy.issue_name}
-                      </p>
-                    )}
-                    {taxonomy.issue_key && (
-                      <p className="font-mono text-xs break-all">
-                        <span className="font-medium text-foreground">Issue key:</span> {taxonomy.issue_key}
-                      </p>
-                    )}
-                    {taxonomy.severity && taxonomy.severity !== displaySeverity && (
-                      <p>
-                        <span className="font-medium text-foreground">Catalog severity:</span> {taxonomy.severity}
-                      </p>
-                    )}
-                  </CardContent>
-                </Card>
-              )}
-
               {/* Asset & errors (client-relevant only) */}
               <Card>
                 <CardHeader className="pb-2">
