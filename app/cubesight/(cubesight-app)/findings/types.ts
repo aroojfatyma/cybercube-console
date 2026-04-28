@@ -4,6 +4,9 @@
 export type ScanFinding = {
   host?: string
   url?: string
+  /** Top-level CVE id (jobs-server filter / some payloads). */
+  cve_id?: string
+  disclosure?: { cve_id?: string; [key: string]: unknown }
   info?: {
     name?: string
     severity?: string
@@ -11,6 +14,7 @@ export type ScanFinding = {
     impact?: string
     remediation?: string
     tags?: string[]
+    classification?: Record<string, unknown>
   }
   type?: string
   [key: string]: unknown

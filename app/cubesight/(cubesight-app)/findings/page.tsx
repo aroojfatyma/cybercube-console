@@ -55,14 +55,31 @@ import { DeleteConfirmationModal } from "@/components/shared/delete-confirmation
 import { toast } from "sonner"
 import { getFindingsOrgQueryKey } from "@/lib/cubesight-findings-org"
 import { buildCubeSightNumericOrgScope } from "@/lib/cubesight-org-scope"
+import {
+  buildFindingItemDetailId,
+  extractCveLabelsFromFinding,
+  findingHasDetailRefSignals,
+} from "@/lib/cubesight-finding-cve"
 
 const SEVERITY_OPTIONS = ["All", "Critical", "High", "Medium", "Low", "Informational"] as const
 const SEVERITY_DROPDOWN_OPTIONS = ["Critical", "High", "Medium", "Low", "Informational"] as const
 const STATUS_OPTIONS = ["All", "Running", "Completed", "Failed"] as const
+
 type FindingRow = {
   rowKey: string
   scan: Scan
+  findingIndex: number
   findingInfo: NonNullable<Scan["findings"]>[number]["info"] | undefined
+  cveLabels: string[]
+  /** Set for CVE / disclosure / classification rows — matches deep link ref. */
+  itemDetailId: string | null
+}
+
+function findingDetailHref(scanId: number, row: FindingRow): string {
+  const params = new URLSearchParams()
+  if (row.cveLabels.length > 0) params.set("cve_id", row.cveLabels[0]!)
+  const q = params.toString()
+  return `/cubesight/findings/${scanId}${q ? `?${q}` : ""}`
 }
 
 /** Display label for asset_type in the filter dropdown (e.g. ip → IP, website → Website). */
@@ -237,26 +254,47 @@ export default function IssuesPage() {
     return scans.flatMap((scan) => {
       const findings = Array.isArray(scan.findings) ? scan.findings : []
       if (findings.length === 0) {
-        return [{ rowKey: `${scan.id}-fallback`, scan, findingInfo: undefined }]
+        return [
+          {
+            rowKey: `${scan.id}-fallback`,
+            scan,
+            findingIndex: -1,
+            findingInfo: undefined,
+            cveLabels: [],
+            itemDetailId: null,
+          },
+        ]
       }
-      return findings.map((finding, idx) => ({
-        rowKey: `${scan.id}-${idx}`,
-        scan,
-        findingInfo: finding.info,
-      }))
+      return findings.map((finding, idx) => {
+        const raw = finding as Record<string, unknown>
+        const cveLabels = extractCveLabelsFromFinding(raw)
+        const itemDetailId = findingHasDetailRefSignals(raw, cveLabels)
+          ? buildFindingItemDetailId(scan.id, idx)
+          : null
+        return {
+          rowKey: `${scan.id}-${idx}`,
+          scan,
+          findingIndex: idx,
+          findingInfo: finding.info,
+          cveLabels,
+          itemDetailId,
+        }
+      })
     })
   }, [scans])
 
   const filteredFindingRows = useMemo(() => {
     return findingRows.filter((row) => {
-      const { scan, findingInfo } = row
+      const { scan, findingInfo, cveLabels } = row
       const q = assetSearch.trim().toLowerCase()
       if (q) {
         const asset = (scan.asset_value ?? "").toLowerCase()
         const issueName = (findingInfo?.name ?? scan.issues_taxonomy?.issue_name ?? "").toLowerCase()
+        const cveHaystack = cveLabels.join(" ").toLowerCase()
         const matchesAsset = asset.includes(q)
         const matchesIssueName = issueName.includes(q)
-        if (!matchesAsset && !matchesIssueName) return false
+        const matchesCve = cveHaystack.includes(q)
+        if (!matchesAsset && !matchesIssueName && !matchesCve) return false
       }
       if (issueTypeFilter.length > 0) {
         const type = (scan.issues_taxonomy?.issue_type ?? "").trim()
@@ -675,6 +713,9 @@ export default function IssuesPage() {
                         <TableHead className={cn("min-w-[180px] pl-6 text-xs font-semibold uppercase tracking-wide text-muted-foreground bg-muted/20", !canDeleteIssue && "rounded-l-2xl")}>
                           Name
                         </TableHead>
+                        <TableHead className="min-w-[120px] max-w-[200px] pl-5 text-xs font-semibold uppercase tracking-wide text-muted-foreground bg-muted/20">
+                          CVE / ID
+                        </TableHead>
                         <TableHead className="w-24 pl-5 text-xs font-semibold uppercase tracking-wide text-muted-foreground bg-muted/20">
                           Severity
                         </TableHead>
@@ -714,6 +755,9 @@ export default function IssuesPage() {
                               <Skeleton className="h-4 w-full max-w-[120px]" />
                             </TableCell>
                             <TableCell className="bg-muted/20 pl-5 pr-4 py-4 group-hover:bg-muted/30">
+                              <Skeleton className="h-4 w-full max-w-[72px]" />
+                            </TableCell>
+                            <TableCell className="bg-muted/20 pl-5 pr-4 py-4 group-hover:bg-muted/30">
                               <Skeleton className="h-5 w-16 rounded" />
                             </TableCell>
                             <TableCell className="bg-muted/20 pl-5 pr-4 py-4 group-hover:bg-muted/30">
@@ -741,7 +785,7 @@ export default function IssuesPage() {
                         ))}
                       {!loading && error && scans.length === 0 && (
                         <TableRow>
-                            <TableCell colSpan={canDeleteIssue ? 10 : 9} className="py-16 text-center">
+                            <TableCell colSpan={canDeleteIssue ? 11 : 10} className="py-16 text-center">
                             <div className="flex flex-col items-center gap-3 text-muted-foreground">
                               <div className="flex h-12 w-12 items-center justify-center rounded-full bg-destructive/10">
                                 <AlertCircle className="h-5 w-5 text-destructive" />
@@ -756,7 +800,7 @@ export default function IssuesPage() {
                       )}
                       {!loading && !error && scans.length === 0 && (
                         <TableRow>
-                          <TableCell colSpan={canDeleteIssue ? 10 : 9} className="py-16 text-center">
+                          <TableCell colSpan={canDeleteIssue ? 11 : 10} className="py-16 text-center">
                             <div className="flex flex-col items-center gap-3 text-muted-foreground">
                               <div className="flex h-12 w-12 items-center justify-center rounded-full bg-muted/40">
                                 <FileSearch className="h-5 w-5" />
@@ -775,11 +819,12 @@ export default function IssuesPage() {
                         paginatedFindingRows.map((row) => {
                           const scan = row.scan
                           const findingInfo = row.findingInfo
+                          const detailHref = findingDetailHref(scan.id, row)
                           return (
                           <TableRow
                             key={row.rowKey}
                             className="group cursor-pointer transition"
-                            onClick={() => router.push(`/cubesight/findings/${scan.id}`)}
+                            onClick={() => router.push(detailHref)}
                           >
                             {canDeleteIssue && (
                               <TableCell
@@ -797,6 +842,26 @@ export default function IssuesPage() {
                               <div className="min-w-0 overflow-hidden font-medium truncate" title={findingInfo?.name ?? scan.issues_taxonomy?.issue_name ?? scan.issue_key}>
                                 {findingInfo?.name ?? scan.issues_taxonomy?.issue_name ?? scan.issue_key.replace(/-/g, " ")}
                               </div>
+                            </TableCell>
+                            <TableCell className="bg-muted/20 pl-5 pr-4 py-4 align-top text-sm transition group-hover:bg-muted/40 overflow-hidden max-w-[200px]">
+                              {row.cveLabels.length > 0 ? (
+                                <div className="min-w-0 space-y-0.5">
+                                  <div className="font-mono text-xs truncate" title={row.cveLabels.join(", ")}>
+                                    {row.cveLabels.join(", ")}
+                                  </div>
+                                  {row.itemDetailId != null && (
+                                    <div className="text-[11px] text-muted-foreground font-mono truncate" title={row.itemDetailId}>
+                                      {row.itemDetailId}
+                                    </div>
+                                  )}
+                                </div>
+                              ) : row.itemDetailId != null ? (
+                                <div className="font-mono text-xs text-muted-foreground truncate" title={row.itemDetailId}>
+                                  {row.itemDetailId}
+                                </div>
+                              ) : (
+                                <span className="text-muted-foreground">—</span>
+                              )}
                             </TableCell>
                             <TableCell
                               className="bg-muted/20 pl-5 pr-4 py-4 align-top text-sm transition group-hover:bg-muted/40"
@@ -872,7 +937,7 @@ export default function IssuesPage() {
                                 <Tooltip>
                                   <TooltipTrigger asChild>
                                     <Button variant="ghost" size="icon" className="h-8 w-8" asChild>
-                                      <Link href={`/cubesight/findings/${scan.id}`} onClick={(e) => e.stopPropagation()}>
+                                      <Link href={detailHref} onClick={(e) => e.stopPropagation()}>
                                         <Eye className="h-4 w-4" />
                                       </Link>
                                     </Button>

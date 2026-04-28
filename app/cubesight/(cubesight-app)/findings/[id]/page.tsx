@@ -8,15 +8,36 @@ import { Button } from "@/components/ui/button"
 import { Separator } from "@/components/ui/separator"
 import { ArrowLeft, Calendar, FileText, ShieldAlert, Wrench, RefreshCw } from "lucide-react"
 import Link from "next/link"
-import { useParams } from "next/navigation"
+import { useParams, useSearchParams } from "next/navigation"
 import { useEffect, useState, useCallback } from "react"
 import { usePermissions } from "@/hooks/use-permissions"
 import { apiClient } from "@/lib/api-client"
 import { store } from "@/store"
-import type { Scan } from "../types"
+import type { Scan, ScanFinding } from "../types"
+import { extractCveLabelsFromFinding } from "@/lib/cubesight-finding-cve"
 import { setCachedScans } from "../scans-cache"
 import { toast } from "sonner"
 import { isCreditLimitError } from "@/lib/credit-constants"
+
+/** e.g. Potential CVE (CVE-2024-25117) Detected on Port (80) */
+function formatPotentialCveDetectedTitle(raw: Record<string, unknown> | null): string | null {
+  if (!raw) return null
+  const topCve = typeof raw.cve_id === "string" ? raw.cve_id.trim() : ""
+  const labels = extractCveLabelsFromFinding(raw)
+  const cve = topCve || labels[0] || ""
+  if (!cve) return null
+  const portVal = raw.port
+  const portStr =
+    typeof portVal === "number" && Number.isFinite(portVal)
+      ? String(portVal)
+      : typeof portVal === "string" && portVal.trim() !== ""
+        ? portVal.trim()
+        : null
+  if (portStr != null) {
+    return `Potential CVE (${cve}) Detected on Port (${portStr})`
+  }
+  return `Potential CVE (${cve}) Detected`
+}
 
 function getSeverityBadge(severity: string) {
   const s = (severity ?? "").toLowerCase()
@@ -42,7 +63,9 @@ function getSeverityBadge(severity: string) {
 
 export default function IssueDetailPage() {
   const params = useParams()
+  const searchParams = useSearchParams()
   const id = params?.id as string
+  const cveIdFromUrl = searchParams.get("cve_id")?.trim() ?? ""
   const { isInternal: isInternalUser } = usePermissions()
   const [scan, setScan] = useState<Scan | null>(null)
   const [loading, setLoading] = useState(true)
@@ -257,34 +280,39 @@ export default function IssueDetailPage() {
       Accept: "application/json",
       ...(isInternalUser ? { "X-Internal-User": "true" } : {}),
     }
-    fetch(`/api/scans/${id}`, {
-      method: "GET",
-      headers,
-      cache: "no-store",
-    })
-      .then(async (res) => {
-        const data = await res.json().catch(() => ({}))
-        if (!res.ok) {
-          const msg = data?.error ?? data?.message ?? `Failed to load scan (${res.status})`
+    const scanUrl = `/api/scans/${id}`
+
+    const run = async () => {
+      try {
+        const scanRes = await fetch(scanUrl, { method: "GET", headers, cache: "no-store" })
+        const scanJson = await scanRes.json().catch(() => ({}))
+        if (!scanRes.ok) {
+          const msg = scanJson?.error ?? scanJson?.message ?? `Failed to load scan (${scanRes.status})`
           setError(typeof msg === "string" ? msg : String(msg))
           setScan(null)
           return
         }
-        if (data?.error) {
-          setError(typeof data.error === "string" ? data.error : String(data.error))
+        if (scanJson?.error) {
+          setError(typeof scanJson.error === "string" ? scanJson.error : String(scanJson.error))
           setScan(null)
           return
         }
-        const scanData = data?.id != null ? (data as Scan) : null
+        const scanData = scanJson?.id != null ? (scanJson as Scan) : null
         setScan(scanData)
-        if (!scanData) setError("Scan not found.")
-      })
-      .catch((err) => {
-        setError(err?.message ?? "Failed to load scan")
+        if (!scanData) {
+          setError("Scan not found.")
+          return
+        }
+      } catch (err: unknown) {
+        setError(err instanceof Error ? err.message : "Failed to load scan")
         setScan(null)
-      })
-      .finally(() => setLoading(false))
-  }, [id, isInternalUser])
+      } finally {
+        setLoading(false)
+      }
+    }
+
+    void run()
+  }, [id, isInternalUser, cveIdFromUrl])
 
   if (loading) {
     return (
@@ -321,23 +349,64 @@ export default function IssueDetailPage() {
   }
 
   const taxonomy = scan.issues_taxonomy
-  const primaryFinding = scan.findings?.[0] ?? null
+
+  const wantCve = cveIdFromUrl.trim()
+
+  const matchFindingByCveId = (list: Record<string, unknown>[] | undefined): ScanFinding | null => {
+    if (!list?.length || !wantCve) return null
+    const upper = wantCve.toUpperCase()
+    for (const raw of list) {
+      const labels = extractCveLabelsFromFinding(raw)
+      if (labels.some((c) => c.toUpperCase() === upper)) return raw as ScanFinding
+    }
+    return null
+  }
+
+  let primaryFinding: ScanFinding | null = null
+  if (wantCve) {
+    primaryFinding = matchFindingByCveId(scan.findings as Record<string, unknown>[] | undefined)
+  }
+  if (!primaryFinding) {
+    primaryFinding = scan.findings?.[0] ?? null
+  }
+
+  const rawFinding =
+    primaryFinding != null && typeof primaryFinding === "object"
+      ? (primaryFinding as Record<string, unknown>)
+      : null
+
   const info = primaryFinding?.info
 
+  const remediationStepsFromCve = Array.isArray(rawFinding?.remediation)
+    ? (rawFinding?.remediation as unknown[]).filter((x): x is string => typeof x === "string" && x.trim() !== "")
+    : []
+
   /** Prefer manual / scan payload in `findings[].info` over `issues_taxonomy` for what the user entered or the scanner reported for this row. */
+  const passiveCveTitle = formatPotentialCveDetectedTitle(rawFinding)
   const displayTitle =
-    (info?.name && String(info.name).trim()) || taxonomy?.issue_name || "Finding"
+    passiveCveTitle ??
+    ((info?.name && String(info.name).trim()) ||
+      (typeof rawFinding?.issue_name === "string" && rawFinding.issue_name.trim()) ||
+      taxonomy?.issue_name ||
+      "Finding")
   const displaySeverity =
     (info?.severity && String(info.severity).trim()) ||
+    (typeof rawFinding?.severity === "string" && rawFinding.severity.trim()) ||
     taxonomy?.severity ||
     (typeof (scan as { severity?: unknown }).severity === "string"
       ? ((scan as { severity?: string }).severity ?? "").trim() || null
       : null)
 
   const descriptionFromFinding =
-    typeof info?.description === "string" && info.description.trim() ? info.description.trim() : ""
+    (typeof info?.description === "string" && info.description.trim()) ||
+    (typeof rawFinding?.summary === "string" && rawFinding.summary.trim()) ||
+    ""
+
   const impactFromFinding =
-    typeof info?.impact === "string" && info.impact.trim() ? info.impact.trim() : ""
+    (typeof info?.impact === "string" && info.impact.trim()) ||
+    (typeof rawFinding?.impact === "string" && rawFinding.impact.trim()) ||
+    ""
+
   const remediationFromFinding =
     typeof info?.remediation === "string" && info.remediation.trim() ? info.remediation.trim() : ""
 
@@ -350,6 +419,11 @@ export default function IssueDetailPage() {
         (taxonomy.remediation.steps && taxonomy.remediation.steps.length > 0) ||
         (taxonomy.remediation.validation_steps && taxonomy.remediation.validation_steps.length > 0))
   )
+
+  const showRemediationCard =
+    Boolean(remediationFromFinding) ||
+    remediationStepsFromCve.length > 0 ||
+    hasStructuredTaxonomyRemediation
 
   return (
     <div className="flex min-h-screen w-full min-w-0">
@@ -476,7 +550,7 @@ export default function IssueDetailPage() {
                 </Card>
               )}
 
-              {(remediationFromFinding || hasStructuredTaxonomyRemediation) && (
+              {showRemediationCard && (
                 <Card>
                   <CardHeader className="pb-2">
                     <CardTitle className="text-base flex items-center gap-2">
@@ -487,6 +561,14 @@ export default function IssueDetailPage() {
                   <CardContent className="space-y-3 text-sm">
                     {remediationFromFinding ? (
                       <p className="text-muted-foreground leading-relaxed whitespace-pre-wrap">{remediationFromFinding}</p>
+                    ) : remediationStepsFromCve.length > 0 ? (
+                      <ol className="list-decimal list-inside space-y-1.5 text-muted-foreground">
+                        {remediationStepsFromCve.map((step, i) => (
+                          <li key={i} className="pl-1">
+                            {step}
+                          </li>
+                        ))}
+                      </ol>
                     ) : (
                       taxonomy?.remediation && (
                         <>
@@ -517,7 +599,8 @@ export default function IssueDetailPage() {
                             )}
                         </>
                       )
-                    )}
+                    )
+                    }
                   </CardContent>
                 </Card>
               )}
@@ -531,9 +614,69 @@ export default function IssueDetailPage() {
                   </CardTitle>
                 </CardHeader>
                 <CardContent className="space-y-3">
-                  <dl className="grid gap-x-4 gap-y-1.5 sm:grid-cols-[120px_1fr] text-sm">
+                  <dl className="grid gap-x-4 gap-y-1.5 sm:grid-cols-[minmax(0,140px)_1fr] text-sm">
                     <dt className="text-muted-foreground">Asset</dt>
                     <dd className="font-mono break-all">{scan.asset_value || "—"}</dd>
+                    {rawFinding &&
+                      (typeof rawFinding.port === "number" ||
+                        (typeof rawFinding.port === "string" && rawFinding.port.trim() !== "")) && (
+                        <>
+                          <dt className="text-muted-foreground">Port</dt>
+                          <dd className="font-mono tabular-nums">{String(rawFinding.port)}</dd>
+                        </>
+                      )}
+                    {rawFinding && typeof rawFinding.cve_id === "string" && rawFinding.cve_id.trim() !== "" && (
+                      <>
+                        <dt className="text-muted-foreground">CVE ID</dt>
+                        <dd className="font-mono break-all">{rawFinding.cve_id.trim()}</dd>
+                      </>
+                    )}
+                    {rawFinding &&
+                      typeof rawFinding.cvss_score === "number" &&
+                      Number.isFinite(rawFinding.cvss_score) && (
+                        <>
+                          <dt className="text-muted-foreground">CVSS score</dt>
+                          <dd className="font-mono tabular-nums">{rawFinding.cvss_score}</dd>
+                        </>
+                      )}
+                    {rawFinding && typeof rawFinding.product === "string" && rawFinding.product.trim() !== "" && (
+                      <>
+                        <dt className="text-muted-foreground">Product</dt>
+                        <dd className="wrap-break-word">{rawFinding.product}</dd>
+                      </>
+                    )}
+                    {rawFinding &&
+                      typeof rawFinding.product_version === "string" &&
+                      rawFinding.product_version.trim() !== "" && (
+                        <>
+                          <dt className="text-muted-foreground">Product version</dt>
+                          <dd className="font-mono wrap-break-word">{rawFinding.product_version}</dd>
+                        </>
+                      )}
+                    {rawFinding && typeof rawFinding.cpe === "string" && rawFinding.cpe.trim() !== "" && (
+                      <>
+                        <dt className="text-muted-foreground">CPE</dt>
+                        <dd className="font-mono text-xs wrap-break-word">{rawFinding.cpe}</dd>
+                      </>
+                    )}
+                    {rawFinding && typeof rawFinding.cpe23 === "string" && rawFinding.cpe23.trim() !== "" && (
+                      <>
+                        <dt className="text-muted-foreground">CPE 2.3</dt>
+                        <dd className="font-mono text-xs wrap-break-word">{rawFinding.cpe23}</dd>
+                      </>
+                    )}
+                    {rawFinding && typeof rawFinding.transport === "string" && rawFinding.transport.trim() !== "" && (
+                      <>
+                        <dt className="text-muted-foreground">Transport</dt>
+                        <dd>{rawFinding.transport}</dd>
+                      </>
+                    )}
+                    {rawFinding && typeof rawFinding.confidence === "string" && rawFinding.confidence.trim() !== "" && (
+                      <>
+                        <dt className="text-muted-foreground">Confidence</dt>
+                        <dd>{rawFinding.confidence}</dd>
+                      </>
+                    )}
                   </dl>
                   {scan.error && (
                     <div className="rounded-lg bg-destructive/10 border border-destructive/20 p-3 mt-2">
