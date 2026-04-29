@@ -64,7 +64,6 @@ export default function NewRemediationPage() {
   const [priority, setPriority] = useState<WorkflowPriority>("medium")
   const [assignedTo, setAssignedTo] = useState("")
   const [dueDate, setDueDate] = useState("")
-  const [estimatedHours, setEstimatedHours] = useState("")
   const [actionPlan, setActionPlan] = useState("")
   const [additionalNotes, setAdditionalNotes] = useState("")
   const [selectedIssues, setSelectedIssues] = useState<string[]>([])
@@ -258,7 +257,6 @@ export default function NewRemediationPage() {
 
     if (description.trim()) payload.description = description.trim()
     if (dueDate) payload.due_date = new Date(dueDate).toISOString()
-    if (estimatedHours.trim()) payload.estimated_hours = Number(estimatedHours)
     if (actionPlan.trim()) payload.action_plan = actionPlan.trim()
     if (additionalNotes.trim()) payload.additional_notes = additionalNotes.trim()
     if (taskLines.length > 0) payload.tasks = taskLines.map((task_text) => ({ task_text }))
@@ -300,13 +298,6 @@ export default function NewRemediationPage() {
             </div>
           </div>
           <div className="flex items-center gap-2">
-            <Link href={backHref}>
-              <Button variant="outline">Cancel</Button>
-            </Link>
-            <Button className="bg-primary hover:bg-primary/90" onClick={handleSubmit} disabled={submitting}>
-              {submitting ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Plus className="mr-2 h-4 w-4" />}
-              Create Workflow
-            </Button>
           </div>
         </div>
       </div>
@@ -467,18 +458,6 @@ export default function NewRemediationPage() {
                   <Input id="due-date" type="date" value={dueDate} onChange={(event) => setDueDate(event.target.value)} />
                 </div>
               </div>
-
-              <div className="space-y-2">
-                <Label htmlFor="estimated-hours">Estimated Hours</Label>
-                <Input
-                  id="estimated-hours"
-                  type="number"
-                  min={0}
-                  value={estimatedHours}
-                  onChange={(event) => setEstimatedHours(event.target.value)}
-                  placeholder="e.g., 8"
-                />
-              </div>
             </CardContent>
           </Card>
 
@@ -511,6 +490,16 @@ export default function NewRemediationPage() {
               </div>
             </CardContent>
           </Card>
+
+          <div className="flex justify-end gap-2">
+            <Link href={backHref}>
+              <Button variant="outline">Cancel</Button>
+            </Link>
+            <Button className="bg-primary hover:bg-primary/90" onClick={handleSubmit} disabled={submitting}>
+              {submitting ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Plus className="mr-2 h-4 w-4" />}
+              Create Workflow
+            </Button>
+          </div>
         </div>
       </div>
     </div>
