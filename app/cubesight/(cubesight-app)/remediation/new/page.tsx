@@ -1,18 +1,295 @@
+"use client"
+
+import { useEffect, useMemo, useState } from "react"
 import Link from "next/link"
-import { ArrowLeft, Plus } from "lucide-react"
+import { useRouter, useSearchParams } from "next/navigation"
+import { ArrowLeft, Loader2, Plus } from "lucide-react"
+import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Textarea } from "@/components/ui/textarea"
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
+import { useCubeSightUI } from "@/hooks/use-cubesight-ui"
+import { useOrganizations } from "@/hooks/use-organizations"
+import { usePermissions } from "@/hooks/use-permissions"
+import { apiClient } from "@/lib/api-client"
 
-export default async function NewRemediationPage() {
+type WorkflowStatus = "backlog" | "in_progress" | "review" | "resolved"
+type WorkflowPriority = "low" | "medium" | "high" | "critical"
+
+type FindingOption = {
+  issue_id: string
+  issue_title: string
+  severity: string
+  asset_type: string
+  asset_value: string
+  issue_status: string
+  issue_type?: string
+}
+
+type AssigneeOption = {
+  id: number
+  name: string
+  email?: string
+}
+
+function toArray(raw: unknown): unknown[] {
+  if (Array.isArray(raw)) return raw
+  if (raw && typeof raw === "object") {
+    const record = raw as Record<string, unknown>
+    if (Array.isArray(record.data)) return record.data
+    if (Array.isArray(record.findings)) return record.findings
+    if (Array.isArray(record.users)) return record.users
+  }
+  return []
+}
+
+export default function NewRemediationPage() {
+  const router = useRouter()
+  const searchParams = useSearchParams()
+  const originOrgId = searchParams.get("org_id")
+  const backHref = originOrgId
+    ? `/cubesight/remediation?org_id=${encodeURIComponent(originOrgId)}`
+    : "/cubesight/remediation"
+  const { selectedOrganizations } = useCubeSightUI()
+  const { organizations, selectedOrganization } = useOrganizations()
+  const { isInternal } = usePermissions()
+
+  const [orgId, setOrgId] = useState("")
+  const [title, setTitle] = useState("")
+  const [description, setDescription] = useState("")
+  const [status, setStatus] = useState<WorkflowStatus>("backlog")
+  const [priority, setPriority] = useState<WorkflowPriority>("medium")
+  const [assignedTo, setAssignedTo] = useState("")
+  const [dueDate, setDueDate] = useState("")
+  const [estimatedHours, setEstimatedHours] = useState("")
+  const [actionPlan, setActionPlan] = useState("")
+  const [additionalNotes, setAdditionalNotes] = useState("")
+  const [selectedIssues, setSelectedIssues] = useState<string[]>([])
+  const [findings, setFindings] = useState<FindingOption[]>([])
+  const [assignees, setAssignees] = useState<AssigneeOption[]>([])
+  const [loadingDependencies, setLoadingDependencies] = useState(false)
+  const [submitting, setSubmitting] = useState(false)
+
+  useEffect(() => {
+    document.documentElement.classList.add("asset-stable-scroll")
+    return () => {
+      document.documentElement.classList.remove("asset-stable-scroll")
+    }
+  }, [])
+
+  const orgOptions = useMemo(() => {
+    return organizations
+      .map((org) => {
+        const id = String(org.id ?? "").trim()
+        const numericId = org.numericId != null ? String(org.numericId) : undefined
+        return { id, name: org.name, numericId }
+      })
+      .filter((org) => org.id.length > 0)
+  }, [organizations])
+
+  const selectedOrgNumericId = useMemo(() => {
+    const selected = orgOptions.find((org) => org.id === orgId)
+    return selected?.numericId ?? null
+  }, [orgOptions, orgId])
+
+  const loadScanFindings = async (numericOrgId: string): Promise<FindingOption[]> => {
+    const params = new URLSearchParams({
+      has_findings: "true",
+      page: "1",
+      limit: "100",
+      org_id: numericOrgId,
+    })
+    if (isInternal) params.set("internal", "1")
+    const response = await fetch(`/api/scans?${params.toString()}`, {
+      method: "GET",
+      headers: {
+        Accept: "application/json",
+        ...(isInternal ? { "X-Internal-User": "true" } : {}),
+      },
+      cache: "no-store",
+    })
+    const data = (await response.json().catch(() => ({}))) as Record<string, unknown> | unknown[]
+    if (!response.ok) {
+      const msg =
+        typeof data === "object" && data && "error" in data ? String((data as Record<string, unknown>).error) : "Failed to load findings"
+      throw new Error(msg)
+    }
+    const rows = Array.isArray(data)
+      ? data
+      : Array.isArray((data as Record<string, unknown>)?.data)
+        ? ((data as Record<string, unknown>).data as unknown[])
+        : []
+    return rows
+      .filter((row): row is Record<string, unknown> => !!row && typeof row === "object")
+      .map((row) => {
+        const taxonomy = (row.issues_taxonomy as Record<string, unknown> | undefined) ?? {}
+        const finding0 =
+          Array.isArray(row.findings) && row.findings.length > 0 && typeof row.findings[0] === "object"
+            ? (row.findings[0] as Record<string, unknown>)
+            : undefined
+        const findingInfo = (finding0?.info as Record<string, unknown> | undefined) ?? {}
+        return {
+          issue_id: String(row.id ?? ""),
+          issue_title: String(findingInfo.name ?? taxonomy.issue_name ?? row.issue_key ?? "Untitled finding"),
+          severity: String(taxonomy.severity ?? findingInfo.severity ?? "Unknown"),
+          asset_type: String(row.asset_type ?? "asset"),
+          asset_value: String(row.asset_value ?? "N/A"),
+          issue_status: String(row.status ?? "unknown"),
+          issue_type: taxonomy.issue_type ? String(taxonomy.issue_type) : undefined,
+        }
+      })
+      .filter((item) => item.issue_id)
+  }
+
+  useEffect(() => {
+    if (orgId) return
+    const orgFromQuery = searchParams.get("org_id")
+    if (orgFromQuery) {
+      const exactHashMatch = orgOptions.find((org) => org.id === orgFromQuery)
+      if (exactHashMatch) {
+        setOrgId(exactHashMatch.id)
+        return
+      }
+      const numericMatch = orgOptions.find((org) => org.numericId === orgFromQuery)
+      if (numericMatch) {
+        setOrgId(numericMatch.id)
+        return
+      }
+    }
+    if (selectedOrganizations.length > 0) {
+      const selectedNumeric = String(selectedOrganizations[0])
+      const matched = orgOptions.find((org) => org.numericId === selectedNumeric)
+      if (matched) {
+        setOrgId(matched.id)
+        return
+      }
+      return
+    }
+    if (selectedOrganization?.id) {
+      setOrgId(String(selectedOrganization.id))
+      return
+    }
+    if (orgOptions.length > 0) {
+      setOrgId(orgOptions[0].id)
+    }
+  }, [selectedOrganizations, selectedOrganization, orgOptions, orgId, searchParams])
+
+  useEffect(() => {
+    const loadDependencies = async () => {
+      if (!orgId || !selectedOrgNumericId) return
+      setLoadingDependencies(true)
+      try {
+        const [findingsRes, usersRes] = await Promise.all([
+          loadScanFindings(selectedOrgNumericId),
+          apiClient.get(`/org-users?org_id=${encodeURIComponent(orgId)}`, undefined, true),
+        ])
+
+        if (usersRes.error) throw new Error(usersRes.error)
+
+        const normalizedFindings = findingsRes
+
+        const normalizedAssignees = toArray(usersRes.data)
+          .filter((item): item is Record<string, unknown> => !!item && typeof item === "object")
+          .map((item) => {
+            const id = Number(item.id ?? item.user_id)
+            return {
+              id,
+              name: String(item.name ?? item.username ?? item.email ?? `User ${id}`),
+              email: item.email ? String(item.email) : undefined,
+            }
+          })
+          .filter((item) => Number.isInteger(item.id))
+
+        setFindings(normalizedFindings)
+        setAssignees(normalizedAssignees)
+        setSelectedIssues((prev) => prev.filter((issueId) => normalizedFindings.some((f) => f.issue_id === issueId)))
+        setAssignedTo((prev) => (normalizedAssignees.some((user) => String(user.id) === prev) ? prev : ""))
+      } catch (error) {
+        const message = error instanceof Error ? error.message : "Failed to load workflow dependencies"
+        toast.error(message)
+        setFindings([])
+        setAssignees([])
+      } finally {
+        setLoadingDependencies(false)
+      }
+    }
+
+    loadDependencies()
+  }, [orgId, selectedOrgNumericId, isInternal])
+
+  const toggleIssue = (issueId: string) => {
+    setSelectedIssues((prev) => (prev.includes(issueId) ? prev.filter((id) => id !== issueId) : [...prev, issueId]))
+  }
+
+  const handleSubmit = async () => {
+    if (!orgId) {
+      toast.error("Organization is required")
+      return
+    }
+    if (!title.trim()) {
+      toast.error("Workflow title is required")
+      return
+    }
+    if (!assignedTo) {
+      toast.error("Assignee is required")
+      return
+    }
+    if (selectedIssues.length === 0) {
+      toast.error("Please link at least one active finding")
+      return
+    }
+
+    const taskLines = actionPlan
+      .split("\n")
+      .map((line) => line.trim())
+      .filter(Boolean)
+
+    const payload: Record<string, unknown> = {
+      org_id: orgId,
+      title: title.trim(),
+      assigned_to: Number(assignedTo),
+      linked_issues: selectedIssues.map((issue_id) => ({ issue_id })),
+      status,
+      priority,
+    }
+
+    if (description.trim()) payload.description = description.trim()
+    if (dueDate) payload.due_date = new Date(dueDate).toISOString()
+    if (estimatedHours.trim()) payload.estimated_hours = Number(estimatedHours)
+    if (actionPlan.trim()) payload.action_plan = actionPlan.trim()
+    if (additionalNotes.trim()) payload.additional_notes = additionalNotes.trim()
+    if (taskLines.length > 0) payload.tasks = taskLines.map((task_text) => ({ task_text }))
+
+    setSubmitting(true)
+    try {
+      const response = await apiClient.post("/workflows", payload, undefined, true)
+      if (response.error) throw new Error(response.error)
+
+      const raw = response.data as Record<string, unknown> | undefined
+      const createdId = Number(raw?.id ?? (raw?.data as Record<string, unknown> | undefined)?.id)
+      toast.success("Workflow created")
+      if (Number.isInteger(createdId)) {
+        router.push(`/cubesight/remediation/${createdId}`)
+        return
+      }
+      router.push("/cubesight/remediation")
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Failed to create workflow"
+      toast.error(message)
+    } finally {
+      setSubmitting(false)
+    }
+  }
+
   return (
     <div className="min-h-screen bg-background">
       <div className="border-b border-border bg-card/50">
         <div className="flex items-center justify-between px-8 py-4">
           <div className="flex items-center gap-4">
-            <Link href="/cubesight/remediation">
+            <Link href={backHref}>
               <Button variant="ghost" size="icon">
                 <ArrowLeft className="h-4 w-4" />
               </Button>
@@ -23,11 +300,11 @@ export default async function NewRemediationPage() {
             </div>
           </div>
           <div className="flex items-center gap-2">
-            <Link href="/cubesight/remediation">
+            <Link href={backHref}>
               <Button variant="outline">Cancel</Button>
             </Link>
-            <Button className="bg-primary hover:bg-primary/90">
-              <Plus className="mr-2 h-4 w-4" />
+            <Button className="bg-primary hover:bg-primary/90" onClick={handleSubmit} disabled={submitting}>
+              {submitting ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Plus className="mr-2 h-4 w-4" />}
               Create Workflow
             </Button>
           </div>
@@ -43,39 +320,71 @@ export default async function NewRemediationPage() {
             </CardHeader>
             <CardContent className="space-y-4">
               <div className="space-y-2">
+                <Label htmlFor="org">Organization *</Label>
+                <Select value={orgId} onValueChange={setOrgId}>
+                  <SelectTrigger id="org">
+                    <SelectValue placeholder="Select organization" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {orgOptions.map((org) => (
+                      <SelectItem key={org.id} value={org.id}>
+                        {org.name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+
+              <div className="space-y-2">
                 <Label htmlFor="title">Workflow Title *</Label>
-                <Input id="title" placeholder="e.g., Fix SQL Injection Vulnerabilities" />
+                <Input
+                  id="title"
+                  value={title}
+                  onChange={(event) => setTitle(event.target.value)}
+                  maxLength={255}
+                  placeholder="e.g., Fix SQL Injection Vulnerabilities"
+                />
               </div>
 
               <div className="space-y-2">
                 <Label htmlFor="description">Description</Label>
-                <Textarea id="description" placeholder="Describe the remediation work to be done..." rows={3} />
+                <Textarea
+                  id="description"
+                  value={description}
+                  onChange={(event) => setDescription(event.target.value)}
+                  placeholder="Describe the remediation work to be done..."
+                  rows={3}
+                />
               </div>
 
               <div className="grid gap-4 md:grid-cols-2">
                 <div className="space-y-2">
                   <Label htmlFor="status">Initial Status *</Label>
-                  <select
-                    id="status"
-                    className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
-                  >
-                    <option value="Backlog">Backlog</option>
-                    <option value="In Progress">In Progress</option>
-                    <option value="Review">In Review</option>
-                    <option value="Resolved">Resolved</option>
-                  </select>
+                  <Select value={status} onValueChange={(value) => setStatus(value as WorkflowStatus)}>
+                    <SelectTrigger id="status">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="backlog">Backlog</SelectItem>
+                      <SelectItem value="in_progress">In Progress</SelectItem>
+                      <SelectItem value="review">Review</SelectItem>
+                      <SelectItem value="resolved">Resolved</SelectItem>
+                    </SelectContent>
+                  </Select>
                 </div>
                 <div className="space-y-2">
                   <Label htmlFor="priority">Priority *</Label>
-                  <select
-                    id="priority"
-                    className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
-                  >
-                    <option value="Urgent">Urgent</option>
-                    <option value="High">High</option>
-                    <option value="Normal">Normal</option>
-                    <option value="Low">Low</option>
-                  </select>
+                  <Select value={priority} onValueChange={(value) => setPriority(value as WorkflowPriority)}>
+                    <SelectTrigger id="priority">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="low">Low</SelectItem>
+                      <SelectItem value="medium">Medium</SelectItem>
+                      <SelectItem value="high">High</SelectItem>
+                      <SelectItem value="critical">Critical</SelectItem>
+                    </SelectContent>
+                  </Select>
                 </div>
               </div>
             </CardContent>
@@ -84,60 +393,48 @@ export default async function NewRemediationPage() {
           <Card>
             <CardHeader>
               <CardTitle>Linked Issues</CardTitle>
-              <CardDescription>Select issues this workflow will address</CardDescription>
+              <CardDescription>Select active findings for this organization</CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">
               <div className="space-y-2">
                 <Label>Select Issues *</Label>
-                <div className="space-y-2 max-h-64 overflow-y-auto border border-border rounded-lg p-3">
-                  <label className="flex items-center gap-3 p-2 hover:bg-accent rounded cursor-pointer">
-                    <input type="checkbox" className="h-4 w-4" />
-                    <div className="flex-1">
-                      <div className="flex items-center gap-2">
-                        <span className="text-sm font-medium">SQL Injection in Login</span>
-                        <span className="px-2 py-0.5 text-xs font-semibold rounded bg-destructive/10 text-destructive">
-                          Critical
-                        </span>
-                      </div>
-                      <p className="text-xs text-muted-foreground">api.example.com</p>
+                <div className="space-y-2 max-h-72 overflow-y-auto rounded-lg border border-border p-3">
+                  {loadingDependencies && (
+                    <div className="flex items-center gap-2 text-sm text-muted-foreground">
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                      Loading active findings...
                     </div>
-                  </label>
-                  <label className="flex items-center gap-3 p-2 hover:bg-accent rounded cursor-pointer">
-                    <input type="checkbox" className="h-4 w-4" />
-                    <div className="flex-1">
-                      <div className="flex items-center gap-2">
-                        <span className="text-sm font-medium">XSS in Search Form</span>
-                        <span className="px-2 py-0.5 text-xs font-semibold rounded bg-orange-500/10 text-orange-500">
-                          High
-                        </span>
-                      </div>
-                      <p className="text-xs text-muted-foreground">corporate.example.com</p>
-                    </div>
-                  </label>
-                  <label className="flex items-center gap-3 p-2 hover:bg-accent rounded cursor-pointer">
-                    <input type="checkbox" className="h-4 w-4" />
-                    <div className="flex-1">
-                      <div className="flex items-center gap-2">
-                        <span className="text-sm font-medium">Outdated SSL Certificate</span>
-                        <span className="px-2 py-0.5 text-xs font-semibold rounded bg-yellow-500/10 text-yellow-500">
-                          Medium
-                        </span>
-                      </div>
-                      <p className="text-xs text-muted-foreground">shop.example.com</p>
-                    </div>
-                  </label>
-                  <label className="flex items-center gap-3 p-2 hover:bg-accent rounded cursor-pointer">
-                    <input type="checkbox" className="h-4 w-4" />
-                    <div className="flex-1">
-                      <div className="flex items-center gap-2">
-                        <span className="text-sm font-medium">Missing Security Headers</span>
-                        <span className="px-2 py-0.5 text-xs font-semibold rounded bg-blue-500/10 text-blue-500">
-                          Low
-                        </span>
-                      </div>
-                      <p className="text-xs text-muted-foreground">blog.example.com</p>
-                    </div>
-                  </label>
+                  )}
+                  {!loadingDependencies &&
+                    findings.map((finding) => (
+                      <label key={finding.issue_id} className="flex cursor-pointer items-start gap-3 rounded p-2 hover:bg-accent">
+                        <input
+                          type="checkbox"
+                          className="mt-1 h-4 w-4"
+                          checked={selectedIssues.includes(finding.issue_id)}
+                          onChange={() => toggleIssue(finding.issue_id)}
+                        />
+                        <div className="flex-1">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="text-sm font-medium">{finding.issue_title}</span>
+                            <span className="rounded bg-destructive/10 px-2 py-0.5 text-xs font-semibold text-destructive">
+                              {finding.severity}
+                            </span>
+                            {finding.issue_type && (
+                              <span className="rounded bg-muted px-2 py-0.5 text-xs text-muted-foreground">
+                                {finding.issue_type}
+                              </span>
+                            )}
+                          </div>
+                          <p className="text-xs text-muted-foreground">
+                            {finding.asset_value} ({finding.asset_type}) - {finding.issue_status}
+                          </p>
+                        </div>
+                      </label>
+                    ))}
+                  {!loadingDependencies && findings.length === 0 && (
+                    <p className="text-sm text-muted-foreground">No active findings available for the selected organization.</p>
+                  )}
                 </div>
               </div>
             </CardContent>
@@ -152,26 +449,35 @@ export default async function NewRemediationPage() {
               <div className="grid gap-4 md:grid-cols-2">
                 <div className="space-y-2">
                   <Label htmlFor="assignee">Assign To *</Label>
-                  <select
-                    id="assignee"
-                    className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
-                  >
-                    <option value="">Select team member...</option>
-                    <option value="john">John Smith</option>
-                    <option value="sarah">Sarah Johnson</option>
-                    <option value="mike">Mike Chen</option>
-                    <option value="emily">Emily Davis</option>
-                  </select>
+                  <Select value={assignedTo} onValueChange={setAssignedTo}>
+                    <SelectTrigger id="assignee">
+                      <SelectValue placeholder="Select user..." />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {assignees.map((user) => (
+                        <SelectItem key={user.id} value={String(user.id)}>
+                          {user.name} {user.email ? `(${user.email})` : ""}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
                 </div>
                 <div className="space-y-2">
                   <Label htmlFor="due-date">Due Date</Label>
-                  <Input id="due-date" type="date" />
+                  <Input id="due-date" type="date" value={dueDate} onChange={(event) => setDueDate(event.target.value)} />
                 </div>
               </div>
 
               <div className="space-y-2">
                 <Label htmlFor="estimated-hours">Estimated Hours</Label>
-                <Input id="estimated-hours" type="number" placeholder="e.g., 8" />
+                <Input
+                  id="estimated-hours"
+                  type="number"
+                  min={0}
+                  value={estimatedHours}
+                  onChange={(event) => setEstimatedHours(event.target.value)}
+                  placeholder="e.g., 8"
+                />
               </div>
             </CardContent>
           </Card>
@@ -179,21 +485,29 @@ export default async function NewRemediationPage() {
           <Card>
             <CardHeader>
               <CardTitle>Remediation Plan</CardTitle>
-              <CardDescription>Steps to resolve the issues</CardDescription>
+              <CardDescription>Action plan and optional checklist tasks (one task per line)</CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">
               <div className="space-y-2">
                 <Label htmlFor="plan">Action Plan</Label>
                 <Textarea
                   id="plan"
-                  placeholder="1. Review affected code&#10;2. Implement fixes&#10;3. Test changes&#10;4. Deploy to production"
+                  value={actionPlan}
+                  onChange={(event) => setActionPlan(event.target.value)}
+                  placeholder={"1. Review affected code\n2. Implement fixes\n3. Test changes\n4. Deploy to production"}
                   rows={6}
                 />
               </div>
 
               <div className="space-y-2">
                 <Label htmlFor="notes">Additional Notes</Label>
-                <Textarea id="notes" placeholder="Any additional context or considerations..." rows={3} />
+                <Textarea
+                  id="notes"
+                  value={additionalNotes}
+                  onChange={(event) => setAdditionalNotes(event.target.value)}
+                  placeholder="Any additional context or considerations..."
+                  rows={3}
+                />
               </div>
             </CardContent>
           </Card>

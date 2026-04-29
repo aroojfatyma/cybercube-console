@@ -286,9 +286,24 @@ export async function DELETE(
     const path = resolvedParams.path.join('/')
     const endpoint = `/${path}`
 
+    // Forward query parameters for DELETE requests as well
+    let queryString = ''
+    try {
+      const { searchParams } = new URL(request.url)
+      queryString = searchParams.toString()
+    } catch (urlError) {
+      console.error('Failed to parse request.url for DELETE proxy:', {
+        url: request.url,
+        error: urlError instanceof Error ? urlError.message : String(urlError),
+      })
+      // Continue without query string if URL parsing fails
+    }
+
+    const fullEndpoint = queryString ? `${endpoint}?${queryString}` : endpoint
+
     const { data, status } = await safeFetchWithAuth(
       request,
-      endpoint,
+      fullEndpoint,
       {
         method: 'DELETE',
       }
