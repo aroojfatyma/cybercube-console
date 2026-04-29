@@ -31,7 +31,13 @@ export async function GET(
   }
 
   const base = getScansBaseUrl()
-  const url = base.replace(/\/$/, '') + `/scans/${idNum}`
+  const upstreamParams = new URLSearchParams()
+  const cveId = request.nextUrl.searchParams.get('cve_id')
+  if (cveId != null && cveId.trim() !== '') {
+    upstreamParams.set('cve_id', cveId.trim())
+  }
+  const qs = upstreamParams.toString()
+  const url = base.replace(/\/$/, '') + `/scans/${idNum}${qs ? `?${qs}` : ''}`
 
   try {
     const res = await fetch(url, {

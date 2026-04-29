@@ -261,7 +261,7 @@ class ApiClient {
         return `/api/invites${invitePath}${query}`
       }
       
-      // Cubex identifiers & VVIP profiles – route to Next.js API (Neon hz_cubex_* tables)
+      // CubeX – same URLs as before: /api/cubex/... on this origin; app route proxies to drp-be /cubex/...
       if (path.startsWith('/cubex/')) {
         return `/api${path}${query}`
       }

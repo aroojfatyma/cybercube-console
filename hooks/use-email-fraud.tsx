@@ -6,6 +6,7 @@ import { useCurrentUserProfile } from "@/hooks/use-current-user-profile"
 import { useThreatHubUI } from "@/hooks/use-threat-hub-ui"
 import { apiClient } from "@/lib/api-client"
 import { extractArrayData } from "@/lib/api-utils"
+import { fetchAllPaginatedApiData } from "@/lib/paginated-api"
 import { useWorkspaceApiOptions } from "@/contexts/workspace-api-options"
 import { getOrgIdsToFetch, getNumericOrgId } from "@/lib/cubex-org-ids"
 import { getSafeDate, formatDate, normalizeStatus, normalizeSeverity } from "@/lib/finding-utils"
@@ -130,12 +131,12 @@ export function useEmailFraud(options?: WorkspaceFetchOptions) {
           endpoint = `/incidents/email-fraud`
         }
 
-        const response = await apiClient.get<any[]>(endpoint, undefined, numericOrgId ? true : false) // skipOrgId = true if org is in path
+        const response = await fetchAllPaginatedApiData<any>(endpoint, numericOrgId ? true : false)
         
         if (response.error) {
           // If org-specific endpoint fails, try the general endpoint
           const fallbackEndpoint = `/incidents/email-fraud`
-          const fallbackResponse = await apiClient.get<any[]>(fallbackEndpoint, undefined, false)
+          const fallbackResponse = await fetchAllPaginatedApiData<any>(fallbackEndpoint, false)
           
           if (fallbackResponse.error) {
             return []

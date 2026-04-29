@@ -6,6 +6,7 @@ import { useCurrentUserProfile } from "@/hooks/use-current-user-profile"
 import { useThreatHubUI } from "@/hooks/use-threat-hub-ui"
 import { apiClient } from "@/lib/api-client"
 import { extractArrayData } from "@/lib/api-utils"
+import { fetchAllPaginatedApiData } from "@/lib/paginated-api"
 import { useWorkspaceApiOptions } from "@/contexts/workspace-api-options"
 import { getOrgIdsToFetch, getNumericOrgId } from "@/lib/cubex-org-ids"
 import { getSafeDate, formatDate, normalizeStatus, normalizeSeverity } from "@/lib/finding-utils"
@@ -228,11 +229,11 @@ export function useMaliciousSites(options?: WorkspaceFetchOptions) {
         
         // Fetch all endpoints in parallel
         const [phishingResponse, bogusResponse, cloneResponse, surveyResponse, redirectResponse] = await Promise.allSettled([
-          apiClient.get<any[]>(phishingEndpoint, undefined, numericOrgId ? true : false),
-          apiClient.get<any[]>(bogusEndpoint, undefined, numericOrgId ? true : false),
-          apiClient.get<any[]>(cloneEndpoint, undefined, numericOrgId ? true : false),
-          apiClient.get<any[]>(surveyEndpoint, undefined, numericOrgId ? true : false),
-          apiClient.get<any[]>(redirectEndpoint, undefined, numericOrgId ? true : false),
+          fetchAllPaginatedApiData<any>(phishingEndpoint, numericOrgId ? true : false),
+          fetchAllPaginatedApiData<any>(bogusEndpoint, numericOrgId ? true : false),
+          fetchAllPaginatedApiData<any>(cloneEndpoint, numericOrgId ? true : false),
+          fetchAllPaginatedApiData<any>(surveyEndpoint, numericOrgId ? true : false),
+          fetchAllPaginatedApiData<any>(redirectEndpoint, numericOrgId ? true : false),
         ])
         
         // Helper to extract response from Promise.allSettled result
@@ -256,7 +257,7 @@ export function useMaliciousSites(options?: WorkspaceFetchOptions) {
           
           if (response.error) {
             // If org-specific endpoint fails, try the general endpoint
-            const fallbackResponse = await apiClient.get<any[]>(fallbackEndpoint, undefined, false)
+            const fallbackResponse = await fetchAllPaginatedApiData<any>(fallbackEndpoint, false)
             if (!fallbackResponse.error && fallbackResponse.data) {
               const allItems = extractArrayData(fallbackResponse)
               // Filter by organization if possible - match by org_id hash
