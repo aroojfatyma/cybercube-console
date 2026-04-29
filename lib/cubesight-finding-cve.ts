@@ -55,26 +55,3 @@ export function extractCveLabelsFromFinding(finding: Record<string, unknown>): s
 
   return [...seen].sort()
 }
-
-/**
- * True when this finding is worth a stable row ref (CVE data, disclosure, or Nuclei classification).
- */
-export function findingHasDetailRefSignals(
-  finding: Record<string, unknown>,
-  cveLabels: string[],
-): boolean {
-  if (cveLabels.length > 0) return true
-  const disc = finding["disclosure"]
-  if (disc && typeof disc === "object" && !Array.isArray(disc)) return true
-  const info = finding["info"]
-  if (info && typeof info === "object" && !Array.isArray(info)) {
-    const cls = (info as Record<string, unknown>)["classification"]
-    if (cls != null && typeof cls === "object") return true
-  }
-  return false
-}
-
-/** Stable client ref for list row + deep link: `{scanId}-{findingIndex}`. */
-export function buildFindingItemDetailId(scanId: number, findingIndex: number): string {
-  return `${scanId}-${findingIndex}`
-}
