@@ -47,7 +47,7 @@ import {
   getPlatformSourceTheme,
   normalizePlatformSource,
 } from "@/lib/platform-source"
-import { getAuthToken } from "@/lib/utils"
+import { fetchWithAuth, getAuthToken } from "@/lib/utils"
 import { useAppSelector } from "@/store/hooks"
 import {
   enablePreAuthorizationRules,
@@ -1929,9 +1929,8 @@ export default function ThreatsHubPage() {
           ? selectedIncident.screenshots[0]
           : `${typeof window !== "undefined" ? window.location.origin : ""}${selectedIncident.screenshots[0].startsWith("/") ? "" : "/"}${selectedIncident.screenshots[0]}`
         : undefined
-      const res = await fetch("/api/cubex/reports/incident-report", {
+      const res = await fetchWithAuth("/api/cubex/reports/incident-report", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           organizationName: selectedIncident.organizationName || "Organization",
           incidentUrl: selectedIncident.url || "",

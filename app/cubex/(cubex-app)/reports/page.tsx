@@ -15,6 +15,7 @@ import { useThreats, type Incident } from "@/hooks/use-threats"
 import { useToast } from "@/components/ui/use-toast"
 import { matchesSelectedOrganization } from "@/lib/cubex-org-ids"
 import { apiClient } from "@/lib/api-client"
+import { fetchWithAuth } from "@/lib/utils"
 import { isSocialMediaDetailedIncidentType } from "@/lib/reports/social-media-detailed-types"
 import { BarChart3, Building2, CalendarClock, FileText, Globe, Mail, Pencil, TimerReset, Trash2 } from "lucide-react"
 
@@ -699,9 +700,8 @@ export default function CubeXReportsPage() {
               language,
             }
 
-      const res = await fetch(endpoint, {
+      const res = await fetchWithAuth(endpoint, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
         body: JSON.stringify(body),
       })
       if (!res.ok) {
