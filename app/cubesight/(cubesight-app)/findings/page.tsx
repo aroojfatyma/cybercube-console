@@ -65,6 +65,7 @@ type FindingRow = {
   rowKey: string
   scan: Scan
   findingInfo: NonNullable<Scan["findings"]>[number]["info"] | undefined
+  rawFinding: Record<string, unknown> | null
   cveLabels: string[]
 }
 
@@ -73,6 +74,26 @@ function findingDetailHref(scanId: number, row: FindingRow): string {
   if (row.cveLabels.length > 0) params.set("cve_id", row.cveLabels[0]!)
   const q = params.toString()
   return `/cubesight/findings/${scanId}${q ? `?${q}` : ""}`
+}
+
+/** e.g. Potential CVE (CVE-2024-25117) Detected on Port (80) */
+function formatPotentialCveDetectedTitle(raw: Record<string, unknown> | null): string | null {
+  if (!raw) return null
+  const topCve = typeof raw.cve_id === "string" ? raw.cve_id.trim() : ""
+  const labels = extractCveLabelsFromFinding(raw)
+  const cve = topCve || labels[0] || ""
+  if (!cve) return null
+  const portVal = raw.port
+  const portStr =
+    typeof portVal === "number" && Number.isFinite(portVal)
+      ? String(portVal)
+      : typeof portVal === "string" && portVal.trim() !== ""
+        ? portVal.trim()
+        : null
+  if (portStr != null) {
+    return `Potential CVE (${cve}) Detected on Port (${portStr})`
+  }
+  return `Potential CVE (${cve}) Detected`
 }
 
 /** Display label for asset_type in the filter dropdown (e.g. ip → IP, website → Website). */
@@ -244,7 +265,7 @@ export default function IssuesPage() {
   }, [scans])
 
   const findingRows = useMemo<FindingRow[]>(() => {
-    return scans.flatMap((scan) => {
+    return scans.flatMap<FindingRow>((scan) => {
       const findings = Array.isArray(scan.findings) ? scan.findings : []
       if (findings.length === 0) {
         return [
@@ -252,17 +273,19 @@ export default function IssuesPage() {
             rowKey: `${scan.id}-fallback`,
             scan,
             findingInfo: undefined,
+            rawFinding: null,
             cveLabels: [],
           },
         ]
       }
-      return findings.map((finding, idx) => {
+      return findings.map<FindingRow>((finding, idx) => {
         const raw = finding as Record<string, unknown>
         const cveLabels = extractCveLabelsFromFinding(raw)
         return {
           rowKey: `${scan.id}-${idx}`,
           scan,
           findingInfo: finding.info,
+          rawFinding: raw,
           cveLabels,
         }
       })
@@ -796,6 +819,11 @@ export default function IssuesPage() {
                         paginatedFindingRows.map((row) => {
                           const scan = row.scan
                           const findingInfo = row.findingInfo
+                          const displayTitle =
+                            formatPotentialCveDetectedTitle(row.rawFinding) ??
+                            findingInfo?.name ??
+                            scan.issues_taxonomy?.issue_name ??
+                            scan.issue_key.replace(/-/g, " ")
                           const detailHref = findingDetailHref(scan.id, row)
                           return (
                           <TableRow
@@ -816,8 +844,8 @@ export default function IssuesPage() {
                               </TableCell>
                             )}
                             <TableCell className={cn("bg-muted/20 pl-6 pr-4 py-4 align-top text-sm transition group-hover:bg-muted/40 overflow-hidden", canDeleteIssue ? "" : "rounded-l-2xl")}>
-                              <div className="min-w-0 overflow-hidden font-medium truncate" title={findingInfo?.name ?? scan.issues_taxonomy?.issue_name ?? scan.issue_key}>
-                                {findingInfo?.name ?? scan.issues_taxonomy?.issue_name ?? scan.issue_key.replace(/-/g, " ")}
+                              <div className="min-w-0 overflow-hidden font-medium truncate" title={displayTitle}>
+                                {displayTitle}
                               </div>
                             </TableCell>
                             <TableCell
