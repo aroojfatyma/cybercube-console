@@ -18,6 +18,7 @@ import { Textarea } from "@/components/ui/textarea"
 import { DeleteConfirmationModal } from "@/components/shared/delete-confirmation-modal"
 import { usePermissions } from "@/hooks/use-permissions"
 import { apiClient } from "@/lib/api-client"
+import { extractCveLabelsFromFinding } from "@/lib/cubesight-finding-cve"
 
 type WorkflowStatus = "backlog" | "in_progress" | "review" | "resolved"
 
@@ -70,6 +71,44 @@ type FindingOption = {
   issue_status: string
 }
 
+function extractScanIdFromIssueId(issueId: string): string {
+  const trimmed = issueId.trim()
+  if (!trimmed) return ""
+  const idx = trimmed.indexOf("::")
+  return idx >= 0 ? trimmed.slice(0, idx) : trimmed
+}
+
+function formatPotentialCveDetectedTitle(raw: Record<string, unknown>): string | null {
+  const topCve = typeof raw.cve_id === "string" ? raw.cve_id.trim() : ""
+  const labels = extractCveLabelsFromFinding(raw)
+  const cve = topCve || labels[0] || ""
+  if (!cve) return null
+  const portVal = raw.port
+  const portStr =
+    typeof portVal === "number" && Number.isFinite(portVal)
+      ? String(portVal)
+      : typeof portVal === "string" && portVal.trim() !== ""
+        ? portVal.trim()
+        : null
+  if (portStr != null) return `Potential CVE (${cve}) Detected on Port (${portStr})`
+  return `Potential CVE (${cve}) Detected`
+}
+
+function buildLinkedIssueId(scanId: string, raw: Record<string, unknown>, index: number): string {
+  const topCve = typeof raw.cve_id === "string" ? raw.cve_id.trim().toUpperCase() : ""
+  const cve = topCve || extractCveLabelsFromFinding(raw)[0] || ""
+  const portVal = raw.port
+  const port =
+    typeof portVal === "number" && Number.isFinite(portVal)
+      ? String(portVal)
+      : typeof portVal === "string" && portVal.trim() !== ""
+        ? portVal.trim()
+        : ""
+  if (cve && port) return `${scanId}::${cve}::${port}`
+  if (cve) return `${scanId}::${cve}`
+  return `${scanId}::f${index}`
+}
+
 async function loadScanFindings(orgNumericId: string, isInternal: boolean): Promise<FindingOption[]> {
   const params = new URLSearchParams({
     has_findings: "true",
@@ -97,25 +136,39 @@ async function loadScanFindings(orgNumericId: string, isInternal: boolean): Prom
     : Array.isArray((data as Record<string, unknown>)?.data)
       ? ((data as Record<string, unknown>).data as unknown[])
       : []
-  return rows
+  const flat = rows
     .filter((row): row is Record<string, unknown> => !!row && typeof row === "object")
-    .map((row) => {
+    .flatMap((row) => {
+      const scanId = String(row.id ?? "").trim()
+      if (!scanId) return []
       const taxonomy = (row.issues_taxonomy as Record<string, unknown> | undefined) ?? {}
-      const finding0 =
-        Array.isArray(row.findings) && row.findings.length > 0 && typeof row.findings[0] === "object"
-          ? (row.findings[0] as Record<string, unknown>)
-          : undefined
-      const findingInfo = (finding0?.info as Record<string, unknown> | undefined) ?? {}
-      return {
-        issue_id: String(row.id ?? ""),
-        issue_title: String(findingInfo.name ?? taxonomy.issue_name ?? row.issue_key ?? "Untitled finding"),
-        severity: String(taxonomy.severity ?? findingInfo.severity ?? "Unknown"),
-        asset_type: String(row.asset_type ?? "asset"),
-        asset_value: String(row.asset_value ?? "N/A"),
-        issue_status: String(row.status ?? "unknown"),
-      }
+      const findingsList = Array.isArray(row.findings)
+        ? row.findings.filter((item): item is Record<string, unknown> => !!item && typeof item === "object")
+        : []
+      const list = findingsList.length > 0 ? findingsList : [null]
+      return list.map((findingRaw, index) => {
+        const findingInfo =
+          findingRaw && findingRaw.info && typeof findingRaw.info === "object"
+            ? (findingRaw.info as Record<string, unknown>)
+            : {}
+        const cveTitle = findingRaw ? formatPotentialCveDetectedTitle(findingRaw) : null
+        return {
+          issue_id: findingRaw ? buildLinkedIssueId(scanId, findingRaw, index) : scanId,
+          issue_title: String(cveTitle ?? findingInfo.name ?? taxonomy.issue_name ?? row.issue_key ?? "Untitled finding"),
+          severity: String(findingRaw?.severity ?? taxonomy.severity ?? findingInfo.severity ?? "Unknown"),
+          asset_type: String(row.asset_type ?? "asset"),
+          asset_value: String(row.asset_value ?? "N/A"),
+          issue_status: String(row.status ?? "unknown"),
+        }
+      })
     })
     .filter((item) => item.issue_id)
+
+  const deduped = new Map<string, FindingOption>()
+  flat.forEach((item) => {
+    if (!deduped.has(item.issue_id)) deduped.set(item.issue_id, item)
+  })
+  return Array.from(deduped.values())
 }
 
 const STATUS_OPTIONS: WorkflowStatus[] = ["backlog", "in_progress", "review", "resolved"]
@@ -224,12 +277,16 @@ function needsLinkedIssueHydration(details: WorkflowDetails): boolean {
 
 function mergeLinkedIssueDetails(details: WorkflowDetails, findings: FindingOption[]): WorkflowDetails {
   const byId = new Map<string, FindingOption>()
+  const byScanId = new Map<string, FindingOption>()
   findings.forEach((item) => {
-    if (item.issue_id) byId.set(item.issue_id, item)
+    if (!item.issue_id) return
+    byId.set(item.issue_id, item)
+    const scanId = extractScanIdFromIssueId(item.issue_id)
+    if (scanId && !byScanId.has(scanId)) byScanId.set(scanId, item)
   })
 
   const linked_issues = details.linked_issues.map((issue) => {
-    const source = byId.get(issue.issue_id)
+    const source = byId.get(issue.issue_id) ?? byScanId.get(extractScanIdFromIssueId(issue.issue_id))
     if (!source) return issue
 
     return {
