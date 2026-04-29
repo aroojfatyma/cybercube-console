@@ -110,6 +110,13 @@ function assetTypeLabel(value: string): string {
   return labels[v] ?? value.charAt(0).toUpperCase() + value.slice(1).toLowerCase()
 }
 
+function getFindingRowTimestamp(row: FindingRow): number {
+  const scanDate = row.scan.completedAt ?? row.scan.startedAt
+  if (!scanDate) return 0
+  const ts = new Date(scanDate).getTime()
+  return Number.isFinite(ts) ? ts : 0
+}
+
 export default function IssuesPage() {
   const router = useRouter()
   const searchParams = useSearchParams()
@@ -293,7 +300,7 @@ export default function IssuesPage() {
   }, [scans])
 
   const filteredFindingRows = useMemo(() => {
-    return findingRows.filter((row) => {
+    const filtered = findingRows.filter((row) => {
       const { scan, findingInfo, cveLabels } = row
       const q = assetSearch.trim().toLowerCase()
       if (q) {
@@ -347,6 +354,11 @@ export default function IssuesPage() {
         }
       }
       return true
+    })
+    return filtered.sort((a, b) => {
+      const timeDiff = getFindingRowTimestamp(b) - getFindingRowTimestamp(a)
+      if (timeDiff !== 0) return timeDiff
+      return b.scan.id - a.scan.id
     })
   }, [findingRows, assetSearch, issueTypeFilter, exposureVectorFilter, severityFilter, statusFilter, assetTypeFilter, dateFrom, dateTo])
 
