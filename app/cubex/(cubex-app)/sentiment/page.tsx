@@ -904,19 +904,19 @@ export default function SentimentAnalysisPage() {
       </div>
 
       <div className="grid gap-4 xl:grid-cols-3">
-        <Card className="glass-card relative min-h-[330px] overflow-hidden border border-white/10 bg-card/70">
+        <Card className="glass-card relative min-h-[250px] overflow-hidden border border-white/10 bg-card/70">
           <div className="pointer-events-none absolute -left-10 -top-8 h-36 w-36 rounded-full blur-[70px]" style={{ backgroundColor: "rgba(124, 91, 200, 0.22)" }} />
           <div className="pointer-events-none absolute -right-10 bottom-0 h-40 w-40 rounded-full blur-[80px]" style={{ backgroundColor: "rgba(239, 58, 95, 0.14)" }} />
           <CardHeader className="space-y-1">
             <CardTitle className="text-base">Sentiment Ratio</CardTitle>
             <p className="text-xs text-white/80">Distribution from current filtered results.</p>
           </CardHeader>
-          <CardContent className="relative">
+          <CardContent className="relative space-y-2">
             {sentimentRatioData.length === 0 ? (
-              <p className="py-14 text-center text-sm text-muted-foreground">No data for chart.</p>
+              <p className="py-10 text-center text-sm text-muted-foreground">No data for chart.</p>
             ) : (
-              <div className="space-y-4">
-                <div className="relative mx-auto h-[210px] w-[210px]">
+              <div className="grid items-center gap-3 md:grid-cols-[150px_minmax(0,1fr)]">
+                <div className="relative mx-auto h-[150px] w-[150px] md:mx-0">
                   <ChartContainer
                     className="h-full w-full"
                     config={{
@@ -930,8 +930,8 @@ export default function SentimentAnalysisPage() {
                         data={sentimentRatioData}
                         dataKey="value"
                         nameKey="name"
-                        innerRadius={62}
-                        outerRadius={86}
+                        innerRadius={42}
+                        outerRadius={62}
                         paddingAngle={2}
                         startAngle={90}
                         endAngle={-270}
@@ -956,10 +956,10 @@ export default function SentimentAnalysisPage() {
                   </ChartContainer>
                   <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center">
                     <span className="text-[10px] uppercase tracking-wide text-white/80">Posts</span>
-                    <span className="text-3xl font-semibold text-foreground">{sentimentChartTotal}</span>
+                    <span className="text-2xl font-semibold text-foreground">{sentimentChartTotal}</span>
                   </div>
                 </div>
-                <div className="space-y-2">
+                <div className="space-y-1.5">
                   {sentimentRatioData.map((item) => (
                     <div
                       key={item.key}
@@ -988,7 +988,7 @@ export default function SentimentAnalysisPage() {
           </CardContent>
         </Card>
 
-        <Card className="glass-card relative min-h-[330px] overflow-hidden border border-white/10 bg-card/70">
+        <Card className="glass-card relative min-h-[250px] overflow-hidden border border-white/10 bg-card/70">
           <div className="pointer-events-none absolute -left-10 -top-8 h-36 w-36 rounded-full blur-[70px]" style={{ backgroundColor: "rgba(124, 91, 200, 0.2)" }} />
           <div className="pointer-events-none absolute -right-10 bottom-0 h-40 w-40 rounded-full blur-[80px]" style={{ backgroundColor: "rgba(96, 165, 250, 0.14)" }} />
           <CardHeader className="space-y-1">
@@ -997,10 +997,10 @@ export default function SentimentAnalysisPage() {
           </CardHeader>
           <CardContent className="relative">
             {riskRatioData.length === 0 ? (
-              <p className="py-14 text-center text-sm text-muted-foreground">No data for chart.</p>
+              <p className="py-10 text-center text-sm text-muted-foreground">No data for chart.</p>
             ) : (
-              <div className="space-y-4">
-                <div className="relative mx-auto h-[210px] w-[210px]">
+              <div className="grid items-center gap-3 md:grid-cols-[150px_minmax(0,1fr)]">
+                <div className="relative mx-auto h-[150px] w-[150px] md:mx-0">
                   <ChartContainer
                     className="h-full w-full"
                     config={{
@@ -1015,8 +1015,8 @@ export default function SentimentAnalysisPage() {
                         data={riskRatioData}
                         dataKey="value"
                         nameKey="name"
-                        innerRadius={62}
-                        outerRadius={86}
+                        innerRadius={42}
+                        outerRadius={62}
                         paddingAngle={2}
                         startAngle={90}
                         endAngle={-270}
@@ -1039,10 +1039,10 @@ export default function SentimentAnalysisPage() {
                   </ChartContainer>
                   <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center">
                     <span className="text-[10px] uppercase tracking-wide text-white/80">Risk</span>
-                    <span className="text-3xl font-semibold text-foreground">{riskChartTotal}</span>
+                    <span className="text-2xl font-semibold text-foreground">{riskChartTotal}</span>
                   </div>
                 </div>
-                <div className="space-y-2">
+                <div className="space-y-1.5">
                   {riskRatioData.map((item) => (
                     <div
                       key={item.key}
@@ -1069,27 +1069,32 @@ export default function SentimentAnalysisPage() {
           </CardContent>
         </Card>
 
-        <Card className="glass-card relative min-h-[330px] overflow-hidden border border-white/10 bg-card/70">
+        <Card className="glass-card relative min-h-[250px] overflow-hidden border border-white/10 bg-card/70">
           <div className="pointer-events-none absolute -left-8 top-2 h-32 w-32 rounded-full blur-[70px]" style={{ backgroundColor: "rgba(124, 91, 200, 0.18)" }} />
           <div className="pointer-events-none absolute -right-10 bottom-0 h-40 w-40 rounded-full blur-[80px]" style={{ backgroundColor: "rgba(52, 211, 153, 0.12)" }} />
           <CardHeader className="space-y-1">
             <CardTitle className="text-base">Sentiment by Platform</CardTitle>
             <p className="text-xs text-white/80">Stacked comparison by platform.</p>
           </CardHeader>
-          <CardContent className="relative space-y-3">
+          <CardContent className="relative">
             {sentimentByPlatformData.length === 0 ? (
-              <p className="py-14 text-center text-sm text-muted-foreground">No data for chart.</p>
+              <p className="py-10 text-center text-sm text-muted-foreground">No data for chart.</p>
             ) : (
               <>
                 <ChartContainer
-                  className="h-64 w-full"
+                  className="h-36 w-full"
                   config={{
                     NEGATIVE: { label: "Negative", color: SENTIMENT_COLORS.NEGATIVE },
                     NEUTRAL: { label: "Neutral", color: SENTIMENT_COLORS.NEUTRAL },
                     POSITIVE: { label: "Positive", color: SENTIMENT_COLORS.POSITIVE },
                   }}
                 >
-                  <BarChart data={sentimentByPlatformData} layout="vertical" barCategoryGap={14}>
+                  <BarChart
+                    data={sentimentByPlatformData}
+                    layout="vertical"
+                    barCategoryGap={12}
+                    margin={{ top: 4, right: 8, bottom: 4, left: 0 }}
+                  >
                     <CartesianGrid horizontal={false} strokeDasharray="3 3" />
                     <XAxis
                       type="number"
@@ -1103,7 +1108,9 @@ export default function SentimentAnalysisPage() {
                       type="category"
                       tickLine={false}
                       axisLine={false}
-                      width={72}
+                      width={90}
+                      tickMargin={10}
+                      interval={0}
                       tick={{ fill: "rgba(255,255,255,0.9)", fontSize: 12 }}
                     />
                     <RechartsTooltip contentStyle={DARK_TOOLTIP_STYLE} cursor={{ fill: "rgba(124, 91, 200, 0.15)" }} />
@@ -1112,7 +1119,7 @@ export default function SentimentAnalysisPage() {
                     <Bar dataKey="POSITIVE" stackId="sentiment" fill={SENTIMENT_COLORS.POSITIVE} radius={[6, 6, 0, 0]} />
                   </BarChart>
                 </ChartContainer>
-                <div className="flex w-full flex-wrap items-center justify-center gap-3 text-xs text-white/90">
+                <div className="flex w-full flex-wrap items-center justify-start gap-x-4 gap-y-1 text-left text-xs text-white/90">
                   {(["NEGATIVE", "NEUTRAL", "POSITIVE"] as SentimentValue[]).map((key) => (
                     <span key={key} className="inline-flex items-center gap-1.5">
                       <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: SENTIMENT_COLORS[key] }} />
