@@ -89,8 +89,8 @@ async function fetchScansPage(
 ): Promise<{ scans: Scan[]; serverTotal: number | null; rawCount: number }> {
   const params = new URLSearchParams({
     has_findings: 'true',
-    sort_by: 'createdAt',
-    sort_order: 'asc',
+    sort_by: 'startedAt',
+    sort_order: 'desc',
     page: String(page),
     limit: '100',
   })

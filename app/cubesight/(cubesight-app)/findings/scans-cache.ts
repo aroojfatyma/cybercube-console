@@ -46,8 +46,8 @@ async function fetchAllScansPages(orgKey: string): Promise<Scan[]> {
   while (all.length < total) {
     const params = new URLSearchParams({
       has_findings: "true",
-      sort_by: "createdAt",
-      sort_order: "asc",
+      sort_by: "startedAt",
+      sort_order: "desc",
       page: String(page),
       limit: "100",
     })
