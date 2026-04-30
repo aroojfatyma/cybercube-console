@@ -473,15 +473,15 @@ export default function SentimentAnalysisPage() {
     toast,
   ])
 
-  const fetchKeywords = useCallback(async () => {
-    if (!activeKeywordOrgId) {
+  const fetchKeywords = useCallback(async (orgId: string | null) => {
+    if (!orgId) {
       setKeywords([])
       return
     }
     setIsKeywordsLoading(true)
     try {
       const response = await apiClient.get<any>(
-        `/social-media/sentiment-posts/keywords?org_id=${encodeURIComponent(activeKeywordOrgId)}`,
+        `/social-media/sentiment-posts/keywords?org_id=${encodeURIComponent(orgId)}`,
         undefined,
         true,
       )
@@ -504,15 +504,20 @@ export default function SentimentAnalysisPage() {
     } finally {
       setIsKeywordsLoading(false)
     }
-  }, [activeKeywordOrgId, toast])
+  }, [toast])
 
   useEffect(() => {
     fetchPosts()
   }, [fetchPosts])
 
   useEffect(() => {
-    fetchKeywords()
-  }, [fetchKeywords])
+    fetchKeywords(activeKeywordOrgId)
+  }, [activeKeywordOrgId, fetchKeywords])
+
+  useEffect(() => {
+    if (!isCreateOpen) return
+    fetchKeywords(createOrgId)
+  }, [isCreateOpen, createOrgId, fetchKeywords])
 
   useEffect(() => {
     if (organizationFilter === "all" && scopedOrganizations.length === 1) {
