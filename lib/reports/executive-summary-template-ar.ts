@@ -85,7 +85,15 @@ export function buildExecutiveSummaryHtmlArabic(data: ExecutiveSummaryData): str
             box-sizing: border-box;
         }
         .cover-page { width: 210mm; height: 297mm; background: linear-gradient(135deg, #f8f9fc 0%, #f0f1f7 100%); position: relative; overflow: hidden; display: flex; flex-direction: column; justify-content: center; padding: 40px 40px 30px 40px; }
-        .cover-logo { position: absolute; top: 40px; right: 40px; width: 200px; height: auto; }
+        .cover-logo-wrap {
+          position: absolute; top: 40px; right: 40px; z-index: 11;
+          padding: 11px 15px;
+          background: linear-gradient(135deg, #160f39 0%, #2d2159 100%);
+          border-radius: 11px; line-height: 0;
+          -webkit-print-color-adjust: exact;
+          print-color-adjust: exact;
+        }
+        .cover-logo-wrap img { width: 200px; height: auto; display: block; vertical-align: top; }
         .cover-decorations { position: absolute; top: 0; left: 0; width: 70%; height: 100%; opacity: 1; pointer-events: none; transform: scaleX(-1); }
         .cover-shape { position: absolute; }
         .cover-shape-1 { width: 380px; height: 380px; top: 50px; right: -80px; background: linear-gradient(135deg, rgba(125, 95, 168, 0.08), rgba(54, 39, 102, 0.08)); border-radius: 30% 70% 70% 30% / 30% 30% 70% 70%; transform: rotate(25deg); }
@@ -157,7 +165,7 @@ export function buildExecutiveSummaryHtmlArabic(data: ExecutiveSummaryData): str
 </head>
 <body>
     <div class="cover-page">
-        <img src="${logoDataUri}" alt="CyberCube" class="cover-logo">
+        <div class="cover-logo-wrap"><img src="${logoDataUri}" alt="CyberCube"></div>
         <div class="cover-decorations">
             <div class="cover-shape cover-shape-1"></div>
             <div class="cover-shape cover-shape-2"></div>

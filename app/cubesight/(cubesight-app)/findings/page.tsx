@@ -293,7 +293,7 @@ export default function IssuesPage() {
   }, [scans])
 
   const filteredFindingRows = useMemo(() => {
-    return findingRows.filter((row) => {
+    const filtered = findingRows.filter((row) => {
       const { scan, findingInfo, cveLabels } = row
       const q = assetSearch.trim().toLowerCase()
       if (q) {
@@ -348,6 +348,7 @@ export default function IssuesPage() {
       }
       return true
     })
+    return filtered
   }, [findingRows, assetSearch, issueTypeFilter, exposureVectorFilter, severityFilter, statusFilter, assetTypeFilter, dateFrom, dateTo])
 
   const totalForPagination = filteredFindingRows.length
