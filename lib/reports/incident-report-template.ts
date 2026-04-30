@@ -99,7 +99,15 @@ export function buildIncidentReportHtml(data: IncidentReportData): string {
             background: linear-gradient(135deg, #f8f9fc 0%, #f0f1f7 100%);
             display: flex; flex-direction: column; justify-content: center;
         }
-        .cover-logo { position: absolute; top: 15mm; left: 20mm; width: 200px; height: auto; }
+        .cover-logo-wrap {
+            position: absolute; top: 15mm; left: 20mm; z-index: 11;
+            padding: 11px 15px;
+            background: linear-gradient(135deg, #160f39 0%, #2d2159 100%);
+            border-radius: 11px; line-height: 0;
+            -webkit-print-color-adjust: exact;
+            print-color-adjust: exact;
+        }
+        .cover-logo-wrap img { width: 200px; height: auto; display: block; vertical-align: top; }
 
         .cover-decorations { position: absolute; top: 0; right: 0; width: 60%; height: 100%; pointer-events: none; }
         .cover-shape-1 {
@@ -198,7 +206,7 @@ export function buildIncidentReportHtml(data: IncidentReportData): string {
 </head>
 <body>
     <div class="slide cover-slide">
-        <img src="${logoDataUri}" alt="CyberCube" class="cover-logo">
+        <div class="cover-logo-wrap"><img src="${logoDataUri}" alt="CyberCube"></div>
         <div class="cover-decorations">
             <div class="cover-shape-1"></div>
             <div class="cover-shape-2"></div>
