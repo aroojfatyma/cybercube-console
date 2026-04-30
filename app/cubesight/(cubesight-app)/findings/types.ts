@@ -66,6 +66,7 @@ export type Scan = {
   status: string
   findings: ScanFinding[] | null
   finding_score: string | null
+  severity?: string | null
   error: string | null
   /** Internal-only: "manual" when created via manual issue flow; not sent to client. */
   source?: string | null
