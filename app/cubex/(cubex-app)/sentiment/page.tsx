@@ -496,15 +496,20 @@ export default function SentimentAnalysisPage() {
     } catch (error) {
       console.error("Failed to fetch keywords", error)
       setKeywords([])
+      const errorMessage = error instanceof Error ? error.message : "Could not load keywords for selected organization."
+      const isForbiddenScope = /forbidden organization scope/i.test(errorMessage)
+      if (!isInternalUser && isForbiddenScope) {
+        return
+      }
       toast({
         title: "Keyword list unavailable",
-        description: error instanceof Error ? error.message : "Could not load keywords for selected organization.",
+        description: errorMessage,
         variant: "destructive",
       })
     } finally {
       setIsKeywordsLoading(false)
     }
-  }, [toast])
+  }, [isInternalUser, toast])
 
   useEffect(() => {
     fetchPosts()
@@ -518,6 +523,12 @@ export default function SentimentAnalysisPage() {
     if (!isCreateOpen) return
     fetchKeywords(createOrgId)
   }, [isCreateOpen, createOrgId, fetchKeywords])
+
+  useEffect(() => {
+    if (!isInternalUser && isCreateOpen) {
+      setIsCreateOpen(false)
+    }
+  }, [isInternalUser, isCreateOpen])
 
   useEffect(() => {
     if (organizationFilter === "all" && scopedOrganizations.length === 1) {
@@ -594,6 +605,14 @@ export default function SentimentAnalysisPage() {
   }
 
   const handleCreatePost = async () => {
+    if (!isInternalUser) {
+      toast({
+        title: "Access denied",
+        description: "Only internal users can create sentiment posts.",
+        variant: "destructive",
+      })
+      return
+    }
     if (!createOrgId) {
       toast({
         title: "Organization is required",
@@ -786,6 +805,14 @@ export default function SentimentAnalysisPage() {
   }
 
   const handleDeletePost = async () => {
+    if (!isInternalUser) {
+      toast({
+        title: "Access restricted",
+        description: "Only internal users can delete sentiment posts.",
+        variant: "destructive",
+      })
+      return
+    }
     if (!postPendingDelete) return
     setDeletingPostId(postPendingDelete.id)
     try {
@@ -831,10 +858,12 @@ export default function SentimentAnalysisPage() {
           </p>
         </div>
         <div className="flex items-center gap-2">
-          <Button size="sm" className="gap-2" onClick={() => setIsCreateOpen(true)} disabled={!createOrgId}>
-            <Plus className="h-4 w-4" />
-            Create Post
-          </Button>
+          {isInternalUser ? (
+            <Button size="sm" className="gap-2" onClick={() => setIsCreateOpen(true)} disabled={!createOrgId}>
+              <Plus className="h-4 w-4" />
+              Create Post
+            </Button>
+          ) : null}
           <Button
             size="sm"
             variant="outline"
@@ -1274,19 +1303,21 @@ export default function SentimentAnalysisPage() {
                               <Pencil className="h-4 w-4" />
                             </Button>
                           ) : null}
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            className="bg-transparent text-red-300 hover:bg-red-500/10 hover:text-red-200"
-                            onClick={() => setPostPendingDelete(post)}
-                            disabled={deletingPostId === post.id}
-                          >
-                            {deletingPostId === post.id ? (
-                              <Loader2 className="h-4 w-4 animate-spin" />
-                            ) : (
-                              <Trash2 className="h-4 w-4" />
-                            )}
-                          </Button>
+                          {isInternalUser ? (
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              className="bg-transparent text-red-300 hover:bg-red-500/10 hover:text-red-200"
+                              onClick={() => setPostPendingDelete(post)}
+                              disabled={deletingPostId === post.id}
+                            >
+                              {deletingPostId === post.id ? (
+                                <Loader2 className="h-4 w-4 animate-spin" />
+                              ) : (
+                                <Trash2 className="h-4 w-4" />
+                              )}
+                            </Button>
+                          ) : null}
                         </div>
                       </TableCell>
                     </TableRow>
@@ -1317,7 +1348,7 @@ export default function SentimentAnalysisPage() {
         </CardContent>
       </Card>
 
-      <Dialog open={isCreateOpen} onOpenChange={setIsCreateOpen}>
+      <Dialog open={isInternalUser && isCreateOpen} onOpenChange={setIsCreateOpen}>
         <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
           <DialogHeader>
             <DialogTitle>Create Sentiment Post</DialogTitle>
@@ -1657,7 +1688,7 @@ export default function SentimentAnalysisPage() {
       </Dialog>
 
       <AlertDialog
-        open={postPendingDelete !== null}
+        open={isInternalUser && postPendingDelete !== null}
         onOpenChange={(open) => {
           if (!open && !deletingPostId) {
             setPostPendingDelete(null)
