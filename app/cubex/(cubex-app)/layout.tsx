@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation"
 import { CubeXSidebar } from "@/components/cubex-sidebar"
 import { CubeXTopHeader } from "@/components/cubex-top-header"
 import { ThreatHubUIProvider } from "@/hooks/use-threat-hub-ui"
+import { useSidebarState } from "@/hooks/use-sidebar-state"
 import { useSubscriptionModuleAccess, hasPlatformAccess } from "@/hooks/use-subscription-module-access"
 import { usePermissions } from "@/hooks/use-permissions"
 import { apiClient } from "@/lib/api-client"
@@ -14,6 +15,7 @@ import { useAuth } from "@/contexts/auth-context"
 
 export default function CubeXClientLayout({ children }: { children: React.ReactNode }) {
   const router = useRouter()
+  const { open } = useSidebarState()
   const { isAuthenticated, isLoading: authLoading } = useAuth()
   const { isInternal } = usePermissions()
   const { allowedByProduct, isLoading: accessLoading } = useSubscriptionModuleAccess()
@@ -78,7 +80,13 @@ export default function CubeXClientLayout({ children }: { children: React.ReactN
     <ThreatHubUIProvider>
       <div className="flex min-h-screen">
         <CubeXSidebar />
-        <div className="md:ml-64 flex-1 w-full">
+        <div
+          className={
+            open
+              ? "min-w-0 flex-1 md:ml-64 md:w-[calc(100%-16rem)]"
+              : "min-w-0 flex-1 md:ml-16 md:w-[calc(100%-4rem)]"
+          }
+        >
           <CubeXTopHeader />
           <main className="p-4 sm:p-6">{children}</main>
         </div>
