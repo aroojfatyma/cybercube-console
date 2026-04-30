@@ -264,6 +264,7 @@ const issuesSlice = createSlice({
       const { id, severity } = action.payload
       const scan = state.scans.find((s) => s.id === id)
       if (scan) {
+        scan.severity = severity ?? undefined
         if (scan.issues_taxonomy) {
           scan.issues_taxonomy = { ...scan.issues_taxonomy, severity: severity ?? undefined }
         } else {

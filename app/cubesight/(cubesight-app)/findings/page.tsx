@@ -69,6 +69,26 @@ type FindingRow = {
   cveLabels: string[]
 }
 
+function toSeverityLabel(severity: string | null | undefined): string {
+  const raw = severity?.trim()
+  if (!raw) return ""
+  const normalized = raw.toLowerCase()
+  if (normalized === "critical") return "Critical"
+  if (normalized === "high") return "High"
+  if (normalized === "medium") return "Medium"
+  if (normalized === "low") return "Low"
+  if (normalized === "info" || normalized === "informational") return "Informational"
+  return raw.charAt(0).toUpperCase() + raw.slice(1).toLowerCase()
+}
+
+function getRowSeverity(row: FindingRow): string {
+  return toSeverityLabel(
+    row.scan.issues_taxonomy?.severity ??
+      row.findingInfo?.severity ??
+      row.scan.severity
+  )
+}
+
 function findingDetailHref(scanId: number, row: FindingRow): string {
   const params = new URLSearchParams()
   if (row.cveLabels.length > 0) params.set("cve_id", row.cveLabels[0]!)
@@ -314,7 +334,7 @@ export default function IssuesPage() {
         if (v !== exposureVectorFilter) return false
       }
       if (severityFilter !== "All") {
-        const s = (findingInfo?.severity ?? scan.issues_taxonomy?.severity ?? "").toLowerCase()
+        const s = getRowSeverity(row).toLowerCase()
         const want = severityFilter.toLowerCase()
         const norm = s === "info" ? "informational" : s
         const wantNorm = want === "info" ? "informational" : want
@@ -855,12 +875,7 @@ export default function IssuesPage() {
                             >
                               {canChangeSeverity ? (
                                 <Select
-                                  value={
-                                    (scan.issues_taxonomy?.severity?.toLowerCase() === "info"
-                                      ? "Informational"
-                                      : scan.issues_taxonomy?.severity) ||
-                                    ""
-                                  }
+                                  value={getRowSeverity(row)}
                                   onValueChange={(v) => handleSeverityChange(scan.id, v)}
                                   disabled={updatingSeverityScanId === scan.id}
                                 >
@@ -883,7 +898,7 @@ export default function IssuesPage() {
                                   </SelectContent>
                                 </Select>
                               ) : (
-                                getSeverityBadge(findingInfo?.severity ?? scan.issues_taxonomy?.severity) ?? (
+                                getSeverityBadge(getRowSeverity(row) || undefined) ?? (
                                   <Badge variant="outline">—</Badge>
                                 )
                               )}
