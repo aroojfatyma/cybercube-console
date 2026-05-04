@@ -59,6 +59,21 @@ const initialState: IssuesState = {
   profileUserType: null,
 }
 
+function normalizeCveIdForMatch(raw: string): string {
+  return raw.trim().toUpperCase()
+}
+
+function findingRecordMatchesCve(row: Record<string, unknown>, wantedUpper: string): boolean {
+  const top = row['cve_id']
+  if (typeof top === 'string' && normalizeCveIdForMatch(top) === wantedUpper) return true
+  const disc = row['disclosure']
+  if (typeof disc === 'object' && disc !== null && !Array.isArray(disc)) {
+    const id = (disc as Record<string, unknown>)['cve_id']
+    if (typeof id === 'string' && normalizeCveIdForMatch(id) === wantedUpper) return true
+  }
+  return false
+}
+
 /** Filter raw list by org; pass allowedOrgIds from component (subscription orgs or selected orgs). */
 function filterByOrgIds(list: unknown[], allowedOrgIds: string[]): Scan[] {
   if (!Array.isArray(list)) return []
@@ -281,6 +296,38 @@ const issuesSlice = createSlice({
         }
       }
     },
+    updateFindingSeverityByCve: (
+      state,
+      action: PayloadAction<{ id: number; cveId: string; severity: string | null }>
+    ) => {
+      const { id, cveId, severity } = action.payload
+      const wanted = normalizeCveIdForMatch(cveId)
+      if (!wanted) return
+      const scan = state.scans.find((s) => s.id === id)
+      if (!scan?.findings) return
+      const clear = severity == null || severity.trim() === ''
+      const sev = clear ? '' : severity!.trim()
+      for (const f of scan.findings) {
+        if (typeof f !== 'object' || f === null) continue
+        const row = f as Record<string, unknown>
+        if (!findingRecordMatchesCve(row, wanted)) continue
+        if (clear) {
+          delete row['severity']
+          const info = row['info']
+          if (typeof info === 'object' && info !== null && !Array.isArray(info)) {
+            delete (info as Record<string, unknown>)['severity']
+          }
+        } else {
+          row['severity'] = sev
+          const info = row['info']
+          if (typeof info === 'object' && info !== null && !Array.isArray(info)) {
+            (info as Record<string, unknown>)['severity'] = sev
+          } else {
+            row['info'] = { severity: sev }
+          }
+        }
+      }
+    },
   },
   extraReducers: (builder) => {
     builder
@@ -329,6 +376,7 @@ export const {
   removeScansByIds,
   setScansAndTotal,
   updateScanSeverity,
+  updateFindingSeverityByCve,
 } = issuesSlice.actions
 
 export default issuesSlice.reducer
