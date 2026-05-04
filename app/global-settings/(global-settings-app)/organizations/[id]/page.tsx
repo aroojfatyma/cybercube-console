@@ -156,7 +156,6 @@ export default function OrganizationDetailPage({ params }: { params: Promise<{ i
     { value: 'Domain', label: 'Domain' },
     { value: 'Hostname', label: 'Hostname' },
     { value: 'IP', label: 'IP' },
-    { value: 'IP-CVE', label: 'IP-CVE' },
     { value: 'Website', label: 'Website' },
   ]
   const findingsScanLabelByValue = Object.fromEntries(FINDINGS_SCAN_ASSET_OPTIONS.map((o) => [o.value, o.label]))
