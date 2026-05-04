@@ -1156,6 +1156,8 @@ export default function ThreatsHubPage() {
       (sourceFilter !== "all" && !supportsServerSourceFilter)
     )
 
+  const isBackendFilteredAllOrganizationsMode = isAllOrganizationsMode && isInternalUser
+
   const filteredIncidents = useMemo(() => {
     const normalizedQuery = debouncedGlobalSearchQuery.trim().toLowerCase()
     const selectedOrgIds = organizations
@@ -1195,7 +1197,7 @@ export default function ThreatsHubPage() {
       const matchesQuery =
         !normalizedQuery ||
         (
-          isAllOrganizationsMode && !allOrgSearchLooksLikeId
+          isBackendFilteredAllOrganizationsMode && !allOrgSearchLooksLikeId
             ? true
             : (
                 (incident.url && incident.url.toLowerCase().includes(normalizedQuery)) ||
@@ -1204,11 +1206,13 @@ export default function ThreatsHubPage() {
                 (incident.title && incident.title.toLowerCase().includes(normalizedQuery))
               )
         )
-      const matchesStatus = isAllOrganizationsMode || statusFilter === "all" || incident.status === statusFilter
-      const matchesSeverity = isAllOrganizationsMode || severityFilter === "all" || incident.severity === severityFilter
+      const matchesStatus =
+        isBackendFilteredAllOrganizationsMode || statusFilter === "all" || incident.status === statusFilter
+      const matchesSeverity =
+        isBackendFilteredAllOrganizationsMode || severityFilter === "all" || incident.severity === severityFilter
       const matchesType = typeFilter === "all" || incident.type === typeFilter
       const matchesSource =
-        isAllOrganizationsMode && supportsServerSourceFilter
+        isBackendFilteredAllOrganizationsMode && supportsServerSourceFilter
           ? true
           : sourceFilter === "all" || incident.source === sourceFilter
       const matchesPlatform =
@@ -1219,7 +1223,7 @@ export default function ThreatsHubPage() {
         selectedOrgIds.includes(incident.organizationId) ||
         selectedOrganizationNames.includes(incident.organizationName)
       const matchesDate =
-        isAllOrganizationsMode
+        isBackendFilteredAllOrganizationsMode
           ? true
           : dateFilterMode === "custom"
           ? hasValidIncidentDate &&
@@ -1259,7 +1263,7 @@ export default function ThreatsHubPage() {
     selectedOrganizations,
     selectedOrganizationNames,
     allOrgSearchLooksLikeId,
-    isAllOrganizationsMode,
+    isBackendFilteredAllOrganizationsMode,
     supportsServerSourceFilter,
   ])
 
