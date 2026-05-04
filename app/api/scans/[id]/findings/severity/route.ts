@@ -4,19 +4,9 @@ import { API_CONFIG } from '@/lib/api-config'
 const getScansBaseUrl = () =>
   (API_CONFIG as { scansApiBaseURL?: string }).scansApiBaseURL ?? 'http://13.49.137.39:3000'
 
-/** Remove internal-only fields (e.g. manual-creation indicator) so client never sees them. */
-function stripInternalScanFields<T extends Record<string, unknown>>(scan: T): T {
-  const { source: _source, ...rest } = scan
-  return rest as T
-}
-
-function isInternalRequest(request: NextRequest): boolean {
-  return request.headers.get('X-Internal-User') === 'true'
-}
-
 /**
  * Proxy PATCH /api/scans/[id]/findings/severity → jobs-server PATCH /scans/:id/findings/severity
- * Body: { cve_id: string, severity?: string | null }
+ * Body: { cve_id: string, severity: string } (CVE-specific severity update for findings rows).
  */
 export async function PATCH(
   request: NextRequest,
@@ -41,7 +31,7 @@ export async function PATCH(
   }
 
   const base = getScansBaseUrl()
-  const url = base.replace(/\/$/, '') + `/scans/${idNum}/findings/severity`
+  const url = `${base.replace(/\/$/, '')}/scans/${idNum}/findings/severity`
 
   try {
     const res = await fetch(url, {
@@ -51,7 +41,10 @@ export async function PATCH(
         Accept: 'application/json',
         ...(request.headers.get('Authorization') ? { Authorization: request.headers.get('Authorization')! } : {}),
       },
-      body: JSON.stringify({ cve_id: cveId, severity: body.severity ?? null }),
+      body: JSON.stringify({
+        cve_id: cveId,
+        severity: body.severity ?? null,
+      }),
       cache: 'no-store',
     })
     const data = await res.json().catch(() => ({}))
@@ -61,16 +54,9 @@ export async function PATCH(
         { status: res.status }
       )
     }
-    const includeInternalFields = isInternalRequest(request)
-    const dataForClient =
-      data && typeof data === 'object' && !Array.isArray(data)
-        ? includeInternalFields
-          ? data
-          : stripInternalScanFields(data as Record<string, unknown>)
-        : data
-    return NextResponse.json(dataForClient, { status: res.status })
+    return NextResponse.json(data, { status: res.status })
   } catch (err: unknown) {
-    console.error('[api/scans/[id]/findings/severity] PATCH proxy error:', err)
+    console.error('[api/scans/[id]/findings/severity] proxy error:', err)
     return NextResponse.json(
       { error: err instanceof Error ? err.message : 'Failed to update finding severity' },
       { status: 500 }
