@@ -22,6 +22,29 @@ function normalizeOrgIdQueryParam(raw: string): string | null {
   return parts.join(',')
 }
 
+const ALLOWED_SORT_BY = [
+  'id',
+  'createdAt',
+  'updatedAt',
+  'status',
+  'completedAt',
+  'startedAt',
+  'finding_score',
+] as const
+
+function normalizeSortByQueryParam(raw: string | null): string | null {
+  if (!raw) return null
+  const value = raw.trim()
+  return ALLOWED_SORT_BY.includes(value as (typeof ALLOWED_SORT_BY)[number]) ? value : null
+}
+
+function normalizeSortOrderQueryParam(raw: string | null): 'asc' | 'desc' | null {
+  if (!raw) return null
+  const value = raw.trim().toLowerCase()
+  if (value === 'asc' || value === 'desc') return value
+  return null
+}
+
 /** True when request is from an internal user (analyst); then we include source etc. */
 function isInternalRequest(request: NextRequest): boolean {
   return (
@@ -41,6 +64,8 @@ export async function GET(request: NextRequest) {
   const { searchParams } = request.nextUrl
   const orgIdRaw = searchParams.get('org_id') ?? ''
   const orgIdQuery = normalizeOrgIdQueryParam(orgIdRaw)
+  const sortByQuery = normalizeSortByQueryParam(searchParams.get('sort_by'))
+  const sortOrderQuery = normalizeSortOrderQueryParam(searchParams.get('sort_order'))
   const hasFindings =
     searchParams.get('has_findings') === 'true' || searchParams.get('has_findings') === '1'
 
@@ -58,6 +83,8 @@ export async function GET(request: NextRequest) {
   params.set('page', String(page))
   params.set('limit', String(limit))
   if (hasFindings) params.set('has_findings', 'true')
+  if (sortByQuery) params.set('sort_by', sortByQuery)
+  if (sortOrderQuery) params.set('sort_order', sortOrderQuery)
   const url = `${path}?${params.toString()}`
 
   try {
