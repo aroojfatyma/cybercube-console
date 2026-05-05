@@ -1119,7 +1119,7 @@ export default function SentimentAnalysisPage() {
                     <Bar dataKey="POSITIVE" stackId="sentiment" fill={SENTIMENT_COLORS.POSITIVE} radius={[6, 6, 0, 0]} />
                   </BarChart>
                 </ChartContainer>
-                <div className="flex w-full flex-wrap items-center justify-start gap-x-4 gap-y-1 text-left text-xs text-white/90">
+                <div className="flex w-full flex-wrap items-center justify-center gap-x-4 gap-y-1 text-xs text-white/90">
                   {(["NEGATIVE", "NEUTRAL", "POSITIVE"] as SentimentValue[]).map((key) => (
                     <span key={key} className="inline-flex items-center gap-1.5">
                       <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: SENTIMENT_COLORS[key] }} />

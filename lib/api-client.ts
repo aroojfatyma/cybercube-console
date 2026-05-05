@@ -704,6 +704,43 @@ class ApiClient {
     return { ...res, data: normalized.data, total: normalized.total }
   }
 
+  /** Fetch all pages for dashboards that derive sensitive aggregate metrics from the full API dataset. */
+  private async getCompleteAssetListWithTotal(endpoint: string, orgId?: string): Promise<ApiResponse<any[]>> {
+    const limit = 100
+    const firstQuery = this.assetListQuery(orgId, { page: 1, limit })
+    const firstResponse = await this.get<PaginatedAssetsResponse | any[]>(`${endpoint}${firstQuery}`, undefined, true)
+    if (firstResponse.error || firstResponse.data === undefined) return firstResponse as ApiResponse<any[]>
+
+    const firstPage = this.normalizeAssetListResponse(firstResponse.data)
+    const total = firstPage.total ?? firstPage.data.length
+    const totalPages = Math.ceil(total / limit)
+    if (totalPages <= 1) {
+      return { ...firstResponse, data: firstPage.data, total }
+    }
+
+    const remainingResponses = await Promise.all(
+      Array.from({ length: totalPages - 1 }, async (_, index) => {
+        const page = index + 2
+        const query = this.assetListQuery(orgId, { page, limit })
+        const response = await this.get<PaginatedAssetsResponse | any[]>(`${endpoint}${query}`, undefined, true)
+        if (response.error || response.data === undefined) {
+          return { error: response.error || `Failed to fetch page ${page}`, data: [] }
+        }
+        return { error: null, data: this.normalizeAssetListResponse(response.data).data }
+      }),
+    )
+    const failedPage = remainingResponses.find((page) => page.error)
+    if (failedPage?.error) {
+      return { ...firstResponse, data: undefined, error: failedPage.error } as ApiResponse<any[]>
+    }
+
+    return {
+      ...firstResponse,
+      data: [firstPage.data, ...remainingResponses.map((page) => page.data)].flat(),
+      total,
+    }
+  }
+
   /** Fetch a single page from any asset list endpoint. Query includes page & limit (e.g. page=2, limit=50). */
   async getAssetListPaginated(
     endpoint: string,
@@ -1057,7 +1094,7 @@ class ApiClient {
 
   // Technologies
   async getTechnologies(orgId?: string): Promise<ApiResponse<any[]>> {
-    return this.getAssetListWithTotal('/cs-technologies', orgId)
+    return this.getCompleteAssetListWithTotal('/cs-technologies', orgId)
   }
 
   async getTechnology(id: number): Promise<ApiResponse<any>> {
