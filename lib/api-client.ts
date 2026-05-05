@@ -93,6 +93,16 @@ export interface PaginatedAssetsResponse<T = any> {
   limit: number
 }
 
+export interface PaginatedApiResponse<T = any> {
+  data: T[]
+  total: number
+  page: number
+  limit: number
+  totalPages: number
+  hasNext: boolean
+  hasPrevious: boolean
+}
+
 // Performance optimization constants
 const REQUEST_TIMEOUT = 180000 // 3 minutes
 const MAX_RETRIES = 3
@@ -1132,6 +1142,114 @@ class ApiClient {
 
   async deleteDnsRecord(id: number): Promise<ApiResponse<void>> {
     return this.delete(`/cs-dns-records/${id}`)
+  }
+
+  // DNS Monitoring
+  async getDnsMonitors(params?: {
+    page?: number
+    limit?: number
+    domain?: string
+    healthStatus?: 'healthy' | 'warning' | 'error' | 'unknown'
+    resolutionMode?: 'recursive' | 'authoritative' | 'both'
+    isPaused?: boolean
+    organizationId?: number
+  }): Promise<ApiResponse<PaginatedApiResponse<any>>> {
+    const query = new URLSearchParams()
+    if (params?.page != null) query.set('page', String(params.page))
+    if (params?.limit != null) query.set('limit', String(params.limit))
+    if (params?.domain) query.set('domain', params.domain)
+    if (params?.healthStatus) query.set('healthStatus', params.healthStatus)
+    if (params?.resolutionMode) query.set('resolutionMode', params.resolutionMode)
+    if (params?.isPaused !== undefined) query.set('isPaused', String(params.isPaused))
+    if (params?.organizationId != null) query.set('organizationId', String(params.organizationId))
+    const qs = query.toString()
+    return this.get(`/dns-monitoring${qs ? `?${qs}` : ''}`, undefined, true)
+  }
+
+  async createDnsMonitor(payload: {
+    organizationId: number
+    domain: string
+    recordTypes: string[]
+    resolutionMode: 'recursive' | 'authoritative' | 'both'
+    resolvers?: string[]
+    intervalValue: number
+    intervalUnit: 'seconds' | 'minutes' | 'hours'
+    timeoutSeconds: number
+  }): Promise<ApiResponse<any>> {
+    return this.post('/dns-monitoring', payload, undefined, true)
+  }
+
+  async getDnsMonitor(id: number): Promise<ApiResponse<any>> {
+    return this.get(`/dns-monitoring/${id}`, undefined, true)
+  }
+
+  async getDnsMonitorState(id: number): Promise<ApiResponse<any>> {
+    return this.get(`/dns-monitoring/${id}/state`, undefined, true)
+  }
+
+  async updateDnsMonitor(
+    id: number,
+    payload: Partial<{
+      organizationId: number
+      domain: string
+      recordTypes: string[]
+      resolutionMode: 'recursive' | 'authoritative' | 'both'
+      resolvers: string[]
+      intervalValue: number
+      intervalUnit: 'seconds' | 'minutes' | 'hours'
+      timeoutSeconds: number
+    }>,
+  ): Promise<ApiResponse<any>> {
+    return this.patch(`/dns-monitoring/${id}`, payload, undefined, true)
+  }
+
+  async pauseDnsMonitor(id: number): Promise<ApiResponse<any>> {
+    return this.patch(`/dns-monitoring/${id}/pause`, {}, undefined, true)
+  }
+
+  async resumeDnsMonitor(id: number): Promise<ApiResponse<any>> {
+    return this.patch(`/dns-monitoring/${id}/resume`, {}, undefined, true)
+  }
+
+  async runDnsMonitorNow(id: number): Promise<ApiResponse<any>> {
+    return this.post(`/dns-monitoring/${id}/run`, {}, undefined, true)
+  }
+
+  async deleteDnsMonitor(id: number): Promise<ApiResponse<void>> {
+    return this.delete(`/dns-monitoring/${id}`, undefined, true)
+  }
+
+  async getDnsMonitorChecks(
+    id: number,
+    params?: { page?: number; limit?: number },
+  ): Promise<ApiResponse<PaginatedApiResponse<any>>> {
+    const query = new URLSearchParams()
+    if (params?.page != null) query.set('page', String(params.page))
+    if (params?.limit != null) query.set('limit', String(params.limit))
+    const qs = query.toString()
+    return this.get(`/dns-monitoring/${id}/checks${qs ? `?${qs}` : ''}`, undefined, true)
+  }
+
+  async getDnsMonitorChanges(
+    id: number,
+    params?: { page?: number; limit?: number },
+  ): Promise<ApiResponse<PaginatedApiResponse<any>>> {
+    const query = new URLSearchParams()
+    if (params?.page != null) query.set('page', String(params.page))
+    if (params?.limit != null) query.set('limit', String(params.limit))
+    const qs = query.toString()
+    return this.get(`/dns-monitoring/${id}/changes${qs ? `?${qs}` : ''}`, undefined, true)
+  }
+
+  async getDnsMonitorAlerts(
+    id: number,
+    params?: { page?: number; limit?: number },
+  ): Promise<ApiResponse<PaginatedApiResponse<any>>> {
+    const query = new URLSearchParams()
+    if (params?.page != null) query.set('page', String(params.page))
+    if (params?.limit != null) query.set('limit', String(params.limit))
+    const qs = query.toString()
+    return this.get(`/dns-monitoring/${id}/alerts${qs ? `?${qs}` : ''}`, undefined, true)
   }
 
   // Card BINs

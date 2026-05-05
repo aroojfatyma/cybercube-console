@@ -3,7 +3,7 @@ import { safeFetchWithAuth } from '@/lib/api-utils'
 
 export async function GET(request: NextRequest) {
   try {
-    // safeFetchWithAuth automatically uses getApiUrl() which routes to http://13.60.45.212
+    // safeFetchWithAuth automatically uses getApiUrl() which routes to http://13.60.42.156
     // Organizations endpoint doesn't require org_id (handled automatically by safeFetchWithAuth)
     const { data, status } = await safeFetchWithAuth(
       request,
@@ -33,7 +33,7 @@ export async function POST(request: NextRequest) {
     // Remove org_id from body if present (organizations endpoints should not include org_id)
     const { org_id, ...bodyWithoutOrgId } = body
 
-    // safeFetchWithAuth automatically uses getApiUrl() which routes to http://13.60.45.212
+    // safeFetchWithAuth automatically uses getApiUrl() which routes to http://13.60.42.156
     // Organizations endpoint doesn't require org_id (handled automatically by safeFetchWithAuth)
     const { data, status } = await safeFetchWithAuth(
       request,
