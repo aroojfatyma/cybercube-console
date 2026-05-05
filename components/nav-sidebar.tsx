@@ -216,11 +216,19 @@ const SidebarContent = memo(function SidebarContent({
       <nav className="flex-1 space-y-6 overflow-y-auto p-4 scrollbar-no-arrows">
         {navGroups
           .filter((group) =>
-            group.items.some((item) => isInternal || isModuleAllowed(allowedByProduct, EASM_PRODUCT, item.moduleKey ?? "")),
+            group.items.some(
+              (item) =>
+                isInternal ||
+                SOON_MODULE_KEYS.has(item.moduleKey) ||
+                isModuleAllowed(allowedByProduct, EASM_PRODUCT, item.moduleKey ?? ""),
+            ),
           )
           .map((group) => {
             const allowedItems = group.items.filter(
-              (item) => isInternal || isModuleAllowed(allowedByProduct, EASM_PRODUCT, item.moduleKey ?? ""),
+              (item) =>
+                isInternal ||
+                SOON_MODULE_KEYS.has(item.moduleKey) ||
+                isModuleAllowed(allowedByProduct, EASM_PRODUCT, item.moduleKey ?? ""),
             )
             return (
           <div key={group.title} className="space-y-2">
@@ -239,7 +247,10 @@ const SidebarContent = memo(function SidebarContent({
                 // Active = this item is the most specific match (longest href that matches pathname).
                 // Prevents e.g. /monitoring and /monitoring/emerging-risks both being active under Exposure Monitoring.
                 const visibleItems = navGroups.flatMap((g) => g.items).filter(
-                  (i) => isInternal || isModuleAllowed(allowedByProduct, EASM_PRODUCT, i.moduleKey ?? ""),
+                  (i) =>
+                    isInternal ||
+                    SOON_MODULE_KEYS.has(i.moduleKey) ||
+                    isModuleAllowed(allowedByProduct, EASM_PRODUCT, i.moduleKey ?? ""),
                 )
                 const matchingItem = pathname
                   ? visibleItems
