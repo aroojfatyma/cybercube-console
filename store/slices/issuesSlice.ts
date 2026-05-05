@@ -1,5 +1,6 @@
 import { createSlice, createAsyncThunk, PayloadAction } from '@reduxjs/toolkit'
 import type { Scan } from '@/app/cubesight/(cubesight-app)/findings/types'
+import { extractCveLabelsFromFinding } from '@/lib/cubesight-finding-cve'
 
 export type IssuesFilters = {
   assetSearch: string
@@ -78,6 +79,21 @@ function filterByOrgIds(list: unknown[], allowedOrgIds: string[]): Scan[] {
     const normalized = ids.map((v) => String(v).toLowerCase().trim())
     return normalized.some((id) => normalizedAllowed.has(id))
   }) as Scan[]
+}
+
+function findingMatchesCveId(raw: Record<string, unknown>, wantUpper: string): boolean {
+  if (!wantUpper) return false
+  for (const label of extractCveLabelsFromFinding(raw)) {
+    if (label.toUpperCase() === wantUpper) return true
+  }
+  const top = raw['cve_id']
+  if (typeof top === 'string' && top.trim().toUpperCase() === wantUpper) return true
+  const disc = raw['disclosure']
+  if (disc && typeof disc === 'object' && !Array.isArray(disc)) {
+    const cid = (disc as { cve_id?: unknown }).cve_id
+    if (typeof cid === 'string' && cid.trim().toUpperCase() === wantUpper) return true
+  }
+  return false
 }
 
 /** Fetch one page of scans from the API. */
@@ -281,6 +297,33 @@ const issuesSlice = createSlice({
         }
       }
     },
+    /** Jobs-server PATCH /scans/:id/findings/severity — updates findings for a CVE; does not change issues_taxonomy. */
+    updateScanCveFindingSeverity: (
+      state,
+      action: PayloadAction<{ id: number; cveId: string; severity: string | null }>
+    ) => {
+      const { id, cveId, severity } = action.payload
+      const want = cveId.trim().toUpperCase()
+      if (!want) return
+      const scan = state.scans.find((s) => s.id === id)
+      if (!scan || !Array.isArray(scan.findings)) return
+      const next = severity?.trim() || undefined
+      let any = false
+      for (const f of scan.findings) {
+        const raw = f as Record<string, unknown>
+        if (!findingMatchesCveId(raw, want)) continue
+        any = true
+        const info = raw['info']
+        if (info && typeof info === 'object' && !Array.isArray(info)) {
+          ;(info as Record<string, unknown>)['severity'] = next ?? null
+        } else {
+          raw['info'] = { severity: next ?? null }
+        }
+        if (next) raw['severity'] = next
+        else delete raw['severity']
+      }
+      if (any && next) scan.severity = next
+    },
   },
   extraReducers: (builder) => {
     builder
@@ -329,6 +372,7 @@ export const {
   removeScansByIds,
   setScansAndTotal,
   updateScanSeverity,
+  updateScanCveFindingSeverity,
 } = issuesSlice.actions
 
 export default issuesSlice.reducer

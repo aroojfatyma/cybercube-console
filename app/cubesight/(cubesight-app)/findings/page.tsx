@@ -46,6 +46,7 @@ import {
   removeScansByIds,
   setScansAndTotal,
   updateScanSeverity,
+  updateScanCveFindingSeverity,
 } from "@/store/slices/issuesSlice"
 import { store } from "@/store"
 import { cn } from "@/lib/utils"
@@ -83,10 +84,25 @@ function toSeverityLabel(severity: string | null | undefined): string {
 
 function getRowSeverity(row: FindingRow): string {
   return toSeverityLabel(
-    row.scan.issues_taxonomy?.severity ??
-      row.findingInfo?.severity ??
-      row.scan.severity
+    row.findingInfo?.severity ??
+      row.scan.severity ??
+      row.scan.issues_taxonomy?.severity
   )
+}
+
+/** CVE id for jobs-server PATCH /scans/:id/findings/severity (first match on this row). */
+function getRowCveId(row: FindingRow): string | null {
+  if (row.cveLabels.length > 0) return row.cveLabels[0]!
+  const raw = row.rawFinding
+  if (!raw) return null
+  const top = raw["cve_id"]
+  if (typeof top === "string" && top.trim()) return top.trim()
+  const disc = raw["disclosure"]
+  if (disc && typeof disc === "object" && !Array.isArray(disc)) {
+    const cid = (disc as { cve_id?: unknown }).cve_id
+    if (typeof cid === "string" && cid.trim()) return cid.trim()
+  }
+  return null
 }
 
 function findingDetailHref(scanId: number, row: FindingRow): string {
@@ -410,21 +426,35 @@ export default function IssuesPage() {
   const [updatingSeverityScanId, setUpdatingSeverityScanId] = useState<number | null>(null)
 
   const handleSeverityChange = useCallback(
-    async (scanId: number, newSeverity: string) => {
+    async (scanId: number, newSeverity: string, cveId?: string | null) => {
       if (!isInternalUser) return
       setUpdatingSeverityScanId(scanId)
       try {
-        const res = await fetch(`/api/scans/${scanId}`, {
-          method: "PATCH",
-          headers: { "Content-Type": "application/json", Accept: "application/json" },
-          body: JSON.stringify({ severity: newSeverity || null }),
-        })
+        const cve = cveId?.trim() || ""
+        const res = await fetch(
+          cve
+            ? `/api/scans/${scanId}/findings/severity`
+            : `/api/scans/${scanId}`,
+          {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json", Accept: "application/json" },
+            body: JSON.stringify(
+              cve
+                ? { cve_id: cve, severity: newSeverity || null }
+                : { severity: newSeverity || null }
+            ),
+          }
+        )
         const data = await res.json().catch(() => ({}))
         if (!res.ok) {
           toast.error(data?.error ?? "Failed to update severity")
           return
         }
-        dispatch(updateScanSeverity({ id: scanId, severity: newSeverity || null }))
+        if (cve) {
+          dispatch(updateScanCveFindingSeverity({ id: scanId, cveId: cve, severity: newSeverity || null }))
+        } else {
+          dispatch(updateScanSeverity({ id: scanId, severity: newSeverity || null }))
+        }
         toast.success("Severity updated")
       } catch (err) {
         toast.error(err instanceof Error ? err.message : "Failed to update severity")
@@ -876,7 +906,7 @@ export default function IssuesPage() {
                               {canChangeSeverity ? (
                                 <Select
                                   value={getRowSeverity(row)}
-                                  onValueChange={(v) => handleSeverityChange(scan.id, v)}
+                                  onValueChange={(v) => handleSeverityChange(scan.id, v, getRowCveId(row))}
                                   disabled={updatingSeverityScanId === scan.id}
                                 >
                                   <SelectTrigger className="h-8 w-[120px] border-muted-foreground/30 bg-background">

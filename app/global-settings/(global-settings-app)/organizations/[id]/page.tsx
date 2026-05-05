@@ -88,11 +88,13 @@ export default function OrganizationDetailPage({ params }: { params: Promise<{ i
   const [scanFrequency, setScanFrequency] = useState("daily")
   const [findingsScanFrequency, setFindingsScanFrequency] = useState("daily")
   const [ipCveScanFrequency, setIpCveScanFrequency] = useState("daily")
+  const [portIssuesScanFrequency, setPortIssuesScanFrequency] = useState("daily")
   const [findingsScanAssetInputs, setFindingsScanAssetInputs] = useState<string[]>(["Domain"])
   const [findingsScanStatus, setFindingsScanStatus] = useState<string | null>(null)
   const [isScanning, setIsScanning] = useState(false)
   const [isFindingsScanning, setIsFindingsScanning] = useState(false)
   const [isIpCveScanning, setIsIpCveScanning] = useState(false)
+  const [isPortIssuesScanning, setIsPortIssuesScanning] = useState(false)
   const [scanAssets, setScanAssets] = useState<{
     domains: any[]
     certificates: any[]
@@ -154,7 +156,6 @@ export default function OrganizationDetailPage({ params }: { params: Promise<{ i
     { value: 'Domain', label: 'Domain' },
     { value: 'Hostname', label: 'Hostname' },
     { value: 'IP', label: 'IP' },
-    { value: 'IP-CVE', label: 'IP-CVE' },
     { value: 'Website', label: 'Website' },
   ]
   const findingsScanLabelByValue = Object.fromEntries(FINDINGS_SCAN_ASSET_OPTIONS.map((o) => [o.value, o.label]))
@@ -1687,6 +1688,149 @@ export default function OrganizationDetailPage({ params }: { params: Promise<{ i
                       <>
                         <Scan className="mr-2 h-4 w-4" />
                         Start IP-CVE Scan
+                      </>
+                    )}
+                  </Button>
+                </div>
+              )}
+            </CardContent>
+          </Card>
+
+          {/* Port Issues initial scan */}
+          <Card>
+            <CardHeader>
+              <CardTitle>Port Issues – Initial Scan</CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              <div className="space-y-2">
+                <Label htmlFor="portIssuesScanFrequency">Frequency</Label>
+                {canEditOrganization ? (
+                  <Select value={portIssuesScanFrequency} onValueChange={setPortIssuesScanFrequency}>
+                    <SelectTrigger id="portIssuesScanFrequency" className="w-full md:w-[300px]">
+                      <SelectValue placeholder="Select frequency" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="hourly">Hourly</SelectItem>
+                      <SelectItem value="daily">Daily</SelectItem>
+                      <SelectItem value="weekly">Weekly</SelectItem>
+                      <SelectItem value="monthly">Monthly</SelectItem>
+                    </SelectContent>
+                  </Select>
+                ) : (
+                  <p className="text-sm text-muted-foreground capitalize">{portIssuesScanFrequency}</p>
+                )}
+                <p className="text-xs text-muted-foreground">
+                  Starts a passive port issues job for all organization IPs. Polls job status until completion (same as IP-CVE scan).
+                </p>
+              </div>
+              {canEditOrganization && (
+                <div className="pt-4">
+                  <Button
+                    onClick={async () => {
+                      if (!resolvedParams?.id) {
+                        toast.error('Organization ID not found')
+                        return
+                      }
+                      const orgId = getOrgIdFromOrganization(organization) || resolvedParams.id
+                      if (!orgId) {
+                        toast.error('Organization ID not found')
+                        return
+                      }
+                      const numericOrgId = typeof organization?.id === 'number' ? organization.id : Number(resolvedParams.id)
+                      if (!numericOrgId || Number.isNaN(numericOrgId)) {
+                        toast.error('Organization ID must be numeric for Port Issues scan.')
+                        return
+                      }
+                      setIsPortIssuesScanning(true)
+                      try {
+                        const token =
+                          typeof window !== 'undefined'
+                            ? localStorage.getItem('cybercube_token') || localStorage.getItem('cyber_cube_auth_token')
+                            : null
+                        const runRes = await fetch('/api/scans/port-issues-offline/by-organization', {
+                          method: 'POST',
+                          headers: {
+                            'Content-Type': 'application/json',
+                            ...(token ? { Authorization: `Bearer ${token}` } : {}),
+                          },
+                          body: JSON.stringify({ organization_id: numericOrgId }),
+                        })
+                        const data = await runRes.json().catch(() => ({}))
+                        if (!runRes.ok) {
+                          toast.error(data?.error ?? data?.message ?? 'Port Issues scan failed')
+                          return
+                        }
+                        const jobId = data?.jobId ?? data?.job_id ?? data?.id
+                        if (!jobId) {
+                          toast.warning('No job ID returned from Port Issues scan.')
+                          return
+                        }
+                        const scanToastId = toast.loading('Port Issues scan running…', {
+                          duration: Number.POSITIVE_INFINITY,
+                          description: (
+                            <div className="mt-2 w-full">
+                              <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted">
+                                <div
+                                  className="h-full rounded-full bg-primary"
+                                  style={{
+                                    width: '40%',
+                                    animation: 'scan-running-bar 1.5s ease-in-out infinite',
+                                  }}
+                                />
+                              </div>
+                            </div>
+                          ),
+                        })
+                        let pollAttempts = 0
+                        const maxPollAttempts = 180
+                        let jobFailed = false
+                        while (pollAttempts < maxPollAttempts) {
+                          await new Promise((r) => setTimeout(r, 10000))
+                          try {
+                            const jobRes = await fetch(`/api/scans/jobs/${encodeURIComponent(jobId)}`, {
+                              method: 'GET',
+                              headers: { Accept: 'application/json', 'Cache-Control': 'no-cache', Pragma: 'no-cache' },
+                              cache: 'no-store',
+                            })
+                            if (!jobRes.ok) continue
+                            const jobData = await jobRes.json()
+                            const raw = jobData?.status ?? jobData?.state ?? jobData?.job?.status ?? 'pending'
+                            const normalized = String(raw).toLowerCase()
+                            if (normalized === 'completed' || normalized === 'complete' || normalized === 'success') {
+                              toast.dismiss(scanToastId)
+                              toast.success('Port Issues scan completed.')
+                              break
+                            }
+                            if (normalized === 'failed' || normalized === 'error') {
+                              toast.dismiss(scanToastId)
+                              toast.error(jobData?.message ?? jobData?.error ?? `Port Issues scan failed: ${raw}`)
+                              jobFailed = true
+                              break
+                            }
+                          } catch {
+                            /* continue polling */
+                          }
+                          pollAttempts++
+                        }
+                        if (pollAttempts >= maxPollAttempts && !jobFailed) {
+                          toast.dismiss(scanToastId)
+                          toast.warning('Port Issues scan still in progress. Check jobs API for status.')
+                        }
+                      } catch (err: any) {
+                        toast.error(err?.message ?? 'Failed to initiate Port Issues scan')
+                      } finally {
+                        setIsPortIssuesScanning(false)
+                      }
+                    }}
+                    disabled={isPortIssuesScanning}
+                    className="w-full sm:w-auto"
+                  >
+                    {isPortIssuesScanning ? (
+                      'Scanning…'
+                    ) : (
+                      <>
+                        <Scan className="mr-2 h-4 w-4" />
+                        Start Port Issues Scan
                       </>
                     )}
                   </Button>
