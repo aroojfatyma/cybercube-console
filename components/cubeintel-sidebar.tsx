@@ -17,6 +17,7 @@ import {
   Users,
   FlaskConical,
   Search,
+  KeyRound,
 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { useSidebarState } from "@/hooks/use-sidebar-state"
@@ -78,6 +79,7 @@ const navGroups = [
   {
     title: "Settings",
     items: [
+      { icon: KeyRound, label: "API Keys", href: "/cubeintel/api-keys", moduleKey: "taxii_stix_api" },
       { icon: Plug, label: "Integrations", href: "/cubeintel/integrations", moduleKey: "integrations" },
     ],
   },

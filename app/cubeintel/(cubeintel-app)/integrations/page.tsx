@@ -1,22 +1,29 @@
 "use client"
 
-import { useState } from "react"
+import { useEffect, useMemo, useState } from "react"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
 import { CubeIntelPageHeader } from "@/components/cubeintel-page-header"
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip"
 
-const sampleCode = `POST https://taxii.cybercube.local/collections
-Authorization: Bearer YOUR_TOKEN
-Content-Type: application/taxii+json
-
-{
-  "type": "collection",
-  "title": "Threat Intel Feed"
-}`
-
 export default function IntegrationsPage() {
   const [copied, setCopied] = useState(false)
+  const [appOrigin, setAppOrigin] = useState("")
+
+  useEffect(() => {
+    setAppOrigin(window.location.origin)
+  }, [])
+
+  const sampleCode = useMemo(() => {
+    const baseUrl = appOrigin || "https://<your-console-domain>"
+    return `GET ${baseUrl}/taxii2/collections/
+Authorization: Bearer YOUR_TAXII_KEY
+Accept: application/taxii+json;version=2.1
+
+GET ${baseUrl}/taxii2/collections/<collection-id>/objects/?limit=100
+Authorization: Bearer YOUR_TAXII_KEY
+Accept: application/taxii+json;version=2.1`
+  }, [appOrigin])
 
   const handleCopy = async () => {
     await navigator.clipboard.writeText(sampleCode)
@@ -28,7 +35,7 @@ export default function IntegrationsPage() {
     <div className="space-y-6">
       <CubeIntelPageHeader
         title="Integrations (TAXII / STIX)"
-        description="Use the code snippet below to connect external collectors."
+        description="Use a TAXII API key to connect external CTI collectors and SIEM tools."
       />
 
       <Card>

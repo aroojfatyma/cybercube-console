@@ -56,8 +56,10 @@ export function requireAuth(request: NextRequest) {
 }
 
 type RequestUserProfile = {
+  id?: string | number
   userType?: string
   role?: string
+  subscriptionId?: number
 }
 
 /**
