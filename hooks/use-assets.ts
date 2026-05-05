@@ -225,16 +225,16 @@ export function useAssets<T = any>(options: UseAssetsOptions): UseAssetsReturn<T
     setError(cachedError)
   }, [cachedError])
 
-  const fetchData = useCallback(async () => {
+  const fetchData = useCallback(async (force = false) => {
     if (!enabled) return
 
     // Check if we have valid cached data
-    if (isCacheValid && cachedData) {
+    if (!force && isCacheValid && cachedData) {
       return // Use cached data, no need to fetch
     }
 
     // Prevent duplicate concurrent requests using Redux state
-    if (isPending) {
+    if (!force && isPending) {
       return // Already fetching, skip
     }
     dispatch(setAssetsLoading({ assetType, loading: true, orgIds: selectedOrgIds }))
@@ -320,7 +320,7 @@ export function useAssets<T = any>(options: UseAssetsOptions): UseAssetsReturn<T
       if (response.data) {
         // Invalidate cache and refresh the list
         dispatch(invalidateCache({ assetType, orgIds: selectedOrgIds }))
-        await fetchData()
+        await fetchData(true)
         return response.data as T
       }
 
@@ -350,7 +350,7 @@ export function useAssets<T = any>(options: UseAssetsOptions): UseAssetsReturn<T
       if (response.data) {
         // Invalidate cache and refresh the list
         dispatch(invalidateCache({ assetType, orgIds: selectedOrgIds }))
-        await fetchData()
+        await fetchData(true)
         return response.data as T
       }
 
@@ -379,7 +379,7 @@ export function useAssets<T = any>(options: UseAssetsOptions): UseAssetsReturn<T
 
       // Invalidate cache and refresh the list
       dispatch(invalidateCache({ assetType, orgIds: selectedOrgIds }))
-      await fetchData()
+      await fetchData(true)
       return true
     } catch (err: any) {
       setError(err.message || "Failed to delete asset")
@@ -421,7 +421,7 @@ export function useAssets<T = any>(options: UseAssetsOptions): UseAssetsReturn<T
     total,
     loading,
     error,
-    refetch: fetchData,
+    refetch: () => fetchData(true),
     create,
     update,
     remove,

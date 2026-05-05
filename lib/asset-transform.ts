@@ -840,6 +840,7 @@ function transformTechnology(asset: ApiAsset, baseRow: AssetRow): AssetRow {
   const productVersion = asset.product_version || asset.version || ""
   const vendor = asset.vendor || ""
   const category = asset.category || ""
+  const lastSeen = asset.last_seen || asset.updated_date || ""
   
   return {
     ...baseRow,
@@ -855,8 +856,9 @@ function transformTechnology(asset: ApiAsset, baseRow: AssetRow): AssetRow {
     hostnames: hostnames,
     assetId: asset.asset_id?.toString() || "",
     assetType: asset.asset_type || "",
-    coverage: asset.coverage || "Widespread",
-    stack: category || "Backend",
+    coverage: asset.coverage || "",
+    stack: category || "",
+    lastSeen,
     detail: {
       ...baseRow.detail,
       metadata: [
@@ -873,7 +875,7 @@ function transformTechnology(asset: ApiAsset, baseRow: AssetRow): AssetRow {
       ],
       timeline: [
         { label: "Discovered", value: asset.first_seen?.split("T")[0] || "-" },
-        { label: "Last Seen", value: asset.last_seen?.split("T")[0] || "-" },
+        { label: "Last Seen", value: lastSeen ? lastSeen.split("T")[0] : "-" },
       ],
     },
   }
