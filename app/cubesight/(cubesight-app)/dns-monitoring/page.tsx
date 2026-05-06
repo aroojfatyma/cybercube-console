@@ -717,10 +717,6 @@ export default function DNSMonitoringPage() {
                   >
                     {editingMonitorId ? "Create another monitor" : "Create monitor"}
                   </Button>
-                  <Button type="button" variant="outline" className="cursor-pointer" onClick={() => void refresh(true)} disabled={loading}>
-                    <RefreshCcw className={`mr-2 h-4 w-4 ${loading ? "animate-spin" : ""}`} />
-                    {loading ? "Refreshing..." : "Refresh data"}
-                  </Button>
                 </div>
               </div>
 
