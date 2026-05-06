@@ -12,6 +12,7 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+import { Skeleton } from "@/components/ui/skeleton"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import {
   Activity,
@@ -221,13 +222,6 @@ export default function DNSMonitoringPage() {
     setAlertsMap({})
     void refresh(true)
   }, [selectedOrganizations, refresh])
-
-  useEffect(() => {
-    const timer = window.setInterval(() => {
-      void refresh(true)
-    }, 30000)
-    return () => window.clearInterval(timer)
-  }, [refresh])
 
   const fetchMonitorLiveData = useCallback(async (monitorId: number, forceFresh = false) => {
     if (!hasSingleOrganizationSelection) return
@@ -548,22 +542,31 @@ export default function DNSMonitoringPage() {
                   >
                     {editingMonitorId ? "Create another monitor" : "Create monitor"}
                   </Button>
-                  <Button type="button" variant="outline" className="cursor-pointer" onClick={() => void refresh(true)}>
-                    <RefreshCcw className="mr-2 h-4 w-4" />
-                    Refresh data
+                  <Button type="button" variant="outline" className="cursor-pointer" onClick={() => void refresh(true)} disabled={loading}>
+                    <RefreshCcw className={`mr-2 h-4 w-4 ${loading ? "animate-spin" : ""}`} />
+                    {loading ? "Refreshing..." : "Refresh data"}
                   </Button>
                 </div>
               </div>
 
               <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-6">
-                {dashboardStats.map((item) => (
-                  <Card key={item.label}>
-                    <CardContent className="pt-5">
-                      <p className="text-xs text-muted-foreground">{item.label}</p>
-                      <p className="mt-1 text-xl font-semibold">{item.value}</p>
-                    </CardContent>
-                  </Card>
-                ))}
+                {loading
+                  ? Array.from({ length: 6 }).map((_, index) => (
+                      <Card key={`stats-loader-${index}`}>
+                        <CardContent className="space-y-2 pt-5">
+                          <Skeleton className="h-3 w-20" />
+                          <Skeleton className="h-6 w-16" />
+                        </CardContent>
+                      </Card>
+                    ))
+                  : dashboardStats.map((item) => (
+                      <Card key={item.label}>
+                        <CardContent className="pt-5">
+                          <p className="text-xs text-muted-foreground">{item.label}</p>
+                          <p className="mt-1 text-xl font-semibold">{item.value}</p>
+                        </CardContent>
+                      </Card>
+                    ))}
               </div>
             </section>
 
@@ -609,12 +612,55 @@ export default function DNSMonitoringPage() {
               </Card>
 
               {loading ? (
-                <Card>
-                  <CardContent className="flex items-center gap-2 pt-6 text-sm text-muted-foreground">
-                    <Loader2 className="h-4 w-4 animate-spin" />
-                    Loading DNS monitors...
-                  </CardContent>
-                </Card>
+                <div className="grid gap-4 xl:grid-cols-[320px_minmax(0,1fr)]">
+                  <Card>
+                    <CardHeader className="pb-3">
+                      <Skeleton className="h-5 w-36" />
+                      <Skeleton className="h-3 w-52" />
+                    </CardHeader>
+                    <CardContent className="space-y-2">
+                      {Array.from({ length: 6 }).map((_, index) => (
+                        <div key={`registry-loader-${index}`} className="rounded-lg border px-3 py-2">
+                          <Skeleton className="h-4 w-40" />
+                          <Skeleton className="mt-2 h-3 w-52" />
+                        </div>
+                      ))}
+                    </CardContent>
+                  </Card>
+
+                  <Card>
+                    <CardHeader className="space-y-3 border-b">
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="space-y-2">
+                          <Skeleton className="h-6 w-48" />
+                          <Skeleton className="h-3 w-64" />
+                        </div>
+                        <Skeleton className="h-6 w-20" />
+                      </div>
+                      <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-5">
+                        {Array.from({ length: 5 }).map((_, idx) => (
+                          <div key={`meta-loader-${idx}`} className="rounded-md border px-3 py-2">
+                            <Skeleton className="h-3 w-16" />
+                            <Skeleton className="mt-2 h-4 w-20" />
+                          </div>
+                        ))}
+                      </div>
+                    </CardHeader>
+                    <CardContent className="grid gap-3 pt-4 xl:grid-cols-3">
+                      {Array.from({ length: 3 }).map((_, colIdx) => (
+                        <div key={`panel-loader-${colIdx}`} className="space-y-2 rounded-md border p-3">
+                          <Skeleton className="h-3 w-24" />
+                          {Array.from({ length: 3 }).map((__, rowIdx) => (
+                            <div key={`panel-loader-${colIdx}-${rowIdx}`} className="rounded-md border px-2 py-2">
+                              <Skeleton className="h-3 w-28" />
+                              <Skeleton className="mt-2 h-3 w-full" />
+                            </div>
+                          ))}
+                        </div>
+                      ))}
+                    </CardContent>
+                  </Card>
+                </div>
               ) : null}
 
               {!loading && filtered.length === 0 ? (
