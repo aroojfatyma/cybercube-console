@@ -1,6 +1,6 @@
 "use client"
 
-import { useCallback, useEffect, useMemo, useState } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
@@ -27,6 +27,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { Textarea } from "@/components/ui/textarea"
 import {
+  Area,
+  AreaChart,
   Bar,
   BarChart,
   CartesianGrid,
@@ -75,6 +77,12 @@ type ApiListResponse<T> = {
   limit?: number
 }
 
+type MentionsTrendPoint = {
+  date: string
+  label: string
+  mentions: number
+}
+
 const PLATFORM_OPTIONS: { label: string; value: PlatformValue }[] = [
   { label: "X", value: "X" },
   { label: "Facebook", value: "FACEBOOK" },
@@ -98,6 +106,10 @@ const RISK_LEVEL_OPTIONS: { label: string; value: RiskLevelValue }[] = [
 ]
 
 const DEFAULT_PAGE_SIZE = 10
+const ANALYTICS_PAGE_SIZE = 100
+const MAX_ANALYTICS_RECORDS = 5000
+const MENTIONS_CHART_COLOR = "#A78BFA"
+const MENTIONS_CHART_FILL = "#7C3AED"
 const SENTIMENT_COLORS: Record<SentimentValue, string> = {
   NEGATIVE: "#9257c9",
   NEUTRAL: "#7C5BC8",
@@ -137,6 +149,28 @@ function formatDateOnly(value: string | undefined): string {
   return parsed.toISOString().slice(0, 10)
 }
 
+function formatTrendDateLabel(value: string): string {
+  const parsed = new Date(`${value}T00:00:00`)
+  if (Number.isNaN(parsed.getTime())) return value
+  return new Intl.DateTimeFormat("en", { day: "numeric", month: "short" }).format(parsed)
+}
+
+function buildDateRange(startDate: string, endDate: string): string[] {
+  if (!startDate || !endDate) return []
+  const start = new Date(`${startDate}T00:00:00`)
+  const end = new Date(`${endDate}T00:00:00`)
+  if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime()) || start > end) return []
+
+  const dates: string[] = []
+  const cursor = new Date(start)
+  while (cursor <= end) {
+    if (dates.length >= 120) return []
+    dates.push(cursor.toISOString().slice(0, 10))
+    cursor.setDate(cursor.getDate() + 1)
+  }
+  return dates
+}
+
 function normalizeSentimentPost(item: any, organizationLookup: Record<string, string>): SentimentPost {
   const orgId = String(item?.org_id ?? item?.organization?.org_id ?? "")
   const organizationName =
@@ -168,9 +202,13 @@ export default function SentimentAnalysisPage() {
   const { organizations, selectedOrganizationId } = useOrganizations()
   const { selectedOrganizations } = useThreatHubUI()
   const { isInternalUser } = useCurrentUserProfile()
+  const postsFetchIdRef = useRef(0)
+  const analyticsFetchIdRef = useRef(0)
   const [posts, setPosts] = useState<SentimentPost[]>([])
+  const [analyticsPosts, setAnalyticsPosts] = useState<SentimentPost[]>([])
   const [totalRecords, setTotalRecords] = useState(0)
   const [isLoading, setIsLoading] = useState(false)
+  const [isAnalyticsLoading, setIsAnalyticsLoading] = useState(false)
   const [isExporting, setIsExporting] = useState(false)
   const [deletingPostId, setDeletingPostId] = useState<string | null>(null)
   const [postPendingDelete, setPostPendingDelete] = useState<SentimentPost | null>(null)
@@ -242,6 +280,10 @@ export default function SentimentAnalysisPage() {
   }, [organizations, selectedOrganizations])
 
   const scopedOrgIds = useMemo(() => scopedOrganizations.map((org) => org.id), [scopedOrganizations])
+  const selectedOrganizationScopeKey = useMemo(
+    () => selectedOrganizations.slice().sort((a, b) => a - b).join(","),
+    [selectedOrganizations],
+  )
 
   const specificallySelectedOrgs = useMemo(
     () => organizations.filter((org) => matchesSelectedOrganization(org, selectedOrganizations)),
@@ -260,19 +302,20 @@ export default function SentimentAnalysisPage() {
   }, [organizationFilter, scopedOrgIds, selectedOrganizationId])
 
   const totalPages = useMemo(() => Math.max(1, Math.ceil(totalRecords / limit)), [limit, totalRecords])
+  const isSummaryLoading = isLoading || isAnalyticsLoading
 
   const sentimentCounts = useMemo(() => {
     const base = { NEGATIVE: 0, NEUTRAL: 0, POSITIVE: 0 }
-    posts.forEach((post) => {
+    analyticsPosts.forEach((post) => {
       if (post.sentiment in base) {
         base[post.sentiment as keyof typeof base] += 1
       }
     })
     return base
-  }, [posts])
+  }, [analyticsPosts])
 
   const sentimentRatioData = useMemo(() => {
-    const total = posts.length
+    const total = analyticsPosts.length
     if (total === 0) return []
     return (Object.keys(sentimentCounts) as SentimentValue[]).map((key) => ({
       name: formatEnumLabel(key),
@@ -281,31 +324,31 @@ export default function SentimentAnalysisPage() {
       percentage: Math.round(((sentimentCounts[key] ?? 0) / total) * 100),
       fill: SENTIMENT_COLORS[key],
     }))
-  }, [posts.length, sentimentCounts])
+  }, [analyticsPosts.length, sentimentCounts])
 
   const riskRatioData = useMemo(() => {
-    if (posts.length === 0) return []
+    if (analyticsPosts.length === 0) return []
     const counts: Record<RiskLevelValue, number> = {
       HIGH: 0,
       MEDIUM: 0,
       LOW: 0,
       INFORMATIONAL: 0,
     }
-    posts.forEach((post) => {
+    analyticsPosts.forEach((post) => {
       counts[post.riskLevel] += 1
     })
     return (Object.keys(counts) as RiskLevelValue[]).map((key) => ({
       name: formatEnumLabel(key),
       key,
       value: counts[key],
-      percentage: Math.round((counts[key] / posts.length) * 100),
+      percentage: Math.round((counts[key] / analyticsPosts.length) * 100),
       fill: RISK_COLORS[key],
     }))
-  }, [posts])
+  }, [analyticsPosts])
 
   const sentimentByPlatformData = useMemo(() => {
     const grouped: Record<string, { NEGATIVE: number; NEUTRAL: number; POSITIVE: number }> = {}
-    posts.forEach((post) => {
+    analyticsPosts.forEach((post) => {
       const platform = formatEnumLabel(post.platform)
       if (!grouped[platform]) {
         grouped[platform] = { NEGATIVE: 0, NEUTRAL: 0, POSITIVE: 0 }
@@ -334,7 +377,25 @@ export default function SentimentAnalysisPage() {
       { platform: "Other", NEGATIVE: 0, NEUTRAL: 0, POSITIVE: 0, total: 0 },
     )
     return [...top, aggregated]
-  }, [posts])
+  }, [analyticsPosts])
+
+  const mentionsTrendData = useMemo<MentionsTrendPoint[]>(() => {
+    const grouped = new Map<string, number>()
+    analyticsPosts.forEach((post) => {
+      const date = formatDateOnly(post.dateOfCreation)
+      if (date === "-") return
+      grouped.set(date, (grouped.get(date) ?? 0) + 1)
+    })
+
+    const selectedRange = buildDateRange(startDateFilter, endDateFilter)
+    const dates = selectedRange.length > 0 ? selectedRange : Array.from(grouped.keys()).sort()
+
+    return dates.map((date) => ({
+      date,
+      label: formatTrendDateLabel(date),
+      mentions: grouped.get(date) ?? 0,
+    }))
+  }, [analyticsPosts, endDateFilter, startDateFilter])
 
   const editKeywordOptions = useMemo(() => {
     const values = [...keywords]
@@ -392,18 +453,16 @@ export default function SentimentAnalysisPage() {
     [currentRiskSlice],
   )
 
-  const fetchPosts = useCallback(async (targetPage: number = page, forceRefresh: boolean = false) => {
-    setIsLoading(true)
-    try {
+  const buildSentimentPostParams = useCallback(
+    (options: { page?: number; limit?: number; forceRefresh?: boolean; orgId?: string } = {}) => {
       const params = new URLSearchParams()
-      params.set("page", String(targetPage))
-      params.set("limit", String(limit))
-      if (forceRefresh) {
-        params.set("_t", String(Date.now()))
-      }
+      if (options.page) params.set("page", String(options.page))
+      if (options.limit) params.set("limit", String(options.limit))
+      if (options.forceRefresh) params.set("_t", String(Date.now()))
 
       if (platformFilter !== "all") params.set("platform", platformFilter)
-      if (organizationFilter !== "all") params.set("org_id", organizationFilter)
+      if (options.orgId) params.set("org_id", options.orgId)
+      else if (organizationFilter !== "all") params.set("org_id", organizationFilter)
       if (keywordFilter !== "all") params.set("keyword", keywordFilter)
       if (sentimentFilter !== "all") params.set("sentiment", sentimentFilter)
       if (riskFilter !== "all") params.set("riskLevel", riskFilter)
@@ -414,6 +473,128 @@ export default function SentimentAnalysisPage() {
       if (organizationFilter === "all" && scopedOrgIds.length === 1) {
         params.set("org_id", scopedOrgIds[0])
       }
+
+      return params
+    },
+    [
+      platformFilter,
+      organizationFilter,
+      keywordFilter,
+      sentimentFilter,
+      riskFilter,
+      startDateFilter,
+      endDateFilter,
+      searchQuery,
+      scopedOrgIds,
+    ],
+  )
+
+  const selectedOrgIdsForScopedFetch = useMemo(() => {
+    if (organizationFilter !== "all") return []
+    if (selectedOrganizations.length === 0) return []
+    return scopedOrgIds
+  }, [organizationFilter, scopedOrgIds, selectedOrganizations.length])
+
+  const extractSentimentRows = useCallback((payload: unknown) => {
+    return Array.isArray(payload)
+      ? payload
+      : Array.isArray((payload as ApiListResponse<any>)?.data)
+        ? (payload as ApiListResponse<any>).data ?? []
+        : extractArrayData({ data: payload } as any)
+  }, [])
+
+  const getSentimentTotal = useCallback((payload: unknown, response: unknown, fallback: number) => {
+    if (Array.isArray(payload)) return fallback
+    return (
+      Number((payload as ApiListResponse<any>)?.total) ||
+      Number((response as { total?: number })?.total) ||
+      fallback
+    )
+  }, [])
+
+  const fetchAllSentimentRows = useCallback(
+    async (forceRefresh: boolean = false, orgIds: string[] = []) => {
+      const scopes = orgIds.length > 0 ? orgIds : [undefined]
+      const scopedRows = await Promise.all(
+        scopes.map(async (orgId) => {
+          const firstParams = buildSentimentPostParams({
+            page: 1,
+            limit: ANALYTICS_PAGE_SIZE,
+            forceRefresh,
+            orgId,
+          })
+          const firstResponse = await apiClient.get<ApiListResponse<any>>(
+            `/social-media/sentiment-posts?${firstParams.toString()}`,
+            undefined,
+            true,
+          )
+
+          if (firstResponse.error) {
+            throw new Error(firstResponse.error)
+          }
+
+          const firstPayload = firstResponse.data
+          const firstRows = extractSentimentRows(firstPayload)
+          const total = getSentimentTotal(firstPayload, firstResponse, firstRows.length)
+          const maxRecords = Math.min(total, MAX_ANALYTICS_RECORDS)
+          const totalPages = Math.max(1, Math.ceil(maxRecords / ANALYTICS_PAGE_SIZE))
+
+          const remainingRows =
+            totalPages > 1
+              ? await Promise.all(
+                  Array.from({ length: totalPages - 1 }, async (_, index) => {
+                    const params = buildSentimentPostParams({
+                      page: index + 2,
+                      limit: ANALYTICS_PAGE_SIZE,
+                      forceRefresh,
+                      orgId,
+                    })
+                    const response = await apiClient.get<ApiListResponse<any>>(
+                      `/social-media/sentiment-posts?${params.toString()}`,
+                      undefined,
+                      true,
+                    )
+                    if (response.error) {
+                      throw new Error(response.error)
+                    }
+                    return extractSentimentRows(response.data)
+                  }),
+                )
+              : []
+
+          return [firstRows, ...remainingRows].flat()
+        }),
+      )
+
+      return scopedRows
+        .flat()
+        .sort((a: any, b: any) => {
+          const dateA = new Date(a?.dateOfCreation ?? a?.date_of_creation ?? a?.createdAt ?? 0).getTime()
+          const dateB = new Date(b?.dateOfCreation ?? b?.date_of_creation ?? b?.createdAt ?? 0).getTime()
+          return dateB - dateA
+        })
+        .slice(0, MAX_ANALYTICS_RECORDS)
+    },
+    [buildSentimentPostParams, extractSentimentRows, getSentimentTotal],
+  )
+
+  const fetchPosts = useCallback(async (targetPage: number = page, forceRefresh: boolean = false) => {
+    const fetchId = ++postsFetchIdRef.current
+    setIsLoading(true)
+    try {
+      if (selectedOrgIdsForScopedFetch.length > 1) {
+        const rows = await fetchAllSentimentRows(forceRefresh, selectedOrgIdsForScopedFetch)
+        const mapped = rows.map((item: any) => normalizeSentimentPost(item, organizationLookup))
+        const start = (targetPage - 1) * limit
+
+        if (fetchId !== postsFetchIdRef.current) return
+
+        setPosts(mapped.slice(start, start + limit))
+        setTotalRecords(mapped.length)
+        return
+      }
+
+      const params = buildSentimentPostParams({ page: targetPage, limit, forceRefresh })
 
       const response = await apiClient.get<ApiListResponse<any>>(
         `/social-media/sentiment-posts?${params.toString()}`,
@@ -426,26 +607,16 @@ export default function SentimentAnalysisPage() {
       }
 
       const payload = response.data
-      const rows = Array.isArray(payload)
-        ? payload
-        : Array.isArray((payload as ApiListResponse<any>)?.data)
-          ? (payload as ApiListResponse<any>).data ?? []
-          : extractArrayData({ data: payload } as any)
+      const rows = extractSentimentRows(payload)
       const mapped = rows.map((item: any) => normalizeSentimentPost(item, organizationLookup))
 
-      setPosts(mapped)
+      if (fetchId !== postsFetchIdRef.current) return
 
-      if (Array.isArray(payload)) {
-        setTotalRecords(mapped.length)
-      } else {
-        setTotalRecords(
-          Number((payload as ApiListResponse<any>)?.total) ||
-            Number((response as unknown as { total?: number })?.total) ||
-            mapped.length,
-        )
-      }
+      setPosts(mapped)
+      setTotalRecords(getSentimentTotal(payload, response, mapped.length))
     } catch (error) {
       console.error("Failed to fetch sentiment posts", error)
+      if (fetchId !== postsFetchIdRef.current) return
       setPosts([])
       setTotalRecords(0)
       toast({
@@ -454,24 +625,45 @@ export default function SentimentAnalysisPage() {
         variant: "destructive",
       })
     } finally {
-      setIsLoading(false)
+      if (fetchId === postsFetchIdRef.current) {
+        setIsLoading(false)
+      }
     }
   }, [
     page,
     limit,
-    platformFilter,
-    organizationFilter,
-    keywordFilter,
-    sentimentFilter,
-    riskFilter,
-    startDateFilter,
-    endDateFilter,
-    searchQuery,
-    scopedOrgIds,
+    buildSentimentPostParams,
+    selectedOrgIdsForScopedFetch,
+    fetchAllSentimentRows,
+    extractSentimentRows,
+    getSentimentTotal,
     organizationLookup,
     refreshToken,
     toast,
   ])
+
+  const fetchAnalyticsPosts = useCallback(async (forceRefresh: boolean = false) => {
+    const fetchId = ++analyticsFetchIdRef.current
+    setIsAnalyticsLoading(true)
+    try {
+      const rows = await fetchAllSentimentRows(forceRefresh, selectedOrgIdsForScopedFetch)
+      if (fetchId !== analyticsFetchIdRef.current) return
+      setAnalyticsPosts(rows.map((item: any) => normalizeSentimentPost(item, organizationLookup)))
+    } catch (error) {
+      console.error("Failed to fetch sentiment analytics", error)
+      if (fetchId !== analyticsFetchIdRef.current) return
+      setAnalyticsPosts([])
+      toast({
+        title: "Failed to load mentions chart",
+        description: error instanceof Error ? error.message : "Could not fetch sentiment analytics.",
+        variant: "destructive",
+      })
+    } finally {
+      if (fetchId === analyticsFetchIdRef.current) {
+        setIsAnalyticsLoading(false)
+      }
+    }
+  }, [fetchAllSentimentRows, selectedOrgIdsForScopedFetch, organizationLookup, refreshToken, toast])
 
   const fetchKeywords = useCallback(async (orgId: string | null) => {
     if (!orgId) {
@@ -516,6 +708,10 @@ export default function SentimentAnalysisPage() {
   }, [fetchPosts])
 
   useEffect(() => {
+    fetchAnalyticsPosts()
+  }, [fetchAnalyticsPosts])
+
+  useEffect(() => {
     fetchKeywords(activeKeywordOrgId)
   }, [activeKeywordOrgId, fetchKeywords])
 
@@ -529,6 +725,13 @@ export default function SentimentAnalysisPage() {
       setIsCreateOpen(false)
     }
   }, [isInternalUser, isCreateOpen])
+
+  useEffect(() => {
+    setOrganizationFilter("all")
+    setKeywordFilter("all")
+    setPage(1)
+    setRefreshToken((prev) => prev + 1)
+  }, [selectedOrganizationScopeKey])
 
   useEffect(() => {
     if (organizationFilter === "all" && scopedOrganizations.length === 1) {
@@ -745,6 +948,7 @@ export default function SentimentAnalysisPage() {
       })
       setIsEditOpen(false)
       setEditingPost(null)
+      setRefreshToken((prev) => prev + 1)
       await fetchPosts(page, true)
     } catch (error) {
       toast({
@@ -830,6 +1034,7 @@ export default function SentimentAnalysisPage() {
       if (nextPage !== page) {
         setPage(nextPage)
       }
+      setRefreshToken((prev) => prev + 1)
       await fetchPosts(nextPage, true)
 
       toast({
@@ -877,30 +1082,119 @@ export default function SentimentAnalysisPage() {
         </div>
       </div>
 
-      <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
-        {[
-          { label: "Total Posts", value: totalRecords, filter: "all" },
-          { label: "Negative Posts", value: sentimentCounts.NEGATIVE, filter: "NEGATIVE" },
-          { label: "Neutral Posts", value: sentimentCounts.NEUTRAL, filter: "NEUTRAL" },
-          { label: "Positive Posts", value: sentimentCounts.POSITIVE, filter: "POSITIVE" },
-        ].map((card) => (
-          <button
-            key={card.label}
-            type="button"
-            onClick={() => setSentimentFilter(card.filter)}
-            className={cn(
-              "h-[104px] rounded-xl border border-border/70 bg-card/70 p-4 text-left transition hover:border-border/90",
-              (card.filter === "all" && sentimentFilter === "all") || sentimentFilter === card.filter
-                ? "border-primary/60 shadow-sm"
-                : "",
-            )}
-          >
-            <div className="flex items-center justify-between">
-              <p className="text-sm text-muted-foreground">{card.label}</p>
+      <div className="grid gap-4 xl:grid-cols-[380px_minmax(0,1fr)]">
+        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-2">
+          {[
+            { label: "Mentions", value: totalRecords, filter: "all", color: "bg-primary" },
+            { label: "Negative", value: sentimentCounts.NEGATIVE, filter: "NEGATIVE", color: "bg-[#9257c9]" },
+            { label: "Neutral", value: sentimentCounts.NEUTRAL, filter: "NEUTRAL", color: "bg-[#7C5BC8]" },
+            { label: "Positive", value: sentimentCounts.POSITIVE, filter: "POSITIVE", color: "bg-[#B794F6]" },
+          ].map((card) => (
+            <button
+              key={card.label}
+              type="button"
+              onClick={() => setSentimentFilter(card.filter)}
+              className={cn(
+                "group min-h-[126px] rounded-2xl border border-white/10 bg-card/80 p-4 text-left shadow-sm transition hover:border-primary/35 hover:bg-card",
+                (card.filter === "all" && sentimentFilter === "all") || sentimentFilter === card.filter
+                  ? "border-primary/60 bg-primary/5"
+                  : "",
+              )}
+            >
+              <div className="flex h-full flex-col">
+                <div className="flex items-start justify-between gap-3">
+                  <div className="space-y-1">
+                    <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{card.label}</p>
+                    {isSummaryLoading ? (
+                      <div className="flex h-9 items-center">
+                        <Loader2 className="h-5 w-5 animate-spin text-primary" />
+                      </div>
+                    ) : (
+                      <p className="text-3xl font-semibold tracking-tight text-foreground">{card.value}</p>
+                    )}
+                  </div>
+                  <span className={cn("mt-1 h-2.5 w-2.5 rounded-full shadow-[0_0_18px_rgba(167,139,250,0.45)]", card.color)} />
+                </div>
+                <p className="mt-auto text-xs text-muted-foreground">
+                  {isSummaryLoading
+                    ? "Loading..."
+                    : card.filter === "all"
+                      ? "All detected mentions"
+                      : `${card.label} sentiment mentions`}
+                </p>
+              </div>
+            </button>
+          ))}
+        </div>
+
+        <Card className="relative overflow-hidden border border-white/10 bg-card/80 shadow-sm">
+          <div className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-primary/50 to-transparent" />
+          <CardHeader className="pb-2">
+            <div className="space-y-1">
+              <CardTitle className="text-base font-semibold">Mentions Over Time</CardTitle>
+              <p className="text-xs text-muted-foreground">
+                Daily detected mentions based on the selected organization and date filters.
+              </p>
             </div>
-            <p className="mt-3 text-2xl font-semibold text-foreground">{card.value}</p>
-          </button>
-        ))}
+          </CardHeader>
+          <CardContent className="relative pt-0">
+            {isAnalyticsLoading ? (
+              <div className="flex h-[232px] items-center justify-center text-sm text-muted-foreground">
+                <Loader2 className="mr-2 h-5 w-5 animate-spin text-primary" />
+                Loading mentions trend...
+              </div>
+            ) : mentionsTrendData.length === 0 ? (
+              <p className="py-20 text-center text-sm text-muted-foreground">No data for chart.</p>
+            ) : (
+              <ChartContainer
+                className="h-[232px] w-full"
+                config={{
+                  mentions: { label: "Mentions", color: MENTIONS_CHART_COLOR },
+                }}
+              >
+                <AreaChart data={mentionsTrendData} margin={{ top: 12, right: 14, bottom: 0, left: 0 }}>
+                  <defs>
+                    <linearGradient id="mentionsTrendGradient" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="5%" stopColor={MENTIONS_CHART_FILL} stopOpacity={0.28} />
+                      <stop offset="95%" stopColor={MENTIONS_CHART_FILL} stopOpacity={0.03} />
+                    </linearGradient>
+                  </defs>
+                  <CartesianGrid vertical={false} stroke="rgba(255,255,255,0.08)" strokeDasharray="4 4" />
+                  <XAxis
+                    dataKey="label"
+                    tickLine={false}
+                    axisLine={false}
+                    tickMargin={12}
+                    minTickGap={24}
+                    tick={{ fill: "rgba(255,255,255,0.65)", fontSize: 12 }}
+                  />
+                  <YAxis
+                    tickLine={false}
+                    axisLine={false}
+                    allowDecimals={false}
+                    tickMargin={10}
+                    tick={{ fill: "rgba(255,255,255,0.65)", fontSize: 12 }}
+                  />
+                  <RechartsTooltip
+                    contentStyle={DARK_TOOLTIP_STYLE}
+                    cursor={{ stroke: "rgba(167, 139, 250, 0.35)", strokeWidth: 1 }}
+                    labelFormatter={(_, payload) => payload?.[0]?.payload?.date ?? ""}
+                    formatter={(value) => [value, "Mentions"]}
+                  />
+                  <Area
+                    type="monotone"
+                    dataKey="mentions"
+                    stroke={MENTIONS_CHART_COLOR}
+                    strokeWidth={3}
+                    fill="url(#mentionsTrendGradient)"
+                    dot={{ r: 3, fill: MENTIONS_CHART_COLOR, strokeWidth: 0 }}
+                    activeDot={{ r: 5, fill: "#ffffff", stroke: MENTIONS_CHART_COLOR, strokeWidth: 3 }}
+                  />
+                </AreaChart>
+              </ChartContainer>
+            )}
+          </CardContent>
+        </Card>
       </div>
 
       <div className="grid gap-4 xl:grid-cols-3">
@@ -912,7 +1206,12 @@ export default function SentimentAnalysisPage() {
             <p className="text-xs text-white/80">Distribution from current filtered results.</p>
           </CardHeader>
           <CardContent className="relative space-y-2">
-            {sentimentRatioData.length === 0 ? (
+            {isSummaryLoading ? (
+              <div className="flex h-[150px] items-center justify-center text-sm text-muted-foreground">
+                <Loader2 className="mr-2 h-4 w-4 animate-spin text-primary" />
+                Loading...
+              </div>
+            ) : sentimentRatioData.length === 0 ? (
               <p className="py-10 text-center text-sm text-muted-foreground">No data for chart.</p>
             ) : (
               <div className="grid items-center gap-3 md:grid-cols-[150px_minmax(0,1fr)]">
@@ -955,7 +1254,7 @@ export default function SentimentAnalysisPage() {
                     </PieChart>
                   </ChartContainer>
                   <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center">
-                    <span className="text-[10px] uppercase tracking-wide text-white/80">Posts</span>
+                    <span className="text-[10px] uppercase tracking-wide text-white/80">Mentions</span>
                     <span className="text-2xl font-semibold text-foreground">{sentimentChartTotal}</span>
                   </div>
                 </div>
@@ -996,7 +1295,12 @@ export default function SentimentAnalysisPage() {
             <p className="text-xs text-white/80">High/Medium/Low/Informational split.</p>
           </CardHeader>
           <CardContent className="relative">
-            {riskRatioData.length === 0 ? (
+            {isSummaryLoading ? (
+              <div className="flex h-[150px] items-center justify-center text-sm text-muted-foreground">
+                <Loader2 className="mr-2 h-4 w-4 animate-spin text-primary" />
+                Loading...
+              </div>
+            ) : riskRatioData.length === 0 ? (
               <p className="py-10 text-center text-sm text-muted-foreground">No data for chart.</p>
             ) : (
               <div className="grid items-center gap-3 md:grid-cols-[150px_minmax(0,1fr)]">
@@ -1077,7 +1381,12 @@ export default function SentimentAnalysisPage() {
             <p className="text-xs text-white/80">Stacked comparison by platform.</p>
           </CardHeader>
           <CardContent className="relative">
-            {sentimentByPlatformData.length === 0 ? (
+            {isSummaryLoading ? (
+              <div className="flex h-36 items-center justify-center text-sm text-muted-foreground">
+                <Loader2 className="mr-2 h-4 w-4 animate-spin text-primary" />
+                Loading...
+              </div>
+            ) : sentimentByPlatformData.length === 0 ? (
               <p className="py-10 text-center text-sm text-muted-foreground">No data for chart.</p>
             ) : (
               <>
@@ -1119,7 +1428,7 @@ export default function SentimentAnalysisPage() {
                     <Bar dataKey="POSITIVE" stackId="sentiment" fill={SENTIMENT_COLORS.POSITIVE} radius={[6, 6, 0, 0]} />
                   </BarChart>
                 </ChartContainer>
-                <div className="flex w-full flex-wrap items-center justify-start gap-x-4 gap-y-1 text-left text-xs text-white/90">
+                <div className="flex w-full flex-wrap items-center justify-center gap-x-4 gap-y-1 text-xs text-white/90">
                   {(["NEGATIVE", "NEUTRAL", "POSITIVE"] as SentimentValue[]).map((key) => (
                     <span key={key} className="inline-flex items-center gap-1.5">
                       <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: SENTIMENT_COLORS[key] }} />
@@ -1137,7 +1446,7 @@ export default function SentimentAnalysisPage() {
         <CardHeader className="space-y-1">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
-              <CardTitle>Posts</CardTitle>
+              <CardTitle>Mentions</CardTitle>
               <p className="text-xs text-muted-foreground">
                 {totalRecords} records found (page {page} of {totalPages})
               </p>

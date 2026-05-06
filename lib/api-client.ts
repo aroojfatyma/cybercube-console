@@ -93,6 +93,16 @@ export interface PaginatedAssetsResponse<T = any> {
   limit: number
 }
 
+export interface PaginatedApiResponse<T = any> {
+  data: T[]
+  total: number
+  page: number
+  limit: number
+  totalPages: number
+  hasNext: boolean
+  hasPrevious: boolean
+}
+
 // Performance optimization constants
 const REQUEST_TIMEOUT = 180000 // 3 minutes
 const MAX_RETRIES = 3
@@ -704,6 +714,43 @@ class ApiClient {
     return { ...res, data: normalized.data, total: normalized.total }
   }
 
+  /** Fetch all pages for dashboards that derive sensitive aggregate metrics from the full API dataset. */
+  private async getCompleteAssetListWithTotal(endpoint: string, orgId?: string): Promise<ApiResponse<any[]>> {
+    const limit = 100
+    const firstQuery = this.assetListQuery(orgId, { page: 1, limit })
+    const firstResponse = await this.get<PaginatedAssetsResponse | any[]>(`${endpoint}${firstQuery}`, undefined, true)
+    if (firstResponse.error || firstResponse.data === undefined) return firstResponse as ApiResponse<any[]>
+
+    const firstPage = this.normalizeAssetListResponse(firstResponse.data)
+    const total = firstPage.total ?? firstPage.data.length
+    const totalPages = Math.ceil(total / limit)
+    if (totalPages <= 1) {
+      return { ...firstResponse, data: firstPage.data, total }
+    }
+
+    const remainingResponses = await Promise.all(
+      Array.from({ length: totalPages - 1 }, async (_, index) => {
+        const page = index + 2
+        const query = this.assetListQuery(orgId, { page, limit })
+        const response = await this.get<PaginatedAssetsResponse | any[]>(`${endpoint}${query}`, undefined, true)
+        if (response.error || response.data === undefined) {
+          return { error: response.error || `Failed to fetch page ${page}`, data: [] }
+        }
+        return { error: null, data: this.normalizeAssetListResponse(response.data).data }
+      }),
+    )
+    const failedPage = remainingResponses.find((page) => page.error)
+    if (failedPage?.error) {
+      return { ...firstResponse, data: undefined, error: failedPage.error } as ApiResponse<any[]>
+    }
+
+    return {
+      ...firstResponse,
+      data: [firstPage.data, ...remainingResponses.map((page) => page.data)].flat(),
+      total,
+    }
+  }
+
   /** Fetch a single page from any asset list endpoint. Query includes page & limit (e.g. page=2, limit=50). */
   async getAssetListPaginated(
     endpoint: string,
@@ -1057,7 +1104,7 @@ class ApiClient {
 
   // Technologies
   async getTechnologies(orgId?: string): Promise<ApiResponse<any[]>> {
-    return this.getAssetListWithTotal('/cs-technologies', orgId)
+    return this.getCompleteAssetListWithTotal('/cs-technologies', orgId)
   }
 
   async getTechnology(id: number): Promise<ApiResponse<any>> {
@@ -1095,6 +1142,114 @@ class ApiClient {
 
   async deleteDnsRecord(id: number): Promise<ApiResponse<void>> {
     return this.delete(`/cs-dns-records/${id}`)
+  }
+
+  // DNS Monitoring
+  async getDnsMonitors(params?: {
+    page?: number
+    limit?: number
+    domain?: string
+    healthStatus?: 'healthy' | 'warning' | 'error' | 'unknown'
+    resolutionMode?: 'recursive' | 'authoritative' | 'both'
+    isPaused?: boolean
+    organizationId?: number
+  }): Promise<ApiResponse<PaginatedApiResponse<any>>> {
+    const query = new URLSearchParams()
+    if (params?.page != null) query.set('page', String(params.page))
+    if (params?.limit != null) query.set('limit', String(params.limit))
+    if (params?.domain) query.set('domain', params.domain)
+    if (params?.healthStatus) query.set('healthStatus', params.healthStatus)
+    if (params?.resolutionMode) query.set('resolutionMode', params.resolutionMode)
+    if (params?.isPaused !== undefined) query.set('isPaused', String(params.isPaused))
+    if (params?.organizationId != null) query.set('organizationId', String(params.organizationId))
+    const qs = query.toString()
+    return this.get(`/dns-monitoring${qs ? `?${qs}` : ''}`, undefined, true)
+  }
+
+  async createDnsMonitor(payload: {
+    organizationId: number
+    domain: string
+    recordTypes: string[]
+    resolutionMode: 'recursive' | 'authoritative' | 'both'
+    resolvers?: string[]
+    intervalValue: number
+    intervalUnit: 'seconds' | 'minutes' | 'hours'
+    timeoutSeconds: number
+  }): Promise<ApiResponse<any>> {
+    return this.post('/dns-monitoring', payload, undefined, true)
+  }
+
+  async getDnsMonitor(id: number): Promise<ApiResponse<any>> {
+    return this.get(`/dns-monitoring/${id}`, undefined, true)
+  }
+
+  async getDnsMonitorState(id: number): Promise<ApiResponse<any>> {
+    return this.get(`/dns-monitoring/${id}/state`, undefined, true)
+  }
+
+  async updateDnsMonitor(
+    id: number,
+    payload: Partial<{
+      organizationId: number
+      domain: string
+      recordTypes: string[]
+      resolutionMode: 'recursive' | 'authoritative' | 'both'
+      resolvers: string[]
+      intervalValue: number
+      intervalUnit: 'seconds' | 'minutes' | 'hours'
+      timeoutSeconds: number
+    }>,
+  ): Promise<ApiResponse<any>> {
+    return this.patch(`/dns-monitoring/${id}`, payload, undefined, true)
+  }
+
+  async pauseDnsMonitor(id: number): Promise<ApiResponse<any>> {
+    return this.patch(`/dns-monitoring/${id}/pause`, {}, undefined, true)
+  }
+
+  async resumeDnsMonitor(id: number): Promise<ApiResponse<any>> {
+    return this.patch(`/dns-monitoring/${id}/resume`, {}, undefined, true)
+  }
+
+  async runDnsMonitorNow(id: number): Promise<ApiResponse<any>> {
+    return this.post(`/dns-monitoring/${id}/run`, {}, undefined, true)
+  }
+
+  async deleteDnsMonitor(id: number): Promise<ApiResponse<void>> {
+    return this.delete(`/dns-monitoring/${id}`, undefined, true)
+  }
+
+  async getDnsMonitorChecks(
+    id: number,
+    params?: { page?: number; limit?: number },
+  ): Promise<ApiResponse<PaginatedApiResponse<any>>> {
+    const query = new URLSearchParams()
+    if (params?.page != null) query.set('page', String(params.page))
+    if (params?.limit != null) query.set('limit', String(params.limit))
+    const qs = query.toString()
+    return this.get(`/dns-monitoring/${id}/checks${qs ? `?${qs}` : ''}`, undefined, true)
+  }
+
+  async getDnsMonitorChanges(
+    id: number,
+    params?: { page?: number; limit?: number },
+  ): Promise<ApiResponse<PaginatedApiResponse<any>>> {
+    const query = new URLSearchParams()
+    if (params?.page != null) query.set('page', String(params.page))
+    if (params?.limit != null) query.set('limit', String(params.limit))
+    const qs = query.toString()
+    return this.get(`/dns-monitoring/${id}/changes${qs ? `?${qs}` : ''}`, undefined, true)
+  }
+
+  async getDnsMonitorAlerts(
+    id: number,
+    params?: { page?: number; limit?: number },
+  ): Promise<ApiResponse<PaginatedApiResponse<any>>> {
+    const query = new URLSearchParams()
+    if (params?.page != null) query.set('page', String(params.page))
+    if (params?.limit != null) query.set('limit', String(params.limit))
+    const qs = query.toString()
+    return this.get(`/dns-monitoring/${id}/alerts${qs ? `?${qs}` : ''}`, undefined, true)
   }
 
   // Card BINs

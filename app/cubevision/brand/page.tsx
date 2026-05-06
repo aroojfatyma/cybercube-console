@@ -48,37 +48,17 @@ import {
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { useCubeVisionUI } from "@/hooks/use-cubevision-ui"
+import {
+  type BrandIncident,
+  type BrandIncidentSeverity as IncidentSeverity,
+  type BrandIncidentStatus as IncidentStatus,
+  type BrandIncidentType as IncidentType,
+  useCubeVisionBrandIncidents,
+} from "@/hooks/use-cubevision-brand-incidents"
 import { useOrganizations } from "@/hooks/use-organizations"
 import { cn } from "@/lib/utils"
 
-type IncidentStatus = "Awaiting Feedback" | "In Progress" | "Resolved"
-type IncidentSeverity = "Critical" | "High" | "Medium" | "Low"
-type IncidentType =
-  | "Domain Phishing"
-  | "Typosquatting"
-  | "Rogue App"
-  | "Social Impersonation"
-  | "Dark Web Mention"
-  | "BEC / Email Fraud"
-  | "Fake Advertisement"
-  | "Fake Job Listing"
-  | "Data Exposure"
-  | "Malware Distribution"
-  | "SMS Phishing"
-
 type TimeRangeKey = "7d" | "30d" | "90d" | "1y" | "custom"
-
-type BrandIncident = {
-  id: string
-  entity: string
-  type: IncidentType
-  platform: string
-  severity: IncidentSeverity
-  status: IncidentStatus
-  detectedAt: string
-  indicator: string
-  tags: string[]
-}
 
 const INCIDENT_TYPES: IncidentType[] = [
   "Domain Phishing",
@@ -174,66 +154,6 @@ function formatDateShort(value: string) {
   return new Intl.DateTimeFormat("en-GB", { day: "2-digit", month: "short" }).format(date)
 }
 
-function slugify(value: string) {
-  return value.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/(^-|-$)/g, "")
-}
-
-function indicatorForType(type: IncidentType, entity: string, index: number) {
-  const slug = slugify(entity) || "entity"
-  switch (type) {
-    case "Domain Phishing":
-      return `${slug}-secure-${index + 1}.com`
-    case "Typosquatting":
-      return `${slug}-verify-${index + 1}.net`
-    case "Rogue App":
-      return `package.${slug}.mobile.secure`
-    case "Social Impersonation":
-      return `@${slug.slice(0, 14) || "brand"}support`
-    case "Dark Web Mention":
-      return `Mention thread #${1200 + index}`
-    case "BEC / Email Fraud":
-      return `spoof-${slug}@alerts-mail.com`
-    case "Fake Advertisement":
-      return `${slug} campaign #${index + 1}`
-    case "Fake Job Listing":
-      return `${slug} careers post #${index + 1}`
-    case "Data Exposure":
-      return `archive-${slug}-${index + 1}.zip`
-    case "Malware Distribution":
-      return `${slug}-update-client.exe`
-    case "SMS Phishing":
-      return `sms-${slug}-${1000 + index}`
-  }
-}
-
-function platformForType(type: IncidentType, entity: string, index: number) {
-  const slug = slugify(entity) || "entity"
-  switch (type) {
-    case "Domain Phishing":
-      return `${slug}-auth.com`
-    case "Typosquatting":
-      return `${slug}-online.net`
-    case "Rogue App":
-      return index % 2 === 0 ? "Google Play" : "Apple App Store"
-    case "Social Impersonation":
-      return ["X / Twitter", "LinkedIn", "Instagram"][index % 3]
-    case "Dark Web Mention":
-      return ["BreachForums", "Dark Web Forum", "Telegram"][index % 3]
-    case "BEC / Email Fraud":
-      return "Email"
-    case "Fake Advertisement":
-      return index % 2 === 0 ? "Google Ads" : "Meta Ads"
-    case "Fake Job Listing":
-      return "LinkedIn"
-    case "Data Exposure":
-      return "Dark Web Forum"
-    case "Malware Distribution":
-      return "Fake Download Portal"
-    case "SMS Phishing":
-      return "SMS Gateway"
-  }
-}
-
 function platformIcon(platform: string) {
   const lower = platform.toLowerCase()
   if (lower.includes("domain") || lower.includes(".com") || lower.includes(".net")) {
@@ -267,57 +187,6 @@ function incidentDescription(incident: BrandIncident) {
   }
 
   return descriptions[incident.type]
-}
-
-function buildScopedIncidents(entities: string[]): BrandIncident[] {
-  if (entities.length === 0) return []
-
-  const severitySequence: IncidentSeverity[] = [
-    "Critical",
-    "High",
-    "High",
-    "Medium",
-    "High",
-    "Low",
-  ]
-  const statusSequence: IncidentStatus[] = [
-    "Awaiting Feedback",
-    "In Progress",
-    "Resolved",
-    "Awaiting Feedback",
-    "In Progress",
-  ]
-  const tagSequence = [
-    ["phishing", "impersonation"],
-    ["brand abuse", "social"],
-    ["rogue app", "mobile"],
-    ["fraud", "bec"],
-    ["abuse", "ad scam"],
-  ]
-  const daysAgoSeed = [1, 2, 4, 6, 9, 14, 21, 33, 48, 65, 84, 112, 154, 210, 278, 342]
-  const count = Math.max(30, entities.length * 8)
-  const now = Date.now()
-
-  return Array.from({ length: count }, (_, index) => {
-    const entity = entities[index % entities.length]
-    const type = INCIDENT_TYPES[index % INCIDENT_TYPES.length]
-    const severity = severitySequence[index % severitySequence.length]
-    const status = statusSequence[(index + entity.length) % statusSequence.length]
-    const detectedAt = new Date(now - (daysAgoSeed[index % daysAgoSeed.length] + Math.floor(index / 8) * 7) * 86400000)
-    const platform = platformForType(type, entity, index)
-
-    return {
-      id: `BP-${String(index + 1).padStart(4, "0")}`,
-      entity,
-      type,
-      platform,
-      severity,
-      status,
-      detectedAt: detectedAt.toISOString(),
-      indicator: indicatorForType(type, entity, index),
-      tags: tagSequence[index % tagSequence.length],
-    }
-  })
 }
 
 export default function CubeVisionBrandPage() {
@@ -400,11 +269,16 @@ export default function CubeVisionBrandPage() {
   )
 
   const supportsBrandProtection = activeCollection?.platforms.includes("CubeX") ?? false
-
-  const scopedIncidents = useMemo(
-    () => buildScopedIncidents(collectionEntities.map((entity) => entity.name)),
-    [collectionEntities],
-  )
+  const {
+    incidents: scopedIncidents,
+    isLoading: isLoadingBrandIncidents,
+    error: brandIncidentsError,
+    refetch: refetchBrandIncidents,
+  } = useCubeVisionBrandIncidents({
+    entityIds: activeCollection?.entityIds ?? [],
+    organizations,
+    enabled: Boolean(activeCollection && supportsBrandProtection),
+  })
 
   const timeFilteredIncidents = useMemo(() => {
     const now = new Date()
@@ -746,6 +620,32 @@ export default function CubeVisionBrandPage() {
         </Card>
       ) : null}
 
+      {isLoadingBrandIncidents ? (
+        <Card className="border-border/70">
+          <CardContent className="flex items-center gap-3 p-4 text-sm text-muted-foreground">
+            <Sparkles className="h-4 w-4 animate-pulse text-primary" />
+            Loading live CubeX threats for the active collection...
+          </CardContent>
+        </Card>
+      ) : null}
+
+      {brandIncidentsError ? (
+        <Card className="border-destructive/30 bg-destructive/5">
+          <CardContent className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex items-start gap-3">
+              <AlertTriangle className="mt-0.5 h-4 w-4 text-destructive" />
+              <div>
+                <p className="text-sm font-medium text-foreground">Unable to load live Brand Protection data</p>
+                <p className="text-sm text-muted-foreground">{brandIncidentsError}</p>
+              </div>
+            </div>
+            <Button variant="outline" className="bg-transparent" onClick={() => void refetchBrandIncidents()}>
+              Retry
+            </Button>
+          </CardContent>
+        </Card>
+      ) : null}
+
       <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-4">
         <TabsList>
           <TabsTrigger value="overview">Overview</TabsTrigger>
@@ -765,15 +665,19 @@ export default function CubeVisionBrandPage() {
             <Card className="border-border/70">
               <CardContent className="space-y-3 p-5">
                 <p className="text-xs uppercase tracking-wide text-muted-foreground">Breakdown by Type</p>
-                {typeBreakdown.slice(0, 4).map((item) => (
-                  <div key={item.type} className="flex items-center justify-between gap-3">
-                    <div className="flex items-center gap-2">
-                      <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: item.color }} />
-                      <span className="text-sm text-foreground">{item.type}</span>
+                {typeBreakdown.length === 0 ? (
+                  <p className="text-sm text-muted-foreground">No live incidents found for this range.</p>
+                ) : (
+                  typeBreakdown.slice(0, 4).map((item) => (
+                    <div key={item.type} className="flex items-center justify-between gap-3">
+                      <div className="flex items-center gap-2">
+                        <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: item.color }} />
+                        <span className="text-sm text-foreground">{item.type}</span>
+                      </div>
+                      <span className="text-sm font-semibold text-foreground">{item.count}</span>
                     </div>
-                    <span className="text-sm font-semibold text-foreground">{item.count}</span>
-                  </div>
-                ))}
+                  ))
+                )}
               </CardContent>
             </Card>
 
@@ -1067,19 +971,23 @@ export default function CubeVisionBrandPage() {
                     ) : null}
                   </div>
                   <div className="space-y-2 rounded-xl border bg-muted/10 p-3">
-                    {platformDistribution.map((item) => (
-                      <label key={item.platform} className="flex items-center gap-3 text-sm">
-                        <Checkbox
-                          checked={platformFilter.includes(item.platform)}
-                          onCheckedChange={(checked) =>
-                            setPlatformFilter((current) =>
-                              checked ? [...current, item.platform] : current.filter((value) => value !== item.platform),
-                            )
-                          }
-                        />
-                        <span>{item.platform}</span>
-                      </label>
-                    ))}
+                    {platformDistribution.length === 0 ? (
+                      <p className="text-sm text-muted-foreground">No platforms returned yet.</p>
+                    ) : (
+                      platformDistribution.map((item) => (
+                        <label key={item.platform} className="flex items-center gap-3 text-sm">
+                          <Checkbox
+                            checked={platformFilter.includes(item.platform)}
+                            onCheckedChange={(checked) =>
+                              setPlatformFilter((current) =>
+                                checked ? [...current, item.platform] : current.filter((value) => value !== item.platform),
+                              )
+                            }
+                          />
+                          <span>{item.platform}</span>
+                        </label>
+                      ))
+                    )}
                   </div>
                 </div>
 
@@ -1241,44 +1149,54 @@ export default function CubeVisionBrandPage() {
                       </TableRow>
                     </TableHeader>
                     <TableBody>
-                      {paginatedIncidents.map((incident) => (
-                        <TableRow key={incident.id}>
-                          <TableCell>
-                            <Checkbox
-                              checked={selectedIncidentIds.includes(incident.id)}
-                              onCheckedChange={(checked) =>
-                                setSelectedIncidentIds((current) =>
-                                  checked ? [...current, incident.id] : current.filter((id) => id !== incident.id),
-                                )
-                              }
-                            />
-                          </TableCell>
-                          <TableCell className="font-medium text-foreground">{incident.id}</TableCell>
-                          <TableCell>{incident.entity}</TableCell>
-                          <TableCell>
-                            <div className="flex items-center gap-2">
-                              <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: TYPE_COLORS[incident.type] }} />
-                              <span>{incident.type}</span>
-                            </div>
-                          </TableCell>
-                          <TableCell>{incident.platform}</TableCell>
-                          <TableCell>
-                            <Badge variant="outline" className={severityClass(incident.severity)}>
-                              {incident.severity}
-                            </Badge>
-                          </TableCell>
-                          <TableCell>
-                            <Badge variant="outline" className={statusClass(incident.status)}>
-                              {incident.status}
-                            </Badge>
-                          </TableCell>
-                          <TableCell className="text-right">
-                            <Button variant="outline" className="bg-transparent" onClick={() => setSelectedIncident(incident)}>
-                              Details
-                            </Button>
+                      {paginatedIncidents.length === 0 ? (
+                        <TableRow>
+                          <TableCell colSpan={8} className="py-10 text-center text-muted-foreground">
+                            {isLoadingBrandIncidents
+                              ? "Loading live incidents..."
+                              : "No incidents match the active collection and filters."}
                           </TableCell>
                         </TableRow>
-                      ))}
+                      ) : (
+                        paginatedIncidents.map((incident) => (
+                          <TableRow key={incident.id}>
+                            <TableCell>
+                              <Checkbox
+                                checked={selectedIncidentIds.includes(incident.id)}
+                                onCheckedChange={(checked) =>
+                                  setSelectedIncidentIds((current) =>
+                                    checked ? [...current, incident.id] : current.filter((id) => id !== incident.id),
+                                  )
+                                }
+                              />
+                            </TableCell>
+                            <TableCell className="font-medium text-foreground">{incident.id}</TableCell>
+                            <TableCell>{incident.entity}</TableCell>
+                            <TableCell>
+                              <div className="flex items-center gap-2">
+                                <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: TYPE_COLORS[incident.type] }} />
+                                <span>{incident.type}</span>
+                              </div>
+                            </TableCell>
+                            <TableCell>{incident.platform}</TableCell>
+                            <TableCell>
+                              <Badge variant="outline" className={severityClass(incident.severity)}>
+                                {incident.severity}
+                              </Badge>
+                            </TableCell>
+                            <TableCell>
+                              <Badge variant="outline" className={statusClass(incident.status)}>
+                                {incident.status}
+                              </Badge>
+                            </TableCell>
+                            <TableCell className="text-right">
+                              <Button variant="outline" className="bg-transparent" onClick={() => setSelectedIncident(incident)}>
+                                Details
+                              </Button>
+                            </TableCell>
+                          </TableRow>
+                        ))
+                      )}
                     </TableBody>
                   </Table>
 

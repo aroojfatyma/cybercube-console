@@ -283,7 +283,7 @@ export async function safeFetchWithAuth(
   }
   
     // Use getApiUrl to route login and organization-limitations to portal,
-    // all other endpoints to http://13.60.45.212
+    // all other endpoints to http://13.60.42.156
     let url = endpoint.startsWith('http') 
       ? endpoint 
       : getApiUrl(endpoint)
