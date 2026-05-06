@@ -1,6 +1,6 @@
 "use client"
 
-import { useCallback, useEffect, useMemo, useState } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { NavSidebar } from "@/components/nav-sidebar"
 import { TopHeader } from "@/components/top-header"
 import { apiClient } from "@/lib/api-client"
@@ -71,6 +71,8 @@ type DnsAlert = {
 }
 
 const RECORD_TYPES = ["A", "AAAA", "CNAME", "MX", "NS", "TXT", "SOA", "CAA", "SRV", "PTR"]
+const LIVE_RECORD_LIMIT = 200
+const MAX_RECORD_PAGES = 50
 
 const relTime = (value?: string | null) => {
   if (!value) return "waiting"
@@ -88,6 +90,20 @@ const relTime = (value?: string | null) => {
   const hr = Math.round(min / 60)
   if (hr < 24) return formatUnit(hr, "h")
   return formatUnit(Math.round(hr / 24), "d")
+}
+
+const intervalToMs = (value: number, unit: "seconds" | "minutes" | "hours") => {
+  const normalizedValue = Math.max(1, Number(value) || 1)
+  if (unit === "hours") return normalizedValue * 60 * 60 * 1000
+  if (unit === "minutes") return normalizedValue * 60 * 1000
+  return normalizedValue * 1000
+}
+
+const mergeById = <T extends { id: number }>(existing: T[], incoming: T[]) => {
+  const byId = new Map<number, T>()
+  existing.forEach((item) => byId.set(item.id, item))
+  incoming.forEach((item) => byId.set(item.id, item))
+  return Array.from(byId.values()).sort((a, b) => b.id - a.id)
 }
 
 const statusBadgeClass = (status?: string) => {
@@ -132,6 +148,8 @@ export default function DNSMonitoringPage() {
   const [loading, setLoading] = useState(true)
   const [isSavingMonitor, setIsSavingMonitor] = useState(false)
   const [activeActionByMonitor, setActiveActionByMonitor] = useState<Record<number, "edit" | "run" | "pause" | "resume" | "delete" | null>>({})
+  const autoRunTimerMapRef = useRef<Record<number, number>>({})
+  const autoRunInFlightRef = useRef<Record<number, boolean>>({})
 
   const selectedOrgNumericId = useMemo(() => {
     if (selectedOrganizations.length !== 1) return null
@@ -190,9 +208,31 @@ export default function DNSMonitoringPage() {
       setMonitors(rows)
       const [stateEntries, checksEntries, changesEntries, alertsEntries] = await Promise.all([
         Promise.all(rows.map(async (m) => [m.id, ((await apiClient.getDnsMonitorState(m.id)).data || m) as DnsMonitor] as const)),
-        Promise.all(rows.map(async (m) => [m.id, ((await apiClient.getDnsMonitorChecks(m.id, { page: 1, limit: 3 })).data?.data || []) as DnsCheck[]] as const)),
-        Promise.all(rows.map(async (m) => [m.id, ((await apiClient.getDnsMonitorChanges(m.id, { page: 1, limit: 6 })).data?.data || []) as DnsChange[]] as const)),
-        Promise.all(rows.map(async (m) => [m.id, ((await apiClient.getDnsMonitorAlerts(m.id, { page: 1, limit: 4 })).data?.data || []) as DnsAlert[]] as const)),
+        Promise.all(
+          rows.map(async (m) => [m.id, ((await apiClient.getDnsMonitorChecks(m.id, { page: 1, limit: LIVE_RECORD_LIMIT })).data?.data || []) as DnsCheck[]] as const),
+        ),
+        Promise.all(rows.map(async (m) => {
+          const allChanges: DnsChange[] = []
+          for (let page = 1; page <= MAX_RECORD_PAGES; page += 1) {
+            const res = await apiClient.getDnsMonitorChanges(m.id, { page, limit: LIVE_RECORD_LIMIT })
+            const data = (res.data?.data || []) as DnsChange[]
+            if (data.length === 0) break
+            allChanges.push(...data)
+            if (data.length < LIVE_RECORD_LIMIT) break
+          }
+          return [m.id, allChanges] as const
+        })),
+        Promise.all(rows.map(async (m) => {
+          const allAlerts: DnsAlert[] = []
+          for (let page = 1; page <= MAX_RECORD_PAGES; page += 1) {
+            const res = await apiClient.getDnsMonitorAlerts(m.id, { page, limit: LIVE_RECORD_LIMIT })
+            const data = (res.data?.data || []) as DnsAlert[]
+            if (data.length === 0) break
+            allAlerts.push(...data)
+            if (data.length < LIVE_RECORD_LIMIT) break
+          }
+          return [m.id, allAlerts] as const
+        })),
       ])
       setStateMap(Object.fromEntries(stateEntries))
       setChecksMap(Object.fromEntries(checksEntries))
@@ -219,20 +259,49 @@ export default function DNSMonitoringPage() {
   const fetchMonitorLiveData = useCallback(async (monitorId: number, forceFresh = false) => {
     if (!hasSingleOrganizationSelection) return
     const ts = Date.now()
+
+    const fetchAllChanges = async () => {
+      const allChanges: DnsChange[] = []
+      for (let page = 1; page <= MAX_RECORD_PAGES; page += 1) {
+        const res = forceFresh
+          ? await apiClient.get(`/dns-monitoring/${monitorId}/changes?page=${page}&limit=${LIVE_RECORD_LIMIT}&_ts=${ts}`, undefined, true)
+          : await apiClient.getDnsMonitorChanges(monitorId, { page, limit: LIVE_RECORD_LIMIT })
+        const rows = (res.data?.data || []) as DnsChange[]
+        if (rows.length === 0) break
+        allChanges.push(...rows)
+        if (rows.length < LIVE_RECORD_LIMIT) break
+      }
+      return allChanges
+    }
+
+    const fetchAllAlerts = async () => {
+      const allAlerts: DnsAlert[] = []
+      for (let page = 1; page <= MAX_RECORD_PAGES; page += 1) {
+        const res = forceFresh
+          ? await apiClient.get(`/dns-monitoring/${monitorId}/alerts?page=${page}&limit=${LIVE_RECORD_LIMIT}&_ts=${ts}`, undefined, true)
+          : await apiClient.getDnsMonitorAlerts(monitorId, { page, limit: LIVE_RECORD_LIMIT })
+        const rows = (res.data?.data || []) as DnsAlert[]
+        if (rows.length === 0) break
+        allAlerts.push(...rows)
+        if (rows.length < LIVE_RECORD_LIMIT) break
+      }
+      return allAlerts
+    }
+
     const [monitorRes, stateRes, checksRes, changesRes, alertsRes] = forceFresh
       ? await Promise.all([
           apiClient.get(`/dns-monitoring/${monitorId}?_ts=${ts}`, undefined, true),
           apiClient.get(`/dns-monitoring/${monitorId}/state?_ts=${ts}`, undefined, true),
-          apiClient.get(`/dns-monitoring/${monitorId}/checks?page=1&limit=3&_ts=${ts}`, undefined, true),
-          apiClient.get(`/dns-monitoring/${monitorId}/changes?page=1&limit=6&_ts=${ts}`, undefined, true),
-          apiClient.get(`/dns-monitoring/${monitorId}/alerts?page=1&limit=4&_ts=${ts}`, undefined, true),
+          apiClient.get(`/dns-monitoring/${monitorId}/checks?page=1&limit=${LIVE_RECORD_LIMIT}&_ts=${ts}`, undefined, true),
+          fetchAllChanges(),
+          fetchAllAlerts(),
         ])
       : await Promise.all([
           apiClient.getDnsMonitor(monitorId),
           apiClient.getDnsMonitorState(monitorId),
-          apiClient.getDnsMonitorChecks(monitorId, { page: 1, limit: 3 }),
-          apiClient.getDnsMonitorChanges(monitorId, { page: 1, limit: 6 }),
-          apiClient.getDnsMonitorAlerts(monitorId, { page: 1, limit: 4 }),
+          apiClient.getDnsMonitorChecks(monitorId, { page: 1, limit: LIVE_RECORD_LIMIT }),
+          fetchAllChanges(),
+          fetchAllAlerts(),
         ])
 
     if (monitorRes.data) {
@@ -251,17 +320,64 @@ export default function DNSMonitoringPage() {
     }
 
     if (checksRes.data?.data) {
-      setChecksMap((prev) => ({ ...prev, [monitorId]: checksRes.data?.data as DnsCheck[] }))
+      setChecksMap((prev) => ({
+        ...prev,
+        [monitorId]: mergeById(prev[monitorId] || [], checksRes.data?.data as DnsCheck[]),
+      }))
     }
 
-    if (changesRes.data?.data) {
-      setChangesMap((prev) => ({ ...prev, [monitorId]: changesRes.data?.data as DnsChange[] }))
+    if (changesRes.length > 0) {
+      setChangesMap((prev) => ({
+        ...prev,
+        [monitorId]: mergeById(prev[monitorId] || [], changesRes as DnsChange[]),
+      }))
     }
 
-    if (alertsRes.data?.data) {
-      setAlertsMap((prev) => ({ ...prev, [monitorId]: alertsRes.data?.data as DnsAlert[] }))
+    if (alertsRes.length > 0) {
+      setAlertsMap((prev) => ({
+        ...prev,
+        [monitorId]: mergeById(prev[monitorId] || [], alertsRes as DnsAlert[]),
+      }))
     }
   }, [hasSingleOrganizationSelection])
+
+  useEffect(() => {
+    Object.values(autoRunTimerMapRef.current).forEach((timerId) => {
+      window.clearInterval(timerId)
+    })
+    autoRunTimerMapRef.current = {}
+
+    if (!hasSingleOrganizationSelection || monitors.length === 0) {
+      return
+    }
+
+    monitors.forEach((monitor) => {
+      if (monitor.isPaused) return
+
+      const everyMs = intervalToMs(monitor.intervalValue, monitor.intervalUnit)
+      const timerId = window.setInterval(async () => {
+        if (autoRunInFlightRef.current[monitor.id]) return
+        autoRunInFlightRef.current[monitor.id] = true
+        try {
+          const res = await apiClient.runDnsMonitorNow(monitor.id)
+          if (!res.error) {
+            await fetchMonitorLiveData(monitor.id, true)
+          }
+        } finally {
+          autoRunInFlightRef.current[monitor.id] = false
+        }
+      }, everyMs)
+
+      autoRunTimerMapRef.current[monitor.id] = timerId
+    })
+
+    return () => {
+      Object.values(autoRunTimerMapRef.current).forEach((timerId) => {
+        window.clearInterval(timerId)
+      })
+      autoRunTimerMapRef.current = {}
+    }
+  }, [fetchMonitorLiveData, hasSingleOrganizationSelection, monitors])
 
   const scheduleMonitorRealtimeSync = useCallback((monitorId: number) => {
     window.setTimeout(() => {
@@ -595,7 +711,7 @@ export default function DNSMonitoringPage() {
                       <Skeleton className="h-5 w-36" />
                       <Skeleton className="h-3 w-52" />
                     </CardHeader>
-                    <CardContent className="space-y-2">
+                    <CardContent className="max-h-[520px] space-y-2 overflow-y-auto pr-1">
                       {Array.from({ length: 6 }).map((_, index) => (
                         <div key={`registry-loader-${index}`} className="rounded-lg border px-3 py-2">
                           <Skeleton className="h-4 w-40" />
@@ -768,55 +884,61 @@ export default function DNSMonitoringPage() {
                       </CardHeader>
 
                       <CardContent className="grid gap-3 pt-4 xl:grid-cols-3">
-                        <div className="space-y-2 rounded-md border p-3">
+                        <div className="flex h-[420px] flex-col rounded-md border p-3">
                           <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Latest checks</p>
-                          {(checksMap[selectedMonitor.id] || []).length === 0 ? (
-                            <p className="text-xs text-muted-foreground">No checks available.</p>
-                          ) : (
-                            (checksMap[selectedMonitor.id] || []).map((c) => (
-                              <div key={c.id} className="rounded-md border px-2 py-1.5 text-xs">
-                                <div className="flex items-center justify-between gap-2">
-                                  <span className="font-medium">{c.resolverUsed || selectedMonitor.resolvers[0] || "-"}</span>
-                                  <Badge variant="outline" className={statusBadgeClass(c.healthStatus)}>
-                                    {c.healthStatus}
-                                  </Badge>
+                          <div className="mt-2 flex-1 space-y-2 overflow-y-auto pr-1">
+                            {(checksMap[selectedMonitor.id] || []).length === 0 ? (
+                              <p className="text-xs text-muted-foreground">No checks available.</p>
+                            ) : (
+                              (checksMap[selectedMonitor.id] || []).map((c) => (
+                                <div key={c.id} className="rounded-md border px-2 py-1.5 text-xs">
+                                  <div className="flex items-center justify-between gap-2">
+                                    <span className="font-medium">{c.resolverUsed || selectedMonitor.resolvers[0] || "-"}</span>
+                                    <Badge variant="outline" className={statusBadgeClass(c.healthStatus)}>
+                                      {c.healthStatus}
+                                    </Badge>
+                                  </div>
+                                  <p className="mt-1 text-muted-foreground">
+                                    {relTime(c.checkedAt)} · rcode {c.responseCode || "n/a"} · latency {typeof c.latencyMs === "number" ? `${c.latencyMs.toFixed(1)} ms` : "n/a"}
+                                  </p>
                                 </div>
-                                <p className="mt-1 text-muted-foreground">
-                                  {relTime(c.checkedAt)} · rcode {c.responseCode || "n/a"} · latency {typeof c.latencyMs === "number" ? `${c.latencyMs.toFixed(1)} ms` : "n/a"}
-                                </p>
-                              </div>
-                            ))
-                          )}
+                              ))
+                            )}
+                          </div>
                         </div>
 
-                        <div className="space-y-2 rounded-md border p-3">
+                        <div className="flex h-[420px] flex-col rounded-md border p-3">
                           <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Record changes</p>
-                          {(changesMap[selectedMonitor.id] || []).length === 0 ? (
-                            <p className="text-xs text-muted-foreground">No changes detected.</p>
-                          ) : (
-                            (changesMap[selectedMonitor.id] || []).slice(0, 4).map((ch) => (
-                              <div key={ch.id} className={`rounded-md border p-2 ${changeClass(ch.changeType)}`}>
-                                <p className="text-xs font-semibold">{ch.changeType} · {ch.recordType}</p>
-                                <p className="mt-1 line-clamp-2 break-all text-xs text-muted-foreground">
-                                  {JSON.stringify(ch.oldRecord || {})} {"->"} {JSON.stringify(ch.newRecord || {})}
-                                </p>
-                              </div>
-                            ))
-                          )}
+                          <div className="mt-2 flex-1 space-y-2 overflow-y-auto pr-1">
+                            {(changesMap[selectedMonitor.id] || []).length === 0 ? (
+                              <p className="text-xs text-muted-foreground">No changes detected.</p>
+                            ) : (
+                              (changesMap[selectedMonitor.id] || []).map((ch) => (
+                                <div key={ch.id} className={`rounded-md border p-2 ${changeClass(ch.changeType)}`}>
+                                  <p className="text-xs font-semibold">{ch.changeType} · {ch.recordType}</p>
+                                  <p className="mt-1 line-clamp-2 break-all text-xs text-muted-foreground">
+                                    {JSON.stringify(ch.oldRecord || {})} {"->"} {JSON.stringify(ch.newRecord || {})}
+                                  </p>
+                                </div>
+                              ))
+                            )}
+                          </div>
                         </div>
 
-                        <div className="space-y-2 rounded-md border p-3">
+                        <div className="flex h-[420px] flex-col rounded-md border p-3">
                           <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Alerts</p>
-                          {(alertsMap[selectedMonitor.id] || []).length === 0 ? (
-                            <p className="text-xs text-muted-foreground">No active alerts.</p>
-                          ) : (
-                            (alertsMap[selectedMonitor.id] || []).map((a) => (
-                              <div key={a.id} className={`rounded-md border p-2 ${alertClass(a.level)}`}>
-                                <p className="text-xs font-semibold">{a.level.toUpperCase()} · {relTime(a.created_at)}</p>
-                                <p className="mt-1 text-xs">{a.message}</p>
-                              </div>
-                            ))
-                          )}
+                          <div className="mt-2 flex-1 space-y-2 overflow-y-auto pr-1">
+                            {(alertsMap[selectedMonitor.id] || []).length === 0 ? (
+                              <p className="text-xs text-muted-foreground">No active alerts.</p>
+                            ) : (
+                              (alertsMap[selectedMonitor.id] || []).map((a) => (
+                                <div key={a.id} className={`rounded-md border p-2 ${alertClass(a.level)}`}>
+                                  <p className="text-xs font-semibold">{a.level.toUpperCase()} · {relTime(a.created_at)}</p>
+                                  <p className="mt-1 text-xs">{a.message}</p>
+                                </div>
+                              ))
+                            )}
+                          </div>
                         </div>
                       </CardContent>
                     </Card>
