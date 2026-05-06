@@ -147,7 +147,7 @@ export default function DNSMonitoringPage() {
   const [error, setError] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
   const [isSavingMonitor, setIsSavingMonitor] = useState(false)
-  const [activeActionByMonitor, setActiveActionByMonitor] = useState<Record<number, "edit" | "run" | "pause" | "resume" | "delete" | null>>({})
+  const [activeActionByMonitor, setActiveActionByMonitor] = useState<Record<number, "edit" | "pause" | "resume" | "delete" | null>>({})
   const autoRunTimerMapRef = useRef<Record<number, number>>({})
   const autoRunInFlightRef = useRef<Record<number, boolean>>({})
 
@@ -521,18 +521,6 @@ export default function DNSMonitoringPage() {
     }
   }
 
-  const onRun = async (id: number) => {
-    if (!hasSingleOrganizationSelection) return
-    setActiveActionByMonitor((prev) => ({ ...prev, [id]: "run" }))
-    try {
-      const res = await apiClient.runDnsMonitorNow(id)
-      if (res.error) return setError(res.error)
-      await fetchMonitorLiveData(id, true)
-    } finally {
-      setActiveActionByMonitor((prev) => ({ ...prev, [id]: null }))
-    }
-  }
-
   const onTogglePause = async (id: number, isPaused: boolean) => {
     if (!hasSingleOrganizationSelection) return
     const action = isPaused ? "resume" : "pause"
@@ -847,16 +835,6 @@ export default function DNSMonitoringPage() {
                           >
                             {activeActionByMonitor[selectedMonitor.id] === "edit" ? <Loader2 className="mr-2 h-3.5 w-3.5 animate-spin" /> : null}
                             Edit
-                          </Button>
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            className="cursor-pointer"
-                            disabled={Boolean(activeActionByMonitor[selectedMonitor.id])}
-                            onClick={() => void onRun(selectedMonitor.id)}
-                          >
-                            {activeActionByMonitor[selectedMonitor.id] === "run" ? <Loader2 className="mr-2 h-3.5 w-3.5 animate-spin" /> : null}
-                            Run now
                           </Button>
                           <Button
                             variant="secondary"
