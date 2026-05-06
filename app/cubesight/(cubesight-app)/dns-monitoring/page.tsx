@@ -15,18 +15,11 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Skeleton } from "@/components/ui/skeleton"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import {
-  Activity,
   AlertTriangle,
-  CheckCircle2,
-  Clock3,
   Loader2,
-  PauseCircle,
-  PlayCircle,
   RefreshCcw,
   Search,
   ShieldAlert,
-  Timer,
-  Zap,
 } from "lucide-react"
 
 type DnsMonitor = {
@@ -340,21 +333,6 @@ export default function DNSMonitoringPage() {
     ]
   }, [monitors])
 
-  const alertCount = useMemo(() => {
-    return Object.values(alertsMap).reduce((acc, monitorAlerts) => acc + monitorAlerts.length, 0)
-  }, [alertsMap])
-
-  const dashboardStats = useMemo(() => {
-    return [
-      { label: "Monitors", value: summary[0]?.value || "0", icon: Activity },
-      { label: "Healthy", value: String(monitors.filter((m) => m.healthStatus === "healthy").length), icon: CheckCircle2 },
-      { label: "Running", value: summary[1]?.value || "0", icon: PlayCircle },
-      { label: "Paused", value: summary[2]?.value || "0", icon: PauseCircle },
-      { label: "Open Alerts", value: String(alertCount), icon: ShieldAlert },
-      { label: "Avg Latency", value: stats[2]?.value || "0.0 ms", icon: Timer },
-    ]
-  }, [alertCount, monitors, stats, summary])
-
   const onCreateOrUpdate = async () => {
     if (!hasSingleOrganizationSelection || !selectedOrgNumericId) {
       return setError("Select exactly one organization to manage DNS monitors")
@@ -513,18 +491,17 @@ export default function DNSMonitoringPage() {
   }
 
   return (
-    <div className="flex min-h-screen">
+    <div className="flex min-h-screen w-full min-w-0">
       <NavSidebar />
-      <div className="md:ml-64 flex min-h-0 flex-1 flex-col w-full">
+      <div className="flex-1 w-full min-w-0 md:ml-(--sidebar-offset,16rem) transition-[margin] duration-200 ease-out">
         <TopHeader />
         <main className="flex min-h-0 flex-1 flex-col p-4 sm:p-6">
-          <div className="mx-auto w-full max-w-7xl space-y-6">
+          <div className="w-full space-y-6">
             <section className="space-y-4">
               <div className="flex flex-wrap items-start justify-between gap-4">
                 <div>
                   <div className="flex flex-wrap items-center gap-2">
                     <h1 className="text-3xl font-bold">DNS Monitoring</h1>
-                    <Badge variant="outline">CubeSight</Badge>
                   </div>
                   <p className="mt-1 text-sm text-muted-foreground">
                     Create monitors, run checks, and review DNS drift or alert activity.
@@ -549,21 +526,21 @@ export default function DNSMonitoringPage() {
                 </div>
               </div>
 
-              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-6">
+              <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
                 {loading
-                  ? Array.from({ length: 6 }).map((_, index) => (
+                  ? Array.from({ length: 4 }).map((_, index) => (
                       <Card key={`stats-loader-${index}`}>
                         <CardContent className="space-y-2 pt-5">
-                          <Skeleton className="h-3 w-20" />
-                          <Skeleton className="h-6 w-16" />
+                          <Skeleton className="h-3 w-24" />
+                          <Skeleton className="h-8 w-28" />
                         </CardContent>
                       </Card>
                     ))
-                  : dashboardStats.map((item) => (
+                  : stats.map((item) => (
                       <Card key={item.label}>
-                        <CardContent className="pt-5">
-                          <p className="text-xs text-muted-foreground">{item.label}</p>
-                          <p className="mt-1 text-xl font-semibold">{item.value}</p>
+                        <CardContent className="pt-4 pb-4">
+                          <p className="text-xs uppercase tracking-wide text-muted-foreground">{item.label}</p>
+                          <p className="mt-1 text-2xl font-semibold leading-none">{item.value}</p>
                         </CardContent>
                       </Card>
                     ))}
