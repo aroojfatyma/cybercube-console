@@ -10,7 +10,7 @@
  * | PATCH | `/tprm/vendor-requests/:id/reject` | RejectVendorRequestDto `{ reason }` (not `rejectionReason`). |
  * | GET | `/tprm/vendors` | Approved vendors; same `clientOrganizationId` query rules as vendor-requests. |
  * | PATCH | `/tprm/vendors/:id/risk-tier` | UpdateVendorRiskTierDto `{ riskTier }` — `Low` \| `Medium` \| `High` \| `Critical`. |
- * | GET | `/tprm/dashboard` | TprmDashboardGetQueryDto: optional `clientOrganizationId` (repeated/comma), optional `vendorIds` (repeated/comma) to limit rows. |
+ * | GET | `/tprm/dashboard` | **Required** `startDate` (ISO 8601 date/datetime). Optional `endDate` (defaults server-side to now). Optional `clientOrganizationId` (repeated/comma), optional `vendorIds` (repeated/comma). |
  * | GET | `/tprm/vendors/:id/details` | Vendor detail card (scores, exposure, score history). |
  *
  * Console `api-client` sends repeated query keys for org ids; responses are normalized in `tprm-normalize.ts`.
