@@ -43,7 +43,7 @@ export interface TprmVendorRequest {
   }
 }
 
-/** Org fields used for TPRM industry / EASM score (vendor profile or, when unlinked, client org on the row). */
+/** Org fields used for TPRM vendor directory industry / EASM score (linked vendor org profile only). */
 export type TprmVendorMetricsOrg = {
   id?: number
   brandName?: string | null
@@ -62,7 +62,7 @@ export interface TprmOrganizationVendor {
   createdByUserId: number | null
   createdAt: string
   updatedAt: string
-  /** Populated on list responses; used for industry/score when vendorOrganization is null. */
+  /** May be present on list responses; not used for vendor directory industry/score (see `vendorOrganization`). */
   clientOrganization?: TprmVendorMetricsOrg
   vendorOrganization?: TprmVendorMetricsOrg
 }

@@ -63,7 +63,7 @@ const TIER_OPTIONS: Array<{ id: "all" | TprmRiskTier; label: string }> = [
 ]
 
 function vendorMetricsOrg(vendor: TprmOrganizationVendor): TprmVendorMetricsOrg {
-  return vendor.vendorOrganization ?? vendor.clientOrganization ?? null
+  return vendor.vendorOrganization ?? null
 }
 
 function pickIndustry(org: TprmVendorMetricsOrg): string {

@@ -17,7 +17,6 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import {
   AlertTriangle,
   Loader2,
-  RefreshCcw,
   Search,
   ShieldAlert,
 } from "lucide-react"
@@ -519,12 +518,13 @@ export default function DNSMonitoringPage() {
   }, [filtered, selectedMonitorId])
 
   const stats = useMemo(() => {
+    const totalChecks = monitors.reduce((a, m) => a + (Number(m.totalChecks) || 0), 0)
     const avgSuccess = monitors.length ? (monitors.reduce((a, m) => a + (m.successRate || 0), 0) / monitors.length).toFixed(1) : "0.0"
     const latRows = monitors.filter((m) => typeof m.lastLatencyMs === "number")
     const avgLatency = latRows.length ? (latRows.reduce((a, m) => a + Number(m.lastLatencyMs || 0), 0) / latRows.length).toFixed(1) : "0.0"
     const latest = [...monitors].sort((a, b) => (a.updated_at < b.updated_at ? 1 : -1))[0]
     return [
-      { label: "Backend", value: "drp-be" },
+      { label: "Total checks", value: totalChecks.toLocaleString("en-GB") },
       { label: "Success Rate", value: `${avgSuccess}%` },
       { label: "Average Latency", value: `${avgLatency} ms` },
       { label: "Updated", value: relTime(latest?.updated_at) },
