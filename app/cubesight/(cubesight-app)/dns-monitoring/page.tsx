@@ -5,6 +5,7 @@ import { NavSidebar } from "@/components/nav-sidebar"
 import { TopHeader } from "@/components/top-header"
 import { apiClient } from "@/lib/api-client"
 import { useOrganizations } from "@/hooks/use-organizations"
+import { useCubeSightUI } from "@/hooks/use-cubesight-ui"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -101,7 +102,8 @@ const changeClass = (type?: string) => {
 }
 
 export default function DNSMonitoringPage() {
-  const { selectedOrganization } = useOrganizations()
+  const { organizations } = useOrganizations()
+  const { selectedOrganizations } = useCubeSightUI()
   const [domain, setDomain] = useState("")
   const [resolversText, setResolversText] = useState("1.1.1.1\n8.8.8.8")
   const [resolutionMode, setResolutionMode] = useState<"recursive" | "authoritative" | "both">("recursive")
@@ -122,10 +124,25 @@ export default function DNSMonitoringPage() {
   const [activeActionByMonitor, setActiveActionByMonitor] = useState<Record<number, "edit" | "run" | "pause" | "resume" | "delete" | null>>({})
 
   const selectedOrgNumericId = useMemo(() => {
-    if (typeof selectedOrganization?.numericId === "number") return selectedOrganization.numericId
-    const n = Number(selectedOrganization?.id || "")
-    return Number.isFinite(n) ? n : null
-  }, [selectedOrganization?.id, selectedOrganization?.numericId])
+    if (selectedOrganizations.length !== 1) return null
+    const onlySelectedId = selectedOrganizations[0]
+    return Number.isFinite(onlySelectedId) ? onlySelectedId : null
+  }, [selectedOrganizations])
+
+  const selectedOrganizationName = useMemo(() => {
+    if (selectedOrganizations.length !== 1) return null
+    const selectedId = selectedOrganizations[0]
+    const matched = organizations.find((org) => {
+      if (typeof org.numericId === "number" && org.numericId === selectedId) return true
+      const fallbackNumericId = Number(org.id)
+      return Number.isFinite(fallbackNumericId) && fallbackNumericId === selectedId
+    })
+    return matched?.name ?? null
+  }, [organizations, selectedOrganizations])
+
+  const hasSingleOrganizationSelection = useMemo(() => {
+    return selectedOrganizations.length === 1 && typeof selectedOrgNumericId === "number" && Number.isFinite(selectedOrgNumericId)
+  }, [selectedOrgNumericId, selectedOrganizations.length])
 
   const intervalPreview = useMemo(() => {
     const n = Math.max(1, Number(intervalValue) || 1)
@@ -134,6 +151,16 @@ export default function DNSMonitoringPage() {
   }, [intervalUnit, intervalValue])
 
   const refresh = useCallback(async (forceFresh = false) => {
+    if (!hasSingleOrganizationSelection || !selectedOrgNumericId) {
+      setLoading(false)
+      setError(null)
+      setMonitors([])
+      setStateMap({})
+      setChecksMap({})
+      setChangesMap({})
+      setAlertsMap({})
+      return
+    }
     setLoading(true)
     setError(null)
     try {
@@ -167,11 +194,17 @@ export default function DNSMonitoringPage() {
     } finally {
       setLoading(false)
     }
-  }, [selectedOrgNumericId])
+  }, [hasSingleOrganizationSelection, selectedOrgNumericId])
 
   useEffect(() => {
+    // On organization switch, clear stale rows first and then refetch for the new scope.
+    setMonitors([])
+    setStateMap({})
+    setChecksMap({})
+    setChangesMap({})
+    setAlertsMap({})
     void refresh(true)
-  }, [refresh])
+  }, [selectedOrganizations, refresh])
 
   useEffect(() => {
     const timer = window.setInterval(() => {
@@ -181,6 +214,7 @@ export default function DNSMonitoringPage() {
   }, [refresh])
 
   const fetchMonitorLiveData = useCallback(async (monitorId: number, forceFresh = false) => {
+    if (!hasSingleOrganizationSelection) return
     const ts = Date.now()
     const [monitorRes, stateRes, checksRes, changesRes, alertsRes] = forceFresh
       ? await Promise.all([
@@ -224,7 +258,7 @@ export default function DNSMonitoringPage() {
     if (alertsRes.data?.data) {
       setAlertsMap((prev) => ({ ...prev, [monitorId]: alertsRes.data?.data as DnsAlert[] }))
     }
-  }, [])
+  }, [hasSingleOrganizationSelection])
 
   const scheduleMonitorRealtimeSync = useCallback((monitorId: number) => {
     window.setTimeout(() => {
@@ -282,6 +316,9 @@ export default function DNSMonitoringPage() {
   }, [monitors])
 
   const onCreateOrUpdate = async () => {
+    if (!hasSingleOrganizationSelection || !selectedOrgNumericId) {
+      return setError("Select exactly one organization to manage DNS monitors")
+    }
     if (!selectedOrgNumericId) return setError("Select an organization first")
     if (!domain.trim()) return setError("Domain is required")
     setIsSavingMonitor(true)
@@ -330,6 +367,7 @@ export default function DNSMonitoringPage() {
   }
 
   const onEdit = async (id: number) => {
+    if (!hasSingleOrganizationSelection) return
     setActiveActionByMonitor((prev) => ({ ...prev, [id]: "edit" }))
     try {
       const response = await apiClient.getDnsMonitor(id)
@@ -349,6 +387,7 @@ export default function DNSMonitoringPage() {
   }
 
   const onRun = async (id: number) => {
+    if (!hasSingleOrganizationSelection) return
     setActiveActionByMonitor((prev) => ({ ...prev, [id]: "run" }))
     try {
       const res = await apiClient.runDnsMonitorNow(id)
@@ -360,6 +399,7 @@ export default function DNSMonitoringPage() {
   }
 
   const onTogglePause = async (id: number, isPaused: boolean) => {
+    if (!hasSingleOrganizationSelection) return
     const action = isPaused ? "resume" : "pause"
     setActiveActionByMonitor((prev) => ({ ...prev, [id]: action }))
     try {
@@ -372,6 +412,7 @@ export default function DNSMonitoringPage() {
   }
 
   const onDelete = async (id: number) => {
+    if (!hasSingleOrganizationSelection) return
     setActiveActionByMonitor((prev) => ({ ...prev, [id]: "delete" }))
     try {
       const res = await apiClient.deleteDnsMonitor(id)
@@ -456,25 +497,37 @@ export default function DNSMonitoringPage() {
                 </CardContent>
               </Card>
             ) : null}
+            {!hasSingleOrganizationSelection ? (
+              <Card>
+                <CardContent className="pt-6 text-sm text-muted-foreground">
+                  Select exactly one organization from the header to view and manage DNS monitoring.
+                </CardContent>
+              </Card>
+            ) : null}
 
             <section className="grid gap-4 xl:grid-cols-[360px_minmax(0,1fr)]">
               <Card>
                 <CardHeader>
                   <CardTitle>{editingMonitorId ? "Edit Monitor" : "Create Monitor"}</CardTitle>
+                  {!hasSingleOrganizationSelection ? (
+                    <CardDescription>Select one organization from the header to create or edit DNS monitors.</CardDescription>
+                  ) : (
+                    <CardDescription>Organization: {selectedOrganizationName || `#${selectedOrgNumericId}`}</CardDescription>
+                  )}
                 </CardHeader>
                 <CardContent className="space-y-3">
                   <div>
                     <label className="mb-1 block text-xs text-muted-foreground">Domain or IP</label>
-                    <Input value={domain} onChange={(e) => setDomain(e.target.value)} placeholder="example.com" />
+                    <Input value={domain} onChange={(e) => setDomain(e.target.value)} placeholder="example.com" disabled={!hasSingleOrganizationSelection} />
                   </div>
                   <div>
                     <label className="mb-1 block text-xs text-muted-foreground">Resolvers (one per line)</label>
-                    <Textarea value={resolversText} onChange={(e) => setResolversText(e.target.value)} />
+                    <Textarea value={resolversText} onChange={(e) => setResolversText(e.target.value)} disabled={!hasSingleOrganizationSelection} />
                   </div>
                   <div className="grid gap-2 sm:grid-cols-2">
-                    <Input type="number" min={1} value={intervalValue} onChange={(e) => setIntervalValue(e.target.value)} />
-                    <Select value={intervalUnit} onValueChange={(value) => setIntervalUnit(value as "seconds" | "minutes" | "hours")}>
-                      <SelectTrigger className="w-full cursor-pointer">
+                    <Input type="number" min={1} value={intervalValue} onChange={(e) => setIntervalValue(e.target.value)} disabled={!hasSingleOrganizationSelection} />
+                    <Select value={intervalUnit} onValueChange={(value) => setIntervalUnit(value as "seconds" | "minutes" | "hours")} disabled={!hasSingleOrganizationSelection}>
+                      <SelectTrigger className="w-full cursor-pointer" aria-disabled={!hasSingleOrganizationSelection}>
                         <SelectValue placeholder="Select interval unit" />
                       </SelectTrigger>
                       <SelectContent>
@@ -484,23 +537,23 @@ export default function DNSMonitoringPage() {
                       </SelectContent>
                     </Select>
                   </div>
-                  <Input type="number" min={1} value={timeoutSeconds} onChange={(e) => setTimeoutSeconds(e.target.value)} />
+                  <Input type="number" min={1} value={timeoutSeconds} onChange={(e) => setTimeoutSeconds(e.target.value)} disabled={!hasSingleOrganizationSelection} />
                   <p className="text-xs text-muted-foreground">{intervalPreview}</p>
                   <div className="grid grid-cols-2 gap-2">
                     {RECORD_TYPES.map((type) => (
                       <label key={type} className="flex items-center gap-2 rounded-md border px-3 py-2 text-sm">
-                        <input type="checkbox" checked={selectedRecordTypes.includes(type)} onChange={() => setSelectedRecordTypes((prev) => (prev.includes(type) ? prev.filter((x) => x !== type) : [...prev, type]))} className="h-4 w-4" />
+                        <input type="checkbox" checked={selectedRecordTypes.includes(type)} onChange={() => setSelectedRecordTypes((prev) => (prev.includes(type) ? prev.filter((x) => x !== type) : [...prev, type]))} className="h-4 w-4" disabled={!hasSingleOrganizationSelection} />
                         <span>{type}</span>
                       </label>
                     ))}
                   </div>
                   <div className="flex flex-wrap gap-2">
-                    <Button type="button" variant="outline" className="cursor-pointer" onClick={() => setSelectedRecordTypes(RECORD_TYPES)}>Select all</Button>
-                    <Button type="button" className="cursor-pointer" disabled={isSavingMonitor} onClick={() => void onCreateOrUpdate()}>
+                    <Button type="button" variant="outline" className="cursor-pointer" disabled={!hasSingleOrganizationSelection} onClick={() => setSelectedRecordTypes(RECORD_TYPES)}>Select all</Button>
+                    <Button type="button" className="cursor-pointer" disabled={isSavingMonitor || !hasSingleOrganizationSelection} onClick={() => void onCreateOrUpdate()}>
                       {isSavingMonitor ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
                       {editingMonitorId ? "Save changes" : "Create monitor"}
                     </Button>
-                    {editingMonitorId ? <Button type="button" variant="secondary" className="cursor-pointer" onClick={onCancelEdit}>Cancel</Button> : null}
+                    {editingMonitorId ? <Button type="button" variant="secondary" className="cursor-pointer" disabled={!hasSingleOrganizationSelection} onClick={onCancelEdit}>Cancel</Button> : null}
                   </div>
                 </CardContent>
               </Card>
