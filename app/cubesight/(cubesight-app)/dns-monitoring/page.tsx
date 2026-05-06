@@ -1,18 +1,414 @@
 "use client"
 
+import { useCallback, useEffect, useMemo, useState } from "react"
 import { NavSidebar } from "@/components/nav-sidebar"
 import { TopHeader } from "@/components/top-header"
-import { ComingSoonCard } from "@/components/coming-soon-card"
-import { Globe2 } from "lucide-react"
+import { apiClient } from "@/lib/api-client"
+import { useOrganizations } from "@/hooks/use-organizations"
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
+import { Badge } from "@/components/ui/badge"
+import { Button } from "@/components/ui/button"
+import { Input } from "@/components/ui/input"
+import { Textarea } from "@/components/ui/textarea"
+import { AlertTriangle, RefreshCcw } from "lucide-react"
+
+type DnsMonitor = {
+  id: number
+  domain: string
+  organizationId: number | null
+  recordTypes: string[]
+  resolutionMode: "recursive" | "authoritative" | "both"
+  resolvers: string[]
+  intervalValue: number
+  intervalUnit: "seconds" | "minutes" | "hours"
+  timeoutSeconds: number
+  isPaused: boolean
+  healthStatus: "healthy" | "warning" | "error" | "unknown"
+  successRate: number
+  lastLatencyMs: number | null
+  totalChecks: number
+  lastCheckAt: string | null
+  nextCheckAt?: string | null
+  lastError?: string | null
+  updated_at: string
+}
+
+type DnsCheck = {
+  id: number
+  healthStatus: string
+  latencyMs: number | null
+  resolverUsed: string | null
+  responseCode: string | null
+  errorMessage: string | null
+  records: Array<Record<string, unknown>>
+  checkedAt: string
+}
+
+type DnsChange = {
+  id: number
+  changeType: "ADDED" | "MODIFIED" | "REMOVED"
+  recordType: string
+  oldRecord: Record<string, unknown> | null
+  newRecord: Record<string, unknown> | null
+  created_at: string
+}
+
+type DnsAlert = {
+  id: number
+  level: "info" | "warning" | "critical"
+  message: string
+  created_at: string
+}
+
+const RECORD_TYPES = ["A", "AAAA", "CNAME", "MX", "NS", "TXT", "SOA", "CAA", "SRV", "PTR"]
+
+const relTime = (value?: string | null) => {
+  if (!value) return "waiting"
+  const ts = new Date(value).getTime()
+  if (Number.isNaN(ts)) return "n/a"
+  const sec = Math.max(1, Math.round((Date.now() - ts) / 1000))
+  if (sec < 60) return `${sec}s ago`
+  const min = Math.round(sec / 60)
+  if (min < 60) return `${min}m ago`
+  const hr = Math.round(min / 60)
+  if (hr < 24) return `${hr}h ago`
+  return `${Math.round(hr / 24)}d ago`
+}
+
+const statusBadgeClass = (status?: string) => {
+  if (status === "healthy") return "border-emerald-500/40 bg-emerald-500/10 text-emerald-400"
+  if (status === "warning") return "border-amber-500/40 bg-amber-500/10 text-amber-400"
+  if (status === "error") return "border-rose-500/40 bg-rose-500/10 text-rose-400"
+  return "border-slate-500/40 bg-slate-500/10 text-slate-300"
+}
+
+const alertClass = (level?: string) => {
+  if (level === "critical" || level === "error") return "border-rose-500/30 bg-rose-500/10"
+  if (level === "warning") return "border-amber-500/30 bg-amber-500/10"
+  return "border-sky-500/30 bg-sky-500/10"
+}
+
+const changeClass = (type?: string) => {
+  if (type === "ADDED") return "border-emerald-500/30 bg-emerald-500/10"
+  if (type === "REMOVED") return "border-rose-500/30 bg-rose-500/10"
+  return "border-amber-500/30 bg-amber-500/10"
+}
 
 export default function DNSMonitoringPage() {
+  const { selectedOrganization } = useOrganizations()
+  const [domain, setDomain] = useState("")
+  const [resolversText, setResolversText] = useState("1.1.1.1\n8.8.8.8")
+  const [resolutionMode, setResolutionMode] = useState<"recursive" | "authoritative" | "both">("recursive")
+  const [intervalValue, setIntervalValue] = useState("5")
+  const [intervalUnit, setIntervalUnit] = useState<"seconds" | "minutes" | "hours">("seconds")
+  const [timeoutSeconds, setTimeoutSeconds] = useState("5")
+  const [search, setSearch] = useState("")
+  const [selectedRecordTypes, setSelectedRecordTypes] = useState<string[]>(["A"])
+  const [editingMonitorId, setEditingMonitorId] = useState<number | null>(null)
+  const [monitors, setMonitors] = useState<DnsMonitor[]>([])
+  const [stateMap, setStateMap] = useState<Record<number, DnsMonitor>>({})
+  const [checksMap, setChecksMap] = useState<Record<number, DnsCheck[]>>({})
+  const [changesMap, setChangesMap] = useState<Record<number, DnsChange[]>>({})
+  const [alertsMap, setAlertsMap] = useState<Record<number, DnsAlert[]>>({})
+  const [error, setError] = useState<string | null>(null)
+  const [loading, setLoading] = useState(true)
+
+  const selectedOrgNumericId = useMemo(() => {
+    if (typeof selectedOrganization?.numericId === "number") return selectedOrganization.numericId
+    const n = Number(selectedOrganization?.id || "")
+    return Number.isFinite(n) ? n : null
+  }, [selectedOrganization?.id, selectedOrganization?.numericId])
+
+  const intervalPreview = useMemo(() => {
+    const n = Math.max(1, Number(intervalValue) || 1)
+    const label = n === 1 ? intervalUnit.replace(/s$/, "") : intervalUnit
+    return `Check every ${n} ${label}`
+  }, [intervalUnit, intervalValue])
+
+  const refresh = useCallback(async () => {
+    setLoading(true)
+    setError(null)
+    try {
+      const list = await apiClient.getDnsMonitors({ page: 1, limit: 25, organizationId: selectedOrgNumericId ?? undefined })
+      if (list.error || !list.data?.data) {
+        setMonitors([])
+        setError(list.error || "Failed to load monitors")
+        return
+      }
+      const rows = list.data.data as DnsMonitor[]
+      setMonitors(rows)
+      const [stateEntries, checksEntries, changesEntries, alertsEntries] = await Promise.all([
+        Promise.all(rows.map(async (m) => [m.id, ((await apiClient.getDnsMonitorState(m.id)).data || m) as DnsMonitor] as const)),
+        Promise.all(rows.map(async (m) => [m.id, ((await apiClient.getDnsMonitorChecks(m.id, { page: 1, limit: 3 })).data?.data || []) as DnsCheck[]] as const)),
+        Promise.all(rows.map(async (m) => [m.id, ((await apiClient.getDnsMonitorChanges(m.id, { page: 1, limit: 6 })).data?.data || []) as DnsChange[]] as const)),
+        Promise.all(rows.map(async (m) => [m.id, ((await apiClient.getDnsMonitorAlerts(m.id, { page: 1, limit: 4 })).data?.data || []) as DnsAlert[]] as const)),
+      ])
+      setStateMap(Object.fromEntries(stateEntries))
+      setChecksMap(Object.fromEntries(checksEntries))
+      setChangesMap(Object.fromEntries(changesEntries))
+      setAlertsMap(Object.fromEntries(alertsEntries))
+    } catch (e) {
+      setMonitors([])
+      setError(e instanceof Error ? e.message : "Failed to load monitors")
+    } finally {
+      setLoading(false)
+    }
+  }, [selectedOrgNumericId])
+
+  useEffect(() => {
+    void refresh()
+  }, [refresh])
+
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      void refresh()
+    }, 30000)
+    return () => window.clearInterval(timer)
+  }, [refresh])
+
+  const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase()
+    if (!q) return monitors
+    return monitors.filter((m) =>
+      [m.domain, m.healthStatus, m.resolutionMode, m.recordTypes.join(" "), m.resolvers.join(" ")].join(" ").toLowerCase().includes(q),
+    )
+  }, [monitors, search])
+
+  const stats = useMemo(() => {
+    const avgSuccess = monitors.length ? (monitors.reduce((a, m) => a + (m.successRate || 0), 0) / monitors.length).toFixed(1) : "0.0"
+    const latRows = monitors.filter((m) => typeof m.lastLatencyMs === "number")
+    const avgLatency = latRows.length ? (latRows.reduce((a, m) => a + Number(m.lastLatencyMs || 0), 0) / latRows.length).toFixed(1) : "0.0"
+    const latest = [...monitors].sort((a, b) => (a.updated_at < b.updated_at ? 1 : -1))[0]
+    return [
+      { label: "Backend", value: "drp-be" },
+      { label: "Success Rate", value: `${avgSuccess}%` },
+      { label: "Average Latency", value: `${avgLatency} ms` },
+      { label: "Updated", value: relTime(latest?.updated_at) },
+    ]
+  }, [monitors])
+
+  const summary = useMemo(() => {
+    const running = monitors.filter((m) => !m.isPaused).length
+    const paused = monitors.filter((m) => m.isPaused).length
+    const errors = monitors.filter((m) => m.healthStatus === "error").length
+    return [
+      { label: "Monitors", value: String(monitors.length) },
+      { label: "Running", value: String(running) },
+      { label: "Paused", value: String(paused) },
+      { label: "Errors", value: String(errors) },
+    ]
+  }, [monitors])
+
+  const onCreateOrUpdate = async () => {
+    if (!selectedOrgNumericId) return setError("Select an organization first")
+    if (!domain.trim()) return setError("Domain is required")
+    const resolvers = resolversText
+      .split("\n")
+      .map((x) => x.trim())
+      .filter(Boolean)
+      .map((x) => x.replace(/^[a-z]+:\/\//i, "").replace(/:\d+$/, ""))
+    const payload = {
+      organizationId: selectedOrgNumericId,
+      domain: domain.trim().toLowerCase(),
+      recordTypes: selectedRecordTypes,
+      resolutionMode,
+      resolvers,
+      intervalValue: Math.max(1, Number(intervalValue) || 1),
+      intervalUnit,
+      timeoutSeconds: Math.max(1, Number(timeoutSeconds) || 1),
+    }
+    const res = editingMonitorId ? await apiClient.updateDnsMonitor(editingMonitorId, payload) : await apiClient.createDnsMonitor(payload)
+    if (res.error) return setError(res.error)
+    setEditingMonitorId(null)
+    setDomain("")
+    await refresh()
+  }
+
+  const onEdit = async (id: number) => {
+    const response = await apiClient.getDnsMonitor(id)
+    if (response.error || !response.data) return setError(response.error || "Failed to load monitor")
+    const m = response.data as DnsMonitor
+    setEditingMonitorId(id)
+    setDomain(m.domain || "")
+    setResolversText((m.resolvers || []).join("\n"))
+    setResolutionMode((m.resolutionMode || "recursive") as "recursive" | "authoritative" | "both")
+    setIntervalValue(String(m.intervalValue || 1))
+    setIntervalUnit((m.intervalUnit || "seconds") as "seconds" | "minutes" | "hours")
+    setTimeoutSeconds(String(m.timeoutSeconds || 5))
+    setSelectedRecordTypes(m.recordTypes?.length ? m.recordTypes : ["A"])
+  }
+
+  const onCancelEdit = () => {
+    setEditingMonitorId(null)
+    setDomain("")
+    setResolversText("1.1.1.1\n8.8.8.8")
+    setResolutionMode("recursive")
+    setIntervalValue("5")
+    setIntervalUnit("seconds")
+    setTimeoutSeconds("5")
+    setSelectedRecordTypes(["A"])
+  }
+
   return (
-    <div className="flex min-h-screen">
+    <div className="flex min-h-screen w-full min-w-0">
       <NavSidebar />
-      <div className="md:ml-64 flex min-h-0 flex-1 flex-col w-full">
+      <div className="flex-1 w-full min-w-0 md:ml-(--sidebar-offset,16rem) transition-[margin] duration-200 ease-out">
         <TopHeader />
-        <main className="flex min-h-0 flex-1 flex-col p-4 sm:p-6">
-          <ComingSoonCard title="DNS Monitoring" icon={Globe2} />
+        <main className="flex flex-col min-w-0 w-full overflow-x-hidden px-3 py-3 pl-10 pr-3 sm:px-4 sm:pl-5 sm:pr-4 sm:py-4 md:px-4 md:py-5 lg:px-5 lg:py-6 xl:px-6 xl:py-7 2xl:px-8 2xl:py-8">
+          <div className="w-full max-w-full min-w-0 mx-auto lg:max-w-[1400px] xl:max-w-[1600px] 2xl:max-w-[1800px] space-y-4">
+            <header className="space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-3">
+                  <h1 className="text-3xl font-bold">DNS Monitoring</h1>
+                  <Badge variant="secondary">CubeSight</Badge>
+                </div>
+                <Button type="button" variant="outline" onClick={() => void refresh()}>
+                  <RefreshCcw className="h-4 w-4 mr-2" />
+                  Refresh
+                </Button>
+              </div>
+              <p className="text-sm text-muted-foreground">Monitor DNS changes, resolver health, and alerting activity.</p>
+            </header>
+
+            <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+              {stats.map((item) => (
+                <Card key={item.label}>
+                  <CardHeader className="pb-2">
+                    <CardDescription>{item.label}</CardDescription>
+                    <CardTitle className="text-xl">{item.value}</CardTitle>
+                  </CardHeader>
+                </Card>
+              ))}
+            </section>
+
+            {error ? (
+              <Card className="border-rose-500/40">
+                <CardContent className="pt-6">
+                  <p className="text-sm text-rose-400 flex items-center gap-2"><AlertTriangle className="h-4 w-4" />{error}</p>
+                </CardContent>
+              </Card>
+            ) : null}
+
+            <section className="grid gap-4 xl:grid-cols-[360px_minmax(0,1fr)]">
+              <Card>
+                <CardHeader>
+                  <CardTitle>{editingMonitorId ? "Edit Monitor" : "Create Monitor"}</CardTitle>
+                </CardHeader>
+                <CardContent className="space-y-3">
+                  <div>
+                    <label className="mb-1 block text-xs text-muted-foreground">Domain or IP</label>
+                    <Input value={domain} onChange={(e) => setDomain(e.target.value)} placeholder="example.com" />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-xs text-muted-foreground">Resolvers (one per line)</label>
+                    <Textarea value={resolversText} onChange={(e) => setResolversText(e.target.value)} />
+                  </div>
+                  <div className="grid gap-2 sm:grid-cols-2">
+                    <Input type="number" min={1} value={intervalValue} onChange={(e) => setIntervalValue(e.target.value)} />
+                    <select value={intervalUnit} onChange={(e) => setIntervalUnit(e.target.value as "seconds" | "minutes" | "hours")} className="w-full rounded-md border bg-background px-3 py-2 text-sm">
+                      <option value="seconds">Seconds</option>
+                      <option value="minutes">Minutes</option>
+                      <option value="hours">Hours</option>
+                    </select>
+                  </div>
+                  <Input type="number" min={1} value={timeoutSeconds} onChange={(e) => setTimeoutSeconds(e.target.value)} />
+                  <p className="text-xs text-muted-foreground">{intervalPreview}</p>
+                  <div className="grid grid-cols-2 gap-2">
+                    {RECORD_TYPES.map((type) => (
+                      <label key={type} className="flex items-center gap-2 rounded-md border px-3 py-2 text-sm">
+                        <input type="checkbox" checked={selectedRecordTypes.includes(type)} onChange={() => setSelectedRecordTypes((prev) => (prev.includes(type) ? prev.filter((x) => x !== type) : [...prev, type]))} className="h-4 w-4" />
+                        <span>{type}</span>
+                      </label>
+                    ))}
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    <Button type="button" variant="outline" onClick={() => setSelectedRecordTypes(RECORD_TYPES)}>Select all</Button>
+                    <Button type="button" onClick={() => void onCreateOrUpdate()}>{editingMonitorId ? "Save changes" : "Create monitor"}</Button>
+                    {editingMonitorId ? <Button type="button" variant="secondary" onClick={onCancelEdit}>Cancel</Button> : null}
+                  </div>
+                </CardContent>
+              </Card>
+
+              <div className="space-y-4">
+                <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+                  {summary.map((item) => (
+                    <Card key={item.label}>
+                      <CardHeader className="pb-2">
+                        <CardDescription>{item.label}</CardDescription>
+                        <CardTitle className="text-xl">{item.value}</CardTitle>
+                      </CardHeader>
+                    </Card>
+                  ))}
+                </section>
+
+                <Card>
+                  <CardContent className="pt-6">
+                    <Input type="search" placeholder="Search host, resolver, record, status" value={search} onChange={(e) => setSearch(e.target.value)} />
+                  </CardContent>
+                </Card>
+
+                {loading ? <Card><CardContent className="pt-6 text-sm text-muted-foreground">Loading DNS monitors...</CardContent></Card> : null}
+                {!loading && filtered.length === 0 ? <Card><CardContent className="pt-6 text-sm text-muted-foreground">No DNS monitors found.</CardContent></Card> : null}
+
+                {filtered.map((m) => {
+                  const checks = checksMap[m.id] || []
+                  const changes = changesMap[m.id] || []
+                  const alerts = alertsMap[m.id] || []
+                  const state = stateMap[m.id] || m
+                  return (
+                    <Card key={m.id}>
+                      <CardHeader className="space-y-3">
+                        <div className="flex flex-wrap items-start justify-between gap-2">
+                          <div>
+                            <CardTitle className="text-lg">{m.domain}</CardTitle>
+                            <CardDescription>org #{m.organizationId ?? "n/a"} · next {relTime(state.nextCheckAt || null)}{state.lastError ? ` · ${state.lastError}` : ""}</CardDescription>
+                          </div>
+                          <Badge variant="outline" className={statusBadgeClass(m.healthStatus)}>{m.healthStatus}</Badge>
+                        </div>
+                        <div className="flex flex-wrap gap-2">
+                          <Badge variant="secondary">{m.recordTypes.join(", ")}</Badge>
+                          <Badge variant="outline">{m.resolutionMode}</Badge>
+                          <Badge variant="outline">{m.resolvers.length} resolvers</Badge>
+                          <Badge variant="outline">{m.successRate.toFixed(1)}% success</Badge>
+                        </div>
+                        <div className="flex flex-wrap gap-2">
+                          <Button variant="outline" size="sm" onClick={() => void onEdit(m.id)}>Edit</Button>
+                          <Button variant="outline" size="sm" onClick={() => void apiClient.runDnsMonitorNow(m.id).then(() => refresh())}>Run</Button>
+                          <Button variant="secondary" size="sm" onClick={() => void (m.isPaused ? apiClient.resumeDnsMonitor(m.id) : apiClient.pauseDnsMonitor(m.id)).then(() => refresh())}>{m.isPaused ? "Resume" : "Pause"}</Button>
+                          <Button variant="destructive" size="sm" onClick={() => void apiClient.deleteDnsMonitor(m.id).then(() => refresh())}>Delete</Button>
+                        </div>
+                      </CardHeader>
+                      <CardContent className="space-y-3">
+                        {checks.map((c) => (
+                          <div key={c.id} className="rounded-lg border p-3 bg-muted/20">
+                            <div className="flex flex-wrap items-start justify-between gap-2">
+                              <div>
+                                <p className="text-sm font-medium">{m.recordTypes.join(", ")} via {c.resolverUsed || m.resolvers[0] || "-"}</p>
+                                <p className="text-xs text-muted-foreground">{m.resolutionMode} · {relTime(c.checkedAt)} · rcode {c.responseCode || "n/a"}</p>
+                              </div>
+                              <Badge variant="outline" className={statusBadgeClass(c.healthStatus)}>{c.healthStatus}</Badge>
+                            </div>
+                            {changes.slice(0, 2).map((ch) => (
+                              <div key={ch.id} className={`mt-2 rounded-md border p-2 ${changeClass(ch.changeType)}`}>
+                                <p className="text-xs font-semibold">{ch.changeType} · {ch.recordType}</p>
+                                <p className="text-xs break-all text-muted-foreground">{JSON.stringify(ch.oldRecord || {})} {"->"} {JSON.stringify(ch.newRecord || {})}</p>
+                              </div>
+                            ))}
+                          </div>
+                        ))}
+                        {alerts.map((a) => (
+                          <div key={a.id} className={`rounded-lg border p-3 ${alertClass(a.level)}`}>
+                            <p className="text-xs text-muted-foreground">{a.level.toUpperCase()} · {relTime(a.created_at)}</p>
+                            <p className="text-sm mt-1">{a.message}</p>
+                          </div>
+                        ))}
+                      </CardContent>
+                    </Card>
+                  )
+                })}
+              </div>
+            </section>
+          </div>
         </main>
       </div>
     </div>
