@@ -23,7 +23,7 @@ const getScoreBadgeClass = (s: number) => {
 }
 
 export interface RiskDNAChartProps {
-  /** Posture score 0–100 derived from scan severity counts */
+  /** Posture score 0–100 (e.g. TPRM `overallSecurityScore`, or derived fallback) */
   score?: number
   /** When 0, display reflects highest severity (e.g. High) instead of Critical */
   criticalCount?: number
