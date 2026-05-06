@@ -12,7 +12,20 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
-import { AlertTriangle, Loader2, RefreshCcw } from "lucide-react"
+import {
+  Activity,
+  AlertTriangle,
+  CheckCircle2,
+  Clock3,
+  Loader2,
+  PauseCircle,
+  PlayCircle,
+  RefreshCcw,
+  Search,
+  ShieldAlert,
+  Timer,
+  Zap,
+} from "lucide-react"
 
 type DnsMonitor = {
   id: number
@@ -315,6 +328,21 @@ export default function DNSMonitoringPage() {
     ]
   }, [monitors])
 
+  const alertCount = useMemo(() => {
+    return Object.values(alertsMap).reduce((acc, monitorAlerts) => acc + monitorAlerts.length, 0)
+  }, [alertsMap])
+
+  const dashboardStats = useMemo(() => {
+    return [
+      { label: "Monitors", value: summary[0]?.value || "0", icon: Activity },
+      { label: "Healthy", value: String(monitors.filter((m) => m.healthStatus === "healthy").length), icon: CheckCircle2 },
+      { label: "Running", value: summary[1]?.value || "0", icon: PlayCircle },
+      { label: "Paused", value: summary[2]?.value || "0", icon: PauseCircle },
+      { label: "Open Alerts", value: String(alertCount), icon: ShieldAlert },
+      { label: "Avg Latency", value: stats[2]?.value || "0.0 ms", icon: Timer },
+    ]
+  }, [alertCount, monitors, stats, summary])
+
   const onCreateOrUpdate = async () => {
     if (!hasSingleOrganizationSelection || !selectedOrgNumericId) {
       return setError("Select exactly one organization to manage DNS monitors")
@@ -464,142 +492,255 @@ export default function DNSMonitoringPage() {
       <div className="flex-1 w-full min-w-0 md:ml-(--sidebar-offset,16rem) transition-[margin] duration-200 ease-out">
         <TopHeader />
         <main className="flex flex-col min-w-0 w-full overflow-x-hidden px-3 py-3 pl-10 pr-3 sm:px-4 sm:pl-5 sm:pr-4 sm:py-4 md:px-4 md:py-5 lg:px-5 lg:py-6 xl:px-6 xl:py-7 2xl:px-8 2xl:py-8">
-          <div className="w-full max-w-full min-w-0 mx-auto lg:max-w-[1400px] xl:max-w-[1600px] 2xl:max-w-[1800px] space-y-4">
-            <header className="space-y-2">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div className="flex items-center gap-3">
-                  <h1 className="text-3xl font-bold">DNS Monitoring</h1>
-                  <Badge variant="secondary">CubeSight</Badge>
+          <div className="w-full max-w-full min-w-0 mx-auto lg:max-w-[1400px] xl:max-w-[1600px] 2xl:max-w-[1800px] space-y-5">
+            <section className="rounded-2xl border border-border/60 bg-linear-to-br from-primary/15 via-background to-background p-5 shadow-sm md:p-6">
+              <div className="flex flex-wrap items-start justify-between gap-4">
+                <div className="space-y-3">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Badge variant="secondary" className="uppercase tracking-wide">CubeSight</Badge>
+                    <Badge variant="outline" className="text-xs">{hasSingleOrganizationSelection ? (selectedOrganizationName || `Org #${selectedOrgNumericId}`) : "No organization selected"}</Badge>
+                  </div>
+                  <div>
+                    <h1 className="text-3xl font-semibold tracking-tight">DNS Monitoring Control Center</h1>
+                    <p className="mt-1 text-sm text-muted-foreground">
+                      Track resolver health, DNS record drift, and alerting signals from one view.
+                    </p>
+                  </div>
                 </div>
-                <Button type="button" variant="outline" onClick={() => void refresh()}>
-                  <RefreshCcw className="h-4 w-4 mr-2" />
-                  Refresh
-                </Button>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button type="button" variant="outline" className="cursor-pointer" onClick={() => void refresh(true)}>
+                    <RefreshCcw className="mr-2 h-4 w-4" />
+                    Force refresh
+                  </Button>
+                </div>
               </div>
-              <p className="text-sm text-muted-foreground">Monitor DNS changes, resolver health, and alerting activity.</p>
-            </header>
-
-            <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-              {stats.map((item) => (
-                <Card key={item.label}>
-                  <CardHeader className="pb-2">
-                    <CardDescription>{item.label}</CardDescription>
-                    <CardTitle className="text-xl">{item.value}</CardTitle>
-                  </CardHeader>
-                </Card>
-              ))}
+              <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                {stats.map((item) => (
+                  <div key={item.label} className="rounded-xl border border-border/60 bg-background/70 p-3">
+                    <p className="text-xs uppercase tracking-wide text-muted-foreground">{item.label}</p>
+                    <p className="mt-1 text-lg font-semibold">{item.value}</p>
+                  </div>
+                ))}
+              </div>
             </section>
 
             {error ? (
-              <Card className="border-rose-500/40">
-                <CardContent className="pt-6">
-                  <p className="text-sm text-rose-400 flex items-center gap-2"><AlertTriangle className="h-4 w-4" />{error}</p>
-                </CardContent>
-              </Card>
-            ) : null}
-            {!hasSingleOrganizationSelection ? (
-              <Card>
-                <CardContent className="pt-6 text-sm text-muted-foreground">
-                  Select exactly one organization from the header to view and manage DNS monitoring.
+              <Card className="border-rose-500/50 bg-rose-500/5">
+                <CardContent className="flex items-center gap-2 pt-6 text-sm text-rose-300">
+                  <AlertTriangle className="h-4 w-4 shrink-0" />
+                  <span>{error}</span>
                 </CardContent>
               </Card>
             ) : null}
 
-            <section className="grid gap-4 xl:grid-cols-[360px_minmax(0,1fr)]">
-              <Card>
-                <CardHeader>
-                  <CardTitle>{editingMonitorId ? "Edit Monitor" : "Create Monitor"}</CardTitle>
-                  {!hasSingleOrganizationSelection ? (
-                    <CardDescription>Select one organization from the header to create or edit DNS monitors.</CardDescription>
-                  ) : (
-                    <CardDescription>Organization: {selectedOrganizationName || `#${selectedOrgNumericId}`}</CardDescription>
-                  )}
+            {!hasSingleOrganizationSelection ? (
+              <Card className="border-amber-500/50 bg-amber-500/5">
+                <CardContent className="flex items-center gap-2 pt-6 text-sm text-amber-200">
+                  <ShieldAlert className="h-4 w-4 shrink-0" />
+                  Select exactly one organization from the header to view and manage DNS monitors.
+                </CardContent>
+              </Card>
+            ) : null}
+
+            <section className="grid gap-5 xl:grid-cols-[390px_minmax(0,1fr)]">
+              <Card className="xl:sticky xl:top-20 xl:h-fit">
+                <CardHeader className="space-y-2 border-b border-border/60">
+                  <CardTitle>{editingMonitorId ? "Edit monitor" : "Create monitor"}</CardTitle>
+                  <CardDescription>
+                    {hasSingleOrganizationSelection
+                      ? `Organization: ${selectedOrganizationName || `#${selectedOrgNumericId}`}`
+                      : "Select one organization to enable monitor configuration."}
+                  </CardDescription>
                 </CardHeader>
-                <CardContent className="space-y-3">
-                  <div>
-                    <label className="mb-1 block text-xs text-muted-foreground">Domain or IP</label>
+                <CardContent className="space-y-4 pt-5">
+                  <div className="space-y-2">
+                    <label className="block text-xs font-medium uppercase tracking-wide text-muted-foreground">Domain or IP</label>
                     <Input value={domain} onChange={(e) => setDomain(e.target.value)} placeholder="example.com" disabled={!hasSingleOrganizationSelection} />
                   </div>
-                  <div>
-                    <label className="mb-1 block text-xs text-muted-foreground">Resolvers (one per line)</label>
-                    <Textarea value={resolversText} onChange={(e) => setResolversText(e.target.value)} disabled={!hasSingleOrganizationSelection} />
-                  </div>
-                  <div className="grid gap-2 sm:grid-cols-2">
-                    <Input type="number" min={1} value={intervalValue} onChange={(e) => setIntervalValue(e.target.value)} disabled={!hasSingleOrganizationSelection} />
-                    <Select value={intervalUnit} onValueChange={(value) => setIntervalUnit(value as "seconds" | "minutes" | "hours")} disabled={!hasSingleOrganizationSelection}>
+
+                  <div className="space-y-2">
+                    <label className="block text-xs font-medium uppercase tracking-wide text-muted-foreground">Resolution mode</label>
+                    <Select value={resolutionMode} onValueChange={(value) => setResolutionMode(value as "recursive" | "authoritative" | "both")} disabled={!hasSingleOrganizationSelection}>
                       <SelectTrigger className="w-full cursor-pointer" aria-disabled={!hasSingleOrganizationSelection}>
-                        <SelectValue placeholder="Select interval unit" />
+                        <SelectValue placeholder="Select resolution mode" />
                       </SelectTrigger>
                       <SelectContent>
-                        <SelectItem value="seconds">Seconds</SelectItem>
-                        <SelectItem value="minutes">Minutes</SelectItem>
-                        <SelectItem value="hours">Hours</SelectItem>
+                        <SelectItem value="recursive">Recursive</SelectItem>
+                        <SelectItem value="authoritative">Authoritative</SelectItem>
+                        <SelectItem value="both">Both</SelectItem>
                       </SelectContent>
                     </Select>
                   </div>
-                  <Input type="number" min={1} value={timeoutSeconds} onChange={(e) => setTimeoutSeconds(e.target.value)} disabled={!hasSingleOrganizationSelection} />
-                  <p className="text-xs text-muted-foreground">{intervalPreview}</p>
-                  <div className="grid grid-cols-2 gap-2">
-                    {RECORD_TYPES.map((type) => (
-                      <label key={type} className="flex items-center gap-2 rounded-md border px-3 py-2 text-sm">
-                        <input type="checkbox" checked={selectedRecordTypes.includes(type)} onChange={() => setSelectedRecordTypes((prev) => (prev.includes(type) ? prev.filter((x) => x !== type) : [...prev, type]))} className="h-4 w-4" disabled={!hasSingleOrganizationSelection} />
-                        <span>{type}</span>
-                      </label>
-                    ))}
+
+                  <div className="space-y-2">
+                    <label className="block text-xs font-medium uppercase tracking-wide text-muted-foreground">Resolvers (one per line)</label>
+                    <Textarea value={resolversText} onChange={(e) => setResolversText(e.target.value)} className="min-h-28" disabled={!hasSingleOrganizationSelection} />
                   </div>
-                  <div className="flex flex-wrap gap-2">
-                    <Button type="button" variant="outline" className="cursor-pointer" disabled={!hasSingleOrganizationSelection} onClick={() => setSelectedRecordTypes(RECORD_TYPES)}>Select all</Button>
+
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <div className="space-y-2">
+                      <label className="block text-xs font-medium uppercase tracking-wide text-muted-foreground">Interval value</label>
+                      <Input type="number" min={1} value={intervalValue} onChange={(e) => setIntervalValue(e.target.value)} disabled={!hasSingleOrganizationSelection} />
+                    </div>
+                    <div className="space-y-2">
+                      <label className="block text-xs font-medium uppercase tracking-wide text-muted-foreground">Interval unit</label>
+                      <Select value={intervalUnit} onValueChange={(value) => setIntervalUnit(value as "seconds" | "minutes" | "hours")} disabled={!hasSingleOrganizationSelection}>
+                        <SelectTrigger className="w-full cursor-pointer" aria-disabled={!hasSingleOrganizationSelection}>
+                          <SelectValue placeholder="Select unit" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="seconds">Seconds</SelectItem>
+                          <SelectItem value="minutes">Minutes</SelectItem>
+                          <SelectItem value="hours">Hours</SelectItem>
+                        </SelectContent>
+                      </Select>
+                    </div>
+                  </div>
+
+                  <div className="space-y-2">
+                    <label className="block text-xs font-medium uppercase tracking-wide text-muted-foreground">Timeout (seconds)</label>
+                    <Input type="number" min={1} value={timeoutSeconds} onChange={(e) => setTimeoutSeconds(e.target.value)} disabled={!hasSingleOrganizationSelection} />
+                    <p className="text-xs text-muted-foreground">{intervalPreview}</p>
+                  </div>
+
+                  <div className="space-y-2">
+                    <label className="block text-xs font-medium uppercase tracking-wide text-muted-foreground">Record types</label>
+                    <div className="grid grid-cols-2 gap-2">
+                      {RECORD_TYPES.map((type) => {
+                        const selected = selectedRecordTypes.includes(type)
+                        return (
+                          <button
+                            key={type}
+                            type="button"
+                            onClick={() => setSelectedRecordTypes((prev) => (prev.includes(type) ? prev.filter((x) => x !== type) : [...prev, type]))}
+                            disabled={!hasSingleOrganizationSelection}
+                            className={`rounded-md border px-3 py-2 text-left text-sm transition-colors ${
+                              selected
+                                ? "border-primary/70 bg-primary/15 text-foreground"
+                                : "border-border/70 bg-background text-muted-foreground hover:bg-accent"
+                            }`}
+                          >
+                            {type}
+                          </button>
+                        )
+                      })}
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap gap-2 pt-1">
+                    <Button type="button" variant="outline" className="cursor-pointer" disabled={!hasSingleOrganizationSelection} onClick={() => setSelectedRecordTypes(RECORD_TYPES)}>
+                      Select all
+                    </Button>
                     <Button type="button" className="cursor-pointer" disabled={isSavingMonitor || !hasSingleOrganizationSelection} onClick={() => void onCreateOrUpdate()}>
                       {isSavingMonitor ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
                       {editingMonitorId ? "Save changes" : "Create monitor"}
                     </Button>
-                    {editingMonitorId ? <Button type="button" variant="secondary" className="cursor-pointer" disabled={!hasSingleOrganizationSelection} onClick={onCancelEdit}>Cancel</Button> : null}
+                    {editingMonitorId ? (
+                      <Button type="button" variant="secondary" className="cursor-pointer" disabled={!hasSingleOrganizationSelection} onClick={onCancelEdit}>
+                        Cancel
+                      </Button>
+                    ) : null}
                   </div>
                 </CardContent>
               </Card>
 
               <div className="space-y-4">
-                <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-                  {summary.map((item) => (
+                <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+                  {dashboardStats.map((item) => (
                     <Card key={item.label}>
-                      <CardHeader className="pb-2">
-                        <CardDescription>{item.label}</CardDescription>
-                        <CardTitle className="text-xl">{item.value}</CardTitle>
-                      </CardHeader>
+                      <CardContent className="flex items-center justify-between gap-3 pt-6">
+                        <div>
+                          <p className="text-xs uppercase tracking-wide text-muted-foreground">{item.label}</p>
+                          <p className="mt-1 text-2xl font-semibold leading-none">{item.value}</p>
+                        </div>
+                        <item.icon className="h-5 w-5 text-muted-foreground" />
+                      </CardContent>
                     </Card>
                   ))}
                 </section>
 
                 <Card>
-                  <CardContent className="pt-6">
-                    <Input type="search" placeholder="Search host, resolver, record, status" value={search} onChange={(e) => setSearch(e.target.value)} />
+                  <CardContent className="flex flex-col gap-3 pt-6 sm:flex-row sm:items-center">
+                    <div className="relative flex-1">
+                      <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+                      <Input
+                        type="search"
+                        className="pl-9"
+                        placeholder="Search host, resolver, record, status"
+                        value={search}
+                        onChange={(e) => setSearch(e.target.value)}
+                      />
+                    </div>
+                    <div className="flex items-center gap-2 text-sm text-muted-foreground">
+                      <Zap className="h-4 w-4" />
+                      Showing {filtered.length} of {monitors.length}
+                    </div>
                   </CardContent>
                 </Card>
 
-                {loading ? <Card><CardContent className="pt-6 text-sm text-muted-foreground">Loading DNS monitors...</CardContent></Card> : null}
-                {!loading && filtered.length === 0 ? <Card><CardContent className="pt-6 text-sm text-muted-foreground">No DNS monitors found.</CardContent></Card> : null}
+                {loading ? (
+                  <Card>
+                    <CardContent className="flex items-center gap-2 pt-6 text-sm text-muted-foreground">
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                      Loading DNS monitors...
+                    </CardContent>
+                  </Card>
+                ) : null}
+
+                {!loading && filtered.length === 0 ? (
+                  <Card>
+                    <CardContent className="pt-6 text-sm text-muted-foreground">No DNS monitors found.</CardContent>
+                  </Card>
+                ) : null}
 
                 {filtered.map((m) => {
                   const checks = checksMap[m.id] || []
                   const changes = changesMap[m.id] || []
                   const alerts = alertsMap[m.id] || []
                   const state = stateMap[m.id] || m
+
                   return (
-                    <Card key={m.id}>
-                      <CardHeader className="space-y-3">
-                        <div className="flex flex-wrap items-start justify-between gap-2">
+                    <Card key={m.id} className="overflow-hidden border border-border/60 bg-muted/25">
+                      <CardHeader className="space-y-4 border-b border-border/50 bg-muted/30 pb-4">
+                        <div className="flex flex-wrap items-start justify-between gap-3">
                           <div>
-                            <CardTitle className="text-lg">{m.domain}</CardTitle>
-                            <CardDescription>org #{m.organizationId ?? "n/a"} · next {relTime(state.nextCheckAt || null)}{state.lastError ? ` · ${state.lastError}` : ""}</CardDescription>
+                            <CardTitle className="text-xl">{m.domain}</CardTitle>
+                            <CardDescription className="mt-1">
+                              org #{m.organizationId ?? "n/a"} · next {relTime(state.nextCheckAt || null)}
+                              {state.lastError ? ` · ${state.lastError}` : ""}
+                            </CardDescription>
                           </div>
-                          <Badge variant="outline" className={statusBadgeClass(m.healthStatus)}>{m.healthStatus}</Badge>
+                          <Badge variant="outline" className={statusBadgeClass(state.healthStatus)}>
+                            {state.healthStatus}
+                          </Badge>
                         </div>
+
+                        <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+                          <div className="rounded-lg border border-border/60 bg-background/70 px-3 py-2">
+                            <p className="text-xs text-muted-foreground">Record Types</p>
+                            <p className="mt-1 text-sm font-medium">{m.recordTypes.join(", ")}</p>
+                          </div>
+                          <div className="rounded-lg border border-border/60 bg-background/70 px-3 py-2">
+                            <p className="text-xs text-muted-foreground">Resolvers</p>
+                            <p className="mt-1 text-sm font-medium">{m.resolvers.length}</p>
+                          </div>
+                          <div className="rounded-lg border border-border/60 bg-background/70 px-3 py-2">
+                            <p className="text-xs text-muted-foreground">Success Rate</p>
+                            <p className="mt-1 text-sm font-medium">{m.successRate.toFixed(1)}%</p>
+                          </div>
+                          <div className="rounded-lg border border-border/60 bg-background/70 px-3 py-2">
+                            <p className="text-xs text-muted-foreground">Latency</p>
+                            <p className="mt-1 text-sm font-medium">{typeof m.lastLatencyMs === "number" ? `${m.lastLatencyMs.toFixed(1)} ms` : "n/a"}</p>
+                          </div>
+                        </div>
+
                         <div className="flex flex-wrap gap-2">
-                          <Badge variant="secondary">{m.recordTypes.join(", ")}</Badge>
-                          <Badge variant="outline">{m.resolutionMode}</Badge>
-                          <Badge variant="outline">{m.resolvers.length} resolvers</Badge>
-                          <Badge variant="outline">{m.successRate.toFixed(1)}% success</Badge>
+                          <Badge variant="secondary">{m.resolutionMode}</Badge>
+                          <Badge variant="outline">{m.totalChecks} checks</Badge>
+                          <Badge variant="outline">{m.isPaused ? "paused" : "running"}</Badge>
+                          <Badge variant="outline">{relTime(m.updated_at)} update</Badge>
                         </div>
+
                         <div className="flex flex-wrap gap-2">
                           <Button
                             variant="outline"
@@ -619,7 +760,7 @@ export default function DNSMonitoringPage() {
                             onClick={() => void onRun(m.id)}
                           >
                             {activeActionByMonitor[m.id] === "run" ? <Loader2 className="mr-2 h-3.5 w-3.5 animate-spin" /> : null}
-                            Run
+                            Run now
                           </Button>
                           <Button
                             variant="secondary"
@@ -628,7 +769,9 @@ export default function DNSMonitoringPage() {
                             disabled={Boolean(activeActionByMonitor[m.id])}
                             onClick={() => void onTogglePause(m.id, m.isPaused)}
                           >
-                            {activeActionByMonitor[m.id] === "pause" || activeActionByMonitor[m.id] === "resume" ? <Loader2 className="mr-2 h-3.5 w-3.5 animate-spin" /> : null}
+                            {activeActionByMonitor[m.id] === "pause" || activeActionByMonitor[m.id] === "resume" ? (
+                              <Loader2 className="mr-2 h-3.5 w-3.5 animate-spin" />
+                            ) : null}
                             {m.isPaused ? "Resume" : "Pause"}
                           </Button>
                           <Button
@@ -643,30 +786,78 @@ export default function DNSMonitoringPage() {
                           </Button>
                         </div>
                       </CardHeader>
-                      <CardContent className="space-y-3">
-                        {checks.map((c) => (
-                          <div key={c.id} className="rounded-lg border p-3 bg-muted/20">
-                            <div className="flex flex-wrap items-start justify-between gap-2">
-                              <div>
-                                <p className="text-sm font-medium">{m.recordTypes.join(", ")} via {c.resolverUsed || m.resolvers[0] || "-"}</p>
-                                <p className="text-xs text-muted-foreground">{m.resolutionMode} · {relTime(c.checkedAt)} · rcode {c.responseCode || "n/a"}</p>
-                              </div>
-                              <Badge variant="outline" className={statusBadgeClass(c.healthStatus)}>{c.healthStatus}</Badge>
+
+                      <CardContent className="space-y-4 pt-4">
+                        <div className="grid gap-3 xl:grid-cols-3">
+                          <div className="rounded-xl border border-border/60 bg-background/70 p-3">
+                            <p className="mb-2 flex items-center gap-2 text-sm font-medium">
+                              <Clock3 className="h-4 w-4 text-muted-foreground" />
+                              Latest checks
+                            </p>
+                            <div className="space-y-2">
+                              {checks.length === 0 ? (
+                                <p className="text-xs text-muted-foreground">No checks available yet.</p>
+                              ) : (
+                                checks.map((c) => (
+                                  <div key={c.id} className="rounded-md border border-border/60 bg-muted/20 p-2">
+                                    <div className="flex items-start justify-between gap-2">
+                                      <p className="text-xs font-medium">{c.resolverUsed || m.resolvers[0] || "-"}</p>
+                                      <Badge variant="outline" className={statusBadgeClass(c.healthStatus)}>
+                                        {c.healthStatus}
+                                      </Badge>
+                                    </div>
+                                    <p className="mt-1 text-xs text-muted-foreground">
+                                      {m.resolutionMode} · {relTime(c.checkedAt)} · rcode {c.responseCode || "n/a"}
+                                    </p>
+                                    {typeof c.latencyMs === "number" ? (
+                                      <p className="mt-1 text-xs text-muted-foreground">latency {c.latencyMs.toFixed(1)} ms</p>
+                                    ) : null}
+                                  </div>
+                                ))
+                              )}
                             </div>
-                            {changes.slice(0, 2).map((ch) => (
-                              <div key={ch.id} className={`mt-2 rounded-md border p-2 ${changeClass(ch.changeType)}`}>
-                                <p className="text-xs font-semibold">{ch.changeType} · {ch.recordType}</p>
-                                <p className="text-xs break-all text-muted-foreground">{JSON.stringify(ch.oldRecord || {})} {"->"} {JSON.stringify(ch.newRecord || {})}</p>
-                              </div>
-                            ))}
                           </div>
-                        ))}
-                        {alerts.map((a) => (
-                          <div key={a.id} className={`rounded-lg border p-3 ${alertClass(a.level)}`}>
-                            <p className="text-xs text-muted-foreground">{a.level.toUpperCase()} · {relTime(a.created_at)}</p>
-                            <p className="text-sm mt-1">{a.message}</p>
+
+                          <div className="rounded-xl border border-border/60 bg-background/70 p-3">
+                            <p className="mb-2 flex items-center gap-2 text-sm font-medium">
+                              <Activity className="h-4 w-4 text-muted-foreground" />
+                              Record changes
+                            </p>
+                            <div className="space-y-2">
+                              {changes.length === 0 ? (
+                                <p className="text-xs text-muted-foreground">No record changes detected.</p>
+                              ) : (
+                                changes.slice(0, 4).map((ch) => (
+                                  <div key={ch.id} className={`rounded-md border p-2 ${changeClass(ch.changeType)}`}>
+                                    <p className="text-xs font-semibold">{ch.changeType} · {ch.recordType}</p>
+                                    <p className="mt-1 line-clamp-2 break-all text-xs text-muted-foreground">
+                                      {JSON.stringify(ch.oldRecord || {})} {"->"} {JSON.stringify(ch.newRecord || {})}
+                                    </p>
+                                  </div>
+                                ))
+                              )}
+                            </div>
                           </div>
-                        ))}
+
+                          <div className="rounded-xl border border-border/60 bg-background/70 p-3">
+                            <p className="mb-2 flex items-center gap-2 text-sm font-medium">
+                              <ShieldAlert className="h-4 w-4 text-muted-foreground" />
+                              Alerts
+                            </p>
+                            <div className="space-y-2">
+                              {alerts.length === 0 ? (
+                                <p className="text-xs text-muted-foreground">No active alerts.</p>
+                              ) : (
+                                alerts.map((a) => (
+                                  <div key={a.id} className={`rounded-md border p-2 ${alertClass(a.level)}`}>
+                                    <p className="text-xs font-semibold">{a.level.toUpperCase()} · {relTime(a.created_at)}</p>
+                                    <p className="mt-1 text-xs">{a.message}</p>
+                                  </div>
+                                ))
+                              )}
+                            </div>
+                          </div>
+                        </div>
                       </CardContent>
                     </Card>
                   )
