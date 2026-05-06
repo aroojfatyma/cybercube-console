@@ -36,10 +36,12 @@ type DnsMonitor = {
   healthStatus: "healthy" | "warning" | "error" | "unknown"
   successRate: number
   lastLatencyMs: number | null
+  lastResolverUsed?: string | null
   totalChecks: number
   lastCheckAt: string | null
   nextCheckAt?: string | null
   lastError?: string | null
+  created_at?: string
   updated_at: string
 }
 
@@ -104,6 +106,60 @@ const mergeById = <T extends { id: number }>(existing: T[], incoming: T[]) => {
   existing.forEach((item) => byId.set(item.id, item))
   incoming.forEach((item) => byId.set(item.id, item))
   return Array.from(byId.values()).sort((a, b) => b.id - a.id)
+}
+
+const formatDateTime = (value?: string | null) => {
+  if (!value) return "n/a"
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return "n/a"
+  return date.toLocaleString("en-GB", {
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hour12: false,
+  })
+}
+
+const asRecord = (value: unknown): Record<string, unknown> | null => {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null
+  return value as Record<string, unknown>
+}
+
+const formatDnsRecord = (value: Record<string, unknown> | null) => {
+  if (!value) return { primary: "n/a", secondary: "" }
+
+  const display = typeof value.display === "string" ? value.display.trim() : ""
+  const identity = typeof value.identity === "string" ? value.identity.trim() : ""
+  const recordType = typeof value.recordType === "string" ? value.recordType.trim() : ""
+  const source = typeof value.source === "string" ? value.source.trim() : ""
+  const raw = asRecord(value.raw)
+
+  const rawValue =
+    typeof raw?.value === "string"
+      ? raw.value
+      : typeof raw?.address === "string"
+        ? raw.address
+        : typeof raw?.target === "string"
+          ? raw.target
+          : typeof raw?.exchange === "string"
+            ? raw.exchange
+            : typeof raw?.ns === "string"
+              ? raw.ns
+              : ""
+
+  const primary = display || [identity, recordType, rawValue].filter(Boolean).join(" ") || JSON.stringify(value)
+
+  const meta: string[] = []
+  if (source) meta.push(source)
+  if (typeof raw?.ttl === "number") meta.push(`ttl ${raw.ttl}`)
+  if (typeof raw?.priority === "number") meta.push(`priority ${raw.priority}`)
+  if (typeof raw?.port === "number") meta.push(`port ${raw.port}`)
+  if (typeof raw?.weight === "number") meta.push(`weight ${raw.weight}`)
+
+  return { primary, secondary: meta.join(" · ") }
 }
 
 const statusBadgeClass = (status?: string) => {
@@ -891,14 +947,38 @@ export default function DNSMonitoringPage() {
                             {(changesMap[selectedMonitor.id] || []).length === 0 ? (
                               <p className="text-xs text-muted-foreground">No changes detected.</p>
                             ) : (
-                              (changesMap[selectedMonitor.id] || []).map((ch) => (
+                            (changesMap[selectedMonitor.id] || []).map((ch) => {
+                              const oldFormatted = formatDnsRecord(ch.oldRecord)
+                              const newFormatted = formatDnsRecord(ch.newRecord)
+                              const source =
+                                oldFormatted.secondary.split(" · ")[0] ||
+                                newFormatted.secondary.split(" · ")[0] ||
+                                selectedMonitor.lastResolverUsed ||
+                                selectedMonitor.resolvers[0] ||
+                                "-"
+                              const monitorChecks = checksMap[selectedMonitor.id] || []
+                              const lastSuccess = monitorChecks.find((check) => check.healthStatus === "healthy")?.checkedAt || null
+                              const lastFailure = monitorChecks.find((check) => check.healthStatus === "error" || check.healthStatus === "warning")?.checkedAt || null
+
+                              return (
                                 <div key={ch.id} className={`rounded-md border p-2 ${changeClass(ch.changeType)}`}>
-                                  <p className="text-xs font-semibold">{ch.changeType} · {ch.recordType}</p>
-                                  <p className="mt-1 line-clamp-2 break-all text-xs text-muted-foreground">
-                                    {JSON.stringify(ch.oldRecord || {})} {"->"} {JSON.stringify(ch.newRecord || {})}
+                                  <p className="text-xs font-semibold">{ch.recordType} via {source}</p>
+                                  <p className="mt-1 text-xs text-muted-foreground">
+                                    {selectedMonitor.resolutionMode} · {selectedMonitor.lastResolverUsed || selectedMonitor.resolvers[0] || "-"} · {relTime(ch.created_at)} · rcode n/a
+                                  </p>
+                                  <p className="mt-1 text-xs text-muted-foreground">baseline {ch.changeType === "MODIFIED" ? "changed" : "stable"}</p>
+                                  <p className="mt-1 break-all text-xs text-muted-foreground">
+                                    {oldFormatted.primary} {"|"} {newFormatted.primary}
+                                  </p>
+                                  <p className="mt-1 text-xs text-muted-foreground">
+                                    First seen: {formatDateTime(selectedMonitor.created_at || selectedMonitor.updated_at)} · Last status change: {formatDateTime(ch.created_at)}
+                                  </p>
+                                  <p className="mt-1 text-xs text-muted-foreground">
+                                    Last success: {formatDateTime(lastSuccess)} · Last failure: {formatDateTime(lastFailure)}
                                   </p>
                                 </div>
-                              ))
+                              )
+                            })
                             )}
                           </div>
                         </div>
