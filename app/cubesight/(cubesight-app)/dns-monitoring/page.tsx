@@ -69,6 +69,7 @@ type DnsAlert = {
   id: number
   level: "info" | "warning" | "critical"
   message: string
+  metadata?: Record<string, unknown> | null
   created_at: string
 }
 
@@ -121,6 +122,43 @@ const formatDateTime = (value?: string | null) => {
     second: "2-digit",
     hour12: false,
   })
+}
+
+const formatAlertMetaLines = (alert: DnsAlert) => {
+  const metadata = alert.metadata && typeof alert.metadata === "object" ? (alert.metadata as Record<string, unknown>) : null
+  if (!metadata) return [] as string[]
+
+  const lines: string[] = []
+  if (typeof metadata.checkId === "number") {
+    lines.push(`Check #${metadata.checkId}`)
+  }
+
+  const successful = metadata.successfulQueries
+  const total = metadata.totalQueries
+  if (typeof successful === "number" && typeof total === "number") {
+    lines.push(`Queries: ${successful}/${total} successful`)
+  }
+
+  if (typeof metadata.errorMessage === "string" && metadata.errorMessage.trim()) {
+    lines.push(`Error: ${metadata.errorMessage}`)
+  }
+
+  if (Array.isArray(metadata.changes) && metadata.changes.length > 0) {
+    const compact = metadata.changes
+      .slice(0, 3)
+      .map((item) => {
+        if (!item || typeof item !== "object") return ""
+        const row = item as Record<string, unknown>
+        const type = typeof row.type === "string" ? row.type : "CHANGE"
+        const recordType = typeof row.recordType === "string" ? row.recordType : "DNS"
+        return `${type} ${recordType}`
+      })
+      .filter(Boolean)
+      .join(" · ")
+    if (compact) lines.push(`Changes: ${compact}`)
+  }
+
+  return lines
 }
 
 const asRecord = (value: unknown): Record<string, unknown> | null => {
@@ -989,12 +1027,24 @@ export default function DNSMonitoringPage() {
                             {(alertsMap[selectedMonitor.id] || []).length === 0 ? (
                               <p className="text-xs text-muted-foreground">No active alerts.</p>
                             ) : (
-                              (alertsMap[selectedMonitor.id] || []).map((a) => (
-                                <div key={a.id} className={`rounded-md border p-2 ${alertClass(a.level)}`}>
-                                  <p className="text-xs font-semibold">{a.level.toUpperCase()} · {relTime(a.created_at)}</p>
-                                  <p className="mt-1 text-xs">{a.message}</p>
-                                </div>
-                              ))
+                              (alertsMap[selectedMonitor.id] || []).map((a) => {
+                                const resolver = selectedMonitor.lastResolverUsed || selectedMonitor.resolvers[0] || "-"
+                                const metaLines = formatAlertMetaLines(a)
+                                return (
+                                  <div key={a.id} className={`rounded-md border p-2 ${alertClass(a.level)}`}>
+                                    <p className="text-xs font-semibold">{a.level.toUpperCase()} alert</p>
+                                    <p className="mt-1 text-xs text-muted-foreground">
+                                      {selectedMonitor.resolutionMode} · {resolver} · {relTime(a.created_at)}
+                                    </p>
+                                    <p className="mt-1 text-xs">{a.message}</p>
+                                    {metaLines.map((line, index) => (
+                                      <p key={`${a.id}-meta-${index}`} className="mt-1 text-xs text-muted-foreground">
+                                        {line}
+                                      </p>
+                                    ))}
+                                  </div>
+                                )
+                              })
                             )}
                           </div>
                         </div>
