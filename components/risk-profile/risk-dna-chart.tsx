@@ -23,8 +23,8 @@ const getScoreBadgeClass = (s: number) => {
 }
 
 export interface RiskDNAChartProps {
-  /** Posture score 0–100 (e.g. TPRM `overallSecurityScore`, or derived fallback) */
-  score?: number
+  /** TPRM `overallSecurityScore` (0–100), rounded. `null` when unavailable — same semantics as TPRM portfolio card. */
+  score?: number | null
   /** When 0, display reflects highest severity (e.g. High) instead of Critical */
   criticalCount?: number
   /** Highest severity present (e.g. "High", "Medium"). Used when criticalCount is 0. */
@@ -48,10 +48,25 @@ function getDisplayScoreAndLabel(
 }
 
 export function RiskDNAChart({
-  score = 100,
+  score,
   criticalCount = 0,
   highestSeverity = null,
 }: RiskDNAChartProps) {
+  if (score == null || !Number.isFinite(score)) {
+    return (
+      <div className="dashboard-card mx-auto flex min-h-[400px] w-full max-w-[340px] flex-col items-center justify-center">
+        <div className="relative flex h-[280px] w-[280px] items-center justify-center sm:h-[300px] sm:w-[300px]">
+          <div className="absolute inset-0 z-10 flex flex-col items-center justify-center">
+            <div className="flex h-[min(220px,72%)] w-[min(220px,72%)] max-w-[220px] items-center justify-center rounded-full border-2 border-dashed border-border/80 bg-muted/25 text-lg font-semibold text-muted-foreground sm:text-xl">
+              N/A
+            </div>
+            <span className="mt-4 text-[10px] uppercase tracking-wider text-muted-foreground">Posture</span>
+          </div>
+        </div>
+      </div>
+    )
+  }
+
   const { displayScore, label } = getDisplayScoreAndLabel(
     score,
     criticalCount,

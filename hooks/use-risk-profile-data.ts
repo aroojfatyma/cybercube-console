@@ -124,18 +124,6 @@ function riskMatrixFromIssueTypeCounts(
   }
 }
 
-/** Posture score 0–100 from severity counts (no historical data). */
-function postureScoreFromCounts(counts: SeverityCounts, total: number): number {
-  if (total === 0) return 100
-  const penalty =
-    counts.critical * 18 +
-    counts.high * 12 +
-    counts.medium * 6 +
-    counts.low * 2 +
-    counts.info * 1
-  return Math.max(0, Math.min(100, Math.round(100 - penalty)))
-}
-
 const EMPTY_SEVERITY: SeverityCounts = {
   critical: 0,
   high: 0,
@@ -173,7 +161,8 @@ export function useRiskProfileData(): {
   topRisks: TopRisk[]
   categoryDistribution: CategoryItem[]
   riskMatrix: RiskMatrixData
-  postureScore: number
+  /** TPRM `overallSecurityScore` (rounded 0–100); `null` when API has no score — same as TPRM portfolio card. */
+  postureScore: number | null
 } {
   const {
     selectedOrganizations,
@@ -231,13 +220,13 @@ export function useRiskProfileData(): {
     () => highestSeverityFromCounts(severityCounts),
     [severityCounts]
   )
-  const postureScore = useMemo(() => {
+  const postureScore = useMemo((): number | null => {
     const raw = dashboard?.overallSecurityScore
-    if (raw != null && Number.isFinite(Number(raw))) {
-      return Math.max(0, Math.min(100, Math.round(Number(raw))))
-    }
-    return postureScoreFromCounts(severityCounts, totalIssues)
-  }, [dashboard?.overallSecurityScore, severityCounts, totalIssues])
+    if (raw == null) return null
+    const n = Number(raw)
+    if (!Number.isFinite(n)) return null
+    return Math.max(0, Math.min(100, Math.round(n)))
+  }, [dashboard?.overallSecurityScore])
   const topRisks = useMemo(
     () => topRisksFromIssueTypeCounts(issueTypeCounts, 3),
     [issueTypeCounts]
