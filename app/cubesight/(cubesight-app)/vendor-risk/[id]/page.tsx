@@ -335,7 +335,7 @@ export default function VendorRiskVendorPage() {
                     </LineChart>
                   </ResponsiveContainer>
                 ) : (
-                  <p className="py-8 text-center text-sm text-muted-foreground">No score history yet (daily job).</p>
+                  <p className="py-8 text-center text-sm text-muted-foreground">No score history yet.</p>
                 )}
               </CardContent>
             </Card>
@@ -374,7 +374,7 @@ export default function VendorRiskVendorPage() {
           <Card
             className={cn(
               'border-border/80 shadow-sm',
-              showDataCharts ? '' : 'lg:col-span-3',
+              showDataCharts ? '' : 'lg:col-span-2',
             )}
           >
             <CardHeader>
@@ -397,18 +397,18 @@ export default function VendorRiskVendorPage() {
             </CardContent>
           </Card>
 
-          {showDataCharts && (
-            <Card className="border-border/80 shadow-sm">
-              <CardHeader>
-                <CardTitle className="text-base">Context</CardTitle>
-              </CardHeader>
-              <CardContent>
-                <p className="text-sm text-muted-foreground">
-                  Vendor row #{details.vendorRowId}. Metrics require a linked organization per TPRM rules.
-                </p>
-              </CardContent>
-            </Card>
-          )}
+          <Card className="border-border/80 shadow-sm">
+            <CardHeader>
+              <CardTitle className="text-base">Context</CardTitle>
+            </CardHeader>
+            <CardContent>
+              <p className="text-sm text-muted-foreground">
+                {showDataCharts
+                  ? 'No additional context available.'
+                  : 'No context found.'}
+              </p>
+            </CardContent>
+          </Card>
         </div>
       </div>
     </Shell>
