@@ -10,7 +10,8 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
-import { AlertTriangle, RefreshCcw } from "lucide-react"
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+import { AlertTriangle, Loader2, RefreshCcw } from "lucide-react"
 
 type DnsMonitor = {
   id: number
@@ -66,13 +67,18 @@ const relTime = (value?: string | null) => {
   if (!value) return "waiting"
   const ts = new Date(value).getTime()
   if (Number.isNaN(ts)) return "n/a"
-  const sec = Math.max(1, Math.round((Date.now() - ts) / 1000))
-  if (sec < 60) return `${sec}s ago`
+  const deltaSeconds = Math.round((ts - Date.now()) / 1000)
+  const isFuture = deltaSeconds > 0
+  const sec = Math.max(1, Math.abs(deltaSeconds))
+
+  const formatUnit = (n: number, unit: "s" | "m" | "h" | "d") => (isFuture ? `in ${n}${unit}` : `${n}${unit} ago`)
+
+  if (sec < 60) return formatUnit(sec, "s")
   const min = Math.round(sec / 60)
-  if (min < 60) return `${min}m ago`
+  if (min < 60) return formatUnit(min, "m")
   const hr = Math.round(min / 60)
-  if (hr < 24) return `${hr}h ago`
-  return `${Math.round(hr / 24)}d ago`
+  if (hr < 24) return formatUnit(hr, "h")
+  return formatUnit(Math.round(hr / 24), "d")
 }
 
 const statusBadgeClass = (status?: string) => {
@@ -112,6 +118,8 @@ export default function DNSMonitoringPage() {
   const [alertsMap, setAlertsMap] = useState<Record<number, DnsAlert[]>>({})
   const [error, setError] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
+  const [isSavingMonitor, setIsSavingMonitor] = useState(false)
+  const [activeActionByMonitor, setActiveActionByMonitor] = useState<Record<number, "edit" | "run" | "pause" | "resume" | "delete" | null>>({})
 
   const selectedOrgNumericId = useMemo(() => {
     if (typeof selectedOrganization?.numericId === "number") return selectedOrganization.numericId
@@ -125,11 +133,17 @@ export default function DNSMonitoringPage() {
     return `Check every ${n} ${label}`
   }, [intervalUnit, intervalValue])
 
-  const refresh = useCallback(async () => {
+  const refresh = useCallback(async (forceFresh = false) => {
     setLoading(true)
     setError(null)
     try {
-      const list = await apiClient.getDnsMonitors({ page: 1, limit: 25, organizationId: selectedOrgNumericId ?? undefined })
+      const list = forceFresh
+        ? await apiClient.get(
+            `/dns-monitoring?page=1&limit=25${selectedOrgNumericId != null ? `&organizationId=${selectedOrgNumericId}` : ""}&_ts=${Date.now()}`,
+            undefined,
+            true,
+          )
+        : await apiClient.getDnsMonitors({ page: 1, limit: 25, organizationId: selectedOrgNumericId ?? undefined })
       if (list.error || !list.data?.data) {
         setMonitors([])
         setError(list.error || "Failed to load monitors")
@@ -156,15 +170,83 @@ export default function DNSMonitoringPage() {
   }, [selectedOrgNumericId])
 
   useEffect(() => {
-    void refresh()
+    void refresh(true)
   }, [refresh])
 
   useEffect(() => {
     const timer = window.setInterval(() => {
-      void refresh()
+      void refresh(true)
     }, 30000)
     return () => window.clearInterval(timer)
   }, [refresh])
+
+  const fetchMonitorLiveData = useCallback(async (monitorId: number, forceFresh = false) => {
+    const ts = Date.now()
+    const [monitorRes, stateRes, checksRes, changesRes, alertsRes] = forceFresh
+      ? await Promise.all([
+          apiClient.get(`/dns-monitoring/${monitorId}?_ts=${ts}`, undefined, true),
+          apiClient.get(`/dns-monitoring/${monitorId}/state?_ts=${ts}`, undefined, true),
+          apiClient.get(`/dns-monitoring/${monitorId}/checks?page=1&limit=3&_ts=${ts}`, undefined, true),
+          apiClient.get(`/dns-monitoring/${monitorId}/changes?page=1&limit=6&_ts=${ts}`, undefined, true),
+          apiClient.get(`/dns-monitoring/${monitorId}/alerts?page=1&limit=4&_ts=${ts}`, undefined, true),
+        ])
+      : await Promise.all([
+          apiClient.getDnsMonitor(monitorId),
+          apiClient.getDnsMonitorState(monitorId),
+          apiClient.getDnsMonitorChecks(monitorId, { page: 1, limit: 3 }),
+          apiClient.getDnsMonitorChanges(monitorId, { page: 1, limit: 6 }),
+          apiClient.getDnsMonitorAlerts(monitorId, { page: 1, limit: 4 }),
+        ])
+
+    if (monitorRes.data) {
+      const monitor = monitorRes.data as DnsMonitor
+      setMonitors((prev) => {
+        const exists = prev.some((item) => item.id === monitorId)
+        if (exists) {
+          return prev.map((item) => (item.id === monitorId ? monitor : item))
+        }
+        return [monitor, ...prev]
+      })
+    }
+
+    if (stateRes.data) {
+      setStateMap((prev) => ({ ...prev, [monitorId]: stateRes.data as DnsMonitor }))
+    }
+
+    if (checksRes.data?.data) {
+      setChecksMap((prev) => ({ ...prev, [monitorId]: checksRes.data?.data as DnsCheck[] }))
+    }
+
+    if (changesRes.data?.data) {
+      setChangesMap((prev) => ({ ...prev, [monitorId]: changesRes.data?.data as DnsChange[] }))
+    }
+
+    if (alertsRes.data?.data) {
+      setAlertsMap((prev) => ({ ...prev, [monitorId]: alertsRes.data?.data as DnsAlert[] }))
+    }
+  }, [])
+
+  const scheduleMonitorRealtimeSync = useCallback((monitorId: number) => {
+    window.setTimeout(() => {
+      void fetchMonitorLiveData(monitorId, true)
+    }, 1000)
+    window.setTimeout(() => {
+      void fetchMonitorLiveData(monitorId, true)
+    }, 2500)
+  }, [fetchMonitorLiveData])
+
+  const getMonitorIdFromResponse = (payload: unknown): number | null => {
+    if (!payload || typeof payload !== "object") return null
+    const candidate = payload as Record<string, unknown>
+    const directId = Number(candidate.id)
+    if (Number.isFinite(directId) && directId > 0) return directId
+    const nested = candidate.data
+    if (nested && typeof nested === "object") {
+      const nestedId = Number((nested as Record<string, unknown>).id)
+      if (Number.isFinite(nestedId) && nestedId > 0) return nestedId
+    }
+    return null
+  }
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase()
@@ -202,6 +284,8 @@ export default function DNSMonitoringPage() {
   const onCreateOrUpdate = async () => {
     if (!selectedOrgNumericId) return setError("Select an organization first")
     if (!domain.trim()) return setError("Domain is required")
+    setIsSavingMonitor(true)
+    setError(null)
     const resolvers = resolversText
       .split("\n")
       .map((x) => x.trim())
@@ -217,25 +301,109 @@ export default function DNSMonitoringPage() {
       intervalUnit,
       timeoutSeconds: Math.max(1, Number(timeoutSeconds) || 1),
     }
-    const res = editingMonitorId ? await apiClient.updateDnsMonitor(editingMonitorId, payload) : await apiClient.createDnsMonitor(payload)
-    if (res.error) return setError(res.error)
-    setEditingMonitorId(null)
-    setDomain("")
-    await refresh()
+    try {
+      const res = editingMonitorId ? await apiClient.updateDnsMonitor(editingMonitorId, payload) : await apiClient.createDnsMonitor(payload)
+      if (res.error) return setError(res.error)
+      onCancelEdit()
+      if (editingMonitorId) {
+        await fetchMonitorLiveData(editingMonitorId, true)
+        scheduleMonitorRealtimeSync(editingMonitorId)
+      } else {
+        const createdMonitorId = getMonitorIdFromResponse(res.data)
+        if (createdMonitorId) {
+          await fetchMonitorLiveData(createdMonitorId, true)
+          scheduleMonitorRealtimeSync(createdMonitorId)
+          window.setTimeout(() => {
+            void refresh(true)
+          }, 1800)
+        } else {
+          await refresh(true)
+          // Fallback for APIs that don't return created ID.
+          window.setTimeout(() => {
+            void refresh(true)
+          }, 1200)
+        }
+      }
+    } finally {
+      setIsSavingMonitor(false)
+    }
   }
 
   const onEdit = async (id: number) => {
-    const response = await apiClient.getDnsMonitor(id)
-    if (response.error || !response.data) return setError(response.error || "Failed to load monitor")
-    const m = response.data as DnsMonitor
-    setEditingMonitorId(id)
-    setDomain(m.domain || "")
-    setResolversText((m.resolvers || []).join("\n"))
-    setResolutionMode((m.resolutionMode || "recursive") as "recursive" | "authoritative" | "both")
-    setIntervalValue(String(m.intervalValue || 1))
-    setIntervalUnit((m.intervalUnit || "seconds") as "seconds" | "minutes" | "hours")
-    setTimeoutSeconds(String(m.timeoutSeconds || 5))
-    setSelectedRecordTypes(m.recordTypes?.length ? m.recordTypes : ["A"])
+    setActiveActionByMonitor((prev) => ({ ...prev, [id]: "edit" }))
+    try {
+      const response = await apiClient.getDnsMonitor(id)
+      if (response.error || !response.data) return setError(response.error || "Failed to load monitor")
+      const m = response.data as DnsMonitor
+      setEditingMonitorId(id)
+      setDomain(m.domain || "")
+      setResolversText((m.resolvers || []).join("\n"))
+      setResolutionMode((m.resolutionMode || "recursive") as "recursive" | "authoritative" | "both")
+      setIntervalValue(String(m.intervalValue || 1))
+      setIntervalUnit((m.intervalUnit || "seconds") as "seconds" | "minutes" | "hours")
+      setTimeoutSeconds(String(m.timeoutSeconds || 5))
+      setSelectedRecordTypes(m.recordTypes?.length ? m.recordTypes : ["A"])
+    } finally {
+      setActiveActionByMonitor((prev) => ({ ...prev, [id]: null }))
+    }
+  }
+
+  const onRun = async (id: number) => {
+    setActiveActionByMonitor((prev) => ({ ...prev, [id]: "run" }))
+    try {
+      const res = await apiClient.runDnsMonitorNow(id)
+      if (res.error) return setError(res.error)
+      await fetchMonitorLiveData(id, true)
+    } finally {
+      setActiveActionByMonitor((prev) => ({ ...prev, [id]: null }))
+    }
+  }
+
+  const onTogglePause = async (id: number, isPaused: boolean) => {
+    const action = isPaused ? "resume" : "pause"
+    setActiveActionByMonitor((prev) => ({ ...prev, [id]: action }))
+    try {
+      const res = isPaused ? await apiClient.resumeDnsMonitor(id) : await apiClient.pauseDnsMonitor(id)
+      if (res.error) return setError(res.error)
+      await fetchMonitorLiveData(id, true)
+    } finally {
+      setActiveActionByMonitor((prev) => ({ ...prev, [id]: null }))
+    }
+  }
+
+  const onDelete = async (id: number) => {
+    setActiveActionByMonitor((prev) => ({ ...prev, [id]: "delete" }))
+    try {
+      const res = await apiClient.deleteDnsMonitor(id)
+      if (res.error) return setError(res.error)
+      setMonitors((prev) => prev.filter((item) => item.id !== id))
+      setStateMap((prev) => {
+        const next = { ...prev }
+        delete next[id]
+        return next
+      })
+      setChecksMap((prev) => {
+        const next = { ...prev }
+        delete next[id]
+        return next
+      })
+      setChangesMap((prev) => {
+        const next = { ...prev }
+        delete next[id]
+        return next
+      })
+      setAlertsMap((prev) => {
+        const next = { ...prev }
+        delete next[id]
+        return next
+      })
+      await refresh(true)
+      window.setTimeout(() => {
+        void refresh(true)
+      }, 1200)
+    } finally {
+      setActiveActionByMonitor((prev) => ({ ...prev, [id]: null }))
+    }
   }
 
   const onCancelEdit = () => {
@@ -305,11 +473,16 @@ export default function DNSMonitoringPage() {
                   </div>
                   <div className="grid gap-2 sm:grid-cols-2">
                     <Input type="number" min={1} value={intervalValue} onChange={(e) => setIntervalValue(e.target.value)} />
-                    <select value={intervalUnit} onChange={(e) => setIntervalUnit(e.target.value as "seconds" | "minutes" | "hours")} className="w-full rounded-md border bg-background px-3 py-2 text-sm">
-                      <option value="seconds">Seconds</option>
-                      <option value="minutes">Minutes</option>
-                      <option value="hours">Hours</option>
-                    </select>
+                    <Select value={intervalUnit} onValueChange={(value) => setIntervalUnit(value as "seconds" | "minutes" | "hours")}>
+                      <SelectTrigger className="w-full cursor-pointer">
+                        <SelectValue placeholder="Select interval unit" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="seconds">Seconds</SelectItem>
+                        <SelectItem value="minutes">Minutes</SelectItem>
+                        <SelectItem value="hours">Hours</SelectItem>
+                      </SelectContent>
+                    </Select>
                   </div>
                   <Input type="number" min={1} value={timeoutSeconds} onChange={(e) => setTimeoutSeconds(e.target.value)} />
                   <p className="text-xs text-muted-foreground">{intervalPreview}</p>
@@ -322,9 +495,12 @@ export default function DNSMonitoringPage() {
                     ))}
                   </div>
                   <div className="flex flex-wrap gap-2">
-                    <Button type="button" variant="outline" onClick={() => setSelectedRecordTypes(RECORD_TYPES)}>Select all</Button>
-                    <Button type="button" onClick={() => void onCreateOrUpdate()}>{editingMonitorId ? "Save changes" : "Create monitor"}</Button>
-                    {editingMonitorId ? <Button type="button" variant="secondary" onClick={onCancelEdit}>Cancel</Button> : null}
+                    <Button type="button" variant="outline" className="cursor-pointer" onClick={() => setSelectedRecordTypes(RECORD_TYPES)}>Select all</Button>
+                    <Button type="button" className="cursor-pointer" disabled={isSavingMonitor} onClick={() => void onCreateOrUpdate()}>
+                      {isSavingMonitor ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
+                      {editingMonitorId ? "Save changes" : "Create monitor"}
+                    </Button>
+                    {editingMonitorId ? <Button type="button" variant="secondary" className="cursor-pointer" onClick={onCancelEdit}>Cancel</Button> : null}
                   </div>
                 </CardContent>
               </Card>
@@ -372,10 +548,46 @@ export default function DNSMonitoringPage() {
                           <Badge variant="outline">{m.successRate.toFixed(1)}% success</Badge>
                         </div>
                         <div className="flex flex-wrap gap-2">
-                          <Button variant="outline" size="sm" onClick={() => void onEdit(m.id)}>Edit</Button>
-                          <Button variant="outline" size="sm" onClick={() => void apiClient.runDnsMonitorNow(m.id).then(() => refresh())}>Run</Button>
-                          <Button variant="secondary" size="sm" onClick={() => void (m.isPaused ? apiClient.resumeDnsMonitor(m.id) : apiClient.pauseDnsMonitor(m.id)).then(() => refresh())}>{m.isPaused ? "Resume" : "Pause"}</Button>
-                          <Button variant="destructive" size="sm" onClick={() => void apiClient.deleteDnsMonitor(m.id).then(() => refresh())}>Delete</Button>
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            className="cursor-pointer font-medium hover:bg-primary/10"
+                            disabled={Boolean(activeActionByMonitor[m.id])}
+                            onClick={() => void onEdit(m.id)}
+                          >
+                            {activeActionByMonitor[m.id] === "edit" ? <Loader2 className="mr-2 h-3.5 w-3.5 animate-spin" /> : null}
+                            Edit
+                          </Button>
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            className="cursor-pointer font-medium hover:bg-sky-500/10"
+                            disabled={Boolean(activeActionByMonitor[m.id])}
+                            onClick={() => void onRun(m.id)}
+                          >
+                            {activeActionByMonitor[m.id] === "run" ? <Loader2 className="mr-2 h-3.5 w-3.5 animate-spin" /> : null}
+                            Run
+                          </Button>
+                          <Button
+                            variant="secondary"
+                            size="sm"
+                            className="cursor-pointer font-medium hover:bg-amber-500/15"
+                            disabled={Boolean(activeActionByMonitor[m.id])}
+                            onClick={() => void onTogglePause(m.id, m.isPaused)}
+                          >
+                            {activeActionByMonitor[m.id] === "pause" || activeActionByMonitor[m.id] === "resume" ? <Loader2 className="mr-2 h-3.5 w-3.5 animate-spin" /> : null}
+                            {m.isPaused ? "Resume" : "Pause"}
+                          </Button>
+                          <Button
+                            variant="destructive"
+                            size="sm"
+                            className="cursor-pointer font-medium"
+                            disabled={Boolean(activeActionByMonitor[m.id])}
+                            onClick={() => void onDelete(m.id)}
+                          >
+                            {activeActionByMonitor[m.id] === "delete" ? <Loader2 className="mr-2 h-3.5 w-3.5 animate-spin" /> : null}
+                            Delete
+                          </Button>
                         </div>
                       </CardHeader>
                       <CardContent className="space-y-3">
