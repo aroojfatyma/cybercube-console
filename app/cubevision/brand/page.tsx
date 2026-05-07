@@ -1597,11 +1597,11 @@ export default function CubeVisionBrandPage() {
                             <TableCell className="sticky left-0 z-10 bg-card font-medium">{entity.name}</TableCell>
                             {orgExposure.map((item) => (
                               <TableCell key={`${entity.id}-${item.type}`}>
-                                {item.entityCounts[entity.name] || <span className="text-xs text-muted-foreground/60">N/A</span>}
+                                {item.entityCounts[entity.name] || <span className="text-xs text-muted-foreground/60">0</span>}
                               </TableCell>
                             ))}
                             <TableCell className="font-semibold text-foreground">
-                              {orgExposureColumnTotals[entity.name] || <span className="text-xs text-muted-foreground/60">N/A</span>}
+                              {orgExposureColumnTotals[entity.name] || <span className="text-xs text-muted-foreground/60">0</span>}
                             </TableCell>
                           </TableRow>
                         ))}
