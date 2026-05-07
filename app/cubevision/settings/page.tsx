@@ -1,12 +1,14 @@
 "use client"
 
-import { useMemo, useState } from "react"
+import { useEffect, useMemo, useState } from "react"
+import { useRouter } from "next/navigation"
 import { Bell, Check, Clock, Copy, Eye, EyeOff, Key, User } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { useCubeVisionUI } from "@/hooks/use-cubevision-ui"
+import { usePermissions } from "@/hooks/use-permissions"
 import { cn } from "@/lib/utils"
 
 type SettingsTab = "profile" | "notifications" | "api" | "audit"
@@ -29,6 +31,8 @@ const tabs: Array<{ id: SettingsTab; label: string; icon: React.ComponentType<{ 
 ]
 
 export default function CubeVisionSettingsPage() {
+  const router = useRouter()
+  const { isInternal } = usePermissions()
   const { activeCollection } = useCubeVisionUI()
   const [activeTab, setActiveTab] = useState<SettingsTab>("profile")
   const [name, setName] = useState("Hassan Zia")
@@ -48,6 +52,12 @@ export default function CubeVisionSettingsPage() {
     [activeCollection],
   )
 
+  useEffect(() => {
+    if (!isInternal) {
+      router.replace("/cubevision/dashboard")
+    }
+  }, [isInternal, router])
+
   function handleSave() {
     setSaved(true)
     setTimeout(() => setSaved(false), 2000)
@@ -58,6 +68,8 @@ export default function CubeVisionSettingsPage() {
     setCopied(true)
     setTimeout(() => setCopied(false), 2000)
   }
+
+  if (!isInternal) return null
 
   return (
     <div className="space-y-6">
