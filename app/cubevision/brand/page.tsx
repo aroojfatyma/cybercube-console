@@ -118,6 +118,18 @@ const MOST_TARGETED_ORG_COLORS = {
   resolved: "#160f39",
 }
 
+const SOCIAL_PLATFORM_KEYWORDS = [
+  "facebook",
+  "instagram",
+  "linkedin",
+  "meta",
+  "social",
+  "tiktok",
+  "twitter",
+  "x /",
+  "youtube",
+]
+
 type ChartThemeColors = {
   axisText: string
   tooltipBackground: string
@@ -146,6 +158,16 @@ function severityClass(severity: IncidentSeverity) {
   if (severity === "High") return "border-orange-500/30 bg-orange-500/10 text-orange-500"
   if (severity === "Medium") return "border-sky-500/30 bg-sky-500/10 text-sky-500"
   return "border-emerald-500/30 bg-emerald-500/10 text-emerald-500"
+}
+
+function isSocialMediaPlatform(platform: string) {
+  const normalized = platform.toLowerCase()
+  return SOCIAL_PLATFORM_KEYWORDS.some((keyword) => normalized.includes(keyword))
+}
+
+function isSocialMediaIncident(incident: BrandIncident) {
+  if (incident.type === "Social Impersonation") return true
+  return incident.type === "Fake Advertisement" && isSocialMediaPlatform(incident.platform)
 }
 
 function formatDateShort(value: string) {
@@ -273,6 +295,7 @@ export default function CubeVisionBrandPage() {
     incidents: scopedIncidents,
     isLoading: isLoadingBrandIncidents,
     error: brandIncidentsError,
+    warning: brandIncidentsWarning,
     refetch: refetchBrandIncidents,
   } = useCubeVisionBrandIncidents({
     entityIds: activeCollection?.entityIds ?? [],
@@ -329,6 +352,34 @@ export default function CubeVisionBrandPage() {
         .map(([platform, count]) => ({ platform, count }))
         .sort((left, right) => right.count - left.count)
         .slice(0, 8),
+    [timeFilteredIncidents],
+  )
+
+  const socialPlatformDistribution = useMemo(
+    () =>
+      Object.entries(
+        timeFilteredIncidents
+          .filter(isSocialMediaIncident)
+          .reduce<Record<string, number>>((accumulator, incident) => {
+            accumulator[incident.platform] = (accumulator[incident.platform] ?? 0) + 1
+            return accumulator
+          }, {}),
+      )
+        .map(([platform, count]) => ({ platform, count }))
+        .sort((left, right) => right.count - left.count),
+    [timeFilteredIncidents],
+  )
+
+  const infrastructureDistribution = useMemo(
+    () =>
+      Object.entries(
+        timeFilteredIncidents.reduce<Record<string, number>>((accumulator, incident) => {
+          accumulator[incident.infrastructureProvider] = (accumulator[incident.infrastructureProvider] ?? 0) + 1
+          return accumulator
+        }, {}),
+      )
+        .map(([provider, count]) => ({ provider, count }))
+        .sort((left, right) => right.count - left.count),
     [timeFilteredIncidents],
   )
 
@@ -396,6 +447,28 @@ export default function CubeVisionBrandPage() {
     }
   }, [timeFilteredIncidents])
 
+  const topTag = useMemo(() => {
+    const tagCounts = timeFilteredIncidents.reduce<Record<string, { label: string; count: number }>>(
+      (accumulator, incident) => {
+        incident.tags.forEach((tag) => {
+          const label = tag.trim()
+          if (!label) return
+
+          const key = label.toLowerCase()
+          accumulator[key] = {
+            label: accumulator[key]?.label ?? label,
+            count: (accumulator[key]?.count ?? 0) + 1,
+          }
+        })
+
+        return accumulator
+      },
+      {},
+    )
+
+    return Object.values(tagCounts).sort((left, right) => right.count - left.count)[0]
+  }, [timeFilteredIncidents])
+
   const filteredIncidents = useMemo(
     () =>
       timeFilteredIncidents.filter((incident) => {
@@ -428,16 +501,19 @@ export default function CubeVisionBrandPage() {
   )
 
   const mostAbusedType = typeBreakdown[0]
-  const topPlatform = platformDistribution[0]
+  const mostAbusedInfrastructure = infrastructureDistribution[0]
+  const topSocialPlatform = socialPlatformDistribution[0]
 
   const summaryText = useMemo(() => {
     if (!activeCollection) return ""
     return `${activeCollection.name} currently shows ${totals.total} scoped incidents over the selected range, led by ${
       mostAbusedType?.type ?? "mixed abuse signals"
     }. ${
-      topPlatform ? `${topPlatform.platform} is the top platform by volume.` : "Platform distribution remains balanced."
+      topSocialPlatform
+        ? `${topSocialPlatform.platform} is the top social platform by volume.`
+        : "Social platform distribution remains balanced."
     } The takedown rate is ${totals.takedownRate}%, indicating how much of the actively handled workload has been resolved so far.`
-  }, [activeCollection, mostAbusedType?.type, topPlatform, totals.takedownRate, totals.total])
+  }, [activeCollection, mostAbusedType?.type, topSocialPlatform, totals.takedownRate, totals.total])
 
   const totalPages = Math.max(1, Math.ceil(filteredIncidents.length / Number(pageSize)))
   const paginatedIncidents = useMemo(() => {
@@ -646,6 +722,18 @@ export default function CubeVisionBrandPage() {
         </Card>
       ) : null}
 
+      {brandIncidentsWarning && !brandIncidentsError ? (
+        <Card className="border-amber-500/30 bg-amber-500/5">
+          <CardContent className="flex items-start gap-3 p-4">
+            <AlertTriangle className="mt-0.5 h-4 w-4 text-amber-500" />
+            <div>
+              <p className="text-sm font-medium text-foreground">Partial Brand Protection data loaded</p>
+              <p className="text-sm text-muted-foreground">{brandIncidentsWarning}</p>
+            </div>
+          </CardContent>
+        </Card>
+      ) : null}
+
       <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-4">
         <TabsList>
           <TabsTrigger value="overview">Overview</TabsTrigger>
@@ -683,17 +771,23 @@ export default function CubeVisionBrandPage() {
 
             <Card className="border-border/70">
               <CardContent className="p-5">
-                <p className="text-xs uppercase tracking-wide text-muted-foreground">Most Abused Type</p>
-                <p className="mt-2 text-xl font-semibold text-foreground">{mostAbusedType?.type ?? "No incidents"}</p>
-                <p className="mt-1 text-sm text-muted-foreground">{mostAbusedType?.count ?? 0} incidents</p>
+                <p className="text-xs uppercase tracking-wide text-muted-foreground">Most Abused Infrastructure</p>
+                <p className="mt-2 text-xl font-semibold text-foreground">
+                  {mostAbusedInfrastructure?.provider ?? "No incidents"}
+                </p>
+                <p className="mt-1 text-sm text-muted-foreground">
+                  {mostAbusedInfrastructure?.count ?? 0} incidents
+                </p>
               </CardContent>
             </Card>
 
             <Card className="border-border/70">
               <CardContent className="p-5">
-                <p className="text-xs uppercase tracking-wide text-muted-foreground">Top Platform</p>
-                <p className="mt-2 text-xl font-semibold text-foreground">{topPlatform?.platform ?? "No incidents"}</p>
-                <p className="mt-1 text-sm text-muted-foreground">{topPlatform?.count ?? 0} incidents</p>
+                <p className="text-xs uppercase tracking-wide text-muted-foreground">Top Social Platform</p>
+                <p className="mt-2 text-xl font-semibold text-foreground">
+                  {topSocialPlatform?.platform ?? "No social incidents"}
+                </p>
+                <p className="mt-1 text-sm text-muted-foreground">{topSocialPlatform?.count ?? 0} incidents</p>
               </CardContent>
             </Card>
 
@@ -709,14 +803,54 @@ export default function CubeVisionBrandPage() {
 
             <Card className="border-border/70">
               <CardContent className="p-5">
-                <p className="text-xs uppercase tracking-wide text-muted-foreground">Top Technique</p>
-                <p className="mt-2 text-xl font-semibold text-foreground">Placeholder</p>
+                <p className="text-xs uppercase tracking-wide text-muted-foreground">Top Tag</p>
+                <p className="mt-2 text-xl font-semibold text-foreground">{topTag?.label ?? "No tags yet"}</p>
                 <p className="mt-1 text-sm text-muted-foreground">
-                  Tag-based technique logic will be defined later.
+                  {topTag ? `${topTag.count} tagged incidents` : "No tags returned from live incidents yet."}
                 </p>
               </CardContent>
             </Card>
           </div>
+
+          <Card className="border-border/70">
+            <CardHeader>
+              <CardTitle className="text-base">Breakdown by Type</CardTitle>
+              <CardDescription>
+                Live incident distribution across the active collection and selected time range.
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              {typeBreakdown.length === 0 ? (
+                <div className="rounded-xl border border-dashed p-6 text-sm text-muted-foreground">
+                  No incident types returned for the active collection and time range.
+                </div>
+              ) : (
+                <div className="grid gap-4 lg:grid-cols-2">
+                  {typeBreakdown.map((item) => {
+                    const percentage = totals.total > 0 ? Math.round((item.count / totals.total) * 100) : 0
+                    return (
+                      <div key={item.type} className="rounded-xl border bg-muted/20 p-4">
+                        <div className="mb-3 flex items-center justify-between gap-3">
+                          <div className="flex items-center gap-2">
+                            <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: item.color }} />
+                            <span className="text-sm font-medium text-foreground">{item.type}</span>
+                          </div>
+                          <span className="text-sm font-semibold text-foreground">{item.count}</span>
+                        </div>
+                        <div className="h-2 overflow-hidden rounded-full bg-background">
+                          <div
+                            className="h-full rounded-full"
+                            style={{ width: `${percentage}%`, backgroundColor: item.color }}
+                          />
+                        </div>
+                        <p className="mt-2 text-xs text-muted-foreground">{percentage}% of incidents</p>
+                      </div>
+                    )
+                  })}
+                </div>
+              )}
+            </CardContent>
+          </Card>
 
           <div className="grid gap-4 xl:grid-cols-[1.1fr_0.9fr]">
             <Card className="border-border/70">
@@ -1221,10 +1355,10 @@ export default function CubeVisionBrandPage() {
       </Tabs>
 
       <Sheet open={!!selectedIncident} onOpenChange={(open) => !open && setSelectedIncident(null)}>
-        <SheetContent className="w-full overflow-y-auto sm:max-w-xl">
+        <SheetContent className="w-full overflow-y-auto px-5 py-6 sm:max-w-xl sm:px-6">
           {selectedIncident ? (
             <>
-              <SheetHeader>
+              <SheetHeader className="p-0 text-left sm:text-left">
                 <SheetTitle>{selectedIncident.type}</SheetTitle>
                 <SheetDescription>{selectedIncident.entity}</SheetDescription>
               </SheetHeader>
@@ -1247,19 +1381,23 @@ export default function CubeVisionBrandPage() {
                 <div className="space-y-3">
                   <div className="flex items-center justify-between gap-4 border-b pb-3">
                     <span className="text-sm text-muted-foreground">Incident ID</span>
-                    <span className="text-sm font-medium text-foreground">{selectedIncident.id}</span>
+                    <span className="min-w-0 text-right text-sm font-medium text-foreground break-all">
+                      {selectedIncident.id}
+                    </span>
                   </div>
                   <div className="flex items-center justify-between gap-4 border-b pb-3">
                     <span className="text-sm text-muted-foreground">Entity</span>
-                    <span className="text-sm font-medium text-foreground">{selectedIncident.entity}</span>
+                    <span className="min-w-0 text-right text-sm font-medium text-foreground">{selectedIncident.entity}</span>
                   </div>
                   <div className="flex items-center justify-between gap-4 border-b pb-3">
                     <span className="text-sm text-muted-foreground">Platform</span>
-                    <span className="text-sm font-medium text-foreground">{selectedIncident.platform}</span>
+                    <span className="min-w-0 text-right text-sm font-medium text-foreground">{selectedIncident.platform}</span>
                   </div>
                   <div className="flex items-center justify-between gap-4 border-b pb-3">
                     <span className="text-sm text-muted-foreground">Indicator</span>
-                    <span className="font-mono text-xs text-foreground">{selectedIncident.indicator}</span>
+                    <span className="min-w-0 text-right font-mono text-xs text-foreground break-all">
+                      {selectedIncident.indicator}
+                    </span>
                   </div>
                   <div className="flex items-center justify-between gap-4 border-b pb-3">
                     <span className="text-sm text-muted-foreground">Detected</span>

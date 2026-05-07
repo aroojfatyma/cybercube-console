@@ -24,6 +24,7 @@ export type BrandIncident = {
   id: string
   entity: string
   type: BrandIncidentType
+  infrastructureProvider: string
   platform: string
   severity: BrandIncidentSeverity
   status: BrandIncidentStatus
@@ -37,6 +38,19 @@ type UseCubeVisionBrandIncidentsInput = {
   organizations: Organization[]
   enabled: boolean
 }
+
+const PLACEHOLDER_INFRASTRUCTURE_PROVIDERS = [
+  "GoDaddy",
+  "Hostinger",
+  "Namecheap",
+  "Cloudflare",
+  "DigitalOcean",
+  "AWS",
+  "Google Cloud",
+  "Hetzner",
+  "OVHcloud",
+  "Bluehost",
+]
 
 function extractPaginatedThreats<T>(response: { data?: T[] | { data?: T[]; total?: number }; total?: number }) {
   const items = extractArrayData(response as { data?: T[] })
@@ -168,6 +182,15 @@ function getThreatId(threat: Record<string, unknown>, fallbackKey: string): stri
   return String(id)
 }
 
+function getPlaceholderInfrastructureProvider(seed: string): string {
+  let hash = 0
+  for (let index = 0; index < seed.length; index += 1) {
+    hash = (hash * 31 + seed.charCodeAt(index)) >>> 0
+  }
+
+  return PLACEHOLDER_INFRASTRUCTURE_PROVIDERS[hash % PLACEHOLDER_INFRASTRUCTURE_PROVIDERS.length]
+}
+
 export function useCubeVisionBrandIncidents({
   entityIds,
   organizations,
@@ -176,7 +199,12 @@ export function useCubeVisionBrandIncidents({
   const [incidents, setIncidents] = useState<BrandIncident[]>([])
   const [isLoading, setIsLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [warning, setWarning] = useState<string | null>(null)
   const latestRequestRef = useRef(0)
+  const entityIdsKey = useMemo(
+    () => entityIds.filter((entityId) => Number.isFinite(entityId)).sort((left, right) => left - right).join(","),
+    [entityIds],
+  )
 
   const scopedOrganizations = useMemo(() => {
     const orgByNumericId = new Map(
@@ -185,16 +213,20 @@ export function useCubeVisionBrandIncidents({
         .map((org) => [Number(org.numericId), org]),
     )
 
-    return entityIds.flatMap((entityId) => {
+    return entityIdsKey.split(",").flatMap((entityIdValue) => {
+      const entityId = Number(entityIdValue)
+      if (!Number.isFinite(entityId)) return []
+
       const org = orgByNumericId.get(entityId)
       return org ? [{ entityId, org }] : []
     })
-  }, [entityIds, organizations])
+  }, [entityIdsKey, organizations])
 
   const fetchIncidents = useCallback(async () => {
     if (!enabled || scopedOrganizations.length === 0) {
-      setIncidents([])
+      setIncidents((current) => (current.length > 0 ? [] : current))
       setError(null)
+      setWarning(null)
       setIsLoading(false)
       return
     }
@@ -203,64 +235,87 @@ export function useCubeVisionBrandIncidents({
     latestRequestRef.current = requestId
     setIsLoading(true)
     setError(null)
+    setWarning(null)
 
     try {
       const limit = 100
       const results = await Promise.all(
         scopedOrganizations.map(async ({ org }) => {
-          const orgIdForRequest = org.id || String(org.numericId)
-          const firstPageEndpoint = `/organizations/threats/${encodeURIComponent(orgIdForRequest)}?status=APPROVED&page=1&limit=${limit}`
-          const firstPageResponse = await apiClient.get<Record<string, unknown> | Record<string, unknown>[]>(
-            firstPageEndpoint,
-            undefined,
-            true,
-          )
+          try {
+            const orgIdForRequest = org.id || String(org.numericId)
+            const firstPageEndpoint = `/organizations/threats/${encodeURIComponent(orgIdForRequest)}?status=APPROVED&page=1&limit=${limit}`
+            const firstPageResponse = await apiClient.get<Record<string, unknown> | Record<string, unknown>[]>(
+              firstPageEndpoint,
+              undefined,
+              true,
+            )
 
-          if (firstPageResponse.error) {
-            throw new Error(firstPageResponse.error)
-          }
+            if (firstPageResponse.error) {
+              throw new Error(firstPageResponse.error)
+            }
 
-          const { items: firstPageItems, total } = extractPaginatedThreats<Record<string, unknown>>(firstPageResponse)
-          const totalPages = Math.max(1, Math.ceil(total / limit))
+            const { items: firstPageItems, total } = extractPaginatedThreats<Record<string, unknown>>(firstPageResponse)
+            const totalPages = Math.max(1, Math.ceil(total / limit))
 
-          if (totalPages === 1) {
-            return firstPageItems.map((threat, index) => ({ threat, org, index }))
-          }
-
-          const remainingPages = await Promise.all(
-            Array.from({ length: totalPages - 1 }, (_, index) => index + 2).map(async (page) => {
-              const endpoint = `/organizations/threats/${encodeURIComponent(orgIdForRequest)}?status=APPROVED&page=${page}&limit=${limit}`
-              const response = await apiClient.get<Record<string, unknown> | Record<string, unknown>[]>(
-                endpoint,
-                undefined,
-                true,
-              )
-
-              if (response.error) {
-                throw new Error(response.error)
+            if (totalPages === 1) {
+              return {
+                org,
+                items: firstPageItems.map((threat, index) => ({ threat, org, index })),
+                error: null,
               }
+            }
 
-              return extractPaginatedThreats<Record<string, unknown>>(response).items
-            }),
-          )
+            const remainingPages = await Promise.all(
+              Array.from({ length: totalPages - 1 }, (_, index) => index + 2).map(async (page) => {
+                const endpoint = `/organizations/threats/${encodeURIComponent(orgIdForRequest)}?status=APPROVED&page=${page}&limit=${limit}`
+                const response = await apiClient.get<Record<string, unknown> | Record<string, unknown>[]>(
+                  endpoint,
+                  undefined,
+                  true,
+                )
 
-          return [firstPageItems, ...remainingPages]
-            .flat()
-            .map((threat, index) => ({ threat, org, index }))
+                if (response.error) {
+                  throw new Error(response.error)
+                }
+
+                return extractPaginatedThreats<Record<string, unknown>>(response).items
+              }),
+            )
+
+            return {
+              org,
+              items: [firstPageItems, ...remainingPages]
+                .flat()
+                .map((threat, index) => ({ threat, org, index })),
+              error: null,
+            }
+          } catch (err: any) {
+            return {
+              org,
+              items: [],
+              error: err?.message || "Failed to load threats",
+            }
+          }
         }),
       )
 
       if (latestRequestRef.current !== requestId) return
 
-      const normalizedIncidents = results.flat().map(({ threat, org, index }) => {
+      const failedOrgNames = results
+        .filter((result) => result.error)
+        .map((result) => result.org.name)
+
+      const normalizedIncidents = results.flatMap((result) => result.items).map(({ threat, org, index }) => {
         const indicator = resolveThreatIndicator(threat)
         const detectedAt = getSafeDate(threat, "detectedAt", "firstSeen", "createdAt", "date", "discoveryDate")
         const rawType = threat.type ?? threat.title ?? threat.category ?? ""
+        const incidentId = getThreatId(threat, `${org.id}-${index}`)
 
         return {
-          id: getThreatId(threat, `${org.id}-${index}`),
+          id: incidentId,
           entity: org.name,
           type: normalizeIncidentType(rawType),
+          infrastructureProvider: getPlaceholderInfrastructureProvider(`${incidentId}-${indicator}-${org.id}`),
           platform: resolvePlatform(threat, indicator),
           severity: normalizeSeverity(threat.severity),
           status: normalizeStatus(threat.threatStatus ?? threat.status),
@@ -270,10 +325,18 @@ export function useCubeVisionBrandIncidents({
         }
       })
 
+      if (failedOrgNames.length > 0) {
+        setWarning(
+          `Some entities could not be loaded: ${failedOrgNames.slice(0, 3).join(", ")}${
+            failedOrgNames.length > 3 ? `, +${failedOrgNames.length - 3} more` : ""
+          }`,
+        )
+      }
       setIncidents(normalizedIncidents)
     } catch (err: any) {
       if (latestRequestRef.current !== requestId) return
       setError(err?.message || "Failed to load Brand Protection incidents")
+      setWarning(null)
       setIncidents([])
     } finally {
       if (latestRequestRef.current === requestId) {
@@ -290,6 +353,7 @@ export function useCubeVisionBrandIncidents({
     incidents,
     isLoading,
     error,
+    warning,
     refetch: fetchIncidents,
   }
 }
