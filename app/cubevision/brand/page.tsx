@@ -1500,12 +1500,16 @@ export default function CubeVisionBrandPage() {
                   <>
                     <div className="h-[338px]">
                       <ResponsiveContainer width="100%" height="100%">
-                        <BarChart data={mostTargetedOrgData} margin={{ top: 10, right: 12, left: 0, bottom: 8 }}>
+                        <BarChart data={mostTargetedOrgData} margin={{ top: 10, right: 12, left: 0, bottom: 24 }}>
                           <CartesianGrid stroke={chartThemeColors.grid} strokeDasharray="3 3" vertical={false} />
                           <XAxis
                             dataKey="shortName"
                             tickLine={false}
                             axisLine={false}
+                            interval={0}
+                            angle={-30}
+                            textAnchor="end"
+                            height={64}
                             tick={{ fontSize: 11, fill: chartThemeColors.axisText }}
                           />
                           <YAxis
@@ -1628,7 +1632,7 @@ export default function CubeVisionBrandPage() {
                 <CardTitle className="text-base">Platform Distribution</CardTitle>
                 <CardDescription>Designed view of where incidents are surfacing most often.</CardDescription>
               </CardHeader>
-              <CardContent className="grid max-h-[364px] content-start gap-2 overflow-y-auto pr-1 sm:grid-cols-2">
+              <CardContent className="grid max-h-[364px] content-start gap-2 overflow-y-auto pr-4 sm:grid-cols-2">
                 {isBrandDataPending ? (
                   <div className="sm:col-span-2">
                     <LoadingBlock label="Loading platform distribution..." />
