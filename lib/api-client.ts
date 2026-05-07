@@ -76,6 +76,13 @@ function appendTprmVendorIdsQuery(params: URLSearchParams, vendorIds: number[]):
   }
 }
 
+/** drp-be requires `startDate` (ISO 8601 date); default = 90 days ago UTC (YYYY-MM-DD). */
+function defaultTprmDashboardStartDate(): string {
+  const d = new Date()
+  d.setUTCDate(d.getUTCDate() - 90)
+  return d.toISOString().slice(0, 10)
+}
+
 export interface ApiResponse<T = any> {
   data?: T
   /** Total count from paginated API (for asset list endpoints) */
@@ -1538,13 +1545,19 @@ class ApiClient {
 
   /**
    * GET /tprm/dashboard — omit `clientOrganizationIds` for all accessible orgs; else repeated `clientOrganizationId` (drp-be also accepts comma-separated).
+   * drp-be requires query `startDate` (ISO date/datetime). When omitted here, defaults to 90 days ago UTC.
    * @see appendTprmClientOrganizationQuery
    */
   async getTprmDashboard(
     clientOrganizationIds?: number | number[],
     vendorIds?: number[],
+    dateRange?: { startDate?: string; endDate?: string },
   ): Promise<ApiResponse<TprmDashboardResponse>> {
     const params = new URLSearchParams()
+    const start = dateRange?.startDate?.trim() || defaultTprmDashboardStartDate()
+    params.set('startDate', start)
+    const end = dateRange?.endDate?.trim()
+    if (end) params.set('endDate', end)
     if (clientOrganizationIds != null) {
       const ids = Array.isArray(clientOrganizationIds) ? clientOrganizationIds : [clientOrganizationIds]
       if (ids.length > 0) {

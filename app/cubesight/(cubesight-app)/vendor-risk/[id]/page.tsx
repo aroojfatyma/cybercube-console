@@ -28,7 +28,7 @@ import {
   CartesianGrid,
 } from 'recharts'
 import { VendorRiskDetailPageSkeleton } from '@/components/tprm/vendor-risk-skeletons'
-import { ArrowLeft, Activity, Shield, Building2 } from 'lucide-react'
+import { ArrowLeft, Activity, Shield, Building2, ClipboardList } from 'lucide-react'
 import { toast } from 'sonner'
 
 const CHART_AXIS = '#94a3b8'
@@ -150,6 +150,18 @@ export default function VendorRiskVendorPage() {
   const roundedScore =
     details.currentSecurityScore != null ? Math.round(details.currentSecurityScore) : null
   const scoreBand = roundedScore != null ? securityScoreBand(roundedScore) : null
+
+  const sb = details.severityBreakdown ?? {}
+  const sevCritical = Number(sb.critical) || 0
+  const sevHigh = Number(sb.high) || 0
+  const sevMedium = Number(sb.medium) || 0
+  const sevLow = Number(sb.low) || 0
+  const sevInfo = Number(sb.info) || 0
+  const totalOpenFindings = sevCritical + sevHigh + sevMedium + sevLow + sevInfo
+  const criticalHighFindings = sevCritical + sevHigh
+  const activeIssueTypeCategories = Object.entries(details.issueTypeCounts ?? {}).filter(
+    ([, n]) => (Number(n) || 0) > 0,
+  ).length
 
   return (
     <Shell>
@@ -335,7 +347,7 @@ export default function VendorRiskVendorPage() {
                     </LineChart>
                   </ResponsiveContainer>
                 ) : (
-                  <p className="py-8 text-center text-sm text-muted-foreground">No score history yet (daily job).</p>
+                  <p className="py-8 text-center text-sm text-muted-foreground">No score history yet.</p>
                 )}
               </CardContent>
             </Card>
@@ -374,7 +386,7 @@ export default function VendorRiskVendorPage() {
           <Card
             className={cn(
               'border-border/80 shadow-sm',
-              showDataCharts ? '' : 'lg:col-span-3',
+              showDataCharts ? '' : 'lg:col-span-2',
             )}
           >
             <CardHeader>
@@ -397,18 +409,58 @@ export default function VendorRiskVendorPage() {
             </CardContent>
           </Card>
 
-          {showDataCharts && (
-            <Card className="border-border/80 shadow-sm">
-              <CardHeader>
-                <CardTitle className="text-base">Context</CardTitle>
-              </CardHeader>
-              <CardContent>
-                <p className="text-sm text-muted-foreground">
-                  Vendor row #{details.vendorRowId}. Metrics require a linked organization per TPRM rules.
+          <Card className="border-border/80 shadow-sm">
+            <CardHeader>
+              <div className="flex items-center gap-2">
+                <ClipboardList className="h-4 w-4 text-muted-foreground" aria-hidden />
+                <CardTitle className="text-base">Issue summary</CardTitle>
+              </div>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              <div>
+                <p className="text-3xl font-bold tabular-nums tracking-tight text-foreground">
+                  {totalOpenFindings}
                 </p>
-              </CardContent>
-            </Card>
-          )}
+                <p className="text-sm text-muted-foreground">Open findings</p>
+              </div>
+              <div className="rounded-xl border border-border/60 bg-muted/15 px-3 py-2.5">
+                <p className="text-lg font-semibold tabular-nums text-foreground">{criticalHighFindings}</p>
+                <p className="text-xs text-muted-foreground">Critical + high</p>
+              </div>
+              <div className="grid grid-cols-5 gap-1.5 text-center sm:gap-2">
+                {[
+                  { label: 'Crit', value: sevCritical, color: 'text-destructive' },
+                  { label: 'High', value: sevHigh, color: 'text-orange-500' },
+                  { label: 'Med', value: sevMedium, color: 'text-amber-500' },
+                  { label: 'Low', value: sevLow, color: 'text-blue-500' },
+                  { label: 'Info', value: sevInfo, color: 'text-slate-400' },
+                ].map((row) => (
+                  <div
+                    key={row.label}
+                    className="rounded-lg border border-border/50 bg-background/60 px-1 py-1.5 sm:px-2"
+                  >
+                    <p className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground sm:text-xs">
+                      {row.label}
+                    </p>
+                    <p className={cn('font-mono text-sm font-semibold tabular-nums sm:text-base', row.color)}>
+                      {row.value}
+                    </p>
+                  </div>
+                ))}
+              </div>
+              {showDataCharts ? (
+                <p className="text-xs text-muted-foreground">
+                  {activeIssueTypeCategories > 0
+                    ? `${activeIssueTypeCategories} issue type${activeIssueTypeCategories === 1 ? '' : 's'} with open items`
+                    : 'No issues by type in the current view'}
+                </p>
+              ) : (
+                <p className="text-xs text-muted-foreground">
+                  CubeSight findings require a linked organization profile for this vendor.
+                </p>
+              )}
+            </CardContent>
+          </Card>
         </div>
       </div>
     </Shell>

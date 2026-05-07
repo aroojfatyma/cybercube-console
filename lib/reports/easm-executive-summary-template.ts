@@ -12,11 +12,13 @@ export type EasmExecutiveSummaryTemplateData = {
     high: number
     medium: number
     low: number
+    info: number
   }
   categories: {
     misconfiguration: number
     vulnerability: number
     shadowIt: number
+    other: number
   }
   services: {
     total: number
@@ -49,21 +51,24 @@ function percentWidth(value: number, total: number): number {
   return Math.max(0, Math.min(100, Math.round((value / total) * 100)))
 }
 
-function donutSegments(values: number[]): { first: number; second: number; third: number; offset2: number; offset3: number } {
+function donutSegments(values: number[]): { first: number; second: number; third: number; fourth: number; offset2: number; offset3: number; offset4: number } {
   const total = values.reduce((sum, value) => sum + value, 0)
   const circumference = 251.2
   if (total <= 0) {
-    return { first: 0, second: 0, third: 0, offset2: 0, offset3: 0 }
+    return { first: 0, second: 0, third: 0, fourth: 0, offset2: 0, offset3: 0, offset4: 0 }
   }
   const first = (values[0] / total) * circumference
   const second = (values[1] / total) * circumference
   const third = (values[2] / total) * circumference
+  const fourth = (values[3] / total) * circumference
   return {
     first,
     second,
     third,
+    fourth,
     offset2: -first,
     offset3: -(first + second),
+    offset4: -(first + second + third),
   }
 }
 
@@ -72,7 +77,7 @@ export function buildEasmExecutiveSummaryHtml(data: EasmExecutiveSummaryTemplate
   const serviceDenominator = totalServices > 0 ? totalServices : 1
   const totalFindingsSafe = Math.max(0, data.totalFindings)
   const findingsDenominator = totalFindingsSafe > 0 ? totalFindingsSafe : 1
-  const categoryValues = [data.categories.misconfiguration, data.categories.vulnerability, data.categories.shadowIt]
+  const categoryValues = [data.categories.misconfiguration, data.categories.vulnerability, data.categories.shadowIt, data.categories.other]
   const donut = donutSegments(categoryValues)
 
   return `<!DOCTYPE html>
@@ -231,21 +236,20 @@ export function buildEasmExecutiveSummaryHtml(data: EasmExecutiveSummaryTemplate
                 <div style="position: relative; width: 140px; height: 140px; margin: 25px 0 15px 0;">
                     <svg viewBox="0 0 100 100" style="width: 100%; height: 100%; filter: drop-shadow(0 4px 6px rgba(16, 185, 129, 0.2));">
                         <circle cx="50" cy="50" r="40" fill="transparent" stroke="#E5E7EB" stroke-width="12" />
-                        <circle cx="50" cy="50" r="40" fill="transparent" stroke="url(#scoreGrad)" stroke-width="12" stroke-linecap="round" stroke-dasharray="251.2" stroke-dashoffset="${(251.2 * (1 - (Math.max(0, Math.min(100, data.securityScore)) / 100))).toFixed(2)}" transform="rotate(-90 50 50)" />
+                        <circle cx="50" cy="50" r="40" fill="transparent" stroke="url(#scoreGrad)" stroke-width="12" stroke-linecap="round" stroke-dasharray="251.2" stroke-dashoffset="${(251.2 * (1 - (Math.max(0, Math.min(100, data.severity.critical)) / 100))).toFixed(2)}" transform="rotate(-90 50 50)" />
                         <defs>
                             <linearGradient id="scoreGrad" x1="0%" y1="0%" x2="100%" y2="0%">
-                                <stop offset="0%" stop-color="#10B981" />
-                                <stop offset="100%" stop-color="#34D399" />
+                                <stop offset="0%" stop-color="#DC2626" />
+                                <stop offset="100%" stop-color="#EF4444" />
                             </linearGradient>
                         </defs>
                     </svg>
                     <div style="position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;">
-                        <div style="font-size: 32px; font-weight: 800; color: #160f39; line-height: 1; margin-top: 6px;">${data.securityScore}</div>
-                        <div style="font-size: 12px; font-weight: 600; color: #6B7280; margin-top: -2px;">/100</div>
+                        <div style="font-size: 32px; font-weight: 800; color: #160f39; line-height: 1; margin-top: 6px;">${data.severity.critical.toLocaleString()}</div>
                     </div>
                 </div>
-                <div style="font-size: 14px; font-weight: 800; color: #047857; text-transform: uppercase;">${escapeHtml(data.riskLevel)}</div>
-                <div style="font-size: 11px; color: #6B7280; font-weight: 600; margin-top: 4px; text-transform: uppercase;">Overall Score</div>
+                <div style="font-size: 14px; font-weight: 800; color: #DC2626; text-transform: uppercase;">Critical Risks</div>
+                <div style="font-size: 11px; color: #6B7280; font-weight: 600; margin-top: 4px; text-transform: uppercase;">Total Critical Risks</div>
             </div>
 
             <div class="card">
@@ -293,6 +297,7 @@ export function buildEasmExecutiveSummaryHtml(data: EasmExecutiveSummaryTemplate
                         <circle cx="50" cy="50" r="40" fill="transparent" stroke="#ef3a5f" stroke-width="20" stroke-dasharray="${donut.first.toFixed(2)} 251.2" transform="rotate(-90 50 50)"/>
                         <circle cx="50" cy="50" r="40" fill="transparent" stroke="#F59E0B" stroke-width="20" stroke-dasharray="${donut.second.toFixed(2)} 251.2" stroke-dashoffset="${donut.offset2.toFixed(2)}" transform="rotate(-90 50 50)"/>
                         <circle cx="50" cy="50" r="40" fill="transparent" stroke="#362766" stroke-width="20" stroke-dasharray="${donut.third.toFixed(2)} 251.2" stroke-dashoffset="${donut.offset3.toFixed(2)}" transform="rotate(-90 50 50)"/>
+                        <circle cx="50" cy="50" r="40" fill="transparent" stroke="#D1D5DB" stroke-width="20" stroke-dasharray="${donut.fourth.toFixed(2)} 251.2" stroke-dashoffset="${donut.offset4.toFixed(2)}" transform="rotate(-90 50 50)"/>
                     </svg>
                     <div style="position: absolute; text-align: center;">
                         <div style="font-size: 24px; font-weight: 800; color: #160f39;">${data.totalFindings.toLocaleString()}</div>
@@ -303,6 +308,7 @@ export function buildEasmExecutiveSummaryHtml(data: EasmExecutiveSummaryTemplate
                      <div><span class="sb-dot" style="background: #ef3a5f;"></span>Misconfig (${data.categories.misconfiguration})</div>
                      <div><span class="sb-dot" style="background: #F59E0B;"></span>Vulnerability (${data.categories.vulnerability})</div>
                      <div><span class="sb-dot" style="background: #362766;"></span>Shadow IT (${data.categories.shadowIt})</div>
+                     <div><span class="sb-dot" style="background: #D1D5DB;"></span>Other (${data.categories.other})</div>
                 </div>
             </div>
 
@@ -332,6 +338,12 @@ export function buildEasmExecutiveSummaryHtml(data: EasmExecutiveSummaryTemplate
                             <span>Low</span><span>${data.severity.low}</span>
                         </div>
                         <div style="background:#F3F4F6; height:8px; border-radius:4px;"><div style="background:#059669; width:${percentWidth(data.severity.low, findingsDenominator)}%; height:100%; border-radius:4px;"></div></div>
+                    </div>
+                     <div style="margin-bottom: 15px;">
+                        <div style="display:flex; justify-content:space-between; font-size:11px; margin-bottom:4px; font-weight:600;">
+                            <span>Info</span><span>${data.severity.info}</span>
+                        </div>
+                        <div style="background:#F3F4F6; height:8px; border-radius:4px;"><div style="background:#6B7280; width:${percentWidth(data.severity.info, findingsDenominator)}%; height:100%; border-radius:4px;"></div></div>
                     </div>
                  </div>
             </div>

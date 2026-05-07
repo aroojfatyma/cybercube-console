@@ -1,18 +1,17 @@
 "use client"
 
-import { useMemo } from "react"
-import { useDashboardData } from "@/hooks/use-dashboard-data"
+import { useCallback, useEffect, useMemo, useState } from "react"
+import { useCubeSightUI } from "@/hooks/use-cubesight-ui"
+import { useOrganizations } from "@/hooks/use-organizations"
+import { apiClient } from "@/lib/api-client"
+import { buildCubeSightNumericOrgScope } from "@/lib/cubesight-org-scope"
+import { resolveCubeSightDateRange } from "@/lib/cubesight-timeline"
+import type { TprmDashboardResponse } from "@/lib/tprm-types"
+import type { SeverityCounts } from "@/store/slices/dashboardSlice"
 
 const SEVERITY_ORDER = ["critical", "high", "medium", "low", "info"] as const
-type SeverityKey = (typeof SEVERITY_ORDER)[number]
 
-export type SeverityCounts = {
-  critical: number
-  high: number
-  medium: number
-  low: number
-  info: number
-}
+export type { SeverityCounts }
 
 /** Highest severity present (Critical > High > Medium > Low > Info). */
 function highestSeverityFromCounts(counts: SeverityCounts): string | null {
@@ -125,21 +124,33 @@ function riskMatrixFromIssueTypeCounts(
   }
 }
 
-/** Posture score 0–100 from severity counts (no historical data). */
-function postureScoreFromCounts(counts: SeverityCounts, total: number): number {
-  if (total === 0) return 100
-  const penalty =
-    counts.critical * 18 +
-    counts.high * 12 +
-    counts.medium * 6 +
-    counts.low * 2 +
-    counts.info * 1
-  return Math.max(0, Math.min(100, Math.round(100 - penalty)))
+const EMPTY_SEVERITY: SeverityCounts = {
+  critical: 0,
+  high: 0,
+  medium: 0,
+  low: 0,
+  info: 0,
+}
+
+function severityCountsFromTprm(d: TprmDashboardResponse | null): SeverityCounts {
+  if (!d?.severityBreakdown) return EMPTY_SEVERITY
+  const s = d.severityBreakdown
+  return {
+    critical: Number(s.critical) || 0,
+    high: Number(s.high) || 0,
+    medium: Number(s.medium) || 0,
+    low: Number(s.low) || 0,
+    info: Number(s.info) || 0,
+  }
+}
+
+function totalIssuesFromSeverity(counts: SeverityCounts): number {
+  return counts.critical + counts.high + counts.medium + counts.low + counts.info
 }
 
 /**
- * Risk profile data derived from the dashboard API response.
- * Uses the same single dashboard fetch as the main dashboard/cubesight for consistency and caching.
+ * Risk profile data from GET /tprm/dashboard — same endpoint and org scope as the TPRM (vendor risk) page.
+ * Uses the CubeSight timeline for startDate/endDate when calling the API.
  */
 export function useRiskProfileData(): {
   loading: boolean
@@ -150,32 +161,83 @@ export function useRiskProfileData(): {
   topRisks: TopRisk[]
   categoryDistribution: CategoryItem[]
   riskMatrix: RiskMatrixData
-  postureScore: number
+  /** TPRM `overallSecurityScore` (rounded 0–100); `null` when API has no score — same as TPRM portfolio card. */
+  postureScore: number | null
 } {
-  const { data, loading } = useDashboardData()
+  const {
+    selectedOrganizations,
+    dateFilterMode,
+    customStartDate,
+    customEndDate,
+  } = useCubeSightUI()
+  const { organizations } = useOrganizations()
+  const { startDate, endDate } = useMemo(
+    () => resolveCubeSightDateRange(dateFilterMode, customStartDate, customEndDate),
+    [dateFilterMode, customStartDate, customEndDate],
+  )
 
-  const severityCounts = data.severityCounts
-  const totalIssues = data.totalIssues
+  const { numericIds, isAllOrganizations, selectionUnresolved } = useMemo(
+    () => buildCubeSightNumericOrgScope(selectedOrganizations, organizations),
+    [selectedOrganizations, organizations],
+  )
+  const scopeIdsForApi =
+    isAllOrganizations || selectionUnresolved ? undefined : numericIds
+
+  const [dashboard, setDashboard] = useState<TprmDashboardResponse | null>(null)
+  const [loading, setLoading] = useState(true)
+
+  const refresh = useCallback(async () => {
+    if (selectionUnresolved) {
+      setDashboard(null)
+      setLoading(false)
+      return
+    }
+    setLoading(true)
+    try {
+      const res = await apiClient.getTprmDashboard(scopeIdsForApi, undefined, {
+        startDate,
+        endDate,
+      })
+      if (res.error) {
+        setDashboard(null)
+      } else {
+        setDashboard(res.data ?? null)
+      }
+    } finally {
+      setLoading(false)
+    }
+  }, [selectionUnresolved, scopeIdsForApi, startDate, endDate])
+
+  useEffect(() => {
+    void refresh()
+  }, [refresh])
+
+  const severityCounts = useMemo(() => severityCountsFromTprm(dashboard), [dashboard])
+  const issueTypeCounts = dashboard?.issueTypeCounts ?? {}
+  const totalIssues = useMemo(() => totalIssuesFromSeverity(severityCounts), [severityCounts])
   const criticalCount = severityCounts.critical
   const highestSeverity = useMemo(
     () => highestSeverityFromCounts(severityCounts),
     [severityCounts]
   )
-  const postureScore = useMemo(
-    () => postureScoreFromCounts(severityCounts, totalIssues),
-    [severityCounts, totalIssues]
-  )
+  const postureScore = useMemo((): number | null => {
+    const raw = dashboard?.overallSecurityScore
+    if (raw == null) return null
+    const n = Number(raw)
+    if (!Number.isFinite(n)) return null
+    return Math.max(0, Math.min(100, Math.round(n)))
+  }, [dashboard?.overallSecurityScore])
   const topRisks = useMemo(
-    () => topRisksFromIssueTypeCounts(data.issueTypeCounts, 3),
-    [data.issueTypeCounts]
+    () => topRisksFromIssueTypeCounts(issueTypeCounts, 3),
+    [issueTypeCounts]
   )
   const categoryDistribution = useMemo(
-    () => categoryDistributionFromIssueTypeCounts(data.issueTypeCounts),
-    [data.issueTypeCounts]
+    () => categoryDistributionFromIssueTypeCounts(issueTypeCounts),
+    [issueTypeCounts]
   )
   const riskMatrix = useMemo(
-    () => riskMatrixFromIssueTypeCounts(data.issueTypeCounts),
-    [data.issueTypeCounts]
+    () => riskMatrixFromIssueTypeCounts(issueTypeCounts),
+    [issueTypeCounts]
   )
 
   return {

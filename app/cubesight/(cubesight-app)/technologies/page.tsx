@@ -6,7 +6,6 @@ import { TopHeader } from "@/components/top-header"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
-import { Drawer, DrawerContent, DrawerDescription, DrawerHeader, DrawerTitle } from "@/components/ui/drawer"
 import { Input } from "@/components/ui/input"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Skeleton } from "@/components/ui/skeleton"
@@ -30,6 +29,7 @@ import {
   RefreshCw,
   Search,
   Sparkles,
+  X,
 } from "lucide-react"
 
 type VersionAvailability = "all" | "withVersion" | "withoutVersion"
@@ -201,9 +201,13 @@ export default function TechnologiesPage() {
   const [typeFilter, setTypeFilter] = useState("all")
   const [tagFilter, setTagFilter] = useState("all")
   const [versionFilter, setVersionFilter] = useState<VersionAvailability>("all")
+  const [recentOnlyFilter, setRecentOnlyFilter] = useState(false)
+  const [typedOnlyFilter, setTypedOnlyFilter] = useState(false)
+  const [organizationOnlyFilter, setOrganizationOnlyFilter] = useState(false)
   const [sortMode, setSortMode] = useState<SortMode>("lastSeenDesc")
   const [selectedTechnology, setSelectedTechnology] = useState<TechnologyViewModel | null>(null)
   const [isRefreshing, setIsRefreshing] = useState(false)
+  const [isInventorySearchOpen, setIsInventorySearchOpen] = useState(false)
   const [lastUpdatedAt, setLastUpdatedAt] = useState<Date>(new Date())
 
   const scopedOrgIds = selectedOrganizations.length > 0 ? selectedOrganizations : undefined
@@ -219,6 +223,17 @@ export default function TechnologiesPage() {
       document.documentElement.classList.remove("asset-stable-scroll")
     }
   }, [])
+
+  useEffect(() => {
+    if (!selectedTechnology) return
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setSelectedTechnology(null)
+      }
+    }
+    window.addEventListener("keydown", handleKeyDown)
+    return () => window.removeEventListener("keydown", handleKeyDown)
+  }, [selectedTechnology])
 
   useEffect(() => {
     if (!loading) {
@@ -248,11 +263,16 @@ export default function TechnologiesPage() {
 
   const filteredTechnologies = useMemo(() => {
     const query = searchQuery.trim().toLowerCase()
+    const now = Date.now()
+    const thirtyDaysMs = 30 * 24 * 60 * 60 * 1000
     return technologies.filter((tech) => {
       if (typeFilter !== "all" && tech.type !== typeFilter) return false
       if (tagFilter !== "all" && !tech.tags.some((tag) => tag === tagFilter)) return false
       if (versionFilter === "withVersion" && !tech.hasVersion) return false
       if (versionFilter === "withoutVersion" && tech.hasVersion) return false
+      if (recentOnlyFilter && (!tech.lastSeenDate || now - tech.lastSeenDate.getTime() > thirtyDaysMs)) return false
+      if (typedOnlyFilter && !tech.type) return false
+      if (organizationOnlyFilter && !tech.organization) return false
 
       if (!query) return true
       const searchTargets = [
@@ -266,7 +286,7 @@ export default function TechnologiesPage() {
       ]
       return searchTargets.some((target) => target.toLowerCase().includes(query))
     })
-  }, [technologies, searchQuery, typeFilter, tagFilter, versionFilter])
+  }, [technologies, searchQuery, typeFilter, tagFilter, versionFilter, recentOnlyFilter, typedOnlyFilter, organizationOnlyFilter])
 
   const sortedTechnologies = useMemo(() => {
     const rows = [...filteredTechnologies]
@@ -334,13 +354,48 @@ export default function TechnologiesPage() {
     }
   }, [technologies])
 
-  const hasActiveFilters = typeFilter !== "all" || tagFilter !== "all" || versionFilter !== "all" || searchQuery.trim() !== ""
+  const hasActiveFilters =
+    typeFilter !== "all" ||
+    tagFilter !== "all" ||
+    versionFilter !== "all" ||
+    recentOnlyFilter ||
+    typedOnlyFilter ||
+    organizationOnlyFilter ||
+    searchQuery.trim() !== ""
 
   const clearFilters = () => {
     setSearchQuery("")
+    setIsInventorySearchOpen(false)
     setTypeFilter("all")
     setTagFilter("all")
     setVersionFilter("all")
+    setRecentOnlyFilter(false)
+    setTypedOnlyFilter(false)
+    setOrganizationOnlyFilter(false)
+  }
+
+  const showAllTechnologies = () => {
+    clearFilters()
+  }
+
+  const filterToVersionedTechnologies = () => {
+    clearFilters()
+    setVersionFilter("withVersion")
+  }
+
+  const filterToTypedTechnologies = () => {
+    clearFilters()
+    setTypedOnlyFilter(true)
+  }
+
+  const filterToRecentlySeenTechnologies = () => {
+    clearFilters()
+    setRecentOnlyFilter(true)
+  }
+
+  const filterToOrganizationTechnologies = () => {
+    clearFilters()
+    setOrganizationOnlyFilter(true)
   }
 
   const handleRefresh = async () => {
@@ -448,18 +503,30 @@ export default function TechnologiesPage() {
                         value={`${versionCoveragePercent}%`}
                         hint={`${summary.withVersion.toLocaleString()} versioned`}
                         loading={isDataLoading}
+                        onClick={filterToVersionedTechnologies}
+                        active={versionFilter === "withVersion"}
                       />
                       <HeroInsight
                         label="Top type"
                         value={topType?.[0] ?? "No data"}
                         hint={topType ? `${topType[1].toLocaleString()} technologies` : "Waiting for scan"}
                         loading={isDataLoading}
+                        onClick={topType ? () => {
+                          clearFilters()
+                          setTypeFilter(topType[0])
+                        } : undefined}
+                        active={topType != null && typeFilter === topType[0]}
                       />
                       <HeroInsight
                         label="Top tag"
                         value={topTag?.[0] ?? "No tags"}
                         hint={topTag ? `${topTag[1].toLocaleString()} matches` : "No tag signal"}
                         loading={isDataLoading}
+                        onClick={topTag ? () => {
+                          clearFilters()
+                          setTagFilter(topTag[0])
+                        } : undefined}
+                        active={topTag != null && tagFilter === topTag[0]}
                       />
                     </div>
                   </div>
@@ -529,7 +596,16 @@ export default function TechnologiesPage() {
             </section>
 
             <section className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-5">
-              <SummaryCard label="Total Technologies" value={summary.total} icon={Layers} hint="API records" tone="emerald" loading={isDataLoading} />
+              <SummaryCard
+                label="Total Technologies"
+                value={summary.total}
+                icon={Layers}
+                hint="API records"
+                tone="emerald"
+                loading={isDataLoading}
+                onClick={showAllTechnologies}
+                active={!hasActiveFilters}
+              />
               <SummaryCard
                 label="Technology Types"
                 value={summary.types}
@@ -537,6 +613,8 @@ export default function TechnologiesPage() {
                 hint="Unique API categories"
                 tone="violet"
                 loading={isDataLoading}
+                onClick={filterToTypedTechnologies}
+                active={typedOnlyFilter}
               />
               <SummaryCard
                 label="Versioned Technologies"
@@ -545,6 +623,8 @@ export default function TechnologiesPage() {
                 hint={`${versionCoveragePercent}% coverage`}
                 tone="sky"
                 loading={isDataLoading}
+                onClick={filterToVersionedTechnologies}
+                active={versionFilter === "withVersion"}
               />
               <SummaryCard
                 label="Recently Seen"
@@ -553,6 +633,8 @@ export default function TechnologiesPage() {
                 hint="API last_seen in 30d"
                 tone="lime"
                 loading={isDataLoading}
+                onClick={filterToRecentlySeenTechnologies}
+                active={recentOnlyFilter}
               />
               <SummaryCard
                 label="Organizations Covered"
@@ -561,6 +643,8 @@ export default function TechnologiesPage() {
                 hint="Unique API orgs"
                 tone="pink"
                 loading={isDataLoading}
+                onClick={filterToOrganizationTechnologies}
+                active={organizationOnlyFilter}
               />
             </section>
 
@@ -612,27 +696,64 @@ export default function TechnologiesPage() {
             </section>
 
             <Card className="overflow-hidden border-border/70 bg-card/70 shadow-sm">
-              <CardHeader className="border-b border-border/70 bg-muted/10 py-4">
-                <div className="flex flex-col gap-4 xl:flex-row xl:items-center xl:justify-between">
-                  <div className="flex items-start gap-3">
-                    <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-primary/20 bg-primary/10 text-primary">
-                      <Layers className="h-5 w-5" />
+              <CardHeader className="border-b border-border/70 bg-muted/10 px-4 py-3 2xl:py-4">
+                <div className="grid gap-3 xl:grid-cols-[minmax(220px,280px)_minmax(0,1fr)] xl:items-start 2xl:grid-cols-[minmax(260px,360px)_minmax(0,1fr)]">
+                  <div className="flex items-start gap-2.5">
+                    <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-primary/20 bg-primary/10 text-primary 2xl:h-10 2xl:w-10">
+                      <Layers className="h-4 w-4 2xl:h-5 2xl:w-5" />
                     </div>
                     <div>
-                      <CardTitle className="text-lg">Technology Inventory</CardTitle>
-                      <CardDescription>
+                      <CardTitle className="text-lg 2xl:text-xl">Technology Inventory</CardTitle>
+                      <CardDescription className="text-sm 2xl:text-base">
                         {isDataLoading
                           ? "Loading technologies from the API..."
                           : `Showing ${sortedTechnologies.length.toLocaleString()} of ${technologies.length.toLocaleString()} technologies`}
                       </CardDescription>
                     </div>
                   </div>
-                  <div className="flex flex-wrap items-center gap-2">
+                  <div className="grid grid-cols-[auto_minmax(118px,1fr)_minmax(118px,1fr)_minmax(118px,1fr)_minmax(150px,1fr)_auto] items-center gap-2 xl:justify-self-end 2xl:grid-cols-[auto_180px_180px_180px_190px_auto]">
+                    {isInventorySearchOpen || searchQuery.trim() !== "" ? (
+                      <div className="relative col-span-2 min-w-[220px] 2xl:col-span-1 2xl:min-w-0">
+                        <Search className="pointer-events-none absolute left-3 top-1/2 z-10 h-4 w-4 -translate-y-1/2 text-primary/70" />
+                        <Input
+                          value={searchQuery}
+                          onChange={(event) => setSearchQuery(event.target.value)}
+                          placeholder="Search inventory..."
+                          autoFocus
+                          className="h-8 w-full border-border/70 bg-background/70 pl-9 pr-9 text-[13px] 2xl:h-9 2xl:text-sm"
+                        />
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon"
+                          className="absolute right-1 top-1/2 h-7 w-7 -translate-y-1/2 text-muted-foreground hover:bg-transparent hover:text-foreground"
+                          onClick={() => {
+                            setSearchQuery("")
+                            setIsInventorySearchOpen(false)
+                          }}
+                          aria-label="Close inventory search"
+                        >
+                          <X className="h-3.5 w-3.5" />
+                        </Button>
+                      </div>
+                    ) : (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="icon"
+                        className="h-8 w-8 bg-background/70 2xl:h-9 2xl:w-9"
+                        onClick={() => setIsInventorySearchOpen(true)}
+                        aria-label="Open inventory search"
+                        title="Search inventory"
+                      >
+                        <Search className="h-4 w-4 text-primary/80" />
+                      </Button>
+                    )}
                     <Select value={typeFilter} onValueChange={setTypeFilter}>
-                      <SelectTrigger className="h-9 w-[180px] bg-background/70">
+                      <SelectTrigger className="h-8 w-full bg-background/70 text-[13px] 2xl:h-9 2xl:text-sm">
                         <SelectValue placeholder="Filter by type" />
                       </SelectTrigger>
-                      <SelectContent>
+                      <SelectContent side="bottom" align="start" sideOffset={4} avoidCollisions={false}>
                         <SelectItem value="all">All types</SelectItem>
                         {filterOptions.types.map((type) => (
                           <SelectItem key={type} value={type}>
@@ -642,10 +763,10 @@ export default function TechnologiesPage() {
                       </SelectContent>
                     </Select>
                     <Select value={tagFilter} onValueChange={setTagFilter}>
-                      <SelectTrigger className="h-9 w-[180px] bg-background/70">
+                      <SelectTrigger className="h-8 w-full bg-background/70 text-[13px] 2xl:h-9 2xl:text-sm">
                         <SelectValue placeholder="Filter by tag" />
                       </SelectTrigger>
-                      <SelectContent>
+                      <SelectContent side="bottom" align="start" sideOffset={4} avoidCollisions={false}>
                         <SelectItem value="all">All tags</SelectItem>
                         {filterOptions.tags.map((tag) => (
                           <SelectItem key={tag} value={tag}>
@@ -655,20 +776,20 @@ export default function TechnologiesPage() {
                       </SelectContent>
                     </Select>
                     <Select value={versionFilter} onValueChange={(value) => setVersionFilter(value as VersionAvailability)}>
-                      <SelectTrigger className="h-9 w-[180px] bg-background/70">
+                      <SelectTrigger className="h-8 w-full bg-background/70 text-[13px] 2xl:h-9 2xl:text-sm">
                         <SelectValue placeholder="Version availability" />
                       </SelectTrigger>
-                      <SelectContent>
+                      <SelectContent side="bottom" align="start" sideOffset={4} avoidCollisions={false}>
                         <SelectItem value="all">All versions</SelectItem>
                         <SelectItem value="withVersion">With version</SelectItem>
                         <SelectItem value="withoutVersion">Without version</SelectItem>
                       </SelectContent>
                     </Select>
                     <Select value={sortMode} onValueChange={(value) => setSortMode(value as SortMode)}>
-                      <SelectTrigger className="h-9 w-[190px] bg-background/70">
+                      <SelectTrigger className="h-8 w-full bg-background/70 text-[13px] 2xl:h-9 2xl:text-sm">
                         <SelectValue placeholder="Sort by" />
                       </SelectTrigger>
-                      <SelectContent>
+                      <SelectContent side="bottom" align="start" sideOffset={4} avoidCollisions={false}>
                         <SelectItem value="lastSeenDesc">Last seen (Newest)</SelectItem>
                         <SelectItem value="lastSeenAsc">Last seen (Oldest)</SelectItem>
                         <SelectItem value="nameAsc">Technology (A-Z)</SelectItem>
@@ -680,7 +801,7 @@ export default function TechnologiesPage() {
                         type="button"
                         variant="ghost"
                         size="sm"
-                        className="h-9 px-2 text-xs font-medium text-primary hover:bg-transparent hover:text-primary/80"
+                        className="h-8 px-2 text-xs font-medium text-primary hover:bg-transparent hover:text-primary/80 2xl:h-9"
                         onClick={clearFilters}
                       >
                         Reset all
@@ -823,21 +944,44 @@ export default function TechnologiesPage() {
         </main>
       </div>
 
-      <Drawer open={Boolean(selectedTechnology)} onOpenChange={(open) => !open && setSelectedTechnology(null)} direction="right">
-        <DrawerContent className="data-[vaul-drawer-direction=right]:w-full data-[vaul-drawer-direction=right]:sm:max-w-[560px]">
-          {selectedTechnology && (
+      {selectedTechnology && (
+        <div className="fixed inset-0 z-50">
+          <button
+            type="button"
+            aria-label="Close technology profile"
+            className="absolute inset-0 bg-black/50"
+            onClick={() => setSelectedTechnology(null)}
+          />
+          <aside
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="technology-profile-title"
+            className="absolute inset-y-0 right-0 flex w-full flex-col border-l border-border bg-background shadow-2xl sm:max-w-[560px]"
+          >
             <div className="h-full overflow-y-auto bg-background">
-              <DrawerHeader className="relative overflow-hidden border-b border-border/70 bg-gradient-to-br from-primary/[0.08] via-card to-violet-500/[0.06] pb-5">
+              <div className="relative overflow-hidden border-b border-border/70 bg-gradient-to-br from-primary/[0.08] via-card to-violet-500/[0.06] p-4 pb-5 md:gap-1.5">
                 <div className="pointer-events-none absolute -right-16 -top-16 h-40 w-40 rounded-full bg-primary/10 blur-3xl" />
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  className="absolute right-3 top-3 z-10 h-8 w-8"
+                  onClick={() => setSelectedTechnology(null)}
+                  aria-label="Close technology profile"
+                >
+                  <X className="h-4 w-4" />
+                </Button>
                 <div className="relative flex items-start gap-3">
                   <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-primary/15 text-primary ring-1 ring-primary/20">
                     <Cpu className="h-6 w-6" />
                   </div>
-                  <div className="min-w-0 flex-1">
-                    <DrawerTitle className="text-xl leading-tight">{toDisplay(selectedTechnology.name)}</DrawerTitle>
-                    <DrawerDescription className="mt-1">
+                  <div className="min-w-0 flex-1 pr-9">
+                    <h2 id="technology-profile-title" className="text-xl font-semibold leading-tight text-foreground">
+                      {toDisplay(selectedTechnology.name)}
+                    </h2>
+                    <p className="mt-1 text-sm text-muted-foreground">
                       Technology profile and metadata snapshot
-                    </DrawerDescription>
+                    </p>
                     <div className="mt-3 flex flex-wrap items-center gap-2">
                       <Badge variant="outline" className="border-border/70 bg-background/50">
                         {toDisplay(selectedTechnology.status)}
@@ -853,7 +997,7 @@ export default function TechnologiesPage() {
                     </div>
                   </div>
                 </div>
-              </DrawerHeader>
+              </div>
 
               <div className="space-y-4 p-4">
                 <div className="grid grid-cols-2 gap-3">
@@ -927,9 +1071,9 @@ export default function TechnologiesPage() {
                 </Card>
               </div>
             </div>
-          )}
-        </DrawerContent>
-      </Drawer>
+          </aside>
+        </div>
+      )}
     </div>
   )
 }
@@ -961,9 +1105,23 @@ function PurpleLoader({ className }: { className?: string }) {
   return <div className={cn("h-6 w-6 rounded-full border-2 border-primary/50 border-t-primary animate-spin", className)} />
 }
 
-function HeroInsight({ label, value, hint, loading }: { label: string; value: string; hint: string; loading?: boolean }) {
-  return (
-    <div className="rounded-xl border border-border/60 bg-background/45 p-2.5 shadow-sm backdrop-blur-sm 2xl:p-3">
+function HeroInsight({
+  label,
+  value,
+  hint,
+  loading,
+  onClick,
+  active,
+}: {
+  label: string
+  value: string
+  hint: string
+  loading?: boolean
+  onClick?: () => void
+  active?: boolean
+}) {
+  const content = (
+    <>
       <p className="text-xs uppercase tracking-wide text-muted-foreground">{label}</p>
       {loading ? (
         <div className="mt-2 flex h-9 items-center">
@@ -975,6 +1133,28 @@ function HeroInsight({ label, value, hint, loading }: { label: string; value: st
           <p className="mt-0.5 truncate text-xs text-muted-foreground">{hint}</p>
         </>
       )}
+    </>
+  )
+
+  if (onClick) {
+    return (
+      <button
+        type="button"
+        onClick={onClick}
+        disabled={loading}
+        className={cn(
+          "w-full rounded-xl border border-border/60 bg-background/45 p-2.5 text-left shadow-sm backdrop-blur-sm transition hover:border-primary/35 hover:bg-primary/5 disabled:pointer-events-none disabled:opacity-80 2xl:p-3",
+          active && "border-primary/45 bg-primary/10",
+        )}
+      >
+        {content}
+      </button>
+    )
+  }
+
+  return (
+    <div className="rounded-xl border border-border/60 bg-background/45 p-2.5 shadow-sm backdrop-blur-sm 2xl:p-3">
+      {content}
     </div>
   )
 }
@@ -1001,6 +1181,8 @@ function SummaryCard({
   icon: Icon,
   tone,
   loading,
+  onClick,
+  active,
 }: {
   label: string
   value: number
@@ -1008,13 +1190,14 @@ function SummaryCard({
   icon: React.ComponentType<{ className?: string }>
   tone: keyof typeof summaryToneClasses
   loading?: boolean
+  onClick?: () => void
+  active?: boolean
 }) {
   const toneClass = summaryToneClasses[tone]
-
-  return (
-    <Card className="group relative overflow-hidden border-border/70 bg-card/70 shadow-sm transition-all hover:-translate-y-0.5 hover:border-primary/25 hover:shadow-lg">
+  const content = (
+    <>
       <div className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-white/15 to-transparent" />
-      <CardContent className="relative p-3 2xl:p-4">
+      <CardContent className="relative px-3 py-4 2xl:p-5">
         <div className="flex items-start gap-2.5 2xl:gap-3">
           <div className={cn("flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border shadow-lg 2xl:h-11 2xl:w-11", toneClass.icon)}>
             <Icon className="h-4 w-4 2xl:h-5 2xl:w-5" />
@@ -1044,6 +1227,28 @@ function SummaryCard({
           </div>
         </div>
       </CardContent>
+    </>
+  )
+
+  if (onClick) {
+    return (
+      <button
+        type="button"
+        onClick={onClick}
+        disabled={loading}
+        className={cn(
+          "group relative w-full overflow-hidden rounded-xl border border-border/70 bg-card/70 text-left shadow-sm transition-all hover:-translate-y-0.5 hover:border-primary/25 hover:shadow-lg disabled:pointer-events-none disabled:opacity-80",
+          active && "border-primary/45 bg-primary/10",
+        )}
+      >
+        {content}
+      </button>
+    )
+  }
+
+  return (
+    <Card className="group relative overflow-hidden border-border/70 bg-card/70 shadow-sm transition-all hover:-translate-y-0.5 hover:border-primary/25 hover:shadow-lg">
+      {content}
     </Card>
   )
 }

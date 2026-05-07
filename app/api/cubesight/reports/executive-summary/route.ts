@@ -26,11 +26,13 @@ type ReportBody = {
       high: number
       medium: number
       low: number
+      info: number
     }
     categories: {
       misconfiguration: number
       vulnerability: number
       shadowIt: number
+      other: number
     }
     services: {
       total: number
@@ -140,11 +142,13 @@ export async function POST(request: NextRequest) {
         high: Number(reportData.severity?.high) || 0,
         medium: Number(reportData.severity?.medium) || 0,
         low: Number(reportData.severity?.low) || 0,
+        info: Number(reportData.severity?.info) || 0,
       },
       categories: {
         misconfiguration: Number(reportData.categories?.misconfiguration) || 0,
         vulnerability: Number(reportData.categories?.vulnerability) || 0,
         shadowIt: Number(reportData.categories?.shadowIt) || 0,
+        other: Number(reportData.categories?.other) || 0,
       },
       services: {
         total: Number(reportData.services?.total) || 0,
@@ -170,11 +174,13 @@ export async function POST(request: NextRequest) {
         high: Number(reportData.severity?.high) || 0,
         medium: Number(reportData.severity?.medium) || 0,
         low: Number(reportData.severity?.low) || 0,
+        info: Number(reportData.severity?.info) || 0,
       },
       categories: {
         misconfiguration: Number(reportData.categories?.misconfiguration) || 0,
         vulnerability: Number(reportData.categories?.vulnerability) || 0,
         shadowIt: Number(reportData.categories?.shadowIt) || 0,
+        other: Number(reportData.categories?.other) || 0,
       },
       services: {
         total: Number(reportData.services?.total) || 0,
