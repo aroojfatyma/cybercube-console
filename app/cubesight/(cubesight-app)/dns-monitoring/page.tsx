@@ -101,6 +101,20 @@ const intervalToMs = (value: number, unit: "seconds" | "minutes" | "hours") => {
   return normalizedValue * 1000
 }
 
+const formatIntervalLabel = (value: number, unit: "seconds" | "minutes" | "hours") => {
+  const normalizedValue = Math.max(1, Number(value) || 1)
+  const label = normalizedValue === 1 ? unit.replace(/s$/, "") : unit
+  return `${normalizedValue} ${label}`
+}
+
+const formatResolverChip = (resolver: string) => {
+  const trimmed = resolver.trim()
+  if (!trimmed) return "-"
+  if (/^[a-z]+:\/\//i.test(trimmed)) return trimmed
+  if (trimmed.includes(":")) return `udp://${trimmed}`
+  return `udp://${trimmed}:53`
+}
+
 const mergeById = <T extends { id: number }>(existing: T[], incoming: T[]) => {
   const byId = new Map<number, T>()
   existing.forEach((item) => byId.set(item.id, item))
@@ -890,29 +904,24 @@ export default function DNSMonitoringPage() {
                           </Badge>
                         </div>
 
-                        <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-5">
-                          <div className="rounded-md border px-3 py-2">
-                            <p className="text-xs text-muted-foreground">Record Types</p>
-                            <p className="text-sm font-medium">{selectedMonitor.recordTypes.join(", ")}</p>
-                          </div>
-                          <div className="rounded-md border px-3 py-2">
-                            <p className="text-xs text-muted-foreground">Mode</p>
-                            <p className="text-sm font-medium">{selectedMonitor.resolutionMode}</p>
-                          </div>
-                          <div className="rounded-md border px-3 py-2">
-                            <p className="text-xs text-muted-foreground">Resolvers</p>
-                            <p className="text-sm font-medium">{selectedMonitor.resolvers.length}</p>
-                          </div>
-                          <div className="rounded-md border px-3 py-2">
-                            <p className="text-xs text-muted-foreground">Success</p>
-                            <p className="text-sm font-medium">{selectedMonitor.successRate.toFixed(1)}%</p>
-                          </div>
-                          <div className="rounded-md border px-3 py-2">
-                            <p className="text-xs text-muted-foreground">Latency</p>
-                            <p className="text-sm font-medium">
-                              {typeof selectedMonitor.lastLatencyMs === "number" ? `${selectedMonitor.lastLatencyMs.toFixed(1)} ms` : "n/a"}
-                            </p>
-                          </div>
+                        <div className="flex flex-wrap gap-2 text-xs">
+                          <Badge variant="outline">{selectedMonitor.recordTypes.join(", ")}</Badge>
+                          <Badge variant="outline">{selectedMonitor.resolutionMode} mode</Badge>
+                          <Badge variant="outline">{selectedMonitor.resolvers.length} resolvers</Badge>
+                          <Badge variant="outline">{selectedMonitor.successRate.toFixed(1)}% success</Badge>
+                          <Badge variant="outline">
+                            {typeof selectedMonitor.lastLatencyMs === "number" ? `${selectedMonitor.lastLatencyMs.toFixed(1)} ms` : "n/a latency"}
+                          </Badge>
+                          <Badge variant="outline">Check every {formatIntervalLabel(selectedMonitor.intervalValue, selectedMonitor.intervalUnit)}</Badge>
+                          <Badge variant="outline">{Math.max(1, Number(selectedMonitor.timeoutSeconds) || 1)}s timeout</Badge>
+                          <Badge variant="outline">{(Number(selectedMonitor.totalChecks) || 0).toLocaleString("en-GB")} checks</Badge>
+                        </div>
+                        <div className="flex flex-wrap gap-2 text-xs">
+                          {selectedMonitor.resolvers.map((resolver, idx) => (
+                            <Badge key={`${selectedMonitor.id}-resolver-${idx}`} variant="outline">
+                              {formatResolverChip(resolver)}
+                            </Badge>
+                          ))}
                         </div>
 
                         <div className="flex flex-wrap gap-2">
@@ -981,7 +990,7 @@ export default function DNSMonitoringPage() {
                             {(changesMap[selectedMonitor.id] || []).length === 0 ? (
                               <p className="text-xs text-muted-foreground">No changes detected.</p>
                             ) : (
-                            (changesMap[selectedMonitor.id] || []).map((ch) => {
+                            (changesMap[selectedMonitor.id] || []).map((ch, index) => {
                               const oldFormatted = formatDnsRecord(ch.oldRecord)
                               const newFormatted = formatDnsRecord(ch.newRecord)
                               const source =
@@ -994,8 +1003,9 @@ export default function DNSMonitoringPage() {
                               const lastSuccess = monitorChecks.find((check) => check.healthStatus === "healthy")?.checkedAt || null
                               const lastFailure = monitorChecks.find((check) => check.healthStatus === "error" || check.healthStatus === "warning")?.checkedAt || null
 
+                              const changeKey = `${selectedMonitor.id}-${ch.id}-${ch.recordType}-${ch.created_at}-${index}`
                               return (
-                                <div key={ch.id} className={`rounded-md border p-2 ${changeClass(ch.changeType)}`}>
+                                <div key={changeKey} className={`rounded-md border p-2 ${changeClass(ch.changeType)}`}>
                                   <p className="text-xs font-semibold">{ch.recordType} via {source}</p>
                                   <p className="mt-1 text-xs text-muted-foreground">
                                     {selectedMonitor.resolutionMode} · {selectedMonitor.lastResolverUsed || selectedMonitor.resolvers[0] || "-"} · {relTime(ch.created_at)} · rcode n/a
