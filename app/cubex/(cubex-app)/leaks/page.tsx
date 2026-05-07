@@ -1591,7 +1591,14 @@ export default function LeaksPage() {
                             <TooltipContent side="top">{log.url}</TooltipContent>
                           </Tooltip>
                         </TableCell>
-                        <TableCell>{log.username}</TableCell>
+                        <TableCell className="max-w-[220px]">
+                          <Tooltip>
+                            <TooltipTrigger asChild>
+                              <span className="block truncate text-sm text-foreground">{log.username}</span>
+                            </TooltipTrigger>
+                            <TooltipContent side="top">{log.username}</TooltipContent>
+                          </Tooltip>
+                        </TableCell>
                         <TableCell>
                           <div className="flex items-center gap-2">
                             {hasPassword ? (
