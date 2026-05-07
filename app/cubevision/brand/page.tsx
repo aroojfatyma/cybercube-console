@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useMemo, useState } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
 import {
   AlertTriangle,
   BellRing,
@@ -9,12 +9,11 @@ import {
   ChevronDown,
   FileText,
   Globe,
-  Mail,
-  MessageSquareWarning,
+  Loader2,
   Search,
   Shield,
-  Smartphone,
   Sparkles,
+  X,
 } from "lucide-react"
 import {
   Bar,
@@ -56,37 +55,23 @@ import {
   useCubeVisionBrandIncidents,
 } from "@/hooks/use-cubevision-brand-incidents"
 import { useOrganizations } from "@/hooks/use-organizations"
+import { getPlatformSourceTheme, normalizePlatformSource } from "@/lib/platform-source"
 import { cn } from "@/lib/utils"
 
 type TimeRangeKey = "7d" | "30d" | "90d" | "1y" | "custom"
 
-const INCIDENT_TYPES: IncidentType[] = [
-  "Domain Phishing",
-  "Typosquatting",
-  "Rogue App",
-  "Social Impersonation",
-  "Dark Web Mention",
-  "BEC / Email Fraud",
-  "Fake Advertisement",
-  "Fake Job Listing",
-  "Data Exposure",
-  "Malware Distribution",
-  "SMS Phishing",
+const TYPE_COLOR_PALETTE = [
+  "#8b5cf6",
+  "#f43f5e",
+  "#3b82f6",
+  "#ec4899",
+  "#f97316",
+  "#10b981",
+  "#6366f1",
+  "#eab308",
+  "#06b6d4",
+  "#dc2626",
 ]
-
-const TYPE_COLORS: Record<IncidentType, string> = {
-  "Domain Phishing": "#f43f5e",
-  Typosquatting: "#f97316",
-  "Rogue App": "#ec4899",
-  "Social Impersonation": "#8b5cf6",
-  "Dark Web Mention": "#6366f1",
-  "BEC / Email Fraud": "#ef4444",
-  "Fake Advertisement": "#3b82f6",
-  "Fake Job Listing": "#10b981",
-  "Data Exposure": "#eab308",
-  "Malware Distribution": "#dc2626",
-  "SMS Phishing": "#fb923c",
-}
 
 const TIME_RANGE_OPTIONS: Array<{ key: TimeRangeKey; label: string }> = [
   { key: "7d", label: "7 days" },
@@ -102,15 +87,6 @@ const TIME_RANGE_DAYS: Record<Exclude<TimeRangeKey, "custom">, number> = {
   "90d": 90,
   "1y": 365,
 }
-
-const PLATFORM_TILE_STYLES = [
-  "from-fuchsia-500/15 to-rose-500/5",
-  "from-sky-500/15 to-indigo-500/5",
-  "from-emerald-500/15 to-teal-500/5",
-  "from-amber-500/15 to-orange-500/5",
-  "from-violet-500/15 to-fuchsia-500/5",
-  "from-cyan-500/15 to-blue-500/5",
-]
 
 const MOST_TARGETED_ORG_COLORS = {
   awaiting: "#7d5fa8",
@@ -166,8 +142,21 @@ function isSocialMediaPlatform(platform: string) {
 }
 
 function isSocialMediaIncident(incident: BrandIncident) {
-  if (incident.type === "Social Impersonation") return true
-  return incident.type === "Fake Advertisement" && isSocialMediaPlatform(incident.platform)
+  const normalizedType = incident.type.toLowerCase()
+  if (normalizedType.includes("social") || normalizedType.includes("impersonation")) return true
+  return (
+    (normalizedType.includes("ad") || normalizedType.includes("advert")) &&
+    isSocialMediaPlatform(incident.platform)
+  )
+}
+
+function colorForType(type: string) {
+  let hash = 0
+  for (let index = 0; index < type.length; index += 1) {
+    hash = (hash * 31 + type.charCodeAt(index)) >>> 0
+  }
+
+  return TYPE_COLOR_PALETTE[hash % TYPE_COLOR_PALETTE.length]
 }
 
 function formatDateShort(value: string) {
@@ -176,39 +165,53 @@ function formatDateShort(value: string) {
   return new Intl.DateTimeFormat("en-GB", { day: "2-digit", month: "short" }).format(date)
 }
 
-function platformIcon(platform: string) {
-  const lower = platform.toLowerCase()
-  if (lower.includes("domain") || lower.includes(".com") || lower.includes(".net")) {
-    return Globe
-  }
-  if (lower.includes("google play") || lower.includes("apple")) {
-    return Smartphone
-  }
-  if (lower.includes("email")) {
-    return Mail
-  }
-  if (lower.includes("sms")) {
-    return MessageSquareWarning
-  }
-  return Shield
+function PlatformSourceLogo({
+  platform,
+  iconUrl,
+}: {
+  platform: string
+  iconUrl?: string
+}) {
+  const [hasIconLoadError, setHasIconLoadError] = useState(false)
+  const normalized = normalizePlatformSource(platform)
+  const theme = getPlatformSourceTheme(normalized)
+  const showBackendIcon = Boolean(iconUrl && !hasIconLoadError)
+
+  return (
+    <span
+      title={platform}
+      className={cn(
+        "flex h-9 w-9 items-center justify-center rounded-full border border-white/80 bg-white text-[11px] font-bold uppercase text-slate-900 shadow-sm",
+      )}
+    >
+      {showBackendIcon ? (
+        <img
+          src={iconUrl}
+          alt=""
+          className="h-5 w-5 object-contain"
+          loading="lazy"
+          onError={() => setHasIconLoadError(true)}
+        />
+      ) : normalized === "unknown" || normalized === "website" ? (
+        <Globe className="h-4 w-4" />
+      ) : (
+        theme.shortLabel
+      )}
+    </span>
+  )
+}
+
+function LoadingBlock({ label = "Loading data..." }: { label?: string }) {
+  return (
+    <div className="flex min-h-[72px] items-center gap-2 text-sm text-muted-foreground">
+      <Loader2 className="h-4 w-4 animate-spin text-primary" />
+      <span>{label}</span>
+    </div>
+  )
 }
 
 function incidentDescription(incident: BrandIncident) {
-  const descriptions: Record<IncidentType, string> = {
-    "Domain Phishing": `A phishing domain (${incident.platform}) is mimicking the organization's web presence and attempting to harvest credentials.`,
-    Typosquatting: `A typosquatted domain on ${incident.platform} is redirecting users into a fraudulent brand journey.`,
-    "Rogue App": `A rogue mobile app on ${incident.platform} is impersonating the official brand and may be used for credential theft or malware delivery.`,
-    "Social Impersonation": `A fake social profile on ${incident.platform} is impersonating the organization and pushing fraudulent support or promotional messages.`,
-    "Dark Web Mention": `The organization has been referenced on ${incident.platform} in a sale, leak, or exposure context that warrants review.`,
-    "BEC / Email Fraud": `A business email compromise signal on ${incident.platform} suggests spoofing, impersonation, or fraudulent payment redirection.`,
-    "Fake Advertisement": `Fraudulent advertisements on ${incident.platform} are using the brand to lure users into phishing or scam funnels.`,
-    "Fake Job Listing": `A fake job listing on ${incident.platform} is using the organization's identity to harvest applicant information.`,
-    "Data Exposure": `Potentially sensitive organizational data has been observed on ${incident.platform}, suggesting leakage or unauthorized sharing.`,
-    "Malware Distribution": `Malicious content on ${incident.platform} is using the brand as cover to distribute malware or trojanized downloads.`,
-    "SMS Phishing": `A smishing campaign through ${incident.platform} is using brand cues to collect OTPs, credentials, or personal details.`,
-  }
-
-  return descriptions[incident.type]
+  return `${incident.type} was detected on ${incident.platform} for this entity and requires review in the regulator workflow.`
 }
 
 export default function CubeVisionBrandPage() {
@@ -220,6 +223,8 @@ export default function CubeVisionBrandPage() {
   const [isTimeRangeOpen, setIsTimeRangeOpen] = useState(false)
   const [isGeneratingSummary, setIsGeneratingSummary] = useState(false)
   const [generatedSummary, setGeneratedSummary] = useState<string | null>(null)
+  const [isTimeRangeRefreshing, setIsTimeRangeRefreshing] = useState(true)
+  const [settledDataScopeKey, setSettledDataScopeKey] = useState<string | null>(null)
   const [entityFilter, setEntityFilter] = useState<string[]>([])
   const [incidentTypeFilter, setIncidentTypeFilter] = useState<string>("All")
   const [platformFilter, setPlatformFilter] = useState<string[]>([])
@@ -238,6 +243,7 @@ export default function CubeVisionBrandPage() {
     grid: "#334155",
     cursor: "rgba(125, 95, 168, 0.08)",
   })
+  const summaryGenerationRef = useRef(0)
 
   useEffect(() => {
     const updateChartThemeColors = () => {
@@ -302,6 +308,9 @@ export default function CubeVisionBrandPage() {
     organizations,
     enabled: Boolean(activeCollection && supportsBrandProtection),
   })
+  const dataScopeKey = `${activeCollection?.id ?? activeCollection?.name ?? "no-collection"}:${timeRange}:${customRange.from}:${customRange.to}`
+  const isBrandDataPending = isLoadingBrandIncidents || isTimeRangeRefreshing || settledDataScopeKey !== dataScopeKey
+  const canShowGeneratedSummary = Boolean(generatedSummary && settledDataScopeKey === dataScopeKey)
 
   const timeFilteredIncidents = useMemo(() => {
     const now = new Date()
@@ -335,7 +344,7 @@ export default function CubeVisionBrandPage() {
         .map(([type, count]) => ({
           type: type as IncidentType,
           count,
-          color: TYPE_COLORS[type as IncidentType],
+          color: colorForType(type),
         }))
         .sort((left, right) => right.count - left.count),
     [timeFilteredIncidents],
@@ -344,12 +353,15 @@ export default function CubeVisionBrandPage() {
   const platformDistribution = useMemo(
     () =>
       Object.entries(
-        timeFilteredIncidents.reduce<Record<string, number>>((accumulator, incident) => {
-          accumulator[incident.platform] = (accumulator[incident.platform] ?? 0) + 1
+        timeFilteredIncidents.reduce<Record<string, { count: number; iconUrl?: string }>>((accumulator, incident) => {
+          accumulator[incident.platform] = {
+            count: (accumulator[incident.platform]?.count ?? 0) + 1,
+            iconUrl: accumulator[incident.platform]?.iconUrl ?? incident.platformIconUrl,
+          }
           return accumulator
         }, {}),
       )
-        .map(([platform, count]) => ({ platform, count }))
+        .map(([platform, item]) => ({ platform, count: item.count, iconUrl: item.iconUrl }))
         .sort((left, right) => right.count - left.count)
         .slice(0, 8),
     [timeFilteredIncidents],
@@ -403,24 +415,26 @@ export default function CubeVisionBrandPage() {
 
   const orgExposure = useMemo(
     () =>
-      collectionEntities.map((entity) => {
-        const incidents = timeFilteredIncidents.filter((incident) => incident.entity === entity.name)
+      typeBreakdown.map((typeItem) => {
+        const incidents = timeFilteredIncidents.filter((incident) => incident.type === typeItem.type)
         return {
-          entity: entity.name,
-          phishing: incidents.filter(
-            (incident) => incident.type === "Domain Phishing" || incident.type === "Typosquatting",
-          ).length,
-          apps: incidents.filter((incident) => incident.type === "Rogue App").length,
-          social: incidents.filter((incident) => incident.type === "Social Impersonation").length,
-          abuse: incidents.filter(
-            (incident) =>
-              incident.type === "Fake Advertisement" ||
-              incident.type === "BEC / Email Fraud" ||
-              incident.type === "Dark Web Mention",
-          ).length,
+          type: typeItem.type,
+          entityCounts: incidents.reduce<Record<string, number>>((accumulator, incident) => {
+            accumulator[incident.entity] = (accumulator[incident.entity] ?? 0) + 1
+            return accumulator
+          }, {}),
           total: incidents.length,
         }
       }),
+    [timeFilteredIncidents, typeBreakdown],
+  )
+
+  const orgExposureColumnTotals = useMemo(
+    () =>
+      collectionEntities.reduce<Record<string, number>>((accumulator, entity) => {
+        accumulator[entity.name] = timeFilteredIncidents.filter((incident) => incident.entity === entity.name).length
+        return accumulator
+      }, {}),
     [collectionEntities, timeFilteredIncidents],
   )
 
@@ -530,6 +544,22 @@ export default function CubeVisionBrandPage() {
     setSelectedIncidentIds([])
   }, [page, pageSize, filteredIncidents.length])
 
+  useEffect(() => {
+    summaryGenerationRef.current += 1
+    setGeneratedSummary(null)
+    setIsGeneratingSummary(false)
+    setSelectedIncident(null)
+    setSelectedIncidentIds([])
+    setIsTimeRangeRefreshing(true)
+
+    const timeoutId = window.setTimeout(() => {
+      setIsTimeRangeRefreshing(false)
+      setSettledDataScopeKey(dataScopeKey)
+    }, 350)
+
+    return () => window.clearTimeout(timeoutId)
+  }, [dataScopeKey])
+
   const selectedOnPage = paginatedIncidents.filter((incident) => selectedIncidentIds.includes(incident.id)).length
   const allCurrentPageSelected = paginatedIncidents.length > 0 && selectedOnPage === paginatedIncidents.length
 
@@ -542,8 +572,11 @@ export default function CubeVisionBrandPage() {
   }, [customRange.from, customRange.to, timeRange])
 
   const handleGenerateSummary = () => {
+    const generationId = summaryGenerationRef.current + 1
+    summaryGenerationRef.current = generationId
     setIsGeneratingSummary(true)
     window.setTimeout(() => {
+      if (summaryGenerationRef.current !== generationId) return
       setGeneratedSummary(summaryText)
       setIsGeneratingSummary(false)
     }, 700)
@@ -675,32 +708,33 @@ export default function CubeVisionBrandPage() {
             </PopoverContent>
           </Popover>
 
-          <Button onClick={handleGenerateSummary} disabled={isGeneratingSummary}>
+          <Button onClick={handleGenerateSummary} disabled={isGeneratingSummary || isBrandDataPending}>
             {isGeneratingSummary ? <Sparkles className="h-4 w-4 animate-pulse" /> : <Sparkles className="h-4 w-4" />}
-            {generatedSummary ? "Regenerate AI Brand Summary" : "Generate AI Brand Summary"}
+            {canShowGeneratedSummary ? "Regenerate AI Brand Summary" : "Generate AI Brand Summary"}
           </Button>
         </div>
       </div>
 
-      {generatedSummary ? (
+      {canShowGeneratedSummary ? (
         <Card className="border-primary/20 bg-primary/5">
           <CardContent className="flex gap-3 p-4">
             <div className="mt-0.5 rounded-lg bg-primary/15 p-2 text-primary">
               <Sparkles className="h-4 w-4" />
             </div>
-            <div className="space-y-1">
+            <div className="min-w-0 flex-1 space-y-1">
               <p className="text-sm font-medium text-foreground">AI Brand Summary</p>
               <p className="text-sm leading-6 text-muted-foreground">{generatedSummary}</p>
             </div>
-          </CardContent>
-        </Card>
-      ) : null}
-
-      {isLoadingBrandIncidents ? (
-        <Card className="border-border/70">
-          <CardContent className="flex items-center gap-3 p-4 text-sm text-muted-foreground">
-            <Sparkles className="h-4 w-4 animate-pulse text-primary" />
-            Loading live CubeX threats for the active collection...
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              className="h-8 w-8 shrink-0"
+              onClick={() => setGeneratedSummary(null)}
+              aria-label="Dismiss AI Brand Summary"
+            >
+              <X className="h-4 w-4" />
+            </Button>
           </CardContent>
         </Card>
       ) : null}
@@ -745,26 +779,32 @@ export default function CubeVisionBrandPage() {
             <Card className="border-border/70">
               <CardContent className="p-5">
                 <p className="text-xs uppercase tracking-wide text-muted-foreground">Total Incidents</p>
-                <p className="mt-2 text-3xl font-semibold text-foreground">{totals.total}</p>
-                <p className="mt-1 text-sm text-muted-foreground">Across all entities in this collection</p>
+                {isBrandDataPending ? (
+                  <LoadingBlock label="Loading incidents..." />
+                ) : (
+                  <>
+                    <p className="mt-2 text-3xl font-semibold text-foreground">{totals.total}</p>
+                    <p className="mt-1 text-sm text-muted-foreground">Across all entities in this collection</p>
+                  </>
+                )}
               </CardContent>
             </Card>
 
             <Card className="border-border/70">
-              <CardContent className="space-y-3 p-5">
-                <p className="text-xs uppercase tracking-wide text-muted-foreground">Breakdown by Type</p>
-                {typeBreakdown.length === 0 ? (
-                  <p className="text-sm text-muted-foreground">No live incidents found for this range.</p>
+              <CardContent className="p-5">
+                <p className="text-xs uppercase tracking-wide text-muted-foreground">Most Abused Type</p>
+                {isBrandDataPending ? (
+                  <LoadingBlock label="Loading type data..." />
                 ) : (
-                  typeBreakdown.slice(0, 4).map((item) => (
-                    <div key={item.type} className="flex items-center justify-between gap-3">
-                      <div className="flex items-center gap-2">
-                        <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: item.color }} />
-                        <span className="text-sm text-foreground">{item.type}</span>
-                      </div>
-                      <span className="text-sm font-semibold text-foreground">{item.count}</span>
+                  <>
+                    <div className="mt-2 flex items-center gap-2">
+                      {mostAbusedType ? (
+                        <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: mostAbusedType.color }} />
+                      ) : null}
+                      <p className="text-xl font-semibold text-foreground">{mostAbusedType?.type ?? "No incidents"}</p>
                     </div>
-                  ))
+                    <p className="mt-1 text-sm text-muted-foreground">{mostAbusedType?.count ?? 0} incidents</p>
+                  </>
                 )}
               </CardContent>
             </Card>
@@ -772,42 +812,66 @@ export default function CubeVisionBrandPage() {
             <Card className="border-border/70">
               <CardContent className="p-5">
                 <p className="text-xs uppercase tracking-wide text-muted-foreground">Most Abused Infrastructure</p>
-                <p className="mt-2 text-xl font-semibold text-foreground">
-                  {mostAbusedInfrastructure?.provider ?? "No incidents"}
-                </p>
-                <p className="mt-1 text-sm text-muted-foreground">
-                  {mostAbusedInfrastructure?.count ?? 0} incidents
-                </p>
+                {isBrandDataPending ? (
+                  <LoadingBlock label="Loading infrastructure..." />
+                ) : (
+                  <>
+                    <p className="mt-2 text-xl font-semibold text-foreground">
+                      {mostAbusedInfrastructure?.provider ?? "No incidents"}
+                    </p>
+                    <p className="mt-1 text-sm text-muted-foreground">
+                      {mostAbusedInfrastructure?.count ?? 0} incidents
+                    </p>
+                  </>
+                )}
               </CardContent>
             </Card>
 
             <Card className="border-border/70">
               <CardContent className="p-5">
                 <p className="text-xs uppercase tracking-wide text-muted-foreground">Top Social Platform</p>
-                <p className="mt-2 text-xl font-semibold text-foreground">
-                  {topSocialPlatform?.platform ?? "No social incidents"}
-                </p>
-                <p className="mt-1 text-sm text-muted-foreground">{topSocialPlatform?.count ?? 0} incidents</p>
+                {isBrandDataPending ? (
+                  <LoadingBlock label="Loading platforms..." />
+                ) : (
+                  <>
+                    <p className="mt-2 text-xl font-semibold text-foreground">
+                      {topSocialPlatform?.platform ?? "No social incidents"}
+                    </p>
+                    <p className="mt-1 text-sm text-muted-foreground">{topSocialPlatform?.count ?? 0} incidents</p>
+                  </>
+                )}
               </CardContent>
             </Card>
 
             <Card className="border-border/70">
               <CardContent className="p-5">
                 <p className="text-xs uppercase tracking-wide text-muted-foreground">Takedown Rate</p>
-                <p className="mt-2 text-3xl font-semibold text-emerald-500">{totals.takedownRate}%</p>
-                <p className="mt-1 text-sm text-muted-foreground">
-                  Based on resolved vs. in-progress and resolved incidents
-                </p>
+                {isBrandDataPending ? (
+                  <LoadingBlock label="Loading takedown rate..." />
+                ) : (
+                  <>
+                    <p className="mt-2 text-3xl font-semibold text-emerald-500">{totals.takedownRate}%</p>
+                    <p className="mt-1 text-sm text-muted-foreground">
+                      Based on resolved vs. in-progress and resolved incidents
+                    </p>
+                  </>
+                )}
               </CardContent>
             </Card>
 
             <Card className="border-border/70">
               <CardContent className="p-5">
                 <p className="text-xs uppercase tracking-wide text-muted-foreground">Top Tag</p>
-                <p className="mt-2 text-xl font-semibold text-foreground">{topTag?.label ?? "No tags yet"}</p>
-                <p className="mt-1 text-sm text-muted-foreground">
-                  {topTag ? `${topTag.count} tagged incidents` : "No tags returned from live incidents yet."}
-                </p>
+                {isBrandDataPending ? (
+                  <LoadingBlock label="Loading tags..." />
+                ) : (
+                  <>
+                    <p className="mt-2 text-xl font-semibold text-foreground">{topTag?.label ?? "No tags yet"}</p>
+                    <p className="mt-1 text-sm text-muted-foreground">
+                      {topTag ? `${topTag.count} tagged incidents` : "No tags returned from live incidents yet."}
+                    </p>
+                  </>
+                )}
               </CardContent>
             </Card>
           </div>
@@ -820,7 +884,9 @@ export default function CubeVisionBrandPage() {
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">
-              {typeBreakdown.length === 0 ? (
+              {isBrandDataPending ? (
+                <LoadingBlock label="Loading incident type breakdown..." />
+              ) : typeBreakdown.length === 0 ? (
                 <div className="rounded-xl border border-dashed p-6 text-sm text-muted-foreground">
                   No incident types returned for the active collection and time range.
                 </div>
@@ -852,7 +918,8 @@ export default function CubeVisionBrandPage() {
             </CardContent>
           </Card>
 
-          <div className="grid gap-4 xl:grid-cols-[1.1fr_0.9fr]">
+          <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(380px,480px)]">
+            <div className="min-w-0 space-y-4">
             <Card className="border-border/70">
               <CardHeader>
                 <CardTitle className="text-base">Most Targeted Org</CardTitle>
@@ -861,134 +928,159 @@ export default function CubeVisionBrandPage() {
                 </CardDescription>
               </CardHeader>
               <CardContent className="h-[320px]">
-                <ResponsiveContainer width="100%" height="100%">
-                  <BarChart data={mostTargetedOrgData} margin={{ top: 10, right: 12, left: 0, bottom: 8 }}>
-                    <CartesianGrid stroke={chartThemeColors.grid} strokeDasharray="3 3" vertical={false} />
-                    <XAxis
-                      dataKey="shortName"
-                      tickLine={false}
-                      axisLine={false}
-                      tick={{ fontSize: 11, fill: chartThemeColors.axisText }}
-                    />
-                    <YAxis
-                      tickLine={false}
-                      axisLine={false}
-                      tick={{ fontSize: 11, fill: chartThemeColors.axisText }}
-                      allowDecimals={false}
-                    />
-                    <Tooltip
-                      contentStyle={{
-                        background: chartThemeColors.tooltipBackground,
-                        border: `1px solid ${chartThemeColors.tooltipBorder}`,
-                        borderRadius: 10,
-                        color: chartThemeColors.tooltipText,
-                      }}
-                      labelStyle={{ color: chartThemeColors.tooltipText, fontWeight: 600 }}
-                      itemStyle={{ color: chartThemeColors.tooltipText }}
-                      cursor={{ fill: chartThemeColors.cursor }}
-                    />
-                    <Bar
-                      dataKey="awaiting"
-                      stackId="status"
-                      fill={MOST_TARGETED_ORG_COLORS.awaiting}
-                      radius={[4, 4, 0, 0]}
-                    />
-                    <Bar dataKey="inProgress" stackId="status" fill={MOST_TARGETED_ORG_COLORS.inProgress} />
-                    <Bar
-                      dataKey="resolved"
-                      stackId="status"
-                      fill={MOST_TARGETED_ORG_COLORS.resolved}
-                      radius={[4, 4, 0, 0]}
-                    />
-                  </BarChart>
-                </ResponsiveContainer>
-                <div className="mt-3 flex flex-wrap gap-2 text-xs text-muted-foreground">
-                  <span className="inline-flex items-center gap-1">
-                    <span
-                      className="h-2 w-2 rounded-full"
-                      style={{ backgroundColor: MOST_TARGETED_ORG_COLORS.awaiting }}
-                    />{" "}
-                    Awaiting
-                  </span>
-                  <span className="inline-flex items-center gap-1">
-                    <span
-                      className="h-2 w-2 rounded-full"
-                      style={{ backgroundColor: MOST_TARGETED_ORG_COLORS.inProgress }}
-                    />{" "}
-                    In Progress
-                  </span>
-                  <span className="inline-flex items-center gap-1">
-                    <span
-                      className="h-2 w-2 rounded-full"
-                      style={{ backgroundColor: MOST_TARGETED_ORG_COLORS.resolved }}
-                    />{" "}
-                    Resolved
-                  </span>
-                </div>
+                {isBrandDataPending ? (
+                  <div className="flex h-full items-center">
+                    <LoadingBlock label="Loading targeted organization data..." />
+                  </div>
+                ) : (
+                  <>
+                    <ResponsiveContainer width="100%" height="100%">
+                      <BarChart data={mostTargetedOrgData} margin={{ top: 10, right: 12, left: 0, bottom: 8 }}>
+                        <CartesianGrid stroke={chartThemeColors.grid} strokeDasharray="3 3" vertical={false} />
+                        <XAxis
+                          dataKey="shortName"
+                          tickLine={false}
+                          axisLine={false}
+                          tick={{ fontSize: 11, fill: chartThemeColors.axisText }}
+                        />
+                        <YAxis
+                          tickLine={false}
+                          axisLine={false}
+                          tick={{ fontSize: 11, fill: chartThemeColors.axisText }}
+                          allowDecimals={false}
+                        />
+                        <Tooltip
+                          contentStyle={{
+                            background: chartThemeColors.tooltipBackground,
+                            border: `1px solid ${chartThemeColors.tooltipBorder}`,
+                            borderRadius: 10,
+                            color: chartThemeColors.tooltipText,
+                          }}
+                          labelStyle={{ color: chartThemeColors.tooltipText, fontWeight: 600 }}
+                          itemStyle={{ color: chartThemeColors.tooltipText }}
+                          cursor={{ fill: chartThemeColors.cursor }}
+                        />
+                        <Bar
+                          dataKey="awaiting"
+                          stackId="status"
+                          fill={MOST_TARGETED_ORG_COLORS.awaiting}
+                          radius={[4, 4, 0, 0]}
+                        />
+                        <Bar dataKey="inProgress" stackId="status" fill={MOST_TARGETED_ORG_COLORS.inProgress} />
+                        <Bar
+                          dataKey="resolved"
+                          stackId="status"
+                          fill={MOST_TARGETED_ORG_COLORS.resolved}
+                          radius={[4, 4, 0, 0]}
+                        />
+                      </BarChart>
+                    </ResponsiveContainer>
+                    <div className="mt-3 flex flex-wrap gap-2 text-xs text-muted-foreground">
+                      <span className="inline-flex items-center gap-1">
+                        <span
+                          className="h-2 w-2 rounded-full"
+                          style={{ backgroundColor: MOST_TARGETED_ORG_COLORS.awaiting }}
+                        />{" "}
+                        Awaiting
+                      </span>
+                      <span className="inline-flex items-center gap-1">
+                        <span
+                          className="h-2 w-2 rounded-full"
+                          style={{ backgroundColor: MOST_TARGETED_ORG_COLORS.inProgress }}
+                        />{" "}
+                        In Progress
+                      </span>
+                      <span className="inline-flex items-center gap-1">
+                        <span
+                          className="h-2 w-2 rounded-full"
+                          style={{ backgroundColor: MOST_TARGETED_ORG_COLORS.resolved }}
+                        />{" "}
+                        Resolved
+                      </span>
+                    </div>
+                  </>
+                )}
               </CardContent>
             </Card>
 
+            <Card className="border-border/70">
+              <CardHeader>
+                <CardTitle className="text-base">Org Exposure</CardTitle>
+                <CardDescription>Breakdown of actual incident types per entity in the active collection.</CardDescription>
+              </CardHeader>
+              <CardContent>
+                {isBrandDataPending ? (
+                  <LoadingBlock label="Loading organization exposure..." />
+                ) : (
+                  <div className="overflow-x-auto">
+                    <Table className="min-w-[720px]">
+                      <TableHeader>
+                        <TableRow>
+                          <TableHead className="sticky left-0 z-10 bg-card">Incident Type</TableHead>
+                          {collectionEntities.map((entity) => (
+                            <TableHead key={entity.id} className="whitespace-nowrap">
+                              {entity.name}
+                            </TableHead>
+                          ))}
+                          <TableHead>Total</TableHead>
+                        </TableRow>
+                      </TableHeader>
+                      <TableBody>
+                        {orgExposure.map((item) => (
+                          <TableRow key={item.type}>
+                            <TableCell className="sticky left-0 z-10 bg-card font-medium">{item.type}</TableCell>
+                            {collectionEntities.map((entity) => (
+                              <TableCell key={entity.id}>{item.entityCounts[entity.name] || "—"}</TableCell>
+                            ))}
+                            <TableCell className="font-semibold text-foreground">{item.total}</TableCell>
+                          </TableRow>
+                        ))}
+                        <TableRow className="border-t border-border/80">
+                          <TableCell className="sticky left-0 z-10 bg-card font-semibold text-foreground">Total</TableCell>
+                          {collectionEntities.map((entity) => (
+                            <TableCell key={entity.id} className="font-semibold text-foreground">
+                              {orgExposureColumnTotals[entity.name] || "—"}
+                            </TableCell>
+                          ))}
+                          <TableCell className="font-semibold text-foreground">{timeFilteredIncidents.length}</TableCell>
+                        </TableRow>
+                      </TableBody>
+                    </Table>
+                  </div>
+                )}
+              </CardContent>
+            </Card>
+            </div>
+
+            <div className="w-full space-y-4 xl:justify-self-end">
             <Card className="border-border/70">
               <CardHeader>
                 <CardTitle className="text-base">Platform Distribution</CardTitle>
                 <CardDescription>Designed view of where incidents are surfacing most often.</CardDescription>
               </CardHeader>
               <CardContent className="grid gap-3 sm:grid-cols-2">
-                {platformDistribution.map((item, index) => {
-                  const Icon = platformIcon(item.platform)
+                {isBrandDataPending ? (
+                  <div className="sm:col-span-2">
+                    <LoadingBlock label="Loading platform distribution..." />
+                  </div>
+                ) : platformDistribution.map((item) => {
+                  const theme = getPlatformSourceTheme(item.platform)
                   return (
                     <div
                       key={item.platform}
                       className={cn(
-                        "rounded-xl border bg-gradient-to-br p-4",
-                        PLATFORM_TILE_STYLES[index % PLATFORM_TILE_STYLES.length],
+                        "rounded-xl border p-4",
+                        theme.className,
                       )}
                     >
                       <div className="flex items-start justify-between gap-3">
-                        <div className="rounded-lg border bg-background/70 p-2 text-foreground">
-                          <Icon className="h-4 w-4" />
-                        </div>
-                        <span className="text-lg font-semibold text-foreground">{item.count}</span>
+                        <PlatformSourceLogo platform={item.platform} iconUrl={item.iconUrl} />
+                        <span className="text-lg font-semibold">{item.count}</span>
                       </div>
-                      <p className="mt-3 text-sm font-medium text-foreground">{item.platform}</p>
+                      <p className="mt-3 text-sm font-medium">{item.platform}</p>
                     </div>
                   )
                 })}
-              </CardContent>
-            </Card>
-          </div>
-
-          <div className="grid gap-4 xl:grid-cols-[1.1fr_0.9fr]">
-            <Card className="border-border/70">
-              <CardHeader>
-                <CardTitle className="text-base">Org Exposure</CardTitle>
-                <CardDescription>Breakdown of incident categories per entity in the active collection.</CardDescription>
-              </CardHeader>
-              <CardContent>
-                <Table>
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead>Entity</TableHead>
-                      <TableHead>Phishing</TableHead>
-                      <TableHead>Apps</TableHead>
-                      <TableHead>Social</TableHead>
-                      <TableHead>Abuse</TableHead>
-                      <TableHead>Total</TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {orgExposure.map((item) => (
-                      <TableRow key={item.entity}>
-                        <TableCell className="font-medium">{item.entity}</TableCell>
-                        <TableCell>{item.phishing || "—"}</TableCell>
-                        <TableCell>{item.apps || "—"}</TableCell>
-                        <TableCell>{item.social || "—"}</TableCell>
-                        <TableCell>{item.abuse || "—"}</TableCell>
-                        <TableCell className="font-semibold text-foreground">{item.total}</TableCell>
-                      </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
               </CardContent>
             </Card>
 
@@ -998,7 +1090,13 @@ export default function CubeVisionBrandPage() {
                 <CardDescription>Latest incidents across the active collection.</CardDescription>
               </CardHeader>
               <CardContent className="space-y-3">
-                {recentIncidents.map((incident) => (
+                {isBrandDataPending ? (
+                  <LoadingBlock label="Loading recent incidents..." />
+                ) : recentIncidents.length === 0 ? (
+                  <div className="rounded-xl border border-dashed p-4 text-sm text-muted-foreground">
+                    No recent incidents returned for the active collection and time range.
+                  </div>
+                ) : recentIncidents.map((incident) => (
                   <button
                     key={incident.id}
                     type="button"
@@ -1026,6 +1124,7 @@ export default function CubeVisionBrandPage() {
                 ))}
               </CardContent>
             </Card>
+            </div>
           </div>
         </TabsContent>
 
@@ -1086,11 +1185,13 @@ export default function CubeVisionBrandPage() {
                     </SelectTrigger>
                     <SelectContent>
                       <SelectItem value="All">All incident types</SelectItem>
-                      {INCIDENT_TYPES.map((type) => (
-                        <SelectItem key={type} value={type}>
-                          {type}
-                        </SelectItem>
-                      ))}
+                      {!isBrandDataPending
+                        ? typeBreakdown.map((item) => (
+                            <SelectItem key={item.type} value={item.type}>
+                              {item.type}
+                            </SelectItem>
+                          ))
+                        : null}
                     </SelectContent>
                   </Select>
                 </div>
@@ -1105,7 +1206,11 @@ export default function CubeVisionBrandPage() {
                     ) : null}
                   </div>
                   <div className="space-y-2 rounded-xl border bg-muted/10 p-3">
-                    {platformDistribution.length === 0 ? (
+                    {isBrandDataPending ? (
+                      <div className="py-2">
+                        <LoadingBlock label="Loading platforms..." />
+                      </div>
+                    ) : platformDistribution.length === 0 ? (
                       <p className="text-sm text-muted-foreground">No platforms returned yet.</p>
                     ) : (
                       platformDistribution.map((item) => (
@@ -1208,25 +1313,41 @@ export default function CubeVisionBrandPage() {
                 <Card className="border-border/70">
                   <CardContent className="p-5">
                     <p className="text-xs uppercase tracking-wide text-muted-foreground">Total Incidents</p>
-                    <p className="mt-2 text-3xl font-semibold text-foreground">{totals.total}</p>
+                    {isBrandDataPending ? (
+                      <LoadingBlock label="Loading..." />
+                    ) : (
+                      <p className="mt-2 text-3xl font-semibold text-foreground">{totals.total}</p>
+                    )}
                   </CardContent>
                 </Card>
                 <Card className="border-border/70">
                   <CardContent className="p-5">
                     <p className="text-xs uppercase tracking-wide text-muted-foreground">Awaiting</p>
-                    <p className="mt-2 text-3xl font-semibold text-rose-500">{totals.awaiting}</p>
+                    {isBrandDataPending ? (
+                      <LoadingBlock label="Loading..." />
+                    ) : (
+                      <p className="mt-2 text-3xl font-semibold text-rose-500">{totals.awaiting}</p>
+                    )}
                   </CardContent>
                 </Card>
                 <Card className="border-border/70">
                   <CardContent className="p-5">
                     <p className="text-xs uppercase tracking-wide text-muted-foreground">In Progress</p>
-                    <p className="mt-2 text-3xl font-semibold text-orange-500">{totals.inProgress}</p>
+                    {isBrandDataPending ? (
+                      <LoadingBlock label="Loading..." />
+                    ) : (
+                      <p className="mt-2 text-3xl font-semibold text-orange-500">{totals.inProgress}</p>
+                    )}
                   </CardContent>
                 </Card>
                 <Card className="border-border/70">
                   <CardContent className="p-5">
                     <p className="text-xs uppercase tracking-wide text-muted-foreground">Resolved</p>
-                    <p className="mt-2 text-3xl font-semibold text-emerald-500">{totals.resolved}</p>
+                    {isBrandDataPending ? (
+                      <LoadingBlock label="Loading..." />
+                    ) : (
+                      <p className="mt-2 text-3xl font-semibold text-emerald-500">{totals.resolved}</p>
+                    )}
                   </CardContent>
                 </Card>
               </div>
@@ -1236,7 +1357,9 @@ export default function CubeVisionBrandPage() {
                   <div>
                     <CardTitle className="text-base">Incidents Table</CardTitle>
                     <CardDescription>
-                      {filteredIncidents.length} incidents match the active collection, time range, and current filters.
+                      {isBrandDataPending
+                        ? "Loading incidents for the active collection and time range."
+                        : `${filteredIncidents.length} incidents match the active collection, time range, and current filters.`}
                     </CardDescription>
                   </div>
                   <div className="flex items-center gap-2">
@@ -1260,6 +1383,7 @@ export default function CubeVisionBrandPage() {
                         <TableHead className="w-[48px]">
                           <Checkbox
                             checked={allCurrentPageSelected}
+                            disabled={isBrandDataPending}
                             onCheckedChange={(checked) => {
                               if (checked) {
                                 setSelectedIncidentIds((current) =>
@@ -1283,12 +1407,18 @@ export default function CubeVisionBrandPage() {
                       </TableRow>
                     </TableHeader>
                     <TableBody>
-                      {paginatedIncidents.length === 0 ? (
+                      {isBrandDataPending ? (
+                        <TableRow>
+                          <TableCell colSpan={8} className="py-10">
+                            <div className="flex items-center justify-center">
+                              <LoadingBlock label="Loading live incidents..." />
+                            </div>
+                          </TableCell>
+                        </TableRow>
+                      ) : paginatedIncidents.length === 0 ? (
                         <TableRow>
                           <TableCell colSpan={8} className="py-10 text-center text-muted-foreground">
-                            {isLoadingBrandIncidents
-                              ? "Loading live incidents..."
-                              : "No incidents match the active collection and filters."}
+                            No incidents match the active collection and filters.
                           </TableCell>
                         </TableRow>
                       ) : (
@@ -1308,7 +1438,7 @@ export default function CubeVisionBrandPage() {
                             <TableCell>{incident.entity}</TableCell>
                             <TableCell>
                               <div className="flex items-center gap-2">
-                                <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: TYPE_COLORS[incident.type] }} />
+                                <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: colorForType(incident.type) }} />
                                 <span>{incident.type}</span>
                               </div>
                             </TableCell>
@@ -1336,13 +1466,15 @@ export default function CubeVisionBrandPage() {
 
                   <div className="flex flex-col gap-3 border-t pt-4 sm:flex-row sm:items-center sm:justify-between">
                     <p className="text-sm text-muted-foreground">
-                      Page {page} of {totalPages} • Showing {paginatedIncidents.length} of {filteredIncidents.length} incidents
+                      {isBrandDataPending
+                        ? "Loading incidents..."
+                        : `Page ${page} of ${totalPages} • Showing ${paginatedIncidents.length} of ${filteredIncidents.length} incidents`}
                     </p>
                     <div className="flex items-center gap-2">
-                      <Button variant="outline" className="bg-transparent" disabled={page === 1} onClick={() => setPage((current) => Math.max(1, current - 1))}>
+                      <Button variant="outline" className="bg-transparent" disabled={isBrandDataPending || page === 1} onClick={() => setPage((current) => Math.max(1, current - 1))}>
                         Previous
                       </Button>
-                      <Button variant="outline" className="bg-transparent" disabled={page >= totalPages} onClick={() => setPage((current) => Math.min(totalPages, current + 1))}>
+                      <Button variant="outline" className="bg-transparent" disabled={isBrandDataPending || page >= totalPages} onClick={() => setPage((current) => Math.min(totalPages, current + 1))}>
                         Next
                       </Button>
                     </div>
