@@ -36,7 +36,15 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog"
-import { Separator } from "@/components/ui/separator"
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table"
+import { CubeIntelTaxiiUsageGuide } from "@/components/cubeintel-taxii-usage-guide"
 import { fetchWithAuth } from "@/lib/utils"
 import { useCurrentUserProfile } from "@/hooks/use-current-user-profile"
 
@@ -77,6 +85,14 @@ type TaxiiSubscriptionsResponse = {
   subscriptions: TaxiiEnabledSubscription[]
 }
 
+type TaxiiAccessResponse = {
+  subscriptionId: number
+  subscriptionName: string | null
+  publicId: string | null
+  subscriptionHasAccess: boolean
+  availableCollections: TaxiiCollectionOption[]
+}
+
 type CreateKeyResponse = {
   apiKey: string
   key: TaxiiKey
@@ -97,6 +113,11 @@ function formatDate(value: string | null): string {
   return Number.isNaN(date.getTime()) ? "Unknown" : date.toLocaleString()
 }
 
+function formatKeyPrefix(value: string | null): string {
+  if (!value) return "No prefix stored"
+  return `${value}****`
+}
+
 export default function ApiKeysPage() {
   const searchParams = useSearchParams()
   const { profile, isLoading: profileLoading, isInternalUser } = useCurrentUserProfile()
@@ -109,6 +130,8 @@ export default function ApiKeysPage() {
   const [subscriptionIdInput, setSubscriptionIdInput] = useState(defaultSubscriptionId)
   const [eligibleSubscriptions, setEligibleSubscriptions] = useState<TaxiiEnabledSubscription[]>([])
   const [isLoadingSubscriptions, setIsLoadingSubscriptions] = useState(false)
+  const [access, setAccess] = useState<TaxiiAccessResponse | null>(null)
+  const [isLoadingAccess, setIsLoadingAccess] = useState(false)
   const [data, setData] = useState<TaxiiKeysResponse | null>(null)
   const [isLoading, setIsLoading] = useState(false)
   const [isCreating, setIsCreating] = useState(false)
@@ -120,17 +143,12 @@ export default function ApiKeysPage() {
   const [selectedCollections, setSelectedCollections] = useState<string[]>([])
   const [newKey, setNewKey] = useState<string | null>(null)
   const [copied, setCopied] = useState(false)
-  const [appOrigin, setAppOrigin] = useState("")
 
   useEffect(() => {
     if (!isInternalUser && defaultSubscriptionId) {
       setSubscriptionIdInput(defaultSubscriptionId)
     }
   }, [defaultSubscriptionId, isInternalUser])
-
-  useEffect(() => {
-    setAppOrigin(window.location.origin)
-  }, [])
 
   const loadEligibleSubscriptions = useCallback(async () => {
     if (!isInternalUser) return
@@ -176,6 +194,9 @@ export default function ApiKeysPage() {
 
   const subscriptionId = Number(subscriptionIdInput)
   const hasValidSubscriptionId = Number.isInteger(subscriptionId) && subscriptionId > 0
+  const subscriptionHasAccess = data?.subscriptionHasAccess ?? access?.subscriptionHasAccess ?? false
+  const availableCollections = data?.availableCollections ?? access?.availableCollections ?? []
+  const currentSubscriptionName = access?.subscriptionName?.trim() || "Current subscription"
 
   useEffect(() => {
     if (!profileLoading) {
@@ -189,8 +210,42 @@ export default function ApiKeysPage() {
     }
   }, [hasValidSubscriptionId, subscriptionId])
 
+  const loadTaxiiAccess = useCallback(async () => {
+    if (isInternalUser || !hasValidSubscriptionId) {
+      setAccess(null)
+      return
+    }
+
+    setIsLoadingAccess(true)
+    setError(null)
+    try {
+      const response = await fetchWithAuth(`/api/cubeintel/taxii/access?subscriptionId=${subscriptionId}`)
+      const body = await readJsonResponse<TaxiiAccessResponse>(response)
+      setAccess(body)
+      if (!body.subscriptionHasAccess) {
+        setData(null)
+      }
+    } catch (err) {
+      setAccess(null)
+      setData(null)
+      setError(err instanceof Error ? err.message : "Failed to resolve TAXII access")
+    } finally {
+      setIsLoadingAccess(false)
+    }
+  }, [hasValidSubscriptionId, isInternalUser, subscriptionId])
+
+  useEffect(() => {
+    if (!profileLoading) {
+      void loadTaxiiAccess()
+    }
+  }, [profileLoading, loadTaxiiAccess])
+
   const loadKeys = useCallback(async () => {
     if (!hasValidSubscriptionId) {
+      setData(null)
+      return
+    }
+    if (!isInternalUser && access?.subscriptionHasAccess !== true) {
       setData(null)
       return
     }
@@ -212,13 +267,13 @@ export default function ApiKeysPage() {
     } finally {
       setIsLoading(false)
     }
-  }, [hasValidSubscriptionId, subscriptionId])
+  }, [access?.subscriptionHasAccess, hasValidSubscriptionId, isInternalUser, subscriptionId])
 
   useEffect(() => {
     if (!profileLoading && (!isInternalUser || eligibleSubscriptions.length > 0)) {
       void loadKeys()
     }
-  }, [profileLoading, isInternalUser, eligibleSubscriptions.length, loadKeys])
+  }, [profileLoading, isInternalUser, eligibleSubscriptions.length, access?.subscriptionHasAccess, loadKeys])
 
   const toggleCollection = (collectionId: string, checked: boolean) => {
     setSelectedCollections((current) => {
@@ -300,8 +355,6 @@ export default function ApiKeysPage() {
     closeModal()
   }
 
-  const usageBaseUrl = appOrigin || "https://<your-console-domain>"
-
   return (
     <div className="space-y-6">
       <CubeIntelPageHeader
@@ -309,13 +362,18 @@ export default function ApiKeysPage() {
         description="Manage subscription-scoped TAXII/STIX API keys for external CTI tools."
         actions={
           <div className="flex flex-wrap items-center gap-2">
-            <Button variant="outline" size="sm" onClick={loadKeys} disabled={isLoading || !hasValidSubscriptionId}>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={loadKeys}
+              disabled={isLoading || isLoadingAccess || !hasValidSubscriptionId || !subscriptionHasAccess}
+            >
               <RefreshCw className="mr-2 h-4 w-4" />
               Refresh
             </Button>
             <Dialog open={open} onOpenChange={handleCreateDialogOpenChange}>
             <DialogTrigger asChild>
-              <Button size="sm" disabled={!data?.subscriptionHasAccess || data.availableCollections.length === 0}>
+              <Button size="sm" disabled={!subscriptionHasAccess || availableCollections.length === 0}>
                 <KeyRound className="mr-2 h-4 w-4" />
                 Create TAXII Key
               </Button>
@@ -441,7 +499,7 @@ export default function ApiKeysPage() {
             </div>
           ) : (
             <p className="text-sm text-muted-foreground">
-              Current subscription: <span className="font-mono text-foreground">{subscriptionIdInput || "Not resolved"}</span>
+              Current subscription: <span className="text-foreground">{currentSubscriptionName}</span>
             </p>
           )}
 
@@ -452,75 +510,109 @@ export default function ApiKeysPage() {
             </Alert>
           ) : null}
 
-          {data ? (
+          {isLoadingAccess ? (
             <Alert>
               <ShieldCheck className="h-4 w-4" />
-              <AlertTitle>{data.subscriptionHasAccess ? "TAXII/STIX API Enabled" : "TAXII/STIX API Not Enabled"}</AlertTitle>
+              <AlertTitle>Checking TAXII/STIX API Access</AlertTitle>
+              <AlertDescription>Resolving this subscription&apos;s TAXII/STIX API entitlement.</AlertDescription>
+            </Alert>
+          ) : data || access ? (
+            <Alert>
+              <ShieldCheck className="h-4 w-4" />
+              <AlertTitle>{subscriptionHasAccess ? "TAXII/STIX API Enabled" : "TAXII/STIX API Not Enabled"}</AlertTitle>
               <AlertDescription>
-                {data.subscriptionHasAccess
-                  ? `${data.availableCollections.length} collection(s) are available for key assignment.`
-                  : "Enable the TAXII/STIX API module on this subscription before creating keys."}
+                {subscriptionHasAccess
+                  ? `${availableCollections.length} collection(s) are available for key assignment.`
+                  : "TAXII/STIX API is not enabled for this subscription. Contact your account manager or admin to enable this integration."}
               </AlertDescription>
             </Alert>
           ) : null}
         </CardContent>
       </Card>
 
-      <div className="grid gap-4 md:grid-cols-2">
-        {(data?.keys ?? []).map((key) => (
-          <Card key={key.id}>
-            <CardHeader className="space-y-2">
-              <div className="flex items-start justify-between gap-4">
-                <div>
-                  <CardTitle className="text-base">{key.clientName}</CardTitle>
-                  <CardDescription className="font-mono text-xs">
-                    {key.keyPrefix ? `${key.keyPrefix}...` : "No prefix stored"}
-                  </CardDescription>
-                </div>
-                <Badge variant={key.status === "active" ? "default" : "secondary"}>{key.status}</Badge>
-              </div>
-            </CardHeader>
-            <CardContent className="space-y-4 text-sm">
-              <div className="grid gap-2 text-xs text-muted-foreground">
-                <p>Created: {formatDate(key.createdAt)}</p>
-                <p>Last used: {formatDate(key.lastUsedAt)}</p>
-                {key.revokedAt ? <p>Revoked: {formatDate(key.revokedAt)}</p> : null}
-                {key.disabledReason ? <p>Reason: {key.disabledReason}</p> : null}
-              </div>
-              <Separator />
-              <div>
-                <p className="mb-2 text-xs font-medium uppercase text-muted-foreground">Collections</p>
-                <div className="flex flex-wrap gap-2">
-                  {key.collections.length > 0 ? (
-                    key.collections.map((collection) => (
-                      <Badge key={collection.collectionId} variant="outline">
-                        {collection.collectionId}
-                      </Badge>
-                    ))
-                  ) : (
-                    <span className="text-xs text-muted-foreground">No collections assigned</span>
-                  )}
-                </div>
-              </div>
-              {key.status === "active" ? (
-                <Button
-                  size="sm"
-                  variant="destructive"
-                  onClick={() => setKeyPendingRevoke(key)}
-                  disabled={isRevokingId === key.id}
-                >
-                  {isRevokingId === key.id ? "Revoking..." : "Revoke Key"}
-                </Button>
-              ) : null}
-            </CardContent>
-          </Card>
-        ))}
-      </div>
-
-      {data && data.keys.length === 0 && !isLoading ? (
+      {data && data.subscriptionHasAccess && !isLoading ? (
         <Card>
-          <CardContent className="py-10 text-center text-sm text-muted-foreground">
-            No TAXII keys exist for this subscription yet.
+          <CardHeader>
+            <CardTitle>TAXII Keys</CardTitle>
+            <CardDescription>Manage generated keys and assigned readable collections.</CardDescription>
+          </CardHeader>
+          <CardContent>
+            {data.keys.length === 0 ? (
+              <div className="py-10 text-center text-sm text-muted-foreground">
+                No TAXII keys exist for this subscription yet.
+              </div>
+            ) : (
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Key</TableHead>
+                    <TableHead className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Status</TableHead>
+                    <TableHead className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                      Collections
+                    </TableHead>
+                    <TableHead className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                      Created
+                    </TableHead>
+                    <TableHead className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                      Last Used
+                    </TableHead>
+                    <TableHead className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                      Revoked
+                    </TableHead>
+                    <TableHead className="text-right text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                      Actions
+                    </TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {data.keys.map((key) => (
+                    <TableRow key={key.id}>
+                      <TableCell>
+                        <div className="space-y-1">
+                          <p className="font-medium text-foreground">{key.clientName}</p>
+                          <p className="font-mono text-xs text-muted-foreground">
+                            {formatKeyPrefix(key.keyPrefix)}
+                          </p>
+                        </div>
+                      </TableCell>
+                      <TableCell>
+                        <Badge variant={key.status === "active" ? "default" : "secondary"}>{key.status}</Badge>
+                      </TableCell>
+                      <TableCell className="max-w-xs whitespace-normal">
+                        <div className="flex flex-wrap gap-1.5">
+                          {key.collections.length > 0 ? (
+                            key.collections.map((collection) => (
+                              <Badge key={collection.collectionId} variant="outline">
+                                {collection.collectionId}
+                              </Badge>
+                            ))
+                          ) : (
+                            <span className="text-xs text-muted-foreground">None</span>
+                          )}
+                        </div>
+                      </TableCell>
+                      <TableCell className="text-xs text-muted-foreground">{formatDate(key.createdAt)}</TableCell>
+                      <TableCell className="text-xs text-muted-foreground">{formatDate(key.lastUsedAt)}</TableCell>
+                      <TableCell className="text-xs text-muted-foreground">{formatDate(key.revokedAt)}</TableCell>
+                      <TableCell className="text-right">
+                        {key.status === "active" ? (
+                          <Button
+                            size="sm"
+                            variant="destructive"
+                            onClick={() => setKeyPendingRevoke(key)}
+                            disabled={isRevokingId === key.id}
+                          >
+                            {isRevokingId === key.id ? "Revoking..." : "Revoke"}
+                          </Button>
+                        ) : (
+                          <span className="text-xs text-muted-foreground/60">No actions</span>
+                        )}
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            )}
           </CardContent>
         </Card>
       ) : null}
@@ -531,19 +623,7 @@ export default function ApiKeysPage() {
         </Card>
       ) : null}
 
-      <Card>
-        <CardHeader>
-          <CardTitle>Usage</CardTitle>
-          <CardDescription>Use the generated key as a bearer token with TAXII 2.1 clients.</CardDescription>
-        </CardHeader>
-        <CardContent>
-          <pre className="overflow-x-auto rounded-lg border border-border bg-muted/20 p-4 text-xs text-foreground">{`GET ${usageBaseUrl}/taxii2/
-GET ${usageBaseUrl}/taxii2/collections/
-GET ${usageBaseUrl}/taxii2/collections/<collection-id>/objects/?limit=100
-Authorization: Bearer <YOUR_TAXII_KEY>
-Accept: application/taxii+json;version=2.1`}</pre>
-        </CardContent>
-      </Card>
+      {subscriptionHasAccess ? <CubeIntelTaxiiUsageGuide /> : null}
 
       <AlertDialog open={Boolean(keyPendingRevoke)} onOpenChange={(nextOpen) => !nextOpen && setKeyPendingRevoke(null)}>
         <AlertDialogContent>
