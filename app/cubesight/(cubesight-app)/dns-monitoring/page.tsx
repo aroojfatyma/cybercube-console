@@ -456,19 +456,6 @@ export default function DNSMonitoringPage() {
     }
   }, [hasSingleOrganizationSelection])
 
-  const fetchMonitorStateOnly = useCallback(async (monitorId: number, forceFresh = false) => {
-    if (!hasSingleOrganizationSelection) return
-    const ts = Date.now()
-    const stateRes = forceFresh
-      ? await apiClient.get(`/dns-monitoring/${monitorId}/state?_ts=${ts}`, undefined, true)
-      : await apiClient.getDnsMonitorState(monitorId)
-
-    if (!stateRes.data) return
-    const state = stateRes.data as DnsMonitor
-    setStateMap((prev) => ({ ...prev, [monitorId]: state }))
-    setMonitors((prev) => prev.map((item) => (item.id === monitorId ? { ...item, ...state } : item)))
-  }, [hasSingleOrganizationSelection])
-
   useEffect(() => {
     Object.values(autoRunTimerMapRef.current).forEach((timerId) => {
       window.clearInterval(timerId)
@@ -487,7 +474,7 @@ export default function DNSMonitoringPage() {
         if (autoRunInFlightRef.current[monitor.id]) return
         autoRunInFlightRef.current[monitor.id] = true
         try {
-          await fetchMonitorStateOnly(monitor.id, true)
+          await fetchMonitorLiveData(monitor.id, true)
         } finally {
           autoRunInFlightRef.current[monitor.id] = false
         }
@@ -502,7 +489,7 @@ export default function DNSMonitoringPage() {
       })
       autoRunTimerMapRef.current = {}
     }
-  }, [fetchMonitorStateOnly, hasSingleOrganizationSelection, monitors])
+  }, [fetchMonitorLiveData, hasSingleOrganizationSelection, monitors])
 
   const scheduleMonitorRealtimeSync = useCallback((monitorId: number) => {
     window.setTimeout(() => {
