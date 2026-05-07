@@ -25,32 +25,16 @@ const getScoreBadgeClass = (s: number) => {
 export interface RiskDNAChartProps {
   /** TPRM `overallSecurityScore` (0–100), rounded. `null` when unavailable — same semantics as TPRM portfolio card. */
   score?: number | null
-  /** When 0, display reflects highest severity (e.g. High) instead of Critical */
+  /** Retained for compatibility; posture label/score now relies only on score. */
   criticalCount?: number
-  /** Highest severity present (e.g. "High", "Medium"). Used when criticalCount is 0. */
+  /** Retained for compatibility; posture label/score now relies only on score. */
   highestSeverity?: string | null
-}
-
-/** When critical is 0, show score and label for the actual highest severity (e.g. High Risk). */
-function getDisplayScoreAndLabel(
-  score: number,
-  criticalCount: number,
-  highestSeverity: string | null | undefined
-): { displayScore: number; label: string } {
-  if (criticalCount > 0 || !highestSeverity) {
-    return { displayScore: score, label: getScoreLabel(score) }
-  }
-  const h = highestSeverity.toLowerCase()
-  if (h === "high") return { displayScore: 45, label: "High Risk" }
-  if (h === "medium") return { displayScore: 70, label: "Moderate Security" }
-  if (h === "low" || h === "info") return { displayScore: 85, label: "Strong Security" }
-  return { displayScore: score, label: getScoreLabel(score) }
 }
 
 export function RiskDNAChart({
   score,
-  criticalCount = 0,
-  highestSeverity = null,
+  criticalCount: _criticalCount = 0,
+  highestSeverity: _highestSeverity = null,
 }: RiskDNAChartProps) {
   if (score == null || !Number.isFinite(score)) {
     return (
@@ -67,11 +51,8 @@ export function RiskDNAChart({
     )
   }
 
-  const { displayScore, label } = getDisplayScoreAndLabel(
-    score,
-    criticalCount,
-    highestSeverity
-  )
+  const displayScore = score
+  const label = getScoreLabel(displayScore)
   const color = getScoreColor(displayScore)
   const badgeClass = getScoreBadgeClass(displayScore)
 
