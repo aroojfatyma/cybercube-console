@@ -60,33 +60,18 @@ import { cn } from "@/lib/utils"
 
 type TimeRangeKey = "7d" | "30d" | "90d" | "1y" | "custom"
 
-const INCIDENT_TYPES: IncidentType[] = [
-  "Domain Phishing",
-  "Typosquatting",
-  "Rogue App",
-  "Social Impersonation",
-  "Dark Web Mention",
-  "BEC / Email Fraud",
-  "Fake Advertisement",
-  "Fake Job Listing",
-  "Data Exposure",
-  "Malware Distribution",
-  "SMS Phishing",
+const TYPE_COLOR_PALETTE = [
+  "#8b5cf6",
+  "#f43f5e",
+  "#3b82f6",
+  "#ec4899",
+  "#f97316",
+  "#10b981",
+  "#6366f1",
+  "#eab308",
+  "#06b6d4",
+  "#dc2626",
 ]
-
-const TYPE_COLORS: Record<IncidentType, string> = {
-  "Domain Phishing": "#f43f5e",
-  Typosquatting: "#f97316",
-  "Rogue App": "#ec4899",
-  "Social Impersonation": "#8b5cf6",
-  "Dark Web Mention": "#6366f1",
-  "BEC / Email Fraud": "#ef4444",
-  "Fake Advertisement": "#3b82f6",
-  "Fake Job Listing": "#10b981",
-  "Data Exposure": "#eab308",
-  "Malware Distribution": "#dc2626",
-  "SMS Phishing": "#fb923c",
-}
 
 const TIME_RANGE_OPTIONS: Array<{ key: TimeRangeKey; label: string }> = [
   { key: "7d", label: "7 days" },
@@ -166,8 +151,21 @@ function isSocialMediaPlatform(platform: string) {
 }
 
 function isSocialMediaIncident(incident: BrandIncident) {
-  if (incident.type === "Social Impersonation") return true
-  return incident.type === "Fake Advertisement" && isSocialMediaPlatform(incident.platform)
+  const normalizedType = incident.type.toLowerCase()
+  if (normalizedType.includes("social") || normalizedType.includes("impersonation")) return true
+  return (
+    (normalizedType.includes("ad") || normalizedType.includes("advert")) &&
+    isSocialMediaPlatform(incident.platform)
+  )
+}
+
+function colorForType(type: string) {
+  let hash = 0
+  for (let index = 0; index < type.length; index += 1) {
+    hash = (hash * 31 + type.charCodeAt(index)) >>> 0
+  }
+
+  return TYPE_COLOR_PALETTE[hash % TYPE_COLOR_PALETTE.length]
 }
 
 function formatDateShort(value: string) {
@@ -194,21 +192,7 @@ function platformIcon(platform: string) {
 }
 
 function incidentDescription(incident: BrandIncident) {
-  const descriptions: Record<IncidentType, string> = {
-    "Domain Phishing": `A phishing domain (${incident.platform}) is mimicking the organization's web presence and attempting to harvest credentials.`,
-    Typosquatting: `A typosquatted domain on ${incident.platform} is redirecting users into a fraudulent brand journey.`,
-    "Rogue App": `A rogue mobile app on ${incident.platform} is impersonating the official brand and may be used for credential theft or malware delivery.`,
-    "Social Impersonation": `A fake social profile on ${incident.platform} is impersonating the organization and pushing fraudulent support or promotional messages.`,
-    "Dark Web Mention": `The organization has been referenced on ${incident.platform} in a sale, leak, or exposure context that warrants review.`,
-    "BEC / Email Fraud": `A business email compromise signal on ${incident.platform} suggests spoofing, impersonation, or fraudulent payment redirection.`,
-    "Fake Advertisement": `Fraudulent advertisements on ${incident.platform} are using the brand to lure users into phishing or scam funnels.`,
-    "Fake Job Listing": `A fake job listing on ${incident.platform} is using the organization's identity to harvest applicant information.`,
-    "Data Exposure": `Potentially sensitive organizational data has been observed on ${incident.platform}, suggesting leakage or unauthorized sharing.`,
-    "Malware Distribution": `Malicious content on ${incident.platform} is using the brand as cover to distribute malware or trojanized downloads.`,
-    "SMS Phishing": `A smishing campaign through ${incident.platform} is using brand cues to collect OTPs, credentials, or personal details.`,
-  }
-
-  return descriptions[incident.type]
+  return `${incident.type} was detected on ${incident.platform} for this entity and requires review in the regulator workflow.`
 }
 
 export default function CubeVisionBrandPage() {
@@ -335,7 +319,7 @@ export default function CubeVisionBrandPage() {
         .map(([type, count]) => ({
           type: type as IncidentType,
           count,
-          color: TYPE_COLORS[type as IncidentType],
+          color: colorForType(type),
         }))
         .sort((left, right) => right.count - left.count),
     [timeFilteredIncidents],
@@ -403,24 +387,26 @@ export default function CubeVisionBrandPage() {
 
   const orgExposure = useMemo(
     () =>
-      collectionEntities.map((entity) => {
-        const incidents = timeFilteredIncidents.filter((incident) => incident.entity === entity.name)
+      typeBreakdown.map((typeItem) => {
+        const incidents = timeFilteredIncidents.filter((incident) => incident.type === typeItem.type)
         return {
-          entity: entity.name,
-          phishing: incidents.filter(
-            (incident) => incident.type === "Domain Phishing" || incident.type === "Typosquatting",
-          ).length,
-          apps: incidents.filter((incident) => incident.type === "Rogue App").length,
-          social: incidents.filter((incident) => incident.type === "Social Impersonation").length,
-          abuse: incidents.filter(
-            (incident) =>
-              incident.type === "Fake Advertisement" ||
-              incident.type === "BEC / Email Fraud" ||
-              incident.type === "Dark Web Mention",
-          ).length,
+          type: typeItem.type,
+          entityCounts: incidents.reduce<Record<string, number>>((accumulator, incident) => {
+            accumulator[incident.entity] = (accumulator[incident.entity] ?? 0) + 1
+            return accumulator
+          }, {}),
           total: incidents.length,
         }
       }),
+    [timeFilteredIncidents, typeBreakdown],
+  )
+
+  const orgExposureColumnTotals = useMemo(
+    () =>
+      collectionEntities.reduce<Record<string, number>>((accumulator, entity) => {
+        accumulator[entity.name] = timeFilteredIncidents.filter((incident) => incident.entity === entity.name).length
+        return accumulator
+      }, {}),
     [collectionEntities, timeFilteredIncidents],
   )
 
@@ -852,7 +838,8 @@ export default function CubeVisionBrandPage() {
             </CardContent>
           </Card>
 
-          <div className="grid gap-4 xl:grid-cols-[1.1fr_0.9fr]">
+          <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(360px,440px)]">
+            <div className="min-w-0 space-y-4">
             <Card className="border-border/70">
               <CardHeader>
                 <CardTitle className="text-base">Most Targeted Org</CardTitle>
@@ -930,6 +917,52 @@ export default function CubeVisionBrandPage() {
 
             <Card className="border-border/70">
               <CardHeader>
+                <CardTitle className="text-base">Org Exposure</CardTitle>
+                <CardDescription>Breakdown of actual incident types per entity in the active collection.</CardDescription>
+              </CardHeader>
+              <CardContent>
+                <div className="overflow-x-auto">
+                  <Table className="min-w-[720px]">
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead className="sticky left-0 z-10 bg-card">Incident Type</TableHead>
+                        {collectionEntities.map((entity) => (
+                          <TableHead key={entity.id} className="whitespace-nowrap">
+                            {entity.name}
+                          </TableHead>
+                        ))}
+                        <TableHead>Total</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {orgExposure.map((item) => (
+                        <TableRow key={item.type}>
+                          <TableCell className="sticky left-0 z-10 bg-card font-medium">{item.type}</TableCell>
+                          {collectionEntities.map((entity) => (
+                            <TableCell key={entity.id}>{item.entityCounts[entity.name] || "—"}</TableCell>
+                          ))}
+                          <TableCell className="font-semibold text-foreground">{item.total}</TableCell>
+                        </TableRow>
+                      ))}
+                      <TableRow className="border-t border-border/80">
+                        <TableCell className="sticky left-0 z-10 bg-card font-semibold text-foreground">Total</TableCell>
+                        {collectionEntities.map((entity) => (
+                          <TableCell key={entity.id} className="font-semibold text-foreground">
+                            {orgExposureColumnTotals[entity.name] || "—"}
+                          </TableCell>
+                        ))}
+                        <TableCell className="font-semibold text-foreground">{timeFilteredIncidents.length}</TableCell>
+                      </TableRow>
+                    </TableBody>
+                  </Table>
+                </div>
+              </CardContent>
+            </Card>
+            </div>
+
+            <div className="w-full space-y-4 xl:justify-self-end">
+            <Card className="border-border/70">
+              <CardHeader>
                 <CardTitle className="text-base">Platform Distribution</CardTitle>
                 <CardDescription>Designed view of where incidents are surfacing most often.</CardDescription>
               </CardHeader>
@@ -954,41 +987,6 @@ export default function CubeVisionBrandPage() {
                     </div>
                   )
                 })}
-              </CardContent>
-            </Card>
-          </div>
-
-          <div className="grid gap-4 xl:grid-cols-[1.1fr_0.9fr]">
-            <Card className="border-border/70">
-              <CardHeader>
-                <CardTitle className="text-base">Org Exposure</CardTitle>
-                <CardDescription>Breakdown of incident categories per entity in the active collection.</CardDescription>
-              </CardHeader>
-              <CardContent>
-                <Table>
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead>Entity</TableHead>
-                      <TableHead>Phishing</TableHead>
-                      <TableHead>Apps</TableHead>
-                      <TableHead>Social</TableHead>
-                      <TableHead>Abuse</TableHead>
-                      <TableHead>Total</TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {orgExposure.map((item) => (
-                      <TableRow key={item.entity}>
-                        <TableCell className="font-medium">{item.entity}</TableCell>
-                        <TableCell>{item.phishing || "—"}</TableCell>
-                        <TableCell>{item.apps || "—"}</TableCell>
-                        <TableCell>{item.social || "—"}</TableCell>
-                        <TableCell>{item.abuse || "—"}</TableCell>
-                        <TableCell className="font-semibold text-foreground">{item.total}</TableCell>
-                      </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
               </CardContent>
             </Card>
 
@@ -1026,6 +1024,7 @@ export default function CubeVisionBrandPage() {
                 ))}
               </CardContent>
             </Card>
+            </div>
           </div>
         </TabsContent>
 
@@ -1086,9 +1085,9 @@ export default function CubeVisionBrandPage() {
                     </SelectTrigger>
                     <SelectContent>
                       <SelectItem value="All">All incident types</SelectItem>
-                      {INCIDENT_TYPES.map((type) => (
-                        <SelectItem key={type} value={type}>
-                          {type}
+                      {typeBreakdown.map((item) => (
+                        <SelectItem key={item.type} value={item.type}>
+                          {item.type}
                         </SelectItem>
                       ))}
                     </SelectContent>
@@ -1308,7 +1307,7 @@ export default function CubeVisionBrandPage() {
                             <TableCell>{incident.entity}</TableCell>
                             <TableCell>
                               <div className="flex items-center gap-2">
-                                <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: TYPE_COLORS[incident.type] }} />
+                                <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: colorForType(incident.type) }} />
                                 <span>{incident.type}</span>
                               </div>
                             </TableCell>

@@ -7,18 +7,7 @@ import { extractArrayData } from "@/lib/api-utils"
 
 export type BrandIncidentStatus = "Awaiting Feedback" | "In Progress" | "Resolved"
 export type BrandIncidentSeverity = "Critical" | "High" | "Medium" | "Low"
-export type BrandIncidentType =
-  | "Domain Phishing"
-  | "Typosquatting"
-  | "Rogue App"
-  | "Social Impersonation"
-  | "Dark Web Mention"
-  | "BEC / Email Fraud"
-  | "Fake Advertisement"
-  | "Fake Job Listing"
-  | "Data Exposure"
-  | "Malware Distribution"
-  | "SMS Phishing"
+export type BrandIncidentType = string
 
 export type BrandIncident = {
   id: string
@@ -51,6 +40,109 @@ const PLACEHOLDER_INFRASTRUCTURE_PROVIDERS = [
   "OVHcloud",
   "Bluehost",
 ]
+
+const WORKSPACE_TYPE_LABEL_BY_KEY: Record<string, string> = {
+  "brand impersonation": "Brand Impersonation",
+  "brand-impersonation": "Brand Impersonation",
+  brand_impersonation: "Brand Impersonation",
+  "bogus site": "Bogus Sites",
+  "bogus sites": "Bogus Sites",
+  "bogus-site": "Bogus Sites",
+  "bogus-sites": "Bogus Sites",
+  bogus_site: "Bogus Sites",
+  bogus_sites: "Bogus Sites",
+  "clone site": "Clone Site",
+  "clone-site": "Clone Site",
+  clone_site: "Clone Site",
+  "email fraud": "Email Fraud",
+  "email-fraud": "Email Fraud",
+  email_fraud: "Email Fraud",
+  "exposed buckets": "Exposed Buckets",
+  "exposed bucket": "Exposed Buckets",
+  "exposed-bucket": "Exposed Buckets",
+  "exposed-buckets": "Exposed Buckets",
+  exposed_bucket: "Exposed Buckets",
+  exposed_buckets: "Exposed Buckets",
+  "exposed docs": "Exposed Docs",
+  "exposed doc": "Exposed Docs",
+  "exposed-doc": "Exposed Docs",
+  "exposed-docs": "Exposed Docs",
+  exposed_doc: "Exposed Docs",
+  exposed_docs: "Exposed Docs",
+  "exposed emails": "Exposed Emails",
+  "exposed email": "Exposed Emails",
+  "exposed-email": "Exposed Emails",
+  "exposed-emails": "Exposed Emails",
+  exposed_email: "Exposed Emails",
+  exposed_emails: "Exposed Emails",
+  "exposed pastes": "Exposed Pastes",
+  "exposed paste": "Exposed Pastes",
+  "exposed-paste": "Exposed Pastes",
+  "exposed-pastes": "Exposed Pastes",
+  exposed_paste: "Exposed Pastes",
+  exposed_pastes: "Exposed Pastes",
+  "exposed repositories": "Exposed Repositories",
+  "exposed repository": "Exposed Repositories",
+  "exposed repo": "Exposed Repositories",
+  "exposed-repository": "Exposed Repositories",
+  "exposed-repo": "Exposed Repositories",
+  "exposed-repositories": "Exposed Repositories",
+  "exposed-repos": "Exposed Repositories",
+  exposed_repository: "Exposed Repositories",
+  exposed_repo: "Exposed Repositories",
+  exposed_repositories: "Exposed Repositories",
+  exposed_repos: "Exposed Repositories",
+  "exposed tokens": "Exposed Tokens",
+  "exposed token": "Exposed Tokens",
+  "exposed-token": "Exposed Tokens",
+  "exposed-tokens": "Exposed Tokens",
+  exposed_token: "Exposed Tokens",
+  exposed_tokens: "Exposed Tokens",
+  "fake hiring": "Fake Hiring",
+  "fake-hiring": "Fake Hiring",
+  fake_hiring: "Fake Hiring",
+  "fake location": "Fake Locations",
+  "fake locations": "Fake Locations",
+  "fake-location": "Fake Locations",
+  "fake-locations": "Fake Locations",
+  fake_location: "Fake Locations",
+  fake_locations: "Fake Locations",
+  "fake survey": "Fake Survey",
+  "fake-survey": "Fake Survey",
+  fake_survey: "Fake Survey",
+  "google ads": "Google Ads",
+  "google ad": "Google Ads",
+  "google-ad": "Google Ads",
+  "google-ads": "Google Ads",
+  google_ad: "Google Ads",
+  google_ads: "Google Ads",
+  "impersonated domain": "Impersonated Domain",
+  "impersonated-domain": "Impersonated Domain",
+  impersonated_domain: "Impersonated Domain",
+  "lead generation": "Lead Generation",
+  "lead-generation": "Lead Generation",
+  lead_generation: "Lead Generation",
+  malware: "Malware",
+  "malicious redirect": "Malicious Redirect",
+  "malicious-redirect": "Malicious Redirect",
+  malicious_redirect: "Malicious Redirect",
+  phishing: "Phishing",
+  "rogue app": "Rogue App",
+  "rogue-app": "Rogue App",
+  rogue_app: "Rogue App",
+  "rogue apps": "Rogue Apps",
+  "rogue-apps": "Rogue Apps",
+  rogue_apps: "Rogue Apps",
+  "social media ads": "Social Media Ads",
+  "social media ad": "Social Media Ads",
+  "social-media-ad": "Social Media Ads",
+  "social-media-ads": "Social Media Ads",
+  social_media_ad: "Social Media Ads",
+  social_media_ads: "Social Media Ads",
+  "vvip impersonation": "VVIP Impersonation",
+  "vvip-impersonation": "VVIP Impersonation",
+  vvip_impersonation: "VVIP Impersonation",
+}
 
 function extractPaginatedThreats<T>(response: { data?: T[] | { data?: T[]; total?: number }; total?: number }) {
   const items = extractArrayData(response as { data?: T[] })
@@ -105,19 +197,29 @@ function normalizeStatus(value: unknown): BrandIncidentStatus {
   return "Awaiting Feedback"
 }
 
+function toTitleCaseLabel(value: string): string {
+  return value
+    .replace(/[_-]+/g, " ")
+    .replace(/([a-z])([A-Z])/g, "$1 $2")
+    .trim()
+    .split(/\s+/)
+    .map((word) => {
+      const lower = word.toLowerCase()
+      if (lower === "vvip") return "VVIP"
+      if (lower === "url") return "URL"
+      if (lower === "ip") return "IP"
+      if (lower === "bec") return "BEC"
+      return lower.charAt(0).toUpperCase() + lower.slice(1)
+    })
+    .join(" ")
+}
+
 function normalizeIncidentType(value: unknown): BrandIncidentType {
-  const normalized = String(value || "").trim().toLowerCase()
-  if (normalized.includes("typo")) return "Typosquatting"
-  if (normalized.includes("rogue") || normalized.includes("app") || normalized.includes("mobile")) return "Rogue App"
-  if (normalized.includes("social") || normalized.includes("imperson")) return "Social Impersonation"
-  if (normalized.includes("bec") || normalized.includes("email")) return "BEC / Email Fraud"
-  if (normalized.includes("ad")) return "Fake Advertisement"
-  if (normalized.includes("job") || normalized.includes("hiring")) return "Fake Job Listing"
-  if (normalized.includes("malware")) return "Malware Distribution"
-  if (normalized.includes("sms") || normalized.includes("smishing")) return "SMS Phishing"
-  if (normalized.includes("data") || normalized.includes("exposure") || normalized.includes("leak")) return "Data Exposure"
-  if (normalized.includes("dark") || normalized.includes("forum")) return "Dark Web Mention"
-  return "Domain Phishing"
+  const raw = String(value || "").trim()
+  if (!raw) return "Unknown Type"
+
+  const key = raw.toLowerCase()
+  return WORKSPACE_TYPE_LABEL_BY_KEY[key] ?? toTitleCaseLabel(raw)
 }
 
 function resolveThreatIndicator(threat: Record<string, unknown>): string {
@@ -308,7 +410,7 @@ export function useCubeVisionBrandIncidents({
       const normalizedIncidents = results.flatMap((result) => result.items).map(({ threat, org, index }) => {
         const indicator = resolveThreatIndicator(threat)
         const detectedAt = getSafeDate(threat, "detectedAt", "firstSeen", "createdAt", "date", "discoveryDate")
-        const rawType = threat.type ?? threat.title ?? threat.category ?? ""
+        const rawType = threat.type ?? threat.subType ?? threat.subtype ?? threat.category ?? threat.title ?? ""
         const incidentId = getThreatId(threat, `${org.id}-${index}`)
 
         return {
