@@ -981,7 +981,7 @@ export default function DNSMonitoringPage() {
                             {(changesMap[selectedMonitor.id] || []).length === 0 ? (
                               <p className="text-xs text-muted-foreground">No changes detected.</p>
                             ) : (
-                            (changesMap[selectedMonitor.id] || []).map((ch) => {
+                            (changesMap[selectedMonitor.id] || []).map((ch, index) => {
                               const oldFormatted = formatDnsRecord(ch.oldRecord)
                               const newFormatted = formatDnsRecord(ch.newRecord)
                               const source =
@@ -994,8 +994,9 @@ export default function DNSMonitoringPage() {
                               const lastSuccess = monitorChecks.find((check) => check.healthStatus === "healthy")?.checkedAt || null
                               const lastFailure = monitorChecks.find((check) => check.healthStatus === "error" || check.healthStatus === "warning")?.checkedAt || null
 
+                              const changeKey = `${selectedMonitor.id}-${ch.id}-${ch.recordType}-${ch.created_at}-${index}`
                               return (
-                                <div key={ch.id} className={`rounded-md border p-2 ${changeClass(ch.changeType)}`}>
+                                <div key={changeKey} className={`rounded-md border p-2 ${changeClass(ch.changeType)}`}>
                                   <p className="text-xs font-semibold">{ch.recordType} via {source}</p>
                                   <p className="mt-1 text-xs text-muted-foreground">
                                     {selectedMonitor.resolutionMode} · {selectedMonitor.lastResolverUsed || selectedMonitor.resolvers[0] || "-"} · {relTime(ch.created_at)} · rcode n/a
