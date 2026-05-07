@@ -15,6 +15,7 @@ export type BrandIncident = {
   type: BrandIncidentType
   infrastructureProvider: string
   platform: string
+  platformIconUrl?: string
   severity: BrandIncidentSeverity
   status: BrandIncidentStatus
   detectedAt: string
@@ -261,6 +262,14 @@ function resolvePlatform(threat: Record<string, unknown>, indicator: string): st
   return "Unknown Platform"
 }
 
+function resolvePlatformIconUrl(threat: Record<string, unknown>): string | undefined {
+  const iconUrl = [threat.platformSourceIconUrl, threat.platform_source_icon_url]
+    .map((value) => (typeof value === "string" ? value.trim() : ""))
+    .find(Boolean)
+
+  return iconUrl || undefined
+}
+
 function normalizeTags(value: unknown): string[] {
   if (!Array.isArray(value)) return []
   return Array.from(
@@ -336,6 +345,7 @@ export function useCubeVisionBrandIncidents({
     const requestId = latestRequestRef.current + 1
     latestRequestRef.current = requestId
     setIsLoading(true)
+    setIncidents((current) => (current.length > 0 ? [] : current))
     setError(null)
     setWarning(null)
 
@@ -419,6 +429,7 @@ export function useCubeVisionBrandIncidents({
           type: normalizeIncidentType(rawType),
           infrastructureProvider: getPlaceholderInfrastructureProvider(`${incidentId}-${indicator}-${org.id}`),
           platform: resolvePlatform(threat, indicator),
+          platformIconUrl: resolvePlatformIconUrl(threat),
           severity: normalizeSeverity(threat.severity),
           status: normalizeStatus(threat.threatStatus ?? threat.status),
           detectedAt,
