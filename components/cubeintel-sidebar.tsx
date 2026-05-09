@@ -170,12 +170,12 @@ export function CubeIntelSidebar() {
             </p>
             <div className="space-y-1">
               {group.items
-                .filter((item) =>
-                  isInternal ||
-                  ("productOnly" in item && item.productOnly
+                .filter((item) => {
+                  if (isInternal) return true
+                  return "productOnly" in item && item.productOnly
                     ? hasPlatformAccess(allowedByProduct, CUBEINTEL_PRODUCT)
-                    : isModuleAllowed(allowedByProduct, CUBEINTEL_PRODUCT, item.moduleKey ?? ""))
-                )
+                    : isModuleAllowed(allowedByProduct, CUBEINTEL_PRODUCT, item.moduleKey ?? "")
+                })
                 .map((item) => {
                 const Icon = item.icon
                 const isActive = pathname === item.href || (pathname === "/cubeintel" && item.href === "/cubeintel") || (item.href !== "/cubeintel" && pathname.startsWith(item.href + "/"))

@@ -118,6 +118,8 @@ function formatKeyPrefix(value: string | null): string {
   return `${value}****`
 }
 
+const CODE_FONT_STACK = `"JetBrains Mono", "Fira Code", "SFMono-Regular", Consolas, "Liberation Mono", Menlo, monospace`
+
 export default function ApiKeysPage() {
   const searchParams = useSearchParams()
   const { profile, isLoading: profileLoading, isInternalUser } = useCurrentUserProfile()
@@ -428,10 +430,14 @@ export default function ApiKeysPage() {
                   </Button>
                 ) : null}
                 {newKey && (
-                  <div className="space-y-3 rounded-lg border border-border bg-muted/20 p-3">
-                    <div>
-                      <p className="text-xs text-muted-foreground">Your new key</p>
-                      <p className="break-all font-mono text-xs text-foreground">{newKey}</p>
+                  <div className="space-y-3 rounded-xl border border-border bg-slate-950/40 p-4">
+                    <div className="space-y-2">
+                      <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Your new key</p>
+                      <pre className="overflow-x-auto rounded-lg border border-white/10 bg-slate-950/70 px-4 py-3 text-[13px] leading-6 text-slate-100">
+                        <code style={{ fontFamily: CODE_FONT_STACK }} className="whitespace-pre-wrap break-all">
+                          {newKey}
+                        </code>
+                      </pre>
                     </div>
                     <Button size="sm" variant="outline" onClick={copyNewKey}>
                       <Copy className="mr-2 h-4 w-4" />
