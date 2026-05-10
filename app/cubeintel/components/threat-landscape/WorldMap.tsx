@@ -326,6 +326,7 @@ export default function WorldMap({
   /** Kept for future use: e.g. highlight/zoom to a country when filter changes from outside */
   const mapInstanceRef = useRef<MapInstance | null>(null)
   const [ready, setReady] = useState(false)
+  const [mapUnavailable, setMapUnavailable] = useState(false)
 
   const { countryData, regionData } = useMemo(
     () => buildMapData(claimsByCountry),
@@ -347,9 +348,15 @@ export default function WorldMap({
       .then(() => loadScript(worldMapScript))
       .then(() => waitForMap("world_mill_en"))
       .then(() => {
-        if (!cancelled) setReady(true)
+        if (!cancelled) {
+          setMapUnavailable(false)
+          setReady(true)
+        }
       })
-      .catch((err) => console.error("Threat Landscape map scripts failed to load:", err))
+      .catch((err) => {
+        if (!cancelled) setMapUnavailable(true)
+        console.warn("Threat Landscape map scripts failed to load:", err)
+      })
     return () => {
       cancelled = true
     }
@@ -468,6 +475,14 @@ export default function WorldMap({
       <div className="radar-ring" />
       <div className="radar-ring delay" />
       <div id="world-map" ref={mapRef} style={{ width: "100%", height: "100%" }} />
+      {mapUnavailable ? (
+        <div className="absolute inset-0 flex items-center justify-center text-center">
+          <div className="rounded-2xl border border-white/10 bg-background/70 px-5 py-4 backdrop-blur">
+            <p className="text-sm font-medium text-foreground">Map temporarily unavailable</p>
+            <p className="mt-1 text-xs text-muted-foreground">Threat data is still available in the charts and tables.</p>
+          </div>
+        </div>
+      ) : null}
       <div className="region-markers" id="threat-landscape-region-markers" />
       <div id="threat-landscape-map-tooltip" className="map-tooltip" />
     </div>
