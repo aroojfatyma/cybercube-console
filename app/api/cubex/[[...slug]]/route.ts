@@ -20,7 +20,7 @@ function forwardHeaders(req: NextRequest): HeadersInit {
   if (ct) h["content-type"] = ct
   const accept = req.headers.get("accept")
   if (accept) h["accept"] = accept
-  for (const name of ["x-request-id", "x-correlation-id"] as const) {
+  for (const name of ["x-request-id", "x-correlation-id", "x-cubex-console-pdf-secret"] as const) {
     const v = req.headers.get(name)
     if (v) h[name] = v
   }
