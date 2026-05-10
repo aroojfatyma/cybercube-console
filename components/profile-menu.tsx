@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useMemo, useState } from "react"
+import { startTransition, useEffect, useMemo, useState } from "react"
 import { useTheme } from "next-themes"
 import Link from "next/link"
 import { ArrowRightLeft, ChevronDown, LogOut, Settings, SunMoon } from "lucide-react"
@@ -211,7 +211,7 @@ export function ProfileMenu({
                 className="flex cursor-pointer flex-col items-stretch gap-0 py-2.5"
                 onSelect={(e) => {
                   e.preventDefault()
-                  setOrgDialogOpen(true)
+                  startTransition(() => setOrgDialogOpen(true))
                 }}
               >
                 <div className="flex w-full items-start gap-2">

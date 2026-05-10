@@ -25,6 +25,16 @@ export const TopHeader = memo(function TopHeader() {
       .filter((o) => Number.isFinite(o.id))
   }, [organizations])
 
+  const organizationSwitcher = useMemo(
+    () => ({
+      organizations: organizationSwitchItems,
+      selectedIds: selectedOrganizations,
+      onChange: setSelectedOrganizations,
+      onRefetch: refetchOrganizations,
+    }),
+    [organizationSwitchItems, selectedOrganizations, setSelectedOrganizations, refetchOrganizations],
+  )
+
   return (
     <>
       <header className="fixed left-0 right-0 top-0 z-30 flex h-12 sm:h-14 items-center justify-between border-b border-border bg-card pl-10 pr-2 sm:pl-5 sm:pr-3 md:left-[var(--sidebar-offset,16rem)] md:pl-3 md:pr-4 lg:pl-4 transition-[left] duration-200 ease-out">
@@ -47,14 +57,7 @@ export const TopHeader = memo(function TopHeader() {
         {/* Right section - Actions */}
         <div className="flex items-center justify-end gap-1 sm:gap-2 min-w-0 flex-shrink-0 md:min-w-[140px] lg:min-w-[180px]">
           <NotificationInboxPopover />
-          <ProfileMenu
-            organizationSwitcher={{
-              organizations: organizationSwitchItems,
-              selectedIds: selectedOrganizations,
-              onChange: setSelectedOrganizations,
-              onRefetch: refetchOrganizations,
-            }}
-          />
+          <ProfileMenu organizationSwitcher={organizationSwitcher} />
         </div>
       </header>
       <div className="h-12 sm:h-14" />

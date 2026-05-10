@@ -101,7 +101,10 @@ function mapApiOrganizationToOrganization(apiOrg: any): Organization {
     : []
   let primaryDomain: string | undefined
   const rawDomain = apiOrg.domain
-  if (typeof rawDomain === "string" && rawDomain.trim()) {
+  if (Array.isArray(rawDomain)) {
+    const first = rawDomain.find((d) => typeof d === "string" && String(d).trim() !== "")
+    primaryDomain = typeof first === "string" ? first.trim() : undefined
+  } else if (typeof rawDomain === "string" && rawDomain.trim()) {
     primaryDomain = rawDomain.trim()
   } else if (rawDomain && typeof rawDomain === "object") {
     const o = rawDomain as Record<string, unknown>
@@ -111,11 +114,18 @@ function mapApiOrganizationToOrganization(apiOrg: any): Organization {
   if (!primaryDomain && domainsFromApi.length > 0) {
     primaryDomain = domainsFromApi[0]
   }
+  const domainListFromField =
+    Array.isArray(rawDomain) && domainsFromApi.length === 0
+      ? rawDomain
+          .filter((d: unknown): d is string => typeof d === "string" && d.trim() !== "")
+          .map((d) => d.trim())
+      : []
+  const baseDomains = domainsFromApi.length > 0 ? domainsFromApi : domainListFromField
   const domains =
-    primaryDomain && !domainsFromApi.includes(primaryDomain)
-      ? [primaryDomain, ...domainsFromApi]
-      : domainsFromApi.length > 0
-        ? domainsFromApi
+    primaryDomain && !baseDomains.includes(primaryDomain)
+      ? [primaryDomain, ...baseDomains]
+      : baseDomains.length > 0
+        ? baseDomains
         : primaryDomain
           ? [primaryDomain]
           : []

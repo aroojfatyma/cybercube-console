@@ -25,6 +25,16 @@ export function CubeXTopHeader() {
       .filter((o) => Number.isFinite(o.id))
   }, [organizations])
 
+  const organizationSwitcher = useMemo(
+    () => ({
+      organizations: organizationSwitchItems,
+      selectedIds: selectedOrganizations,
+      onChange: setSelectedOrganizations,
+      onRefetch: refetchOrganizations,
+    }),
+    [organizationSwitchItems, selectedOrganizations, setSelectedOrganizations, refetchOrganizations],
+  )
+
   return (
     <>
       <header className="fixed left-0 right-0 top-0 z-30 flex h-14 items-center justify-between border-b border-border bg-card px-2 sm:px-4 md:left-64">
@@ -45,14 +55,7 @@ export function CubeXTopHeader() {
 
         <div className="flex items-center justify-end gap-1 sm:gap-2 min-w-[220px] shrink-0">
           <NotificationInboxPopover />
-          <ProfileMenu
-            organizationSwitcher={{
-              organizations: organizationSwitchItems,
-              selectedIds: selectedOrganizations,
-              onChange: setSelectedOrganizations,
-              onRefetch: refetchOrganizations,
-            }}
-          />
+          <ProfileMenu organizationSwitcher={organizationSwitcher} />
         </div>
       </header>
       <div className="h-14" />

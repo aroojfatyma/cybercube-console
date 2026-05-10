@@ -1,7 +1,7 @@
 "use client"
 
 import { memo, useCallback, useEffect, useMemo, useState } from "react"
-import { ArrowRightLeft, Check, Globe, Search } from "lucide-react"
+import { ArrowRightLeft, Check, Globe, RotateCcw, Search } from "lucide-react"
 import {
   Dialog,
   DialogContent,
@@ -9,6 +9,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
+import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { cn } from "@/lib/utils"
 
@@ -48,6 +49,87 @@ function normalizeDomains(org: OrganizationSwitchItem): string[] {
   return list.length > 0 ? list : []
 }
 
+const OrganizationSwitchRow = memo(function OrganizationSwitchRow({
+  org,
+  highlighted,
+  onToggle,
+}: {
+  org: OrganizationSwitchItem
+  highlighted: boolean
+  onToggle: (orgId: number) => void
+}) {
+  const domains = normalizeDomains(org)
+
+  return (
+    <button
+      type="button"
+      onClick={() => onToggle(org.id)}
+      className={cn(
+        "rounded-lg border p-4 text-left transition-colors hover:shadow-sm",
+        highlighted
+          ? "border-primary bg-primary/5 shadow-sm ring-1 ring-primary/20"
+          : "border-border bg-card hover:bg-accent/40",
+      )}
+      style={{ contentVisibility: "auto" }}
+    >
+      <div className="flex items-center justify-between gap-3">
+        <div className="flex min-w-0 flex-1 items-center gap-4">
+          <div className="relative shrink-0">
+            {highlighted && (
+              <span className="absolute -right-0.5 -top-0.5 h-2 w-2 rounded-full border-2 border-background bg-primary" />
+            )}
+            <div
+              className={cn(
+                "flex h-12 w-12 items-center justify-center rounded-full text-sm font-bold",
+                getAvatarVariantClass(org.name),
+              )}
+            >
+              {getOrganizationInitials(org.name)}
+            </div>
+          </div>
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-baseline gap-2">
+              <span className="text-base font-medium text-foreground">{org.name}</span>
+              {highlighted && (
+                <span className="text-xs font-medium text-primary">Selected</span>
+              )}
+            </div>
+            {domains.length > 0 && (
+              <div className="mt-2 flex flex-wrap gap-1.5">
+                {domains.slice(0, 3).map((d) => (
+                  <span
+                    key={d}
+                    className="inline-flex items-center gap-1 rounded-md border border-border bg-muted/60 px-2 py-0.5 text-xs font-medium text-foreground"
+                  >
+                    <Globe className="h-3 w-3 shrink-0 text-muted-foreground" />
+                    {d}
+                  </span>
+                ))}
+                {domains.length > 3 && (
+                  <span className="text-xs font-medium text-muted-foreground">
+                    +{domains.length - 3} more
+                  </span>
+                )}
+              </div>
+            )}
+          </div>
+        </div>
+        <div className="flex shrink-0 items-center gap-2">
+          {highlighted ? (
+            <div className="flex h-8 w-8 items-center justify-center rounded-full bg-primary/15">
+              <Check className="h-5 w-5 text-primary" />
+            </div>
+          ) : (
+            <span className="rounded-md bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground">
+              Select
+            </span>
+          )}
+        </div>
+      </div>
+    </button>
+  )
+})
+
 export const OrganizationSwitchDialog = memo(function OrganizationSwitchDialog({
   open,
   onOpenChange,
@@ -64,7 +146,6 @@ export const OrganizationSwitchDialog = memo(function OrganizationSwitchDialog({
   onRefetch?: () => Promise<void>
 }) {
   const [searchTerm, setSearchTerm] = useState("")
-  const [hoveredId, setHoveredId] = useState<number | null>(null)
 
   useEffect(() => {
     if (open && onRefetch && organizations.length === 0) {
@@ -75,7 +156,6 @@ export const OrganizationSwitchDialog = memo(function OrganizationSwitchDialog({
   useEffect(() => {
     if (!open) {
       setSearchTerm("")
-      setHoveredId(null)
     }
   }, [open])
 
@@ -97,6 +177,21 @@ export const OrganizationSwitchDialog = memo(function OrganizationSwitchDialog({
     })
   }, [organizations, searchTerm])
 
+  const { selectedOrgs, otherOrgs } = useMemo(() => {
+    if (selectedIds.length === 0) {
+      return { selectedOrgs: [] as OrganizationSwitchItem[], otherOrgs: filtered }
+    }
+    const byId = new Map(filtered.map((o) => [o.id, o]))
+    const selected: OrganizationSwitchItem[] = []
+    for (const id of selectedIds) {
+      const o = byId.get(id)
+      if (o) selected.push(o)
+    }
+    const selectedSet = new Set(selectedIds)
+    const other = filtered.filter((o) => !selectedSet.has(o.id))
+    return { selectedOrgs: selected, otherOrgs: other }
+  }, [filtered, selectedIds])
+
   const selectAll = useCallback(() => {
     onChange([])
   }, [onChange])
@@ -117,10 +212,7 @@ export const OrganizationSwitchDialog = memo(function OrganizationSwitchDialog({
   )
 
   const isAllScope = selectedIds.length === 0
-  const isOrgExplicitlySelected = useCallback(
-    (orgId: number) => selectedIds.includes(orgId),
-    [selectedIds],
-  )
+  const selectedIdSet = useMemo(() => new Set(selectedIds), [selectedIds])
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -141,10 +233,24 @@ export const OrganizationSwitchDialog = memo(function OrganizationSwitchDialog({
         </DialogHeader>
 
         <div className="flex min-h-0 flex-1 flex-col space-y-4 overflow-y-auto px-6 py-4">
-          <p className="text-sm text-muted-foreground">
-            Currently selected:{" "}
-            <span className="font-semibold text-foreground">{selectedSummary}</span>
-          </p>
+          <div className="flex flex-wrap items-start justify-between gap-2">
+            <p className="text-sm text-muted-foreground">
+              Currently selected:{" "}
+              <span className="font-semibold text-foreground">{selectedSummary}</span>
+            </p>
+            {!isAllScope && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="shrink-0"
+                onClick={selectAll}
+              >
+                <RotateCcw className="size-3.5" />
+                Reset to all organizations
+              </Button>
+            )}
+          </div>
 
           <div className="relative flex items-center rounded-md border border-input bg-background px-3 shadow-xs">
             <Search className="mr-2 h-4 w-4 shrink-0 text-muted-foreground" />
@@ -160,14 +266,11 @@ export const OrganizationSwitchDialog = memo(function OrganizationSwitchDialog({
             <button
               type="button"
               onClick={selectAll}
-              onMouseEnter={() => setHoveredId(-1)}
-              onMouseLeave={() => setHoveredId(null)}
               className={cn(
-                "rounded-lg border p-4 text-left transition-colors",
+                "rounded-lg border p-4 text-left transition-colors hover:shadow-sm",
                 isAllScope
                   ? "border-primary bg-primary/5 shadow-sm ring-1 ring-primary/20"
                   : "border-border bg-card hover:bg-accent/40",
-                hoveredId === -1 && !isAllScope && "border-border",
               )}
             >
               <div className="flex items-center justify-between gap-3">
@@ -189,85 +292,48 @@ export const OrganizationSwitchDialog = memo(function OrganizationSwitchDialog({
               <p className="py-10 text-center text-sm text-muted-foreground">
                 {searchTerm.trim() ? "No organizations found matching your search" : "No organizations available"}
               </p>
+            ) : isAllScope ? (
+              filtered.map((org) => (
+                <OrganizationSwitchRow
+                  key={org.id}
+                  org={org}
+                  highlighted={false}
+                  onToggle={toggleOrg}
+                />
+              ))
             ) : (
-              filtered.map((org) => {
-                const domains = normalizeDomains(org)
-                const explicit = isOrgExplicitlySelected(org.id)
-                const currentHighlight = !isAllScope && explicit
-                const isHover = hoveredId === org.id
-
-                return (
-                  <button
-                    key={org.id}
-                    type="button"
-                    onClick={() => toggleOrg(org.id)}
-                    onMouseEnter={() => setHoveredId(org.id)}
-                    onMouseLeave={() => setHoveredId(null)}
-                    className={cn(
-                      "rounded-lg border p-4 text-left transition-colors",
-                      currentHighlight
-                        ? "border-primary bg-primary/5 shadow-sm ring-1 ring-primary/20"
-                        : "border-border bg-card hover:bg-accent/40",
-                      isHover && "shadow-sm",
+              <>
+                {selectedOrgs.length > 0 && (
+                  <>
+                    <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Selected</p>
+                    {selectedOrgs.map((org) => (
+                      <OrganizationSwitchRow
+                        key={org.id}
+                        org={org}
+                        highlighted={selectedIdSet.has(org.id)}
+                        onToggle={toggleOrg}
+                      />
+                    ))}
+                  </>
+                )}
+                {otherOrgs.length > 0 && (
+                  <>
+                    {selectedOrgs.length > 0 && (
+                      <p className="pt-1 text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                        Other organizations
+                      </p>
                     )}
-                  >
-                    <div className="flex items-center justify-between gap-3">
-                      <div className="flex min-w-0 flex-1 items-center gap-4">
-                        <div className="relative shrink-0">
-                          {currentHighlight && (
-                            <span className="absolute -right-0.5 -top-0.5 h-2 w-2 rounded-full border-2 border-background bg-primary" />
-                          )}
-                          <div
-                            className={cn(
-                              "flex h-12 w-12 items-center justify-center rounded-full text-sm font-bold",
-                              getAvatarVariantClass(org.name),
-                            )}
-                          >
-                            {getOrganizationInitials(org.name)}
-                          </div>
-                        </div>
-                        <div className="min-w-0 flex-1">
-                          <div className="flex flex-wrap items-baseline gap-2">
-                            <span className="text-base font-medium text-foreground">{org.name}</span>
-                            {currentHighlight && (
-                              <span className="text-xs font-medium text-primary">Selected</span>
-                            )}
-                          </div>
-                          {domains.length > 0 && (
-                            <div className="mt-2 flex flex-wrap gap-1.5">
-                              {domains.slice(0, 3).map((d) => (
-                                <span
-                                  key={d}
-                                  className="inline-flex items-center gap-1 rounded-md border border-border bg-muted/60 px-2 py-0.5 text-xs font-medium text-foreground"
-                                >
-                                  <Globe className="h-3 w-3 shrink-0 text-muted-foreground" />
-                                  {d}
-                                </span>
-                              ))}
-                              {domains.length > 3 && (
-                                <span className="text-xs font-medium text-muted-foreground">
-                                  +{domains.length - 3} more
-                                </span>
-                              )}
-                            </div>
-                          )}
-                        </div>
-                      </div>
-                      <div className="flex shrink-0 items-center gap-2">
-                        {currentHighlight ? (
-                          <div className="flex h-8 w-8 items-center justify-center rounded-full bg-primary/15">
-                            <Check className="h-5 w-5 text-primary" />
-                          </div>
-                        ) : (
-                          <span className="rounded-md bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground">
-                            Select
-                          </span>
-                        )}
-                      </div>
-                    </div>
-                  </button>
-                )
-              })
+                    {otherOrgs.map((org) => (
+                      <OrganizationSwitchRow
+                        key={org.id}
+                        org={org}
+                        highlighted={selectedIdSet.has(org.id)}
+                        onToggle={toggleOrg}
+                      />
+                    ))}
+                  </>
+                )}
+              </>
             )}
           </div>
         </div>
