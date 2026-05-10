@@ -1,0 +1,277 @@
+"use client"
+
+import { memo, useCallback, useEffect, useMemo, useState } from "react"
+import { ArrowRightLeft, Check, Globe, Search } from "lucide-react"
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog"
+import { Input } from "@/components/ui/input"
+import { cn } from "@/lib/utils"
+
+export type OrganizationSwitchItem = {
+  id: number
+  name: string
+  domains: string[]
+}
+
+const AVATAR_VARIANTS = [
+  "bg-primary text-primary-foreground",
+  "bg-sky-600 text-white dark:bg-sky-500",
+  "bg-violet-600 text-white dark:bg-violet-500",
+  "bg-emerald-600 text-white dark:bg-emerald-500",
+  "bg-amber-600 text-white dark:bg-amber-500",
+] as const
+
+function getOrganizationInitials(name: string): string {
+  return name
+    .split(/\s+/)
+    .map((word) => word.charAt(0))
+    .join("")
+    .toUpperCase()
+    .slice(0, 2)
+}
+
+function getAvatarVariantClass(name: string): string {
+  const hash = name.split("").reduce((a, b) => {
+    a = (a << 5) - a + b.charCodeAt(0)
+    return a & a
+  }, 0)
+  return AVATAR_VARIANTS[Math.abs(hash) % AVATAR_VARIANTS.length]
+}
+
+function normalizeDomains(org: OrganizationSwitchItem): string[] {
+  const list = org.domains.filter((d) => typeof d === "string" && d.trim() !== "")
+  return list.length > 0 ? list : []
+}
+
+export const OrganizationSwitchDialog = memo(function OrganizationSwitchDialog({
+  open,
+  onOpenChange,
+  organizations,
+  selectedIds,
+  onChange,
+  onRefetch,
+}: {
+  open: boolean
+  onOpenChange: (open: boolean) => void
+  organizations: OrganizationSwitchItem[]
+  selectedIds: number[]
+  onChange: (ids: number[]) => void
+  onRefetch?: () => Promise<void>
+}) {
+  const [searchTerm, setSearchTerm] = useState("")
+  const [hoveredId, setHoveredId] = useState<number | null>(null)
+
+  useEffect(() => {
+    if (open && onRefetch && organizations.length === 0) {
+      void onRefetch().catch((err) => console.warn("Failed to refetch organizations:", err))
+    }
+  }, [open, organizations.length, onRefetch])
+
+  useEffect(() => {
+    if (!open) {
+      setSearchTerm("")
+      setHoveredId(null)
+    }
+  }, [open])
+
+  const selectedSummary = useMemo(() => {
+    if (selectedIds.length === 0) return "All organizations"
+    if (selectedIds.length === 1) {
+      const o = organizations.find((org) => org.id === selectedIds[0])
+      return o?.name ?? `Org #${selectedIds[0]}`
+    }
+    return `${selectedIds.length} organizations`
+  }, [organizations, selectedIds])
+
+  const filtered = useMemo(() => {
+    const q = searchTerm.trim().toLowerCase()
+    if (!q) return organizations
+    return organizations.filter((org) => {
+      if (org.name.toLowerCase().includes(q)) return true
+      return normalizeDomains(org).some((d) => d.toLowerCase().includes(q))
+    })
+  }, [organizations, searchTerm])
+
+  const selectAll = useCallback(() => {
+    onChange([])
+  }, [onChange])
+
+  const toggleOrg = useCallback(
+    (orgId: number) => {
+      if (selectedIds.length === 0) {
+        onChange([orgId])
+        return
+      }
+      if (selectedIds.includes(orgId)) {
+        onChange(selectedIds.filter((id) => id !== orgId))
+        return
+      }
+      onChange([...selectedIds, orgId])
+    },
+    [selectedIds, onChange],
+  )
+
+  const isAllScope = selectedIds.length === 0
+  const isOrgExplicitlySelected = useCallback(
+    (orgId: number) => selectedIds.includes(orgId),
+    [selectedIds],
+  )
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent
+        showCloseButton
+        className={cn(
+          "flex max-h-[90vh] max-w-[calc(100%-2rem)] flex-col gap-0 overflow-hidden p-0 sm:max-w-2xl",
+        )}
+      >
+        <DialogHeader className="border-b border-border bg-muted/30 px-6 py-4 text-left">
+          <DialogTitle className="flex items-center gap-3 pr-8 text-lg font-semibold text-foreground">
+            <ArrowRightLeft className="h-5 w-5 shrink-0 text-primary" />
+            Switch organization
+          </DialogTitle>
+          <DialogDescription className="text-left text-muted-foreground">
+            Choose which organizations to include. Empty selection means all organizations.
+          </DialogDescription>
+        </DialogHeader>
+
+        <div className="flex min-h-0 flex-1 flex-col space-y-4 overflow-y-auto px-6 py-4">
+          <p className="text-sm text-muted-foreground">
+            Currently selected:{" "}
+            <span className="font-semibold text-foreground">{selectedSummary}</span>
+          </p>
+
+          <div className="relative flex items-center rounded-md border border-input bg-background px-3 shadow-xs">
+            <Search className="mr-2 h-4 w-4 shrink-0 text-muted-foreground" />
+            <Input
+              value={searchTerm}
+              onChange={(e) => setSearchTerm(e.target.value)}
+              placeholder="Search organizations or domains..."
+              className="h-10 border-0 bg-transparent shadow-none focus-visible:ring-0"
+            />
+          </div>
+
+          <div className="grid max-h-[min(400px,50vh)] gap-3 overflow-y-auto pr-1">
+            <button
+              type="button"
+              onClick={selectAll}
+              onMouseEnter={() => setHoveredId(-1)}
+              onMouseLeave={() => setHoveredId(null)}
+              className={cn(
+                "rounded-lg border p-4 text-left transition-colors",
+                isAllScope
+                  ? "border-primary bg-primary/5 shadow-sm ring-1 ring-primary/20"
+                  : "border-border bg-card hover:bg-accent/40",
+                hoveredId === -1 && !isAllScope && "border-border",
+              )}
+            >
+              <div className="flex items-center justify-between gap-3">
+                <div>
+                  <p className="text-base font-medium text-foreground">All organizations</p>
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    Include every organization in your subscription
+                  </p>
+                </div>
+                {isAllScope && (
+                  <div className="flex h-8 w-8 items-center justify-center rounded-full bg-primary/15">
+                    <Check className="h-5 w-5 text-primary" />
+                  </div>
+                )}
+              </div>
+            </button>
+
+            {filtered.length === 0 ? (
+              <p className="py-10 text-center text-sm text-muted-foreground">
+                {searchTerm.trim() ? "No organizations found matching your search" : "No organizations available"}
+              </p>
+            ) : (
+              filtered.map((org) => {
+                const domains = normalizeDomains(org)
+                const explicit = isOrgExplicitlySelected(org.id)
+                const currentHighlight = !isAllScope && explicit
+                const isHover = hoveredId === org.id
+
+                return (
+                  <button
+                    key={org.id}
+                    type="button"
+                    onClick={() => toggleOrg(org.id)}
+                    onMouseEnter={() => setHoveredId(org.id)}
+                    onMouseLeave={() => setHoveredId(null)}
+                    className={cn(
+                      "rounded-lg border p-4 text-left transition-colors",
+                      currentHighlight
+                        ? "border-primary bg-primary/5 shadow-sm ring-1 ring-primary/20"
+                        : "border-border bg-card hover:bg-accent/40",
+                      isHover && "shadow-sm",
+                    )}
+                  >
+                    <div className="flex items-center justify-between gap-3">
+                      <div className="flex min-w-0 flex-1 items-center gap-4">
+                        <div className="relative shrink-0">
+                          {currentHighlight && (
+                            <span className="absolute -right-0.5 -top-0.5 h-2 w-2 rounded-full border-2 border-background bg-primary" />
+                          )}
+                          <div
+                            className={cn(
+                              "flex h-12 w-12 items-center justify-center rounded-full text-sm font-bold",
+                              getAvatarVariantClass(org.name),
+                            )}
+                          >
+                            {getOrganizationInitials(org.name)}
+                          </div>
+                        </div>
+                        <div className="min-w-0 flex-1">
+                          <div className="flex flex-wrap items-baseline gap-2">
+                            <span className="text-base font-medium text-foreground">{org.name}</span>
+                            {currentHighlight && (
+                              <span className="text-xs font-medium text-primary">Selected</span>
+                            )}
+                          </div>
+                          {domains.length > 0 && (
+                            <div className="mt-2 flex flex-wrap gap-1.5">
+                              {domains.slice(0, 3).map((d) => (
+                                <span
+                                  key={d}
+                                  className="inline-flex items-center gap-1 rounded-md border border-border bg-muted/60 px-2 py-0.5 text-xs font-medium text-foreground"
+                                >
+                                  <Globe className="h-3 w-3 shrink-0 text-muted-foreground" />
+                                  {d}
+                                </span>
+                              ))}
+                              {domains.length > 3 && (
+                                <span className="text-xs font-medium text-muted-foreground">
+                                  +{domains.length - 3} more
+                                </span>
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                      <div className="flex shrink-0 items-center gap-2">
+                        {currentHighlight ? (
+                          <div className="flex h-8 w-8 items-center justify-center rounded-full bg-primary/15">
+                            <Check className="h-5 w-5 text-primary" />
+                          </div>
+                        ) : (
+                          <span className="rounded-md bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground">
+                            Select
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  </button>
+                )
+              })
+            )}
+          </div>
+        </div>
+      </DialogContent>
+    </Dialog>
+  )
+})

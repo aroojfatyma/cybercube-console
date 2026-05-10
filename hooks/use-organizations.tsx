@@ -35,6 +35,8 @@ export type Organization = {
   numericId?: number
   name: string
   primaryDomain?: string
+  /** Domains from API when present (used for org switcher chips) */
+  domains?: string[]
   industry: string
   primaryContact: string
   tier: string
@@ -85,7 +87,38 @@ const OrganizationsContext = createContext<OrganizationsContextValue | undefined
 function mapApiOrganizationToOrganization(apiOrg: any): Organization {
   const orgId = String(apiOrg.org_id || apiOrg.organization_id || apiOrg.id || "")
   const orgName = apiOrg.name || apiOrg.brandName || apiOrg.brand_name || "Unknown Organization"
-  const primaryDomain = apiOrg.domain || (Array.isArray(apiOrg.domains) && apiOrg.domains.length > 0 ? apiOrg.domains[0] : undefined)
+  const domainsFromApi: string[] = Array.isArray(apiOrg.domains)
+    ? apiOrg.domains
+        .map((d: unknown) => {
+          if (typeof d === "string") return d.trim()
+          if (d && typeof d === "object") {
+            const o = d as Record<string, unknown>
+            return String(o.name ?? o.domain ?? o.hostname ?? o.url ?? "").trim()
+          }
+          return String(d ?? "").trim()
+        })
+        .filter((d: string) => d.length > 0)
+    : []
+  let primaryDomain: string | undefined
+  const rawDomain = apiOrg.domain
+  if (typeof rawDomain === "string" && rawDomain.trim()) {
+    primaryDomain = rawDomain.trim()
+  } else if (rawDomain && typeof rawDomain === "object") {
+    const o = rawDomain as Record<string, unknown>
+    const extracted = String(o.name ?? o.supplier ?? "").trim()
+    primaryDomain = extracted || undefined
+  }
+  if (!primaryDomain && domainsFromApi.length > 0) {
+    primaryDomain = domainsFromApi[0]
+  }
+  const domains =
+    primaryDomain && !domainsFromApi.includes(primaryDomain)
+      ? [primaryDomain, ...domainsFromApi]
+      : domainsFromApi.length > 0
+        ? domainsFromApi
+        : primaryDomain
+          ? [primaryDomain]
+          : []
   const numericId =
     typeof apiOrg.id === "number" && Number.isFinite(apiOrg.id)
       ? apiOrg.id
@@ -101,6 +134,7 @@ function mapApiOrganizationToOrganization(apiOrg: any): Organization {
     numericId,
     name: orgName,
     primaryDomain,
+    domains: domains.length > 0 ? domains : undefined,
     industry: apiOrg.industry || "Unknown",
     primaryContact: apiOrg.primaryContact || apiOrg.contact || "",
     tier: apiOrg.tier || apiOrg.subscription || "Standard",

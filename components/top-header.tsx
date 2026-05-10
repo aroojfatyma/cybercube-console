@@ -1,18 +1,29 @@
 "use client"
 
-import { memo } from "react"
+import { memo, useMemo } from "react"
 import { Eye } from "lucide-react"
 import { useOrganizations } from "@/hooks/use-organizations"
 import { useCubeSightUI } from "@/hooks/use-cubesight-ui"
 import { PlatformSwitcher } from "@/components/platform-switcher"
 import { ProfileMenu } from "@/components/profile-menu"
 import { HeaderHomeButton } from "@/components/header-home-button"
-import { OrganizationMultiSelect } from "@/components/organization-multi-select"
 import { NotificationInboxPopover } from "@/components/notification-inbox-popover"
+import type { OrganizationSwitchItem } from "@/components/organization-switch-dialog"
 
 export const TopHeader = memo(function TopHeader() {
   const { organizations, refetchOrganizations } = useOrganizations()
   const { selectedOrganizations, setSelectedOrganizations } = useCubeSightUI()
+
+  const organizationSwitchItems = useMemo((): OrganizationSwitchItem[] => {
+    return organizations
+      .map((org) => {
+        const id = org.numericId ?? Number(org.id)
+        const domains =
+          org.domains?.length ? org.domains : org.primaryDomain ? [org.primaryDomain] : []
+        return { id, name: org.name, domains }
+      })
+      .filter((o) => Number.isFinite(o.id))
+  }, [organizations])
 
   return (
     <>
@@ -35,21 +46,15 @@ export const TopHeader = memo(function TopHeader() {
 
         {/* Right section - Actions */}
         <div className="flex items-center justify-end gap-1 sm:gap-2 min-w-0 flex-shrink-0 md:min-w-[140px] lg:min-w-[180px]">
-          <div className="hidden md:flex min-w-0 flex-1 max-w-[160px] lg:max-w-[200px] xl:max-w-[240px]">
-            <OrganizationMultiSelect
-              organizations={organizations
-                .map((org) => ({
-                  id: org.numericId ?? Number(org.id),
-                  name: org.name,
-                }))
-                .filter((o) => Number.isFinite(o.id))}
-              selectedIds={selectedOrganizations}
-              onChange={setSelectedOrganizations}
-              onRefetch={refetchOrganizations}
-            />
-          </div>
           <NotificationInboxPopover />
-          <ProfileMenu />
+          <ProfileMenu
+            organizationSwitcher={{
+              organizations: organizationSwitchItems,
+              selectedIds: selectedOrganizations,
+              onChange: setSelectedOrganizations,
+              onRefetch: refetchOrganizations,
+            }}
+          />
         </div>
       </header>
       <div className="h-12 sm:h-14" />
