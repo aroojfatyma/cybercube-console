@@ -7,6 +7,8 @@
  *
  * Dashboard BFF uses the same comma pattern for `org_id` on `GET /dashboard` and for jobs-server `scans?org_id=`
  * (`resolveDashboardOrgContext` in `lib/dashboard-bff.ts`). TPRM drp-be accepts the same numeric ids as either comma-separated or repeated `clientOrganizationId` params; the console sends repeated keys from `api-client`.
+ *
+ * **Callers that persist header selection** (e.g. TPRM, risk profile) should wait for `hasHydratedSelectedOrganizations` from `useCubeSightUI()` before calling `/tprm/dashboard` or `/tprm/vendors`, so the first request is not sent with an empty selection while localStorage is still loading.
  */
 export function buildCubeSightNumericOrgScope(
   selectedOrganizations: number[],
