@@ -5,6 +5,8 @@
 
 export type IncidentReportData = {
   logoDataUri: string
+  orgName: string
+  generatedDate: string
   incidentSubject: string
   incidentType: string
   platformSource: string
@@ -36,6 +38,8 @@ function severityTagClass(severity: string): string {
 export function buildIncidentReportHtml(data: IncidentReportData): string {
   const {
     logoDataUri,
+    orgName,
+    generatedDate,
     incidentSubject,
     incidentType,
     platformSource,
@@ -91,13 +95,15 @@ export function buildIncidentReportHtml(data: IncidentReportData): string {
             position: absolute; bottom: 10mm; left: 20mm; right: 20mm;
             border-top: 2px solid #362766; padding-top: 4mm;
             display: flex; justify-content: space-between; align-items: center;
-            font-size: 10px; color: #6B7280; font-weight: 600; text-transform: uppercase;
+            font-size: 10px; color: #6B7280; font-weight: 600;
         }
-        .footer-brand { color: #160f39; font-weight: 800; font-size: 12px; }
+        .slide-footer .footer-platform { font-weight: 600; color: #6B7280; text-transform: none; }
+        .slide-footer .footer-confidential { font-weight: 700; color: #9CA3AF; letter-spacing: 1px; text-transform: uppercase; }
 
         .cover-slide {
             background: linear-gradient(135deg, #f8f9fc 0%, #f0f1f7 100%);
             display: flex; flex-direction: column; justify-content: center;
+            padding: 40px;
         }
         .cover-logo-wrap {
             position: absolute; top: 15mm; left: 20mm; z-index: 11;
@@ -109,34 +115,43 @@ export function buildIncidentReportHtml(data: IncidentReportData): string {
         }
         .cover-logo-wrap img { width: 200px; height: auto; display: block; vertical-align: top; }
 
-        .cover-decorations { position: absolute; top: 0; right: 0; width: 60%; height: 100%; pointer-events: none; }
+        .cover-decorations { position: absolute; top: 0; right: 0; width: 70%; height: 100%; pointer-events: none; }
         .cover-shape-1 {
-            position: absolute; width: 400px; height: 400px; top: -80px; right: -100px;
+            position: absolute; width: 380px; height: 380px; top: 20px; right: -60px;
             background: linear-gradient(135deg, rgba(125, 95, 168, 0.08), rgba(54, 39, 102, 0.08));
             border-radius: 30% 70% 70% 30% / 30% 30% 70% 70%; transform: rotate(25deg);
         }
         .cover-shape-2 {
-            position: absolute; width: 350px; height: 350px; top: 150px; right: 50px;
+            position: absolute; width: 320px; height: 320px; top: 120px; right: 40px;
             background: linear-gradient(135deg, rgba(125, 95, 168, 0.08), rgba(54, 39, 102, 0.08));
             border-radius: 40% 60% 70% 30% / 60% 30% 70% 40%; transform: rotate(-15deg);
         }
         .cover-shape-3 {
-            position: absolute; width: 500px; height: 300px; bottom: -100px; right: -80px;
+            position: absolute; width: 450px; height: 250px; bottom: -70px; right: -40px;
             background: linear-gradient(180deg, rgba(125, 95, 168, 0.08), rgba(54, 39, 102, 0.08));
             border-radius: 50% 50% 0 0;
         }
         .cover-curve {
-            position: absolute; bottom: -140px; right: -160px; width: 800px; height: 500px;
+            position: absolute; bottom: -100px; right: -100px; width: 700px; height: 400px;
             border: 3px solid rgba(125, 95, 168, 0.15); border-radius: 50%; transform: rotate(-35deg);
         }
-        .cover-dots { position: absolute; top: 200px; right: 350px; }
+        .cover-dots { position: absolute; top: 200px; right: 180px; }
         .cover-dot-grid { display: grid; grid-template-columns: repeat(8, 1fr); gap: 10px; }
         .cover-dot { width: 5px; height: 5px; background: rgba(54, 39, 102, 0.15); border-radius: 50%; }
 
-        .cover-content { margin-top: 20mm; margin-left: 10mm; z-index: 10; }
+        .cover-content { position: relative; z-index: 10; margin-top: 48px; margin-left: 0; max-width: 72%; }
         .cover-title {
-            font-size: 56px; font-weight: 900; color: #160f39; line-height: 1.1; margin-bottom: 24px; letter-spacing: -1.5px;
+            font-size: 52px; font-weight: 800; color: #160f39; line-height: 1.15; margin-bottom: 16px; letter-spacing: -1px;
+            text-transform: uppercase;
         }
+        .cover-subtitle { font-size: 22px; color: #6B7280; font-weight: 400; margin-bottom: 28px; }
+        .cover-meta { font-size: 15px; color: #4B5563; margin-bottom: 8px; font-weight: 500; }
+        .cover-footer-bar {
+            position: absolute; bottom: 28px; left: 40px; right: 40px; z-index: 10;
+            display: flex; justify-content: space-between; align-items: center;
+        }
+        .cover-footer-bar .footer-platform { font-size: 14px; color: #6B7280; font-weight: 600; }
+        .cover-footer-bar .footer-confidential { font-size: 14px; font-weight: 700; color: #9CA3AF; letter-spacing: 1px; }
         .cover-meta-grid {
             display: grid; grid-template-columns: auto 1fr; gap: 12px 24px; align-items: baseline;
             font-size: 16px; color: #4B5563; max-width: 600px;
@@ -216,20 +231,24 @@ export function buildIncidentReportHtml(data: IncidentReportData): string {
         </div>
         <div class="cover-content">
             <div class="cover-title">INCIDENT<br>REPORT</div>
-            <div class="cover-meta-grid">
+            <div class="cover-subtitle">Single-incident evidence &amp; remediation overview</div>
+            <div style="margin-top: 28px;">
+                <div class="cover-meta">Organization: ${escapeHtml(orgName || "—")}</div>
+                <div class="cover-meta">Incident date: ${escapeHtml(incidentDate || "—")}</div>
+                <div class="cover-meta">Generated On: ${escapeHtml(generatedDate || "—")}</div>
+            </div>
+            <div class="cover-meta-grid" style="margin-top: 28px;">
                 <div class="meta-label">Incident Subject</div>
                 <div class="meta-val">${escapeHtml(incidentSubject || "—")}</div>
                 <div class="meta-label">Incident Type</div>
                 <div class="meta-val">${escapeHtml(incidentType || "—")}</div>
                 <div class="meta-label">Platform Source</div>
                 <div class="meta-val">${escapeHtml(platformSource || "—")}</div>
-                <div class="meta-label">Incident Date</div>
-                <div class="meta-val">${escapeHtml(incidentDate || "—")}</div>
             </div>
         </div>
-        <div class="slide-footer">
-            <div>CONFIDENTIAL</div>
-            <div class="footer-brand">CyberCube</div>
+        <div class="cover-footer-bar">
+            <div class="footer-platform">CyberCube | CubeSight Platform</div>
+            <div class="footer-confidential">CONFIDENTIAL</div>
         </div>
     </div>
 
@@ -256,8 +275,8 @@ export function buildIncidentReportHtml(data: IncidentReportData): string {
             </div>
         </div>
         <div class="slide-footer">
-            <div>CONFIDENTIAL</div>
-            <div class="footer-brand">CyberCube</div>
+            <div class="footer-platform">CyberCube | CubeSight Platform</div>
+            <div class="footer-confidential">CONFIDENTIAL</div>
         </div>
     </div>
 </body>
