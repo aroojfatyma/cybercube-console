@@ -21,7 +21,7 @@ import { getOrgIdsToFetch } from "@/lib/cubex-org-ids"
 import { cn } from "@/lib/utils"
 import { Copy, Eye, EyeOff, ShieldAlert, User, Users, X, RefreshCw, Loader2, ChevronLeft, ChevronRight, Download, ArrowUp, ArrowDown, ArrowUpDown, Calendar } from "lucide-react"
 import { SearchableFilterSelect } from "@/components/searchable-filter-select"
-import { infostealerService } from "./services/infostealer-service"
+import { infostealerService, type InfostealerSortField } from "./services/infostealer-service"
 import { InfostealerLog, InfostealerType } from "@/types/leaks"
 import { store } from "@/store"
 import { clearCacheByPattern } from "@/store/slices/apiCacheSlice"
@@ -41,6 +41,12 @@ const reverseCategoryMap: Record<InfostealerType, string> = {
 }
 
 type LeakDatePreset = "all" | "last24" | "last7" | "last30" | "last90" | "last365" | "custom"
+type InfostealerSortColumn = "ID" | "URL" | "Username" | "Status" | "Date"
+
+const INFOSTEALER_BACKEND_SORT_FIELDS: Partial<Record<InfostealerSortColumn, InfostealerSortField>> = {
+  ID: "id",
+  Date: "date",
+}
 
 const formatLocalDate = (date: Date) => {
   const year = date.getFullYear()
@@ -202,8 +208,9 @@ export default function LeaksPage() {
   const [populateCounts, setPopulateCounts] = useState<{ total?: number; employees?: number; thirdParty?: number; customers?: number } | null>(null)
 
   // Sorting state
-  const [sortColumn, setSortColumn] = useState<"ID" | "URL" | "Username" | "Status" | "Date">("Date")
+  const [sortColumn, setSortColumn] = useState<InfostealerSortColumn>("Date")
   const [sortDirection, setSortDirection] = useState<"asc" | "desc">("desc")
+  const backendSortField = INFOSTEALER_BACKEND_SORT_FIELDS[sortColumn]
   
   const fetchingRef = useRef(false)
 
@@ -260,6 +267,8 @@ export default function LeaksPage() {
         domain: domainFilter !== "all" ? domainFilter : undefined,
         startDate: effectiveStartDate || undefined,
         endDate: effectiveEndDate || undefined,
+        sort: backendSortField,
+        order: backendSortField ? sortDirection : undefined,
         orgId: useAllOrgReadMode ? undefined : orgsToFetch.join(','),
       })
 
@@ -280,7 +289,7 @@ export default function LeaksPage() {
       setIsLoading(false)
       fetchingRef.current = false
     }
-  }, [debouncedSearch, domainFilter, effectiveEndDate, effectiveStartDate, hasInvalidDateRange, orgsToFetch, page, pageSize, selectedCategory, statusFilter, toast, useAllOrgReadMode])
+  }, [backendSortField, debouncedSearch, domainFilter, effectiveEndDate, effectiveStartDate, hasInvalidDateRange, orgsToFetch, page, pageSize, selectedCategory, sortDirection, statusFilter, toast, useAllOrgReadMode])
 
   // Fetch summary counts function
   const fetchSummary = useCallback(async () => {
@@ -769,6 +778,14 @@ export default function LeaksPage() {
     return sorted
   }, [sortColumn, sortDirection])
 
+  const getRowsInCurrentSortOrder = useCallback((inputLogs: InfostealerLog[]) => {
+    if (backendSortField) {
+      return inputLogs
+    }
+
+    return sortLogsForCurrentSettings(inputLogs)
+  }, [backendSortField, sortLogsForCurrentSettings])
+
   const fetchInfostealerPageForExport = useCallback(async (type: InfostealerType, pageToFetch: number, limit: number) => {
     const response = await infostealerService.getLogs({
       type,
@@ -779,10 +796,12 @@ export default function LeaksPage() {
       domain: domainFilter !== "all" ? domainFilter : undefined,
       startDate: effectiveStartDate || undefined,
       endDate: effectiveEndDate || undefined,
+      sort: backendSortField,
+      order: backendSortField ? sortDirection : undefined,
       orgId: useAllOrgReadMode ? undefined : orgsToFetch.join(","),
     })
     return response
-  }, [debouncedSearch, domainFilter, effectiveEndDate, effectiveStartDate, orgsToFetch, statusFilter, useAllOrgReadMode])
+  }, [backendSortField, debouncedSearch, domainFilter, effectiveEndDate, effectiveStartDate, orgsToFetch, sortDirection, statusFilter, useAllOrgReadMode])
 
   const buildInfostealerExportRows = useCallback((items: InfostealerLog[]) => {
     return items.map((log) => ({
@@ -828,10 +847,10 @@ export default function LeaksPage() {
 
         if (exportScope === "current_view") {
           if (exportCategory === selectedCategory) {
-            categoryRows = sortLogsForCurrentSettings(logs)
+            categoryRows = getRowsInCurrentSortOrder(logs)
           } else {
             const response = await fetchInfostealerPageForExport(exportCategory, page, pageSize)
-            categoryRows = sortLogsForCurrentSettings(response.items)
+            categoryRows = getRowsInCurrentSortOrder(response.items)
           }
         } else {
           const exportPageSize = 100
@@ -844,7 +863,7 @@ export default function LeaksPage() {
             categoryRows.push(...response.items)
           }
 
-          categoryRows = sortLogsForCurrentSettings(categoryRows)
+          categoryRows = getRowsInCurrentSortOrder(categoryRows)
         }
 
         rowsToExport.push(...categoryRows)
@@ -906,13 +925,13 @@ export default function LeaksPage() {
     exportCategories,
     exportScope,
     fetchInfostealerPageForExport,
+    getRowsInCurrentSortOrder,
     hasInvalidDateRange,
     logs,
     orgsToFetch.length,
     page,
     pageSize,
     selectedCategory,
-    sortLogsForCurrentSettings,
     toast,
   ])
 
@@ -1044,7 +1063,7 @@ export default function LeaksPage() {
     }
   }
 
-  const handleSort = (column: "ID" | "URL" | "Username" | "Status" | "Date") => {
+  const handleSort = (column: InfostealerSortColumn) => {
     if (sortColumn === column) {
       // Toggle direction if clicking the same column
       setSortDirection(sortDirection === "asc" ? "desc" : "asc")
@@ -1053,6 +1072,8 @@ export default function LeaksPage() {
       setSortColumn(column)
       setSortDirection("desc")
     }
+    setPage(1)
+    setPageInput("1")
   }
 
   // Prefer backend-provided domain filter options, with currently loaded rows as a fallback.
@@ -1068,12 +1089,9 @@ export default function LeaksPage() {
     return Array.from(domains).sort()
   }, [availableDomains, logs])
 
-  // Sort logs based on selected column and direction
-  const sortedLogs = useMemo(() => {
-    return sortLogsForCurrentSettings(logs)
-  }, [logs, sortLogsForCurrentSettings])
-
-  const displayLogs = sortedLogs
+  const displayLogs = useMemo(() => {
+    return getRowsInCurrentSortOrder(logs)
+  }, [getRowsInCurrentSortOrder, logs])
   const visibleLogIds = useMemo(() => displayLogs.map((log) => String(log.id)), [displayLogs])
   const allVisibleSelected = visibleLogIds.length > 0 && visibleLogIds.every((id) => selectedRows.includes(id))
 
