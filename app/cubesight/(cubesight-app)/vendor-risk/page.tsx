@@ -97,7 +97,7 @@ function tierSelectClass(tier: TprmRiskTier): string {
 }
 
 export default function VendorRiskPage() {
-  const { selectedOrganizations: selectedOrgIds } = useCubeSightUI()
+  const { selectedOrganizations: selectedOrgIds, hasHydratedSelectedOrganizations } = useCubeSightUI()
   const { organizations, selectedOrganization } = useOrganizations()
   const { isInternalUser, isClientUser } = useCurrentUserProfile()
 
@@ -176,6 +176,10 @@ export default function VendorRiskPage() {
 
   const refreshData = useCallback(
     async (options?: { background?: boolean }) => {
+      if (!hasHydratedSelectedOrganizations) {
+        if (!options?.background) setLoading(true)
+        return
+      }
       if (selectionUnresolved) {
         if (!options?.background) {
           setLoading(false)
@@ -224,7 +228,7 @@ export default function VendorRiskPage() {
         if (!background) setLoading(false)
       }
     },
-    [selectionUnresolved, scopeIdsForApi],
+    [hasHydratedSelectedOrganizations, selectionUnresolved, scopeIdsForApi],
   )
 
   useEffect(() => {
@@ -234,11 +238,11 @@ export default function VendorRiskPage() {
   const handleVendorRequestsOpenChange = useCallback(
     (open: boolean) => {
       setRequestsOpen(open)
-      if (open && !selectionUnresolved) {
+      if (open && hasHydratedSelectedOrganizations && !selectionUnresolved) {
         void refreshData({ background: true })
       }
     },
-    [selectionUnresolved, refreshData],
+    [hasHydratedSelectedOrganizations, selectionUnresolved, refreshData],
   )
 
   const refreshAfterTprmMutation = useCallback(() => {
