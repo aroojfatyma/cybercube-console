@@ -12,6 +12,7 @@ import { NavSidebar } from "@/components/nav-sidebar"
 import { TopHeader } from "@/components/top-header"
 import { useCubeSightUI } from "@/hooks/use-cubesight-ui"
 import { useOrganizations } from "@/hooks/use-organizations"
+import { useRiskProfileData } from "@/hooks/use-risk-profile-data"
 import { apiClient } from "@/lib/api-client"
 import { BarChart3, Building2, Globe, TimerReset } from "lucide-react"
 
@@ -20,6 +21,7 @@ type SeverityCounts = {
   high: number
   medium: number
   low: number
+  info: number
 }
 
 type ReportMetrics = {
@@ -32,6 +34,7 @@ type ReportMetrics = {
     misconfiguration: number
     vulnerability: number
     shadowIt: number
+    other: number
   }
   services: {
     total: number
@@ -52,11 +55,13 @@ const defaultMetrics: ReportMetrics = {
     high: 0,
     medium: 0,
     low: 0,
+    info: 0,
   },
   categories: {
     misconfiguration: 0,
     vulnerability: 0,
     shadowIt: 0,
+    other: 0,
   },
   services: {
     total: 0,
@@ -79,6 +84,7 @@ function highestSeverityFromCounts(severity: SeverityCounts): string | null {
   if (severity.high > 0) return "high"
   if (severity.medium > 0) return "medium"
   if (severity.low > 0) return "low"
+  if (severity.info > 0) return "info"
   return null
 }
 
@@ -94,7 +100,7 @@ function getDisplayScoreAndLabel(score: number, criticalCount: number, highestSe
   }
   if (highestSeverity === "high") return { score: 45, label: "High Risk" }
   if (highestSeverity === "medium") return { score: 70, label: "Moderate Security" }
-  if (highestSeverity === "low") return { score: 85, label: "Strong Security" }
+  if (highestSeverity === "low" || highestSeverity === "info") return { score: 85, label: "Strong Security" }
   return { score, label: getRiskLabel(score) }
 }
 
@@ -112,9 +118,112 @@ function toSafeNumber(value: unknown): number {
   return Number.isFinite(n) ? n : 0
 }
 
+function getTotalAssetsFromCounts(value: unknown): number {
+  if (!value || typeof value !== "object") return 0
+  const counts = value as Record<string, unknown>
+  const explicitTotal = toSafeNumber(counts.total ?? counts.totalAssets ?? counts.total_assets)
+  if (explicitTotal > 0) return explicitTotal
+
+  const componentGroups = [
+    ["domains"],
+    ["hosts", "hostnames"],
+    ["ips"],
+    ["portsServices", "ports_services", "openPorts", "open_ports"],
+    ["certificates"],
+    ["webAssets", "web_assets", "websites"],
+    ["technologies"],
+    ["dns", "dnsRecords", "dns_records"],
+    ["cardBins", "card_bins"],
+    ["executives"],
+    ["thirdPartyWebsites", "third_party_websites"],
+    ["social", "socialMediaProfiles", "social_media_profiles"],
+  ]
+
+  const componentTotal = componentGroups.reduce((sum, keys) => {
+    const firstValue = keys.map((key) => toSafeNumber(counts[key])).find((count) => count > 0) ?? 0
+    return sum + firstValue
+  }, 0)
+
+  return Math.max(componentTotal, toSafeNumber(counts.totalFour ?? counts.total_four))
+}
+
+function getAssetCountFromResponse(response: { data?: unknown; total?: number }): number {
+  if (typeof response.total === "number" && Number.isFinite(response.total)) {
+    return response.total
+  }
+  const data = response.data
+  if (Array.isArray(data)) return data.length
+  if (data && typeof data === "object") {
+    const nested = data as Record<string, unknown>
+    const total = toSafeNumber(nested.total ?? nested.count)
+    if (total > 0) return total
+    if (Array.isArray(nested.data)) return nested.data.length
+  }
+  return 0
+}
+
+async function fetchOrganizationAssetMetrics(orgId: string) {
+  const [
+    domainsRes,
+    hostsRes,
+    ipsRes,
+    openPortsRes,
+    certificatesRes,
+    websitesRes,
+    technologiesRes,
+    dnsRes,
+    binsRes,
+    executivesRes,
+    thirdPartyWebsitesRes,
+    socialRes,
+  ] = await Promise.all([
+    apiClient.getDomains(orgId),
+    apiClient.getHostnames(orgId),
+    apiClient.getIps(orgId),
+    apiClient.getOpenPorts(orgId),
+    apiClient.getCertificates(orgId),
+    apiClient.getWebsites(orgId),
+    apiClient.getTechnologies(orgId),
+    apiClient.getDnsRecords(orgId),
+    apiClient.getCardBins(orgId),
+    apiClient.getExecutives(orgId),
+    apiClient.getThirdPartyWebsites(orgId),
+    apiClient.getSocialMediaProfiles(orgId),
+  ])
+
+  const assetResponses = [
+    domainsRes,
+    hostsRes,
+    ipsRes,
+    openPortsRes,
+    certificatesRes,
+    websitesRes,
+    technologiesRes,
+    dnsRes,
+    binsRes,
+    executivesRes,
+    thirdPartyWebsitesRes,
+    socialRes,
+  ]
+  const failedResponse = assetResponses.find((response) => response.error)
+  if (failedResponse?.error) {
+    throw new Error(failedResponse.error)
+  }
+
+  return {
+    totalAssets: assetResponses.reduce((sum, response) => sum + getAssetCountFromResponse(response), 0),
+    openPortsRes,
+  }
+}
+
 export default function CubeSightReportingPage() {
   const { selectedOrganizations } = useCubeSightUI()
   const { organizations } = useOrganizations()
+  const {
+    postureScore: riskProfilePostureScore,
+    criticalCount: riskProfileCriticalCount,
+    highestSeverity: riskProfileHighestSeverity,
+  } = useRiskProfileData()
   const { toast } = useToast()
 
   const [language, setLanguage] = useState<"English" | "Arabic">("English")
@@ -177,6 +286,15 @@ export default function CubeSightReportingPage() {
     return { from: toIsoDate(from), to: toIsoDate(to) }
   }, [customRange.from, customRange.to, timeRange])
 
+  const riskProfileDisplay = useMemo(() => {
+    if (riskProfilePostureScore == null) return null
+    return getDisplayScoreAndLabel(
+      riskProfilePostureScore,
+      riskProfileCriticalCount,
+      riskProfileHighestSeverity?.toLowerCase() ?? null,
+    )
+  }, [riskProfileCriticalCount, riskProfileHighestSeverity, riskProfilePostureScore])
+
   useEffect(() => {
     const fetchMetrics = async () => {
       if (!selectedReportOrgId || !selectedReportOrg) {
@@ -197,16 +315,15 @@ export default function CubeSightReportingPage() {
           headers["Authorization"] = `Bearer ${token}`
         }
 
+        const orgIdForMetrics = String(selectedReportOrg.numericId)
         const issueParams = new URLSearchParams()
-        issueParams.set("org_id", selectedReportOrg.id)
-        if (selectedReportOrg.numericId != null) {
-          issueParams.set("org_id_numeric", String(selectedReportOrg.numericId))
-        }
+        issueParams.set("org_id", orgIdForMetrics)
+        issueParams.set("org_id_numeric", orgIdForMetrics)
 
-        const [issuesRes, assetsRes, openPortsRes] = await Promise.all([
+        const [issuesRes, assetsRes, assetMetrics] = await Promise.all([
           fetch(`/api/dashboard/issues?${issueParams.toString()}`, { method: "GET", headers }),
           fetch(`/api/dashboard/assets?${issueParams.toString()}`, { method: "GET", headers }),
-          apiClient.getOpenPorts(selectedReportOrg.numericId != null ? String(selectedReportOrg.numericId) : undefined),
+          fetchOrganizationAssetMetrics(orgIdForMetrics),
         ])
 
         const issuesJson = await issuesRes.json().catch(() => ({}))
@@ -217,22 +334,27 @@ export default function CubeSightReportingPage() {
         if (!assetsRes.ok) {
           throw new Error(assetsJson?.error || "Failed to load asset metrics")
         }
-        if (openPortsRes.error) {
-          throw new Error(openPortsRes.error)
-        }
+        const openPortsRes = assetMetrics.openPortsRes
 
         const severityRaw = issuesJson?.severityCounts ?? {}
+        const totalFindings = toSafeNumber(issuesJson?.totalIssues)
         const severity: SeverityCounts = {
           critical: toSafeNumber(severityRaw.critical),
           high: toSafeNumber(severityRaw.high),
           medium: toSafeNumber(severityRaw.medium),
           low: toSafeNumber(severityRaw.low),
+          info: toSafeNumber(severityRaw.info ?? severityRaw.informational),
+        }
+        const severityTotal = severity.critical + severity.high + severity.medium + severity.low + severity.info
+        if (totalFindings > severityTotal) {
+          severity.info += totalFindings - severityTotal
         }
 
         const issueTypeCounts = issuesJson?.issueTypeCounts ?? {}
         let misconfiguration = 0
         let vulnerability = 0
         let shadowIt = 0
+        let otherFindings = 0
         for (const [rawType, rawCount] of Object.entries(issueTypeCounts)) {
           const type = String(rawType).toLowerCase()
           const count = toSafeNumber(rawCount)
@@ -242,7 +364,13 @@ export default function CubeSightReportingPage() {
             vulnerability += count
           } else if (type.includes("shadow")) {
             shadowIt += count
+          } else {
+            otherFindings += count
           }
+        }
+        const categorizedFindings = misconfiguration + vulnerability + shadowIt + otherFindings
+        if (totalFindings > categorizedFindings) {
+          otherFindings += totalFindings - categorizedFindings
         }
 
         const openPortsData = openPortsRes.data
@@ -274,20 +402,22 @@ export default function CubeSightReportingPage() {
           else other += 1
         }
 
-        const computedScore = postureScoreFromCounts(severity, toSafeNumber(issuesJson?.totalIssues))
+        const computedScore = postureScoreFromCounts(severity, totalFindings)
         const highestSeverity = highestSeverityFromCounts(severity)
         const display = getDisplayScoreAndLabel(computedScore, severity.critical, highestSeverity)
+        const securityScore = riskProfileDisplay?.score ?? display.score
 
         setMetrics({
-          securityScore: display.score,
-          riskLevel: display.label,
-          totalAssets: toSafeNumber(assetsJson?.assetCounts?.total),
-          totalFindings: toSafeNumber(issuesJson?.totalIssues),
+          securityScore,
+          riskLevel: riskProfileDisplay?.label ?? display.label,
+          totalAssets: assetMetrics.totalAssets || getTotalAssetsFromCounts(assetsJson?.assetCounts),
+          totalFindings,
           severity,
           categories: {
             misconfiguration,
             vulnerability,
             shadowIt,
+            other: otherFindings,
           },
           services: {
             total: openPortsList.length,
@@ -311,7 +441,7 @@ export default function CubeSightReportingPage() {
     }
 
     void fetchMetrics()
-  }, [selectedReportOrg, selectedReportOrgId, toast])
+  }, [riskProfileDisplay, selectedReportOrg, selectedReportOrgId, toast])
 
   const handleGenerateReport = async () => {
     if (!selectedReportOrg) {
@@ -327,6 +457,19 @@ export default function CubeSightReportingPage() {
     try {
       const periodStart = dateRange.from !== "--" ? dateRange.from : new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10)
       const periodEnd = dateRange.to !== "--" ? dateRange.to : new Date().toISOString().slice(0, 10)
+      if (!riskProfileDisplay) {
+        toast({
+          title: "Risk Profile score unavailable",
+          description: "Risk Profile score must load before generating the report.",
+          variant: "destructive",
+        })
+        return
+      }
+      const reportMetrics = {
+        ...metrics,
+        securityScore: riskProfileDisplay.score,
+        riskLevel: riskProfileDisplay.label,
+      }
 
       const response = await fetch("/api/cubesight/reports/executive-summary", {
         method: "POST",
@@ -338,7 +481,7 @@ export default function CubeSightReportingPage() {
           timeRangeLabel: timeRange,
           format: "pdf",
           language,
-          reportData: metrics,
+          reportData: reportMetrics,
         }),
       })
       if (!response.ok) {

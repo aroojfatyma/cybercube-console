@@ -1,9 +1,9 @@
 "use client"
 
-import { useEffect, useState } from "react"
+import { startTransition, useEffect, useMemo, useState } from "react"
 import { useTheme } from "next-themes"
 import Link from "next/link"
-import { ChevronDown, LogOut, Settings, SunMoon } from "lucide-react"
+import { ArrowRightLeft, ChevronDown, LogOut, Settings, SunMoon } from "lucide-react"
 import { useAuth } from "@/contexts/auth-context"
 import { Avatar, AvatarFallback } from "@/components/ui/avatar"
 import {
@@ -16,6 +16,11 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
+import {
+  OrganizationSwitchDialog,
+  type OrganizationSwitchItem,
+} from "@/components/organization-switch-dialog"
+import { cn } from "@/lib/utils"
 
 const themeOptions = [
   { value: "dark", label: "Dark" },
@@ -75,15 +80,29 @@ function getRoleLabel(role: string | undefined): string {
   return role
 }
 
+export type ProfileOrganizationSwitcher = {
+  organizations: OrganizationSwitchItem[]
+  selectedIds: number[]
+  onChange: (ids: number[]) => void
+  onRefetch?: () => Promise<void>
+}
+
 type ProfileMenuProps = {
   initials?: string
   /** Show avatar + name + role in trigger (for home page header) */
   triggerVariant?: "avatar" | "full"
   /** Hide Settings link (e.g. on home page where it's in the header) */
   hideGlobalSettings?: boolean
+  /** Adds “Switch organization” to the profile menu and opens the org picker dialog. */
+  organizationSwitcher?: ProfileOrganizationSwitcher
 }
 
-export function ProfileMenu({ initials: propInitials, triggerVariant = "avatar", hideGlobalSettings = false }: ProfileMenuProps) {
+export function ProfileMenu({
+  initials: propInitials,
+  triggerVariant = "avatar",
+  hideGlobalSettings = false,
+  organizationSwitcher,
+}: ProfileMenuProps) {
   const { theme, setTheme } = useTheme()
   const { logout, user } = useAuth()
   const [mounted, setMounted] = useState(false)
@@ -119,71 +138,138 @@ export function ProfileMenu({ initials: propInitials, triggerVariant = "avatar",
 
   const displayName = getDisplayName(user)
   const roleLabel = getRoleLabel(user?.role)
+  const [orgDialogOpen, setOrgDialogOpen] = useState(false)
+
+  const organizationSummary = useMemo(() => {
+    if (!organizationSwitcher) return ""
+    const { organizations, selectedIds } = organizationSwitcher
+    if (selectedIds.length === 0) return "All organizations"
+    if (selectedIds.length === 1) {
+      const o = organizations.find((org) => org.id === selectedIds[0])
+      return o?.name ?? `Org #${selectedIds[0]}`
+    }
+    return `${selectedIds.length} organizations`
+  }, [organizationSwitcher])
+
+  const hasOrgSwitcher = !!organizationSwitcher
 
   return (
-    <DropdownMenu>
-      <DropdownMenuTrigger asChild>
-        <button
-          type="button"
-          className={
-            triggerVariant === "full"
-              ? "flex min-w-[132px] sm:min-w-[160px] items-center justify-between gap-2.5 rounded-full border border-border/50 bg-secondary py-0.5 pl-4 pr-2.5 sm:pr-3.5 transition-colors hover:bg-accent/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-              : "rounded-full border border-border bg-card/90 ring-1 ring-border/60 transition-colors hover:bg-accent/50 hover:ring-primary/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          }
-          aria-label="Open profile menu"
-        >
-          <Avatar className={triggerVariant === "full" ? "size-7 shrink-0" : "size-8"}>
-            <AvatarFallback
-              className={triggerVariant === "full" ? "bg-primary text-primary-foreground text-xs font-bold" : "bg-primary/20 text-primary text-xs font-semibold"}
-              suppressHydrationWarning
-            >
-              {userInitials}
-            </AvatarFallback>
-          </Avatar>
-          {triggerVariant === "full" && (
-            <div className="hidden min-w-0 flex-1 flex flex-col justify-center text-left sm:flex">
-              <p className="truncate w-full text-sm font-semibold text-foreground">{displayName}</p>
-              <p className="truncate w-full text-xs text-muted-foreground">{roleLabel}</p>
-            </div>
+    <>
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <button
+            type="button"
+            className={
+              triggerVariant === "full"
+                ? "flex min-w-[132px] sm:min-w-[160px] items-center justify-between gap-2.5 rounded-full border border-border/50 bg-secondary py-0.5 pl-4 pr-2.5 sm:pr-3.5 transition-colors hover:bg-accent/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                : organizationSwitcher
+                  ? "flex max-w-[220px] sm:max-w-[260px] items-center gap-2 rounded-xl border border-border bg-card/90 py-1 pl-1.5 pr-2 ring-1 ring-border/60 transition-colors hover:bg-accent/50 hover:ring-primary/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:pr-2.5"
+                  : "rounded-full border border-border bg-card/90 ring-1 ring-border/60 transition-colors hover:bg-accent/50 hover:ring-primary/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            }
+            aria-label="Open profile menu"
+          >
+            <Avatar className={triggerVariant === "full" ? "size-7 shrink-0" : "size-8 shrink-0"}>
+              <AvatarFallback
+                className={
+                  triggerVariant === "full"
+                    ? "bg-primary text-primary-foreground text-xs font-bold"
+                    : "bg-primary/20 text-primary text-xs font-semibold"
+                }
+                suppressHydrationWarning
+              >
+                {userInitials}
+              </AvatarFallback>
+            </Avatar>
+            {triggerVariant === "full" && (
+              <div className="max-sm:hidden min-w-0 flex-1 flex-col justify-center text-left sm:flex">
+                <p className="truncate w-full text-sm font-semibold text-foreground">{displayName}</p>
+                <p className="truncate w-full text-xs text-muted-foreground">{roleLabel}</p>
+              </div>
+            )}
+            {triggerVariant === "avatar" && organizationSwitcher && (
+              <div className="max-sm:hidden min-w-0 flex-1 flex-col text-left sm:flex">
+                <p className="truncate text-xs font-medium text-foreground">{displayName}</p>
+                <p className="truncate text-[11px] text-muted-foreground">
+                  {organizationSwitcher.organizations.length > 0
+                    ? organizationSummary
+                    : "Organizations"}
+                </p>
+              </div>
+            )}
+            {triggerVariant === "full" && <ChevronDown className="h-4 w-4 shrink-0 text-foreground/80" />}
+            {triggerVariant === "avatar" && organizationSwitcher && (
+              <ChevronDown className="max-sm:hidden h-4 w-4 shrink-0 text-muted-foreground sm:block" />
+            )}
+          </button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end" className={cn(hasOrgSwitcher && "min-w-56 w-[min(100vw-2rem,280px)]")}>
+          <DropdownMenuLabel>Profile</DropdownMenuLabel>
+          <DropdownMenuSeparator />
+          {hasOrgSwitcher && (
+            <>
+              <DropdownMenuItem
+                className="flex cursor-pointer flex-col items-stretch gap-0 py-2.5"
+                onSelect={(e) => {
+                  e.preventDefault()
+                  startTransition(() => setOrgDialogOpen(true))
+                }}
+              >
+                <div className="flex w-full items-start gap-2">
+                  <ArrowRightLeft className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
+                  <div className="min-w-0 flex-1">
+                    <span className="text-sm font-medium leading-none">Switch organization</span>
+                    <span className="mt-1 block truncate text-xs text-muted-foreground">{organizationSummary}</span>
+                  </div>
+                </div>
+              </DropdownMenuItem>
+              <DropdownMenuSeparator />
+            </>
           )}
-          {triggerVariant === "full" && <ChevronDown className="h-4 w-4 shrink-0 text-foreground/80" />}
-        </button>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="w-52">
-        <DropdownMenuLabel>Profile</DropdownMenuLabel>
-        <DropdownMenuSeparator />
-        <DropdownMenuLabel className="flex items-center gap-2 text-xs uppercase tracking-wide text-muted-foreground">
-          <SunMoon className="h-3.5 w-3.5" />
-          Theme
-        </DropdownMenuLabel>
-        <DropdownMenuRadioGroup
-          value={mounted ? theme : undefined}
-          onValueChange={(value) => setTheme(value)}
-        >
-          {themeOptions.map((option) => (
-            <DropdownMenuRadioItem key={option.value} value={option.value}>
-              {option.label}
-            </DropdownMenuRadioItem>
-          ))}
-        </DropdownMenuRadioGroup>
-        <DropdownMenuSeparator />
-        <DropdownMenuItem>
-          <Settings className="h-4 w-4" />
-          Account settings
-        </DropdownMenuItem>
-        {!hideGlobalSettings && (
-          <DropdownMenuItem asChild>
-            <Link href="/global-settings" className="flex items-center gap-2">
-              <Settings className="h-4 w-4" />
-              Settings
-            </Link>
+          <DropdownMenuLabel className="flex items-center gap-2 text-xs uppercase tracking-wide text-muted-foreground">
+            <SunMoon className="h-3.5 w-3.5" />
+            Theme
+          </DropdownMenuLabel>
+          <DropdownMenuRadioGroup
+            value={mounted ? theme : undefined}
+            onValueChange={(value) => setTheme(value)}
+          >
+            {themeOptions.map((option) => (
+              <DropdownMenuRadioItem key={option.value} value={option.value}>
+                {option.label}
+              </DropdownMenuRadioItem>
+            ))}
+          </DropdownMenuRadioGroup>
+          <DropdownMenuSeparator />
+          <DropdownMenuItem className="flex items-center gap-2">
+            <Settings className="h-4 w-4" />
+            Account settings
           </DropdownMenuItem>
-        )}
-        <DropdownMenuItem onClick={logout}>
-          <LogOut className="h-4 w-4" />
-          Logout
-        </DropdownMenuItem>
-      </DropdownMenuContent>
-    </DropdownMenu>
+          {!hideGlobalSettings && (
+            <DropdownMenuItem asChild className="flex items-center gap-2">
+              <Link href="/global-settings" className="flex items-center gap-2">
+                <Settings className="h-4 w-4" />
+                Settings
+              </Link>
+            </DropdownMenuItem>
+          )}
+          <DropdownMenuItem variant="destructive" className="flex items-center gap-2" onClick={logout}>
+            <LogOut className="h-4 w-4" />
+            Logout
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+
+      {organizationSwitcher && (
+        <OrganizationSwitchDialog
+          open={orgDialogOpen}
+          onOpenChange={setOrgDialogOpen}
+          organizations={organizationSwitcher.organizations}
+          selectedIds={organizationSwitcher.selectedIds}
+          onChange={organizationSwitcher.onChange}
+          onRefetch={organizationSwitcher.onRefetch}
+        />
+      )}
+    </>
   )
 }
+

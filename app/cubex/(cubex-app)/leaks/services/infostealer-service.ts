@@ -3,6 +3,9 @@ import { InfostealerLog, InfostealerResponse, InfostealerType } from "@/types/le
 
 const DEFAULT_PAGE_SIZE = 50
 
+export type InfostealerSortField = "createdAt" | "date" | "id"
+export type InfostealerSortOrder = "asc" | "desc"
+
 export interface GetLogsParams {
   type: InfostealerType
   page?: number
@@ -13,6 +16,8 @@ export interface GetLogsParams {
   orgId?: string | null
   startDate?: string | null
   endDate?: string | null
+  sort?: InfostealerSortField
+  order?: InfostealerSortOrder
 }
 
 interface RawLogsResponse {
@@ -149,6 +154,12 @@ const buildQueryString = (params: GetLogsParams) => {
   }
   if (params.endDate) {
     query.set("endDate", params.endDate)
+  }
+  if (params.sort) {
+    query.set("sort", params.sort)
+  }
+  if (params.order) {
+    query.set("order", params.order)
   }
   query.set("page", String(params.page ?? 1))
   query.set("limit", String(params.limit ?? DEFAULT_PAGE_SIZE))

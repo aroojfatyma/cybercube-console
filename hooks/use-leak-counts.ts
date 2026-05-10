@@ -9,11 +9,15 @@ import { useThreatHubUI } from "@/hooks/use-threat-hub-ui"
 import type { LeakBreakdownData } from "@/components/cubex-dashboard"
 import { getOrgIdsToFetch } from "@/lib/cubex-org-ids"
 
+type UseLeakCountsOptions = {
+  forceAllOrganizations?: boolean
+}
+
 /**
  * Same org selection as CubeX leaks section: when none selected (header "All organizations")
  * fetch all orgs; otherwise use selectedOrganizations.
  */
-export function useLeakCounts(): {
+export function useLeakCounts(options: UseLeakCountsOptions = {}): {
   data: LeakBreakdownData | null
   isLoading: boolean
   error: string | null
@@ -21,7 +25,8 @@ export function useLeakCounts(): {
   const { organizations } = useOrganizations()
   const { selectedOrganizations, hasHydratedSelectedOrganizations } = useThreatHubUI()
   const { isInternalUser, isLoading: isProfileLoading } = useCurrentUserProfile()
-  const isAllOrganizationsMode = selectedOrganizations.length === 0
+  const forceAllOrganizations = options.forceAllOrganizations === true
+  const isAllOrganizationsMode = forceAllOrganizations || selectedOrganizations.length === 0
   const shouldUseUnscopedAllOrganizations = isAllOrganizationsMode && isInternalUser
   const [data, setData] = useState<LeakBreakdownData | null>(null)
   const [isLoading, setIsLoading] = useState(true)
@@ -39,6 +44,16 @@ export function useLeakCounts(): {
       return []
     }
 
+    if (forceAllOrganizations) {
+      if (!isInternalUser) {
+        return organizations
+          .map((organization) => organization.id)
+          .filter((organizationId): organizationId is string => Boolean(organizationId))
+      }
+
+      return getOrgIdsToFetch(organizations, [])
+    }
+
     if (selectedOrganizations.length > 0) {
       return getOrgIdsToFetch(organizations, selectedOrganizations)
     }
@@ -52,6 +67,7 @@ export function useLeakCounts(): {
     return getOrgIdsToFetch(organizations, selectedOrganizations)
   }, [
     hasHydratedSelectedOrganizations,
+    forceAllOrganizations,
     isAllOrganizationsMode,
     isInternalUser,
     isProfileLoading,
@@ -75,6 +91,11 @@ export function useLeakCounts(): {
     try {
       let breachedCredentials = 0
       let infostealer = 0
+      let infostealerBreakdown = {
+        employees: 0,
+        thirdParty: 0,
+        customers: 0,
+      }
 
       if (shouldUseUnscopedAllOrganizations) {
         const [breachesResult, infostealerResult] = await Promise.allSettled([
@@ -89,10 +110,15 @@ export function useLeakCounts(): {
         }
 
         if (infostealerResult.status === "fulfilled") {
+          infostealerBreakdown = {
+            employees: infostealerResult.value.EMPLOYEE ?? 0,
+            thirdParty: infostealerResult.value.THIRD_PARTY ?? 0,
+            customers: infostealerResult.value.CUSTOMER ?? 0,
+          }
           infostealer =
-            (infostealerResult.value.EMPLOYEE ?? 0) +
-            (infostealerResult.value.THIRD_PARTY ?? 0) +
-            (infostealerResult.value.CUSTOMER ?? 0)
+            infostealerBreakdown.employees +
+            infostealerBreakdown.thirdParty +
+            infostealerBreakdown.customers
         }
       } else {
         // Same APIs as CubeX leaks section: breach total per org, infostealer summary per org
@@ -123,6 +149,15 @@ export function useLeakCounts(): {
         }
 
         if (infostealerSummary.status === "fulfilled") {
+          infostealerBreakdown = infostealerSummary.value.reduce(
+            (acc, counts) => {
+              acc.employees += counts.EMPLOYEE ?? 0
+              acc.thirdParty += counts.THIRD_PARTY ?? 0
+              acc.customers += counts.CUSTOMER ?? 0
+              return acc
+            },
+            { employees: 0, thirdParty: 0, customers: 0 }
+          )
           infostealer = infostealerSummary.value.reduce((sum, counts) => {
             return sum + (counts.EMPLOYEE ?? 0) + (counts.THIRD_PARTY ?? 0) + (counts.CUSTOMER ?? 0)
           }, 0)
@@ -133,6 +168,7 @@ export function useLeakCounts(): {
       setData({
         breachedCredentials,
         infostealer,
+        infostealerBreakdown,
         cardLeaks: 0,
       })
     } catch (err) {

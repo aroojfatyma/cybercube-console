@@ -57,8 +57,8 @@ export default function NewAssetPage() {
   const [selectedOrgForAsset, setSelectedOrgForAsset] = useState<string>("")
   
   // Check if "All" is selected
-  // "All organizations" is selected when selectedOrgIds is empty array (from OrganizationMultiSelect)
-  // When "All" is selected in OrganizationMultiSelect, it sets selectedIds to [] (empty array)
+  // "All organizations" is selected when selectedOrgIds is empty array (from the profile org switcher)
+  // When "All" is selected there, it sets selectedIds to [] (empty array)
   // When specific orgs are selected, selectedOrgIds = [id1, id2, ...]
   const isAllSelected = selectedOrgIds.length === 0 && organizations.length > 0
   

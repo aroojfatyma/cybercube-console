@@ -833,7 +833,7 @@ export default function AssetsPage() {
   }, [selectedOrgIds])
 
   // "Request asset addition" org list: match CubeSight header — all subscription orgs when "All" is selected,
-  // otherwise only the organizations currently selected in the header (numeric ids align with OrganizationMultiSelect).
+  // otherwise only the organizations currently selected via the profile menu switcher (numeric ids).
   const isAllOrgsInHeaderSelected = selectedOrgIds.length === 0 && organizations.length > 0
   const organizationsForRequestAddition = useMemo(() => {
     if (isAllOrgsInHeaderSelected) {

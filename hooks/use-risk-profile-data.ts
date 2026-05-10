@@ -166,6 +166,7 @@ export function useRiskProfileData(): {
 } {
   const {
     selectedOrganizations,
+    hasHydratedSelectedOrganizations,
     dateFilterMode,
     customStartDate,
     customEndDate,
@@ -187,6 +188,10 @@ export function useRiskProfileData(): {
   const [loading, setLoading] = useState(true)
 
   const refresh = useCallback(async () => {
+    if (!hasHydratedSelectedOrganizations) {
+      setLoading(true)
+      return
+    }
     if (selectionUnresolved) {
       setDashboard(null)
       setLoading(false)
@@ -206,7 +211,7 @@ export function useRiskProfileData(): {
     } finally {
       setLoading(false)
     }
-  }, [selectionUnresolved, scopeIdsForApi, startDate, endDate])
+  }, [hasHydratedSelectedOrganizations, selectionUnresolved, scopeIdsForApi, startDate, endDate])
 
   useEffect(() => {
     void refresh()

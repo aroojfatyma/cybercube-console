@@ -101,6 +101,22 @@ const intervalToMs = (value: number, unit: "seconds" | "minutes" | "hours") => {
   return normalizedValue * 1000
 }
 
+const formatIntervalLabel = (value: number, unit: "seconds" | "minutes" | "hours") => {
+  const normalizedValue = Math.max(1, Number(value) || 1)
+  const label = normalizedValue === 1 ? unit.replace(/s$/, "") : unit
+  return `${normalizedValue} ${label}`
+}
+
+const formatResolverChip = (resolver: string) => {
+  const trimmed = resolver.trim()
+  if (!trimmed) return "-"
+  if (/^[a-z]+:\/\//i.test(trimmed)) return trimmed
+  if (trimmed.includes(":")) return `udp://${trimmed}`
+  return `udp://${trimmed}:53`
+}
+
+const safeStringArray = (value: unknown): string[] => (Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : [])
+
 const mergeById = <T extends { id: number }>(existing: T[], incoming: T[]) => {
   const byId = new Map<number, T>()
   existing.forEach((item) => byId.set(item.id, item))
@@ -165,6 +181,12 @@ const asRecord = (value: unknown): Record<string, unknown> | null => {
   return value as Record<string, unknown>
 }
 
+const getRecordSource = (value: Record<string, unknown> | null) => {
+  if (!value) return null
+  const source = value.source
+  return typeof source === "string" && source.trim() ? source.trim() : null
+}
+
 const formatDnsRecord = (value: Record<string, unknown> | null) => {
   if (!value) return { primary: "n/a", secondary: "" }
 
@@ -222,13 +244,13 @@ export default function DNSMonitoringPage() {
   const { organizations } = useOrganizations()
   const { selectedOrganizations } = useCubeSightUI()
   const [domain, setDomain] = useState("")
-  const [resolversText, setResolversText] = useState("1.1.1.1\n8.8.8.8")
+  const [resolversText, setResolversText] = useState("")
   const [resolutionMode, setResolutionMode] = useState<"recursive" | "authoritative" | "both">("recursive")
   const [intervalValue, setIntervalValue] = useState("5")
   const [intervalUnit, setIntervalUnit] = useState<"seconds" | "minutes" | "hours">("seconds")
   const [timeoutSeconds, setTimeoutSeconds] = useState("5")
   const [search, setSearch] = useState("")
-  const [selectedRecordTypes, setSelectedRecordTypes] = useState<string[]>(["A"])
+  const [selectedRecordTypes, setSelectedRecordTypes] = useState<string[]>([])
   const [editingMonitorId, setEditingMonitorId] = useState<number | null>(null)
   const [selectedMonitorId, setSelectedMonitorId] = useState<number | null>(null)
   const [isMonitorDialogOpen, setIsMonitorDialogOpen] = useState(false)
@@ -452,10 +474,7 @@ export default function DNSMonitoringPage() {
         if (autoRunInFlightRef.current[monitor.id]) return
         autoRunInFlightRef.current[monitor.id] = true
         try {
-          const res = await apiClient.runDnsMonitorNow(monitor.id)
-          if (!res.error) {
-            await fetchMonitorLiveData(monitor.id, true)
-          }
+          await fetchMonitorLiveData(monitor.id, true)
         } finally {
           autoRunInFlightRef.current[monitor.id] = false
         }
@@ -497,9 +516,11 @@ export default function DNSMonitoringPage() {
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase()
     if (!q) return monitors
-    return monitors.filter((m) =>
-      [m.domain, m.healthStatus, m.resolutionMode, m.recordTypes.join(" "), m.resolvers.join(" ")].join(" ").toLowerCase().includes(q),
-    )
+    return monitors.filter((m) => {
+      const recordTypes = safeStringArray(m.recordTypes)
+      const resolvers = safeStringArray(m.resolvers)
+      return [m.domain, m.healthStatus, m.resolutionMode, recordTypes.join(" "), resolvers.join(" ")].join(" ").toLowerCase().includes(q)
+    })
   }, [monitors, search])
 
   useEffect(() => {
@@ -549,6 +570,7 @@ export default function DNSMonitoringPage() {
     }
     if (!selectedOrgNumericId) return setError("Select an organization first")
     if (!domain.trim()) return setError("Domain is required")
+    if (selectedRecordTypes.length === 0) return setError("Select at least one record type")
     setIsSavingMonitor(true)
     setError(null)
     const resolvers = resolversText
@@ -576,6 +598,10 @@ export default function DNSMonitoringPage() {
       } else {
         const createdMonitorId = getMonitorIdFromResponse(res.data)
         if (createdMonitorId) {
+          const runRes = await apiClient.runDnsMonitorNow(createdMonitorId)
+          if (runRes.error) {
+            setError(runRes.error)
+          }
           await fetchMonitorLiveData(createdMonitorId, true)
           scheduleMonitorRealtimeSync(createdMonitorId)
           window.setTimeout(() => {
@@ -608,7 +634,7 @@ export default function DNSMonitoringPage() {
       setIntervalValue(String(m.intervalValue || 1))
       setIntervalUnit((m.intervalUnit || "seconds") as "seconds" | "minutes" | "hours")
       setTimeoutSeconds(String(m.timeoutSeconds || 5))
-      setSelectedRecordTypes(m.recordTypes?.length ? m.recordTypes : ["A"])
+      setSelectedRecordTypes(m.recordTypes?.length ? m.recordTypes : [])
       setIsMonitorDialogOpen(true)
     } finally {
       setActiveActionByMonitor((prev) => ({ ...prev, [id]: null }))
@@ -667,24 +693,24 @@ export default function DNSMonitoringPage() {
   const onCancelEdit = () => {
     setEditingMonitorId(null)
     setDomain("")
-    setResolversText("1.1.1.1\n8.8.8.8")
+    setResolversText("")
     setResolutionMode("recursive")
     setIntervalValue("5")
     setIntervalUnit("seconds")
     setTimeoutSeconds("5")
-    setSelectedRecordTypes(["A"])
+    setSelectedRecordTypes([])
     setIsMonitorDialogOpen(false)
   }
 
   const onOpenCreateMonitorDialog = () => {
     setEditingMonitorId(null)
     setDomain("")
-    setResolversText("1.1.1.1\n8.8.8.8")
+    setResolversText("")
     setResolutionMode("recursive")
     setIntervalValue("5")
     setIntervalUnit("seconds")
     setTimeoutSeconds("5")
-    setSelectedRecordTypes(["A"])
+    setSelectedRecordTypes([])
     setIsMonitorDialogOpen(true)
   }
 
@@ -848,12 +874,14 @@ export default function DNSMonitoringPage() {
                       <CardDescription>Select a monitor to inspect checks, changes, and alerts.</CardDescription>
                     </CardHeader>
                     <CardContent className="space-y-2">
-                      {filtered.map((m) => {
+                      {filtered.map((m, idx) => {
                         const state = stateMap[m.id] || m
                         const isSelected = selectedMonitorId === m.id
+                        const monitorRecordTypes = safeStringArray(m.recordTypes)
+                        const monitorKey = `monitor-${m.id ?? "unknown"}-${m.domain ?? "domain"}-${idx}`
                         return (
                           <button
-                            key={m.id}
+                            key={monitorKey}
                             type="button"
                             onClick={() => setSelectedMonitorId(m.id)}
                             className={`w-full rounded-lg border px-3 py-2 text-left transition-colors ${
@@ -867,7 +895,7 @@ export default function DNSMonitoringPage() {
                               </Badge>
                             </div>
                             <p className="mt-1 text-xs text-muted-foreground">
-                              {m.recordTypes.join(", ")} · next {relTime(state.nextCheckAt || null)}
+                              {monitorRecordTypes.join(", ")} · next {relTime(state.nextCheckAt || null)}
                             </p>
                           </button>
                         )
@@ -890,29 +918,24 @@ export default function DNSMonitoringPage() {
                           </Badge>
                         </div>
 
-                        <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-5">
-                          <div className="rounded-md border px-3 py-2">
-                            <p className="text-xs text-muted-foreground">Record Types</p>
-                            <p className="text-sm font-medium">{selectedMonitor.recordTypes.join(", ")}</p>
-                          </div>
-                          <div className="rounded-md border px-3 py-2">
-                            <p className="text-xs text-muted-foreground">Mode</p>
-                            <p className="text-sm font-medium">{selectedMonitor.resolutionMode}</p>
-                          </div>
-                          <div className="rounded-md border px-3 py-2">
-                            <p className="text-xs text-muted-foreground">Resolvers</p>
-                            <p className="text-sm font-medium">{selectedMonitor.resolvers.length}</p>
-                          </div>
-                          <div className="rounded-md border px-3 py-2">
-                            <p className="text-xs text-muted-foreground">Success</p>
-                            <p className="text-sm font-medium">{selectedMonitor.successRate.toFixed(1)}%</p>
-                          </div>
-                          <div className="rounded-md border px-3 py-2">
-                            <p className="text-xs text-muted-foreground">Latency</p>
-                            <p className="text-sm font-medium">
-                              {typeof selectedMonitor.lastLatencyMs === "number" ? `${selectedMonitor.lastLatencyMs.toFixed(1)} ms` : "n/a"}
-                            </p>
-                          </div>
+                        <div className="flex flex-wrap gap-2 text-xs">
+                          <Badge variant="outline">{safeStringArray(selectedMonitor.recordTypes).join(", ")}</Badge>
+                          <Badge variant="outline">{selectedMonitor.resolutionMode} mode</Badge>
+                          <Badge variant="outline">{safeStringArray(selectedMonitor.resolvers).length} resolvers</Badge>
+                          <Badge variant="outline">{selectedMonitor.successRate.toFixed(1)}% success</Badge>
+                          <Badge variant="outline">
+                            {typeof selectedMonitor.lastLatencyMs === "number" ? `${selectedMonitor.lastLatencyMs.toFixed(1)} ms` : "n/a latency"}
+                          </Badge>
+                          <Badge variant="outline">Check every {formatIntervalLabel(selectedMonitor.intervalValue, selectedMonitor.intervalUnit)}</Badge>
+                          <Badge variant="outline">{Math.max(1, Number(selectedMonitor.timeoutSeconds) || 1)}s timeout</Badge>
+                          <Badge variant="outline">{(Number(selectedMonitor.totalChecks) || 0).toLocaleString("en-GB")} checks</Badge>
+                        </div>
+                        <div className="flex flex-wrap gap-2 text-xs">
+                          {safeStringArray(selectedMonitor.resolvers).map((resolver, idx) => (
+                            <Badge key={`${selectedMonitor.id}-resolver-${idx}`} variant="outline">
+                              {formatResolverChip(resolver)}
+                            </Badge>
+                          ))}
                         </div>
 
                         <div className="flex flex-wrap gap-2">
@@ -961,7 +984,7 @@ export default function DNSMonitoringPage() {
                               (checksMap[selectedMonitor.id] || []).map((c) => (
                                 <div key={c.id} className="rounded-md border px-2 py-1.5 text-xs">
                                   <div className="flex items-center justify-between gap-2">
-                                    <span className="font-medium">{c.resolverUsed || selectedMonitor.resolvers[0] || "-"}</span>
+                                    <span className="font-medium">{c.resolverUsed || "-"}</span>
                                     <Badge variant="outline" className={statusBadgeClass(c.healthStatus)}>
                                       {c.healthStatus}
                                     </Badge>
@@ -981,24 +1004,22 @@ export default function DNSMonitoringPage() {
                             {(changesMap[selectedMonitor.id] || []).length === 0 ? (
                               <p className="text-xs text-muted-foreground">No changes detected.</p>
                             ) : (
-                            (changesMap[selectedMonitor.id] || []).map((ch) => {
-                              const oldFormatted = formatDnsRecord(ch.oldRecord)
-                              const newFormatted = formatDnsRecord(ch.newRecord)
-                              const source =
-                                oldFormatted.secondary.split(" · ")[0] ||
-                                newFormatted.secondary.split(" · ")[0] ||
-                                selectedMonitor.lastResolverUsed ||
-                                selectedMonitor.resolvers[0] ||
-                                "-"
+                            (changesMap[selectedMonitor.id] || []).map((ch, index) => {
+                              const oldRecord = asRecord(ch.oldRecord)
+                              const newRecord = asRecord(ch.newRecord)
+                              const oldFormatted = formatDnsRecord(oldRecord)
+                              const newFormatted = formatDnsRecord(newRecord)
+                              const source = getRecordSource(oldRecord) || getRecordSource(newRecord) || "-"
                               const monitorChecks = checksMap[selectedMonitor.id] || []
                               const lastSuccess = monitorChecks.find((check) => check.healthStatus === "healthy")?.checkedAt || null
                               const lastFailure = monitorChecks.find((check) => check.healthStatus === "error" || check.healthStatus === "warning")?.checkedAt || null
 
+                              const changeKey = `${selectedMonitor.id}-${ch.id}-${ch.recordType}-${ch.created_at}-${index}`
                               return (
-                                <div key={ch.id} className={`rounded-md border p-2 ${changeClass(ch.changeType)}`}>
+                                <div key={changeKey} className={`rounded-md border p-2 ${changeClass(ch.changeType)}`}>
                                   <p className="text-xs font-semibold">{ch.recordType} via {source}</p>
                                   <p className="mt-1 text-xs text-muted-foreground">
-                                    {selectedMonitor.resolutionMode} · {selectedMonitor.lastResolverUsed || selectedMonitor.resolvers[0] || "-"} · {relTime(ch.created_at)} · rcode n/a
+                                    {selectedMonitor.resolutionMode} · {source} · {relTime(ch.created_at)}
                                   </p>
                                   <p className="mt-1 text-xs text-muted-foreground">baseline {ch.changeType === "MODIFIED" ? "changed" : "stable"}</p>
                                   <p className="mt-1 break-all text-xs text-muted-foreground">
@@ -1024,7 +1045,8 @@ export default function DNSMonitoringPage() {
                               <p className="text-xs text-muted-foreground">No active alerts.</p>
                             ) : (
                               (alertsMap[selectedMonitor.id] || []).map((a) => {
-                                const resolver = selectedMonitor.lastResolverUsed || selectedMonitor.resolvers[0] || "-"
+                                const metadata = asRecord(a.metadata)
+                                const resolver = typeof metadata?.sourceResolver === "string" ? metadata.sourceResolver : "-"
                                 const metaLines = formatAlertMetaLines(a)
                                 return (
                                   <div key={a.id} className={`rounded-md border p-2 ${alertClass(a.level)}`}>
