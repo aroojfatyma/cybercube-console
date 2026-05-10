@@ -12,7 +12,6 @@ import {
   Globe,
   LayoutDashboard,
   Layers,
-  Network,
   PanelLeft,
   Search,
   Settings,
@@ -22,6 +21,7 @@ import { Button } from "@/components/ui/button"
 import { cn } from "@/lib/utils"
 import { useSidebarState } from "@/hooks/use-sidebar-state"
 import { useAuth } from "@/contexts/auth-context"
+import { usePermissions } from "@/hooks/use-permissions"
 
 function getUserInitials(user: any | null): string {
   if (!user) return "U"
@@ -53,7 +53,6 @@ const navGroups = [
       { icon: Globe, label: "Attack Surface", href: "/cubevision/easm" },
       { icon: Shield, label: "Brand Protection", href: "/cubevision/brand" },
       { icon: Search, label: "Threat Intelligence", href: "/cubevision/intel" },
-      { icon: Network, label: "Correlation", href: "/cubevision/correlation" },
       { icon: Bell, label: "Alerts Center", href: "/cubevision/alerts" },
     ],
   },
@@ -66,7 +65,7 @@ const navGroups = [
   },
   {
     title: "Settings",
-    items: [{ icon: Settings, label: "Settings", href: "/cubevision/settings" }],
+    items: [{ icon: Settings, label: "Settings", href: "/cubevision/settings", internalOnly: true }],
   },
 ]
 
@@ -75,6 +74,7 @@ export function CubeVisionSidebar() {
   const { open, toggle } = useSidebarState()
   const { user } = useAuth()
   const { theme } = useTheme()
+  const { isInternal } = usePermissions()
 
   const userInitials = useMemo(() => getUserInitials(user), [user])
   const userDisplayName = useMemo(() => {
@@ -134,7 +134,11 @@ export function CubeVisionSidebar() {
       </div>
 
       <nav className="flex-1 space-y-6 overflow-y-auto p-4 scrollbar-no-arrows">
-        {navGroups.map((group) => (
+        {navGroups.map((group) => {
+          const visibleItems = group.items.filter((item) => !("internalOnly" in item) || !item.internalOnly || isInternal)
+          if (visibleItems.length === 0) return null
+
+          return (
           <div key={group.title} className="space-y-2">
             <p
               className={cn(
@@ -145,7 +149,7 @@ export function CubeVisionSidebar() {
               {group.title}
             </p>
             <div className="space-y-1">
-              {group.items.map((item) => {
+              {visibleItems.map((item) => {
                 const Icon = item.icon
                 const isActive =
                   pathname === item.href ||
@@ -169,7 +173,8 @@ export function CubeVisionSidebar() {
               })}
             </div>
           </div>
-        ))}
+          )
+        })}
       </nav>
 
       <div className={cn("border-t border-sidebar-border", open ? "p-4" : "p-2")}>

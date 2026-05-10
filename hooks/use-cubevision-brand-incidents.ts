@@ -11,16 +11,29 @@ export type BrandIncidentType = string
 
 export type BrandIncident = {
   id: string
+  organizationId: string
+  organizationNumericId?: number
   entity: string
   type: BrandIncidentType
+  title: string
+  summary: string
+  url: string
   infrastructureProvider: string
   platform: string
+  platformSource: string
+  platformSourceLabel?: string
   platformIconUrl?: string
+  source: string
   severity: BrandIncidentSeverity
   status: BrandIncidentStatus
+  rawStatus: string
   detectedAt: string
+  added: string
+  modified: string
   indicator: string
   tags: string[]
+  screenshots: string[]
+  attachments: string[]
 }
 
 type UseCubeVisionBrandIncidentsInput = {
@@ -198,6 +211,11 @@ function normalizeStatus(value: unknown): BrandIncidentStatus {
   return "Awaiting Feedback"
 }
 
+function normalizeRawStatus(value: unknown): string {
+  const normalized = String(value || "").trim()
+  return normalized || "awaiting feedback"
+}
+
 function toTitleCaseLabel(value: string): string {
   return value
     .replace(/[_-]+/g, " ")
@@ -262,12 +280,31 @@ function resolvePlatform(threat: Record<string, unknown>, indicator: string): st
   return "Unknown Platform"
 }
 
+function resolvePlatformSource(threat: Record<string, unknown>): string {
+  return [threat.platformSource, threat.platform_source, threat.platform]
+    .map((value) => (typeof value === "string" ? value.trim() : ""))
+    .find(Boolean) ?? "unknown"
+}
+
+function resolvePlatformSourceLabel(threat: Record<string, unknown>): string | undefined {
+  return [threat.platformSourceLabel, threat.platform_source_label]
+    .map((value) => (typeof value === "string" ? value.trim() : ""))
+    .find(Boolean) || undefined
+}
+
 function resolvePlatformIconUrl(threat: Record<string, unknown>): string | undefined {
   const iconUrl = [threat.platformSourceIconUrl, threat.platform_source_icon_url]
     .map((value) => (typeof value === "string" ? value.trim() : ""))
     .find(Boolean)
 
   return iconUrl || undefined
+}
+
+function normalizeDetectionSource(value: unknown): string {
+  const source = typeof value === "string" ? value.trim() : ""
+  if (!source) return "CyberCube"
+  if (source === "Member" || source === "Member submitted" || source === "Member Submitted") return "Member Submitted"
+  return source
 }
 
 function normalizeTags(value: unknown): string[] {
@@ -279,6 +316,16 @@ function normalizeTags(value: unknown): string[] {
         .filter(Boolean),
     ),
   )
+}
+
+function normalizeUrlArray(...values: unknown[]): string[] {
+  return values
+    .flatMap((value) => {
+      if (Array.isArray(value)) return value
+      return [value]
+    })
+    .map((item) => (typeof item === "string" ? item.trim() : ""))
+    .filter((item) => item.startsWith("http://") || item.startsWith("https://"))
 }
 
 function getThreatId(threat: Record<string, unknown>, fallbackKey: string): string {
@@ -420,21 +467,41 @@ export function useCubeVisionBrandIncidents({
       const normalizedIncidents = results.flatMap((result) => result.items).map(({ threat, org, index }) => {
         const indicator = resolveThreatIndicator(threat)
         const detectedAt = getSafeDate(threat, "detectedAt", "firstSeen", "createdAt", "date", "discoveryDate")
+        const modifiedAt = getSafeDate(threat, "modifiedAt", "updatedAt", "lastSeen", "lastModified", "createdAt")
         const rawType = threat.type ?? threat.subType ?? threat.subtype ?? threat.category ?? threat.title ?? ""
+        const rawStatus = normalizeRawStatus(threat.threatStatus ?? threat.status)
         const incidentId = getThreatId(threat, `${org.id}-${index}`)
+        const summary =
+          [threat.description, threat.summary]
+            .map((value) => (typeof value === "string" ? value.trim() : ""))
+            .find(Boolean) ?? "No description available."
+        const url = indicator || (typeof threat.url === "string" ? threat.url : "")
 
         return {
           id: incidentId,
+          organizationId: org.id || String(org.numericId),
+          organizationNumericId: Number.isFinite(org.numericId) ? Number(org.numericId) : undefined,
           entity: org.name,
           type: normalizeIncidentType(rawType),
+          title: typeof threat.title === "string" && threat.title.trim() ? threat.title.trim() : normalizeIncidentType(rawType),
+          summary,
+          url,
           infrastructureProvider: getPlaceholderInfrastructureProvider(`${incidentId}-${indicator}-${org.id}`),
           platform: resolvePlatform(threat, indicator),
+          platformSource: resolvePlatformSource(threat),
+          platformSourceLabel: resolvePlatformSourceLabel(threat),
           platformIconUrl: resolvePlatformIconUrl(threat),
+          source: normalizeDetectionSource(threat.reportedBy),
           severity: normalizeSeverity(threat.severity),
-          status: normalizeStatus(threat.threatStatus ?? threat.status),
+          status: normalizeStatus(rawStatus),
+          rawStatus,
           detectedAt,
+          added: detectedAt,
+          modified: modifiedAt,
           indicator,
           tags: normalizeTags(threat.tags ?? threat.tag),
+          screenshots: normalizeUrlArray(threat.screenshot, threat.screenshots),
+          attachments: normalizeUrlArray(threat.attachment, threat.attachments),
         }
       })
 

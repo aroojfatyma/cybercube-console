@@ -7,7 +7,6 @@ import Image from "next/image"
 import { useTheme } from "next-themes"
 import { HomePageHeader } from "@/components/home-page-header"
 import { Button } from "@/components/ui/button"
-import { Badge } from "@/components/ui/badge"
 import {
   Tooltip,
   TooltipContent,
@@ -293,7 +292,11 @@ export default function LandingPage() {
                           mounted && theme === "cyber-light" ? "text-foreground" : "text-white"
                         )} />
                       </div>
-                      {product.comingSoon && <Badge variant="secondary">Coming soon</Badge>}
+                      {product.comingSoon && (
+                        <span className="flex h-8 w-8 items-center justify-center rounded-lg text-muted-foreground">
+                          <Lock className="h-4 w-4" />
+                        </span>
+                      )}
                       {showLock && (
                         <Tooltip>
                           <TooltipTrigger asChild>
@@ -333,7 +336,7 @@ export default function LandingPage() {
                       )
                     ) : (
                       <Button className="w-full" variant="outline" disabled>
-                        Coming soon
+                        <Lock className="h-4 w-4" />
                       </Button>
                     )}
                   </div>

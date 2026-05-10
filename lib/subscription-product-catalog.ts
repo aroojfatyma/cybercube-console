@@ -73,11 +73,9 @@ const CUBEVISION_MODULES: SubscriptionModule[] = [
   { key: "easm", label: "Attack Surface" },
   { key: "brand", label: "Brand Protection" },
   { key: "intel", label: "Threat Intelligence" },
-  { key: "correlation", label: "Correlation" },
   { key: "alerts", label: "Alerts Center" },
   { key: "kpis", label: "KPIs" },
   { key: "reports", label: "Reports" },
-  { key: "settings", label: "Settings" },
 ]
 
 export const subscriptionProductCatalog: SubscriptionProduct[] = [
