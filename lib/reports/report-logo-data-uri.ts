@@ -6,12 +6,26 @@ const TINY_PNG_DATA_URI =
   "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
 
 const PNG_CANDIDATES = ["cybercube-report-logo.png", "logo.png", "cyber-cube-logo.png"] as const
-/** Same file as CubeX reports in drp-be — console branding when no PNG is present. */
-const SVG_CANDIDATE = "cybercube-logo-console.svg" as const
+/** Full badge: correct print/PDF colors (#2d1f62 panel + gradients). Prefer over console wordmark. */
+const SVG_BADGE = "cybercube-logo.svg" as const
+/** Sidebar wordmark (white on transparent) — only when badge PNG/SVG are missing. */
+const SVG_CONSOLE = "cybercube-logo-console.svg" as const
+
+function readSvgDataUri(publicDir: string, filename: string): string | null {
+  try {
+    const svgPath = path.join(publicDir, filename)
+    if (!fs.existsSync(svgPath)) return null
+    const buf = fs.readFileSync(svgPath)
+    if (buf.length === 0) return null
+    return `data:image/svg+xml;base64,${buf.toString("base64")}`
+  } catch {
+    return null
+  }
+}
 
 /**
- * Data URI for PDF report cover logos. Checks `public/` for PNGs first, then
- * `cybercube-logo-console.svg` (matches CubeX / console branding).
+ * Data URI for PDF report cover logos. PNG overrides, then badge SVG (brand
+ * colors for print), then console wordmark SVG.
  */
 export function getReportLogoDataUri(): string {
   const publicDir = path.join(process.cwd(), "public")
@@ -28,16 +42,9 @@ export function getReportLogoDataUri(): string {
       //
     }
   }
-  try {
-    const svgPath = path.join(publicDir, SVG_CANDIDATE)
-    if (fs.existsSync(svgPath)) {
-      const buf = fs.readFileSync(svgPath)
-      if (buf.length > 0) {
-        return `data:image/svg+xml;base64,${buf.toString("base64")}`
-      }
-    }
-  } catch {
-    //
-  }
+  const badge = readSvgDataUri(publicDir, SVG_BADGE)
+  if (badge) return badge
+  const consoleSvg = readSvgDataUri(publicDir, SVG_CONSOLE)
+  if (consoleSvg) return consoleSvg
   return TINY_PNG_DATA_URI
 }

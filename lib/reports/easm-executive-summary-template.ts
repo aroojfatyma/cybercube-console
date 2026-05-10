@@ -102,15 +102,17 @@ export function buildEasmExecutiveSummaryHtml(data: EasmExecutiveSummaryTemplate
             position: relative; overflow: hidden; display: flex; flex-direction: column; justify-content: center;
             padding: 40px;
         }
+        /* No extra tint behind the logo: report badge SVG carries #2d1f62; a second
+           purple panel skewed colors vs PDFs that use cybercube-logo.svg alone. */
         .cover-logo-wrap {
           position: absolute; top: 40px; left: 40px; z-index: 11;
-          padding: 12px 16px;
-          background: linear-gradient(135deg, #160f39 0%, #2d2159 100%);
-          border-radius: 11px; line-height: 0;
+          padding: 0;
+          background: transparent;
+          border-radius: 12px; line-height: 0;
           -webkit-print-color-adjust: exact;
           print-color-adjust: exact;
         }
-        .cover-logo-wrap img { width: 260px; height: auto; display: block; vertical-align: top; }
+        .cover-logo-wrap img { width: 220px; height: auto; display: block; vertical-align: top; }
         .cover-decorations { position: absolute; top: 0; right: 0; width: 70%; height: 100%; pointer-events: none; }
         .cover-shape { position: absolute; }
         .cover-shape-1 {

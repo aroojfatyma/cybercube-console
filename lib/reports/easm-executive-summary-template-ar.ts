@@ -75,13 +75,13 @@ export function buildEasmExecutiveSummaryHtmlArabic(data: EasmExecutiveSummaryTe
         }
         .cover-logo-wrap {
           position: absolute; top: 40px; right: 40px; z-index: 11;
-          padding: 12px 16px;
-          background: linear-gradient(135deg, #160f39 0%, #2d2159 100%);
-          border-radius: 11px; line-height: 0;
+          padding: 0;
+          background: transparent;
+          border-radius: 12px; line-height: 0;
           -webkit-print-color-adjust: exact;
           print-color-adjust: exact;
         }
-        .cover-logo-wrap img { width: 260px; height: auto; display: block; vertical-align: top; }
+        .cover-logo-wrap img { width: 220px; height: auto; display: block; vertical-align: top; }
         .cover-decorations { position: absolute; top: 0; left: 0; width: 70%; height: 100%; pointer-events: none; transform: scaleX(-1); }
         .cover-shape { position: absolute; }
         .cover-shape-1 {
