@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
+import fs from "fs"
+import path from "path"
 import { htmlToPdfBuffer } from "@/lib/reports/html-to-pdf"
-import { getCubeSightReportLogoDataUri } from "@/lib/reports/report-logo-data-uri"
 import {
   buildEasmExecutiveSummaryHtml,
   type EasmExecutiveSummaryTemplateData,
@@ -41,6 +42,25 @@ type ReportBody = {
       other: number
     }
   }
+}
+
+function getLogoDataUri(): string {
+  const fallback =
+    "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
+  for (const name of ["cybercube-report-logo.png", "logo.png", "cyber-cube-logo.png"]) {
+    try {
+      const logoPath = path.join(process.cwd(), "public", name)
+      if (fs.existsSync(logoPath)) {
+        const buf = fs.readFileSync(logoPath)
+        if (buf.length > 0) {
+          return `data:image/png;base64,${buf.toString("base64")}`
+        }
+      }
+    } catch {
+      //
+    }
+  }
+  return fallback
 }
 
 function normalizeLanguage(language?: string): "en" | "ar" {
@@ -141,7 +161,7 @@ export async function POST(request: NextRequest) {
     })
 
     const templateData: EasmExecutiveSummaryTemplateData = {
-      logoDataUri: getCubeSightReportLogoDataUri(),
+      logoDataUri: getLogoDataUri(),
       orgName: orgName || "Organization",
       timeRangeLabel: localizedTimeRangeLabel,
       generatedDate: formatGeneratedDate(locale),
