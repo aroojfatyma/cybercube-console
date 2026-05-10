@@ -70,8 +70,10 @@ export function buildEasmExecutiveSummaryHtmlArabic(data: EasmExecutiveSummaryTe
         }
         .cover-page {
             width: 210mm; height: 297mm; background: linear-gradient(135deg, #f8f9fc 0%, #f0f1f7 100%);
-            position: relative; overflow: hidden; display: flex; flex-direction: column; justify-content: center;
+            position: relative; overflow: hidden; display: flex; flex-direction: column; justify-content: flex-start;
             padding: 40px;
+            padding-top: 128px;
+            box-sizing: border-box;
         }
         .cover-logo-wrap {
           position: absolute; top: 40px; right: 40px; z-index: 11;
@@ -106,7 +108,7 @@ export function buildEasmExecutiveSummaryHtmlArabic(data: EasmExecutiveSummaryTe
         .cover-dots { position: absolute; top: 260px; right: 200px; }
         .cover-dot-grid { display: grid; grid-template-columns: repeat(8, 1fr); gap: 10px; }
         .cover-dot { width: 5px; height: 5px; background: rgba(54, 39, 102, 0.15); border-radius: 50%; }
-        .cover-content { position: relative; z-index: 10; margin-top: 60px;}
+        .cover-content { position: relative; z-index: 10; margin-top: 0; text-align: right; max-width: 100%; }
         .cover-title {
             font-size: 52px; font-weight: 800; color: #160f39; line-height: 1.2; margin-bottom: 16px; letter-spacing: -1px;
             text-transform: uppercase;
@@ -118,9 +120,10 @@ export function buildEasmExecutiveSummaryHtmlArabic(data: EasmExecutiveSummaryTe
         .cover-footer {
             position: absolute; bottom: 30px; right: 40px; left: 40px; z-index: 10;
             display: flex; justify-content: space-between; align-items: center;
+            flex-direction: row-reverse;
         }
-        .cover-generated { font-size: 14px; color: #6B7280; font-weight: 600;}
-        .confidential { font-weight: 700; color: #9CA3AF; letter-spacing: 1px; }
+        .cover-generated { font-size: 14px; color: #160f39; font-weight: 700; }
+        .confidential { font-weight: 700; color: #9CA3AF; letter-spacing: 1px; text-transform: uppercase; font-size: 12px; }
         .page-header {
             display: flex; justify-content: space-between; align-items: center;
             margin-bottom: 24px; border-bottom: 2px solid #E5E7EB; padding-bottom: 12px;
