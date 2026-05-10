@@ -48,3 +48,14 @@ export function getReportLogoDataUri(): string {
   if (consoleSvg) return consoleSvg
   return TINY_PNG_DATA_URI
 }
+
+/**
+ * CubeSight EASM PDF cover: always use the rounded CYBER CUBE badge
+ * (`cybercube-logo.svg`) first so generic `public/*.png` files never replace it.
+ */
+export function getCubeSightReportLogoDataUri(): string {
+  const publicDir = path.join(process.cwd(), "public")
+  const badge = readSvgDataUri(publicDir, SVG_BADGE)
+  if (badge) return badge
+  return getReportLogoDataUri()
+}

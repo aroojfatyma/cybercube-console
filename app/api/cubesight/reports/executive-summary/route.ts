@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server"
 import { htmlToPdfBuffer } from "@/lib/reports/html-to-pdf"
-import { getReportLogoDataUri } from "@/lib/reports/report-logo-data-uri"
+import { getCubeSightReportLogoDataUri } from "@/lib/reports/report-logo-data-uri"
 import {
   buildEasmExecutiveSummaryHtml,
   type EasmExecutiveSummaryTemplateData,
@@ -141,7 +141,7 @@ export async function POST(request: NextRequest) {
     })
 
     const templateData: EasmExecutiveSummaryTemplateData = {
-      logoDataUri: getReportLogoDataUri(),
+      logoDataUri: getCubeSightReportLogoDataUri(),
       orgName: orgName || "Organization",
       timeRangeLabel: localizedTimeRangeLabel,
       generatedDate: formatGeneratedDate(locale),
