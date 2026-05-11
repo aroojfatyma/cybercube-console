@@ -149,7 +149,8 @@ function totalIssuesFromSeverity(counts: SeverityCounts): number {
 }
 
 /**
- * Risk profile data from GET /tprm/vendor-dashboard — same endpoint and org scope as the TPRM (vendor risk) page.
+ * Risk profile data from GET /tprm/dashboard (client-org aggregates). The TPRM vendor risk page uses
+ * `/tprm/vendor-dashboard` instead; org selection rules here match that page for scope only.
  * Uses the CubeSight timeline for startDate/endDate when calling the API.
  */
 export function useRiskProfileData(): {
@@ -161,7 +162,7 @@ export function useRiskProfileData(): {
   topRisks: TopRisk[]
   categoryDistribution: CategoryItem[]
   riskMatrix: RiskMatrixData
-  /** TPRM `overallSecurityScore` (rounded 0–100); `null` when API has no score — same as TPRM portfolio card. */
+  /** `overallSecurityScore` from `/tprm/dashboard` (rounded 0–100); `null` when API has no score. */
   postureScore: number | null
 } {
   const {
@@ -199,7 +200,7 @@ export function useRiskProfileData(): {
     }
     setLoading(true)
     try {
-      const res = await apiClient.getTprmVendorDashboard(scopeIdsForApi, undefined, {
+      const res = await apiClient.getTprmDashboard(scopeIdsForApi, undefined, {
         startDate,
         endDate,
       })
