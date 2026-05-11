@@ -1,6 +1,6 @@
 "use client"
 
-import { useCallback, useEffect, useMemo, useState } from "react"
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react"
 import { useRouter } from "next/navigation"
 import { usePermissions } from "@/hooks/use-permissions"
 import { Badge } from "@/components/ui/badge"
@@ -35,9 +35,36 @@ type TagInventoryItem = {
   platform: TagPlatform | string
   status: TagStatus | string
   color?: string | null
+  category?: string | null
+  tagCategory?: string | null
+  tag_category?: string | null
   createdAt?: string
   updatedAt?: string
 }
+
+type TagCategoryItem = {
+  category: string
+  normalizedCategory?: string
+  tagCount: number
+}
+
+type CustomCategoryItem = {
+  category: string
+}
+
+type CategoryRow = {
+  category: string
+  tagCount: number
+  isLocal: boolean
+}
+
+type PendingCategoryDelete = {
+  category: string
+  relatedTagCount: number
+  message?: string
+}
+
+const categoryStorageKey = "tag-inventory.categories.v1"
 
 const colorPalette = [
   { name: "Red", value: "#ef4444" },
@@ -83,22 +110,40 @@ const formatDate = (value?: string) => {
   return date.toLocaleString()
 }
 
+const getTagCategory = (tag: TagInventoryItem) => {
+  return (tag.category ?? tag.tagCategory ?? tag.tag_category ?? "").trim()
+}
+
+const normalizeCategoryInput = (value: string) => value.trim().replace(/\s+/g, " ")
+
 export default function TagInventoryPage() {
   const router = useRouter()
   const { canSeeTagInventory } = usePermissions()
 
   const [tags, setTags] = useState<TagInventoryItem[]>([])
+  const [categories, setCategories] = useState<TagCategoryItem[]>([])
   const [isLoading, setIsLoading] = useState(false)
+  const [isLoadingCategories, setIsLoadingCategories] = useState(false)
   const [isSubmitting, setIsSubmitting] = useState(false)
+  const [isCategoryActionSubmitting, setIsCategoryActionSubmitting] = useState(false)
   const [isDialogOpen, setIsDialogOpen] = useState(false)
+  const [isCategoryDialogOpen, setIsCategoryDialogOpen] = useState(false)
   const [activeActionTagId, setActiveActionTagId] = useState<string | number | null>(null)
   const [editingTag, setEditingTag] = useState<TagInventoryItem | null>(null)
+  const [editingCategory, setEditingCategory] = useState<CategoryRow | null>(null)
+  const [editingCategoryName, setEditingCategoryName] = useState("")
+  const [pendingCategoryDelete, setPendingCategoryDelete] = useState<PendingCategoryDelete | null>(null)
 
   const [search, setSearch] = useState("")
   const [platformFilter, setPlatformFilter] = useState<"ALL" | TagPlatform>("ALL")
   const [statusFilter, setStatusFilter] = useState<"ALL" | TagStatus>("ALL")
+  const [categoryFilter, setCategoryFilter] = useState("ALL")
   const [formName, setFormName] = useState("")
   const [formDescription, setFormDescription] = useState("")
+  const [formCategory, setFormCategory] = useState("")
+  const [newCategoryName, setNewCategoryName] = useState("")
+  const [customCategories, setCustomCategories] = useState<CustomCategoryItem[]>([])
+  const [hasLoadedCategories, setHasLoadedCategories] = useState(false)
   const [selectedColor, setSelectedColor] = useState(defaultColor)
   const [selectedPlatform, setSelectedPlatform] = useState<TagPlatform>("CUBEX")
 
@@ -108,10 +153,62 @@ export default function TagInventoryPage() {
     }
   }, [canSeeTagInventory, router])
 
+  useEffect(() => {
+    try {
+      const raw = window.localStorage.getItem(categoryStorageKey)
+      if (!raw) return
+
+      const parsed = JSON.parse(raw)
+      if (!Array.isArray(parsed)) return
+
+      const entries: Array<[string, CustomCategoryItem]> = parsed.flatMap((item): Array<[string, CustomCategoryItem]> => {
+        if (typeof item === "string") {
+          const category = normalizeCategoryInput(item)
+          return category ? [[category.toLowerCase(), { category }]] : []
+        }
+
+        const category = normalizeCategoryInput(String(item?.category || ""))
+        if (!category) return []
+
+        return [[category.toLowerCase(), { category }]]
+      })
+
+      setCustomCategories(
+        Array.from(new Map(entries).values()).sort((a, b) => a.category.localeCompare(b.category)),
+      )
+    } catch {
+      setCustomCategories([])
+    } finally {
+      setHasLoadedCategories(true)
+    }
+  }, [])
+
+  useEffect(() => {
+    if (!hasLoadedCategories) return
+
+    try {
+      window.localStorage.setItem(categoryStorageKey, JSON.stringify(customCategories))
+    } catch {
+      // Ignore local storage write failures; existing tag categories still populate the list.
+    }
+  }, [customCategories, hasLoadedCategories])
+
   const fetchTags = useCallback(async () => {
     setIsLoading(true)
     try {
-      const response = await apiClient.get<TagInventoryItem[]>("/tag-inventory", undefined, true)
+      const params = new URLSearchParams()
+      if (platformFilter !== "ALL") {
+        params.set("platform", platformFilter)
+      }
+      if (categoryFilter !== "ALL") {
+        params.set("category", categoryFilter)
+      }
+      const query = params.toString()
+      const response = await apiClient.get<TagInventoryItem[]>(
+        query ? `/tag-inventory?${query}` : "/tag-inventory",
+        undefined,
+        true,
+      )
       if (response.error) {
         toast.error(response.error || "Failed to load tags")
         setTags([])
@@ -126,16 +223,46 @@ export default function TagInventoryPage() {
     } finally {
       setIsLoading(false)
     }
+  }, [categoryFilter, platformFilter])
+
+  const fetchCategories = useCallback(async () => {
+    setIsLoadingCategories(true)
+    try {
+      const response = await apiClient.get<TagCategoryItem[]>("/tag-inventory/categories", undefined, true)
+      if (response.error) {
+        toast.error(response.error || "Failed to load categories")
+        setCategories([])
+        return
+      }
+
+      const data = extractArrayData(response)
+      setCategories(
+        data
+          .map((item) => ({
+            category: normalizeCategoryInput(String(item.category || "")),
+            normalizedCategory: item.normalizedCategory,
+            tagCount: Number(item.tagCount) || 0,
+          }))
+          .filter((item) => item.category.length > 0),
+      )
+    } catch (error: any) {
+      toast.error(error?.message || "Failed to load categories")
+      setCategories([])
+    } finally {
+      setIsLoadingCategories(false)
+    }
   }, [])
 
   useEffect(() => {
     if (!canSeeTagInventory) return
     void fetchTags()
-  }, [canSeeTagInventory, fetchTags])
+    void fetchCategories()
+  }, [canSeeTagInventory, fetchCategories, fetchTags])
 
   const resetForm = useCallback(() => {
     setFormName("")
     setFormDescription("")
+    setFormCategory("")
     setSelectedColor(defaultColor)
     setSelectedPlatform("CUBEX")
     setEditingTag(null)
@@ -150,6 +277,7 @@ export default function TagInventoryPage() {
     setEditingTag(tag)
     setFormName(tag.name ?? "")
     setFormDescription(tag.description ?? "")
+    setFormCategory(getTagCategory(tag))
     setSelectedColor(tag.color || defaultColor)
     setSelectedPlatform(normalizePlatform(tag.platform))
     setIsDialogOpen(true)
@@ -167,12 +295,24 @@ export default function TagInventoryPage() {
       return
     }
 
+    const category = formCategory.trim()
+    if (!category) {
+      toast.error("Tag category is required")
+      return
+    }
+
+    if (!formCategoryOptions.some((option) => option.toLowerCase() === category.toLowerCase())) {
+      toast.error("Select a category from the category list")
+      return
+    }
+
     setIsSubmitting(true)
     try {
       const payload = {
         name,
         description: formDescription.trim() || undefined,
         platform: selectedPlatform,
+        category,
         color: selectedColor,
       }
 
@@ -243,14 +383,17 @@ export default function TagInventoryPage() {
     return tags.filter((tag) => {
       const normalizedPlatform = normalizePlatform(tag.platform)
       const normalizedStatus = normalizeStatus(tag.status)
+      const category = getTagCategory(tag)
 
       if (platformFilter !== "ALL" && normalizedPlatform !== platformFilter) return false
       if (statusFilter !== "ALL" && normalizedStatus !== statusFilter) return false
+      if (categoryFilter !== "ALL" && category !== categoryFilter) return false
 
       if (!query) return true
       return [
         tag.name,
         tag.description || "",
+        category,
         String(tag.id),
         tag.platform,
         tag.status,
@@ -259,14 +402,246 @@ export default function TagInventoryPage() {
         .toLowerCase()
         .includes(query)
     })
-  }, [search, tags, platformFilter, statusFilter])
+  }, [search, tags, platformFilter, statusFilter, categoryFilter])
+
+  const tagCategoryUsageCounts = useMemo(() => {
+    const counts = new Map<string, number>()
+    tags.forEach((tag) => {
+      const category = getTagCategory(tag)
+      if (!category) return
+      const key = category.toLowerCase()
+      counts.set(key, (counts.get(key) ?? 0) + 1)
+    })
+    return counts
+  }, [tags])
+
+  const categoryRows = useMemo<CategoryRow[]>(() => {
+    const rows = new Map<string, CategoryRow>()
+
+    categories.forEach((item) => {
+      const category = normalizeCategoryInput(item.category)
+      if (!category) return
+
+      const key = category.toLowerCase()
+      rows.set(key, {
+        category,
+        tagCount: Number(item.tagCount) || tagCategoryUsageCounts.get(key) || 0,
+        isLocal: false,
+      })
+    })
+
+    customCategories.forEach((item) => {
+      const category = normalizeCategoryInput(item.category)
+      if (!category) return
+
+      const key = category.toLowerCase()
+      if (rows.has(key)) return
+
+      rows.set(key, {
+        category,
+        tagCount: tagCategoryUsageCounts.get(key) ?? 0,
+        isLocal: true,
+      })
+    })
+
+    tags.forEach((tag) => {
+      const category = getTagCategory(tag)
+      if (!category) return
+
+      const key = category.toLowerCase()
+      if (rows.has(key)) return
+
+      rows.set(key, {
+        category,
+        tagCount: tagCategoryUsageCounts.get(key) ?? 0,
+        isLocal: false,
+      })
+    })
+
+    return Array.from(rows.values()).sort((a, b) => a.category.localeCompare(b.category))
+  }, [categories, customCategories, tagCategoryUsageCounts, tags])
+
+  const categoryOptions = useMemo(() => {
+    const values = new Set(categoryRows.map((row) => row.category))
+    if (categoryFilter !== "ALL") {
+      values.add(categoryFilter)
+    }
+    return Array.from(values).sort((a, b) => a.localeCompare(b))
+  }, [categoryFilter, categoryRows])
+
+  const formCategoryOptions = useMemo(() => categoryRows.map((row) => row.category), [categoryRows])
+
+  const handleAddCategory = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+
+    const category = normalizeCategoryInput(newCategoryName)
+    if (!category) {
+      toast.error("Category name is required")
+      return
+    }
+
+    if (categoryRows.some((row) => row.category.toLowerCase() === category.toLowerCase())) {
+      toast.error("Category already exists")
+      return
+    }
+
+    setCustomCategories((prev) =>
+      [...prev, { category }].sort((a, b) => a.category.localeCompare(b.category)),
+    )
+    setNewCategoryName("")
+    toast.success("Category added")
+  }
+
+  const handleStartEditCategory = (row: CategoryRow) => {
+    setEditingCategory(row)
+    setEditingCategoryName(row.category)
+  }
+
+  const handleCancelEditCategory = () => {
+    setEditingCategory(null)
+    setEditingCategoryName("")
+  }
+
+  const handleSaveCategoryEdit = async () => {
+    if (!editingCategory) return
+
+    const nextCategory = normalizeCategoryInput(editingCategoryName)
+    if (!nextCategory) {
+      toast.error("Category name is required")
+      return
+    }
+
+    const isDuplicate = categoryRows.some(
+      (row) =>
+        row.category.toLowerCase() === nextCategory.toLowerCase() &&
+        row.category.toLowerCase() !== editingCategory.category.toLowerCase(),
+    )
+    if (isDuplicate) {
+      toast.error("Category already exists")
+      return
+    }
+
+    setIsCategoryActionSubmitting(true)
+    try {
+      if (editingCategory.isLocal && editingCategory.tagCount === 0) {
+        setCustomCategories((prev) =>
+          prev
+            .map((item) =>
+              item.category.toLowerCase() === editingCategory.category.toLowerCase()
+                ? { ...item, category: nextCategory }
+                : item,
+            )
+            .sort((a, b) => a.category.localeCompare(b.category)),
+        )
+      } else {
+        const response = await apiClient.patch(
+          `/tag-inventory/categories/${encodeURIComponent(editingCategory.category)}`,
+          {
+            category: nextCategory,
+          },
+          undefined,
+          true,
+        )
+
+        if (response.error) {
+          toast.error(response.error || "Failed to update category")
+          return
+        }
+
+        setCustomCategories((prev) =>
+          prev.filter(
+            (item) =>
+              !(
+                item.category.toLowerCase() === editingCategory.category.toLowerCase() ||
+                item.category.toLowerCase() === nextCategory.toLowerCase()
+              ),
+          ),
+        )
+        await fetchTags()
+        await fetchCategories()
+      }
+
+      if (formCategory === editingCategory.category) {
+        setFormCategory(nextCategory)
+      }
+      if (categoryFilter === editingCategory.category) {
+        setCategoryFilter(nextCategory)
+      }
+
+      toast.success("Category updated")
+      handleCancelEditCategory()
+    } catch (error: any) {
+      toast.error(error?.message || "Failed to update category")
+    } finally {
+      setIsCategoryActionSubmitting(false)
+    }
+  }
+
+  const removeLocalCategory = (row: CategoryRow) => {
+    setCustomCategories((prev) =>
+      prev.filter((item) => item.category.toLowerCase() !== row.category.toLowerCase()),
+    )
+    if (formCategory === row.category) {
+      setFormCategory("")
+    }
+    if (categoryFilter === row.category) {
+      setCategoryFilter("ALL")
+    }
+  }
+
+  const handleDeleteCategory = async (row: CategoryRow, force = false) => {
+    if (row.isLocal && row.tagCount === 0) {
+      removeLocalCategory(row)
+      toast.success("Category removed")
+      return
+    }
+
+    setIsCategoryActionSubmitting(true)
+    try {
+      const params = new URLSearchParams()
+      if (force) {
+        params.set("force", "true")
+      }
+      const query = params.toString()
+
+      const response = await apiClient.delete<any>(
+        `/tag-inventory/categories/${encodeURIComponent(row.category)}${query ? `?${query}` : ""}`,
+        undefined,
+        true,
+      )
+
+      if (response.status === 409 || response.data?.warning) {
+        setPendingCategoryDelete({
+          category: row.category,
+          relatedTagCount: Number(response.data?.relatedTagCount) || row.tagCount,
+          message: response.data?.message,
+        })
+        return
+      }
+
+      if (response.error) {
+        toast.error(response.error || "Failed to delete category")
+        return
+      }
+
+      removeLocalCategory(row)
+      await fetchTags()
+      await fetchCategories()
+      toast.success("Category deleted")
+      setPendingCategoryDelete(null)
+    } catch (error: any) {
+      toast.error(error?.message || "Failed to delete category")
+    } finally {
+      setIsCategoryActionSubmitting(false)
+    }
+  }
 
   if (!canSeeTagInventory) {
     return null
   }
 
   return (
-    <div className="mx-auto w-full max-w-[1400px] space-y-6">
+    <div className="w-full max-w-none space-y-6">
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
           <h1 className="text-3xl font-bold">Tag Inventory</h1>
@@ -275,6 +650,195 @@ export default function TagInventoryPage() {
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          <Dialog
+            open={isCategoryDialogOpen}
+            onOpenChange={(open) => {
+              setIsCategoryDialogOpen(open)
+              if (!open) setNewCategoryName("")
+            }}
+          >
+            <Button variant="outline" onClick={() => setIsCategoryDialogOpen(true)}>
+              <Plus className="mr-2 h-4 w-4" />
+              Tag Categories
+            </Button>
+            <DialogContent className="w-[90vw] max-w-[720px] gap-0 overflow-hidden p-0 sm:max-w-[720px]">
+              <DialogHeader className="border-b border-border/60 px-6 pb-3 pt-5">
+                <DialogTitle>Tag Categories</DialogTitle>
+                <DialogDescription>
+                  Manage the category list used by the Create Tag form.
+                </DialogDescription>
+              </DialogHeader>
+              <div className="space-y-4 px-6 py-4">
+                <form className="flex flex-col gap-2 sm:flex-row" onSubmit={handleAddCategory}>
+                  <Input
+                    value={newCategoryName}
+                    onChange={(event) => setNewCategoryName(event.target.value)}
+                    placeholder="Add category name"
+                    className="sm:max-w-sm"
+                  />
+                  <Button type="submit" className="sm:w-fit">
+                    <Plus className="mr-2 h-4 w-4" />
+                    Add Category
+                  </Button>
+                </form>
+
+                <Card className="border border-border/70 bg-muted/[0.18] shadow-sm">
+                  <CardContent className="p-0">
+                    <Table>
+                      <TableHeader>
+                        <TableRow>
+                          <TableHead className="pl-4">Category</TableHead>
+                          <TableHead>Usage</TableHead>
+                          <TableHead className="text-right">Actions</TableHead>
+                        </TableRow>
+                      </TableHeader>
+                      <TableBody>
+                        {isLoadingCategories ? (
+                          <TableRow>
+                            <TableCell colSpan={3} className="py-8 text-center text-sm text-muted-foreground">
+                              <div className="flex items-center justify-center gap-2">
+                                <Loader2 className="h-4 w-4 animate-spin" />
+                                Loading categories...
+                              </div>
+                            </TableCell>
+                          </TableRow>
+                        ) : categoryRows.length === 0 ? (
+                          <TableRow>
+                            <TableCell colSpan={3} className="py-8 text-center text-sm text-muted-foreground">
+                              No categories yet. Add one to create tags.
+                            </TableCell>
+                          </TableRow>
+                        ) : (
+                          categoryRows.map((row) => {
+                            const usageCount = row.tagCount
+                            const isEditing = editingCategory?.category.toLowerCase() === row.category.toLowerCase()
+
+                            return (
+                              <TableRow key={row.category}>
+                                <TableCell className="pl-4 font-medium">
+                                  {isEditing ? (
+                                    <Input
+                                      value={editingCategoryName}
+                                      onChange={(event) => setEditingCategoryName(event.target.value)}
+                                      className="h-8 max-w-[240px]"
+                                    />
+                                  ) : (
+                                    row.category
+                                  )}
+                                </TableCell>
+                                <TableCell>
+                                  <Badge
+                                    variant={usageCount > 0 ? "secondary" : "outline"}
+                                    className={
+                                      usageCount > 0
+                                        ? "bg-primary/10 text-primary"
+                                        : "border-border/70 bg-muted/30"
+                                    }
+                                  >
+                                    {usageCount === 1 ? "1 tag" : `${usageCount} tags`}
+                                  </Badge>
+                                </TableCell>
+                                <TableCell className="text-right">
+                                  {isEditing ? (
+                                    <div className="flex justify-end gap-2">
+                                      <Button
+                                        variant="ghost"
+                                        size="sm"
+                                        onClick={() => void handleSaveCategoryEdit()}
+                                        disabled={isCategoryActionSubmitting}
+                                      >
+                                        Save
+                                      </Button>
+                                      <Button
+                                        variant="ghost"
+                                        size="sm"
+                                        onClick={handleCancelEditCategory}
+                                        disabled={isCategoryActionSubmitting}
+                                      >
+                                        Cancel
+                                      </Button>
+                                    </div>
+                                  ) : (
+                                    <div className="flex justify-end gap-2">
+                                      <Button
+                                        variant="ghost"
+                                        size="sm"
+                                        onClick={() => handleStartEditCategory(row)}
+                                        disabled={isCategoryActionSubmitting}
+                                      >
+                                        Edit
+                                      </Button>
+                                      <Button
+                                        variant="ghost"
+                                        size="sm"
+                                        onClick={() => void handleDeleteCategory(row)}
+                                        disabled={isCategoryActionSubmitting}
+                                      >
+                                        Delete
+                                      </Button>
+                                    </div>
+                                  )}
+                                </TableCell>
+                              </TableRow>
+                            )
+                          })
+                        )}
+                      </TableBody>
+                    </Table>
+                  </CardContent>
+                </Card>
+              </div>
+            </DialogContent>
+          </Dialog>
+
+          <Dialog
+            open={pendingCategoryDelete != null}
+            onOpenChange={(open) => {
+              if (!open) setPendingCategoryDelete(null)
+            }}
+          >
+            <DialogContent className="w-[90vw] max-w-[520px]">
+              <DialogHeader>
+                <DialogTitle>Delete Tag Category?</DialogTitle>
+                <DialogDescription>
+                  {pendingCategoryDelete?.message ||
+                    "This tag category is assigned to existing tags. Confirm deletion to clear it from those tags."}
+                </DialogDescription>
+              </DialogHeader>
+              <div className="rounded-xl border border-border/70 bg-muted/20 p-3 text-sm">
+                <p className="font-semibold">{pendingCategoryDelete?.category}</p>
+                <p className="mt-1 text-muted-foreground">
+                  {pendingCategoryDelete?.relatedTagCount === 1
+                    ? "This will clear the category from 1 tag."
+                    : `This will clear the category from ${pendingCategoryDelete?.relatedTagCount ?? 0} tags.`}
+                </p>
+              </div>
+              <div className="flex justify-end gap-2">
+                <Button variant="outline" onClick={() => setPendingCategoryDelete(null)}>
+                  Cancel
+                </Button>
+                <Button
+                  variant="destructive"
+                  onClick={() => {
+                    if (!pendingCategoryDelete) return
+                    void handleDeleteCategory(
+                      {
+                        category: pendingCategoryDelete.category,
+                        tagCount: pendingCategoryDelete.relatedTagCount,
+                        isLocal: false,
+                      },
+                      true,
+                    )
+                  }}
+                  disabled={isCategoryActionSubmitting}
+                >
+                  {isCategoryActionSubmitting ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
+                  Confirm Delete
+                </Button>
+              </div>
+            </DialogContent>
+          </Dialog>
+
           <Dialog
             open={isDialogOpen}
             onOpenChange={(open) => {
@@ -320,6 +884,26 @@ export default function TagInventoryPage() {
                           onChange={(event) => setFormDescription(event.target.value)}
                         />
                       </div>
+                      <div className="space-y-1.5">
+                        <label className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                          Tag Category
+                        </label>
+                        <Select value={formCategory} onValueChange={setFormCategory} disabled={formCategoryOptions.length === 0}>
+                          <SelectTrigger className="h-9 w-full">
+                            <SelectValue placeholder="Select category" />
+                          </SelectTrigger>
+                          <SelectContent>
+                            {formCategoryOptions.map((category) => (
+                              <SelectItem key={category} value={category}>
+                                {category}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                        <p className="text-[11px] text-muted-foreground">
+                          Create categories from the Tag Categories section before assigning them to tags.
+                        </p>
+                      </div>
                       <div className="space-y-2 pt-1">
                         <label className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Color</label>
                         <div className="grid grid-cols-4 gap-2">
@@ -356,7 +940,10 @@ export default function TagInventoryPage() {
                     <CardContent className="space-y-3 px-4 pb-3 pt-0">
                       <RadioGroup
                         value={selectedPlatform}
-                        onValueChange={(value) => setSelectedPlatform(value as TagPlatform)}
+                        onValueChange={(value) => {
+                          setSelectedPlatform(value as TagPlatform)
+                          setFormCategory("")
+                        }}
                         className="grid gap-2"
                       >
                         {[
@@ -385,7 +972,7 @@ export default function TagInventoryPage() {
                       Cancel
                     </Button>
                   </DialogClose>
-                  <Button onClick={handleSaveTag} disabled={isSubmitting}>
+                  <Button onClick={handleSaveTag} disabled={isSubmitting || formCategoryOptions.length === 0}>
                     {isSubmitting ? (
                       <>
                         <Loader2 className="mr-2 h-4 w-4 animate-spin" />
@@ -406,13 +993,13 @@ export default function TagInventoryPage() {
         </div>
       </div>
 
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border/70 bg-card/60 p-4">
-        <div className="relative w-full max-w-lg">
+      <div className="flex flex-wrap items-center gap-3 rounded-xl border border-border/70 bg-card/60 p-4">
+        <div className="relative w-full sm:w-[360px] lg:w-[420px]">
           <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
           <Input
             value={search}
             onChange={(event) => setSearch(event.target.value)}
-            placeholder="Search by name, id, description, platform, or status..."
+            placeholder="Search by name, id, description, category, platform, or status..."
             className="pl-9"
           />
         </div>
@@ -438,18 +1025,32 @@ export default function TagInventoryPage() {
               <SelectItem value="DELETED">Deleted</SelectItem>
             </SelectContent>
           </Select>
+          <Select value={categoryFilter} onValueChange={setCategoryFilter}>
+            <SelectTrigger className="w-[190px]">
+              <SelectValue placeholder="Category" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="ALL">All Categories</SelectItem>
+              {categoryOptions.map((category) => (
+                <SelectItem key={category} value={category}>
+                  {category}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
         </div>
-        <div className="text-xs text-muted-foreground">{filteredTags.length} tags</div>
+        <div className="ml-auto text-xs text-muted-foreground">{filteredTags.length} tags</div>
       </div>
 
       <Card className="border border-border/70 bg-card/70 shadow-sm">
-        <CardContent className="p-0">
-          <Table>
+        <CardContent className="overflow-x-auto p-0">
+          <Table className="min-w-[1180px]">
             <TableHeader>
               <TableRow>
                 <TableHead className="pl-6">Tag</TableHead>
                 <TableHead>Tag ID</TableHead>
                 <TableHead>Platform</TableHead>
+                <TableHead>Category</TableHead>
                 <TableHead className="w-[360px]">Description</TableHead>
                 <TableHead>Status</TableHead>
                 <TableHead>Updated</TableHead>
@@ -459,7 +1060,7 @@ export default function TagInventoryPage() {
             <TableBody>
               {isLoading ? (
                 <TableRow>
-                  <TableCell colSpan={7} className="py-10 text-center text-muted-foreground">
+                  <TableCell colSpan={8} className="py-10 text-center text-muted-foreground">
                     <div className="flex items-center justify-center gap-2">
                       <Loader2 className="h-4 w-4 animate-spin" />
                       Loading tags...
@@ -468,7 +1069,7 @@ export default function TagInventoryPage() {
                 </TableRow>
               ) : filteredTags.length === 0 ? (
                 <TableRow>
-                  <TableCell colSpan={7} className="py-10 text-center text-muted-foreground">
+                  <TableCell colSpan={8} className="py-10 text-center text-muted-foreground">
                     No tags found.
                   </TableCell>
                 </TableRow>
@@ -476,6 +1077,7 @@ export default function TagInventoryPage() {
                 filteredTags.map((tag) => {
                   const status = normalizeStatus(tag.status)
                   const isBusy = activeActionTagId === tag.id
+                  const category = getTagCategory(tag)
 
                   return (
                     <TableRow key={tag.id} className="text-sm">
@@ -490,6 +1092,15 @@ export default function TagInventoryPage() {
                         <Badge variant="outline" className="border border-border/70 bg-muted/30">
                           {platformLabel(tag.platform)}
                         </Badge>
+                      </TableCell>
+                      <TableCell>
+                        {category ? (
+                          <Badge variant="secondary" className="bg-primary/10 text-primary">
+                            {category}
+                          </Badge>
+                        ) : (
+                          <span className="text-muted-foreground">Uncategorized</span>
+                        )}
                       </TableCell>
                       <TableCell className="max-w-[360px]">
                         {tag.description?.trim() ? (
