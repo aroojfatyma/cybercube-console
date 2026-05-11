@@ -104,6 +104,15 @@ const timeFrameQuickOptions: Array<{ value: CubeSightDateFilterMode; label: stri
   { value: "custom", label: "Custom" },
 ]
 
+const timeFrameTrendLabels: Record<CubeSightDateFilterMode, string> = {
+  last24: "vs selected 24H",
+  last7: "vs selected 7D",
+  last30: "vs selected 30D",
+  last90: "vs selected 90D",
+  last365: "vs selected 1Y",
+  custom: "vs custom range",
+}
+
 const severityOrder = ["Critical", "High", "Medium", "Low", "Informational"] as const
 const severityColors: Record<(typeof severityOrder)[number], string> = {
   Critical: "bg-destructive",
@@ -193,7 +202,7 @@ const getStatus = (loading: boolean, error: string | null | undefined, hasData: 
   return hasData ? "live" : "empty"
 }
 
-function getTrend(current: number, previous: number, label = "vs last 30 days"): ProductCard["trend"] {
+function getTrend(current: number, previous: number, label = "vs selected range"): ProductCard["trend"] {
   if (!Number.isFinite(current) || !Number.isFinite(previous)) {
     return { value: "0%", direction: "flat", label }
   }
@@ -1191,6 +1200,8 @@ function DashboardContent() {
     endDate: dashboardTimeFrame.endDate,
   })
   const { refetch: refetchLeakCounts } = leakCounts
+  const breachRecordCounts = useLeakCounts()
+  const { refetch: refetchBreachRecordCounts } = breachRecordCounts
   const [landscapeData, setLandscapeData] = useState<LandscapeData | null>(null)
   const [landscapeLoading, setLandscapeLoading] = useState(true)
   const [landscapeError, setLandscapeError] = useState<string | null>(null)
@@ -1233,19 +1244,20 @@ function DashboardContent() {
         refetchDashboard(),
         refetchIncidents(),
         refetchLeakCounts(),
+        refetchBreachRecordCounts(),
         loadLandscape(),
       ])
       setLastUpdatedAt(new Date())
     } finally {
       setIsRefreshing(false)
     }
-  }, [loadLandscape, refetchDashboard, refetchIncidents, refetchLeakCounts])
+  }, [loadLandscape, refetchBreachRecordCounts, refetchDashboard, refetchIncidents, refetchLeakCounts])
 
   useEffect(() => {
-    if (!dashboardLoading && !incidentsLoading && !leakCounts.isLoading && !landscapeLoading) {
+    if (!dashboardLoading && !incidentsLoading && !leakCounts.isLoading && !breachRecordCounts.isLoading && !landscapeLoading) {
       setLastUpdatedAt(new Date())
     }
-  }, [dashboardLoading, incidentsLoading, leakCounts.isLoading, landscapeLoading])
+  }, [breachRecordCounts.isLoading, dashboardLoading, incidentsLoading, leakCounts.isLoading, landscapeLoading])
 
   const selectedOrganizationLabel = useMemo(() => {
     if (selectedOrganizations.length === 0) return "All organizations"
@@ -1290,9 +1302,9 @@ function DashboardContent() {
   const incidentTypeCounts = aggregateBy(cubexDashboardIncidents, (incident) => incident.type)
   const incidentStatusCounts = aggregateBy(cubexDashboardIncidents, (incident) => incident.status)
   const cubexStatus = getStatus(incidentsLoading, incidentsError, cubexDashboardIncidents.length > 0)
-  const breachedCredentialsTotal = leakCounts.data?.breachedCredentials ?? 0
+  const breachedCredentialsTotal = breachRecordCounts.data?.breachedCredentials ?? 0
   const leakTotal =
-    breachedCredentialsTotal +
+    (leakCounts.data?.breachedCredentials ?? 0) +
     (leakCounts.data?.cardLeaks ?? 0) +
     (leakCounts.data?.infostealer ?? 0)
   const leakStatus = getStatus(leakCounts.isLoading, leakCounts.error, leakTotal > 0)
@@ -1301,20 +1313,20 @@ function DashboardContent() {
   const totalThreatClaims = landscapeData?.stats.totalClaims ?? 0
   const landscapeStatus = getStatus(landscapeLoading, landscapeError, totalThreatClaims > 0)
   const cubeSightChartPoints = dashboardData.keyMetrics.issueCountByDay.map((point) => point.count)
+  const selectedTrendLabel = timeFrameTrendLabels[dateFilterMode]
   const cubeXTrend = useMemo(() => {
-    const now = Date.now()
-    const thirtyDaysMs = 30 * 24 * 60 * 60 * 1000
+    const midpoint = dashboardTimeFrame.fromMs + (dashboardTimeFrame.toMs - dashboardTimeFrame.fromMs) / 2
     const current = cubexDashboardIncidents.filter((incident) => {
       const added = new Date(incident.added).getTime()
-      return Number.isFinite(added) && added >= now - thirtyDaysMs
+      return Number.isFinite(added) && added >= midpoint && added <= dashboardTimeFrame.toMs
     }).length
     const previous = cubexDashboardIncidents.filter((incident) => {
       const added = new Date(incident.added).getTime()
-      return Number.isFinite(added) && added < now - thirtyDaysMs && added >= now - thirtyDaysMs * 2
+      return Number.isFinite(added) && added >= dashboardTimeFrame.fromMs && added < midpoint
     }).length
 
-    return getTrend(current, previous)
-  }, [cubexDashboardIncidents])
+    return getTrend(current, previous, selectedTrendLabel)
+  }, [cubexDashboardIncidents, dashboardTimeFrame.fromMs, dashboardTimeFrame.toMs, selectedTrendLabel])
   const cubeIntelChartPoints = landscapeData?.attacksOverTime.map((point) => point.count)
 
   const productCards: ProductCard[] = [
@@ -1329,7 +1341,7 @@ function DashboardContent() {
       metricValue: formatNumber(totalAssets),
       status: dashboardStatus,
       chartPoints: cubeSightChartPoints,
-      trend: getTrendFromSeries(cubeSightChartPoints),
+      trend: getTrendFromSeries(cubeSightChartPoints, selectedTrendLabel),
       supportingMetrics: [
         { label: "Domains", value: formatNumber(assetCounts.domains) },
         { label: "Hostnames", value: formatNumber(assetCounts.hosts) },
@@ -1367,7 +1379,7 @@ function DashboardContent() {
       metricValue: formatNumber(totalThreatClaims),
       status: landscapeStatus,
       chartPoints: cubeIntelChartPoints,
-      trend: getTrendFromSeries(cubeIntelChartPoints),
+      trend: getTrendFromSeries(cubeIntelChartPoints, "global trend"),
       supportingMetrics: [
         { label: "Industries", value: formatNumber(landscapeData?.topIndustries.length ?? 0) },
         { label: "Attack Types", value: formatNumber(landscapeData?.attackTypeDistribution.length ?? 0) },
@@ -1424,7 +1436,7 @@ function DashboardContent() {
       href: "/cubex/leaks/breached-credentials",
       icon: Database,
       value: formatNumber(breachedCredentialsTotal),
-      status: getStatus(leakCounts.isLoading, leakCounts.error, breachedCredentialsTotal > 0),
+      status: getStatus(breachRecordCounts.isLoading, breachRecordCounts.error, breachedCredentialsTotal > 0),
       tone: "border-primary/25 bg-primary/10 text-primary shadow-primary/20",
     },
   ]
