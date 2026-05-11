@@ -44,7 +44,11 @@ import {
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { useCubeVisionUI } from "@/hooks/use-cubevision-ui"
-import { cn } from "@/lib/utils"
+import { useOrganizations } from "@/hooks/use-organizations"
+import { cn, fetchWithAuth } from "@/lib/utils"
+import { infostealerService } from "@/app/cubex/(cubex-app)/leaks/services/infostealer-service"
+import { breachService } from "@/app/cubex/(cubex-app)/leaks/services/breach-service"
+import type { BreachRecord, InfostealerLog, InfostealerType } from "@/types/leaks"
 
 type ThreatRow = {
   org: string
@@ -59,6 +63,7 @@ type ThreatRow = {
 
 type LeakRecord = {
   id: string
+  recordId: string
   entity: string
   affectedDomain: string
   credentials: number
@@ -66,6 +71,11 @@ type LeakRecord = {
   sourceType: "Stealer log" | "Breach" | "Combo list"
   source: string
   discoveredAt: string
+  url?: string
+  username?: string
+  email?: string
+  password?: string | null
+  status?: string
   threatActor?: string
   stealerFamily?: string
 }
@@ -75,6 +85,61 @@ type ChartThemeColors = {
   tooltipBackground: string
   tooltipBorder: string
   grid: string
+}
+
+type TimeRangeKey = "7d" | "30d" | "90d" | "1y" | "custom"
+
+type IntelTotals = {
+  credentialLeaks: number
+  threatActors: number
+  totalDdosAttacks: number
+  ransomwareTargets: number
+  adversaryClaims: number
+}
+
+type IntelEntityRow = {
+  name: string
+  country: string
+  credentialLeaks: number
+  ransomwareSignals: number
+  darkWeb: number
+  actors: string[]
+  adversaryClaims: number
+  riskScore: number
+  stealerBreakdown: Record<InfostealerType, number>
+  breaches: number
+}
+
+type LandscapeResponse = {
+  stats?: {
+    totalClaims?: number
+    totalRansomware?: number
+    totalDDoS?: number
+  }
+  attackTypeDistribution?: Array<{ category?: string; count?: number }>
+  topIndustries?: Array<{ name?: string; count?: number }>
+}
+
+type ThreatFeedClaim = {
+  id?: string
+  title?: string
+  category?: string
+  threatActor?: string
+  content?: string
+  publishedDate?: string
+  victimRegion?: string
+  victimName?: string
+  victimDomain?: string
+  country?: string
+}
+
+type ThreatFeedResponse = {
+  items?: ThreatFeedClaim[]
+  filterOptions?: {
+    categories?: string[]
+    victimRegions?: string[]
+  }
+  total?: number
 }
 
 const TIME_RANGE_OPTIONS = [
@@ -104,6 +169,204 @@ function resolveCssVariableColor(variableName: string, fallback: string) {
   if (!rawValue) return fallback
   if (rawValue.startsWith("#") || rawValue.startsWith("rgb") || rawValue.startsWith("hsl")) return rawValue
   return `hsl(${rawValue})`
+}
+
+function resolveDateRange(range: TimeRangeKey) {
+  const end = new Date()
+  const start = new Date(end)
+  const days = range === "7d" ? 7 : range === "30d" ? 30 : range === "90d" ? 90 : 365
+  start.setDate(end.getDate() - days + 1)
+  return {
+    start,
+    end,
+    startDate: start.toISOString().slice(0, 10),
+    endDate: end.toISOString().slice(0, 10),
+    publishedSince: String(start.getTime()),
+    publishedUntil: String(end.getTime()),
+  }
+}
+
+function getBucketKey(dateValue: string | undefined, range: TimeRangeKey) {
+  if (!dateValue) return null
+  const date = new Date(dateValue)
+  if (Number.isNaN(date.getTime())) return null
+  if (range === "1y" || range === "custom") {
+    return date.toLocaleDateString("en-US", { month: "short" })
+  }
+  return date.toLocaleDateString("en-US", { month: "short", day: "numeric" })
+}
+
+function buildEmptyTrend(range: TimeRangeKey, start: Date, end: Date) {
+  const buckets: Array<{ key: string; day: string; leaks: number }> = []
+  const cursor = new Date(start)
+
+  if (range === "1y" || range === "custom") {
+    cursor.setDate(1)
+    const endMonth = new Date(end)
+    endMonth.setDate(1)
+    while (cursor <= endMonth) {
+      const label = cursor.toLocaleDateString("en-US", { month: "short" })
+      buckets.push({ key: label, day: label, leaks: 0 })
+      cursor.setMonth(cursor.getMonth() + 1)
+    }
+    return buckets
+  }
+
+  while (cursor <= end) {
+    const label = cursor.toLocaleDateString("en-US", { month: "short", day: "numeric" })
+    buckets.push({ key: label, day: label, leaks: 0 })
+    cursor.setDate(cursor.getDate() + 1)
+  }
+  return buckets
+}
+
+const INFOSTEALER_TYPES: InfostealerType[] = ["EMPLOYEE", "THIRD_PARTY", "CUSTOMER"]
+
+async function fetchInfostealerCounts(params: { orgId?: string | null; startDate: string; endDate: string }) {
+  const entries = await Promise.all(
+    INFOSTEALER_TYPES.map(async (type) => {
+      const response = await infostealerService.getLogs({
+        type,
+        orgId: params.orgId,
+        startDate: params.startDate,
+        endDate: params.endDate,
+        page: 1,
+        limit: 1,
+      })
+      return [type, response.total] as const
+    }),
+  )
+
+  return entries.reduce<Record<InfostealerType, number>>(
+    (accumulator, [type, total]) => {
+      accumulator[type] = total
+      return accumulator
+    },
+    { EMPLOYEE: 0, THIRD_PARTY: 0, CUSTOMER: 0 },
+  )
+}
+
+function buildTrendFromLogs(logs: InfostealerLog[], range: TimeRangeKey, start: Date, end: Date) {
+  const buckets = buildEmptyTrend(range, start, end)
+  const bucketByKey = new Map(buckets.map((bucket) => [bucket.key, bucket]))
+
+  logs.forEach((log) => {
+    const key = getBucketKey(log.date || log.createdAt, range)
+    if (!key) return
+    const bucket = bucketByKey.get(key)
+    if (bucket) bucket.leaks += 1
+  })
+
+  return buckets.map(({ day, leaks }) => ({ day, leaks }))
+}
+
+function normalizeClaimToThreatRow(claim: ThreatFeedClaim): ThreatRow {
+  const category = claim.category || "Unknown"
+  const normalizedCategory = category.toLowerCase()
+  const attackType: ThreatRow["attackType"] = normalizedCategory.includes("ransom")
+    ? "Ransomware"
+    : normalizedCategory.includes("ddos")
+      ? "DDoS"
+      : normalizedCategory.includes("breach")
+        ? "Data Breach"
+        : normalizedCategory.includes("phish")
+          ? "Phishing"
+          : normalizedCategory.includes("malware")
+            ? "Malware"
+            : normalizedCategory.includes("bec")
+              ? "BEC"
+              : "APT"
+  const risk: ThreatRow["risk"] =
+    attackType === "Ransomware" || attackType === "DDoS" || attackType === "Data Breach"
+      ? "High"
+      : attackType === "APT"
+        ? "Medium"
+        : "Low"
+  const type: ThreatRow["type"] =
+    attackType === "Data Breach"
+      ? "Dark Web"
+      : attackType === "APT" || claim.threatActor
+        ? "Actor"
+        : attackType === "Malware"
+          ? "IOC"
+          : "Dark Web"
+
+  return {
+    org: claim.victimName || claim.country || claim.victimRegion || "Global",
+    orgRisk: risk === "High" ? 72 : risk === "Medium" ? 48 : 28,
+    type,
+    indicator: claim.title || claim.threatActor || category,
+    detail: claim.content || "No claim details available.",
+    risk,
+    date: claim.publishedDate ? new Date(claim.publishedDate).toLocaleDateString("en-US", { month: "short", day: "numeric" }) : "Unknown",
+    attackType,
+  }
+}
+
+function normalizeInfostealerLogToLeakRecord(log: InfostealerLog, entityName: string): LeakRecord {
+  const leakType: LeakRecord["leakType"] =
+    log.type === "CUSTOMER" ? "Customer" : log.type === "THIRD_PARTY" ? "Third-party" : "Employee"
+  const domain = log.url_domain || log.email_domain || (() => {
+    try {
+      return log.url ? new URL(log.url).hostname.replace(/^www\./, "") : "Unknown"
+    } catch {
+      return log.url || "Unknown"
+    }
+  })()
+
+  return {
+    id: `stealer-${log.id}`,
+    recordId: String(log.id),
+    entity: entityName,
+    affectedDomain: domain,
+    credentials: 1,
+    leakType,
+    sourceType: "Stealer log",
+    source: log.leakId || log.url || "Infostealer record",
+    discoveredAt: log.date || log.createdAt || "Unknown",
+    url: log.url,
+    username: log.username,
+    email: log.email,
+    password: log.password,
+    status: log.status,
+    stealerFamily: "Unknown",
+  }
+}
+
+function normalizeBreachToLeakRecord(breach: BreachRecord, entityName: string): LeakRecord {
+  return {
+    id: `breach-${breach.id}`,
+    recordId: breach.breach_id,
+    entity: entityName,
+    affectedDomain: breach.domain || "Unknown",
+    credentials: 1,
+    leakType: "Customer",
+    sourceType: "Breach",
+    source: breach.source || breach.breach_id,
+    discoveredAt: breach.date || "Unknown",
+    email: breach.email,
+    password: breach.password,
+    status: breach.status,
+    threatActor: "Unknown",
+  }
+}
+
+async function fetchLandscape(params: { start: string; end: string; countries?: string[] }) {
+  const countryQueries = params.countries?.length ? params.countries : [null]
+  const landscapes = await Promise.all(
+    countryQueries.map(async (country) => {
+      const query = new URLSearchParams({
+        publishedSince: params.start,
+        publishedUntil: params.end,
+      })
+      if (country) query.set("country", country)
+      const response = await fetchWithAuth(`/api/threat/landscape?${query.toString()}`)
+      if (!response.ok) return null
+      return (await response.json()) as LandscapeResponse
+    }),
+  )
+
+  return landscapes.filter((landscape): landscape is LandscapeResponse => Boolean(landscape))
 }
 
 const leakTrend = [
@@ -296,52 +559,6 @@ const allThreats: ThreatRow[] = [
   },
 ]
 
-const leakRecords: LeakRecord[] = [
-  {
-    id: "leak-001",
-    entity: "Al Rajhi Bank",
-    affectedDomain: "alrajhibank.com.sa",
-    credentials: 1240,
-    leakType: "Employee",
-    sourceType: "Stealer log",
-    source: "Redline stealer dump",
-    discoveredAt: "Mar 16",
-    stealerFamily: "Redline",
-  },
-  {
-    id: "leak-002",
-    entity: "First Abu Dhabi Bank",
-    affectedDomain: "bankfab.com",
-    credentials: 342,
-    leakType: "Third-party",
-    sourceType: "Stealer log",
-    source: "Vidar marketplace dump",
-    discoveredAt: "Mar 16",
-    stealerFamily: "Vidar",
-  },
-  {
-    id: "leak-003",
-    entity: "SABB",
-    affectedDomain: "sabb.com",
-    credentials: 420,
-    leakType: "Customer",
-    sourceType: "Breach",
-    source: "Breach corpus",
-    discoveredAt: "Mar 15",
-    threatActor: "Unknown",
-  },
-  {
-    id: "leak-004",
-    entity: "Emirates NBD",
-    affectedDomain: "emiratesnbd.com",
-    credentials: 188,
-    leakType: "Employee",
-    sourceType: "Combo list",
-    source: "Credential combo list",
-    discoveredAt: "Mar 14",
-  },
-]
-
 function scoreTone(score: number) {
   if (score >= 70) return "text-violet-500"
   if (score >= 50) return "text-fuchsia-500"
@@ -413,10 +630,12 @@ function SummaryMetricCard({
 
 export default function CubeVisionThreatIntelPage() {
   const { activeCollection } = useCubeVisionUI()
-  const [timeRange, setTimeRange] = useState("1y")
+  const { organizations } = useOrganizations()
+  const [timeRange, setTimeRange] = useState<TimeRangeKey>("1y")
   const [showGlobalComparison, setShowGlobalComparison] = useState(false)
   const [generatedSummary, setGeneratedSummary] = useState<string | null>(null)
   const [typeFilter, setTypeFilter] = useState<string>("All")
+  const [globalCategoryFilter, setGlobalCategoryFilter] = useState<string>("All")
   const [attackTypeFilter, setAttackTypeFilter] = useState<string>("All")
   const [severityFilter, setSeverityFilter] = useState<string>("All")
   const [orgFilter, setOrgFilter] = useState<string>("All")
@@ -428,6 +647,25 @@ export default function CubeVisionThreatIntelPage() {
   const [search, setSearch] = useState("")
   const [selectedThreat, setSelectedThreat] = useState<ThreatRow | null>(null)
   const [selectedLeak, setSelectedLeak] = useState<LeakRecord | null>(null)
+  const [isOverviewLoading, setIsOverviewLoading] = useState(false)
+  const [overviewError, setOverviewError] = useState<string | null>(null)
+  const [liveEntityRows, setLiveEntityRows] = useState<IntelEntityRow[]>([])
+  const [globalTotals, setGlobalTotals] = useState<IntelTotals | null>(null)
+  const [scopedLandscapeTotals, setScopedLandscapeTotals] = useState<Pick<IntelTotals, "totalDdosAttacks" | "ransomwareTargets" | "adversaryClaims"> | null>(null)
+  const [liveLeakTrend, setLiveLeakTrend] = useState<Array<{ day: string; leaks: number }>>([])
+  const [liveIndustries, setLiveIndustries] = useState<Array<{ name: string; count: number; color: string; pct: number }>>([])
+  const [liveAttackTypes, setLiveAttackTypes] = useState<Array<{ label: string; color: string; count: number }>>([])
+  const [liveThreatRows, setLiveThreatRows] = useState<ThreatRow[]>([])
+  const [globalThreatFilters, setGlobalThreatFilters] = useState<{ categories: string[]; regions: string[] }>({
+    categories: [],
+    regions: [],
+  })
+  const [globalThreatsTotal, setGlobalThreatsTotal] = useState(0)
+  const [isGlobalThreatsLoading, setIsGlobalThreatsLoading] = useState(false)
+  const [globalThreatsError, setGlobalThreatsError] = useState<string | null>(null)
+  const [liveLeakRecords, setLiveLeakRecords] = useState<LeakRecord[]>([])
+  const [isLeaksLoading, setIsLeaksLoading] = useState(false)
+  const [leaksError, setLeaksError] = useState<string | null>(null)
   const [chartThemeColors, setChartThemeColors] = useState<ChartThemeColors>({
     axisText: "#94a3b8",
     tooltipBackground: "#111827",
@@ -439,6 +677,36 @@ export default function CubeVisionThreatIntelPage() {
     () => (activeCollection ? `Collection: ${activeCollection.name}` : "Collection: not selected"),
     [activeCollection],
   )
+
+  const collectionEntities = useMemo(() => {
+    const ids = activeCollection?.entityIds ?? []
+    const orgById = new Map(
+      organizations
+        .filter((org) => Number.isFinite(org.numericId))
+        .map((org) => [Number(org.numericId), org]),
+    )
+
+    if (!ids.length) {
+      return orgIntel.map((row) => ({
+        id: row.name,
+        numericId: null,
+        organizationId: null,
+        name: row.name,
+        country: row.country,
+      }))
+    }
+
+    return ids.map((id, index) => {
+      const org = orgById.get(id)
+      return {
+        id: String(id),
+        numericId: id,
+        organizationId: org?.id ?? null,
+        name: org?.name || `Collection Entity ${index + 1}`,
+        country: activeCollection?.countries?.[0] || "Unknown",
+      }
+    })
+  }, [activeCollection?.countries, activeCollection?.entityIds, organizations])
 
   useEffect(() => {
     const updateChartThemeColors = () => {
@@ -464,16 +732,325 @@ export default function CubeVisionThreatIntelPage() {
     return () => observer.disconnect()
   }, [])
 
+  useEffect(() => {
+    let cancelled = false
+
+    const loadOverviewData = async () => {
+      const range = resolveDateRange(timeRange)
+      setIsOverviewLoading(true)
+      setOverviewError(null)
+
+      try {
+        const [entityRows, globalInfostealerCounts, globalBreaches, globalLandscapes, scopedLandscapes] = await Promise.all([
+          Promise.all(
+            collectionEntities.map(async (entity) => {
+              const orgId = entity.organizationId
+              if (!orgId) {
+                return {
+                  name: entity.name,
+                  country: entity.country,
+                  credentialLeaks: 0,
+                  ransomwareSignals: 0,
+                  darkWeb: 0,
+                  actors: [],
+                  adversaryClaims: 0,
+                  riskScore: 0,
+                  stealerBreakdown: { EMPLOYEE: 0, THIRD_PARTY: 0, CUSTOMER: 0 },
+                  breaches: 0,
+                } satisfies IntelEntityRow
+              }
+
+              const [stealerBreakdown, breaches] = await Promise.all([
+                fetchInfostealerCounts({ orgId, startDate: range.startDate, endDate: range.endDate }),
+                breachService.getBreaches({
+                  orgId,
+                  page: 1,
+                  limit: 1,
+                }),
+              ])
+              const credentialLeaks = stealerBreakdown.EMPLOYEE + stealerBreakdown.THIRD_PARTY + stealerBreakdown.CUSTOMER
+              return {
+                name: entity.name,
+                country: entity.country,
+                credentialLeaks,
+                ransomwareSignals: 0,
+                darkWeb: 0,
+                actors: [],
+                adversaryClaims: 0,
+                riskScore: Math.min(100, Math.round(credentialLeaks / 20) + Math.min(30, breaches.total * 3)),
+                stealerBreakdown,
+                breaches: breaches.total,
+              } satisfies IntelEntityRow
+            }),
+          ),
+          fetchInfostealerCounts({ startDate: range.startDate, endDate: range.endDate }),
+          breachService.getBreaches({
+            page: 1,
+            limit: 1,
+          }),
+          fetchLandscape({ start: range.publishedSince, end: range.publishedUntil }),
+          fetchLandscape({
+            start: range.publishedSince,
+            end: range.publishedUntil,
+            countries: activeCollection?.countries,
+          }),
+        ])
+
+        const scopedLandscapeStats = scopedLandscapes.reduce(
+          (accumulator, landscape) => {
+            accumulator.totalDdosAttacks += landscape.stats?.totalDDoS ?? 0
+            accumulator.ransomwareTargets += landscape.stats?.totalRansomware ?? 0
+            accumulator.adversaryClaims += landscape.stats?.totalClaims ?? 0
+            return accumulator
+          },
+          { totalDdosAttacks: 0, ransomwareTargets: 0, adversaryClaims: 0 },
+        )
+
+        const globalLandscapeStats = globalLandscapes.reduce(
+          (accumulator, landscape) => {
+            accumulator.totalDdosAttacks += landscape.stats?.totalDDoS ?? 0
+            accumulator.ransomwareTargets += landscape.stats?.totalRansomware ?? 0
+            accumulator.adversaryClaims += landscape.stats?.totalClaims ?? 0
+            return accumulator
+          },
+          { totalDdosAttacks: 0, ransomwareTargets: 0, adversaryClaims: 0 },
+        )
+
+        const globalThreatActors = new Set(
+          globalLandscapes.flatMap((landscape) =>
+            (landscape.attackTypeDistribution ?? []).map((item) => item.category).filter(Boolean),
+          ),
+        ).size
+
+        const trendLogs = (
+          await Promise.all(
+            collectionEntities.flatMap((entity) =>
+              entity.organizationId
+                ? INFOSTEALER_TYPES.map((type) =>
+                    infostealerService
+                      .getLogs({
+                        type,
+                        orgId: entity.organizationId,
+                        startDate: range.startDate,
+                        endDate: range.endDate,
+                        page: 1,
+                        limit: 300,
+                        sort: "date",
+                        order: "desc",
+                      })
+                      .then((response) => response.items)
+                      .catch(() => []),
+                  )
+                : [],
+            ),
+          )
+        ).flat()
+
+        const liveAttackTypeItems = (scopedLandscapes[0]?.attackTypeDistribution ?? []).map((item, index) => ({
+          label: item.category || "Unknown",
+          count: item.count ?? 0,
+          color: Object.values(INTEL_COLORS)[index % Object.values(INTEL_COLORS).length],
+        }))
+
+        const liveIndustryItems = (scopedLandscapes[0]?.topIndustries ?? []).map((item, index, items) => {
+          const maxCount = Math.max(...items.map((entry) => entry.count ?? 0), 1)
+          const count = item.count ?? 0
+          return {
+            name: item.name || "Unknown",
+            count,
+            color: Object.values(INTEL_COLORS)[index % Object.values(INTEL_COLORS).length],
+            pct: Math.round((count / maxCount) * 100),
+          }
+        })
+
+        if (!cancelled) {
+          const scopedCredentialLeaks = entityRows.reduce((sum, row) => sum + row.credentialLeaks, 0)
+          setLiveEntityRows(entityRows)
+          setScopedLandscapeTotals(scopedLandscapeStats)
+          setGlobalTotals({
+            credentialLeaks:
+              globalInfostealerCounts.EMPLOYEE +
+              globalInfostealerCounts.THIRD_PARTY +
+              globalInfostealerCounts.CUSTOMER +
+              globalBreaches.total,
+            threatActors: globalThreatActors,
+            totalDdosAttacks: globalLandscapeStats.totalDdosAttacks,
+            ransomwareTargets: globalLandscapeStats.ransomwareTargets,
+            adversaryClaims: globalLandscapeStats.adversaryClaims,
+          })
+          setLiveLeakTrend(buildTrendFromLogs(trendLogs, timeRange, range.start, range.end))
+          setLiveAttackTypes(liveAttackTypeItems)
+          setLiveIndustries(liveIndustryItems)
+          if (scopedCredentialLeaks === 0 && entityRows.every((row) => row.breaches === 0)) {
+            setOverviewError("No live leak or breach data returned for this collection and time range yet.")
+          }
+        }
+      } catch (error) {
+        if (!cancelled) {
+          setOverviewError(error instanceof Error ? error.message : "Failed to load live threat intelligence data.")
+          setLiveEntityRows([])
+          setGlobalTotals(null)
+          setScopedLandscapeTotals(null)
+          setLiveLeakTrend([])
+          setLiveAttackTypes([])
+          setLiveIndustries([])
+        }
+      } finally {
+        if (!cancelled) setIsOverviewLoading(false)
+      }
+    }
+
+    void loadOverviewData()
+
+    return () => {
+      cancelled = true
+    }
+  }, [activeCollection?.countries, collectionEntities, timeRange])
+
+  useEffect(() => {
+    let cancelled = false
+
+    const loadGlobalThreats = async () => {
+      const range = resolveDateRange(timeRange)
+      setIsGlobalThreatsLoading(true)
+      setGlobalThreatsError(null)
+
+      try {
+        const query = new URLSearchParams({
+          page: "1",
+          limit: "50",
+          publishedDateStart: range.startDate,
+          publishedDateEnd: range.endDate,
+          includeFilterOptions: globalThreatFilters.categories.length === 0 ? "true" : "false",
+        })
+        if (globalCategoryFilter !== "All") query.set("category", globalCategoryFilter)
+        if (globalRegionFilter !== "All") query.set("victimRegion", globalRegionFilter)
+        if (search.trim()) query.set("keyword", search.trim())
+
+        const response = await fetchWithAuth(`/api/threat/feed?${query.toString()}`)
+        if (!response.ok) throw new Error(`Threat feed returned ${response.status}`)
+        const payload = (await response.json()) as ThreatFeedResponse
+
+        if (!cancelled) {
+          setLiveThreatRows((payload.items ?? []).map(normalizeClaimToThreatRow))
+          setGlobalThreatsTotal(payload.total ?? payload.items?.length ?? 0)
+          if (payload.filterOptions) {
+            setGlobalThreatFilters({
+              categories: payload.filterOptions.categories ?? [],
+              regions: payload.filterOptions.victimRegions ?? [],
+            })
+          }
+        }
+      } catch (error) {
+        if (!cancelled) {
+          setGlobalThreatsError(error instanceof Error ? error.message : "Failed to load global threats.")
+          setLiveThreatRows([])
+        }
+      } finally {
+        if (!cancelled) setIsGlobalThreatsLoading(false)
+      }
+    }
+
+    void loadGlobalThreats()
+
+    return () => {
+      cancelled = true
+    }
+  }, [globalCategoryFilter, globalRegionFilter, globalThreatFilters.categories.length, search, timeRange])
+
+  useEffect(() => {
+    let cancelled = false
+
+    const loadLeaks = async () => {
+      const range = resolveDateRange(timeRange)
+      setIsLeaksLoading(true)
+      setLeaksError(null)
+      setLiveLeakRecords([])
+
+      try {
+        const entityTargets =
+          leakEntityFilter === "All"
+            ? collectionEntities
+            : collectionEntities.filter((entity) => entity.name === leakEntityFilter)
+
+        const [stealerRows, breachRows] = await Promise.all([
+          Promise.all(
+            entityTargets.flatMap((entity) =>
+              entity.organizationId
+                ? INFOSTEALER_TYPES.map((type) =>
+                    infostealerService
+                      .getLogs({
+                        type,
+                        orgId: entity.organizationId,
+                        startDate: range.startDate,
+                        endDate: range.endDate,
+                        domain: leakSearch.trim() || null,
+                        page: 1,
+                        limit: 100,
+                        sort: "date",
+                        order: "desc",
+                      })
+                      .then((response) => response.items.map((log) => normalizeInfostealerLogToLeakRecord(log, entity.name)))
+                      .catch(() => []),
+                  )
+                : [],
+            ),
+          ),
+          Promise.all(
+            entityTargets.flatMap((entity) =>
+              entity.organizationId
+                ? [
+                    breachService
+                      .getBreaches({
+                        orgId: entity.organizationId,
+                        domain: leakSearch.trim() || null,
+                        page: 1,
+                        limit: 100,
+                      })
+                      .then((response) =>
+                        response.items.map((breach) => normalizeBreachToLeakRecord(breach, entity.name)),
+                      )
+                      .catch(() => []),
+                  ]
+                : [],
+            ),
+          ),
+        ])
+
+        if (!cancelled) {
+          setLiveLeakRecords([...stealerRows.flat(), ...breachRows.flat()])
+        }
+      } catch (error) {
+        if (!cancelled) {
+          setLeaksError(error instanceof Error ? error.message : "Failed to load leak records.")
+          setLiveLeakRecords([])
+        }
+      } finally {
+        if (!cancelled) setIsLeaksLoading(false)
+      }
+    }
+
+    void loadLeaks()
+
+    return () => {
+      cancelled = true
+    }
+  }, [collectionEntities, leakEntityFilter, leakSearch, timeRange])
+
   const totals = useMemo(() => {
-    const credentialLeaks = orgIntel.reduce((sum, row) => sum + row.credentialLeaks, 0)
-    const threatActors = new Set(orgIntel.flatMap((row) => row.actors)).size
-    const totalDdosAttacks = 2
-    const ransomwareTargets = orgIntel.filter((row) => row.ransomwareSignals > 0).length
-    const adversaryClaims = orgIntel.reduce((sum, row) => sum + row.adversaryClaims, 0)
+    const rows = liveEntityRows.length > 0 ? liveEntityRows : orgIntel
+    const credentialLeaks = rows.reduce((sum, row) => sum + row.credentialLeaks + ("breaches" in row ? row.breaches : 0), 0)
+    const threatActors = new Set(rows.flatMap((row) => row.actors)).size
+    const totalDdosAttacks = scopedLandscapeTotals?.totalDdosAttacks ?? 2
+    const ransomwareTargets =
+      scopedLandscapeTotals?.ransomwareTargets ?? rows.filter((row) => row.ransomwareSignals > 0).length
+    const adversaryClaims = scopedLandscapeTotals?.adversaryClaims ?? rows.reduce((sum, row) => sum + row.adversaryClaims, 0)
     return { credentialLeaks, threatActors, totalDdosAttacks, ransomwareTargets, adversaryClaims }
-  }, [])
+  }, [liveEntityRows, scopedLandscapeTotals])
 
   const attackTypeCards = useMemo(() => {
+    if (liveAttackTypes.length > 0) return liveAttackTypes
+
     const counts = [
       { label: "Ransomware", color: INTEL_COLORS.purple },
       { label: "APT", color: INTEL_COLORS.pink },
@@ -492,7 +1069,7 @@ export default function CubeVisionThreatIntelPage() {
           ? 2
           : allThreats.filter((threat) => threat.attackType === item.label).length,
     }))
-  }, [])
+  }, [liveAttackTypes])
 
   const filteredThreats = useMemo(() => {
     return allThreats.filter((threat) => {
@@ -515,42 +1092,57 @@ export default function CubeVisionThreatIntelPage() {
   }, [attackTypeFilter, orgFilter, search, severityFilter, typeFilter])
 
   const stealerLogsByEntity = useMemo(
-    () =>
-      orgIntel.map((row) => ({
+    () => {
+      if (liveEntityRows.length > 0) {
+        return liveEntityRows.map((row) => ({
+          entity: row.name,
+          Employees: row.stealerBreakdown.EMPLOYEE,
+          "Third-party": row.stealerBreakdown.THIRD_PARTY,
+          Customers: row.stealerBreakdown.CUSTOMER,
+        }))
+      }
+
+      return orgIntel.map((row) => ({
         entity: row.name,
         Employees: Math.round(row.credentialLeaks * 0.58),
         "Third-party": Math.round(row.credentialLeaks * 0.27),
         Customers: Math.round(row.credentialLeaks * 0.15),
-      })),
-    [],
+      }))
+    },
+    [liveEntityRows],
   )
 
   const breachesByEntity = useMemo(
     () =>
-      orgIntel
+      (liveEntityRows.length > 0 ? liveEntityRows : orgIntel)
         .map((row) => ({
           entity: row.name,
-          breaches: Math.max(row.adversaryClaims + row.darkWeb, row.adversaryClaims),
+          breaches: "breaches" in row ? row.breaches : Math.max(row.adversaryClaims + row.darkWeb, row.adversaryClaims),
         }))
         .sort((left, right) => right.breaches - left.breaches),
-    [],
+    [liveEntityRows],
   )
 
+  const displayOrgIntel = liveEntityRows.length > 0 ? liveEntityRows : orgIntel
+  const displayLeakTrend = liveLeakTrend.length > 0 ? liveLeakTrend : leakTrend
+  const displayIndustries = liveIndustries.length > 0 ? liveIndustries : industryFeed
+
   const filteredGlobalThreats = useMemo(
-    () =>
-      allThreats.filter((threat) => {
-        if (typeFilter !== "All" && threat.type !== typeFilter) return false
+    () => {
+      const hasLiveRows = liveThreatRows.length > 0
+      return (hasLiveRows ? liveThreatRows : allThreats).filter((threat) => {
         if (attackTypeFilter !== "All" && threat.attackType !== attackTypeFilter) return false
         if (severityFilter !== "All" && threat.risk !== severityFilter) return false
-        if (globalRegionFilter !== "All" && threat.org !== globalRegionFilter) return false
+        if (!hasLiveRows && globalRegionFilter !== "All" && threat.org !== globalRegionFilter) return false
         return true
-      }),
-    [attackTypeFilter, globalRegionFilter, severityFilter, typeFilter],
+      })
+    },
+    [attackTypeFilter, globalRegionFilter, liveThreatRows, severityFilter],
   )
 
   const filteredLeakRecords = useMemo(
     () =>
-      leakRecords.filter((record) => {
+      liveLeakRecords.filter((record) => {
         if (leakEntityFilter !== "All" && record.entity !== leakEntityFilter) return false
         if (leakTypeFilter !== "All" && record.leakType !== leakTypeFilter) return false
         if (leakSourceFilter !== "All" && record.sourceType !== leakSourceFilter) return false
@@ -564,7 +1156,7 @@ export default function CubeVisionThreatIntelPage() {
         }
         return true
       }),
-    [leakEntityFilter, leakSearch, leakSourceFilter, leakTypeFilter],
+    [leakEntityFilter, leakSearch, leakSourceFilter, leakTypeFilter, liveLeakRecords],
   )
 
   return (
@@ -587,7 +1179,7 @@ export default function CubeVisionThreatIntelPage() {
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <Select value={timeRange} onValueChange={setTimeRange}>
+          <Select value={timeRange} onValueChange={(value) => setTimeRange(value as TimeRangeKey)}>
             <SelectTrigger className="w-[150px] bg-background/70">
               <SelectValue />
             </SelectTrigger>
@@ -634,44 +1226,50 @@ export default function CubeVisionThreatIntelPage() {
         </Card>
       ) : null}
 
+      {overviewError ? (
+        <Card className="border-amber-500/30 bg-amber-500/5">
+          <CardContent className="p-4 text-sm text-amber-500">{overviewError}</CardContent>
+        </Card>
+      ) : null}
+
       <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-5">
         <SummaryMetricCard
           icon={KeyRound}
           label="Credential Leaks"
-          value={totals.credentialLeaks.toLocaleString()}
-          globalValue="12.4K"
+          value={isOverviewLoading ? "..." : totals.credentialLeaks.toLocaleString()}
+          globalValue={globalTotals?.credentialLeaks.toLocaleString() ?? "—"}
           color={INTEL_COLORS.purple}
           showGlobalComparison={showGlobalComparison}
         />
         <SummaryMetricCard
           icon={Zap}
           label="Threat Actors"
-          value={totals.threatActors}
-          globalValue={42}
+          value={isOverviewLoading ? "..." : totals.threatActors}
+          globalValue={globalTotals?.threatActors ?? "—"}
           color={INTEL_COLORS.pink}
           showGlobalComparison={showGlobalComparison}
         />
         <SummaryMetricCard
           icon={FileWarning}
           label="Total DDoS Attacks"
-          value={totals.totalDdosAttacks}
-          globalValue={38}
+          value={isOverviewLoading ? "..." : totals.totalDdosAttacks}
+          globalValue={globalTotals?.totalDdosAttacks ?? "—"}
           color={INTEL_COLORS.blue}
           showGlobalComparison={showGlobalComparison}
         />
         <SummaryMetricCard
           icon={Radio}
           label="Ransomware Targets"
-          value={totals.ransomwareTargets}
-          globalValue={19}
+          value={isOverviewLoading ? "..." : totals.ransomwareTargets}
+          globalValue={globalTotals?.ransomwareTargets ?? "—"}
           color={INTEL_COLORS.indigo}
           showGlobalComparison={showGlobalComparison}
         />
         <SummaryMetricCard
           icon={Activity}
           label="Adversary Claims"
-          value={totals.adversaryClaims}
-          globalValue={126}
+          value={isOverviewLoading ? "..." : totals.adversaryClaims}
+          globalValue={globalTotals?.adversaryClaims ?? "—"}
           color={INTEL_COLORS.orange}
           showGlobalComparison={showGlobalComparison}
         />
@@ -695,7 +1293,7 @@ export default function CubeVisionThreatIntelPage() {
                 </CardHeader>
                 <CardContent className="h-[220px]">
                   <ResponsiveContainer width="100%" height="100%">
-                    <AreaChart data={leakTrend} margin={{ left: -10, right: 10, top: 10 }}>
+                    <AreaChart data={displayLeakTrend} margin={{ left: -10, right: 10, top: 10 }}>
                       <defs>
                         <linearGradient id="intelLeakGradient" x1="0" y1="0" x2="0" y2="1">
                           <stop offset="5%" stopColor={INTEL_COLORS.purple} stopOpacity={0.28} />
@@ -855,7 +1453,7 @@ export default function CubeVisionThreatIntelPage() {
                   <CardDescription>Industry concentration across aggregated feeds</CardDescription>
                 </CardHeader>
                 <CardContent className="space-y-4">
-                  {industryFeed.map((industry) => (
+                  {displayIndustries.map((industry) => (
                     <div key={industry.name}>
                       <div className="mb-1.5 flex items-center gap-3">
                         <span className="flex-1 text-sm text-foreground">{industry.name}</span>
@@ -920,7 +1518,7 @@ export default function CubeVisionThreatIntelPage() {
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {orgIntel.map((row) => (
+                  {displayOrgIntel.map((row) => (
                     <TableRow key={row.name}>
                       <TableCell>
                         <div className="flex items-center gap-3">
@@ -986,7 +1584,7 @@ export default function CubeVisionThreatIntelPage() {
                     ))}
                   </SelectContent>
                 </Select>
-                <Select value={typeFilter} onValueChange={setTypeFilter}>
+                <Select value={globalCategoryFilter} onValueChange={setGlobalCategoryFilter}>
                   <SelectTrigger className="w-full xl:w-[180px]">
                     <SelectValue />
                   </SelectTrigger>
@@ -1102,10 +1700,20 @@ export default function CubeVisionThreatIntelPage() {
                   </SelectTrigger>
                   <SelectContent>
                     <SelectItem value="All">All Types</SelectItem>
-                    <SelectItem value="IOC">IOC</SelectItem>
-                    <SelectItem value="Actor">Actor</SelectItem>
-                    <SelectItem value="Credentials">Credentials</SelectItem>
-                    <SelectItem value="Dark Web">Dark Web</SelectItem>
+                    {globalThreatFilters.categories.length > 0 ? (
+                      globalThreatFilters.categories.map((category) => (
+                        <SelectItem key={category} value={category}>
+                          {category}
+                        </SelectItem>
+                      ))
+                    ) : (
+                      <>
+                        <SelectItem value="IOC">IOC</SelectItem>
+                        <SelectItem value="Actor">Actor</SelectItem>
+                        <SelectItem value="Credentials">Credentials</SelectItem>
+                        <SelectItem value="Dark Web">Dark Web</SelectItem>
+                      </>
+                    )}
                   </SelectContent>
                 </Select>
                 <Select value={globalRegionFilter} onValueChange={setGlobalRegionFilter}>
@@ -1114,9 +1722,9 @@ export default function CubeVisionThreatIntelPage() {
                   </SelectTrigger>
                   <SelectContent>
                     <SelectItem value="All">All Regions</SelectItem>
-                    {orgIntel.map((row) => (
-                      <SelectItem key={row.name} value={row.name}>
-                        {row.country}
+                    {(globalThreatFilters.regions.length > 0 ? globalThreatFilters.regions : orgIntel.map((row) => row.name)).map((region) => (
+                      <SelectItem key={region} value={region}>
+                        {region}
                       </SelectItem>
                     ))}
                   </SelectContent>
@@ -1155,9 +1763,18 @@ export default function CubeVisionThreatIntelPage() {
           <Card className="border-border/70">
             <CardHeader>
               <CardTitle className="text-base">Threat Claims</CardTitle>
-              <CardDescription>{filteredGlobalThreats.length} global claims match the current filters.</CardDescription>
+              <CardDescription>
+                {isGlobalThreatsLoading
+                  ? "Loading global claims..."
+                  : `${globalThreatsTotal || filteredGlobalThreats.length} global claims match the current filters.`}
+              </CardDescription>
             </CardHeader>
             <CardContent>
+              {globalThreatsError ? (
+                <div className="mb-4 rounded-lg border border-amber-500/30 bg-amber-500/5 p-3 text-sm text-amber-500">
+                  {globalThreatsError}
+                </div>
+              ) : null}
               <Table>
                 <TableHeader>
                   <TableRow>
@@ -1205,28 +1822,16 @@ export default function CubeVisionThreatIntelPage() {
               <CardDescription>Raw stealer log and breach records across the active collection.</CardDescription>
             </CardHeader>
             <CardContent className="space-y-3">
-              <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-5">
+              <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
                 <Select value={leakEntityFilter} onValueChange={setLeakEntityFilter}>
                   <SelectTrigger>
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
                     <SelectItem value="All">All Entities</SelectItem>
-                    {orgIntel.map((row) => (
-                      <SelectItem key={row.name} value={row.name}>
-                        {row.name}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-                <Select value={timeRange} onValueChange={setTimeRange}>
-                  <SelectTrigger>
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {TIME_RANGE_OPTIONS.map((option) => (
-                      <SelectItem key={option.key} value={option.key}>
-                        {option.label}
+                    {collectionEntities.map((entity) => (
+                      <SelectItem key={entity.id} value={entity.name}>
+                        {entity.name}
                       </SelectItem>
                     ))}
                   </SelectContent>
@@ -1269,33 +1874,63 @@ export default function CubeVisionThreatIntelPage() {
           <Card className="border-border/70">
             <CardHeader>
               <CardTitle className="text-base">Leak Records</CardTitle>
-              <CardDescription>{filteredLeakRecords.length} leak records match the current filters.</CardDescription>
+              <CardDescription>
+                {isLeaksLoading ? "Loading leak records..." : `${filteredLeakRecords.length} leak records match the current filters.`}
+              </CardDescription>
             </CardHeader>
             <CardContent>
+              {leaksError ? (
+                <div className="mb-4 rounded-lg border border-amber-500/30 bg-amber-500/5 p-3 text-sm text-amber-500">
+                  {leaksError}
+                </div>
+              ) : null}
               <Table>
                 <TableHeader>
                   <TableRow>
                     <TableHead>Entity</TableHead>
-                    <TableHead>Domain / Hostname</TableHead>
-                    <TableHead>Leak Type</TableHead>
                     <TableHead>Source Type</TableHead>
-                    <TableHead>Credentials</TableHead>
-                    <TableHead>Date Discovered</TableHead>
+                    <TableHead>Record ID</TableHead>
+                    <TableHead>URL / Domain</TableHead>
+                    <TableHead>Username / Email</TableHead>
+                    <TableHead>Password</TableHead>
+                    <TableHead>Status</TableHead>
+                    <TableHead>Date</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
                   {filteredLeakRecords.map((record) => (
                     <TableRow key={record.id} className="cursor-pointer" onClick={() => setSelectedLeak(record)}>
                       <TableCell className="font-medium text-foreground">{record.entity}</TableCell>
-                      <TableCell className="font-mono text-xs text-foreground">{record.affectedDomain}</TableCell>
-                      <TableCell>{record.leakType}</TableCell>
                       <TableCell>
                         <Badge variant="outline">{record.sourceType}</Badge>
                       </TableCell>
-                      <TableCell className="font-semibold text-violet-500">{record.credentials.toLocaleString()}</TableCell>
+                      <TableCell className="font-mono text-xs text-foreground">{record.recordId}</TableCell>
+                      <TableCell className="max-w-[260px]">
+                        <span className="block truncate font-mono text-xs text-foreground">
+                          {record.url || record.affectedDomain}
+                        </span>
+                      </TableCell>
+                      <TableCell className="max-w-[220px]">
+                        <span className="block truncate text-sm text-foreground">
+                          {record.username || record.email || "N/A"}
+                        </span>
+                      </TableCell>
+                      <TableCell className="font-mono text-xs text-muted-foreground">
+                        {record.password ? "••••••••" : "N/A"}
+                      </TableCell>
+                      <TableCell>
+                        <Badge variant="outline">{record.status || "Unknown"}</Badge>
+                      </TableCell>
                       <TableCell className="text-muted-foreground">{record.discoveredAt}</TableCell>
                     </TableRow>
                   ))}
+                  {!isLeaksLoading && filteredLeakRecords.length === 0 ? (
+                    <TableRow>
+                      <TableCell colSpan={8} className="h-24 text-center text-sm text-muted-foreground">
+                        No live leak records found for the current collection and filters.
+                      </TableCell>
+                    </TableRow>
+                  ) : null}
                 </TableBody>
               </Table>
             </CardContent>
@@ -1389,15 +2024,21 @@ export default function CubeVisionThreatIntelPage() {
                 <div className="rounded-xl border bg-muted/20 p-4">
                   <p className="mb-2 text-xs uppercase tracking-wide text-muted-foreground">Record Summary</p>
                   <p className="text-sm leading-6 text-foreground">
-                    {selectedLeak.credentials.toLocaleString()} credentials were observed for {selectedLeak.affectedDomain} from{" "}
+                    {selectedLeak.sourceType} record {selectedLeak.recordId} was observed for {selectedLeak.affectedDomain} from{" "}
                     {selectedLeak.source}.
                   </p>
                 </div>
 
                 <div className="space-y-3">
                   {[
+                    ["Record ID", selectedLeak.recordId],
+                    ["URL", selectedLeak.url ?? "N/A"],
                     ["Affected domain", selectedLeak.affectedDomain],
-                    ["Number of credentials", selectedLeak.credentials.toLocaleString()],
+                    ["Username", selectedLeak.username ?? "N/A"],
+                    ["Email", selectedLeak.email ?? "N/A"],
+                    ["Password", selectedLeak.password ?? "N/A"],
+                    ["Status", selectedLeak.status ?? "Unknown"],
+                    ["Leak type", selectedLeak.leakType],
                     ["Source", selectedLeak.source],
                     ["Date discovered", selectedLeak.discoveredAt],
                     ["Linked threat actor", selectedLeak.threatActor ?? "Unknown"],
