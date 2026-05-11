@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useMemo, useState, type ReactNode } from "react"
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react"
 import Image from "next/image"
 import Link from "next/link"
 import { Plus_Jakarta_Sans } from "next/font/google"
@@ -10,29 +10,33 @@ import {
   AlertTriangle,
   ArrowRight,
   BarChart3,
+  Building2,
+  Calendar,
   ChevronDown,
   Check,
   Database,
   Eye,
   Loader2,
   Lock,
+  RefreshCw,
   Shield,
   ShieldCheck,
   Sparkles,
   Settings,
 } from "lucide-react"
 import type { LandscapeData } from "@/app/cubeintel/components/threat-landscape/types"
-import { getTimeRangeParams } from "@/app/cubeintel/components/threat-landscape/utils"
 import { NotificationInboxPopover } from "@/components/notification-inbox-popover"
 import { OrganizationSwitchDialog } from "@/components/organization-switch-dialog"
 import { ProfileMenu } from "@/components/profile-menu"
 import { Button } from "@/components/ui/button"
+import { Input } from "@/components/ui/input"
 import { useCubeSightUI } from "@/hooks/use-cubesight-ui"
 import { useDashboardData } from "@/hooks/use-dashboard-data"
 import { useLeakCounts } from "@/hooks/use-leak-counts"
 import { useOrganizations } from "@/hooks/use-organizations"
 import { ThreatHubUIProvider, useThreatHubUI } from "@/hooks/use-threat-hub-ui"
-import { useThreats, type Incident } from "@/hooks/use-threats"
+import { useThreats } from "@/hooks/use-threats"
+import { resolveCubeSightDateRange, type CubeSightDateFilterMode } from "@/lib/cubesight-timeline"
 import { cn, fetchWithAuth } from "@/lib/utils"
 
 const dashboardFont = Plus_Jakarta_Sans({
@@ -80,12 +84,33 @@ type AttentionCard = {
   status: Status
 }
 
-const severityOrder = ["Critical", "High", "Medium", "Low"] as const
+const DAY_MS = 24 * 60 * 60 * 1000
+
+const timeFrameOptions: Array<{ value: CubeSightDateFilterMode; label: string }> = [
+  { value: "last24", label: "Last 24 hours" },
+  { value: "last7", label: "Last 7 days" },
+  { value: "last30", label: "Last 30 days" },
+  { value: "last90", label: "Last 90 days" },
+  { value: "last365", label: "Last year" },
+  { value: "custom", label: "Custom range" },
+]
+
+const timeFrameQuickOptions: Array<{ value: CubeSightDateFilterMode; label: string }> = [
+  { value: "last24", label: "24H" },
+  { value: "last7", label: "7D" },
+  { value: "last30", label: "30D" },
+  { value: "last90", label: "90D" },
+  { value: "last365", label: "1Y" },
+  { value: "custom", label: "Custom" },
+]
+
+const severityOrder = ["Critical", "High", "Medium", "Low", "Informational"] as const
 const severityColors: Record<(typeof severityOrder)[number], string> = {
   Critical: "bg-destructive",
   High: "bg-primary",
   Medium: "bg-primary/70",
   Low: "bg-primary/45",
+  Informational: "bg-muted-foreground/50",
 }
 
 const formatNumber = (value: number | null | undefined) => {
@@ -99,6 +124,34 @@ const formatLabel = (value: string) =>
     .replace(/\s+/g, " ")
     .trim()
     .replace(/\b\w/g, (char) => char.toUpperCase())
+
+const parseDateStart = (dateString: string) => {
+  const [year, month, day] = dateString.split("-").map(Number)
+  return new Date(year, (month ?? 1) - 1, day ?? 1).getTime()
+}
+
+const parseDateEnd = (dateString: string) => {
+  const [year, month, day] = dateString.split("-").map(Number)
+  return new Date(year, (month ?? 1) - 1, day ?? 1, 23, 59, 59, 999).getTime()
+}
+
+function resolveDashboardTimeFrame(
+  mode: CubeSightDateFilterMode,
+  customStartDate: string,
+  customEndDate: string,
+) {
+  const { startDate, endDate } = resolveCubeSightDateRange(mode, customStartDate, customEndDate)
+  const now = Date.now()
+  const fromMs = mode === "last24" ? now - DAY_MS : parseDateStart(startDate)
+  const toMs = mode === "last24" ? now : parseDateEnd(endDate)
+
+  return {
+    startDate,
+    endDate,
+    fromMs,
+    toMs,
+  }
+}
 
 const incidentTypeDisplayLabels: Record<string, string> = {
   "brand-impersonation": "Brand Impersonation",
@@ -180,36 +233,6 @@ function aggregateBy<T>(items: T[], getKey: (item: T) => string | undefined | nu
     acc[key] = (acc[key] ?? 0) + 1
     return acc
   }, {})
-}
-
-function buildIncidentTypesBySeverity(incidents: Incident[]) {
-  const rows = new Map<string, Record<(typeof severityOrder)[number], number>>()
-
-  incidents.forEach((incident) => {
-    const type = incident.type?.trim() || "Unknown"
-    const severity = severityOrder.includes(incident.severity) ? incident.severity : "Medium"
-    const current =
-      rows.get(type) ??
-      severityOrder.reduce(
-        (acc, key) => {
-          acc[key] = 0
-          return acc
-        },
-        {} as Record<(typeof severityOrder)[number], number>,
-      )
-
-    current[severity] += 1
-    rows.set(type, current)
-  })
-
-  return Array.from(rows.entries())
-    .map(([type, counts]) => ({
-      type: formatLabel(type),
-      counts,
-      total: severityOrder.reduce((sum, severity) => sum + counts[severity], 0),
-    }))
-    .sort((a, b) => b.total - a.total || a.type.localeCompare(b.type))
-    .slice(0, 4)
 }
 
 function BrandMark() {
@@ -380,7 +403,7 @@ function ProductMetricCard({ card }: { card: ProductCard }) {
         : "text-muted-foreground"
   const trendArrow = card.trend.direction === "down" ? "↓" : card.trend.direction === "up" ? "↑" : "→"
   const cardClassName = cn(
-    "group relative min-h-[280px] overflow-hidden rounded-2xl border border-border bg-card p-5 text-card-foreground shadow-sm transition duration-300 2xl:p-6",
+    "group relative min-h-[260px] overflow-hidden rounded-2xl border border-border bg-card p-4 text-card-foreground shadow-sm transition duration-300 2xl:p-5",
     card.comingSoon
       ? "cursor-not-allowed opacity-90"
       : "hover:-translate-y-1 hover:shadow-lg",
@@ -389,7 +412,7 @@ function ProductMetricCard({ card }: { card: ProductCard }) {
   const content = (
     <>
       <div className="relative flex h-full flex-col">
-        <div className="mb-5 flex items-start justify-between gap-3">
+        <div className="mb-4 flex items-start justify-between gap-3">
           <div className="flex items-start gap-3">
             <span className={cn("flex h-10 w-10 shrink-0 items-center justify-center rounded-full border", card.iconTone)}>
               <Icon className="h-4 w-4" />
@@ -416,7 +439,7 @@ function ProductMetricCard({ card }: { card: ProductCard }) {
           <BoxLoader className="min-h-[190px]" />
         ) : (
           <>
-            <div className="mb-5 space-y-3">
+            <div className="mb-4 space-y-3">
               <div className="flex items-end justify-between gap-3">
                 <div className="min-w-0">
                   <p className="text-sm text-muted-foreground">{card.metricLabel}</p>
@@ -434,7 +457,7 @@ function ProductMetricCard({ card }: { card: ProductCard }) {
               </div>
             </div>
 
-            <div className="mt-auto space-y-4">
+            <div className="mt-auto space-y-3">
               <div className="grid grid-cols-2 gap-3">
                 {card.supportingMetrics.map((metric) => (
                   <div key={metric.label} className="rounded-xl border border-border bg-secondary/60 px-4 py-3">
@@ -468,7 +491,138 @@ function ProductMetricCard({ card }: { card: ProductCard }) {
   )
 }
 
-function HeroPanel() {
+function DashboardTimeFrameFilter() {
+  const {
+    dateFilterMode,
+    setDateFilterMode,
+    customStartDate,
+    setCustomStartDate,
+    customEndDate,
+    setCustomEndDate,
+  } = useCubeSightUI()
+  const selectedLabel = timeFrameOptions.find((option) => option.value === dateFilterMode)?.label ?? "Custom range"
+
+  return (
+    <div className="relative overflow-hidden rounded-2xl border border-white/10 bg-background/55 p-3 shadow-[0_18px_60px_-40px_hsl(var(--primary))] backdrop-blur-xl">
+      <div className="pointer-events-none absolute inset-x-3 top-0 h-px bg-gradient-to-r from-transparent via-primary/50 to-transparent" />
+      <div className="flex flex-col gap-3 xl:flex-row xl:items-center xl:justify-between">
+        <div className="flex min-w-0 items-center gap-3">
+          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-primary/20 bg-primary/10 text-primary">
+            <Calendar className="h-4 w-4" />
+          </span>
+          <div className="min-w-0">
+            <p className="text-[10px] font-semibold uppercase tracking-[0.22em] text-muted-foreground">Time Range</p>
+            <p className="mt-0.5 truncate text-sm font-semibold text-foreground">{selectedLabel}</p>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-1.5 rounded-xl border border-border/70 bg-secondary/40 p-1">
+          {timeFrameQuickOptions.map((option) => {
+            const selected = dateFilterMode === option.value
+
+            return (
+              <button
+                key={option.value}
+                type="button"
+                aria-pressed={selected}
+                onClick={() => setDateFilterMode(option.value)}
+                className={cn(
+                  "inline-flex h-8 items-center gap-1.5 rounded-lg px-3 text-xs font-semibold text-muted-foreground transition",
+                  "hover:bg-background/70 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50",
+                  selected && "bg-primary text-primary-foreground shadow-sm shadow-primary/20 hover:bg-primary hover:text-primary-foreground",
+                )}
+              >
+                {selected ? <Check className="h-3.5 w-3.5" /> : null}
+                {option.label}
+              </button>
+            )
+          })}
+        </div>
+      </div>
+
+      {dateFilterMode === "custom" ? (
+        <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-border/70 pt-3">
+          <span className="text-xs font-medium text-muted-foreground">Custom dates</span>
+          <Input
+            type="date"
+            value={customStartDate}
+            max={customEndDate || undefined}
+            onChange={(event) => setCustomStartDate(event.target.value)}
+            aria-label="Dashboard start date"
+            className="h-9 w-[150px] border-border/80 bg-secondary/70 text-sm"
+          />
+          <span className="text-xs text-muted-foreground">to</span>
+          <Input
+            type="date"
+            value={customEndDate}
+            min={customStartDate || undefined}
+            onChange={(event) => setCustomEndDate(event.target.value)}
+            aria-label="Dashboard end date"
+            className="h-9 w-[150px] border-border/80 bg-secondary/70 text-sm"
+          />
+        </div>
+      ) : null}
+    </div>
+  )
+}
+
+function HeroMetaItem({ icon, label, value }: { icon: ReactNode; label: string; value: string }) {
+  return (
+    <div className="flex min-w-0 items-center gap-2">
+      <span className="shrink-0 text-primary">{icon}</span>
+      <div className="min-w-0 leading-tight">
+        <span className="block truncate text-[10px] font-semibold uppercase tracking-[0.18em] text-muted-foreground">{label}</span>
+        <span className="block truncate text-sm font-semibold text-foreground">{value}</span>
+      </div>
+    </div>
+  )
+}
+
+function HeroRefreshButton({
+  value,
+  refreshing,
+  onRefresh,
+}: {
+  value: string
+  refreshing: boolean
+  onRefresh: () => void
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onRefresh}
+      disabled={refreshing}
+      className={cn(
+        "group flex min-w-0 items-center gap-2 rounded-xl px-2 py-1.5 text-left transition",
+        "hover:bg-background/55 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50",
+        refreshing && "cursor-wait opacity-75",
+      )}
+      aria-label="Refresh dashboard data"
+    >
+      <span className="shrink-0 text-primary">
+        <RefreshCw className={cn("h-4 w-4 transition group-hover:rotate-45", refreshing && "animate-spin")} />
+      </span>
+      <span className="min-w-0 leading-tight">
+        <span className="block truncate text-[10px] font-semibold uppercase tracking-[0.18em] text-muted-foreground">
+          Last Updated
+        </span>
+        <span className="block truncate text-sm font-semibold text-foreground">{refreshing ? "Refreshing..." : value}</span>
+      </span>
+    </button>
+  )
+}
+
+function HeroPanel({
+  selectedOrganizationLabel,
+  lastUpdatedLabel,
+  isRefreshing,
+  onRefresh,
+}: {
+  selectedOrganizationLabel: string
+  lastUpdatedLabel: string
+  isRefreshing: boolean
+  onRefresh: () => void
+}) {
   const [today, setToday] = useState("today")
 
   useEffect(() => {
@@ -482,7 +636,7 @@ function HeroPanel() {
   }, [])
 
   return (
-    <section className="relative min-h-[200px] overflow-hidden rounded-3xl border border-border bg-card px-5 py-7 shadow-sm sm:px-7 lg:px-8">
+    <section className="relative overflow-hidden rounded-3xl border border-border bg-card px-5 py-6 shadow-sm sm:px-7 lg:px-8">
       <Image
         src="/kg.png"
         alt=""
@@ -491,15 +645,34 @@ function HeroPanel() {
         sizes="100vw"
         priority
       />
-      <div className="absolute inset-0 bg-[linear-gradient(90deg,var(--background)_0%,color-mix(in_oklch,var(--background)_94%,transparent)_38%,color-mix(in_oklch,var(--background)_52%,transparent)_70%,transparent_100%)]" />
+      <div className="absolute inset-0 bg-[linear-gradient(90deg,var(--background)_0%,color-mix(in_oklch,var(--background)_94%,transparent)_38%,color-mix(in_oklch,var(--background)_56%,transparent)_72%,transparent_100%)]" />
       <div className="absolute inset-0 bg-[radial-gradient(circle_at_18%_35%,color-mix(in_oklch,var(--primary)_14%,transparent),transparent_34%)]" />
       <div className="absolute bottom-0 left-0 right-0 h-20 bg-gradient-to-t from-background to-transparent" />
 
-      <div className="relative max-w-2xl">
-        <h1 className="text-3xl font-semibold tracking-tight text-foreground sm:text-4xl" suppressHydrationWarning>
-          Cybersecurity Operations Hub
-        </h1>
-        <p className="mt-2 text-sm text-muted-foreground">Here's your security overview for {today}.</p>
+      <div className="relative">
+        <div className="flex max-w-3xl items-start gap-4">
+          <span className="mt-1 hidden h-14 w-14 shrink-0 items-center justify-center rounded-2xl border border-primary/20 bg-primary/10 text-primary shadow-[0_18px_45px_-28px_hsl(var(--primary))] sm:flex">
+            <ShieldCheck className="h-7 w-7" />
+          </span>
+          <div>
+            <h1 className="text-3xl font-semibold tracking-tight text-foreground sm:text-4xl" suppressHydrationWarning>
+              Cybersecurity Operations Hub
+            </h1>
+            <p className="mt-3 max-w-2xl text-sm leading-6 text-muted-foreground">
+              Turning noise into tailored AI-driven intelligence — to predict, detect, and eliminate digital threats that impact your brand.
+            </p>
+            <p className="mt-2 text-xs text-muted-foreground">Here's your security overview for {today}.</p>
+          </div>
+        </div>
+
+        <div className="mt-7 grid gap-3 xl:grid-cols-[minmax(0,1fr)_420px]">
+          <DashboardTimeFrameFilter />
+          <div className="grid min-w-0 grid-cols-1 items-center gap-3 px-1 py-2 text-sm sm:grid-cols-[minmax(0,1fr)_auto_116px]">
+            <HeroMetaItem icon={<Building2 className="h-4 w-4" />} label="Selected Organization" value={selectedOrganizationLabel} />
+            <span className="hidden h-5 w-px bg-border/70 sm:block" />
+            <HeroRefreshButton value={lastUpdatedLabel} refreshing={isRefreshing} onRefresh={onRefresh} />
+          </div>
+        </div>
       </div>
     </section>
   )
@@ -541,7 +714,7 @@ function AttentionRequiredCard({ card }: { card: AttentionCard }) {
         </div>
       )}
 
-      <div className="mt-7 flex items-center justify-between border-t border-border pt-4 text-xs text-primary">
+      <div className="mt-5 flex items-center justify-between border-t border-border pt-3 text-xs text-primary">
         <span>View details</span>
         <ArrowRight className="h-4 w-4 transition group-hover:translate-x-1" />
       </div>
@@ -586,19 +759,19 @@ function OperationalGroup({
   return (
     <div
       className={cn(
-        "relative flex h-full flex-col overflow-hidden rounded-2xl border border-border bg-card p-4 shadow-sm",
+        "relative flex h-full min-h-[520px] flex-col overflow-hidden rounded-2xl border border-border bg-card p-3 shadow-sm 2xl:p-4",
         className,
       )}
     >
       <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_12%_0%,color-mix(in_oklch,var(--primary)_6%,transparent),transparent_30%)]" />
-      <div className="mb-4 flex items-center justify-between gap-3">
-        <div className="flex min-w-0 items-center gap-3">
-          <span className="relative flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-primary/20 bg-primary/10 text-lg font-semibold text-primary">
+      <div className="mb-3 flex min-h-10 items-center justify-between gap-2">
+        <div className="flex min-w-0 items-center gap-2">
+          <span className="relative flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-primary/20 bg-primary/10 text-sm font-semibold text-primary">
             {number}
           </span>
-          <h3 className="truncate text-lg font-semibold text-foreground">{title}</h3>
+          <h3 className="truncate text-base font-semibold text-foreground 2xl:text-lg">{title}</h3>
         </div>
-        <span className="hidden rounded-lg border border-primary/15 bg-primary/10 px-3 py-1 text-xs text-primary sm:inline-flex">
+        <span className="hidden max-w-[132px] shrink-0 truncate rounded-lg border border-primary/15 bg-primary/10 px-2.5 py-1 text-[11px] leading-tight text-primary sm:inline-block 2xl:max-w-[190px]">
           {badge}
         </span>
       </div>
@@ -621,12 +794,12 @@ function ChartPanel({
   children: ReactNode
 }) {
   const className =
-    "group/chart flex h-full min-h-[240px] flex-col rounded-xl border border-border bg-background/35 p-4 transition hover:-translate-y-0.5 hover:border-primary/30 hover:bg-accent/10"
+    "group/chart flex h-full min-h-[215px] flex-col rounded-xl border border-border bg-background/35 p-3 transition hover:-translate-y-0.5 hover:border-primary/30 hover:bg-accent/10 2xl:min-h-[235px] 2xl:p-4"
   const content = (
     <>
-      <div className="mb-4 flex items-center gap-2">
-        <span className="flex h-7 w-7 items-center justify-center rounded-md border border-border bg-muted/40 text-xs font-medium text-muted-foreground">{label}</span>
-        <h4 className="text-sm font-semibold text-foreground">{title}</h4>
+      <div className="mb-3 flex items-center gap-2">
+        <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md border border-border bg-muted/40 text-[11px] font-medium text-muted-foreground 2xl:h-7 2xl:w-7 2xl:text-xs">{label}</span>
+        <h4 className="truncate text-sm font-semibold text-foreground">{title}</h4>
         {href ? <ArrowRight className="ml-auto h-4 w-4 text-muted-foreground transition group-hover/chart:translate-x-0.5 group-hover/chart:text-primary" /> : null}
       </div>
       <div className="flex flex-1 flex-col justify-center">{loading ? <BoxLoader /> : children}</div>
@@ -657,12 +830,15 @@ function SeverityOverviewChart({ rows }: { rows: ChartRow[] }) {
     <div>
       <div className="flex h-20 overflow-hidden rounded-lg border border-border bg-muted/40">
         {rows.map((row, index) => {
-          const width = `${Math.max(8, (row.value / total) * 100)}%`
+          const width = row.value > 0 ? `${Math.max(6, (row.value / total) * 100)}%` : "0%"
           const percent = Math.round((row.value / total) * 100)
           return (
             <div
               key={row.label}
-              className={cn("flex min-w-12 flex-col items-center justify-center border-r border-white/10 p-2 text-center text-xs text-white last:border-r-0", row.color ?? chartColorClasses[index])}
+              className={cn(
+                "flex min-w-0 flex-col items-center justify-center overflow-hidden border-r border-white/10 p-2 text-center text-xs text-white last:border-r-0",
+                row.color ?? chartColorClasses[index],
+              )}
               style={{ width }}
             >
               <span className="text-base font-semibold">{percent}%</span>
@@ -671,7 +847,7 @@ function SeverityOverviewChart({ rows }: { rows: ChartRow[] }) {
           )
         })}
       </div>
-      <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
+      <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-5">
         {rows.map((row, index) => (
           <div key={row.label} className="flex items-center gap-2 text-xs">
             <span className={cn("h-2.5 w-2.5 rounded-full", row.color ?? chartColorClasses[index])} />
@@ -865,10 +1041,10 @@ type IntelMetric = {
 function IntelMetricStack({ rows, loading = false }: { rows: IntelMetric[]; loading?: boolean }) {
   if (loading) {
     return (
-      <div className="grid gap-3 md:grid-cols-3">
+      <div className="grid grid-cols-3 gap-2">
         {rows.map((row) => (
-          <div key={row.label} className="rounded-xl border border-border bg-background/35 p-4">
-            <BoxLoader className="min-h-20" />
+          <div key={row.label} className="rounded-xl border border-border bg-background/35 p-3">
+            <BoxLoader className="min-h-16" />
           </div>
         ))}
       </div>
@@ -876,23 +1052,23 @@ function IntelMetricStack({ rows, loading = false }: { rows: IntelMetric[]; load
   }
 
   return (
-    <div className="grid gap-3 [grid-template-columns:repeat(auto-fit,minmax(180px,1fr))]">
+    <div className="grid grid-cols-3 gap-2">
       {rows.map((row) => {
         const Icon = row.icon
         return (
           <Link
             key={row.label}
             href={row.href}
-            className="group/intel flex items-center gap-4 rounded-xl border border-border bg-background/35 p-4 transition hover:-translate-y-0.5 hover:border-primary/30 hover:bg-accent/10"
+            className="group/intel flex min-w-0 items-center gap-2 rounded-xl border border-border bg-background/35 p-3 transition hover:-translate-y-0.5 hover:border-primary/30 hover:bg-accent/10"
           >
-            <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-lg border border-border bg-muted/30">
-              <Icon className="h-5 w-5 text-primary" />
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-border bg-muted/30">
+              <Icon className="h-4 w-4 text-primary" />
             </span>
-            <div className="min-w-0 text-center md:text-left">
-              <p className="text-2xl font-semibold text-foreground">{formatNumber(row.value)}</p>
+            <div className="min-w-0">
+              <p className="truncate text-lg font-semibold leading-none text-foreground 2xl:text-2xl">{formatNumber(row.value)}</p>
               <p className="truncate text-xs text-muted-foreground">{row.label}</p>
             </div>
-            <ArrowRight className="ml-auto h-4 w-4 text-muted-foreground transition group-hover/intel:translate-x-0.5 group-hover/intel:text-primary" />
+            <ArrowRight className="ml-auto hidden h-4 w-4 shrink-0 text-muted-foreground transition group-hover/intel:translate-x-0.5 group-hover/intel:text-primary 2xl:block" />
           </Link>
         )
       })}
@@ -961,80 +1137,137 @@ function SectorExposureTable({ rows, href, loading = false }: { rows: ChartRow[]
 }
 
 function DashboardContent() {
-  const { selectedOrganizations } = useThreatHubUI()
-  const cubexDateRange = useMemo(() => {
-    const to = new Date()
-    const from = new Date(to)
-    from.setDate(to.getDate() - 365)
-    const formatDate = (date: Date) => date.toISOString().slice(0, 10)
+  const {
+    selectedOrganizations,
+    dateFilterMode,
+    customStartDate,
+    customEndDate,
+  } = useCubeSightUI()
+  const { organizations } = useOrganizations()
+  const {
+    selectedOrganizations: threatHubSelectedOrganizations,
+    setSelectedOrganizations: setThreatHubSelectedOrganizations,
+  } = useThreatHubUI()
+  const dashboardTimeFrame = useMemo(
+    () => resolveDashboardTimeFrame(dateFilterMode, customStartDate, customEndDate),
+    [customEndDate, customStartDate, dateFilterMode],
+  )
 
-    return {
-      fromDate: formatDate(from),
-      toDate: formatDate(to),
+  useEffect(() => {
+    if (JSON.stringify(threatHubSelectedOrganizations) !== JSON.stringify(selectedOrganizations)) {
+      setThreatHubSelectedOrganizations(selectedOrganizations)
     }
-  }, [])
+  }, [selectedOrganizations, setThreatHubSelectedOrganizations, threatHubSelectedOrganizations])
+
   const cubexThreatHookOptions = useMemo(
     () =>
       selectedOrganizations.length === 0
         ? {
             enableUnscopedAllOrganizations: true,
             allOrganizationsQueryParams: {
-              createdAtStart: cubexDateRange.fromDate,
-              createdAtEnd: cubexDateRange.toDate,
+              createdAtStart: dashboardTimeFrame.startDate,
+              createdAtEnd: dashboardTimeFrame.endDate,
             },
           }
         : {
             enableUnscopedAllOrganizations: true,
           },
-    [cubexDateRange.fromDate, cubexDateRange.toDate, selectedOrganizations.length],
+    [dashboardTimeFrame.endDate, dashboardTimeFrame.startDate, selectedOrganizations.length],
   )
   const {
     data: dashboardData,
     loading: dashboardLoading,
     error: dashboardError,
+    refetch: refetchDashboard,
   } = useDashboardData()
   const {
     incidents,
     isLoading: incidentsLoading,
     error: incidentsError,
+    refetch: refetchIncidents,
   } = useThreats(cubexThreatHookOptions)
-  const leakCounts = useLeakCounts({ forceAllOrganizations: true })
+  const leakCounts = useLeakCounts({
+    startDate: dashboardTimeFrame.startDate,
+    endDate: dashboardTimeFrame.endDate,
+  })
+  const { refetch: refetchLeakCounts } = leakCounts
   const [landscapeData, setLandscapeData] = useState<LandscapeData | null>(null)
   const [landscapeLoading, setLandscapeLoading] = useState(true)
   const [landscapeError, setLandscapeError] = useState<string | null>(null)
+  const [lastUpdatedAt, setLastUpdatedAt] = useState<Date | null>(null)
+  const [isRefreshing, setIsRefreshing] = useState(false)
 
-  useEffect(() => {
-    let cancelled = false
-
-    async function loadLandscape() {
-      setLandscapeLoading(true)
-      setLandscapeError(null)
-      try {
-        const timeParams = getTimeRangeParams("30d")
-        const params = new URLSearchParams({
-          scope: "global",
-          publishedSince: timeParams.publishedSince.toString(),
-        })
-        const response = await fetchWithAuth(`/api/threat/landscape?${params.toString()}`)
-        if (!response.ok) throw new Error("Failed to load threat landscape")
-        const nextData = (await response.json()) as LandscapeData
-        if (!cancelled) setLandscapeData(nextData)
-      } catch (error) {
-        if (!cancelled) {
-          setLandscapeError(error instanceof Error ? error.message : "Failed to load threat landscape")
-          setLandscapeData(null)
-        }
-      } finally {
-        if (!cancelled) setLandscapeLoading(false)
-      }
-    }
-
-    void loadLandscape()
-
-    return () => {
-      cancelled = true
+  const loadLandscape = useCallback(async (options: { signal?: AbortSignal } = {}) => {
+    setLandscapeLoading(true)
+    setLandscapeError(null)
+    try {
+      const response = await fetchWithAuth("/api/threat/landscape", {
+        cache: "no-store",
+        signal: options.signal,
+      })
+      if (!response.ok) throw new Error("Failed to load threat landscape")
+      const nextData = (await response.json()) as LandscapeData
+      setLandscapeData(nextData)
+    } catch (error) {
+      if (options.signal?.aborted) return
+      setLandscapeError(error instanceof Error ? error.message : "Failed to load threat landscape")
+      setLandscapeData(null)
+    } finally {
+      if (!options.signal?.aborted) setLandscapeLoading(false)
     }
   }, [])
+
+  useEffect(() => {
+    const controller = new AbortController()
+    void loadLandscape({ signal: controller.signal })
+
+    return () => {
+      controller.abort()
+    }
+  }, [loadLandscape])
+
+  const handleRefresh = useCallback(async () => {
+    setIsRefreshing(true)
+    try {
+      await Promise.allSettled([
+        refetchDashboard(),
+        refetchIncidents(),
+        refetchLeakCounts(),
+        loadLandscape(),
+      ])
+      setLastUpdatedAt(new Date())
+    } finally {
+      setIsRefreshing(false)
+    }
+  }, [loadLandscape, refetchDashboard, refetchIncidents, refetchLeakCounts])
+
+  useEffect(() => {
+    if (!dashboardLoading && !incidentsLoading && !leakCounts.isLoading && !landscapeLoading) {
+      setLastUpdatedAt(new Date())
+    }
+  }, [dashboardLoading, incidentsLoading, leakCounts.isLoading, landscapeLoading])
+
+  const selectedOrganizationLabel = useMemo(() => {
+    if (selectedOrganizations.length === 0) return "All organizations"
+    if (selectedOrganizations.length > 1) return `${selectedOrganizations.length} organizations`
+
+    const selectedId = selectedOrganizations[0]
+    const selectedOrganization = organizations.find(
+      (organization) =>
+        organization.numericId === selectedId ||
+        String(organization.numericId) === String(selectedId) ||
+        organization.id === String(selectedId),
+    )
+
+    return selectedOrganization?.name ?? `Org #${selectedId}`
+  }, [organizations, selectedOrganizations])
+
+  const lastUpdatedLabel = lastUpdatedAt
+    ? new Intl.DateTimeFormat("en-US", {
+        hour: "2-digit",
+        minute: "2-digit",
+      }).format(lastUpdatedAt)
+    : "Syncing..."
 
   const assetCounts = dashboardData.assetCounts
   const totalAssets = assetCounts.total || assetCounts.totalFour
@@ -1042,23 +1275,20 @@ function DashboardContent() {
   const dashboardStatus = getStatus(dashboardLoading, dashboardError, totalAssets > 0 || dashboardData.totalIssues > 0)
 
   const cubexDashboardIncidents = useMemo(() => {
-    const from = new Date(`${cubexDateRange.fromDate}T00:00:00.000`)
-    const to = new Date(`${cubexDateRange.toDate}T23:59:59.999`)
-
     return incidents.filter((incident) => {
-      const added = new Date(incident.added)
-      return !Number.isNaN(added.getTime()) && added >= from && added <= to
+      const added = new Date(incident.added).getTime()
+      return Number.isFinite(added) && added >= dashboardTimeFrame.fromMs && added <= dashboardTimeFrame.toMs
     })
-  }, [cubexDateRange.fromDate, cubexDateRange.toDate, incidents])
+  }, [dashboardTimeFrame.fromMs, dashboardTimeFrame.toMs, incidents])
 
-  const openIncidents = cubexDashboardIncidents.filter((incident) => {
-    const status = incident.status.toLowerCase()
-    return !status.includes("closed") && !status.includes("completed")
-  })
   const awaitingFeedbackIncidents = cubexDashboardIncidents.filter((incident) => incident.status.toLowerCase() === "awaiting feedback")
+  const activeMonitoringIncidents = cubexDashboardIncidents.filter((incident) => {
+    const status = incident.status.toLowerCase()
+    return status.includes("active monitoring") || status === "monitoring" || status === "monitor"
+  })
+  const takedownCompletedIncidents = cubexDashboardIncidents.filter((incident) => incident.status.toLowerCase() === "takedown completed")
   const incidentTypeCounts = aggregateBy(cubexDashboardIncidents, (incident) => incident.type)
   const incidentStatusCounts = aggregateBy(cubexDashboardIncidents, (incident) => incident.status)
-  const incidentSeverityRows = buildIncidentTypesBySeverity(cubexDashboardIncidents)
   const cubexStatus = getStatus(incidentsLoading, incidentsError, cubexDashboardIncidents.length > 0)
   const breachedCredentialsTotal = leakCounts.data?.breachedCredentials ?? 0
   const leakTotal =
@@ -1110,26 +1340,26 @@ function DashboardContent() {
     {
       title: "CubeX",
       subtitle: "Extended detection & response",
-      href: "/cubex/threats-hub",
+      href: "/cubex",
       icon: Shield,
       iconTone: "border-primary/20 bg-primary/15 text-primary",
       chartColor: "var(--primary)",
-      metricLabel: "Active Incidents",
-      metricValue: formatNumber(openIncidents.length),
+      metricLabel: "Total Incidents",
+      metricValue: formatNumber(cubexDashboardIncidents.length),
       status: cubexStatus,
       chartPoints: Object.values(incidentStatusCounts),
       trend: cubeXTrend,
       supportingMetrics: [
-        { label: "Incident Types", value: formatNumber(Object.keys(incidentTypeCounts).length) },
-        { label: "Workflow States", value: formatNumber(Object.keys(incidentStatusCounts).length) },
-        { label: "Severity Groups", value: formatNumber(incidentSeverityRows.length) },
         { label: "Total Incidents", value: formatNumber(cubexDashboardIncidents.length) },
+        { label: "Awaiting Feedback", value: formatNumber(awaitingFeedbackIncidents.length) },
+        { label: "Active Monitoring", value: formatNumber(activeMonitoringIncidents.length) },
+        { label: "Takedown Completed", value: formatNumber(takedownCompletedIncidents.length) },
       ],
     },
     {
       title: "CubeIntel",
       subtitle: "Threat intelligence",
-      href: "/cubeintel/threat-landscape",
+      href: "/cubeintel",
       icon: Database,
       iconTone: "border-primary/20 bg-primary/15 text-primary",
       chartColor: "var(--primary)",
@@ -1199,11 +1429,20 @@ function DashboardContent() {
     },
   ]
 
-  const severityChartRows: ChartRow[] = severityOrder.map((severity) => ({
-    label: severity,
-    value: dashboardData.severityCounts[severity.toLowerCase() as keyof typeof dashboardData.severityCounts] ?? 0,
-    color: severityColors[severity],
-  }))
+  const severityChartRows: ChartRow[] = severityOrder.map((severity) => {
+    const severityKey = severity === "Informational" ? "info" : severity.toLowerCase()
+    return {
+      label: severity,
+      value: dashboardData.severityCounts[severityKey as keyof typeof dashboardData.severityCounts] ?? 0,
+      color: severityColors[severity],
+    }
+  })
+  const dominantSeverity = severityChartRows.reduce<ChartRow | null>((current, row) => {
+    if (!current || row.value > current.value) return row
+    return current
+  }, null)
+  const severityMajorityBadge =
+    dominantSeverity && dominantSeverity.value > 0 ? `${dominantSeverity.label} severity majority` : "No severity data"
   const issueTypeChartRows = topEntries(dashboardData.issueTypeCounts).map((row, index) => ({
     ...row,
     color: chartColorClasses[index % chartColorClasses.length],
@@ -1223,7 +1462,7 @@ function DashboardContent() {
   }))
   const leakExposureRows: ChartRow[] = [
     { label: "Infostealer Logs", value: leakCounts.data?.infostealer ?? 0, color: "bg-primary" },
-    { label: "Breach Credentials", value: leakCounts.data?.breachedCredentials ?? 0, color: "bg-sky-500" },
+    { label: "Breached Credentials", value: leakCounts.data?.breachedCredentials ?? 0, color: "bg-sky-500" },
     { label: "Card Leaks", value: leakCounts.data?.cardLeaks ?? 0, color: "bg-teal-400" },
   ]
   const intelMetricRows: IntelMetric[] = [
@@ -1257,17 +1496,22 @@ function DashboardContent() {
       <div className="pointer-events-none fixed inset-0 bg-[radial-gradient(circle_at_15%_0%,color-mix(in_oklch,var(--primary)_16%,transparent),transparent_28%),radial-gradient(circle_at_86%_12%,color-mix(in_oklch,var(--primary)_10%,transparent),transparent_30%),linear-gradient(180deg,var(--background)_0%,var(--background)_100%)]" />
       <CommandCenterHeader />
 
-      <main className="relative z-10 flex w-full flex-col gap-5 px-3 pb-4 pt-20 sm:px-4 lg:px-5">
-        <HeroPanel />
+      <main className="relative z-10 flex w-full flex-col gap-4 px-3 pb-4 pt-20 sm:px-4 lg:px-5">
+        <HeroPanel
+          selectedOrganizationLabel={selectedOrganizationLabel}
+          lastUpdatedLabel={lastUpdatedLabel}
+          isRefreshing={isRefreshing}
+          onRefresh={handleRefresh}
+        />
 
-        <section className="grid grid-cols-[repeat(4,minmax(240px,1fr))] gap-4 overflow-x-auto pb-1">
+        <section className="grid grid-cols-[repeat(4,minmax(240px,1fr))] gap-3 overflow-x-auto pb-1">
           {productCards.map((card) => (
             <ProductMetricCard key={card.title} card={card} />
           ))}
         </section>
 
-        <section className="pt-1">
-          <div className="mb-4 flex items-end justify-between gap-4">
+        <section>
+          <div className="mb-3 flex items-end justify-between gap-4">
             <div>
               <h2 className="text-xl font-semibold text-foreground">Attention Required</h2>
               <p className="mt-1 text-sm text-muted-foreground">Critical items across your security programs</p>
@@ -1278,15 +1522,15 @@ function DashboardContent() {
             </Link>
           </div>
 
-          <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
+          <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-4">
             {attentionCards.map((card) => (
               <AttentionRequiredCard key={card.title} card={card} />
             ))}
           </div>
         </section>
 
-        <section className="pt-1">
-          <div className="mb-5 flex items-start gap-3">
+        <section>
+          <div className="mb-3 flex items-start gap-3">
             <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-primary/20 bg-primary/10 text-primary">
               <BarChart3 className="h-5 w-5" />
             </span>
@@ -1296,9 +1540,9 @@ function DashboardContent() {
             </div>
           </div>
 
-          <div className="grid gap-4 xl:grid-cols-3">
-            <OperationalGroup number="1" title="Exposure & Issue Health" badge="Low severity majority">
-              <div className="grid gap-3">
+          <div className="grid items-stretch gap-3 xl:grid-cols-[repeat(3,minmax(0,1fr))]">
+            <OperationalGroup number="1" title="Exposure & Issue Health" badge={severityMajorityBadge}>
+              <div className="grid h-full grid-rows-2 gap-3">
                 <ChartPanel
                   label="A"
                   title="Issue Severity Breakdown"
@@ -1319,7 +1563,7 @@ function DashboardContent() {
             </OperationalGroup>
 
             <OperationalGroup number="2" title="Incident & Leak Signals" badge="Live incidents and leak exposure">
-              <div className="grid gap-3">
+              <div className="grid h-full grid-rows-2 gap-3">
                 <ChartPanel
                   label="A"
                   title="Incident Distribution"
@@ -1340,9 +1584,9 @@ function DashboardContent() {
             </OperationalGroup>
 
             <OperationalGroup number="3" title="Attack & Sector Exposure" badge="Threat patterns and sector exposure">
-              <div className="space-y-4">
+              <div className="space-y-3">
                 <IntelMetricStack rows={intelMetricRows} loading={landscapeLoading} />
-                <div className="grid gap-4">
+                <div className="grid gap-3">
                   <Link
                     href="/cubeintel/threat-landscape"
                     className="group/leak-chart rounded-xl border border-border bg-background/35 p-4 transition hover:-translate-y-0.5 hover:border-primary/30 hover:bg-accent/10"
