@@ -30,11 +30,6 @@ export type LeakBreakdownData = {
   breachedCredentials?: number
   cardLeaks?: number
   infostealer?: number
-  infostealerBreakdown?: {
-    employees: number
-    thirdParty: number
-    customers: number
-  }
 }
 
 function useLeakSegments(data: LeakBreakdownData | null) {

@@ -10,7 +10,8 @@
  * | PATCH | `/tprm/vendor-requests/:id/reject` | RejectVendorRequestDto `{ reason }` (not `rejectionReason`). |
  * | GET | `/tprm/vendors` | Approved vendors; same `clientOrganizationId` query rules as vendor-requests. |
  * | PATCH | `/tprm/vendors/:id/risk-tier` | UpdateVendorRiskTierDto `{ riskTier }` — `Low` \| `Medium` \| `High` \| `Critical`. |
- * | GET | `/tprm/dashboard` | **Required** `startDate` (ISO 8601 date/datetime). Optional `endDate` (defaults server-side to now). Optional `clientOrganizationId` (repeated/comma), optional `vendorIds` (repeated/comma). |
+ * | GET | `/tprm/dashboard` | **Required** `startDate` (ISO 8601 date/datetime). Optional `endDate` (defaults server-side to now). Optional `clientOrganizationId` (repeated/comma), optional `vendorIds` (repeated/comma). Client-org–scoped aggregates. |
+ * | GET | `/tprm/vendor-dashboard` | Same query params and response as `/tprm/dashboard`; nuclei / CubeX counts use **vendor** org profiles (TPRM vendor risk UI). |
  * | GET | `/tprm/vendors/:id/details` | Vendor detail card (scores, exposure, score history). |
  *
  * Console `api-client` sends repeated query keys for org ids; responses are normalized in `tprm-normalize.ts`.

@@ -41,11 +41,6 @@
   --sidebar-offset: 0rem;
 }
 
-html {
-  overflow-y: scroll;
-  scrollbar-gutter: stable;
-}
-
 .dark {
   --background: #1e1f23;
   --foreground: #e7e9ee;

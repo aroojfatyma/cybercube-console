@@ -198,7 +198,7 @@ export default function VendorRiskPage() {
       }
       try {
         const [dashRes, venRes] = await Promise.all([
-          apiClient.getTprmDashboard(scopeIdsForApi),
+          apiClient.getTprmVendorDashboard(scopeIdsForApi),
           apiClient.getTprmVendors(scopeIdsForApi),
         ])
 
