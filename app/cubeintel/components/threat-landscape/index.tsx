@@ -62,6 +62,7 @@ export default function ThreatLandscapeDashboard() {
           : getTimeRangeParams(filters.timeRange)
 
       const params = new URLSearchParams({
+        scope: "global",
         publishedSince: timeParams.publishedSince.toString(),
       })
       if (timeParams.publishedUntil != null) {

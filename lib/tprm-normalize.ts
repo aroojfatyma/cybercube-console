@@ -25,7 +25,7 @@ function recordNumMap(v: unknown): Record<string, number> {
   )
 }
 
-/** GET /tprm/dashboard → {@link TprmDashboardResponse} */
+/** GET `/tprm/dashboard` or `/tprm/vendor-dashboard` → {@link TprmDashboardResponse} */
 export function normalizeTprmDashboard(raw: unknown): TprmDashboardResponse | null {
   if (!raw || typeof raw !== 'object') return null
   const o = raw as Record<string, unknown>

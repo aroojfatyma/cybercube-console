@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useMemo } from "react"
+import { useCallback, useEffect, useMemo } from "react"
 import { useCubeSightUI } from "@/hooks/use-cubesight-ui"
 import { useOrganizations } from "@/hooks/use-organizations"
 import { resolveCubeSightDateRange } from "@/lib/cubesight-timeline"
@@ -27,6 +27,7 @@ export function useDashboardData(): {
   data: DashboardData
   loading: boolean
   error: string | null
+  refetch: () => Promise<void>
   filters: {
     orgKey: string
     startDate: string
@@ -82,10 +83,22 @@ export function useDashboardData(): {
     )
   }, [dispatch, endDate, entry?.ts, loading, orgKey, queryKey, startDate])
 
+  const refetch = useCallback(async () => {
+    await dispatch(
+      fetchDashboardData({
+        cacheKey: queryKey,
+        orgKey,
+        startDate,
+        endDate,
+      }),
+    )
+  }, [dispatch, endDate, orgKey, queryKey, startDate])
+
   return {
     data,
     loading,
     error,
+    refetch,
     filters: {
       orgKey,
       startDate,

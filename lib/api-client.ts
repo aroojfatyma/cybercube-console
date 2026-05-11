@@ -1544,11 +1544,13 @@ class ApiClient {
   }
 
   /**
-   * GET /tprm/dashboard — omit `clientOrganizationIds` for all accessible orgs; else repeated `clientOrganizationId` (drp-be also accepts comma-separated).
+   * GET `/tprm/dashboard` or `/tprm/vendor-dashboard` — same query contract.
+   * Omit `clientOrganizationIds` for all accessible orgs; else repeated `clientOrganizationId` (drp-be also accepts comma-separated).
    * drp-be requires query `startDate` (ISO date/datetime). When omitted here, defaults to 90 days ago UTC.
    * @see appendTprmClientOrganizationQuery
    */
-  async getTprmDashboard(
+  private async getTprmDashboardAtPath(
+    path: '/tprm/dashboard' | '/tprm/vendor-dashboard',
     clientOrganizationIds?: number | number[],
     vendorIds?: number[],
     dateRange?: { startDate?: string; endDate?: string },
@@ -1568,7 +1570,7 @@ class ApiClient {
       appendTprmVendorIdsQuery(params, vendorIds)
     }
     const q = params.toString()
-    const res = await this.get<TprmDashboardResponse>(`/tprm/dashboard${q ? `?${q}` : ''}`, undefined, true)
+    const res = await this.get<TprmDashboardResponse>(`${path}${q ? `?${q}` : ''}`, undefined, true)
     if (!res.error && res.data != null) {
       const dash = normalizeTprmDashboard(res.data)
       if (dash) {
@@ -1579,6 +1581,27 @@ class ApiClient {
       }
     }
     return res
+  }
+
+  /** GET /tprm/dashboard — client-org–scoped aggregates (CubeSight / nuclei for the client profile). */
+  async getTprmDashboard(
+    clientOrganizationIds?: number | number[],
+    vendorIds?: number[],
+    dateRange?: { startDate?: string; endDate?: string },
+  ): Promise<ApiResponse<TprmDashboardResponse>> {
+    return this.getTprmDashboardAtPath('/tprm/dashboard', clientOrganizationIds, vendorIds, dateRange)
+  }
+
+  /**
+   * GET /tprm/vendor-dashboard — same response shape as `/tprm/dashboard`; nuclei findings and CubeX counts
+   * are filtered for **vendor** organization profiles (TPRM vendor risk page).
+   */
+  async getTprmVendorDashboard(
+    clientOrganizationIds?: number | number[],
+    vendorIds?: number[],
+    dateRange?: { startDate?: string; endDate?: string },
+  ): Promise<ApiResponse<TprmDashboardResponse>> {
+    return this.getTprmDashboardAtPath('/tprm/vendor-dashboard', clientOrganizationIds, vendorIds, dateRange)
   }
 
   async getTprmVendorDetails(vendorRowId: number): Promise<ApiResponse<TprmVendorDetailsResponse>> {

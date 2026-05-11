@@ -71,17 +71,18 @@ export function buildEasmExecutiveSummaryHtmlArabic(data: EasmExecutiveSummaryTe
         .cover-page {
             width: 210mm; height: 297mm; background: linear-gradient(135deg, #f8f9fc 0%, #f0f1f7 100%);
             position: relative; overflow: hidden; display: flex; flex-direction: column; justify-content: center;
-            padding: 40px;
+            padding: 40px 40px 30px 40px;
+            box-sizing: border-box;
         }
         .cover-logo-wrap {
           position: absolute; top: 40px; right: 40px; z-index: 11;
-          padding: 12px 16px;
+          padding: 11px 15px;
           background: linear-gradient(135deg, #160f39 0%, #2d2159 100%);
           border-radius: 11px; line-height: 0;
           -webkit-print-color-adjust: exact;
           print-color-adjust: exact;
         }
-        .cover-logo-wrap img { width: 260px; height: auto; display: block; vertical-align: top; }
+        .cover-logo-wrap img { width: 200px; height: auto; display: block; vertical-align: top; }
         .cover-decorations { position: absolute; top: 0; left: 0; width: 70%; height: 100%; pointer-events: none; transform: scaleX(-1); }
         .cover-shape { position: absolute; }
         .cover-shape-1 {
@@ -106,7 +107,7 @@ export function buildEasmExecutiveSummaryHtmlArabic(data: EasmExecutiveSummaryTe
         .cover-dots { position: absolute; top: 260px; right: 200px; }
         .cover-dot-grid { display: grid; grid-template-columns: repeat(8, 1fr); gap: 10px; }
         .cover-dot { width: 5px; height: 5px; background: rgba(54, 39, 102, 0.15); border-radius: 50%; }
-        .cover-content { position: relative; z-index: 10; margin-top: 60px;}
+        .cover-content { position: relative; z-index: 10; text-align: right; }
         .cover-title {
             font-size: 52px; font-weight: 800; color: #160f39; line-height: 1.2; margin-bottom: 16px; letter-spacing: -1px;
             text-transform: uppercase;
@@ -118,9 +119,10 @@ export function buildEasmExecutiveSummaryHtmlArabic(data: EasmExecutiveSummaryTe
         .cover-footer {
             position: absolute; bottom: 30px; right: 40px; left: 40px; z-index: 10;
             display: flex; justify-content: space-between; align-items: center;
+            flex-direction: row-reverse;
         }
-        .cover-generated { font-size: 14px; color: #6B7280; font-weight: 600;}
-        .confidential { font-weight: 700; color: #9CA3AF; letter-spacing: 1px; }
+        .cover-generated { font-size: 14px; color: #160f39; font-weight: 700; }
+        .confidential { font-weight: 700; color: #9CA3AF; letter-spacing: 1px; text-transform: uppercase; font-size: 12px; }
         .page-header {
             display: flex; justify-content: space-between; align-items: center;
             margin-bottom: 24px; border-bottom: 2px solid #E5E7EB; padding-bottom: 12px;
