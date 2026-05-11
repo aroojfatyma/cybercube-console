@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useMemo, useState, useCallback, useRef } from "react"
+import { Fragment, useEffect, useMemo, useState, useCallback, useRef } from "react"
 import { useTheme } from "next-themes"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
@@ -19,10 +19,10 @@ import { useThreatHubUI } from "@/hooks/use-threat-hub-ui"
 import { useOrganizations } from "@/hooks/use-organizations"
 import { getOrgIdsToFetch } from "@/lib/cubex-org-ids"
 import { cn } from "@/lib/utils"
-import { Copy, Eye, EyeOff, ShieldAlert, User, Users, X, RefreshCw, Loader2, ChevronLeft, ChevronRight, Download, ArrowUp, ArrowDown, ArrowUpDown, Calendar } from "lucide-react"
+import { Copy, Eye, EyeOff, ShieldAlert, User, Users, X, RefreshCw, Loader2, ChevronLeft, ChevronRight, ChevronDown, ChevronUp, Download, ArrowUp, ArrowDown, ArrowUpDown, Calendar } from "lucide-react"
 import { SearchableFilterSelect } from "@/components/searchable-filter-select"
-import { infostealerService, type InfostealerSortField } from "./services/infostealer-service"
-import { InfostealerLog, InfostealerType } from "@/types/leaks"
+import { infostealerService, type InfostealerGroupSortField, type InfostealerSortField } from "./services/infostealer-service"
+import { InfostealerGroup, InfostealerLog, InfostealerType } from "@/types/leaks"
 import { store } from "@/store"
 import { clearCacheByPattern } from "@/store/slices/apiCacheSlice"
 import { buildExportTimestamp, exportLeakRowsToXlsx } from "./utils/export-leaks"
@@ -41,12 +41,34 @@ const reverseCategoryMap: Record<InfostealerType, string> = {
 }
 
 type LeakDatePreset = "all" | "last24" | "last7" | "last30" | "last90" | "last365" | "custom"
+type InfostealerViewMode = "grouped" | "raw"
+type InfostealerExportKind = "grouped_summary" | "raw_events"
 type InfostealerSortColumn = "ID" | "URL" | "Username" | "Status" | "Date"
+type InfostealerGroupSortColumn = "Username" | "Total Hits" | "Risk Level" | "First Seen" | "Last Seen"
+
+type GroupHistoryState = {
+  items: InfostealerLog[]
+  total: number
+  page: number
+  pageSize: number
+  isLoading: boolean
+  error?: string
+}
 
 const INFOSTEALER_BACKEND_SORT_FIELDS: Partial<Record<InfostealerSortColumn, InfostealerSortField>> = {
   ID: "id",
   Date: "date",
 }
+
+const INFOSTEALER_GROUP_BACKEND_SORT_FIELDS: Record<InfostealerGroupSortColumn, InfostealerGroupSortField> = {
+  Username: "identifier",
+  "Total Hits": "totalHits",
+  "Risk Level": "riskLevel",
+  "First Seen": "firstSeen",
+  "Last Seen": "lastSeen",
+}
+
+const GROUP_HISTORY_PAGE_SIZE = 25
 
 const formatLocalDate = (date: Date) => {
   const year = date.getFullYear()
@@ -151,7 +173,9 @@ export default function LeaksPage() {
 
   // State for data
   const [logs, setLogs] = useState<InfostealerLog[]>([])
+  const [groups, setGroups] = useState<InfostealerGroup[]>([])
   const [isLoading, setIsLoading] = useState(true)
+  const [isGroupsLoading, setIsGroupsLoading] = useState(true)
   const [counts, setCounts] = useState<Record<InfostealerType, number>>({
     EMPLOYEE: 0,
     THIRD_PARTY: 0,
@@ -159,6 +183,7 @@ export default function LeaksPage() {
   })
   const [page, setPage] = useState(1)
   const [totalRecords, setTotalRecords] = useState(0)
+  const [totalGroupedRecords, setTotalGroupedRecords] = useState(0)
   const [pageInput, setPageInput] = useState("1")
   // Initialize pageSize from localStorage, default to 25
   const [pageSize, setPageSize] = useState(() => {
@@ -181,6 +206,7 @@ export default function LeaksPage() {
   })
   
   // State for UI
+  const [viewMode, setViewMode] = useState<InfostealerViewMode>("grouped")
   const [selectedCategory, setSelectedCategory] = useState<InfostealerType>("EMPLOYEE")
   const [searchTerm, setSearchTerm] = useState("")
   const [debouncedSearch, setDebouncedSearch] = useState("")
@@ -201,7 +227,11 @@ export default function LeaksPage() {
   const [isExportDialogOpen, setIsExportDialogOpen] = useState(false)
   const [isExporting, setIsExporting] = useState(false)
   const [exportScope, setExportScope] = useState<LeakExportScope>("current_view")
+  const [exportKind, setExportKind] = useState<InfostealerExportKind>("grouped_summary")
   const [exportCategories, setExportCategories] = useState<InfostealerType[]>(["EMPLOYEE"])
+  const [expandedGroups, setExpandedGroups] = useState<Record<string, boolean>>({})
+  const [groupHistories, setGroupHistories] = useState<Record<string, GroupHistoryState>>({})
+  const [updatingGroupIds, setUpdatingGroupIds] = useState<Record<string, boolean>>({})
   /** 0–100 when known, null = indeterminate. Set to 100 when job reports "finished". */
   const [populateProgress, setPopulateProgress] = useState<number | null>(null)
   /** Counts from status response (total, employees, thirdParty, customers) for progress display. */
@@ -210,9 +240,13 @@ export default function LeaksPage() {
   // Sorting state
   const [sortColumn, setSortColumn] = useState<InfostealerSortColumn>("Date")
   const [sortDirection, setSortDirection] = useState<"asc" | "desc">("desc")
+  const [groupSortColumn, setGroupSortColumn] = useState<InfostealerGroupSortColumn>("Last Seen")
+  const [groupSortDirection, setGroupSortDirection] = useState<"asc" | "desc">("desc")
   const backendSortField = INFOSTEALER_BACKEND_SORT_FIELDS[sortColumn]
+  const groupBackendSortField = INFOSTEALER_GROUP_BACKEND_SORT_FIELDS[groupSortColumn]
   
   const fetchingRef = useRef(false)
+  const groupFetchingRef = useRef(false)
 
   // Debounce search
   useEffect(() => {
@@ -290,6 +324,54 @@ export default function LeaksPage() {
       fetchingRef.current = false
     }
   }, [backendSortField, debouncedSearch, domainFilter, effectiveEndDate, effectiveStartDate, hasInvalidDateRange, orgsToFetch, page, pageSize, selectedCategory, sortDirection, statusFilter, toast, useAllOrgReadMode])
+
+  const fetchGroups = useCallback(async () => {
+    if (groupFetchingRef.current || orgsToFetch.length === 0) {
+      return
+    }
+
+    if (hasInvalidDateRange) {
+      setGroups([])
+      setTotalGroupedRecords(0)
+      setIsGroupsLoading(false)
+      return
+    }
+
+    groupFetchingRef.current = true
+    setIsGroupsLoading(true)
+
+    try {
+      const response = await infostealerService.getGroupedLogs({
+        type: selectedCategory,
+        page,
+        limit: pageSize,
+        status: statusFilter,
+        search: debouncedSearch,
+        domain: domainFilter !== "all" ? domainFilter : undefined,
+        startDate: effectiveStartDate || undefined,
+        endDate: effectiveEndDate || undefined,
+        sort: groupBackendSortField,
+        order: groupSortDirection,
+        orgId: useAllOrgReadMode ? undefined : orgsToFetch.join(","),
+      })
+
+      setGroups(response.items)
+      setPage(response.page || 1)
+      setTotalGroupedRecords(response.total ?? 0)
+    } catch (error) {
+      console.error("Failed to fetch grouped logs:", error)
+      toast({
+        title: "Error",
+        description: error instanceof Error ? error.message : "Failed to fetch grouped logs",
+        variant: "destructive",
+      })
+      setGroups([])
+      setTotalGroupedRecords(0)
+    } finally {
+      setIsGroupsLoading(false)
+      groupFetchingRef.current = false
+    }
+  }, [debouncedSearch, domainFilter, effectiveEndDate, effectiveStartDate, groupBackendSortField, groupSortDirection, hasInvalidDateRange, orgsToFetch, page, pageSize, selectedCategory, statusFilter, toast, useAllOrgReadMode])
 
   // Fetch summary counts function
   const fetchSummary = useCallback(async () => {
@@ -377,10 +459,16 @@ export default function LeaksPage() {
 
   // Fetch logs whenever filters change or org changes
   useEffect(() => {
-    if (orgsToFetch.length > 0) {
+    if (viewMode === "raw" && orgsToFetch.length > 0) {
       fetchLogs()
     }
-  }, [orgsToFetch, selectedCategory, page, pageSize, statusFilter, debouncedSearch, domainFilter, effectiveStartDate, effectiveEndDate, fetchLogs])
+  }, [viewMode, orgsToFetch, selectedCategory, page, pageSize, statusFilter, debouncedSearch, domainFilter, effectiveStartDate, effectiveEndDate, fetchLogs])
+
+  useEffect(() => {
+    if (viewMode === "grouped" && orgsToFetch.length > 0) {
+      fetchGroups()
+    }
+  }, [viewMode, orgsToFetch, selectedCategory, page, pageSize, statusFilter, debouncedSearch, domainFilter, effectiveStartDate, effectiveEndDate, groupSortColumn, groupSortDirection, fetchGroups])
 
   // Fetch summary on mount and when org changes
   useEffect(() => {
@@ -397,7 +485,7 @@ export default function LeaksPage() {
   useEffect(() => {
     setPage(1)
     setPageInput("1")
-  }, [searchTerm, selectedCategory, statusFilter, domainFilter, effectiveStartDate, effectiveEndDate, orgsToFetch])
+  }, [searchTerm, selectedCategory, statusFilter, domainFilter, effectiveStartDate, effectiveEndDate, orgsToFetch, viewMode])
 
   // Sync pageInput with page when page changes externally
   useEffect(() => {
@@ -409,6 +497,8 @@ export default function LeaksPage() {
     setPage(1)
     setPageInput("1")
     setVisiblePasswords({})
+    setExpandedGroups({})
+    setGroupHistories({})
   }
 
   const handlePageInputChange = (value: string) => {
@@ -417,7 +507,8 @@ export default function LeaksPage() {
 
   const handlePageInputSubmit = () => {
     const pageNum = parseInt(pageInput, 10)
-    const totalPages = Math.max(1, Math.ceil(totalRecords / pageSize))
+    const recordsForPagination = viewMode === "grouped" ? totalGroupedRecords : totalRecords
+    const totalPages = Math.max(1, Math.ceil(recordsForPagination / pageSize))
     if (pageNum >= 1 && pageNum <= totalPages && !isNaN(pageNum)) {
       setPage(pageNum)
     } else {
@@ -434,11 +525,30 @@ export default function LeaksPage() {
 
   const handleStatusChange = async (id: InfostealerLog["id"], newStatus: InfostealerLog["status"]) => {
     const previousLogs = [...logs]
+    const previousGroups = [...groups]
+    const previousGroupHistories = groupHistories
     const previousSelectedLog = selectedLog
     const cacheKey = String(id)
 
     // Optimistic update
     setLogs(prev => prev.map(log => String(log.id) === String(id) ? { ...log, status: newStatus } : log))
+    setGroups((prev) =>
+      prev.map((group) =>
+        String(group.latestRecord.id) === String(id)
+          ? { ...group, latestRecord: { ...group.latestRecord, status: newStatus } }
+          : group
+      )
+    )
+    setGroupHistories((prev) => {
+      const next: Record<string, GroupHistoryState> = {}
+      Object.entries(prev).forEach(([identifier, history]) => {
+        next[identifier] = {
+          ...history,
+          items: history.items.map((log) => (String(log.id) === String(id) ? { ...log, status: newStatus } : log)),
+        }
+      })
+      return next
+    })
     if (selectedLog && String(selectedLog.id) === String(id)) {
       setSelectedLog(prev => prev ? { ...prev, status: newStatus } : null)
     }
@@ -453,6 +563,7 @@ export default function LeaksPage() {
       // The cache key format is "GET:/info-stealer/summary?orgId=..."
       if (orgsToFetch.length > 0) {
         store.dispatch(clearCacheByPattern({ pattern: '/info-stealer/summary' }))
+        store.dispatch(clearCacheByPattern({ pattern: "/cubex/info-stealer/groups" }))
         // Refetch summary to get updated counts
         await fetchSummary()
       }
@@ -460,6 +571,8 @@ export default function LeaksPage() {
       console.error("Failed to update status:", error)
       // Revert on error
       setLogs(previousLogs)
+      setGroups(previousGroups)
+      setGroupHistories(previousGroupHistories)
       setSelectedLog(previousSelectedLog)
       toast({
         title: "Error",
@@ -471,8 +584,190 @@ export default function LeaksPage() {
     }
   }
 
+  const fetchGroupHistory = useCallback(async (identifier: string, historyPage = 1) => {
+    setGroupHistories((prev) => ({
+      ...prev,
+      [identifier]: {
+        items: prev[identifier]?.items ?? [],
+        total: prev[identifier]?.total ?? 0,
+        page: historyPage,
+        pageSize: GROUP_HISTORY_PAGE_SIZE,
+        isLoading: true,
+      },
+    }))
+
+    try {
+      const response = await infostealerService.getGroupRecords(identifier, {
+        type: selectedCategory,
+        page: historyPage,
+        limit: GROUP_HISTORY_PAGE_SIZE,
+        status: statusFilter,
+        search: debouncedSearch,
+        domain: domainFilter !== "all" ? domainFilter : undefined,
+        startDate: effectiveStartDate || undefined,
+        endDate: effectiveEndDate || undefined,
+        sort: "date",
+        order: "desc",
+        orgId: useAllOrgReadMode ? undefined : orgsToFetch.join(","),
+      })
+
+      setGroupHistories((prev) => ({
+        ...prev,
+        [identifier]: {
+          items: response.items,
+          total: response.total,
+          page: response.page,
+          pageSize: response.pageSize,
+          isLoading: false,
+        },
+      }))
+    } catch (error) {
+      setGroupHistories((prev) => ({
+        ...prev,
+        [identifier]: {
+          items: prev[identifier]?.items ?? [],
+          total: prev[identifier]?.total ?? 0,
+          page: historyPage,
+          pageSize: GROUP_HISTORY_PAGE_SIZE,
+          isLoading: false,
+          error: error instanceof Error ? error.message : "Failed to load historical records",
+        },
+      }))
+    }
+  }, [debouncedSearch, domainFilter, effectiveEndDate, effectiveStartDate, orgsToFetch, selectedCategory, statusFilter, useAllOrgReadMode])
+
+  const toggleGroupExpansion = useCallback((identifier: string) => {
+    const willOpen = !expandedGroups[identifier]
+    setExpandedGroups((prev) => ({ ...prev, [identifier]: willOpen }))
+    if (willOpen && !groupHistories[identifier]) {
+      fetchGroupHistory(identifier, 1)
+    }
+  }, [expandedGroups, fetchGroupHistory, groupHistories])
+
+  const handleGroupStatusChange = useCallback(async (identifier: string, newStatus: InfostealerLog["status"]) => {
+    const previousGroups = [...groups]
+    const previousGroupHistories = groupHistories
+    const previousSelectedLog = selectedLog
+
+    setGroups((prev) =>
+      prev.map((group) =>
+        group.identifier === identifier
+          ? { ...group, latestRecord: { ...group.latestRecord, status: newStatus } }
+          : group
+      )
+    )
+    setGroupHistories((prev) => {
+      if (!prev[identifier]) {
+        return prev
+      }
+      return {
+        ...prev,
+        [identifier]: {
+          ...prev[identifier],
+          items: prev[identifier].items.map((log) => ({ ...log, status: newStatus })),
+        },
+      }
+    })
+    if (selectedLog && selectedLog.username === identifier) {
+      setSelectedLog((prev) => (prev ? { ...prev, status: newStatus } : null))
+    }
+    setUpdatingGroupIds((prev) => ({ ...prev, [identifier]: true }))
+
+    try {
+      await infostealerService.updateGroupStatus(identifier, newStatus, {
+        type: selectedCategory,
+        orgId: useAllOrgReadMode ? undefined : orgsToFetch.join(","),
+      })
+      store.dispatch(clearCacheByPattern({ pattern: "/info-stealer" }))
+      store.dispatch(clearCacheByPattern({ pattern: "/cubex/info-stealer/groups" }))
+      await Promise.all([fetchSummary(), fetchGroups()])
+      toast({ title: "Group status updated", description: `Updated all current hits for ${identifier} to ${newStatus}.` })
+    } catch (error) {
+      setGroups(previousGroups)
+      setGroupHistories(previousGroupHistories)
+      setSelectedLog(previousSelectedLog)
+      toast({
+        title: "Error",
+        description: error instanceof Error ? error.message : "Failed to update grouped status",
+        variant: "destructive",
+      })
+    } finally {
+      setUpdatingGroupIds((prev) => ({ ...prev, [identifier]: false }))
+    }
+  }, [fetchGroups, fetchSummary, groupHistories, groups, orgsToFetch, selectedCategory, selectedLog, toast, useAllOrgReadMode])
+
   const handleBulkStatusChange = useCallback(async () => {
     if (!bulkStatus || selectedRows.length === 0) {
+      return
+    }
+
+    if (viewMode === "grouped") {
+      const identifiersToUpdate = [...selectedRows]
+      const previousGroups = [...groups]
+      const previousGroupHistories = groupHistories
+      const previousSelectedLog = selectedLog
+
+      setGroups((prev) =>
+        prev.map((group) =>
+          identifiersToUpdate.includes(group.identifier)
+            ? { ...group, latestRecord: { ...group.latestRecord, status: bulkStatus } }
+            : group
+        )
+      )
+      setGroupHistories((prev) => {
+        const next = { ...prev }
+        identifiersToUpdate.forEach((identifier) => {
+          if (next[identifier]) {
+            next[identifier] = {
+              ...next[identifier],
+              items: next[identifier].items.map((log) => ({ ...log, status: bulkStatus })),
+            }
+          }
+        })
+        return next
+      })
+      setUpdatingGroupIds((prev) => {
+        const next = { ...prev }
+        identifiersToUpdate.forEach((identifier) => {
+          next[identifier] = true
+        })
+        return next
+      })
+
+      try {
+        await infostealerService.bulkUpdateGroupStatus({
+          identifiers: identifiersToUpdate,
+          status: bulkStatus,
+          type: selectedCategory,
+          orgId: useAllOrgReadMode ? undefined : orgsToFetch.join(","),
+        })
+        store.dispatch(clearCacheByPattern({ pattern: "/info-stealer" }))
+        store.dispatch(clearCacheByPattern({ pattern: "/cubex/info-stealer/groups" }))
+        await Promise.all([fetchSummary(), fetchGroups()])
+        toast({
+          title: "Group statuses updated",
+          description: `Updated ${identifiersToUpdate.length} grouped username${identifiersToUpdate.length === 1 ? "" : "s"} to ${bulkStatus}.`,
+        })
+        setSelectedRows([])
+        setBulkStatus("")
+      } catch (error) {
+        setGroups(previousGroups)
+        setGroupHistories(previousGroupHistories)
+        setSelectedLog(previousSelectedLog)
+        toast({
+          title: "Bulk update failed",
+          description: error instanceof Error ? error.message : "Failed to update selected grouped statuses",
+          variant: "destructive",
+        })
+      } finally {
+        setUpdatingGroupIds((prev) => {
+          const next = { ...prev }
+          identifiersToUpdate.forEach((identifier) => {
+            next[identifier] = false
+          })
+          return next
+        })
+      }
       return
     }
 
@@ -586,7 +881,7 @@ export default function LeaksPage() {
         return next
       })
     }
-  }, [bulkStatus, fetchSummary, logs, orgsToFetch.length, selectedLog, selectedRows, toast])
+  }, [bulkStatus, fetchGroups, fetchSummary, groupHistories, groups, logs, orgsToFetch, selectedCategory, selectedLog, selectedRows, toast, useAllOrgReadMode, viewMode])
 
   const togglePasswordVisibility = (log: InfostealerLog) => {
     if (!log.password) return
@@ -671,8 +966,9 @@ export default function LeaksPage() {
         }
         // Clear logs and summary cache so refetch returns fresh data (not pre-populate cache)
         store.dispatch(clearCacheByPattern({ pattern: "/info-stealer" }))
+        store.dispatch(clearCacheByPattern({ pattern: "/cubex/info-stealer/groups" }))
         if (pollResult === "done") {
-          await Promise.all([fetchLogs(), fetchSummary()])
+          await Promise.all([viewMode === "grouped" ? fetchGroups() : fetchLogs(), fetchSummary()])
           toast({ title: "Refresh complete", description: `Data updated for ${orgName}.` })
         } else if (pollResult === "failed") {
           toast({
@@ -686,13 +982,13 @@ export default function LeaksPage() {
             description: "Could not verify job status. Refreshing list anyway.",
             variant: "destructive",
           })
-          await Promise.all([fetchLogs(), fetchSummary()])
+          await Promise.all([viewMode === "grouped" ? fetchGroups() : fetchLogs(), fetchSummary()])
         } else {
           toast({
             title: "Refresh taking longer",
             description: "Data may still be updating. Refreshing list.",
           })
-          await Promise.all([fetchLogs(), fetchSummary()])
+          await Promise.all([viewMode === "grouped" ? fetchGroups() : fetchLogs(), fetchSummary()])
         }
       } else {
         const message =
@@ -702,7 +998,11 @@ export default function LeaksPage() {
           ) ?? `Population process started for organization ${orgName}. This may take several minutes.`
         toast({ title: "Refresh started", description: message })
         setTimeout(() => {
-          fetchLogs()
+          if (viewMode === "grouped") {
+            fetchGroups()
+          } else {
+            fetchLogs()
+          }
           fetchSummary()
         }, 2000)
       }
@@ -819,6 +1119,59 @@ export default function LeaksPage() {
     }))
   }, [])
 
+  const fetchGroupedPageForExport = useCallback(async (type: InfostealerType, pageToFetch: number, limit: number) => {
+    return infostealerService.getGroupedLogs({
+      type,
+      page: pageToFetch,
+      limit,
+      status: statusFilter,
+      search: debouncedSearch,
+      domain: domainFilter !== "all" ? domainFilter : undefined,
+      startDate: effectiveStartDate || undefined,
+      endDate: effectiveEndDate || undefined,
+      sort: groupBackendSortField,
+      order: groupSortDirection,
+      orgId: useAllOrgReadMode ? undefined : orgsToFetch.join(","),
+    })
+  }, [debouncedSearch, domainFilter, effectiveEndDate, effectiveStartDate, groupBackendSortField, groupSortDirection, orgsToFetch, statusFilter, useAllOrgReadMode])
+
+  const fetchGroupedExportRows = useCallback(async (type: InfostealerType) => {
+    return infostealerService.exportGroupedLogs({
+      type,
+      status: statusFilter,
+      search: debouncedSearch,
+      domain: domainFilter !== "all" ? domainFilter : undefined,
+      startDate: effectiveStartDate || undefined,
+      endDate: effectiveEndDate || undefined,
+      sort: groupBackendSortField,
+      order: groupSortDirection,
+      orgId: useAllOrgReadMode ? undefined : orgsToFetch.join(","),
+    })
+  }, [debouncedSearch, domainFilter, effectiveEndDate, effectiveStartDate, groupBackendSortField, groupSortDirection, orgsToFetch, statusFilter, useAllOrgReadMode])
+
+  const buildGroupedExportRows = useCallback((items: InfostealerGroup[]) => {
+    return items.map((group) => {
+      const latest = group.latestRecord
+      return {
+        "Identifier": group.identifier,
+        "Category": reverseCategoryMap[latest.type] ?? latest.type,
+        "Total Hits": group.totalHits,
+        "Risk Level": group.riskLevel,
+        "First Seen": group.firstSeen,
+        "Last Seen": group.lastSeen,
+        "Latest Record ID": String(latest.id ?? ""),
+        "Latest Leak ID": latest.leakId ?? "",
+        "Latest URL": latest.url ?? "",
+        "Latest Domain": getUrlDomain(latest.url) === "N/A" ? "" : getUrlDomain(latest.url),
+        "Latest Username": latest.username ?? "",
+        "Latest Email": latest.email ?? "",
+        "Latest Password": latest.password ?? "",
+        "Latest Status": latest.status ?? "",
+        "Organization ID": latest.org_id ?? "",
+      }
+    })
+  }, [])
+
   const handleExport = useCallback(async () => {
     if (orgsToFetch.length === 0) {
       toast({
@@ -840,6 +1193,74 @@ export default function LeaksPage() {
 
     setIsExporting(true)
     try {
+      if (exportKind === "grouped_summary") {
+        let groupsToExport: InfostealerGroup[] = []
+
+        for (const exportCategory of exportCategories) {
+          let categoryGroups: InfostealerGroup[] = []
+
+          if (exportScope === "current_view") {
+            if (exportCategory === selectedCategory && viewMode === "grouped") {
+              categoryGroups = groups
+            } else {
+              const response = await fetchGroupedPageForExport(exportCategory, page, pageSize)
+              categoryGroups = response.items
+            }
+          } else {
+            categoryGroups = await fetchGroupedExportRows(exportCategory)
+          }
+
+          groupsToExport.push(...categoryGroups)
+        }
+
+        if (groupsToExport.length === 0) {
+          toast({
+            title: "No data to export",
+            description: "There are no grouped records matching the selected export scope.",
+          })
+          return
+        }
+
+        const groupedHeaders = [
+          "Identifier",
+          "Category",
+          "Total Hits",
+          "Risk Level",
+          "First Seen",
+          "Last Seen",
+          "Latest Record ID",
+          "Latest Leak ID",
+          "Latest URL",
+          "Latest Domain",
+          "Latest Username",
+          "Latest Email",
+          "Latest Password",
+          "Latest Status",
+          "Organization ID",
+        ]
+        const categorySlug =
+          exportCategories.length === categories.length
+            ? "selected-categories"
+            : exportCategories
+                .map((category) => (reverseCategoryMap[category] ?? category).toLowerCase().replace(/\s+/g, "-"))
+                .join("-")
+        const scopeSlug = exportScope === "current_view" ? "current-view" : "full-filtered-dataset"
+
+        await exportLeakRowsToXlsx({
+          rows: buildGroupedExportRows(groupsToExport),
+          headers: groupedHeaders,
+          sheetName: "Grouped Infostealer",
+          filename: `infostealer-grouped-${categorySlug}-${scopeSlug}-${buildExportTimestamp()}.xlsx`,
+        })
+
+        toast({
+          title: "Export ready",
+          description: `Exported ${groupsToExport.length} grouped infostealer username${groupsToExport.length === 1 ? "" : "s"}.`,
+        })
+        setIsExportDialogOpen(false)
+        return
+      }
+
       let rowsToExport: InfostealerLog[] = []
 
       for (const exportCategory of exportCategories) {
@@ -922,10 +1343,15 @@ export default function LeaksPage() {
     }
   }, [
     buildInfostealerExportRows,
+    buildGroupedExportRows,
     exportCategories,
+    exportKind,
     exportScope,
+    fetchGroupedExportRows,
+    fetchGroupedPageForExport,
     fetchInfostealerPageForExport,
     getRowsInCurrentSortOrder,
+    groups,
     hasInvalidDateRange,
     logs,
     orgsToFetch.length,
@@ -933,6 +1359,7 @@ export default function LeaksPage() {
     pageSize,
     selectedCategory,
     toast,
+    viewMode,
   ])
 
   const getEmailDomain = (value?: string) => value?.split("@")[1] ?? "N/A"
@@ -946,9 +1373,11 @@ export default function LeaksPage() {
     }
   }
 
-  const totalPages = Math.max(1, Math.ceil(totalRecords / pageSize))
-  const showingFrom = totalRecords === 0 ? 0 : (page - 1) * pageSize + 1
-  const showingTo = totalRecords === 0 ? 0 : Math.min(page * pageSize, totalRecords)
+  const activeTotalRecords = viewMode === "grouped" ? totalGroupedRecords : totalRecords
+  const activeIsLoading = viewMode === "grouped" ? isGroupsLoading : isLoading
+  const totalPages = Math.max(1, Math.ceil(activeTotalRecords / pageSize))
+  const showingFrom = activeTotalRecords === 0 ? 0 : (page - 1) * pageSize + 1
+  const showingTo = activeTotalRecords === 0 ? 0 : Math.min(page * pageSize, activeTotalRecords)
   const selectedLogKey = selectedLog ? String(selectedLog.id) : null
   const hasActiveFilters =
     searchTerm.trim().length > 0 ||
@@ -968,6 +1397,9 @@ export default function LeaksPage() {
 
   // Update selected log when logs change
   useEffect(() => {
+    if (viewMode === "grouped") {
+      return
+    }
     if (logs.length > 0) {
       if (!selectedLog || !logs.some(log => String(log.id) === String(selectedLog.id))) {
         setSelectedLog(logs[0])
@@ -975,7 +1407,7 @@ export default function LeaksPage() {
     } else {
       setSelectedLog(null)
     }
-  }, [logs, selectedLog])
+  }, [logs, selectedLog, viewMode])
 
   // Get theme-aware colors for each card category
   const getCardColors = (categoryId: InfostealerType, isActive: boolean) => {
@@ -1076,6 +1508,30 @@ export default function LeaksPage() {
     setPageInput("1")
   }
 
+  const handleGroupSort = (column: InfostealerGroupSortColumn) => {
+    if (groupSortColumn === column) {
+      setGroupSortDirection(groupSortDirection === "asc" ? "desc" : "asc")
+    } else {
+      setGroupSortColumn(column)
+      setGroupSortDirection("desc")
+    }
+    setPage(1)
+    setPageInput("1")
+    setExpandedGroups({})
+    setGroupHistories({})
+  }
+
+  const handleViewModeChange = (mode: InfostealerViewMode) => {
+    setViewMode(mode)
+    setPage(1)
+    setPageInput("1")
+    setSelectedRows([])
+    setBulkStatus("")
+    setExpandedGroups({})
+    setGroupHistories({})
+    setVisiblePasswords({})
+  }
+
   // Prefer backend-provided domain filter options, with currently loaded rows as a fallback.
   const uniqueDomains = useMemo(() => {
     const domains = new Set<string>(availableDomains)
@@ -1086,13 +1542,22 @@ export default function LeaksPage() {
         domains.add(domain)
       }
     })
+    groups.forEach((group) => {
+      const domain = getUrlDomain(group.latestRecord.url)
+      if (domain && domain !== "N/A") {
+        domains.add(domain)
+      }
+    })
     return Array.from(domains).sort()
-  }, [availableDomains, logs])
+  }, [availableDomains, groups, logs])
 
   const displayLogs = useMemo(() => {
     return getRowsInCurrentSortOrder(logs)
   }, [getRowsInCurrentSortOrder, logs])
-  const visibleLogIds = useMemo(() => displayLogs.map((log) => String(log.id)), [displayLogs])
+  const visibleLogIds = useMemo(
+    () => (viewMode === "grouped" ? groups.map((group) => group.identifier) : displayLogs.map((log) => String(log.id))),
+    [displayLogs, groups, viewMode]
+  )
   const allVisibleSelected = visibleLogIds.length > 0 && visibleLogIds.every((id) => selectedRows.includes(id))
 
   const handleSelectAllVisible = (checked: boolean) => {
@@ -1117,7 +1582,45 @@ export default function LeaksPage() {
   useEffect(() => {
     setSelectedRows([])
     setBulkStatus("")
-  }, [selectedCategory, page, pageSize, debouncedSearch, statusFilter, domainFilter, effectiveStartDate, effectiveEndDate, orgsToFetch])
+  }, [selectedCategory, page, pageSize, debouncedSearch, statusFilter, domainFilter, effectiveStartDate, effectiveEndDate, orgsToFetch, viewMode])
+
+  useEffect(() => {
+    setExpandedGroups({})
+    setGroupHistories({})
+  }, [selectedCategory, debouncedSearch, statusFilter, domainFilter, effectiveStartDate, effectiveEndDate, orgsToFetch])
+
+  useEffect(() => {
+    if (viewMode === "grouped" && exportKind === "raw_events" && exportScope === "current_view") {
+      setExportScope("full_dataset")
+    }
+  }, [exportKind, exportScope, viewMode])
+
+  const renderSortIcon = (isActive: boolean, direction: "asc" | "desc") => {
+    if (!isActive) {
+      return <ArrowUpDown className="h-3 w-3 text-muted-foreground" />
+    }
+    return direction === "asc" ? <ArrowUp className="h-3 w-3" /> : <ArrowDown className="h-3 w-3" />
+  }
+
+  const formatLeakDisplayDate = (value?: string) => {
+    if (!value) return "N/A"
+    const date = new Date(value)
+    if (Number.isNaN(date.getTime())) {
+      return value
+    }
+    return date.toISOString().slice(0, 10)
+  }
+
+  const getRiskBadgeClass = (riskLevel: InfostealerGroup["riskLevel"]) => {
+    switch (riskLevel) {
+      case "High":
+        return "border-red-500/40 bg-red-500/10 text-red-500"
+      case "Medium":
+        return "border-amber-500/40 bg-amber-500/10 text-amber-500"
+      default:
+        return "border-emerald-500/40 bg-emerald-500/10 text-emerald-500"
+    }
+  }
 
   return (
     <div className="space-y-6">
@@ -1150,6 +1653,7 @@ export default function LeaksPage() {
               className="bg-transparent"
               onClick={() => {
                 setExportCategories([selectedCategory])
+                setExportKind(viewMode === "grouped" ? "grouped_summary" : "raw_events")
                 setIsExportDialogOpen(true)
               }}
             >
@@ -1197,6 +1701,27 @@ export default function LeaksPage() {
         onExportScopeChange={setExportScope}
         isExporting={isExporting}
         onConfirm={handleExport}
+        exportKind={exportKind}
+        onExportKindChange={(value) => {
+          const nextExportKind = value as InfostealerExportKind
+          setExportKind(nextExportKind)
+          if (viewMode === "grouped" && nextExportKind === "raw_events") {
+            setExportScope("full_dataset")
+          }
+        }}
+        exportKindOptions={
+          viewMode === "grouped"
+            ? [
+                { value: "grouped_summary", label: "Grouped summary" },
+                { value: "raw_events", label: "Raw filtered records" },
+              ]
+            : undefined
+        }
+        exportScopeOptions={
+          viewMode === "grouped" && exportKind === "raw_events"
+            ? [{ value: "full_dataset", label: "Full filtered dataset" }]
+            : undefined
+        }
         categoryOptions={categories.map((category) => ({
           value: category.id,
           label: category.name,
@@ -1256,15 +1781,35 @@ export default function LeaksPage() {
             <div>
               <CardTitle>{reverseCategoryMap[selectedCategory]} Logs</CardTitle>
               <div className="flex items-center gap-2 mt-1">
-                {isLoading && <Loader2 className="w-4 h-4 animate-spin text-muted-foreground" />}
+                {activeIsLoading && <Loader2 className="w-4 h-4 animate-spin text-muted-foreground" />}
                 <p className="text-sm text-muted-foreground">
                   {hasActiveFilters
-                    ? `${totalRecords} filtered records`
-                    : `${totalRecords} records found`}
+                    ? `${activeTotalRecords} filtered ${viewMode === "grouped" ? "usernames" : "records"}`
+                    : `${activeTotalRecords} ${viewMode === "grouped" ? "usernames" : "records"} found`}
                 </p>
               </div>
             </div>
             <div className="flex flex-wrap items-center gap-2">
+              <div className="flex rounded-md border border-border/70 bg-muted/20 p-1">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant={viewMode === "grouped" ? "secondary" : "ghost"}
+                  className="h-7 px-3 text-xs"
+                  onClick={() => handleViewModeChange("grouped")}
+                >
+                  Grouped View
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant={viewMode === "raw" ? "secondary" : "ghost"}
+                  className="h-7 px-3 text-xs"
+                  onClick={() => handleViewModeChange("raw")}
+                >
+                  Raw Events
+                </Button>
+              </div>
               <Input
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
@@ -1421,7 +1966,7 @@ export default function LeaksPage() {
           {selectedRows.length > 0 && (
             <div className="mb-4 flex flex-wrap items-center gap-2 rounded-md border border-border/70 bg-muted/20 p-3">
               <span className="text-sm text-muted-foreground">
-                {selectedRows.length} row{selectedRows.length === 1 ? "" : "s"} selected
+                {selectedRows.length} {viewMode === "grouped" ? "group" : "row"}{selectedRows.length === 1 ? "" : "s"} selected
               </span>
               <Select
                 value={bulkStatus || undefined}
@@ -1461,6 +2006,349 @@ export default function LeaksPage() {
               </Button>
             </div>
           )}
+          {viewMode === "grouped" ? (
+            <div className="overflow-hidden rounded-lg border border-border/70">
+              <Table>
+                <TableHeader className="sticky top-0 z-10 bg-card">
+                  <TableRow>
+                    <TableHead className="w-10">
+                      <Checkbox
+                        checked={allVisibleSelected}
+                        onCheckedChange={(checked) => handleSelectAllVisible(Boolean(checked))}
+                        aria-label="Select all visible grouped infostealer records"
+                      />
+                    </TableHead>
+                    <TableHead className="w-10" />
+                    {(["Username", "Total Hits", "Risk Level", "First Seen", "Last Seen"] as InfostealerGroupSortColumn[]).map((column) => (
+                      <TableHead
+                        key={column}
+                        className="cursor-pointer select-none hover:bg-muted/50"
+                        onClick={() => handleGroupSort(column)}
+                      >
+                        <div className="flex items-center gap-1">
+                          {column}
+                          {renderSortIcon(groupSortColumn === column, groupSortDirection)}
+                        </div>
+                      </TableHead>
+                    ))}
+                    <TableHead>Latest URL</TableHead>
+                    <TableHead>Latest Password</TableHead>
+                    <TableHead>Status</TableHead>
+                    <TableHead className="text-right">Historical Records</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {isGroupsLoading ? (
+                    <TableRow>
+                      <TableCell colSpan={11} className="h-24 text-center text-muted-foreground">
+                        <div className="flex items-center justify-center gap-2">
+                          <Loader2 className="h-4 w-4 animate-spin" />
+                          Loading grouped data...
+                        </div>
+                      </TableCell>
+                    </TableRow>
+                  ) : groups.length === 0 ? (
+                    <TableRow>
+                      <TableCell colSpan={11} className="h-24 text-center text-muted-foreground">
+                        No grouped records found matching your filters.
+                      </TableCell>
+                    </TableRow>
+                  ) : (
+                    groups.map((group) => {
+                      const latest = group.latestRecord
+                      const groupKey = group.identifier
+                      const isExpanded = Boolean(expandedGroups[groupKey])
+                      const history = groupHistories[groupKey]
+                      const latestPasswordKey = `group:${groupKey}`
+                      const hasLatestPassword = Boolean(latest.password)
+                      const isLatestPasswordVisible = visiblePasswords[latestPasswordKey]
+                      const historyTotalPages = Math.max(1, Math.ceil((history?.total ?? 0) / GROUP_HISTORY_PAGE_SIZE))
+                      return (
+                        <Fragment key={groupKey}>
+                          <TableRow className="hover:bg-muted/30">
+                            <TableCell>
+                              <Checkbox
+                                checked={selectedRows.includes(groupKey)}
+                                onCheckedChange={(checked) => handleRowSelect(groupKey, Boolean(checked))}
+                                aria-label={`Select ${groupKey}`}
+                              />
+                            </TableCell>
+                            <TableCell>
+                              <Button
+                                type="button"
+                                size="icon"
+                                variant="ghost"
+                                className="h-8 w-8"
+                                onClick={() => toggleGroupExpansion(groupKey)}
+                                aria-label={isExpanded ? `Collapse ${groupKey}` : `Expand ${groupKey}`}
+                              >
+                                {isExpanded ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
+                              </Button>
+                            </TableCell>
+                            <TableCell className="min-w-[220px]">
+                              <button
+                                type="button"
+                                onClick={() => handleCopy(group.identifier)}
+                                className="inline-flex max-w-[260px] items-center gap-2 truncate font-medium text-foreground hover:text-primary"
+                              >
+                                <span className="truncate">{group.identifier}</span>
+                                <Copy className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+                              </button>
+                            </TableCell>
+                            <TableCell>
+                              <Badge variant="outline" className="font-mono">
+                                {group.totalHits} {group.totalHits === 1 ? "hit" : "hits"}
+                              </Badge>
+                            </TableCell>
+                            <TableCell>
+                              <Badge variant="outline" className={cn("border", getRiskBadgeClass(group.riskLevel))}>
+                                {group.riskLevel}
+                              </Badge>
+                            </TableCell>
+                            <TableCell>{formatLeakDisplayDate(group.firstSeen)}</TableCell>
+                            <TableCell>{formatLeakDisplayDate(group.lastSeen)}</TableCell>
+                            <TableCell className="max-w-[220px]">
+                              <Tooltip>
+                                <TooltipTrigger asChild>
+                                  <span className="block truncate text-sm text-foreground">{latest.url || "N/A"}</span>
+                                </TooltipTrigger>
+                                <TooltipContent side="top">{latest.url || "N/A"}</TooltipContent>
+                              </Tooltip>
+                            </TableCell>
+                            <TableCell>
+                              <div className="flex items-center gap-2">
+                                {hasLatestPassword ? (
+                                  <span className="font-mono text-xs">
+                                    {isLatestPasswordVisible ? latest.password : "••••••••"}
+                                  </span>
+                                ) : (
+                                  <span className="text-sm text-muted-foreground">N/A</span>
+                                )}
+                                <button
+                                  type="button"
+                                  disabled={!hasLatestPassword}
+                                  onClick={() =>
+                                    setVisiblePasswords((prev) => ({
+                                      ...prev,
+                                      [latestPasswordKey]: !prev[latestPasswordKey],
+                                    }))
+                                  }
+                                  className={cn(
+                                    "text-muted-foreground hover:text-foreground",
+                                    !hasLatestPassword && "cursor-not-allowed opacity-50"
+                                  )}
+                                >
+                                  {isLatestPasswordVisible ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                                </button>
+                              </div>
+                            </TableCell>
+                            <TableCell>
+                              <Select
+                                value={latest.status}
+                                onValueChange={(val) => handleGroupStatusChange(groupKey, val as InfostealerLog["status"])}
+                                disabled={updatingGroupIds[groupKey]}
+                              >
+                                <SelectTrigger className="h-8 w-[140px]">
+                                  <SelectValue>
+                                    {updatingGroupIds[groupKey] ? <Loader2 className="h-3 w-3 animate-spin" /> : latest.status}
+                                  </SelectValue>
+                                </SelectTrigger>
+                                <SelectContent>
+                                  {statusOptions
+                                    .filter((status) => status !== "All Status")
+                                    .map((status) => (
+                                      <SelectItem key={status} value={status}>
+                                        {status}
+                                      </SelectItem>
+                                    ))}
+                                </SelectContent>
+                              </Select>
+                            </TableCell>
+                            <TableCell className="text-right">
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                className="bg-transparent"
+                                onClick={() => toggleGroupExpansion(groupKey)}
+                              >
+                                {isExpanded ? "Hide" : "Show"} history
+                              </Button>
+                            </TableCell>
+                          </TableRow>
+                          {isExpanded && (
+                            <TableRow key={`${groupKey}-history`}>
+                              <TableCell colSpan={11} className="bg-muted/10 p-0">
+                                <div className="m-3 rounded-lg border border-border/70 bg-background">
+                                  <div className="flex items-center justify-between border-b border-border/70 px-4 py-3">
+                                    <div>
+                                      <p className="text-sm font-semibold text-foreground">Historical Records</p>
+                                      <p className="text-xs text-muted-foreground">
+                                        {history?.total ?? group.totalHits} filtered hit{(history?.total ?? group.totalHits) === 1 ? "" : "s"} for {group.identifier}
+                                      </p>
+                                    </div>
+                                    {history?.isLoading && <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />}
+                                  </div>
+                                  {history?.error ? (
+                                    <div className="p-4 text-sm text-destructive">{history.error}</div>
+                                  ) : (
+                                    <Table>
+                                      <TableHeader>
+                                        <TableRow>
+                                          <TableHead>ID</TableHead>
+                                          <TableHead>URL</TableHead>
+                                          <TableHead>Username</TableHead>
+                                          <TableHead>Password</TableHead>
+                                          <TableHead>Status</TableHead>
+                                          <TableHead>Date</TableHead>
+                                          <TableHead className="text-right">Actions</TableHead>
+                                        </TableRow>
+                                      </TableHeader>
+                                      <TableBody>
+                                        {history?.isLoading && !history.items.length ? (
+                                          <TableRow>
+                                            <TableCell colSpan={7} className="h-20 text-center text-muted-foreground">
+                                              Loading historical records...
+                                            </TableCell>
+                                          </TableRow>
+                                        ) : !history || history.items.length === 0 ? (
+                                          <TableRow>
+                                            <TableCell colSpan={7} className="h-20 text-center text-muted-foreground">
+                                              No historical records found.
+                                            </TableCell>
+                                          </TableRow>
+                                        ) : (
+                                          history.items.map((log) => {
+                                            const logKey = String(log.id)
+                                            const hasPassword = Boolean(log.password)
+                                            const isPasswordVisible = visiblePasswords[logKey]
+                                            return (
+                                              <TableRow key={logKey} className="hover:bg-muted/30">
+                                                <TableCell>
+                                                  <button
+                                                    type="button"
+                                                    onClick={() => handleCopy(String(log.id))}
+                                                    className="inline-flex items-center gap-2 font-mono text-xs text-foreground hover:text-primary"
+                                                  >
+                                                    {log.id}
+                                                    <Copy className="h-3.5 w-3.5 text-muted-foreground" />
+                                                  </button>
+                                                </TableCell>
+                                                <TableCell className="max-w-[220px]">
+                                                  <Tooltip>
+                                                    <TooltipTrigger asChild>
+                                                      <span className="block truncate text-sm text-foreground">{log.url}</span>
+                                                    </TooltipTrigger>
+                                                    <TooltipContent side="top">{log.url}</TooltipContent>
+                                                  </Tooltip>
+                                                </TableCell>
+                                                <TableCell className="max-w-[220px]">
+                                                  <Tooltip>
+                                                    <TooltipTrigger asChild>
+                                                      <span className="block truncate text-sm text-foreground">{log.username}</span>
+                                                    </TooltipTrigger>
+                                                    <TooltipContent side="top">{log.username}</TooltipContent>
+                                                  </Tooltip>
+                                                </TableCell>
+                                                <TableCell>
+                                                  <div className="flex items-center gap-2">
+                                                    {hasPassword ? (
+                                                      <span className="font-mono text-xs">
+                                                        {isPasswordVisible ? log.password : "••••••••"}
+                                                      </span>
+                                                    ) : (
+                                                      <span className="text-sm text-muted-foreground">N/A</span>
+                                                    )}
+                                                    <button
+                                                      type="button"
+                                                      disabled={!hasPassword}
+                                                      onClick={() => togglePasswordVisibility(log)}
+                                                      className={cn(
+                                                        "text-muted-foreground hover:text-foreground",
+                                                        !hasPassword && "cursor-not-allowed opacity-50"
+                                                      )}
+                                                    >
+                                                      {isPasswordVisible ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                                                    </button>
+                                                  </div>
+                                                </TableCell>
+                                                <TableCell>
+                                                  <Select
+                                                    value={log.status}
+                                                    onValueChange={(val) => handleStatusChange(log.id, val as InfostealerLog["status"])}
+                                                    disabled={updatingStatusIds[logKey]}
+                                                  >
+                                                    <SelectTrigger className="h-8 w-[140px]">
+                                                      <SelectValue>
+                                                        {updatingStatusIds[logKey] ? <Loader2 className="h-3 w-3 animate-spin" /> : log.status}
+                                                      </SelectValue>
+                                                    </SelectTrigger>
+                                                    <SelectContent>
+                                                      {statusOptions
+                                                        .filter((status) => status !== "All Status")
+                                                        .map((status) => (
+                                                          <SelectItem key={status} value={status}>
+                                                            {status}
+                                                          </SelectItem>
+                                                        ))}
+                                                    </SelectContent>
+                                                  </Select>
+                                                </TableCell>
+                                                <TableCell>{formatLeakDisplayDate(log.date)}</TableCell>
+                                                <TableCell className="text-right">
+                                                  <Button
+                                                    size="sm"
+                                                    variant="outline"
+                                                    className="bg-transparent"
+                                                    onClick={() => openDetails(log)}
+                                                  >
+                                                    <Eye className="mr-2 h-4 w-4" />
+                                                    Details
+                                                  </Button>
+                                                </TableCell>
+                                              </TableRow>
+                                            )
+                                          })
+                                        )}
+                                      </TableBody>
+                                    </Table>
+                                  )}
+                                  {history && history.total > GROUP_HISTORY_PAGE_SIZE && (
+                                    <div className="flex items-center justify-end gap-2 border-t border-border/70 px-4 py-3 text-xs text-muted-foreground">
+                                      <span>
+                                        Page {history.page} of {historyTotalPages}
+                                      </span>
+                                      <Button
+                                        size="sm"
+                                        variant="outline"
+                                        className="h-8 bg-transparent"
+                                        disabled={history.page <= 1 || history.isLoading}
+                                        onClick={() => fetchGroupHistory(groupKey, Math.max(1, history.page - 1))}
+                                      >
+                                        <ChevronLeft className="h-4 w-4" />
+                                      </Button>
+                                      <Button
+                                        size="sm"
+                                        variant="outline"
+                                        className="h-8 bg-transparent"
+                                        disabled={history.page >= historyTotalPages || history.isLoading}
+                                        onClick={() => fetchGroupHistory(groupKey, history.page + 1)}
+                                      >
+                                        <ChevronRight className="h-4 w-4" />
+                                      </Button>
+                                    </div>
+                                  )}
+                                </div>
+                              </TableCell>
+                            </TableRow>
+                          )}
+                        </Fragment>
+                      )
+                    })
+                  )}
+                </TableBody>
+              </Table>
+            </div>
+          ) : (
           <div className="overflow-hidden rounded-lg border border-border/70">
             <Table>
               <TableHeader className="sticky top-0 z-10 bg-card">
@@ -1684,15 +2572,16 @@ export default function LeaksPage() {
               </TableBody>
             </Table>
           </div>
-          {totalRecords > 0 && (
+          )}
+          {activeTotalRecords > 0 && (
             <div className="mt-4 flex items-center justify-between text-xs text-muted-foreground">
               <div className="flex items-center gap-4">
                 <span>
                   {hasActiveFilters
-                    ? `Showing ${showingFrom}-${showingTo} of ${totalRecords} filtered records`
-                    : totalRecords === 0
+                    ? `Showing ${showingFrom}-${showingTo} of ${activeTotalRecords} filtered ${viewMode === "grouped" ? "usernames" : "records"}`
+                    : activeTotalRecords === 0
                     ? "No records to display"
-                    : `Showing ${showingFrom}-${showingTo} of ${totalRecords} records`}
+                    : `Showing ${showingFrom}-${showingTo} of ${activeTotalRecords} ${viewMode === "grouped" ? "usernames" : "records"}`}
                 </span>
                 <div className="flex items-center gap-2">
                   <span className="text-sm text-muted-foreground">Rows per page:</span>
@@ -1722,7 +2611,7 @@ export default function LeaksPage() {
                     size="sm"
                     variant="outline"
                     className="bg-transparent"
-                    disabled={page <= 1 || isLoading}
+                    disabled={page <= 1 || activeIsLoading}
                     onClick={() => setPage((prev) => Math.max(prev - 1, 1))}
                   >
                     <ChevronLeft className="w-4 h-4" />
@@ -1746,8 +2635,8 @@ export default function LeaksPage() {
                     variant="outline"
                     className="bg-transparent"
                     disabled={
-                      (page >= totalPages || totalRecords === 0)
-                      || isLoading
+                      (page >= totalPages || activeTotalRecords === 0)
+                      || activeIsLoading
                     }
                     onClick={() => setPage((prev) => prev + 1)}
                   >

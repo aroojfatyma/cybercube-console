@@ -33,6 +33,10 @@ interface LeaksExportDialogProps {
   categoryOptions?: ExportCategoryOption[]
   selectedCategoryValues?: string[]
   onSelectedCategoryValuesChange?: (values: string[]) => void
+  exportKind?: string
+  onExportKindChange?: (value: string) => void
+  exportKindOptions?: ExportCategoryOption[]
+  exportScopeOptions?: ExportCategoryOption[]
 }
 
 export function LeaksExportDialog({
@@ -47,6 +51,10 @@ export function LeaksExportDialog({
   categoryOptions,
   selectedCategoryValues,
   onSelectedCategoryValuesChange,
+  exportKind,
+  onExportKindChange,
+  exportKindOptions,
+  exportScopeOptions,
 }: LeaksExportDialogProps) {
   const hasCategorySelector =
     !!categoryOptions &&
@@ -55,6 +63,15 @@ export function LeaksExportDialog({
     !!onSelectedCategoryValuesChange
   const allSelected =
     hasCategorySelector && selectedCategoryValues.length === categoryOptions.length
+  const hasExportKindSelector =
+    !!exportKind &&
+    !!onExportKindChange &&
+    !!exportKindOptions &&
+    exportKindOptions.length > 0
+  const effectiveExportScopeOptions = exportScopeOptions ?? [
+    { value: "current_view", label: "Current view" },
+    { value: "full_dataset", label: "Full filtered dataset" },
+  ]
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -65,6 +82,24 @@ export function LeaksExportDialog({
         </DialogHeader>
 
         <div className="space-y-4">
+          {hasExportKindSelector && (
+            <div className="space-y-2">
+              <p className="text-sm font-medium">Export type</p>
+              <Select value={exportKind} onValueChange={onExportKindChange}>
+                <SelectTrigger>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {exportKindOptions.map((option) => (
+                    <SelectItem key={option.value} value={option.value}>
+                      {option.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+          )}
+
           {hasCategorySelector && (
             <div className="space-y-2">
               <p className="text-sm font-medium">Category</p>
@@ -114,8 +149,11 @@ export function LeaksExportDialog({
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="current_view">Current view</SelectItem>
-                <SelectItem value="full_dataset">Full filtered dataset</SelectItem>
+                {effectiveExportScopeOptions.map((option) => (
+                  <SelectItem key={option.value} value={option.value}>
+                    {option.label}
+                  </SelectItem>
+                ))}
               </SelectContent>
             </Select>
             <p className="text-xs text-muted-foreground">

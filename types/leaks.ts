@@ -25,6 +25,24 @@ export interface InfostealerResponse {
   pageSize: number
 }
 
+export type InfostealerRiskLevel = "Low" | "Medium" | "High"
+
+export interface InfostealerGroup {
+  identifier: string
+  totalHits: number
+  riskLevel: InfostealerRiskLevel
+  firstSeen: string
+  lastSeen: string
+  latestRecord: InfostealerLog
+}
+
+export interface InfostealerGroupResponse {
+  items: InfostealerGroup[]
+  total: number
+  page: number
+  pageSize: number
+}
+
 export interface InfostealerSummaryItem {
   type: InfostealerType
   count: number

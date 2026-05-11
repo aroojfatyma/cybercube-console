@@ -1,10 +1,17 @@
 import { apiClient } from "@/lib/api-client"
-import { InfostealerLog, InfostealerResponse, InfostealerType } from "@/types/leaks"
+import {
+  InfostealerGroup,
+  InfostealerGroupResponse,
+  InfostealerLog,
+  InfostealerResponse,
+  InfostealerType,
+} from "@/types/leaks"
 
 const DEFAULT_PAGE_SIZE = 50
 
 export type InfostealerSortField = "createdAt" | "date" | "id"
 export type InfostealerSortOrder = "asc" | "desc"
+export type InfostealerGroupSortField = "identifier" | "totalHits" | "riskLevel" | "firstSeen" | "lastSeen"
 
 export interface GetLogsParams {
   type: InfostealerType
@@ -20,7 +27,18 @@ export interface GetLogsParams {
   order?: InfostealerSortOrder
 }
 
+export interface GetGroupedLogsParams extends Omit<GetLogsParams, "sort"> {
+  sort?: InfostealerGroupSortField
+}
+
 interface RawLogsResponse {
+  data?: any[]
+  total?: number
+  page?: number
+  limit?: number
+}
+
+interface RawGroupsResponse {
   data?: any[]
   total?: number
   page?: number
@@ -133,6 +151,17 @@ const normalizeLog = (raw: any): InfostealerLog => {
   }
 }
 
+const normalizeGroup = (raw: any): InfostealerGroup => {
+  return {
+    identifier: String(raw?.identifier ?? raw?.latestRecord?.username ?? "N/A"),
+    totalHits: Number(raw?.totalHits ?? 0),
+    riskLevel: raw?.riskLevel ?? "Low",
+    firstSeen: raw?.firstSeen ?? "",
+    lastSeen: raw?.lastSeen ?? "",
+    latestRecord: normalizeLog(raw?.latestRecord ?? {}),
+  }
+}
+
 const buildQueryString = (params: GetLogsParams) => {
   const query = new URLSearchParams()
   query.set("type", params.type)
@@ -166,6 +195,55 @@ const buildQueryString = (params: GetLogsParams) => {
   return query.toString()
 }
 
+const buildGroupedQueryString = (params: GetGroupedLogsParams) => {
+  const query = new URLSearchParams()
+  query.set("type", params.type)
+  if (params.status && params.status !== "all") {
+    query.set("status", params.status)
+  }
+  if (params.search) {
+    query.set("search", params.search)
+  }
+  if (params.domain) {
+    query.set("domain", params.domain)
+  }
+  if (params.orgId) {
+    query.set("orgId", params.orgId)
+  }
+  if (params.startDate) {
+    query.set("startDate", params.startDate)
+  }
+  if (params.endDate) {
+    query.set("endDate", params.endDate)
+  }
+  if (params.sort) {
+    query.set("sort", params.sort)
+  }
+  if (params.order) {
+    query.set("order", params.order)
+  }
+  if (params.page != null) {
+    query.set("page", String(params.page))
+  }
+  if (params.limit != null) {
+    query.set("limit", String(params.limit))
+  }
+  return query.toString()
+}
+
+const normalizeGroupsPayload = (payload: any): InfostealerGroup[] => {
+  if (Array.isArray(payload)) {
+    return payload.map(normalizeGroup)
+  }
+  if (Array.isArray(payload?.data)) {
+    return payload.data.map(normalizeGroup)
+  }
+  if (payload && typeof payload === "object" && payload.identifier) {
+    return [normalizeGroup(payload)]
+  }
+  return []
+}
+
 export const infostealerService = {
   async getLogs(params: GetLogsParams): Promise<InfostealerResponse> {
     const endpoint = `/info-stealer?${buildQueryString(params)}`
@@ -185,6 +263,99 @@ export const infostealerService = {
       page: payload.page ?? params.page ?? 1,
       pageSize: payload.limit ?? params.limit ?? DEFAULT_PAGE_SIZE,
     }
+  },
+
+  async getGroupedLogs(params: GetGroupedLogsParams): Promise<InfostealerGroupResponse> {
+    const query = buildGroupedQueryString(params)
+    const endpoint = `/cubex/info-stealer/groups${query ? `?${query}` : ""}`
+    const response = await apiClient.get<RawGroupsResponse>(endpoint, undefined, true)
+
+    if (response.error) {
+      throw new Error(response.error)
+    }
+
+    const payload = response.data ?? {}
+
+    return {
+      items: normalizeGroupsPayload(payload),
+      total: payload.total ?? 0,
+      page: payload.page ?? params.page ?? 1,
+      pageSize: payload.limit ?? params.limit ?? DEFAULT_PAGE_SIZE,
+    }
+  },
+
+  async getGroupRecords(identifier: string, params: GetLogsParams): Promise<InfostealerResponse> {
+    const query = buildQueryString(params)
+    const endpoint = `/cubex/info-stealer/groups/${encodeURIComponent(identifier)}/records?${query}`
+    const response = await apiClient.get<RawLogsResponse>(endpoint, undefined, true)
+
+    if (response.error) {
+      throw new Error(response.error)
+    }
+
+    const payload = response.data ?? {}
+    const items = Array.isArray(payload.data) ? payload.data.map(normalizeLog) : []
+
+    return {
+      items,
+      total: payload.total ?? 0,
+      page: payload.page ?? params.page ?? 1,
+      pageSize: payload.limit ?? params.limit ?? DEFAULT_PAGE_SIZE,
+    }
+  },
+
+  async updateGroupStatus(
+    identifier: string,
+    status: InfostealerLog["status"],
+    params: { type: InfostealerType; orgId?: string | null }
+  ): Promise<void> {
+    const response = await apiClient.patch(
+      `/cubex/info-stealer/groups/${encodeURIComponent(identifier)}/status`,
+      {
+        status,
+        type: params.type,
+        orgId: params.orgId ?? undefined,
+      },
+      undefined,
+      true
+    )
+    if (response.error) {
+      throw new Error(response.error)
+    }
+  },
+
+  async bulkUpdateGroupStatus(params: {
+    identifiers: string[]
+    status: InfostealerLog["status"]
+    type: InfostealerType
+    orgId?: string | null
+  }): Promise<void> {
+    const response = await apiClient.patch(
+      "/cubex/info-stealer/groups/status",
+      {
+        identifiers: params.identifiers,
+        status: params.status,
+        type: params.type,
+        orgId: params.orgId ?? undefined,
+      },
+      undefined,
+      true
+    )
+    if (response.error) {
+      throw new Error(response.error)
+    }
+  },
+
+  async exportGroupedLogs(params: GetGroupedLogsParams): Promise<InfostealerGroup[]> {
+    const query = buildGroupedQueryString(params)
+    const endpoint = `/cubex/info-stealer/groups/export${query ? `?${query}` : ""}`
+    const response = await apiClient.get<any>(endpoint, undefined, true)
+
+    if (response.error) {
+      throw new Error(response.error)
+    }
+
+    return normalizeGroupsPayload(response.data)
   },
 
   async getSummary(orgId?: string | null): Promise<Record<InfostealerType, number>> {
