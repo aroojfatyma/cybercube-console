@@ -3,11 +3,15 @@ frontend:
   phases:
     preBuild:
       commands:
+        - export NEXT_TELEMETRY_DISABLED=1
+        # Large Next.js + webpack builds: extra heap reduces GC thrash on Amplify Linux builders
+        - export NODE_OPTIONS="${NODE_OPTIONS:-} --max-old-space-size=8192"
         - echo "Installing dependencies..."
         - node --version
         - npm --version
         # Install dependencies (optional dependencies are installed by default)
-        - npm install --legacy-peer-deps --no-audit
+        # --prefer-offline uses Amplify's cached .npm when paths are cached; --no-fund skips funding metadata
+        - npm install --legacy-peer-deps --no-audit --no-fund --prefer-offline
         # Fix lightningcss platform-specific binary issue
         # Remove any macOS-specific binaries if they exist (from cached node_modules)
         - rm -rf node_modules/lightningcss-darwin-* || true
@@ -15,7 +19,7 @@ frontend:
         - |
           if [ ! -f "node_modules/lightningcss-linux-x64-gnu/lightningcss.linux-x64-gnu.node" ]; then
             echo "Installing lightningcss Linux binary..."
-            npm install lightningcss-linux-x64-gnu@1.30.2 --legacy-peer-deps --no-audit --force || true
+            npm install lightningcss-linux-x64-gnu@1.30.2 --legacy-peer-deps --no-audit --no-fund --prefer-offline --force || true
           else
             echo "lightningcss Linux binary already present"
           fi
@@ -26,13 +30,15 @@ frontend:
         - |
           if [ ! -d "node_modules/@tailwindcss/oxide-linux-x64-gnu" ]; then
             echo "Installing @tailwindcss/oxide Linux binary..."
-            npm install @tailwindcss/oxide-linux-x64-gnu@4.1.17 --legacy-peer-deps --no-audit --force || true
+            npm install @tailwindcss/oxide-linux-x64-gnu@4.1.17 --legacy-peer-deps --no-audit --no-fund --prefer-offline --force || true
           else
             echo "@tailwindcss/oxide Linux binary already present"
           fi
         - echo "Dependencies installed successfully"
     build:
       commands:
+        - export NEXT_TELEMETRY_DISABLED=1
+        - export NODE_OPTIONS="${NODE_OPTIONS:-} --max-old-space-size=8192"
         - echo "Building the application..."
         - 'echo "Node version: $(node --version)"'
         - 'echo "NPM version: $(npm --version)"'
@@ -268,6 +274,7 @@ frontend:
         # This should point to your deployed threat intelligence/CubeIntel API service
         # Used by /api/threat/* routes (landscape, actor, feed)
         # Write environment variables into .env.production for Next.js SSR
+        - rm -f .env.production
         - printf "DEMO_ACCESS_PASSWORD=%s\n" "$DEMO_ACCESS_PASSWORD" >> .env.production
         - printf "FALCON_API_KEY=%s\n" "$FALCON_API_KEY" >> .env.production
         # OpenAI for dashboard AI summary and other AI routes (/api/dashboard/ai-summary, /api/ai/*). Use OPENAI_API_KEY or OPENAI_API_KEY_CUBEX.
@@ -339,37 +346,42 @@ frontend:
 
         # Now build the Next.js project
         # ============================================
-        # Environment Variables Summary
+        # Environment Variables Summary (optional — many env|grep calls add build time)
         # ============================================
-        - echo "=== Environment Variables Summary ==="
-        - echo "S3 Variables:"
-        - env | grep -i "^S3_" || echo "  No S3_* variables found"
-        - echo ""
-        - echo "API Variables:"
-        - env | grep -i "^NEXT_PUBLIC_API" || echo "  No NEXT_PUBLIC_API_* variables found"
-        - env | grep -i "NOTIFICATION_EVENT_EMIT_TOKEN\|CUBEINTEL_INTERNAL_NOTIFICATION_SECRET" || echo "  No notification emission variables found"
-        - echo ""
-        - echo "OpenAI Variables:"
-        - env | grep -i "OPENAI" || echo "  No OPENAI_* variables found"
-        - echo ""
-        - echo "Cross-Origin Variables:"
-        - env | grep -i "COOKIE_DOMAIN\|ESM" || echo "  No cross-origin variables found"
-        - echo ""
-        - echo "Domain Monitor Variables:"
-        - env | grep -i "DOMAINS_MONITOR" || echo "  No DOMAINS_MONITOR_* variables found"
-        - echo ""
-        - echo "DNSTwist Variables:"
-        - env | grep -i "DNSTWIST" || echo "  No DNSTWIST_* variables found"
-        - echo ""
-        - echo "Threat Intelligence Variables:"
-        - env | grep -i "THREAT_INTEL" || echo "  No THREAT_INTEL_* variables found"
-        - echo ""
-        - echo "LeakRadar (Dark Web Search) Variables:"
-        - env | grep -i "LEAKRADAR" || echo "  No LEAKRADAR_* variables found"
-        - echo ""
-        - echo "Database Variables:"
-        - env | grep -i "^DB_" || echo "  No DB_* variables found"
-        - echo "=== End Environment Variables Summary ==="
+        - |
+          if [ "${AMPLIFY_DEBUG_ENV_SUMMARY:-}" = "1" ]; then
+            echo "=== Environment Variables Summary ==="
+            echo "S3 Variables:"
+            env | grep -i "^S3_" || echo "  No S3_* variables found"
+            echo ""
+            echo "API Variables:"
+            env | grep -i "^NEXT_PUBLIC_API" || echo "  No NEXT_PUBLIC_API_* variables found"
+            env | grep -i "NOTIFICATION_EVENT_EMIT_TOKEN\|CUBEINTEL_INTERNAL_NOTIFICATION_SECRET" || echo "  No notification emission variables found"
+            echo ""
+            echo "OpenAI Variables:"
+            env | grep -i "OPENAI" || echo "  No OPENAI_* variables found"
+            echo ""
+            echo "Cross-Origin Variables:"
+            env | grep -i "COOKIE_DOMAIN\|ESM" || echo "  No cross-origin variables found"
+            echo ""
+            echo "Domain Monitor Variables:"
+            env | grep -i "DOMAINS_MONITOR" || echo "  No DOMAINS_MONITOR_* variables found"
+            echo ""
+            echo "DNSTwist Variables:"
+            env | grep -i "DNSTWIST" || echo "  No DNSTWIST_* variables found"
+            echo ""
+            echo "Threat Intelligence Variables:"
+            env | grep -i "THREAT_INTEL" || echo "  No THREAT_INTEL_* variables found"
+            echo ""
+            echo "LeakRadar (Dark Web Search) Variables:"
+            env | grep -i "LEAKRADAR" || echo "  No LEAKRADAR_* variables found"
+            echo ""
+            echo "Database Variables:"
+            env | grep -i "^DB_" || echo "  No DB_* variables found"
+            echo "=== End Environment Variables Summary ==="
+          else
+            echo "Skipping verbose env summary (set AMPLIFY_DEBUG_ENV_SUMMARY=1 in Amplify to enable)."
+          fi
         
         - npm run build
         # Include .env.production in the deployment artifact (Amplify only deploys .next/)

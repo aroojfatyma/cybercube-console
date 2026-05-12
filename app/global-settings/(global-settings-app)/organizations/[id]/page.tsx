@@ -21,6 +21,11 @@ import { useAppDispatch } from "@/store/hooks"
 import { clearDashboardCache } from "@/store/slices/dashboardSlice"
 import { clearCacheByPattern } from "@/store/slices/apiCacheSlice"
 import { apiClient } from "@/lib/api-client"
+import {
+  domainManagementRowsFromOrganization,
+  extractHostnameListFromOrganization,
+  normalizeGlobalSettingsOrganizationPayload,
+} from "@/lib/global-settings-organization-domains"
 import type { OrganizationSecurityScoreHistoryPoint } from "@/lib/tprm-types"
 import { toast } from "sonner"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
@@ -178,7 +183,7 @@ export default function OrganizationDetailPage({ params }: { params: Promise<{ i
           toast.error(msg)
           router.push('/global-settings/organizations')
         } else if (response.data) {
-          setOrganization(response.data)
+          setOrganization(normalizeGlobalSettingsOrganizationPayload(response.data as Record<string, unknown>) as Organization)
           const orgId = response.data.id ?? resolvedParams.id
           if (orgId != null) {
             try {
@@ -236,86 +241,24 @@ export default function OrganizationDetailPage({ params }: { params: Promise<{ i
     if (searchParams.get("tab") === "domains") setActiveTab("domains")
   }, [searchParams])
 
-  const fetchDomains = useCallback(async (orgId: string | number, org?: Organization | null) => {
+  const syncDomainsFromOrganization = useCallback((org?: Organization | null) => {
+    if (!org) {
+      setDomains([])
+      return
+    }
     setIsLoadingDomains(true)
     try {
-      const response = await apiClient.get(`/organizations/${orgId}/domains`)
-      let domainList: any[] = []
-      
-      if (!response.error && response.data) {
-        domainList = Array.isArray(response.data) ? response.data : []
-      }
-      
-      // If no domains from API, extract from rawData.domains
-      if (domainList.length === 0 && org?.rawData?.domains) {
-        domainList = org.rawData.domains.map((item: any) => {
-          const domainName = item?.name?.name || item?.name || item?.domain
-          if (!domainName) return null
-          return {
-            id: null, // No ID from rawData
-            domain: domainName,
-            name: domainName,
-            status: 'active',
-            isShared: false,
-            fromRawData: true, // Flag to indicate this came from rawData
-          }
-        }).filter((item: any) => item !== null)
-      }
-      
-      // If still no domains, use the top-level domain field
-      if (domainList.length === 0 && org?.domain) {
-        domainList = [{
-          id: null,
-          domain: org.domain,
-          name: org.domain,
-          status: 'active',
-          isShared: false,
-          fromRawData: true,
-        }]
-      }
-      
-      setDomains(domainList)
-    } catch (err: any) {
-      console.error('Failed to fetch domains:', err)
-      // Even if API fails, try to get from rawData
-      let domainList: any[] = []
-      if (org?.rawData?.domains) {
-        domainList = org.rawData.domains.map((item: any) => {
-          const domainName = item?.name?.name || item?.name || item?.domain
-          if (!domainName) return null
-          return {
-            id: null,
-            domain: domainName,
-            name: domainName,
-            status: 'active',
-            isShared: false,
-            fromRawData: true,
-          }
-        }).filter((item: any) => item !== null)
-      } else if (org?.domain) {
-        domainList = [{
-          id: null,
-          domain: org.domain,
-          name: org.domain,
-          status: 'active',
-          isShared: false,
-          fromRawData: true,
-        }]
-      }
-      setDomains(domainList)
+      setDomains(domainManagementRowsFromOrganization(org))
     } finally {
       setIsLoadingDomains(false)
     }
   }, [])
 
   useEffect(() => {
-    if (resolvedParams?.id) {
-      const orgId = getOrgIdFromOrganization(organization) || resolvedParams.id
-      if (orgId) {
-        fetchDomains(orgId as string, organization)
-      }
+    if (organization) {
+      syncDomainsFromOrganization(organization)
     }
-  }, [resolvedParams, organization, fetchDomains, getOrgIdFromOrganization])
+  }, [organization, syncDomainsFromOrganization])
 
   const getNumericOrgId = useCallback((): number | null => {
     if (organization?.id != null && typeof organization.id === "number") return organization.id
@@ -453,7 +396,7 @@ export default function OrganizationDetailPage({ params }: { params: Promise<{ i
           }))
           setDomains((prev) => [...prev, ...newItems])
         } else {
-          fetchDomains(orgId as string)
+          setRefetchTrigger((p) => p + 1)
         }
         toast.success('Domains added successfully')
         setIsAddDomainDialogOpen(false)
@@ -609,6 +552,7 @@ export default function OrganizationDetailPage({ params }: { params: Promise<{ i
         toast.success('Domain removed successfully')
         refetchOrganizations()
         dispatch(clearDashboardCache())
+        setRefetchTrigger((p) => p + 1)
       }
     } catch (err: any) {
       toast.error(err?.message || 'Failed to remove domain')
@@ -1028,31 +972,10 @@ export default function OrganizationDetailPage({ params }: { params: Promise<{ i
                     
                     setIsScanning(true)
                     try {
-                      // Get organization domains for scanning
-                      let domainList: any[] = []
-                      
-                      // First, try to get domains from the API endpoint
-                      try {
-                        const orgDomains = await apiClient.get(`/organizations/${orgId}/domains`)
-                        if (orgDomains.data && Array.isArray(orgDomains.data) && orgDomains.data.length > 0) {
-                          domainList = orgDomains.data
-                        }
-                      } catch (err) {
-                        console.warn('Failed to fetch domains from API endpoint:', err)
-                      }
-                      
-                      // If no domains from API, extract from rawData.domains
-                      if (domainList.length === 0 && organization?.rawData?.domains) {
-                        domainList = organization.rawData.domains.map((item: any) => {
-                          const domainName = item?.name?.name || item?.name || item?.domain
-                          return domainName ? { domain: domainName, name: domainName } : null
-                        }).filter((item: any) => item !== null)
-                      }
-                      
-                      // If still no domains, use the top-level domain field
-                      if (domainList.length === 0 && organization?.domain) {
-                        domainList = [{ domain: organization.domain, name: organization.domain }]
-                      }
+                      const domainList = domainManagementRowsFromOrganization(organization).map((r) => ({
+                        domain: r.domain,
+                        name: r.name,
+                      }))
                       
                       if (domainList.length === 0) {
                         toast.error('No domains found for this organization. Please add domains first.')
@@ -1405,21 +1328,7 @@ export default function OrganizationDetailPage({ params }: { params: Promise<{ i
                             let targets: string[] = []
                             try {
                               if (assetInput === 'Domain') {
-                                let domainList: any[] = []
-                                try {
-                                  const orgDomains = await apiClient.get(`/organizations/${orgIdStr}/domains`)
-                                  if (orgDomains.data && Array.isArray(orgDomains.data)) domainList = orgDomains.data
-                                } catch { /* fallback below */ }
-                                if (domainList.length === 0 && organization?.rawData?.domains) {
-                                  domainList = organization.rawData.domains.map((item: any) => ({
-                                    domain: item?.name?.name || item?.name || item?.domain,
-                                    name: item?.name?.name || item?.name || item?.domain,
-                                  })).filter((d: any) => d.domain || d.name)
-                                }
-                                if (domainList.length === 0 && organization?.domain) {
-                                  domainList = [{ domain: organization.domain, name: organization.domain }]
-                                }
-                                targets = domainList.map((d: any) => d.domain || d.name || d.domain_name).filter(Boolean)
+                                targets = extractHostnameListFromOrganization(organization)
                               } else if (assetInput === 'Hostname') {
                                 const res = await apiClient.getHostnames(orgIdStr, { page: 1, limit: 100 })
                                 const raw = res?.data

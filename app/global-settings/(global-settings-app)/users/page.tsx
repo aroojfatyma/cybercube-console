@@ -22,6 +22,7 @@ import { cn } from "@/lib/utils"
 import { ShieldCheck, Users, Loader2, ExternalLink } from "lucide-react"
 import { apiClient } from "@/lib/api-client"
 import { extractArrayData, extractDomainsFromRawData } from "@/lib/api-utils"
+import { getOrganizationDomainEntries } from "@/lib/global-settings-organization-domains"
 import { subscriptionProductCatalog } from "@/lib/subscription-product-catalog"
 import { getPhoneCountryOptions } from "@/lib/phone-utils"
 import { getFrontendBaseUrl } from "@/lib/app-url"
@@ -42,6 +43,31 @@ function socialProfileLabel(type: string): string {
   if (t === 'linkedin') return 'LinkedIn'
   if (t === 'twitter') return 'X / Twitter'
   return type ? type.charAt(0).toUpperCase() + type.slice(1) : type
+}
+
+/** Stable numeric org id for API payloads; NaN/invalid must never enter state (JSON serializes NaN as null). */
+function resolveOrganizationNumericId(org: Record<string, unknown> | null | undefined): number | null {
+  if (!org || typeof org !== 'object') return null
+  const raw = org.org_id ?? org.organization_id ?? org.id
+  if (raw === null || raw === undefined || raw === '') return null
+  const n = typeof raw === 'number' ? raw : Number(raw)
+  if (!Number.isFinite(n) || n <= 0) return null
+  return Math.trunc(n)
+}
+
+function normalizeOrganizationIdsList(values: Iterable<unknown>): number[] {
+  const seen = new Set<number>()
+  const out: number[] = []
+  for (const v of values) {
+    if (v === null || v === undefined || v === '') continue
+    const n = typeof v === 'number' ? v : Number(v)
+    if (!Number.isFinite(n) || n <= 0) continue
+    const id = Math.trunc(n)
+    if (seen.has(id)) continue
+    seen.add(id)
+    out.push(id)
+  }
+  return out
 }
 
 interface User {
@@ -337,8 +363,6 @@ export default function GlobalUsersPage() {
   const [subscriptionDomains, setSubscriptionDomains] = useState<any[]>([])
   const [isLoadingSubscriptionDetails, setIsLoadingSubscriptionDetails] = useState(false)
   const fetchingSubscriptionDetailsRef = useRef(false)
-  const [isLoadingSubscriptionOrgs, setIsLoadingSubscriptionOrgs] = useState(false)
-  const fetchingSubscriptionOrgsRef = useRef(false)
   const [userSeatsBalance, setUserSeatsBalance] = useState<number | null>(null)
   const [isLoadingSeatsBalance, setIsLoadingSeatsBalance] = useState(false)
   const [moduleBindings, setModuleBindings] = useState<Record<string, boolean>>({})
@@ -459,77 +483,70 @@ export default function GlobalUsersPage() {
         const sub = response.data
         if (sub) {
           setSubscriptionDetails(sub)
-          
-          // Use only subscription-specific organizations (GET /subscriptions/:id/organizations), not from full subscription response
-          let orgs: any[] = []
-          try {
-            const orgsResponse = await apiClient.get(`/subscriptions/${subscriptionId}/organizations`)
-            if (!orgsResponse.error && orgsResponse.data) {
-              const raw = Array.isArray(orgsResponse.data) ? orgsResponse.data : []
-              orgs = raw.map((org: any) => ({
-                id: org.id,
-                org_id: org.org_id ?? org.organization_id ?? org.id,
-                name: org.brandName ?? org.brand_name ?? org.name ?? 'Unnamed Organization',
-                country: org.country,
-              }))
-              setSubscriptionOrgs(orgs)
-              setSelectedOrgIds(orgs.map((o: any) => Number(o.org_id ?? o.id)))
-            }
-          } catch (err) {
-            console.error('Failed to fetch subscription organizations:', err)
+
+          const rawLinked = Array.isArray((sub as any).organizations)
+            ? (sub as any).organizations
+            : Array.isArray(sub.orgs)
+              ? sub.orgs
+              : []
+          let orgs: any[] = rawLinked.map((org: any) => ({
+            id: org.id,
+            org_id: org.org_id ?? org.organization_id ?? org.id,
+            name: org.brandName ?? org.brand_name ?? org.name ?? 'Unnamed Organization',
+            country: org.country,
+            domains: getOrganizationDomainEntries(org),
+            rawData: org.rawData,
+          }))
+          if (orgs.length === 0 && sub.organization) {
+            orgs = [
+              {
+                id: sub.organization.id,
+                org_id: (sub.organization as any).org_id ?? (sub.organization as any).organization_id ?? sub.organization.id,
+                name: sub.organization.brandName ?? (sub.organization as any).brand_name ?? sub.organization.name ?? 'Unnamed Organization',
+                country: sub.organization.country,
+                domains: getOrganizationDomainEntries(sub.organization),
+                rawData: sub.organization.rawData,
+              },
+            ]
           }
-          
-          // Extract domains from organization rawData or fetch from API (use sub.organization for rawData when single org)
-          const domainsFromRawData = sub.organization?.rawData 
-            ? extractDomainsFromRawData(sub.organization.rawData)
-            : []
-          
-          if (domainsFromRawData.length > 0) {
-            const domains = domainsFromRawData.map((domain: string, idx: number) => ({
-              id: idx,
-              domain: domain,
-              name: domain,
-            }))
-            setSubscriptionDomains(domains)
-            setSelectedDomainIds(domains.map((d, idx) => d.id || idx))
+          setSubscriptionOrgs(orgs)
+          setSelectedOrgIds(normalizeOrganizationIdsList(orgs.map((o: any) => o.org_id ?? o.organization_id ?? o.id)))
+
+          const flatDomains: Array<{ id: number; domain: string; name: string; org_id?: string | number }> = []
+          for (const org of orgs) {
+            const oid = org.org_id ?? org.organization_id ?? org.id
+            for (const e of getOrganizationDomainEntries(org)) {
+              flatDomains.push({
+                id: e.id != null && e.id > 0 ? e.id : 0,
+                domain: e.domain,
+                name: e.domain,
+                org_id: oid,
+              })
+            }
+          }
+          let domainsHydratedFromSubscriptionOrgs = false
+          if (flatDomains.length > 0) {
+            setSubscriptionDomains(flatDomains)
+            setSelectedDomainIds(flatDomains.map((d) => Number(d.id)).filter((n) => n > 0))
+            domainsHydratedFromSubscriptionOrgs = true
           } else {
-            // Fetch domains from API for all organizations using org_id
-            const orgIdsToFetch = orgs
-              .map((org: any) => org.org_id || org.organization_id || org.id)
-              .filter((id: any): id is string | number => Boolean(id))
-            
-            // Fetch domains for each organization
-            if (orgIdsToFetch.length > 0) {
-              try {
-                const domainPromises = orgIdsToFetch.map(async (orgId: string | number) => {
-                  try {
-                    const domainsResponse = await apiClient.get(`/organizations/${orgId}/domains`)
-                    if (!domainsResponse.error && domainsResponse.data) {
-                      const domains = Array.isArray(domainsResponse.data) ? domainsResponse.data : []
-                      return domains.map((d: any) => ({
-                        id: d.id || d.domain_id || Math.random(),
-                        domain: d.domain || d.name || d,
-                        name: d.domain || d.name || d,
-                        org_id: orgId,
-                      }))
-                    }
-                    return []
-                  } catch (err) {
-                    console.error(`Failed to fetch domains for org ${orgId}:`, err)
-                    return []
-                  }
-                })
-                
-                const domainResults = await Promise.all(domainPromises)
-                const flattenedDomains = domainResults.flat()
-                setSubscriptionDomains(flattenedDomains)
-                setSelectedDomainIds(flattenedDomains.map(d => Number(d.id)))
-              } catch (err) {
-                console.error('Failed to fetch domains:', err)
-              }
+            setSubscriptionDomains([])
+            setSelectedDomainIds([])
+          }
+
+          if (!domainsHydratedFromSubscriptionOrgs && sub.organization?.rawData) {
+            const domainsFromRawData = extractDomainsFromRawData(sub.organization.rawData)
+            if (domainsFromRawData.length > 0) {
+              const domains = domainsFromRawData.map((domain: string, idx: number) => ({
+                id: idx,
+                domain,
+                name: domain,
+              }))
+              setSubscriptionDomains(domains)
+              setSelectedDomainIds(domains.map((d, idx) => d.id ?? idx))
             }
           }
-          
+
           // Set module bindings to only the modules enabled on this subscription (replace, do not merge)
           if (sub.moduleAccesses && Array.isArray(sub.moduleAccesses) && sub.moduleAccesses.length > 0) {
             const newModuleBindings: Record<string, boolean> = {}
@@ -556,38 +573,6 @@ export default function GlobalUsersPage() {
     } finally {
       setIsLoadingSubscriptionDetails(false)
       fetchingSubscriptionDetailsRef.current = false
-    }
-  }, [])
-
-  const fetchSubscriptionOrganizations = useCallback(async (subscriptionId: string | number) => {
-    if (!subscriptionId || subscriptionId === 'N/A' || subscriptionId === '') {
-      setSubscriptionOrgs([])
-      return
-    }
-    if (fetchingSubscriptionOrgsRef.current) return
-    fetchingSubscriptionOrgsRef.current = true
-    setIsLoadingSubscriptionOrgs(true)
-    try {
-      const response = await apiClient.get(`/subscriptions/${subscriptionId}/organizations`)
-      if (response.error || !response.data) {
-        setSubscriptionOrgs([])
-      } else {
-        const raw = Array.isArray(response.data) ? response.data : []
-        const orgs = raw.map((org: any) => ({
-          id: org.id,
-          org_id: org.org_id ?? org.organization_id ?? org.id,
-          name: org.brandName ?? org.brand_name ?? org.name ?? 'Unnamed Organization',
-          country: org.country,
-        }))
-        setSubscriptionOrgs(orgs)
-        setSelectedOrgIds(orgs.map((o: any) => Number(o.org_id ?? o.id)))
-      }
-    } catch (err) {
-      console.error('Failed to fetch subscription organizations:', err)
-      setSubscriptionOrgs([])
-    } finally {
-      setIsLoadingSubscriptionOrgs(false)
-      fetchingSubscriptionOrgsRef.current = false
     }
   }, [])
 
@@ -620,22 +605,21 @@ export default function GlobalUsersPage() {
     }
   }, [])
 
-  // Fetch subscription organizations when subscription is selected (for step 0 org selection – client or internal)
+  // Load subscription payload (includes linked organizations); used for org/domain scope for client and internal invites
   useEffect(() => {
-    const subscriptionId = userType === "client" ? clientSubscriptionId : userType === "internal" ? internalSubscriptionId : null
+    const subscriptionId =
+      userType === "client" ? clientSubscriptionId : userType === "internal" ? internalSubscriptionId : null
     if (subscriptionId) {
-      fetchSubscriptionOrganizations(subscriptionId)
+      fetchSubscriptionDetails(subscriptionId)
     } else {
+      setSubscriptionDetails(null)
       setSubscriptionOrgs([])
+      setSubscriptionDomains([])
+      setSelectedOrgIds([])
+      setSelectedDomainIds([])
+      setModuleBindings({})
     }
-  }, [userType, clientSubscriptionId, internalSubscriptionId, fetchSubscriptionOrganizations])
-
-  // Fetch subscription details when subscription is selected (so orgs, domains, and module access options are based on selected subscription)
-  useEffect(() => {
-    if (userType === "client" && clientSubscriptionId) {
-      fetchSubscriptionDetails(clientSubscriptionId)
-    }
-  }, [clientSubscriptionId, userType, fetchSubscriptionDetails])
+  }, [userType, clientSubscriptionId, internalSubscriptionId, fetchSubscriptionDetails])
 
   // Fetch user seats balance when subscription changes
   useEffect(() => {
@@ -691,7 +675,9 @@ export default function GlobalUsersPage() {
             const sub = subscriptions.find((s) => String(s.id) === String(subId))
             setInternalSubscriptionId(subId)
             setInternalSubscription(sub?.name ?? '')
-            const orgIds = bindings.filter((b) => b.scopeType === 'organization').map((b) => b.scopeId)
+            const orgIds = normalizeOrganizationIdsList(
+              bindings.filter((b) => b.scopeType === 'organization').map((b) => b.scopeId),
+            )
             setSelectedOrgIds(orgIds)
           } else {
             setInternalSubscriptionId('')
@@ -710,7 +696,9 @@ export default function GlobalUsersPage() {
             const sub = subscriptions.find((s) => String(s.id) === String(subId))
             setClientSubscriptionId(subId)
             setClientSubscription(sub?.name ?? '')
-            setSelectedOrgIds(bindings.filter((b) => b.scopeType === 'organization').map((b) => b.scopeId))
+            setSelectedOrgIds(
+              normalizeOrganizationIdsList(bindings.filter((b) => b.scopeType === 'organization').map((b) => b.scopeId)),
+            )
             setSelectedDomainIds(bindings.filter((b) => b.scopeType === 'domain').map((b) => b.scopeId))
           } else {
             setClientSubscriptionId('')
@@ -1404,7 +1392,7 @@ export default function GlobalUsersPage() {
                         <p className="text-xs text-muted-foreground">
                           Choose which organizations this user can access.
                         </p>
-                        {isLoadingSubscriptionOrgs ? (
+                        {isLoadingSubscriptionDetails ? (
                           <div className="flex items-center justify-center py-4">
                             <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />
                             <span className="ml-2 text-sm text-muted-foreground">Loading organizations...</span>
@@ -1414,21 +1402,23 @@ export default function GlobalUsersPage() {
                         ) : (
                           <div className="grid gap-1.5 max-h-40 overflow-y-auto rounded-md border border-border/50 bg-background/50 p-1.5">
                             {subscriptionOrgs.map((org) => {
-                              const orgId = (org as any).org_id ?? (org as any).organization_id ?? org.id
+                              const numericId = resolveOrganizationNumericId(org as Record<string, unknown>)
                               const orgName = org.name ?? (org as any).brandName ?? (org as any).brand_name ?? 'Unnamed Organization'
-                              const isSelected = selectedOrgIds.includes(Number(orgId))
+                              const isSelected = numericId != null && selectedOrgIds.includes(numericId)
                               return (
                                 <label
-                                  key={String(orgId)}
+                                  key={numericId != null ? String(numericId) : orgName}
                                   className="flex items-center gap-2 rounded-md border border-border/70 p-2 text-sm cursor-pointer hover:bg-muted/20"
                                 >
                                   <Checkbox
                                     checked={isSelected}
+                                    disabled={numericId == null}
                                     onCheckedChange={() => {
+                                      if (numericId == null) return
                                       setSelectedOrgIds((prev) =>
-                                        prev.includes(Number(orgId))
-                                          ? prev.filter((id) => id !== Number(orgId))
-                                          : [...prev, Number(orgId)]
+                                        prev.includes(numericId)
+                                          ? prev.filter((id) => id !== numericId)
+                                          : [...prev, numericId]
                                       )
                                     }}
                                   />
@@ -1558,7 +1548,7 @@ export default function GlobalUsersPage() {
                         <p className="text-xs text-muted-foreground">
                           Choose which organizations this user can access.
                         </p>
-                        {isLoadingSubscriptionOrgs ? (
+                        {isLoadingSubscriptionDetails ? (
                           <div className="flex items-center justify-center py-4">
                             <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />
                             <span className="ml-2 text-sm text-muted-foreground">Loading organizations...</span>
@@ -1568,21 +1558,23 @@ export default function GlobalUsersPage() {
                         ) : (
                           <div className="grid gap-1.5 max-h-40 overflow-y-auto rounded-md border border-border/50 bg-background/50 p-1.5">
                             {subscriptionOrgs.map((org) => {
-                              const orgId = (org as any).org_id ?? (org as any).organization_id ?? org.id
+                              const numericId = resolveOrganizationNumericId(org as Record<string, unknown>)
                               const orgName = org.name ?? (org as any).brandName ?? (org as any).brand_name ?? 'Unnamed Organization'
-                              const isSelected = selectedOrgIds.includes(Number(orgId))
+                              const isSelected = numericId != null && selectedOrgIds.includes(numericId)
                               return (
                                 <label
-                                  key={String(orgId)}
+                                  key={numericId != null ? String(numericId) : orgName}
                                   className="flex items-center gap-2 rounded-md border border-border/70 p-2 text-sm cursor-pointer hover:bg-muted/20"
                                 >
                                   <Checkbox
                                     checked={isSelected}
+                                    disabled={numericId == null}
                                     onCheckedChange={() => {
+                                      if (numericId == null) return
                                       setSelectedOrgIds((prev) =>
-                                        prev.includes(Number(orgId))
-                                          ? prev.filter((id) => id !== Number(orgId))
-                                          : [...prev, Number(orgId)]
+                                        prev.includes(numericId)
+                                          ? prev.filter((id) => id !== numericId)
+                                          : [...prev, numericId]
                                       )
                                     }}
                                   />
@@ -1777,21 +1769,23 @@ export default function GlobalUsersPage() {
                                         return !scopeOrgSearch.trim() || orgName.toLowerCase().includes(scopeOrgSearch.trim().toLowerCase())
                                       })
                                       .map((org) => {
-                                      const orgId = (org as any).org_id || (org as any).organization_id || org.id
+                                      const numericId = resolveOrganizationNumericId(org as Record<string, unknown>)
                                       const orgName = org.name || (org as any).brandName || (org as any).brand_name || 'Unnamed Organization'
-                                      const isSelected = selectedOrgIds.includes(Number(orgId))
+                                      const isSelected = numericId != null && selectedOrgIds.includes(numericId)
                                       return (
                                         <label 
-                                          key={orgId || orgName} 
+                                          key={numericId != null ? String(numericId) : orgName} 
                                           className="flex items-start gap-3 rounded-md border border-border/60 bg-muted/10 px-3 py-2 text-sm leading-snug cursor-pointer hover:bg-muted/20"
                                         >
                                           <Checkbox 
                                             checked={isSelected}
+                                            disabled={numericId == null}
                                             onCheckedChange={(checked) => {
+                                              if (numericId == null) return
                                               if (checked) {
-                                                setSelectedOrgIds(prev => [...prev, Number(orgId)])
+                                                setSelectedOrgIds(prev => [...prev, numericId])
                                               } else {
-                                                setSelectedOrgIds(prev => prev.filter(id => id !== Number(orgId)))
+                                                setSelectedOrgIds(prev => prev.filter(id => id !== numericId))
                                               }
                                             }}
                                           />
@@ -2061,13 +2055,13 @@ export default function GlobalUsersPage() {
                               for (const b of toDelete) {
                                 await apiClient.delete(`/users/bindings/${b.id}`)
                               }
-                              const orgIdsRaw = selectedOrgIds.length > 0
-                                ? selectedOrgIds
-                                : subscriptionOrgs.map((o: any) => Number((o as any).org_id ?? (o as any).id))
-                              const orgIds = orgIdsRaw.filter((id) => {
-                                const n = Number(id)
-                                return !Number.isNaN(n) && n > 0
-                              }).map((id) => Number(id))
+                              const orgIds = normalizeOrganizationIdsList(
+                                selectedOrgIds.length > 0
+                                  ? selectedOrgIds
+                                  : subscriptionOrgs.map(
+                                      (o: any) => (o as any).org_id ?? (o as any).organization_id ?? (o as any).id,
+                                    ),
+                              )
                               const domainIdsRaw = selectedDomainIds.length > 0
                                 ? selectedDomainIds
                                 : subscriptionDomains.map((d: any) => Number(d.id ?? d.domain_id))
@@ -2131,12 +2125,15 @@ export default function GlobalUsersPage() {
                             ]
                             
                             // Add organization bindings (selected orgs, or all subscription orgs if none selected) — ensure numeric scopeIds
-                            const orgIdsForBindings = selectedOrgIds.length > 0
-                              ? selectedOrgIds
-                              : subscriptionOrgs.map((o: any) => Number((o as any).org_id ?? (o as any).id))
-                            orgIdsForBindings.forEach(orgId => {
-                              const n = Number(orgId)
-                              if (!isNaN(n) && n > 0) scopeBindings.push({ scopeType: 'organization', scopeId: n })
+                            const orgIdsResolved = normalizeOrganizationIdsList(
+                              selectedOrgIds.length > 0
+                                ? selectedOrgIds
+                                : subscriptionOrgs.map(
+                                    (o: any) => (o as any).org_id ?? (o as any).organization_id ?? (o as any).id,
+                                  ),
+                            )
+                            orgIdsResolved.forEach((orgId) => {
+                              scopeBindings.push({ scopeType: 'organization', scopeId: orgId })
                             })
                             
                             // Add domain bindings (selected domains, or all if none selected) — ensure numeric scopeIds
@@ -2334,9 +2331,13 @@ export default function GlobalUsersPage() {
                       }
                       if (internalSubscriptionId) {
                         payload.subscriptionId = Number(internalSubscriptionId)
-                        const orgIds = selectedOrgIds.length > 0
-                          ? selectedOrgIds
-                          : subscriptionOrgs.map((o: any) => Number((o as any).org_id ?? (o as any).id))
+                        const orgIds = normalizeOrganizationIdsList(
+                          selectedOrgIds.length > 0
+                            ? selectedOrgIds
+                            : subscriptionOrgs.map(
+                                (o: any) => (o as any).org_id ?? (o as any).organization_id ?? (o as any).id,
+                              ),
+                        )
                         if (orgIds.length > 0) payload.organizationIds = orgIds
                       }
                       const response = await apiClient.post('/internal/users', payload)
