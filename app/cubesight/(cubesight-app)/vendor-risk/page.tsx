@@ -41,7 +41,6 @@ import { useCurrentUserProfile } from "@/hooks/use-current-user-profile"
 import { useOrganizations } from "@/hooks/use-organizations"
 import { apiClient } from "@/lib/api-client"
 import {
-  applyCreditRowConsumption,
   fetchCreditSummaryFromMeSubscriptions,
   type CreditRowSummary,
 } from "@/lib/me-subscription-credits"
@@ -252,15 +251,11 @@ export default function VendorRiskPage() {
     [hasHydratedSelectedOrganizations, selectionUnresolved, refreshData],
   )
 
-  const refreshAfterTprmMutation = useCallback(() => {
-    void refreshData({ background: true })
-  }, [refreshData])
-
   const loadTprmSessionCredits = useCallback(async (options?: { silent?: boolean }) => {
     const silent = options?.silent === true
     if (!silent) setTprmSessionCreditLoading(true)
     try {
-      const row = await fetchCreditSummaryFromMeSubscriptions("tprm_vendors", "DRP")
+      const row = await fetchCreditSummaryFromMeSubscriptions("tprm_vendors")
       setTprmSessionCredit(row)
     } catch {
       setTprmSessionCredit(null)
@@ -269,28 +264,18 @@ export default function VendorRiskPage() {
     }
   }, [])
 
+  const refreshAfterTprmMutation = useCallback(() => {
+    void refreshData({ background: true })
+    void loadTprmSessionCredits({ silent: true })
+  }, [refreshData, loadTprmSessionCredits])
+
   useEffect(() => {
     void loadTprmSessionCredits()
   }, [loadTprmSessionCredits])
 
-  const handleAddVendorModalSuccess = useCallback(
-    (detail?: { domainsSubmitted: number }) => {
-      const n = detail?.domainsSubmitted ?? 0
-      if (n > 0) {
-        setTprmSessionCredit((prev) =>
-          applyCreditRowConsumption(prev, n, prev != null && !prev.unlimited ? prev.remaining : null),
-        )
-      }
-      void loadTprmSessionCredits({ silent: true })
-      refreshAfterTprmMutation()
-    },
-    [loadTprmSessionCredits, refreshAfterTprmMutation],
-  )
-
-  const addVendorApprovedCount = useMemo(() => {
-    if (shouldShowVendorOrgPicker || addVendorSingleOrgNumericId == null) return 0
-    return vendors.filter((v) => v.clientOrganizationId === addVendorSingleOrgNumericId).length
-  }, [vendors, shouldShowVendorOrgPicker, addVendorSingleOrgNumericId])
+  const handleAddVendorModalSuccess = useCallback(() => {
+    refreshAfterTprmMutation()
+  }, [refreshAfterTprmMutation])
 
   const vendorProfileBarPct = useMemo(() => {
     if (!dashboard || selectionUnresolved) return null
@@ -445,34 +430,29 @@ export default function VendorRiskPage() {
                       )}
                     </div>
                     {(tprmSessionCreditLoading || tprmSessionCredit != null) && (
-                      <span className="text-xs text-muted-foreground tabular-nums" aria-live="polite">
+                      <span
+                        className="shrink-0 text-xs text-muted-foreground tabular-nums whitespace-nowrap"
+                        aria-live="polite"
+                      >
                         {tprmSessionCreditLoading ? (
-                          'TPRM vendor credits…'
+                          "TPRM vendor slots…"
                         ) : tprmSessionCredit == null ? null : tprmSessionCredit.unlimited ? (
                           <>
-                            Vendor credits:{' '}
+                            TPRM vendor slots remaining:{" "}
                             <span className="font-medium text-foreground">Unlimited</span>
-                            {tprmSessionCredit.allocated > 0 ? (
-                              <>
-                                {' '}
-                                · {tprmSessionCredit.consumed} / {tprmSessionCredit.allocated} approved slots used
-                              </>
-                            ) : null}
                           </>
                         ) : (
                           <>
-                            Vendor credits remaining:{' '}
+                            TPRM vendor slots remaining:{" "}
                             <span
                               className={
                                 tprmSessionCredit.remaining <= 0
-                                  ? 'font-medium text-destructive'
-                                  : 'font-medium text-foreground'
+                                  ? "font-medium text-destructive"
+                                  : "font-medium text-foreground"
                               }
                             >
                               {tprmSessionCredit.remaining}
                             </span>
-                            {' '}
-                            · {tprmSessionCredit.consumed} / {tprmSessionCredit.allocated} approved slots used
                           </>
                         )}
                       </span>
@@ -835,7 +815,6 @@ export default function VendorRiskPage() {
                 clientOrganizationId={addVendorInitialOrgNumericId}
                 showOrganizationPicker={shouldShowVendorOrgPicker}
                 organizationPickerOptions={organizationsForVendorModal}
-                approvedVendorCount={addVendorApprovedCount}
                 onSuccess={handleAddVendorModalSuccess}
               />
             )}
