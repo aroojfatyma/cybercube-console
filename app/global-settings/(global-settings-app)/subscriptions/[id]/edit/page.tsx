@@ -9,7 +9,7 @@ import { clearDashboardCache } from "@/store/slices/dashboardSlice"
 import { clearCacheByPattern } from "@/store/slices/apiCacheSlice"
 import { SubscriptionWizard, type SubscriptionWizardState, type OrgEntry } from "@/components/subscription-wizard"
 import { subscriptionProductCatalog } from "@/lib/subscription-product-catalog"
-import { extractDomainsFromRawData } from "@/lib/api-utils"
+import { extractHostnameListFromOrganization } from "@/lib/global-settings-organization-domains"
 import { apiClient } from "@/lib/api-client"
 import { updateCubeVisionCollectionsForSubscription } from "@/lib/cubevision/subscription-collections-api"
 import { toast } from "sonner"
@@ -37,6 +37,13 @@ interface SubscriptionDetail {
     brand_name?: string
     rawData?: any
   }
+  organizations?: Array<{
+    id?: number
+    name?: string
+    brandName?: string
+    brand_name?: string
+    rawData?: any
+  }>
   orgs?: Array<{ id?: number; name?: string; domains?: string[] }>
   moduleAccesses?: Array<{ product?: string; subModules?: string[] }>
 }
@@ -191,9 +198,8 @@ export default function EditSubscriptionPage() {
     if (!id) return
     setIsLoadingSub(true)
     try {
-      const [subRes, orgsRes, creditsRes] = await Promise.all([
+      const [subRes, creditsRes] = await Promise.all([
         apiClient.get<SubscriptionDetail>(`/subscriptions/${id}`),
-        apiClient.get<unknown>(`/subscriptions/${id}/organizations`),
         apiClient.get<unknown[]>(`/subscriptions/${id}/credits/balances`),
       ])
       if (subRes.error || !subRes.data) {
@@ -204,61 +210,27 @@ export default function EditSubscriptionPage() {
       const sub = subRes.data
       setStatus(sub.status || "Draft")
 
-      let orgsList: OrgEntry[] = []
-      const subOrgs = sub.orgs || []
-      if (sub.organization) {
-        const domainsFromRaw = sub.organization.rawData
-          ? extractDomainsFromRawData(sub.organization.rawData)
+      const rawLinked = Array.isArray((sub as any).organizations)
+        ? (sub as any).organizations
+        : Array.isArray(sub.orgs)
+          ? sub.orgs
           : []
+      let orgsList: OrgEntry[] = rawLinked.map((o: any) => ({
+        id: String(o.id ?? o.organization_id ?? o.org_id ?? ""),
+        name: o.brandName ?? o.brand_name ?? o.name ?? "Unnamed",
+        domains: extractHostnameListFromOrganization(o),
+        sharedApproved: false,
+      }))
+      if (orgsList.length === 0 && sub.organization) {
         orgsList = [
           {
             id: String(sub.organization.id ?? ""),
             name: sub.organization.brandName || sub.organization.brand_name || sub.organization.name || "Unnamed",
-            domains: domainsFromRaw,
+            domains: extractHostnameListFromOrganization(sub.organization),
             sharedApproved: false,
           },
         ]
       }
-      const orgsApi = orgsRes.data
-      const domainsFromOrg = (o: any): string[] => {
-        if (Array.isArray(o.domains)) {
-          return o.domains.map((d: any) => (typeof d === "string" ? d : (d?.name ?? d?.domain ?? ""))).filter(Boolean)
-        }
-        if (o.rawData) return extractDomainsFromRawData(o.rawData)
-        return []
-      }
-      if (Array.isArray(orgsApi) && orgsApi.length > 0) {
-        orgsList = orgsApi.map((o: any) => ({
-          id: String(o.id ?? o.organization_id ?? o.org_id ?? ""),
-          name: o.brandName ?? o.brand_name ?? o.name ?? "Unnamed",
-          domains: domainsFromOrg(o),
-          sharedApproved: false,
-        }))
-      } else if (subOrgs.length > 0) {
-        orgsList = subOrgs.map((o: any) => ({
-          id: String(o.id ?? o.organization_id ?? ""),
-          name: o.name ?? "Unnamed",
-          domains: o.domains ?? [],
-          sharedApproved: false,
-        }))
-      }
-
-      // Fetch domains for each org that has none (so edit form shows existing domains)
-      const orgsWithDomains = await Promise.all(
-        orgsList.map(async (org) => {
-          if (org.domains && org.domains.length > 0) return org
-          const orgId = org.id && !Number.isNaN(Number(org.id)) ? Number(org.id) : null
-          if (!orgId) return org
-          try {
-            const domRes = await apiClient.get<unknown[]>(`/organizations/${orgId}/domains`)
-            const list = Array.isArray(domRes?.data) ? domRes.data : []
-            const domains = list.map((d: any) => d.domain || d.name || String(d)).filter(Boolean)
-            return { ...org, domains }
-          } catch {
-            return org
-          }
-        }),
-      )
 
       const productState = buildProductStateFromModuleAccesses(sub.moduleAccesses, sub.platformAccess)
       const creditAllocations = creditBalancesToAllocations(
@@ -271,7 +243,7 @@ export default function EditSubscriptionPage() {
         subscriptionName: sub.subscriptionName || sub.name || "",
         subscriptionStatus: (sub.status || "draft").toLowerCase(),
         notes: "",
-        orgs: orgsWithDomains,
+        orgs: orgsList,
         productState,
         creditAllocations,
         termStart: sub.startDate || sub.termStart || "",

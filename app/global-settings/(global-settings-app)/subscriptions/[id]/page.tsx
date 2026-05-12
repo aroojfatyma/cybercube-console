@@ -23,7 +23,10 @@ import { useAppDispatch } from "@/store/hooks"
 import { clearDashboardCache } from "@/store/slices/dashboardSlice"
 import { clearCacheByPattern } from "@/store/slices/apiCacheSlice"
 import { apiClient } from "@/lib/api-client"
-import { extractDomainsFromRawData } from "@/lib/api-utils"
+import {
+  type GlobalSettingsDomainEntry,
+  getOrganizationDomainEntries,
+} from "@/lib/global-settings-organization-domains"
 import { subscriptionProductCatalog } from "@/lib/subscription-product-catalog"
 import { getCreditTypeLabel } from "@/lib/credit-constants"
 import { isValidPhone } from "@/lib/phone-utils"
@@ -54,20 +57,29 @@ interface Subscription {
   graceDays?: number | string
   rateLimit?: string
   numberOfUsers?: number
+  /** Linked orgs from GET /subscriptions/:id (same shape as GET /organizations list). */
+  organizations?: Array<{
+    id?: number
+    name?: string
+    brandName?: string
+    brand_name?: string
+    country?: string | string[]
+    domains?: GlobalSettingsDomainEntry[] | string[]
+    rawData?: any
+  }>
+  /** On API response only; client state uses `orgs` built from `organizations` / `orgs`. */
   organization?: {
     id?: number
     name?: string
     brandName?: string
     brand_name?: string
-    org_id?: string
-    organization_id?: string
-    country?: string
+    country?: string | string[]
     rawData?: any
   }
   orgs?: Array<{
     id?: number
     name?: string
-    domains?: string[]
+    domains?: GlobalSettingsDomainEntry[]
     country?: string | string[]
     rawData?: any
   }>
@@ -193,17 +205,6 @@ export default function SubscriptionDetailPage({ params }: { params: Promise<{ i
     })
   }, [availableOrganizations, attachOrgSearch])
 
-  const fetchOrganizationDomains = useCallback(async (orgId: number) => {
-    try {
-      const response = await apiClient.get(`/organizations/${orgId}/domains`)
-      if (!response.error && response.data) {
-        setOrganizationDomains(Array.isArray(response.data) ? response.data : [])
-      }
-    } catch (err: any) {
-      console.error('Failed to fetch organization domains:', err)
-    }
-  }, [])
-
   const fetchSubscription = useCallback(async (id: string) => {
     // Prevent duplicate calls
     if (fetchingSubscriptionRef.current) {
@@ -222,85 +223,76 @@ export default function SubscriptionDetailPage({ params }: { params: Promise<{ i
       } else {
         const sub = response.data
         if (sub) {
-          let orgs: Array<{ id?: number; name?: string; country?: string | string[]; domains?: string[]; rawData?: any }> = sub.orgs || []
-          if (orgs.length === 0 && sub.organization) {
-            const domainsFromRawData = sub.organization.rawData 
-              ? extractDomainsFromRawData(sub.organization.rawData)
+          const rawLinked = Array.isArray((sub as any).organizations)
+            ? (sub as any).organizations
+            : Array.isArray(sub.orgs)
+              ? sub.orgs
               : []
-            orgs = [{
-              id: sub.organization.id,
-              name: sub.organization.brandName || sub.organization.brand_name || sub.organization.name,
-              country: sub.organization.country,
-              domains: domainsFromRawData,
-            }]
+          let orgs: Array<{
+            id?: number
+            name?: string
+            country?: string | string[]
+            domains?: GlobalSettingsDomainEntry[]
+            rawData?: any
+          }> = rawLinked.map((o: any) => ({
+            id: o.id,
+            name: o.brandName || o.brand_name || o.name,
+            country: o.country,
+            domains: getOrganizationDomainEntries(o),
+            rawData: o.rawData,
+          }))
+          if (orgs.length === 0 && sub.organization) {
+            orgs = [
+              {
+                id: sub.organization.id,
+                name: sub.organization.brandName || sub.organization.brand_name || sub.organization.name,
+                country: sub.organization.country,
+                domains: getOrganizationDomainEntries(sub.organization),
+                rawData: sub.organization.rawData,
+              },
+            ]
           }
-          try {
-            const orgsResponse = await apiClient.get<unknown[]>(`/subscriptions/${id}/organizations`)
-            if (!orgsResponse.error && Array.isArray(orgsResponse.data) && orgsResponse.data.length > 0) {
-              orgs = orgsResponse.data.map((o: any) => ({
-                id: o.id,
-                name: o.brandName || o.brand_name || o.name,
-                country: o.country,
-                domains: o.rawData ? extractDomainsFromRawData(o.rawData) : [],
-                rawData: o.rawData,
-              }))
+
+          const merged: Array<{
+            domain?: string
+            name?: string
+            id?: number
+            organizationId?: number
+            organization?: { id?: number }
+          }> = []
+          for (const o of orgs) {
+            const orgId = o.id as number | undefined
+            if (orgId == null) continue
+            for (const e of getOrganizationDomainEntries(o)) {
+              merged.push({
+                id: e.id ?? undefined,
+                domain: e.domain,
+                name: e.domain,
+                organizationId: orgId,
+                organization: { id: orgId },
+              })
             }
-          } catch (_) {
-            // keep orgs from subscription response
           }
-          
+          setOrganizationDomains(merged)
+
           setSubscription({
             id: sub.id?.toString() || id,
             name: sub.subscriptionName || sub.name || 'Unnamed Subscription',
-            status: sub.status ? (String(sub.status).toLowerCase() === 'poc' ? 'PoC' : String(sub.status).charAt(0).toUpperCase() + String(sub.status).slice(1).toLowerCase()) : 'Active',
+            status: sub.status
+              ? String(sub.status).toLowerCase() === 'poc'
+                ? 'PoC'
+                : String(sub.status).charAt(0).toUpperCase() + String(sub.status).slice(1).toLowerCase()
+              : 'Active',
             termStart: sub.startDate || sub.termStart || '',
             termEnd: sub.endDate || sub.termEnd || '',
             sla: sub.slaTier || sub.sla || 'Gold',
             autoRenew: sub.autoRenew ?? true,
             graceDays: sub.graceDays ?? 14,
             rateLimit: sub.rateLimit || '120 req/min',
-            orgs: orgs,
-            organization: sub.organization,
+            orgs,
             moduleAccesses: sub.moduleAccesses || [],
           })
-          
-          // Fetch domains for all organizations so view matches created data
-          const orgIds = orgs.map((o) => (o as any).id).filter((id): id is number => typeof id === 'number')
-          if (orgIds.length > 0) {
-            try {
-              const domainResponses = await Promise.all(
-                orgIds.map((orgId) => apiClient.get<unknown[]>(`/organizations/${orgId}/domains`))
-              )
-              const merged: Array<{ domain?: string; name?: string; id?: number; organizationId?: number; organization?: { id?: number } }> = []
-              domainResponses.forEach((res, i) => {
-                const list = Array.isArray(res?.data) ? res.data : []
-                const orgId = orgIds[i]
-                list.forEach((d: any) => {
-                  merged.push({
-                    ...d,
-                    organizationId: d.organizationId ?? orgId,
-                    organization: d.organization ?? { id: orgId },
-                  })
-                })
-              })
-              setOrganizationDomains(merged)
-            } catch (_) {
-              const fromRaw = orgs.flatMap((o) => {
-                const list = (o as any).domains
-                if (!Array.isArray(list)) return []
-                return list.map((domain: string) => ({
-                  domain,
-                  organizationId: (o as any).id,
-                  organization: (o as any).id != null ? { id: (o as any).id } : undefined,
-                }))
-              })
-              if (fromRaw.length > 0) setOrganizationDomains(fromRaw)
-              else if (orgIds[0]) fetchOrganizationDomains(orgIds[0])
-            }
-          } else if (sub.organization?.id) {
-            fetchOrganizationDomains(sub.organization.id)
-          }
-          
+
           // Set module state from API response
           if (sub.moduleAccesses && Array.isArray(sub.moduleAccesses) && sub.moduleAccesses.length > 0) {
             setModuleAccesses(sub.moduleAccesses)
@@ -355,7 +347,7 @@ export default function SubscriptionDetailPage({ params }: { params: Promise<{ i
       setIsLoading(false)
       fetchingSubscriptionRef.current = false
     }
-  }, [router, fetchOrganizationDomains])
+  }, [router])
 
   const fetchCreditBalances = useCallback(async (id: string) => {
     try {
@@ -769,15 +761,6 @@ export default function SubscriptionDetailPage({ params }: { params: Promise<{ i
     fetchCubeVisionAssignments,
   ])
 
-  // Refresh organization domains when subscription orgs change
-  useEffect(() => {
-    if (subscription?.organization?.id) {
-      fetchOrganizationDomains(subscription.organization.id)
-    } else if (subscription?.orgs && subscription.orgs.length > 0 && (subscription.orgs[0] as any).id) {
-      fetchOrganizationDomains((subscription.orgs[0] as any).id)
-    }
-  }, [subscription?.organization?.id, subscription?.orgs, fetchOrganizationDomains])
-
   const cubeVisionCollectionRows = useMemo(() => {
     const byId = new Map<string, SubscriptionCubeVisionCollectionAssignment>()
 
@@ -943,13 +926,7 @@ export default function SubscriptionDetailPage({ params }: { params: Promise<{ i
               <div className="rounded-lg border border-border bg-muted/20 p-4">
                 <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Organizations</p>
                 <p className="mt-2 text-xl font-semibold text-foreground">
-                  {typeof subscription.orgs === "number"
-                    ? subscription.orgs
-                    : Array.isArray(subscription.orgs)
-                      ? subscription.orgs.length
-                      : subscription.organization
-                        ? 1
-                        : 0}
+                  {Array.isArray(subscription.orgs) ? subscription.orgs.length : 0}
                 </p>
               </div>
               <div className="rounded-lg border border-border bg-muted/20 p-4">
@@ -957,7 +934,10 @@ export default function SubscriptionDetailPage({ params }: { params: Promise<{ i
                 <p className="mt-2 text-xl font-semibold text-foreground">
                   {organizationDomains.length > 0
                     ? organizationDomains.length
-                    : subscription?.orgs?.reduce((s, o) => s + ((o as any).domains?.length ?? 0), 0) ?? 0}
+                    : subscription?.orgs?.reduce(
+                        (s, o) => s + getOrganizationDomainEntries(o).length,
+                        0,
+                      ) ?? 0}
                 </p>
               </div>
               <div className="rounded-lg border border-border bg-muted/20 p-4">
@@ -1069,7 +1049,7 @@ export default function SubscriptionDetailPage({ params }: { params: Promise<{ i
                     {subscription.orgs && subscription.orgs.length > 0 ? (
                       subscription.orgs.map((org, index) => {
                         // Get domains for this organization
-                        const orgId = (org as any).id || subscription.organization?.id
+                        const orgId = (org as any).id as number | undefined
                         const orgDomains = orgId ? organizationDomains.filter(d => d.organizationId === orgId || d.organization?.id === orgId) : []
                         
                         return (
@@ -1083,10 +1063,10 @@ export default function SubscriptionDetailPage({ params }: { params: Promise<{ i
                                       {domain.domain || domain.name}
                                     </Badge>
                                   ))
-                                ) : (org as any).domains && (org as any).domains.length > 0 ? (
-                                  (org as any).domains.map((domain: string) => (
-                                    <Badge key={domain} variant="outline">
-                                      {domain}
+                                ) : getOrganizationDomainEntries(org).length > 0 ? (
+                                  getOrganizationDomainEntries(org).map((e) => (
+                                    <Badge key={e.id ?? e.domain} variant="outline">
+                                      {e.domain}
                                     </Badge>
                                   ))
                                 ) : (
@@ -1110,40 +1090,10 @@ export default function SubscriptionDetailPage({ params }: { params: Promise<{ i
                           </TableRow>
                         )
                       })
-                    ) : subscription.organization ? (
-                      <TableRow className="text-sm">
-                        <TableCell className="font-semibold text-foreground">
-                          {subscription.organization.brandName || subscription.organization.brand_name || subscription.organization.name || 'Unnamed Organization'}
-                        </TableCell>
-                        <TableCell>
-                          <div className="flex flex-wrap gap-1">
-                            {organizationDomains.length > 0 ? (
-                              organizationDomains.map((domain: any) => (
-                                <Badge key={domain.id || domain.domain} variant="outline">
-                                  {domain.domain || domain.name}
-                                </Badge>
-                              ))
-                            ) : (
-                              <span className="text-xs text-muted-foreground">No domains</span>
-                            )}
-                          </div>
-                        </TableCell>
-                        <TableCell>{subscription.organization.country || 'N/A'}</TableCell>
-                        <TableCell>
-                          <Button 
-                            size="sm" 
-                            variant="outline" 
-                            className="bg-transparent"
-                            onClick={() => router.push(`/global-settings/organizations/${subscription.organization?.id}`)}
-                          >
-                            Manage Domains
-                          </Button>
-                        </TableCell>
-                      </TableRow>
                     ) : (
                       <TableRow>
                         <TableCell colSpan={4} className="text-center text-muted-foreground">
-                          No organizations found
+                          No organizations linked to this subscription.
                         </TableCell>
                       </TableRow>
                     )}
