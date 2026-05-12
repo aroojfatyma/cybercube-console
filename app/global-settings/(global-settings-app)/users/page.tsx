@@ -393,6 +393,22 @@ export default function GlobalUsersPage() {
   }, [subscriptionDetails])
 
   const selectedSubscription = subscriptions.find((sub) => sub.name === clientSubscription)
+  /** Seat used/total from subscription detail (GET /subscriptions/:id), not list row / org context. */
+  const clientSubscriptionSeatCounts = useMemo(() => {
+    if (!clientSubscriptionId) return null
+    const d = subscriptionDetails as {
+      id?: string | number
+      seatUsed?: number
+      seatTotal?: number
+      seatsUsed?: number
+      seatsTotal?: number
+      numberOfUsers?: number
+    } | null
+    if (!d || String(d.id) !== String(clientSubscriptionId)) return null
+    const used = d.seatUsed ?? d.seatsUsed ?? 0
+    const total = d.seatTotal ?? d.seatsTotal ?? d.numberOfUsers ?? 0
+    return { used, total }
+  }, [clientSubscriptionId, subscriptionDetails])
   // Check seat availability from credit balance (user_seats) instead of subscription fields
   const seatAvailable = userSeatsBalance !== null && userSeatsBalance > 0
 
@@ -1532,10 +1548,14 @@ export default function GlobalUsersPage() {
                       placeholder="Select subscription"
                       selectedSubscription={selectedSubscription}
                     />
-                    {selectedSubscription ? (
-                      <p className="text-xs text-muted-foreground">
-                        Seats: {selectedSubscription.seatsUsed ?? 0} / {selectedSubscription.seatsTotal ?? 0}
-                      </p>
+                    {clientSubscriptionId ? (
+                      isLoadingSubscriptionDetails ? (
+                        <p className="text-xs text-muted-foreground">Loading subscription seats…</p>
+                      ) : clientSubscriptionSeatCounts ? (
+                        <p className="text-xs text-muted-foreground">
+                          Seats: {clientSubscriptionSeatCounts.used} / {clientSubscriptionSeatCounts.total}
+                        </p>
+                      ) : null
                     ) : null}
                     {clientSubscriptionId ? (
                       <div className="space-y-2 rounded-lg border border-border bg-muted/10 p-4">
@@ -1965,10 +1985,14 @@ export default function GlobalUsersPage() {
                     <p>Subscription: <span className="text-foreground">{clientSubscription}</span></p>
                     <p>Role: <span className="text-foreground">{clientRole}</span></p>
                     <p>Seat consumption: <span className="text-foreground">On accept invite</span></p>
-                    {selectedSubscription ? (
-                      <p className="text-xs text-muted-foreground">
-                        Seats: {selectedSubscription.seatsUsed ?? 0} / {selectedSubscription.seatsTotal ?? 0}
-                      </p>
+                    {clientSubscriptionId ? (
+                      isLoadingSubscriptionDetails ? (
+                        <p className="text-xs text-muted-foreground">Loading subscription seats…</p>
+                      ) : clientSubscriptionSeatCounts ? (
+                        <p className="text-xs text-muted-foreground">
+                          Seats: {clientSubscriptionSeatCounts.used} / {clientSubscriptionSeatCounts.total}
+                        </p>
+                      ) : null
                     ) : null}
                     {!isEditMode && (
                       isLoadingSeatsBalance ? (

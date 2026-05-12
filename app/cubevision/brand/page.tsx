@@ -909,25 +909,19 @@ export default function CubeVisionBrandPage() {
     setTakedownRequestError(null)
 
     try {
-      const incident = scopedIncidents.find((item) => item.id === incidentId) ?? selectedIncident
       let takedownBalance: number | null = null
 
-      if (isInternalUser) {
-        const orgNum = incident?.organizationNumericId
-        if (!orgNum) {
-          const message =
-            "This incident has no numeric organization id; takedown credits cannot be checked for the organization’s subscription."
-          setTakedownRequestError(message)
-          toast({
-            title: "Cannot check takedown credits",
-            description: message,
-            variant: "destructive",
-          })
-          return
-        }
+      const subscriptionResponse = await apiClient.get<Array<{ id?: number | string }>>("/auth/me/subscriptions")
+      const subscriptions = Array.isArray((subscriptionResponse as { data?: unknown }).data)
+        ? (subscriptionResponse as { data: Array<{ id?: number | string }> }).data
+        : []
+
+      for (const subscription of subscriptions) {
+        const subscriptionId = subscription.id != null ? String(subscription.id) : null
+        if (!subscriptionId) continue
 
         const balanceResponse = await apiClient.get<Array<{ creditType?: string; balance?: number; remaining?: number }>>(
-          `/subscriptions/organizations/${orgNum}/credits/balances?platform=DRP`,
+          `/subscriptions/${subscriptionId}/credits/balances`,
         )
         const balances = Array.isArray((balanceResponse as { data?: unknown }).data)
           ? (balanceResponse as { data: Array<{ creditType?: string; balance?: number; remaining?: number }> }).data
@@ -936,29 +930,7 @@ export default function CubeVisionBrandPage() {
         if (takedown != null) {
           const remaining = takedown.remaining ?? takedown.balance
           takedownBalance = typeof remaining === "number" ? remaining : 0
-        }
-      } else {
-        const subscriptionResponse = await apiClient.get<Array<{ id?: number | string }>>("/auth/me/subscriptions")
-        const subscriptions = Array.isArray((subscriptionResponse as { data?: unknown }).data)
-          ? (subscriptionResponse as { data: Array<{ id?: number | string }> }).data
-          : []
-
-        for (const subscription of subscriptions) {
-          const subscriptionId = subscription.id != null ? String(subscription.id) : null
-          if (!subscriptionId) continue
-
-          const balanceResponse = await apiClient.get<Array<{ creditType?: string; balance?: number; remaining?: number }>>(
-            `/subscriptions/${subscriptionId}/credits/balances`,
-          )
-          const balances = Array.isArray((balanceResponse as { data?: unknown }).data)
-            ? (balanceResponse as { data: Array<{ creditType?: string; balance?: number; remaining?: number }> }).data
-            : []
-          const takedown = balances.find((balance) => (balance.creditType ?? "").toLowerCase() === "takedown")
-          if (takedown != null) {
-            const remaining = takedown.remaining ?? takedown.balance
-            takedownBalance = typeof remaining === "number" ? remaining : 0
-            break
-          }
+          break
         }
       }
 

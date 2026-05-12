@@ -48,7 +48,7 @@ export interface ComplianceAddVendorModalProps {
   organizationPickerOptions?: Organization[]
   /** Initial approved count; refreshed from GET /tprm/vendors when the dialog opens. */
   approvedVendorCount: number
-  onSuccess?: () => void
+  onSuccess?: (detail?: { domainsSubmitted: number }) => void
 }
 
 export function ComplianceAddVendorModal({
@@ -162,7 +162,7 @@ export function ComplianceAddVendorModal({
       toast.success('Vendor request submitted', { id: 'add-vendor-submit' })
       setText('')
       onOpenChange(false)
-      onSuccess?.()
+      onSuccess?.({ domainsSubmitted: domains.length })
     } finally {
       setSubmitting(false)
     }

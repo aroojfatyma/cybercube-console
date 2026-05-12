@@ -1,0 +1,109 @@
+import { apiClient } from "@/lib/api-client"
+
+export type MeSubscriptionCreditBalanceRow = {
+  creditType?: string
+  balance?: number
+  remaining?: number
+  allocated?: number
+  consumed?: number
+  unlimited?: boolean
+}
+
+/** Normalized row for UI (remaining is meaningful when `unlimited` is false). */
+export type CreditRowSummary = {
+  remaining: number
+  consumed: number
+  allocated: number
+  unlimited: boolean
+}
+
+function subscriptionRowsFromResponse(res: unknown): Array<{ id?: number | string }> {
+  const data = (res as { data?: unknown }).data
+  return Array.isArray(data) ? (data as Array<{ id?: number | string }>) : []
+}
+
+function balancesFromResponse(res: unknown): MeSubscriptionCreditBalanceRow[] {
+  const data = (res as { data?: unknown }).data
+  return Array.isArray(data) ? (data as MeSubscriptionCreditBalanceRow[]) : []
+}
+
+export function normalizeSubscriptionCreditRow(row: MeSubscriptionCreditBalanceRow): CreditRowSummary {
+  const unlimited = row.unlimited === true
+  const allocated = typeof row.allocated === "number" ? row.allocated : 0
+  const remainingRaw = row.remaining ?? row.balance
+  const remainingNum = typeof remainingRaw === "number" ? Math.max(0, remainingRaw) : 0
+  const consumedExplicit = row.consumed
+  const consumed =
+    typeof consumedExplicit === "number"
+      ? consumedExplicit
+      : unlimited
+        ? 0
+        : Math.max(0, allocated - remainingNum)
+  if (unlimited) {
+    return {
+      remaining: 0,
+      consumed: typeof consumedExplicit === "number" ? consumedExplicit : 0,
+      allocated,
+      unlimited: true,
+    }
+  }
+  return {
+    remaining: remainingNum,
+    consumed,
+    allocated,
+    unlimited: false,
+  }
+}
+
+/**
+ * First `/auth/me/subscriptions` row whose `/subscriptions/:id/credits/balances` list includes `creditType`.
+ * Mirrors Threats Hub takedown loading (session-bound subscription).
+ */
+export async function fetchCreditSummaryFromMeSubscriptions(
+  creditTypeSnake: string,
+  platform?: "DRP" | "EASM",
+): Promise<CreditRowSummary | null> {
+  const want = creditTypeSnake.trim().toLowerCase()
+  const subRes = await apiClient.get<Array<{ id?: number | string }>>("/auth/me/subscriptions")
+  if ((subRes as { error?: string }).error) return null
+  const subList = subscriptionRowsFromResponse(subRes)
+  const qs = platform != null ? `?platform=${encodeURIComponent(platform)}` : ""
+  for (const sub of subList) {
+    const subId = sub.id != null ? String(sub.id) : ""
+    if (!subId) continue
+    const balRes = await apiClient.get<MeSubscriptionCreditBalanceRow[]>(
+      `/subscriptions/${subId}/credits/balances${qs}`,
+    )
+    if ((balRes as { error?: string }).error) continue
+    const balances = balancesFromResponse(balRes)
+    const hit = balances.find((b) => (b.creditType ?? "").toLowerCase() === want)
+    if (hit != null) return normalizeSubscriptionCreditRow(hit)
+  }
+  return null
+}
+
+/** Optimistic decrement for increment-type rows; unlimited rows are unchanged. */
+export function applyCreditRowConsumption(
+  prev: CreditRowSummary | null,
+  consumed: number,
+  priorRemainingFromPrecheck?: number | null,
+): CreditRowSummary | null {
+  if (consumed <= 0) return prev
+  if (prev?.unlimited) return prev
+  if (prev) {
+    return {
+      ...prev,
+      remaining: Math.max(0, prev.remaining - consumed),
+      consumed: prev.consumed + consumed,
+    }
+  }
+  if (typeof priorRemainingFromPrecheck === "number") {
+    return {
+      remaining: Math.max(0, priorRemainingFromPrecheck - consumed),
+      consumed: 0,
+      allocated: 0,
+      unlimited: false,
+    }
+  }
+  return prev
+}
