@@ -83,7 +83,7 @@ export default function IssueDetailPage() {
     const silent = options?.silent === true
     if (!silent) setRescanCreditLoading(true)
     try {
-      const row = await fetchCreditSummaryFromMeSubscriptions("issues_rescan", "EASM")
+      const row = await fetchCreditSummaryFromMeSubscriptions("issues_rescan")
       setRescanCredit(row)
     } catch {
       setRescanCredit(null)
@@ -466,12 +466,31 @@ export default function IssueDetailPage() {
               </h1>
               <div className="flex flex-wrap items-center gap-2 shrink-0">
                 {(rescanCreditLoading || rescanCredit != null) && (
-                  <span className="text-xs text-muted-foreground whitespace-nowrap">
-                    {rescanCreditLoading
-                      ? "Rescan credits…"
-                      : rescanCredit?.unlimited
-                        ? "Unlimited rescans"
-                        : `${rescanCredit?.consumed ?? 0} / ${rescanCredit?.allocated ?? 0} rescans used`}
+                  <span
+                    className="shrink-0 text-xs text-muted-foreground tabular-nums whitespace-nowrap"
+                    aria-live="polite"
+                  >
+                    {rescanCreditLoading ? (
+                      "Issue rescan credits…"
+                    ) : rescanCredit?.unlimited ? (
+                      <>
+                        Issue rescan credits remaining:{" "}
+                        <span className="font-medium text-foreground">Unlimited</span>
+                      </>
+                    ) : (
+                      <>
+                        Issue rescan credits remaining:{" "}
+                        <span
+                          className={
+                            rescanCredit != null && rescanCredit.remaining <= 0
+                              ? "font-medium text-destructive"
+                              : "font-medium text-foreground"
+                          }
+                        >
+                          {rescanCredit?.remaining ?? 0}
+                        </span>
+                      </>
+                    )}
                   </span>
                 )}
                 <Button
