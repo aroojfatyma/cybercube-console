@@ -195,6 +195,7 @@ export default function NewSubscriptionPage() {
         cubesight_vvip_monitoring: "vvip_profile",
         cubex_takedown: "takedown",
         cubex_custom_analysis: "custom_analysis",
+        cubex_keywords: "cubex_keywords",
       }
       const allocations = Object.entries(credits).map(([key, a]) => ({
         creditType: creditTypeByKey[key] ?? key,

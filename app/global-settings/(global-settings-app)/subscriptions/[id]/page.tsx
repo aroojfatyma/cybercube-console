@@ -982,7 +982,7 @@ export default function SubscriptionDetailPage({ params }: { params: Promise<{ i
                         .slice(0, 3)
                         .map(
                           (b: any) => {
-                            const label = (b.creditType ?? "").replace(/_/g, " ")
+                            const label = getCreditTypeLabel(b.creditType ?? "")
                             const rem = b.remaining ?? b.balance ?? 0
                             return label ? `${label}: ${rem} left` : ""
                           }
@@ -1284,7 +1284,6 @@ export default function SubscriptionDetailPage({ params }: { params: Promise<{ i
                     const consumed = Number(balance?.consumed ?? 0)
                     const allocated = Number(balance?.allocated ?? 0)
                     const typeLabel = getCreditTypeLabel(balance?.creditType ?? '')
-                    const nameLabel = (balance.creditType ?? '—').replace(/_/g, ' ')
                     const pct =
                       !unlimited && allocated > 0 ? Math.round((consumed / allocated) * 100) : 0
                     const uniqueKey = [balance?.product, balance?.creditType, index].filter(Boolean).join('-') || `credit-${index}`
@@ -1293,7 +1292,7 @@ export default function SubscriptionDetailPage({ params }: { params: Promise<{ i
                         key={uniqueKey}
                         className="rounded-xl border border-border bg-card p-4 shadow-sm transition-colors hover:bg-muted/30"
                       >
-                        <p className="text-sm font-medium text-foreground capitalize">{nameLabel}</p>
+                        <p className="text-sm font-medium text-foreground capitalize">{typeLabel}</p>
                         <p className="mt-3 text-2xl font-bold tabular-nums text-foreground">
                           {unlimited ? "Unlimited" : remaining}
                           <span className="text-sm font-normal text-muted-foreground ml-1">remaining</span>

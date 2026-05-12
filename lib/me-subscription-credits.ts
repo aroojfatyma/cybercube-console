@@ -27,6 +27,15 @@ function balancesFromResponse(res: unknown): MeSubscriptionCreditBalanceRow[] {
   return Array.isArray(data) ? (data as MeSubscriptionCreditBalanceRow[]) : []
 }
 
+/** Row type matches requested credit (handles legacy `cubex_identifier` → `cubex_keywords`). */
+function balancesMatchCreditType(rowCreditType: string, want: string): boolean {
+  const t = rowCreditType.trim().toLowerCase()
+  const w = want.trim().toLowerCase()
+  if (t === w) return true
+  if (w === "cubex_keywords" && t === "cubex_identifier") return true
+  return false
+}
+
 export function normalizeSubscriptionCreditRow(row: MeSubscriptionCreditBalanceRow): CreditRowSummary {
   const unlimited = row.unlimited === true
   const allocated = typeof row.allocated === "number" ? row.allocated : 0
@@ -57,7 +66,8 @@ export function normalizeSubscriptionCreditRow(row: MeSubscriptionCreditBalanceR
 
 /**
  * First `/auth/me/subscriptions` row whose `/subscriptions/:id/credits/balances` list includes `creditType`.
- * Mirrors Threats Hub takedown loading (session-bound subscription).
+ * Omit `platform` to match Threats Hub (`loadHubTakedownCredits`): plain balances URL, no `?platform=`.
+ * Pass `platform` when the caller wants the query string (e.g. org-scoped flows that expect it).
  */
 export async function fetchCreditSummaryFromMeSubscriptions(
   creditTypeSnake: string,
@@ -76,7 +86,7 @@ export async function fetchCreditSummaryFromMeSubscriptions(
     )
     if ((balRes as { error?: string }).error) continue
     const balances = balancesFromResponse(balRes)
-    const hit = balances.find((b) => (b.creditType ?? "").toLowerCase() === want)
+    const hit = balances.find((b) => balancesMatchCreditType(b.creditType ?? "", want))
     if (hit != null) return normalizeSubscriptionCreditRow(hit)
   }
   return null
