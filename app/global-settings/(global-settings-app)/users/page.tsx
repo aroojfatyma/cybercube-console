@@ -1389,9 +1389,6 @@ export default function GlobalUsersPage() {
                         <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                           Organizations under this subscription
                         </p>
-                        <p className="text-xs text-muted-foreground">
-                          Choose which organizations this user can access.
-                        </p>
                         {isLoadingSubscriptionDetails ? (
                           <div className="flex items-center justify-center py-4">
                             <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />
@@ -1544,9 +1541,6 @@ export default function GlobalUsersPage() {
                       <div className="space-y-2 rounded-lg border border-border bg-muted/10 p-4">
                         <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                           Organizations under this subscription
-                        </p>
-                        <p className="text-xs text-muted-foreground">
-                          Choose which organizations this user can access.
                         </p>
                         {isLoadingSubscriptionDetails ? (
                           <div className="flex items-center justify-center py-4">
