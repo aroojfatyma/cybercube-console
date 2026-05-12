@@ -145,6 +145,10 @@ type CaptureScreenshotResponse = {
   raw?: unknown
 }
 
+type IncidentDetailResponse = {
+  mttr?: unknown
+}
+
 type OrganizationOption = {
   id: string
   name: string
@@ -389,6 +393,12 @@ function getPlatformSourceDisplayLabel(
     return platformSourceLabel.trim()
   }
   return formatPlatformSourceLabel(platformSource)
+}
+
+function formatMttrValue(value: unknown): string {
+  if (value == null) return "-"
+  const normalized = String(value).trim()
+  return normalized.length > 0 ? normalized : "-"
 }
 
 type PreAuthorizationRule = {
@@ -742,6 +752,7 @@ export default function ThreatsHubPage() {
   const [highlightedCommentId, setHighlightedCommentId] = useState<string | null>(null)
   const [changeLogs, setChangeLogs] = useState<any[]>([])
   const [isLoadingChangeLogs, setIsLoadingChangeLogs] = useState(false)
+  const [incidentMttrById, setIncidentMttrById] = useState<Record<string, string>>({})
   const commentsEndRef = useRef<HTMLDivElement | null>(null)
   const currentUser = useAppSelector((state) => state.auth?.user ?? null)
   const [profileUserType, setProfileUserType] = useState<string | null>(null)
@@ -802,6 +813,7 @@ export default function ThreatsHubPage() {
     type: "",
     tags: [],
     source: "",
+    mttr: "-",
     added: new Date().toISOString(),
     modified: new Date().toISOString(),
     screenshots: ["/placeholder.jpg"],
@@ -819,6 +831,7 @@ export default function ThreatsHubPage() {
     },
     [activeIncidentId, incidentRows],
   )
+  const selectedIncidentMttr = incidentMttrById[selectedIncident.id] ?? selectedIncident.mttr ?? "-"
 
   const organizationOptions = useMemo<OrganizationOption[]>(() => {
     const map = new Map<string, OrganizationOption>()
@@ -1723,6 +1736,7 @@ export default function ThreatsHubPage() {
       })
 
       await refetch()
+      await refreshOpenIncidentChangeLogs(incidentId, { delayMs: 500 })
       // Wait a bit for React to re-render with the updated data before closing dialog
       await new Promise((resolve) => setTimeout(resolve, 300))
       setTakedownRequestId(null)
@@ -1765,6 +1779,7 @@ export default function ThreatsHubPage() {
       }
       toast({ title: "Closed", description: "Incident marked as closed." })
       await refetch()
+      await refreshOpenIncidentChangeLogs(incidentId, { delayMs: 500 })
       await new Promise((resolve) => setTimeout(resolve, 300))
     } catch (err: any) {
       toast({ title: "Error", description: err?.message || "Failed to mark as closed", variant: "destructive" })
@@ -1789,6 +1804,7 @@ export default function ThreatsHubPage() {
       }
       toast({ title: "Updated", description: "Status set to Awaiting Feedback." })
       await refetch()
+      await refreshOpenIncidentChangeLogs(incidentId, { delayMs: 500 })
       await new Promise((resolve) => setTimeout(resolve, 300))
     } catch (err: any) {
       toast({ title: "Error", description: err?.message || "Failed to set status", variant: "destructive" })
@@ -1992,12 +2008,13 @@ export default function ThreatsHubPage() {
     }
   }, [])
 
-  const fetchChangeLogs = useCallback(async (incidentId: string) => {
+  const fetchChangeLogs = useCallback(async (incidentId: string, options?: { bustCache?: boolean }) => {
     if (!incidentId) return
     setIsLoadingChangeLogs(true)
     try {
+      const cacheBust = options?.bustCache ? `?_=${Date.now()}` : ""
       const response = await apiClient.get<any[]>(
-        `/incident-change-log/incident/${encodeURIComponent(incidentId)}`,
+        `/incident-change-log/incident/${encodeURIComponent(incidentId)}${cacheBust}`,
         undefined,
         true,
       )
@@ -2014,6 +2031,35 @@ export default function ThreatsHubPage() {
     }
   }, [])
 
+  const refreshIncidentMttr = useCallback(async (incidentId: string, options?: { bustCache?: boolean }) => {
+    if (!incidentId) return
+    const cacheBust = options?.bustCache ? `?_=${Date.now()}` : ""
+    const response = await apiClient.get<IncidentDetailResponse>(
+      `/organizations/threat/${encodeURIComponent(incidentId)}${cacheBust}`,
+      undefined,
+      true,
+    )
+    if (response.error) return
+    setIncidentMttrById((prev) => ({
+      ...prev,
+      [incidentId]: formatMttrValue(response.data?.mttr),
+    }))
+  }, [])
+
+  const refreshOpenIncidentChangeLogs = useCallback(
+    async (incidentIds: string | string[], options?: { delayMs?: number }) => {
+      const ids = Array.isArray(incidentIds) ? incidentIds : [incidentIds]
+      if (!isSidePanelOpen || !activeIncidentId || !ids.includes(activeIncidentId)) return
+
+      if (options?.delayMs && options.delayMs > 0) {
+        await new Promise((resolve) => setTimeout(resolve, options.delayMs))
+      }
+
+      await fetchChangeLogs(activeIncidentId, { bustCache: true })
+    },
+    [activeIncidentId, fetchChangeLogs, isSidePanelOpen],
+  )
+
   useEffect(() => {
     if (isSidePanelOpen && activeIncidentId) {
       fetchNotes(activeIncidentId)
@@ -2026,6 +2072,12 @@ export default function ThreatsHubPage() {
       setHighlightedCommentId(null)
     }
   }, [isSidePanelOpen, activeIncidentId, fetchNotes, fetchChangeLogs])
+
+  useEffect(() => {
+    if (!isSidePanelOpen || !activeIncidentId) return
+
+    void refreshIncidentMttr(activeIncidentId, { bustCache: true })
+  }, [isSidePanelOpen, activeIncidentId, selectedIncident.modified, refreshIncidentMttr])
 
   useEffect(() => {
     if (!targetCommentId || activeSidePanelTab !== "comments" || notes.length === 0) return
@@ -2502,6 +2554,8 @@ export default function ThreatsHubPage() {
       return
     }
     toast({ title: "Success", description: `Status updated for ${incidentIds.length} incident(s).` })
+    await Promise.all(incidentIds.map((incidentId) => refreshIncidentMttr(incidentId, { bustCache: true })))
+    await refreshOpenIncidentChangeLogs(incidentIds, { delayMs: 500 })
   }
 
   const bulkChangeSeverity = async (incidentIds: string[], severity: string) => {
@@ -3874,6 +3928,7 @@ export default function ThreatsHubPage() {
                       ),
                     },
                     { label: "Detection source", value: selectedIncident.source },
+                    { label: "MTTR", value: selectedIncidentMttr },
                     { label: "Created", value: formatLocalDateTime(selectedIncident.added) },
                     { label: "Last modified", value: formatLocalDateTime(selectedIncident.modified) },
                   ].map((item) => (
@@ -5047,6 +5102,7 @@ export default function ThreatsHubPage() {
                     const result = await bulkRequestTakedown(selectedIncidentIds)
                     if (result.success) {
                       await refetch()
+                      await refreshOpenIncidentChangeLogs(selectedIncidentIds, { delayMs: 500 })
                       await new Promise((resolve) => setTimeout(resolve, 300))
                       setActiveBulkAction(null)
                       resetBulkInputs()

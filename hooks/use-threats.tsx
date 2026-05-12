@@ -106,6 +106,7 @@ export type Incident = {
   type: string
   tags: string[]
   source: string
+  mttr: string
   added: string
   modified: string
   screenshots: string[]
@@ -674,6 +675,10 @@ export function useThreats(hookOptions?: UseThreatsOptions) {
             .filter((t: any) => typeof t === "string" && t.trim().length > 0)
             .map((t: string) => t.trim()),
           source: normalizeDetectionSource(threat.reportedBy),
+          mttr:
+            threat.mttr != null && String(threat.mttr).trim().length > 0
+              ? String(threat.mttr).trim()
+              : "-",
           added: displayDate,
           modified: modifiedAtDate,
           screenshots: screenshots,
