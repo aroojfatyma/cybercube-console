@@ -944,6 +944,80 @@ export default function ThreatsHubPage() {
     return organizationOptions[0]?.id ?? ""
   }, [selectedOrganizations, selectedOrganizationId, organizationOptions, organizations])
 
+  const [hubTakedownCredits, setHubTakedownCredits] = useState<number | null>(null)
+  const [hubTakedownCreditsLoading, setHubTakedownCreditsLoading] = useState(false)
+
+  type CreditBalanceRow = { creditType?: string; balance?: number; remaining?: number }
+
+  const loadHubTakedownCredits = useCallback(async () => {
+    if (profileUserType == null) return
+    const internal = String(profileUserType).toLowerCase() === "internal"
+    setHubTakedownCreditsLoading(true)
+    try {
+      if (internal) {
+        const orgId = effectivePreAuthOrgId.trim()
+        if (!orgId) {
+          setHubTakedownCredits(null)
+          return
+        }
+        const org = organizations.find((o) => o.id === orgId)
+        const orgNum =
+          org != null && typeof org.numericId === "number" && org.numericId > 0
+            ? org.numericId
+            : /^\d+$/.test(orgId)
+              ? parseInt(orgId, 10)
+              : null
+        if (orgNum == null) {
+          setHubTakedownCredits(null)
+          return
+        }
+        const balRes = await apiClient.get<CreditBalanceRow[]>(
+          `/subscriptions/organizations/${orgNum}/credits/balances?platform=DRP`,
+        )
+        const balances = Array.isArray((balRes as { data?: unknown }).data)
+          ? (balRes as { data: CreditBalanceRow[] }).data
+          : []
+        const takedown = balances.find((b) => (b.creditType ?? "").toLowerCase() === "takedown")
+        if (takedown == null) {
+          setHubTakedownCredits(null)
+          return
+        }
+        const rem = takedown.remaining ?? takedown.balance
+        setHubTakedownCredits(typeof rem === "number" ? rem : null)
+        return
+      }
+
+      const subRes = await apiClient.get<Array<{ id?: number | string }>>("/auth/me/subscriptions")
+      const subList = Array.isArray((subRes as { data?: unknown }).data)
+        ? (subRes as { data: Array<{ id?: number | string }> }).data
+        : []
+      let remaining: number | null = null
+      for (const sub of subList) {
+        const subId = sub.id != null ? String(sub.id) : null
+        if (!subId) continue
+        const balRes = await apiClient.get<CreditBalanceRow[]>(`/subscriptions/${subId}/credits/balances`)
+        const balances = Array.isArray((balRes as { data?: unknown }).data)
+          ? (balRes as { data: CreditBalanceRow[] }).data
+          : []
+        const takedown = balances.find((b) => (b.creditType ?? "").toLowerCase() === "takedown")
+        if (takedown != null) {
+          const rem = takedown.remaining ?? takedown.balance
+          remaining = typeof rem === "number" ? rem : null
+          break
+        }
+      }
+      setHubTakedownCredits(remaining)
+    } catch {
+      setHubTakedownCredits(null)
+    } finally {
+      setHubTakedownCreditsLoading(false)
+    }
+  }, [profileUserType, effectivePreAuthOrgId, organizations])
+
+  useEffect(() => {
+    void loadHubTakedownCredits()
+  }, [loadHubTakedownCredits])
+
   const stats = useMemo(
     () => ({
       critical: incidentRows.filter((incident) => incident.severity === "Critical").length,
@@ -1723,6 +1797,7 @@ export default function ThreatsHubPage() {
       })
 
       await refetch()
+      void loadHubTakedownCredits()
       // Wait a bit for React to re-render with the updated data before closing dialog
       await new Promise((resolve) => setTimeout(resolve, 300))
       setTakedownRequestId(null)
@@ -2887,6 +2962,26 @@ export default function ThreatsHubPage() {
             )
           })}
         </div>
+        {(hubTakedownCreditsLoading || hubTakedownCredits !== null) && (
+          <span className="shrink-0 text-xs text-muted-foreground tabular-nums" aria-live="polite">
+            {hubTakedownCreditsLoading ? (
+              "Takedown credits…"
+            ) : (
+              <>
+                Request takedown credits remaining:{" "}
+                <span
+                  className={
+                    hubTakedownCredits !== null && hubTakedownCredits <= 0
+                      ? "font-medium text-destructive"
+                      : "font-medium text-foreground"
+                  }
+                >
+                  {hubTakedownCredits}
+                </span>
+              </>
+            )}
+          </span>
+        )}
       </div>
 
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border/60 bg-muted/10 p-4">
@@ -5047,6 +5142,7 @@ export default function ThreatsHubPage() {
                     const result = await bulkRequestTakedown(selectedIncidentIds)
                     if (result.success) {
                       await refetch()
+                      void loadHubTakedownCredits()
                       await new Promise((resolve) => setTimeout(resolve, 300))
                       setActiveBulkAction(null)
                       resetBulkInputs()
