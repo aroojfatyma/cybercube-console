@@ -594,27 +594,11 @@ const timelineStyles: Record<string, TimelineStyle> = {
     ring: "bg-rose-500",
     label: "Warning",
   },
-  mitigation: {
-    icon: <ShieldCheck className="h-4 w-4 text-white" />,
-    badge: "bg-violet-500/20 text-violet-800 dark:bg-violet-500/15 dark:text-violet-300",
-    ring: "bg-violet-500",
-    label: "Mitigation",
-  },
-  proof: {
-    icon: <Paperclip className="h-4 w-4 text-white" />,
-    badge: "bg-fuchsia-500/20 text-fuchsia-800 dark:bg-fuchsia-500/15 dark:text-fuchsia-300",
-    ring: "bg-fuchsia-500",
-    label: "Proof",
-  },
 }
 
-function getTimelineEventType(log: { changeDescription?: string; fieldName?: string; eventType?: string; source?: string }): string {
-  const eventType = String(log.eventType ?? "").toLowerCase()
-  const source = String(log.source ?? "").toLowerCase()
+function getTimelineEventType(log: { changeDescription?: string; fieldName?: string }): string {
   const desc = String(log.changeDescription ?? "").toLowerCase()
   const field = String(log.fieldName ?? "").toLowerCase()
-  if (eventType.includes("proof") || desc.includes("proof") || desc.includes("attachment")) return "proof"
-  if (source === "mitigation-hub" || eventType) return "mitigation"
   if (desc.includes("created") || desc.includes("incident created") || desc.includes("approved")) return "created"
   if (desc.includes("takedown") || field.includes("takedown")) return "action"
   if (field.includes("severity") || desc.includes("severity")) return "severity"
@@ -628,8 +612,6 @@ function getTimelineStyleForLog(log: {
   changeDescription?: string
   fieldName?: string
   newValue?: string | number | null
-  eventType?: string
-  source?: string
 }): TimelineStyle {
   const eventType = getTimelineEventType(log)
   if (eventType === "severity" && log.newValue != null) {
@@ -641,60 +623,6 @@ function getTimelineStyleForLog(log: {
     return timelineStyles.severityMedium
   }
   return timelineStyles[eventType] ?? timelineStyles.status
-}
-
-function extractMitigationTimelineEntries(payload: any): any[] {
-  if (Array.isArray(payload)) return payload
-  const sources = [payload, payload?.data]
-  for (const source of sources) {
-    if (!source || typeof source !== "object") continue
-    for (const key of ["timeline", "entries", "items", "results", "data"]) {
-      if (Array.isArray(source[key])) return source[key]
-    }
-  }
-  return []
-}
-
-function formatMitigationEventTitle(entry: any): string {
-  const explicitTitle = String(entry?.customTitle ?? entry?.custom_title ?? entry?.title ?? entry?.label ?? "").trim()
-  if (explicitTitle) return explicitTitle
-  const eventType = String(entry?.eventType ?? entry?.event_type ?? entry?.type ?? "CUSTOM")
-  return eventType
-    .toLowerCase()
-    .split("_")
-    .filter(Boolean)
-    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
-    .join(" ")
-}
-
-function normalizeMitigationTimelineEntry(entry: any): any {
-  const eventType = String(entry?.eventType ?? entry?.event_type ?? entry?.type ?? "CUSTOM")
-  const title = formatMitigationEventTitle(entry)
-  const notes = String(entry?.notes ?? entry?.note ?? entry?.description ?? entry?.message ?? "").trim()
-  const attachmentUrl = entry?.attachmentUrl ?? entry?.attachment_url ?? entry?.fileUrl ?? entry?.file_url ?? null
-  const attachmentName = entry?.attachmentName ?? entry?.attachment_name ?? entry?.fileName ?? entry?.file_name ?? null
-  const actorType = String(entry?.actorType ?? entry?.actor_type ?? entry?.source ?? "").toLowerCase()
-  const actorName =
-    String(entry?.actorName ?? entry?.actor_name ?? entry?.createdByName ?? entry?.userName ?? "").trim() ||
-    (actorType.includes("system") ? "System" : "Analyst")
-
-  return {
-    ...entry,
-    id: entry?.id ? `mitigation-${entry.id}` : `mitigation-${eventType}-${entry?.createdAt ?? entry?.created_at ?? Math.random()}`,
-    source: "mitigation-hub",
-    eventType,
-    fieldName: title,
-    oldValue: null,
-    newValue: attachmentName || null,
-    createdAt: entry?.createdAt ?? entry?.created_at ?? entry?.timestamp ?? entry?.time ?? null,
-    changedBy: {
-      username: actorName,
-      email: "",
-    },
-    changeDescription: notes ? `${title}: ${notes}` : title,
-    attachmentUrl,
-    attachmentName,
-  }
 }
 
 export default function ThreatsHubPage() {
@@ -2123,28 +2051,17 @@ export default function ThreatsHubPage() {
     setIsLoadingChangeLogs(true)
     try {
       const cacheBust = options?.bustCache ? `?_=${Date.now()}` : ""
-      const [response, mitigationResponse] = await Promise.all([
-        apiClient.get<any[]>(
-          `/incident-change-log/incident/${encodeURIComponent(incidentId)}${cacheBust}`,
-          undefined,
-          true,
-        ),
-        apiClient.get<any>(
-          `/organizations/mitigation-hub/${encodeURIComponent(incidentId)}/timeline${cacheBust}`,
-          undefined,
-          true,
-        ),
-      ])
-      const baseLogs = response.error ? [] : extractArrayData(response)
-      const mitigationLogs = mitigationResponse.error
-        ? []
-        : extractMitigationTimelineEntries(mitigationResponse.data).map(normalizeMitigationTimelineEntry)
-      const combinedLogs = [...(Array.isArray(baseLogs) ? baseLogs : []), ...mitigationLogs].sort((left, right) => {
-        const leftTime = new Date(left?.createdAt ?? 0).getTime()
-        const rightTime = new Date(right?.createdAt ?? 0).getTime()
-        return leftTime - rightTime
-      })
-      setChangeLogs(combinedLogs)
+      const response = await apiClient.get<any[]>(
+        `/incident-change-log/incident/${encodeURIComponent(incidentId)}${cacheBust}`,
+        undefined,
+        true,
+      )
+      if (response.error) {
+        setChangeLogs([])
+      } else {
+        const list = extractArrayData(response)
+        setChangeLogs(Array.isArray(list) ? list : [])
+      }
     } catch {
       setChangeLogs([])
     } finally {
@@ -4761,14 +4678,6 @@ export default function ThreatsHubPage() {
                                   <p className="text-xs text-muted-foreground">
                                     By {changedByDisplay}
                                   </p>
-                                  {log.attachmentUrl && (
-                                    <Button size="sm" variant="outline" className="w-fit bg-transparent" asChild>
-                                      <a href={log.attachmentUrl} target="_blank" rel="noreferrer">
-                                        <Paperclip className="mr-2 h-3.5 w-3.5" />
-                                        {log.attachmentName || "Open proof attachment"}
-                                      </a>
-                                    </Button>
-                                  )}
                                 </div>
                               </div>
                               {/* Spacer between rows (0 height so gap from line to next icon = LINE_GAP_PX only). No line in connector before last row so line ends cleanly. */}
