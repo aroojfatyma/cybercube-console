@@ -1,7 +1,7 @@
 /**
  * Proxy all /api/cubex/* traffic to drp-be /cubex/* (CubeX API moved out of Next.js).
  * Public paths and browser behavior stay the same: clients still call `/api/cubex/...` on the console origin.
- * Configure drp-be with NEXT_PUBLIC_API_URL / DRP_BE_URL (see lib/api-config.ts).
+ * Configure drp-be with DRP_BE_URL / DRP_BE_URL (see lib/api-config.ts).
  */
 
 import { NextRequest, NextResponse } from "next/server"

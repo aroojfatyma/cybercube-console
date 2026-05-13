@@ -7,8 +7,8 @@
  * - jobs-server (scansApiBaseURL): scans API — list/delete scans, run-by-targets, job status.
  *
  * drp-be URL resolution:
- * - Browser: NEXT_PUBLIC_API_URL (trimmed), else default below.
- * - Server (Next API routes, etc.): DRP_BE_URL if set, else NEXT_PUBLIC_API_URL, else default.
+ * - Browser: DRP_BE_URL (trimmed), else default below.
+ * - Server (Next API routes, etc.): DRP_BE_URL if set, else DRP_BE_URL, else default.
  */
 
 const DEFAULT_DRP_BE_URL = 'http://13.60.42.156'
@@ -20,8 +20,8 @@ function normalizeBaseUrl(url: string): string {
 function resolveDrpBeBaseURL(): string {
   const raw =
     typeof window === 'undefined'
-      ? process.env.DRP_BE_URL || process.env.NEXT_PUBLIC_API_URL
-      : process.env.NEXT_PUBLIC_API_URL
+      ? process.env.DRP_BE_URL || process.env.DRP_BE_URL
+      : process.env.DRP_BE_URL
   return normalizeBaseUrl(raw || DEFAULT_DRP_BE_URL)
 }
 
@@ -48,7 +48,7 @@ export const API_CONFIG = {
 /**
  * Get the appropriate base URL based on the endpoint path
  * Login and organization-limitations endpoints use portal.attackmetricx.com
- * All other endpoints use the drp-be base URL (NEXT_PUBLIC_API_URL / DRP_BE_URL / default).
+ * All other endpoints use the drp-be base URL (DRP_BE_URL / DRP_BE_URL / default).
  */
 const getBaseUrlForPath = (path: string): string => {
   const lowerPath = path.toLowerCase()
