@@ -15,6 +15,7 @@ import {
   Layers,
   MessageSquareWarning,
   PanelLeft,
+  ShieldCheck,
   Tag,
 } from "lucide-react"
 import { Button } from "@/components/ui/button"
@@ -62,6 +63,7 @@ const navGroups = [
     items: [
       { icon: LayoutDashboard, label: "Dashboard", href: "/cubex", moduleKey: "dashboard" },
       { icon: AlertTriangle, label: "Threats Hub", href: "/cubex/threats-hub", moduleKey: "threats_hub" },
+      { icon: ShieldCheck, label: "Mitigation Hub", href: "/cubex/mitigation-hub", moduleKey: "threats_hub" },
     ],
   },
   {
