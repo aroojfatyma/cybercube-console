@@ -64,6 +64,7 @@ const creditGroups = [
     credits: [
       { key: "cubex_takedown" },
       { key: "cubex_custom_analysis" },
+      { key: "cubex_keywords" },
     ],
   },
 ]
@@ -99,6 +100,8 @@ function creditBalancesToAllocations(
     "EASM:user_seats": "cubesight_user_seats",
     "DRP:takedown": "cubex_takedown",
     "DRP:custom_analysis": "cubex_custom_analysis",
+    "DRP:cubex_keywords": "cubex_keywords",
+    "DRP:cubex_identifier": "cubex_keywords",
   }
   const keyByCreditType: Record<string, string> = {
     user_seats: "cubesight_user_seats",
@@ -108,6 +111,8 @@ function creditBalancesToAllocations(
     vvip_profile: "cubesight_vvip_monitoring",
     takedown: "cubex_takedown",
     custom_analysis: "cubex_custom_analysis",
+    cubex_keywords: "cubex_keywords",
+    cubex_identifier: "cubex_keywords",
   }
   balances.forEach((b) => {
     const creditType = (b.creditType ?? "").toLowerCase()
@@ -413,6 +418,7 @@ export default function EditSubscriptionPage() {
         cubesight_vvip_monitoring: "vvip_profile",
         cubex_takedown: "takedown",
         cubex_custom_analysis: "custom_analysis",
+        cubex_keywords: "cubex_keywords",
       }
       const allocations = Object.entries(credits).map(([key, a]) => ({
         creditType: creditTypeByKey[key] ?? key,

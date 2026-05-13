@@ -15,21 +15,12 @@ import { Textarea } from '@/components/ui/textarea'
 import { SearchableOrganizationSelect } from '@/components/searchable-organization-select'
 import { apiClient } from '@/lib/api-client'
 import type { Organization } from '@/hooks/use-organizations'
+import { parseDomainLinesFromText, validateDomainList } from '@/lib/tprm-domain'
 import {
-  getTprmQuotaFromPrimaryOrganizationSubscriptions,
-  parseDomainLinesFromText,
-  validateDomainList,
-  type TprmQuotaFromSubscriptions,
-} from '@/lib/tprm-domain'
+  fetchCreditSummaryFromMeSubscriptions,
+  type CreditRowSummary,
+} from '@/lib/me-subscription-credits'
 import { toast } from 'sonner'
-
-function normalizeSubscriptionsPayload(data: unknown): unknown[] {
-  if (Array.isArray(data)) return data
-  if (data && typeof data === 'object' && Array.isArray((data as { data?: unknown[] }).data)) {
-    return (data as { data: unknown[] }).data
-  }
-  return []
-}
 
 function organizationNumericId(org: Organization): number | null {
   const n = org.numericId ?? Number(org.id)
@@ -42,13 +33,11 @@ export interface ComplianceAddVendorModalProps {
   clientOrganizationId: number
   /**
    * When true (All organizations or multiple orgs in header scope), user picks the client org in the dialog.
-   * `clientOrganizationId` should be the default/first org’s numeric id for quota fetch until a choice is applied.
+   * `clientOrganizationId` should be the default/first org’s numeric id until a choice is applied.
    */
   showOrganizationPicker?: boolean
   organizationPickerOptions?: Organization[]
-  /** Initial approved count; refreshed from GET /tprm/vendors when the dialog opens. */
-  approvedVendorCount: number
-  onSuccess?: () => void
+  onSuccess?: (detail?: { domainsSubmitted: number }) => void
 }
 
 export function ComplianceAddVendorModal({
@@ -57,17 +46,30 @@ export function ComplianceAddVendorModal({
   clientOrganizationId,
   showOrganizationPicker = false,
   organizationPickerOptions,
-  approvedVendorCount,
   onSuccess,
 }: ComplianceAddVendorModalProps) {
   const [text, setText] = useState('')
   const [submitting, setSubmitting] = useState(false)
-  const [quota, setQuota] = useState<TprmQuotaFromSubscriptions>({ kind: 'unknown' })
-  const [approvedCount, setApprovedCount] = useState(approvedVendorCount)
-  const [subsLoadFailed, setSubsLoadFailed] = useState(false)
   const [pickedOrgId, setPickedOrgId] = useState('')
+  const [slotSummary, setSlotSummary] = useState<CreditRowSummary | null>(null)
+  const [slotsLoading, setSlotsLoading] = useState(false)
 
   const pickerOptions = organizationPickerOptions ?? []
+
+  useEffect(() => {
+    if (!open) return
+    let cancelled = false
+    setSlotsLoading(true)
+    setSlotSummary(null)
+    void (async () => {
+      const row = await fetchCreditSummaryFromMeSubscriptions('tprm_vendors')
+      if (!cancelled) setSlotSummary(row)
+      if (!cancelled) setSlotsLoading(false)
+    })()
+    return () => {
+      cancelled = true
+    }
+  }, [open])
 
   useEffect(() => {
     if (!open || !showOrganizationPicker || pickerOptions.length === 0) {
@@ -90,49 +92,6 @@ export function ComplianceAddVendorModal({
     }
     return clientOrganizationId
   }, [showOrganizationPicker, pickerOptions, pickedOrgId, clientOrganizationId])
-
-  /**
-   * Load quota for display when the dialog opens. Omit `approvedVendorCount` from deps so parent table
-   * refreshes do not cancel in-flight loads and leave stale quota next to a fresh API response on submit.
-   */
-  useEffect(() => {
-    if (!open) return
-    setSubsLoadFailed(false)
-    setApprovedCount(approvedVendorCount)
-    let cancelled = false
-    ;(async () => {
-      const [subRes, venRes] = await Promise.all([
-        apiClient.getSubscriptionsByOrganization(effectiveClientOrganizationId),
-        apiClient.getTprmVendors(effectiveClientOrganizationId),
-      ])
-      if (cancelled) return
-      if (venRes.error) {
-        setApprovedCount(approvedVendorCount)
-      } else {
-        const list = Array.isArray(venRes.data) ? venRes.data : []
-        setApprovedCount(list.length)
-      }
-      if (subRes.error) {
-        setSubsLoadFailed(true)
-        setQuota({ kind: 'unknown' })
-        toast.warning(
-          'Could not load subscriptions for this organization. Remaining slots cannot be estimated; the server will still enforce your plan limit.',
-          { id: 'add-vendor-subs' },
-        )
-        return
-      }
-      toast.dismiss('add-vendor-subs')
-      const subs = normalizeSubscriptionsPayload(subRes.data)
-      setQuota(getTprmQuotaFromPrimaryOrganizationSubscriptions(subs))
-    })()
-    return () => {
-      cancelled = true
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- only reset when dialog/org opens; avoid races from parent count churn
-  }, [open, effectiveClientOrganizationId])
-
-  const availableSlots =
-    quota.kind === 'finite' ? Math.max(0, quota.limit - approvedCount) : null
 
   const handleSubmit = async () => {
     const domains = parseDomainLinesFromText(text)
@@ -162,7 +121,7 @@ export function ComplianceAddVendorModal({
       toast.success('Vendor request submitted', { id: 'add-vendor-submit' })
       setText('')
       onOpenChange(false)
-      onSuccess?.()
+      onSuccess?.({ domainsSubmitted: domains.length })
     } finally {
       setSubmitting(false)
     }
@@ -174,13 +133,34 @@ export function ComplianceAddVendorModal({
         className="flex max-h-[min(90vh,880px)] flex-col gap-4 overflow-hidden sm:max-w-4xl"
         showCloseButton
       >
-        <DialogHeader className="shrink-0">
+        <DialogHeader className="shrink-0 space-y-2">
           <DialogTitle>Request vendors</DialogTitle>
           <DialogDescription className="text-pretty leading-relaxed">
-            One domain per line. URLs and duplicate lines in this submission are not accepted. Per subscription
-            rules: pending requests do not use quota; only approved vendors count. Available slots = vendor limit
-            minus approved vendor count. If you submit more domains than slots, the entire submission is rejected.
+            Submit third-party domains you want onboarded as vendors for the selected organization. Enter one
+            hostname per line (no URLs).
           </DialogDescription>
+          {(slotsLoading || slotSummary != null) && (
+            <p className="text-sm text-foreground tabular-nums" aria-live="polite">
+              {slotsLoading ? (
+                <>TPRM vendor slots remaining: …</>
+              ) : slotSummary == null ? null : slotSummary.unlimited ? (
+                <>
+                  TPRM vendor slots remaining: <span className="font-medium">Unlimited</span>
+                </>
+              ) : (
+                <>
+                  TPRM vendor slots remaining:{' '}
+                  <span
+                    className={
+                      slotSummary.remaining <= 0 ? 'font-medium text-destructive' : 'font-medium'
+                    }
+                  >
+                    {slotSummary.remaining}
+                  </span>
+                </>
+              )}
+            </p>
+          )}
         </DialogHeader>
         <div className="min-h-0 flex-1 space-y-4 overflow-y-auto py-2 pr-1">
           {showOrganizationPicker && pickerOptions.length > 0 && (
@@ -194,30 +174,7 @@ export function ComplianceAddVendorModal({
                 placeholder="Select an organization"
                 disabled={submitting}
               />
-              <p className="text-xs text-muted-foreground">
-                Choose which client organization this vendor request applies to.
-              </p>
             </div>
-          )}
-          {/* {quota.kind === 'unknown' && !subsLoadFailed && (
-            <p className="text-sm text-amber-600 dark:text-amber-400" role="status">
-              No primary subscription was returned for this org (empty list). If it is only linked via
-              multi-org subscription, the effective vendor cap still applies on the server but cannot be
-              previewed here. Approved vendors on record: {approvedCount}.
-            </p>
-          )} */}
-          {quota.kind === 'unlimited' && (
-            <p className="text-sm text-muted-foreground" role="status">
-              Active coverage shows no finite TPRM vendor cap (unlimited). Approved vendors: {approvedCount}.
-            </p>
-          )}
-          {quota.kind === 'finite' && (
-            <p className="text-sm text-muted-foreground">
-              Available vendor slots (limit − approved):{' '}
-              <span className="font-medium text-foreground">{availableSlots}</span>
-              <span className="text-muted-foreground"> — vendor limit {quota.limit}</span>
-              <span className="text-muted-foreground">, {approvedCount} approved</span>
-            </p>
           )}
           <div className="space-y-2">
             <Label htmlFor="tprm-domains">

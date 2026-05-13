@@ -12,6 +12,11 @@ import { useParams, useSearchParams } from "next/navigation"
 import { useEffect, useState, useCallback } from "react"
 import { usePermissions } from "@/hooks/use-permissions"
 import { apiClient } from "@/lib/api-client"
+import {
+  applyCreditRowConsumption,
+  fetchCreditSummaryFromMeSubscriptions,
+  type CreditRowSummary,
+} from "@/lib/me-subscription-credits"
 import { store } from "@/store"
 import type { Scan, ScanFinding } from "../types"
 import { extractCveLabelsFromFinding } from "@/lib/cubesight-finding-cve"
@@ -71,50 +76,29 @@ export default function IssueDetailPage() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [rescanning, setRescanning] = useState(false)
-  const [rescanCredit, setRescanCredit] = useState<{
-    remaining: number
-    consumed: number
-    allocated: number
-  } | null>(null)
+  const [rescanCredit, setRescanCredit] = useState<CreditRowSummary | null>(null)
+  const [rescanCreditLoading, setRescanCreditLoading] = useState(false)
 
-  const fetchRescanCredit = useCallback(async () => {
+  const fetchRescanCredit = useCallback(async (options?: { silent?: boolean }) => {
+    const silent = options?.silent === true
+    if (!silent) setRescanCreditLoading(true)
     try {
-      const orgId = scan?.orgId
-      if (orgId == null || typeof orgId !== "number") {
-        setRescanCredit(null)
-        return
-      }
-      const balRes = await apiClient.get<
-        Array<{ creditType?: string; allocated?: number; consumed?: number; remaining?: number; balance?: number }>
-      >(`/subscriptions/organizations/${orgId}/credits/balances?platform=EASM`)
-      const balances = Array.isArray((balRes as { data?: unknown }).data)
-        ? (balRes as { data: Array<{ creditType?: string; allocated?: number; consumed?: number; remaining?: number; balance?: number }> }).data
-        : []
-      const issuesRescan = balances.find((b) => (b.creditType ?? "").toLowerCase() === "issues_rescan")
-      if (issuesRescan != null) {
-        const remaining = issuesRescan.remaining ?? issuesRescan.balance ?? 0
-        const allocated = issuesRescan.allocated ?? 0
-        const consumed = issuesRescan.consumed ?? (allocated - remaining)
-        setRescanCredit({
-          remaining: typeof remaining === "number" ? remaining : 0,
-          consumed: typeof consumed === "number" ? consumed : 0,
-          allocated: typeof allocated === "number" ? allocated : 0,
-        })
-        return
-      }
-      setRescanCredit(null)
+      const row = await fetchCreditSummaryFromMeSubscriptions("issues_rescan")
+      setRescanCredit(row)
     } catch {
       setRescanCredit(null)
+    } finally {
+      if (!silent) setRescanCreditLoading(false)
     }
-  }, [scan?.orgId])
+  }, [])
 
   useEffect(() => {
-    fetchRescanCredit()
+    void fetchRescanCredit()
   }, [fetchRescanCredit])
 
   async function handleRescan() {
     if (!scan) return
-    if (rescanCredit !== null && rescanCredit.remaining <= 0) {
+    if (rescanCredit != null && !rescanCredit.unlimited && rescanCredit.remaining <= 0) {
       toast.error("No rescan credits remaining", {
         description: "You have no issue rescan credits remaining. Contact your administrator to request more.",
       })
@@ -145,7 +129,7 @@ export default function IssueDetailPage() {
           toast.error("No rescan credits remaining", {
             description: "You have no issue rescan credits remaining. Contact your administrator to request more.",
           })
-          fetchRescanCredit()
+          void fetchRescanCredit()
         } else {
           toast.error(errMsg)
         }
@@ -159,6 +143,11 @@ export default function IssueDetailPage() {
       }
       toast.dismiss(toastId)
       toast.info("Rescan running…", { description: "Polling every 10 seconds." })
+
+      const priorRemaining =
+        rescanCredit != null && !rescanCredit.unlimited ? rescanCredit.remaining : null
+      setRescanCredit((prev) => applyCreditRowConsumption(prev, 1, priorRemaining))
+      void fetchRescanCredit({ silent: true })
 
       const maxPollAttempts = 180
       let pollAttempts = 0
@@ -222,6 +211,7 @@ export default function IssueDetailPage() {
       }
 
       if (jobFailed) {
+        void fetchRescanCredit()
         setRescanning(false)
         return
       }
@@ -242,7 +232,7 @@ export default function IssueDetailPage() {
         setCachedScans("", next)
         if (scan.orgId != null) setCachedScans(String(scan.orgId), next.filter((s: Scan) => s.orgId === scan.orgId))
         toast.success("Rescan completed. Results updated.")
-        fetchRescanCredit()
+        void fetchRescanCredit({ silent: true })
       } else {
         toast.warning("Rescan completed but result could not be loaded. Refreshing list.")
         const listRes = await fetch("/api/scans", { method: "GET", headers: { Accept: "application/json" }, cache: "no-store" })
@@ -259,7 +249,7 @@ export default function IssueDetailPage() {
         toast.error("No rescan credits remaining", {
           description: "You have no issue rescan credits remaining. Contact your administrator to request more.",
         })
-        fetchRescanCredit()
+        void fetchRescanCredit()
       } else {
         toast.error(msg)
       }
@@ -475,9 +465,32 @@ export default function IssueDetailPage() {
                 {displayTitle}
               </h1>
               <div className="flex flex-wrap items-center gap-2 shrink-0">
-                {rescanCredit !== null && (
-                  <span className="text-xs text-muted-foreground whitespace-nowrap">
-                    {rescanCredit.consumed} / {rescanCredit.allocated} rescans used
+                {(rescanCreditLoading || rescanCredit != null) && (
+                  <span
+                    className="shrink-0 text-xs text-muted-foreground tabular-nums whitespace-nowrap"
+                    aria-live="polite"
+                  >
+                    {rescanCreditLoading ? (
+                      "Issue rescan credits…"
+                    ) : rescanCredit?.unlimited ? (
+                      <>
+                        Issue rescan credits remaining:{" "}
+                        <span className="font-medium text-foreground">Unlimited</span>
+                      </>
+                    ) : (
+                      <>
+                        Issue rescan credits remaining:{" "}
+                        <span
+                          className={
+                            rescanCredit != null && rescanCredit.remaining <= 0
+                              ? "font-medium text-destructive"
+                              : "font-medium text-foreground"
+                          }
+                        >
+                          {rescanCredit?.remaining ?? 0}
+                        </span>
+                      </>
+                    )}
                   </span>
                 )}
                 <Button
@@ -486,7 +499,7 @@ export default function IssueDetailPage() {
                   onClick={handleRescan}
                   disabled={
                     rescanning ||
-                    (rescanCredit !== null && rescanCredit.remaining <= 0)
+                    (rescanCredit != null && !rescanCredit.unlimited && rescanCredit.remaining <= 0)
                   }
                   className="shrink-0"
                 >

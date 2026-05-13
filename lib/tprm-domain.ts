@@ -99,7 +99,7 @@ export type TprmQuotaFromSubscriptions =
 /**
  * Vendor limit for quota preview: max finite `tprmVendorLimit` among eligible-status rows from
  * GET /subscriptions/by-organization/:id (covers primary org + subscription_organizations). Matches drp-be.
- * available_vendor_slots = vendor_limit - approved_vendor_count. Pending requests do not count.
+ * Effective slots used against that limit = approved vendors + pending requests for the org (server-side).
  */
 export function getTprmQuotaFromPrimaryOrganizationSubscriptions(
   subs: unknown[] | null | undefined,

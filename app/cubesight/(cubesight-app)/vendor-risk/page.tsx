@@ -40,6 +40,10 @@ import { useCubeSightUI } from "@/hooks/use-cubesight-ui"
 import { useCurrentUserProfile } from "@/hooks/use-current-user-profile"
 import { useOrganizations } from "@/hooks/use-organizations"
 import { apiClient } from "@/lib/api-client"
+import {
+  fetchCreditSummaryFromMeSubscriptions,
+  type CreditRowSummary,
+} from "@/lib/me-subscription-credits"
 import { buildCubeSightNumericOrgScope } from "@/lib/cubesight-org-scope"
 import type {
   TprmDashboardResponse,
@@ -166,6 +170,8 @@ export default function VendorRiskPage() {
   const [addVendorOpen, setAddVendorOpen] = useState(false)
   const [requestsOpen, setRequestsOpen] = useState(false)
   const [tierBusyId, setTierBusyId] = useState<number | null>(null)
+  const [tprmSessionCredit, setTprmSessionCredit] = useState<CreditRowSummary | null>(null)
+  const [tprmSessionCreditLoading, setTprmSessionCreditLoading] = useState(false)
 
   useEffect(() => {
     document.documentElement.classList.add('asset-stable-scroll')
@@ -245,14 +251,31 @@ export default function VendorRiskPage() {
     [hasHydratedSelectedOrganizations, selectionUnresolved, refreshData],
   )
 
+  const loadTprmSessionCredits = useCallback(async (options?: { silent?: boolean }) => {
+    const silent = options?.silent === true
+    if (!silent) setTprmSessionCreditLoading(true)
+    try {
+      const row = await fetchCreditSummaryFromMeSubscriptions("tprm_vendors")
+      setTprmSessionCredit(row)
+    } catch {
+      setTprmSessionCredit(null)
+    } finally {
+      if (!silent) setTprmSessionCreditLoading(false)
+    }
+  }, [])
+
   const refreshAfterTprmMutation = useCallback(() => {
     void refreshData({ background: true })
-  }, [refreshData])
+    void loadTprmSessionCredits({ silent: true })
+  }, [refreshData, loadTprmSessionCredits])
 
-  const addVendorApprovedCount = useMemo(() => {
-    if (shouldShowVendorOrgPicker || addVendorSingleOrgNumericId == null) return 0
-    return vendors.filter((v) => v.clientOrganizationId === addVendorSingleOrgNumericId).length
-  }, [vendors, shouldShowVendorOrgPicker, addVendorSingleOrgNumericId])
+  useEffect(() => {
+    void loadTprmSessionCredits()
+  }, [loadTprmSessionCredits])
+
+  const handleAddVendorModalSuccess = useCallback(() => {
+    refreshAfterTprmMutation()
+  }, [refreshAfterTprmMutation])
 
   const vendorProfileBarPct = useMemo(() => {
     if (!dashboard || selectionUnresolved) return null
@@ -406,6 +429,34 @@ export default function VendorRiskPage() {
                         </span>
                       )}
                     </div>
+                    {(tprmSessionCreditLoading || tprmSessionCredit != null) && (
+                      <span
+                        className="shrink-0 text-xs text-muted-foreground tabular-nums whitespace-nowrap"
+                        aria-live="polite"
+                      >
+                        {tprmSessionCreditLoading ? (
+                          "TPRM vendor slots…"
+                        ) : tprmSessionCredit == null ? null : tprmSessionCredit.unlimited ? (
+                          <>
+                            TPRM vendor slots remaining:{" "}
+                            <span className="font-medium text-foreground">Unlimited</span>
+                          </>
+                        ) : (
+                          <>
+                            TPRM vendor slots remaining:{" "}
+                            <span
+                              className={
+                                tprmSessionCredit.remaining <= 0
+                                  ? "font-medium text-destructive"
+                                  : "font-medium text-foreground"
+                              }
+                            >
+                              {tprmSessionCredit.remaining}
+                            </span>
+                          </>
+                        )}
+                      </span>
+                    )}
                   </div>
                 </div>
                 <div className="flex shrink-0 flex-wrap items-center gap-2 lg:pt-1">
@@ -764,8 +815,7 @@ export default function VendorRiskPage() {
                 clientOrganizationId={addVendorInitialOrgNumericId}
                 showOrganizationPicker={shouldShowVendorOrgPicker}
                 organizationPickerOptions={organizationsForVendorModal}
-                approvedVendorCount={addVendorApprovedCount}
-                onSuccess={refreshAfterTprmMutation}
+                onSuccess={handleAddVendorModalSuccess}
               />
             )}
 

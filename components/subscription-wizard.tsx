@@ -54,6 +54,7 @@ const creditGroups = [
     credits: [
       { key: "cubex_takedown", label: "takedown", unit: "credits" },
       { key: "cubex_custom_analysis", label: "custom_analysis", unit: "credits" },
+      { key: "cubex_keywords", label: "Sentiment keywords", unit: "keywords" },
     ],
   },
 ]

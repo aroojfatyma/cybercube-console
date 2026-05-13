@@ -90,6 +90,15 @@ export const ENDPOINT_CACHE_MAP: Record<string, CacheType> = {
  * Get cache type for an endpoint
  */
 export function getCacheTypeForEndpoint(endpoint: string): CacheType {
+  // Subscription credit balances change on takedown / on-demand / rescans — never use Redux GET cache.
+  if (endpoint.includes('/credits/balances')) {
+    return CacheType.NO_CACHE
+  }
+  // Bound subscriptions for the session (hub credit pre-checks); must not stay stale after binding changes.
+  if (endpoint.includes('/auth/me/subscriptions') || endpoint.includes('/me/subscriptions')) {
+    return CacheType.NO_CACHE
+  }
+
   // Check exact match first
   if (ENDPOINT_CACHE_MAP[endpoint]) {
     return ENDPOINT_CACHE_MAP[endpoint]
