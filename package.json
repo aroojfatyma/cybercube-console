@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
-    "build": "next build --webpack",
+    "build": "next build",
     "dev": "next dev --webpack",
     "dev:clean": "node -e \"try{require('fs').rmSync('.next',{recursive:true,force:true});}catch(e){}\" && npm run dev",
     "dev:turbo": "next dev",
