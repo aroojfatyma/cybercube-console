@@ -22,8 +22,8 @@ export const CREDIT_TYPE_LABELS: Record<string, string> = {
   takedown: 'takedowns',
   vvip_profile: 'VVIP profiles',
   custom_analysis: 'custom analyses',
-  cubex_keywords: 'identifier keywords',
-  cubex_identifier: 'identifier keywords',
+  cubex_keywords: 'Sentiment keywords',
+  cubex_identifier: 'Sentiment keywords',
 }
 
 /** Partial API messages when no / ambiguous subscription covers the org (DRP/EASM billing) */
@@ -46,6 +46,8 @@ export const CREDIT_LIMIT_MESSAGES: Record<string, string> = {
   'You have no takedown credits remaining. Contact your administrator to request more.': 'takedown',
   'VVIP monitoring limit reached.': 'vvip_profile',
   'Custom analysis request limit reached.': 'custom_analysis',
+  'Sentiment keyword limit reached for this subscription (Sentiment Analysis keywords share one pool).':
+    'cubex_keywords',
   'Identifier keywords limit reached for this subscription (generated and manual entries share one pool).':
     'cubex_keywords',
   "Identifiers' keywords limit reached for this subscription (generated and manual entries share one pool).":

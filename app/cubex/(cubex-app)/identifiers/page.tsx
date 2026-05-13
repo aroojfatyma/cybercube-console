@@ -1114,10 +1114,6 @@ export default function IdentifiersPage() {
 
   const canEditIdentifiers = isInternalUser
   const canAddVvipProfile = isInternalUser || (vvipProfileBalance != null && vvipProfileBalance > 0)
-  const hasKeywordCreditsRemaining =
-    isInternalUser ||
-    (keywordCreditSummary != null &&
-      (keywordCreditSummary.unlimited === true || keywordCreditSummary.remaining > 0))
 
   // Get current section
   const currentSection = useMemo(
@@ -1157,6 +1153,12 @@ export default function IdentifiersPage() {
   const isVvip = activeType === "vvip-impersonation"
   const isBrandImpersonation = activeType === "brand-impersonation"
   const isSentimentAnalysis = activeType === "sentiment-analysis"
+  const hasSentimentKeywordPoolForClient =
+    keywordCreditSummary != null &&
+    (keywordCreditSummary.unlimited === true || keywordCreditSummary.remaining > 0)
+  /** cubex_keywords applies only to Sentiment Analysis keywords; other sections are not capped by this pool. */
+  const hasKeywordCreditsRemaining =
+    isInternalUser || !isSentimentAnalysis || hasSentimentKeywordPoolForClient
   const supportsPlatformScanConfig = isBrandImpersonation || isSentimentAnalysis
   const supportsKeywordTypes = activeType === "phishing" || activeType === "cloned-sites"
   const isDomainImpersonation = activeType === "impersonated-domains"
@@ -1329,8 +1331,9 @@ export default function IdentifiersPage() {
     setRegexTestResult(null)
     if (!entry && !hasKeywordCreditsRemaining) {
       toast({
-        title: "Keyword limit reached",
-        description: "No identifier keyword capacity remaining for your subscription. Contact your administrator.",
+        title: "Sentiment keyword limit reached",
+        description:
+          "No Sentiment Analysis keyword capacity remaining for your subscription. Contact your administrator.",
         variant: "destructive",
       })
       return
@@ -2144,8 +2147,8 @@ export default function IdentifiersPage() {
     if (isGeneratingIdentifiers) return
     if (!hasKeywordCreditsRemaining) {
       toast({
-        title: "Keyword limit reached",
-        description: "No identifier keyword capacity remaining for this subscription.",
+        title: "Sentiment keyword limit reached",
+        description: "No Sentiment Analysis keyword capacity remaining for this subscription.",
         variant: "destructive",
       })
       return
@@ -2429,30 +2432,6 @@ export default function IdentifiersPage() {
         <div>
           <h1 className="text-3xl font-bold text-balance">Identifiers</h1>
           <p className="text-sm text-muted-foreground">Configure detection keywords per incident type.</p>
-          {(keywordCreditsLoading || keywordCreditSummary != null) && (
-            <span className="mt-1 block text-xs text-muted-foreground tabular-nums" aria-live="polite">
-              {keywordCreditsLoading ? (
-                "Identifier keywords credits…"
-              ) : (
-                <>
-                  Identifier keywords credits remaining:{" "}
-                  <span
-                    className={
-                      keywordCreditSummary != null &&
-                      !keywordCreditSummary.unlimited &&
-                      keywordCreditSummary.remaining <= 0
-                        ? "font-medium text-destructive"
-                        : "font-medium text-foreground"
-                    }
-                  >
-                    {keywordCreditSummary?.unlimited === true
-                      ? "Unlimited"
-                      : keywordCreditSummary?.remaining}
-                  </span>
-                </>
-              )}
-            </span>
-          )}
         </div>
         {isInternalUser && (
           <Tooltip>
@@ -2474,8 +2453,8 @@ export default function IdentifiersPage() {
             </TooltipTrigger>
             <TooltipContent>
               {hasKeywordCreditsRemaining
-                ? "Generate identifier suggestions from organization context (uses keyword capacity when saved)."
-                : "No identifier keyword capacity remaining for this subscription."}
+                ? "Generate identifier suggestions from organization context (Sentiment Analysis rows use the sentiment keyword pool when saved)."
+                : "No Sentiment Analysis keyword capacity remaining for this subscription."}
             </TooltipContent>
           </Tooltip>
         )}
@@ -2495,6 +2474,26 @@ export default function IdentifiersPage() {
               <div>
                 <CardTitle className="text-2xl">{activeConfig.label}</CardTitle>
                 <p className="text-sm text-muted-foreground">{activeConfig.description}</p>
+                {isSentimentAnalysis && (keywordCreditsLoading || keywordCreditSummary != null) ? (
+                  <p className="mt-2 text-xs text-muted-foreground tabular-nums" aria-live="polite">
+                    {keywordCreditsLoading ? (
+                      "Sentiment keywords credits…"
+                    ) : keywordCreditSummary != null ? (
+                      <>
+                        Sentiment keywords credits remaining:{" "}
+                        <span
+                          className={
+                            !keywordCreditSummary.unlimited && keywordCreditSummary.remaining <= 0
+                              ? "font-medium text-destructive"
+                              : "font-medium text-foreground"
+                          }
+                        >
+                          {keywordCreditSummary.unlimited ? "Unlimited" : keywordCreditSummary.remaining}
+                        </span>
+                      </>
+                    ) : null}
+                  </p>
+                ) : null}
               </div>
               <div className="flex items-center gap-3">
                 <Tooltip>
@@ -2982,7 +2981,7 @@ export default function IdentifiersPage() {
                     <TooltipContent>
                       {hasKeywordCreditsRemaining
                         ? "Add a new logo variant for impersonation detection."
-                        : "No identifier keyword capacity remaining. Contact your administrator."}
+                        : "No Sentiment Analysis keyword capacity remaining. Contact your administrator."}
                     </TooltipContent>
                   </Tooltip>
                 </div>
@@ -3182,8 +3181,10 @@ export default function IdentifiersPage() {
                       </TooltipTrigger>
                       <TooltipContent>
                         {hasKeywordCreditsRemaining
-                          ? "Add a new row for this section (counts toward your identifier keyword limit)."
-                          : "No identifier keyword capacity remaining. Contact your administrator."}
+                          ? isSentimentAnalysis
+                            ? "Add a new row (counts toward your Sentiment Analysis keyword limit)."
+                            : "Add a new row for this section."
+                          : "No Sentiment Analysis keyword capacity remaining. Contact your administrator."}
                       </TooltipContent>
                     </Tooltip>
                   </div>
