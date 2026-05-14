@@ -58,7 +58,6 @@ const nextConfig = {
     // Number of pages that should be kept simultaneously without being disposed
     pagesBufferLength: 5, // Increased from 2 to 5 for better navigation performance
   },
-  // Client stub for Node built-ins when using Turbopack (`next build` default). `next dev --webpack` still uses webpack below.
   turbopack: {
     resolveAlias: {
       fs: { browser: './lib/node-browser-stub.js' },
