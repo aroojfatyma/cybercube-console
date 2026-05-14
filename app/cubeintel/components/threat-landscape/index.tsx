@@ -24,7 +24,7 @@ function defaultCustomDates(): { customDateStart: string; customDateEnd: string 
 }
 
 const DEFAULT_FILTERS = {
-  timeRange: "7d",
+  timeRange: "90d",
   customDateStart: "",
   customDateEnd: "",
   region: "all",
