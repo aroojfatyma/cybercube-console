@@ -14,6 +14,8 @@ import { usePermissions } from "@/hooks/use-permissions"
 import { apiClient } from "@/lib/api-client"
 import {
   applyCreditRowConsumption,
+  creditDisplayRemaining,
+  fetchCreditSummaryForOrganization,
   fetchCreditSummaryFromMeSubscriptions,
   type CreditRowSummary,
 } from "@/lib/me-subscription-credits"
@@ -23,6 +25,7 @@ import { extractCveLabelsFromFinding } from "@/lib/cubesight-finding-cve"
 import { setCachedScans } from "../scans-cache"
 import { toast } from "sonner"
 import { isCreditLimitError } from "@/lib/credit-constants"
+import { notifyCreditError } from "@/lib/credit-error-toast"
 
 /** e.g. Potential CVE (CVE-2024-25117) Detected on Port (80) */
 function formatPotentialCveDetectedTitle(raw: Record<string, unknown> | null): string | null {
@@ -83,14 +86,22 @@ export default function IssueDetailPage() {
     const silent = options?.silent === true
     if (!silent) setRescanCreditLoading(true)
     try {
-      const row = await fetchCreditSummaryFromMeSubscriptions("issues_rescan")
-      setRescanCredit(row)
+      if (isInternalUser && scan?.orgId != null && Number.isFinite(scan.orgId) && scan.orgId >= 1) {
+        const result = await fetchCreditSummaryForOrganization(scan.orgId, "issues_rescan", "EASM")
+        if (result.error && !silent) notifyCreditError(result.error)
+        setRescanCredit(result.summary)
+      } else if (!isInternalUser) {
+        const row = await fetchCreditSummaryFromMeSubscriptions("issues_rescan")
+        setRescanCredit(row)
+      } else {
+        setRescanCredit(null)
+      }
     } catch {
       setRescanCredit(null)
     } finally {
       if (!silent) setRescanCreditLoading(false)
     }
-  }, [])
+  }, [isInternalUser, scan?.orgId])
 
   useEffect(() => {
     void fetchRescanCredit()
@@ -98,6 +109,10 @@ export default function IssueDetailPage() {
 
   async function handleRescan() {
     if (!scan) return
+    if (isInternalUser && (scan.orgId == null || !Number.isFinite(scan.orgId) || scan.orgId < 1)) {
+      toast.error("Cannot rescan", { description: "This finding has no organization for credit billing." })
+      return
+    }
     if (rescanCredit != null && !rescanCredit.unlimited && rescanCredit.remaining <= 0) {
       toast.error("No rescan credits remaining", {
         description: "You have no issue rescan credits remaining. Contact your administrator to request more.",
@@ -125,13 +140,10 @@ export default function IssueDetailPage() {
       if (!res.ok) {
         toast.dismiss(toastId)
         const errMsg = data?.error ?? data?.message ?? "Rescan failed to start"
-        if (isCreditLimitError(errMsg)) {
-          toast.error("No rescan credits remaining", {
-            description: "You have no issue rescan credits remaining. Contact your administrator to request more.",
-          })
+        if (notifyCreditError(errMsg)) {
           void fetchRescanCredit()
         } else {
-          toast.error(errMsg)
+          toast.error(errMsg, { duration: 3000 })
         }
         return
       }
@@ -245,13 +257,10 @@ export default function IssueDetailPage() {
       }
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : "Rescan failed"
-      if (isCreditLimitError(msg)) {
-        toast.error("No rescan credits remaining", {
-          description: "You have no issue rescan credits remaining. Contact your administrator to request more.",
-        })
+      if (notifyCreditError(msg)) {
         void fetchRescanCredit()
       } else {
-        toast.error(msg)
+        toast.error(msg, { duration: 3000 })
       }
     } finally {
       setRescanning(false)
@@ -472,22 +481,17 @@ export default function IssueDetailPage() {
                   >
                     {rescanCreditLoading ? (
                       "Issue rescan credits…"
-                    ) : rescanCredit?.unlimited ? (
-                      <>
-                        Issue rescan credits remaining:{" "}
-                        <span className="font-medium text-foreground">Unlimited</span>
-                      </>
                     ) : (
                       <>
                         Issue rescan credits remaining:{" "}
                         <span
                           className={
-                            rescanCredit != null && rescanCredit.remaining <= 0
+                            creditDisplayRemaining(rescanCredit) <= 0 && !rescanCredit?.unlimited
                               ? "font-medium text-destructive"
                               : "font-medium text-foreground"
                           }
                         >
-                          {rescanCredit?.remaining ?? 0}
+                          {creditDisplayRemaining(rescanCredit)}
                         </span>
                       </>
                     )}

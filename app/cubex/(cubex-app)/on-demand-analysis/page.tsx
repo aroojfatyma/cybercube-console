@@ -18,11 +18,10 @@ import { useToast } from "@/components/ui/use-toast"
 import { useOrganizations } from "@/hooks/use-organizations"
 import { useThreatHubUI } from "@/hooks/use-threat-hub-ui"
 import { apiClient } from "@/lib/api-client"
-import {
-  applyCreditRowConsumption,
-  fetchCreditSummaryFromMeSubscriptions,
-  type CreditRowSummary,
-} from "@/lib/me-subscription-credits"
+import { isInternalStaffUserType } from "@/lib/internal-credit-billing"
+import { useOrgScopedCredits } from "@/hooks/use-org-scoped-credits"
+import { creditDisplayRemaining } from "@/lib/me-subscription-credits"
+import { notifyCreditError } from "@/lib/credit-error-toast"
 import { getResolvedNumericOrgId, matchesSelectedOrganization } from "@/lib/cubex-org-ids"
 import { cn } from "@/lib/utils"
 import { ChevronDown, ChevronRight, Download, Eye, FileText, Image as ImageIcon, Link2, Mail, MessageSquareText, Upload, X } from "lucide-react"
@@ -196,8 +195,6 @@ export default function OnDemandAnalysisPage() {
 
   const [profileUserType, setProfileUserType] = useState<string | null>(null)
   const [currentUserEmail, setCurrentUserEmail] = useState<string>("")
-  const [customAnalysisCredit, setCustomAnalysisCredit] = useState<CreditRowSummary | null>(null)
-  const [customAnalysisCreditLoading, setCustomAnalysisCreditLoading] = useState(false)
   const [isProfileResolved, setIsProfileResolved] = useState(false)
   useEffect(() => {
     let cancelled = false
@@ -212,25 +209,19 @@ export default function OnDemandAnalysisPage() {
     return () => { cancelled = true }
   }, [])
 
-  const loadCustomAnalysisCredits = useCallback(async (options?: { silent?: boolean }) => {
-    const silent = options?.silent === true
-    if (!silent) setCustomAnalysisCreditLoading(true)
-    try {
-      const row = await fetchCreditSummaryFromMeSubscriptions("custom_analysis", "DRP")
-      setCustomAnalysisCredit(row)
-    } catch {
-      setCustomAnalysisCredit(null)
-    } finally {
-      if (!silent) setCustomAnalysisCreditLoading(false)
-    }
-  }, [])
+  const isInternalUser = isInternalStaffUserType(profileUserType)
 
-  useEffect(() => {
-    if (!isProfileResolved) return
-    void loadCustomAnalysisCredits()
-  }, [isProfileResolved, loadCustomAnalysisCredits])
+  const customAnalysisCredits = useOrgScopedCredits({
+    isInternalUser,
+    enabled: isProfileResolved,
+    selectedOrganizations,
+    organizations,
+    creditType: "custom_analysis",
+    platform: "DRP",
+  })
 
-  const isInternalUser = profileUserType != null && String(profileUserType).toLowerCase() === "internal"
+  const customAnalysisCredit = customAnalysisCredits.creditSummary
+  const customAnalysisCreditLoading = customAnalysisCredits.creditLoading
   const canEditAnalysis = isInternalUser
 
   const availableOrganizations = useMemo(() => {
@@ -319,9 +310,11 @@ export default function OnDemandAnalysisPage() {
     customAnalysisCredit != null &&
     (customAnalysisCredit.unlimited === true || customAnalysisCredit.remaining > 0)
 
-  /** Client: session credits. Internal: org scope + session credits. */
   const canOpenOnDemandModal = isInternalUser
-    ? orgOptionsForRequest.length > 0 && !customAnalysisCreditLoading && hasCustomAnalysisCredits
+    ? orgOptionsForRequest.length > 0 &&
+      !customAnalysisCreditLoading &&
+      (!customAnalysisCredits.needsHeaderOrgPick || customAnalysisCredits.billingOrgNumericId != null) &&
+      hasCustomAnalysisCredits
     : !customAnalysisCreditLoading && hasCustomAnalysisCredits
 
   const selectedRequestOrg = useMemo(
@@ -388,6 +381,13 @@ export default function OnDemandAnalysisPage() {
     if (isSubmitting) return
     try {
       setIsSubmitting(true)
+      if (isInternalUser) {
+        const billingOrg = await customAnalysisCredits.ensureBillingOrg()
+        if (billingOrg == null) {
+          setIsSubmitting(false)
+          return
+        }
+      }
       if ((requestType === "File" || requestType === "Image") && formState.attachments.length === 0) {
         toast({
           title: "Attachments required",
@@ -442,11 +442,15 @@ export default function OnDemandAnalysisPage() {
       }
       const res = await apiClient.post<{ request?: AnalysisRequest }>("/cubex/on-demand", body)
       if (res.error || !res.data?.request) {
-        toast({
-          title: "Request failed",
-          description: (res.data as { error?: string })?.error ?? res.error ?? "Failed to create request.",
-          variant: "destructive",
-        })
+        const errMsg =
+          (res.data as { error?: string })?.error ?? res.error ?? "Failed to create request."
+        if (!notifyCreditError(errMsg)) {
+          toast({
+            title: "Request failed",
+            description: errMsg,
+            variant: "destructive",
+          })
+        }
         return
       }
       const newRequest = withOrgName(res.data.request as AnalysisRequest, orgOptionsForRequest)
@@ -455,8 +459,8 @@ export default function OnDemandAnalysisPage() {
         customAnalysisCredit != null && !customAnalysisCredit.unlimited
           ? customAnalysisCredit.remaining
           : null
-      setCustomAnalysisCredit((prev) => applyCreditRowConsumption(prev, 1, priorRemaining))
-      void loadCustomAnalysisCredits({ silent: true })
+      customAnalysisCredits.applyConsumption(1, priorRemaining)
+      void customAnalysisCredits.reloadCredits({ silent: true })
       setIsModalOpen(false)
       setFormState({
         email: "",
@@ -1005,22 +1009,17 @@ export default function OnDemandAnalysisPage() {
             <span className="text-xs text-muted-foreground tabular-nums" aria-live="polite">
               {customAnalysisCreditLoading ? (
                 "Custom analysis credits…"
-              ) : customAnalysisCredit == null ? null : customAnalysisCredit.unlimited ? (
-                <>
-                  Custom analysis credits remaining:{" "}
-                  <span className="font-medium text-foreground">Unlimited</span>
-                </>
-              ) : (
+              ) : customAnalysisCredit == null ? null : (
                 <>
                   Custom analysis credits remaining:{" "}
                   <span
                     className={
-                      customAnalysisCredit.remaining <= 0
+                      creditDisplayRemaining(customAnalysisCredit) <= 0
                         ? "font-medium text-destructive"
                         : "font-medium text-foreground"
                     }
                   >
-                    {customAnalysisCredit.remaining}
+                    {creditDisplayRemaining(customAnalysisCredit)}
                   </span>
                 </>
               )}
@@ -1208,25 +1207,17 @@ export default function OnDemandAnalysisPage() {
                   </p>
                 ) : customAnalysisCredit != null ? (
                   <p className="text-xs text-muted-foreground">
-                    {customAnalysisCredit.unlimited ? (
-                      <>
-                        Custom analysis credits remaining:{" "}
-                        <span className="font-medium text-foreground">Unlimited</span>
-                      </>
-                    ) : (
-                      <>
-                        Custom analysis credits remaining:{" "}
-                        <span
-                          className={
-                            customAnalysisCredit.remaining <= 0
-                              ? "font-medium text-destructive"
-                              : "font-medium text-foreground"
-                          }
-                        >
-                          {customAnalysisCredit.remaining}
-                        </span>
-                      </>
-                    )}
+                    Custom analysis credits remaining:{" "}
+                    <span
+                      className={
+                        creditDisplayRemaining(customAnalysisCredit) <= 0 &&
+                        !customAnalysisCredit.unlimited
+                          ? "font-medium text-destructive"
+                          : "font-medium text-foreground"
+                      }
+                    >
+                      {creditDisplayRemaining(customAnalysisCredit)}
+                    </span>
                   </p>
                 ) : (
                   <p className="text-xs text-destructive">
@@ -1367,6 +1358,7 @@ export default function OnDemandAnalysisPage() {
       >
         {renderDrawerContent()}
       </div>
+      {customAnalysisCredits.creditBillingOrgDialog}
     </div>
   )
 }
