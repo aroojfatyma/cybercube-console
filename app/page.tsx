@@ -43,6 +43,7 @@ import { useLeakCounts } from "@/hooks/use-leak-counts"
 import { useOrganizations } from "@/hooks/use-organizations"
 import { ThreatHubUIProvider, useThreatHubUI } from "@/hooks/use-threat-hub-ui"
 import { useThreats } from "@/hooks/use-threats"
+import { hasPlatformAccess, useSubscriptionModuleAccess, type PlatformKey } from "@/hooks/use-subscription-module-access"
 import { resolveCubeSightDateRange, type CubeSightDateFilterMode } from "@/lib/cubesight-timeline"
 import { cn, fetchWithAuth } from "@/lib/utils"
 
@@ -58,12 +59,15 @@ type ProductCard = {
   title: string
   subtitle: string
   href?: string
+  platform: PlatformKey
   icon: LucideIcon
   iconTone: string
   metricLabel: string
   metricValue: string
   status: Status
   comingSoon?: boolean
+  locked?: boolean
+  accessLoading?: boolean
   supportingMetrics: Array<{
     label: string
     value: string
@@ -74,6 +78,7 @@ type AttentionCard = {
   title: string
   description: string
   href: string
+  platform: PlatformKey
   icon: LucideIcon
   value: string
   details?: Array<{
@@ -82,6 +87,8 @@ type AttentionCard = {
   }>
   tone: string
   status: Status
+  locked?: boolean
+  accessLoading?: boolean
 }
 
 const DAY_MS = 24 * 60 * 60 * 1000
@@ -374,9 +381,10 @@ function StatusBadge({ status, liveLabel = "Live" }: { status: Status; liveLabel
 
 function ProductMetricCard({ card }: { card: ProductCard }) {
   const Icon = card.icon
+  const isLocked = Boolean(card.locked || card.comingSoon)
   const cardClassName = cn(
     "landing-product-card group/product relative flex min-h-[292px] overflow-hidden rounded-[1.75rem] border border-white/10 bg-card/85 p-5 text-card-foreground shadow-[0_24px_80px_-56px_rgba(124,92,255,0.75)] backdrop-blur-xl transition duration-300 2xl:p-6",
-    card.comingSoon
+    isLocked
       ? "cursor-not-allowed opacity-90"
       : "hover:border-primary/35 hover:bg-card/95 hover:shadow-[0_28px_90px_-52px_rgba(124,92,255,0.95)]",
   )
@@ -396,27 +404,31 @@ function ProductMetricCard({ card }: { card: ProductCard }) {
               <p className="mt-1 text-xs text-muted-foreground">{card.subtitle}</p>
             </div>
           </div>
-          {card.comingSoon ? (
-            <span className="rounded-full border border-primary/20 bg-primary/10 px-2.5 py-1 text-[11px] font-semibold text-primary">
-              Privileged
+          {isLocked ? (
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-primary/20 bg-primary/10 px-2.5 py-1 text-[11px] font-semibold text-primary">
+              {card.accessLoading ? <Loader2 className="h-3 w-3 animate-spin" /> : <Lock className="h-3 w-3" />}
+              {card.accessLoading ? "Checking" : "Locked"}
             </span>
           ) : (
             <StatusBadge status={card.status} />
           )}
         </div>
 
-        {card.comingSoon ? (
-          <div className="mt-auto rounded-2xl border border-border/70 bg-background/35 p-4 text-sm text-muted-foreground">
-            <div className="flex items-center gap-3">
-              <span className="flex h-10 w-10 items-center justify-center rounded-xl border border-primary/20 bg-primary/10 text-primary">
-                <Lock className="h-4 w-4" />
-              </span>
-              <div>
-                <p className="font-semibold text-foreground">Access controlled</p>
-                <p className="mt-1 text-xs leading-5 text-muted-foreground">Available for privileged visibility workflows.</p>
-              </div>
-            </div>
-          </div>
+        {isLocked ? (
+          <>
+            <div className="mt-6 flex-1" />
+            <span
+              className="group/locked-button relative mt-5 flex w-full cursor-not-allowed items-center justify-center rounded-2xl border border-primary/15 bg-primary/20 px-4 py-3 text-primary/70"
+              title={card.accessLoading ? "Checking access" : "Not part of your subscription"}
+            >
+              {card.accessLoading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Lock className="h-4 w-4" />}
+              {!card.accessLoading ? (
+                <span className="pointer-events-none absolute bottom-full left-1/2 mb-2 -translate-x-1/2 whitespace-nowrap rounded-lg border border-primary/20 bg-popover px-2.5 py-1 text-[11px] font-medium text-popover-foreground opacity-0 shadow-lg transition group-hover/locked-button:opacity-100">
+                  Not part of your subscription
+                </span>
+              ) : null}
+            </span>
+          </>
         ) : card.status === "loading" ? (
           <BoxLoader className="min-h-[210px]" />
         ) : (
@@ -438,9 +450,11 @@ function ProductMetricCard({ card }: { card: ProductCard }) {
               ))}
             </div>
 
-            <span className="mt-5 flex w-full items-center justify-center gap-2 rounded-2xl border border-primary/25 bg-primary px-4 py-3 text-sm font-semibold text-primary-foreground shadow-[0_18px_40px_-24px_hsl(var(--primary))] transition duration-300 group-hover/product:-translate-y-0.5 group-hover/product:bg-primary/90 group-hover/product:shadow-[0_22px_48px_-24px_hsl(var(--primary))] group-active/product:translate-y-0">
-              Open Product
-              <ArrowRight className="h-4 w-4 transition group-hover/product:translate-x-1" />
+            <span className="mt-auto pt-5">
+              <span className="flex w-full items-center justify-center gap-2 rounded-2xl border border-primary/25 bg-primary px-4 py-3 text-sm font-semibold text-primary-foreground shadow-[0_18px_40px_-24px_hsl(var(--primary))] transition duration-300 group-hover/product:-translate-y-0.5 group-hover/product:bg-primary/90 group-hover/product:shadow-[0_22px_48px_-24px_hsl(var(--primary))] group-active/product:translate-y-0">
+                Open Product
+                <ArrowRight className="h-4 w-4 transition group-hover/product:translate-x-1" />
+              </span>
             </span>
           </>
         )}
@@ -448,7 +462,7 @@ function ProductMetricCard({ card }: { card: ProductCard }) {
     </>
   )
 
-  if (card.comingSoon || !card.href) {
+  if (isLocked || !card.href) {
     return (
       <div className={cardClassName} aria-disabled="true">
         {content}
@@ -649,44 +663,91 @@ function HeroPanel() {
 
 function AttentionRequiredCard({ card }: { card: AttentionCard }) {
   const Icon = card.icon
-
-  return (
-    <Link
-      href={card.href}
-      className="group relative overflow-hidden rounded-2xl border border-border bg-card p-5 text-card-foreground shadow-sm transition duration-300 hover:-translate-y-1 hover:border-primary/30 hover:bg-accent/20"
-    >
+  const content = (
+    <>
       <div className="mb-4 flex justify-end">
-        <StatusBadge status={card.status} />
-      </div>
-      {card.status === "loading" ? (
-        <BoxLoader className="min-h-[150px]" />
-      ) : (
-        <div className="flex items-start gap-4">
-          <span className={cn("flex h-[52px] w-[52px] shrink-0 items-center justify-center rounded-full border shadow-xl", card.tone)}>
-            <Icon className="h-6 w-6" />
+        {card.locked ? (
+          <span className="inline-flex items-center gap-1.5 rounded-full border border-primary/20 bg-primary/10 px-2 py-0.5 text-[11px] font-medium text-primary">
+            {card.accessLoading ? <Loader2 className="h-3 w-3 animate-spin" /> : <Lock className="h-3 w-3" />}
+            {card.accessLoading ? "Checking" : "Locked"}
           </span>
-          <div className="min-w-0">
-            <h3 className="text-sm font-semibold text-foreground">{card.title}</h3>
-            <p className="mt-1 text-3xl font-semibold leading-none text-current">{card.value}</p>
-            <p className="mt-2 text-xs leading-5 text-muted-foreground">{card.description}</p>
-            {card.details && card.details.length > 0 ? (
-              <div className="mt-4 grid grid-cols-3 gap-x-4 gap-y-2">
-                {card.details.map((detail) => (
-                  <div key={detail.label} className="min-w-0">
-                    <p className="truncate text-[10px] font-medium uppercase tracking-wide text-muted-foreground">{detail.label}</p>
-                    <p className="mt-1 text-sm font-semibold text-foreground">{detail.value}</p>
-                  </div>
-                ))}
-              </div>
-            ) : null}
+        ) : (
+          <StatusBadge status={card.status} />
+        )}
+      </div>
+      {card.locked ? (
+        <div className="pointer-events-none min-h-[150px] opacity-60 blur-[3px]">
+          <div className="flex items-start gap-4">
+            <span className={cn("flex h-[52px] w-[52px] shrink-0 items-center justify-center rounded-full border shadow-xl", card.tone)}>
+              <Icon className="h-6 w-6" />
+            </span>
+            <div className="min-w-0 flex-1">
+              <h3 className="text-sm font-semibold text-foreground">{card.title}</h3>
+              <div className="mt-4 h-8 w-24 rounded-xl bg-primary/10" />
+              <div className="mt-3 h-3 w-full max-w-[180px] rounded-full bg-muted/70" />
+            </div>
+          </div>
+          <div className="mt-5 flex items-center justify-between border-t border-border pt-3 text-xs text-primary">
+            <span className="h-3 w-16 rounded-full bg-primary/20 text-transparent">Locked</span>
+            <span className="h-4 w-4 rounded-full bg-primary/20" />
+          </div>
+        </div>
+      ) : (
+        <div>
+          {card.status === "loading" ? (
+          <BoxLoader className="min-h-[150px]" />
+        ) : (
+          <div className="flex items-start gap-4">
+            <span className={cn("flex h-[52px] w-[52px] shrink-0 items-center justify-center rounded-full border shadow-xl", card.tone)}>
+              <Icon className="h-6 w-6" />
+            </span>
+            <div className="min-w-0">
+              <h3 className="text-sm font-semibold text-foreground">{card.title}</h3>
+              <p className="mt-1 text-3xl font-semibold leading-none text-current">{card.value}</p>
+              <p className="mt-2 text-xs leading-5 text-muted-foreground">{card.description}</p>
+              {card.details && card.details.length > 0 ? (
+                <div className="mt-4 grid grid-cols-3 gap-x-4 gap-y-2">
+                  {card.details.map((detail) => (
+                    <div key={detail.label} className="min-w-0">
+                      <p className="truncate text-[10px] font-medium uppercase tracking-wide text-muted-foreground">{detail.label}</p>
+                      <p className="mt-1 text-sm font-semibold text-foreground">{detail.value}</p>
+                    </div>
+                  ))}
+                </div>
+              ) : null}
+            </div>
+          </div>
+          )}
+
+          <div className="mt-5 flex items-center justify-between border-t border-border pt-3 text-xs text-primary">
+            <span>View details</span>
+            <ArrowRight className="h-4 w-4 transition group-hover:translate-x-1" />
           </div>
         </div>
       )}
+      {card.locked ? (
+        <div className="absolute inset-0 z-10 flex items-center justify-center rounded-2xl bg-background/35 backdrop-blur-[3px]">
+          <span className="flex h-12 w-12 items-center justify-center rounded-2xl border border-primary/20 bg-primary/10 text-primary shadow-[0_18px_40px_-28px_hsl(var(--primary))]">
+            {card.accessLoading ? <Loader2 className="h-5 w-5 animate-spin" /> : <Lock className="h-5 w-5" />}
+          </span>
+        </div>
+      ) : null}
+    </>
+  )
+  const className =
+    "group relative overflow-hidden rounded-2xl border border-border bg-card p-5 text-card-foreground shadow-sm transition duration-300 hover:border-primary/30 hover:bg-accent/20"
 
-      <div className="mt-5 flex items-center justify-between border-t border-border pt-3 text-xs text-primary">
-        <span>View details</span>
-        <ArrowRight className="h-4 w-4 transition group-hover:translate-x-1" />
+  if (card.locked) {
+    return (
+      <div className={cn(className, "cursor-not-allowed")} aria-disabled="true">
+        {content}
       </div>
+    )
+  }
+
+  return (
+    <Link href={card.href} className={className}>
+      {content}
     </Link>
   )
 }
@@ -718,12 +779,16 @@ function OperationalGroup({
   badge,
   children,
   className,
+  locked = false,
+  accessLoading = false,
 }: {
   number: string
   title: string
   badge: string
   children: ReactNode
   className?: string
+  locked?: boolean
+  accessLoading?: boolean
 }) {
   return (
     <div
@@ -740,11 +805,27 @@ function OperationalGroup({
           </span>
           <h3 className="truncate text-base font-semibold text-foreground 2xl:text-lg">{title}</h3>
         </div>
-        <span className="hidden max-w-[132px] shrink-0 truncate rounded-lg border border-primary/15 bg-primary/10 px-2.5 py-1 text-[11px] leading-tight text-primary sm:inline-block 2xl:max-w-[190px]">
-          {badge}
-        </span>
+        {locked ? (
+          <span className="hidden max-w-[132px] shrink-0 items-center gap-1.5 truncate rounded-lg border border-primary/15 bg-primary/10 px-2.5 py-1 text-[11px] leading-tight text-primary sm:inline-flex 2xl:max-w-[190px]">
+            {accessLoading ? <Loader2 className="h-3 w-3 animate-spin" /> : <Lock className="h-3 w-3" />}
+            {accessLoading ? "Checking" : "Locked"}
+          </span>
+        ) : (
+          <span className="hidden max-w-[132px] shrink-0 truncate rounded-lg border border-primary/15 bg-primary/10 px-2.5 py-1 text-[11px] leading-tight text-primary sm:inline-block 2xl:max-w-[190px]">
+            {badge}
+          </span>
+        )}
       </div>
-      <div className="relative flex flex-1 flex-col">{children}</div>
+      <div className={cn("relative flex flex-1 flex-col", locked && "locked-chart-preview pointer-events-none opacity-70 blur-[3px]")}>
+        {children}
+      </div>
+      {locked ? (
+        <div className="absolute inset-0 z-20 flex items-center justify-center rounded-2xl bg-background/35 backdrop-blur-[3px]">
+          <span className="flex h-14 w-14 items-center justify-center rounded-2xl border border-primary/20 bg-primary/10 text-primary shadow-[0_18px_40px_-28px_hsl(var(--primary))]">
+            {accessLoading ? <Loader2 className="h-5 w-5 animate-spin" /> : <Lock className="h-5 w-5" />}
+          </span>
+        </div>
+      ) : null}
     </div>
   )
 }
@@ -1234,7 +1315,15 @@ function DashboardContent() {
   const [landscapeLoading, setLandscapeLoading] = useState(true)
   const [landscapeError, setLandscapeError] = useState<string | null>(null)
   const [showMoreProducts, setShowMoreProducts] = useState(false)
+  const { allowedByProduct, isLoading: productAccessLoading } = useSubscriptionModuleAccess()
 
+  const resolveProductAccess = useCallback(
+    (platform: PlatformKey) => ({
+      locked: productAccessLoading || !hasPlatformAccess(allowedByProduct, platform),
+      accessLoading: productAccessLoading,
+    }),
+    [allowedByProduct, productAccessLoading],
+  )
   const loadLandscape = useCallback(async (options: { signal?: AbortSignal } = {}) => {
     setLandscapeLoading(true)
     setLandscapeError(null)
@@ -1300,11 +1389,13 @@ function DashboardContent() {
       title: "CubeSight",
       subtitle: "Attack surface management",
       href: "/cubesight/dashboard",
+      platform: "EASM",
       icon: Eye,
       iconTone: "border-primary/20 bg-primary/15 text-primary",
       metricLabel: "Total Assets",
       metricValue: formatNumber(totalAssets),
       status: dashboardStatus,
+      ...resolveProductAccess("EASM"),
       supportingMetrics: [
         { label: "Domains", value: formatNumber(assetCounts.domains) },
         { label: "Hostnames", value: formatNumber(assetCounts.hosts) },
@@ -1316,11 +1407,13 @@ function DashboardContent() {
       title: "CubeX",
       subtitle: "Extended detection & response",
       href: "/cubex",
+      platform: "DRP",
       icon: Shield,
       iconTone: "border-primary/20 bg-primary/15 text-primary",
       metricLabel: "Total Incidents",
       metricValue: formatNumber(cubexDashboardIncidents.length),
       status: cubexStatus,
+      ...resolveProductAccess("DRP"),
       supportingMetrics: [
         { label: "Total Incidents", value: formatNumber(cubexDashboardIncidents.length) },
         { label: "Awaiting Feedback", value: formatNumber(awaitingFeedbackIncidents.length) },
@@ -1332,11 +1425,13 @@ function DashboardContent() {
       title: "CubeIntel",
       subtitle: "Threat intelligence",
       href: "/cubeintel",
+      platform: "CUBEINTEL",
       icon: Database,
       iconTone: "border-primary/20 bg-primary/15 text-primary",
       metricLabel: "Total Threat Claims",
       metricValue: formatNumber(totalThreatClaims),
       status: landscapeStatus,
+      ...resolveProductAccess("CUBEINTEL"),
       supportingMetrics: [
         { label: "Industries", value: formatNumber(landscapeData?.topIndustries.length ?? 0) },
         { label: "Attack Types", value: formatNumber(landscapeData?.attackTypeDistribution.length ?? 0) },
@@ -1347,55 +1442,74 @@ function DashboardContent() {
     {
       title: "CubeVISION",
       subtitle: "Security visibility and executive insights",
+      href: "/cubevision/dashboard",
+      platform: "CUBEVISION",
       icon: Sparkles,
       iconTone: "border-primary/20 bg-primary/15 text-primary",
-      metricLabel: "",
-      metricValue: "",
+      metricLabel: "Executive Console",
+      metricValue: "Ready",
       status: "empty",
-      comingSoon: true,
-      supportingMetrics: [],
+      ...resolveProductAccess("CUBEVISION"),
+      supportingMetrics: [
+        { label: "Visibility", value: "Unified" },
+        { label: "Collections", value: "Scoped" },
+        { label: "Insights", value: "Live" },
+        { label: "Access", value: "Enabled" },
+      ],
     },
   ]
-  const mainProductCards = productCards.filter((card) => card.title !== "CubeVISION")
+  const defaultProductCards = productCards.filter((card) => card.title !== "CubeVISION")
+  const hasHiddenProductCards = defaultProductCards.length < productCards.length
 
   const attentionCards: AttentionCard[] = [
     {
       title: "Critical Issues",
       description: "Immediate action required across your environment",
       href: "/cubesight/findings",
+      platform: "EASM",
       icon: AlertTriangle,
       value: formatNumber(criticalIssues),
       status: getStatus(dashboardLoading, dashboardError, criticalIssues > 0),
       tone: "border-destructive/25 bg-destructive/10 text-destructive shadow-destructive/20",
+      ...resolveProductAccess("EASM"),
     },
     {
       title: "Awaiting Feedback",
       description: "CubeX incidents waiting for feedback",
       href: "/cubex/threats-hub",
+      platform: "DRP",
       icon: ShieldCheck,
       value: formatNumber(awaitingFeedbackIncidents.length),
       status: getStatus(incidentsLoading, incidentsError, awaitingFeedbackIncidents.length > 0),
       tone: "border-primary/25 bg-primary/10 text-primary shadow-primary/20",
+      ...resolveProductAccess("DRP"),
     },
     {
       title: "New Leaks",
       description: "Infostealer exposure records",
       href: "/cubex/leaks",
+      platform: "DRP",
       icon: Database,
       value: formatNumber(infostealerTotal),
       status: leakStatus,
       tone: "border-primary/25 bg-primary/10 text-primary shadow-primary/20",
+      ...resolveProductAccess("DRP"),
     },
     {
       title: "Breach Records",
       description: "Breached credentials records found",
       href: "/cubex/leaks/breached-credentials",
+      platform: "DRP",
       icon: Database,
       value: formatNumber(breachedCredentialsTotal),
       status: getStatus(breachRecordCounts.isLoading, breachRecordCounts.error, breachedCredentialsTotal > 0),
       tone: "border-primary/25 bg-primary/10 text-primary shadow-primary/20",
+      ...resolveProductAccess("DRP"),
     },
   ]
+  const exposureChartAccess = resolveProductAccess("EASM")
+  const incidentChartAccess = resolveProductAccess("DRP")
+  const intelChartAccess = resolveProductAccess("CUBEINTEL")
 
   const severityChartRows: ChartRow[] = severityOrder.map((severity) => {
     const severityKey = severity === "Informational" ? "info" : severity.toLowerCase()
@@ -1467,21 +1581,23 @@ function DashboardContent() {
         <HeroPanel />
 
         <section className="space-y-3">
-          <div className="flex justify-end">
-            <MoreProductsButton
-              expanded={showMoreProducts}
-              onToggle={() => setShowMoreProducts((current) => !current)}
-            />
-          </div>
+          {hasHiddenProductCards ? (
+            <div className="flex justify-end">
+              <MoreProductsButton
+                expanded={showMoreProducts}
+                onToggle={() => setShowMoreProducts((current) => !current)}
+              />
+            </div>
+          ) : null}
           <div
             className={cn(
               "grid gap-3 overflow-x-auto pb-1",
-              showMoreProducts
+              (showMoreProducts || !hasHiddenProductCards)
                 ? "grid-cols-[repeat(4,minmax(220px,1fr))]"
                 : "grid-cols-[repeat(3,minmax(260px,1fr))]",
             )}
           >
-            {(showMoreProducts ? productCards : mainProductCards).map((card) => (
+            {(showMoreProducts ? productCards : defaultProductCards).map((card) => (
               <ProductMetricCard key={card.title} card={card} />
             ))}
           </div>
@@ -1493,10 +1609,12 @@ function DashboardContent() {
               <h2 className="text-xl font-semibold text-foreground">Attention Required</h2>
               <p className="mt-1 text-sm text-muted-foreground">Critical items across your security programs</p>
             </div>
-            <Link href="/cubesight/findings" className="hidden items-center gap-2 text-sm text-primary transition hover:text-primary/80 sm:flex">
-              View all
-              <ArrowRight className="h-4 w-4" />
-            </Link>
+            {!exposureChartAccess.locked ? (
+              <Link href="/cubesight/findings" className="hidden items-center gap-2 text-sm text-primary transition hover:text-primary/80 sm:flex">
+                View all
+                <ArrowRight className="h-4 w-4" />
+              </Link>
+            ) : null}
           </div>
 
           <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-4">
@@ -1518,7 +1636,13 @@ function DashboardContent() {
           </div>
 
           <div className="grid items-stretch gap-2.5 xl:grid-cols-[repeat(3,minmax(0,1fr))]">
-            <OperationalGroup number="1" title="Exposure & Issue Health" badge={severityMajorityBadge}>
+            <OperationalGroup
+              number="1"
+              title="Exposure & Issue Health"
+              badge={severityMajorityBadge}
+              locked={exposureChartAccess.locked}
+              accessLoading={exposureChartAccess.accessLoading}
+            >
               <div className="grid flex-1 grid-rows-2 gap-2.5">
                 <ChartPanel
                   label="A"
@@ -1541,7 +1665,13 @@ function DashboardContent() {
               </div>
             </OperationalGroup>
 
-            <OperationalGroup number="2" title="Incident & Leak Signals" badge="Live incidents and leak exposure">
+            <OperationalGroup
+              number="2"
+              title="Incident & Leak Signals"
+              badge="Live incidents and leak exposure"
+              locked={incidentChartAccess.locked}
+              accessLoading={incidentChartAccess.accessLoading}
+            >
               <div className="grid flex-1 grid-rows-2 gap-2.5">
                 <ChartPanel
                   label="A"
@@ -1562,7 +1692,13 @@ function DashboardContent() {
               </div>
             </OperationalGroup>
 
-            <OperationalGroup number="3" title="Attack & Sector Exposure" badge="Threat patterns and sector exposure">
+            <OperationalGroup
+              number="3"
+              title="Attack & Sector Exposure"
+              badge="Threat patterns and sector exposure"
+              locked={intelChartAccess.locked}
+              accessLoading={intelChartAccess.accessLoading}
+            >
               <div className="flex flex-1 flex-col gap-2.5">
                 <IntelMetricStack rows={intelMetricRows} loading={landscapeLoading} />
                 <div className="grid flex-1 grid-rows-2 gap-2.5">

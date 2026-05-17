@@ -179,6 +179,15 @@ html {
   border-color: rgba(124, 92, 255, 0.36) !important;
 }
 
+.locked-chart-preview :is(h4, p, span) {
+  color: transparent !important;
+  text-shadow: 0 0 10px color-mix(in oklch, var(--foreground) 45%, transparent);
+}
+
+.locked-chart-preview svg text {
+  fill: transparent !important;
+}
+
 .cyber-cube {
   --background: #221a3d;
   --foreground: #f4efff;
