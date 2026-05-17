@@ -30,7 +30,7 @@ const POPOVER_MAX_ITEMS = 15
 const POPOVER_FETCH_LIMIT = 50
 const NOTIFICATIONS_PAGE_INBOX_TAB = "/global-settings/notifications?tab=inbox"
 
-export function NotificationInboxPopover() {
+export function NotificationInboxPopover({ triggerClassName }: { triggerClassName?: string } = {}) {
   const dispatch = useAppDispatch()
   const { refetch: refetchInbox } = useNotificationInbox({
     limit: POPOVER_FETCH_LIMIT,
@@ -74,7 +74,7 @@ export function NotificationInboxPopover() {
         <Button
           variant="ghost"
           size="icon"
-          className="relative h-8 w-8 shrink-0"
+          className={cn("relative h-8 w-8 shrink-0", triggerClassName)}
           aria-label={displayUnreadCount > 0 ? `${displayUnreadCount} unread notifications` : "Notifications"}
         >
           <Bell className="h-4 w-4" />
