@@ -95,6 +95,7 @@ type ProfileMenuProps = {
   hideGlobalSettings?: boolean
   /** Adds “Switch organization” to the profile menu and opens the org picker dialog. */
   organizationSwitcher?: ProfileOrganizationSwitcher
+  triggerClassName?: string
 }
 
 export function ProfileMenu({
@@ -102,6 +103,7 @@ export function ProfileMenu({
   triggerVariant = "avatar",
   hideGlobalSettings = false,
   organizationSwitcher,
+  triggerClassName,
 }: ProfileMenuProps) {
   const { theme, setTheme } = useTheme()
   const { logout, user } = useAuth()
@@ -159,13 +161,14 @@ export function ProfileMenu({
         <DropdownMenuTrigger asChild>
           <button
             type="button"
-            className={
+            className={cn(
               triggerVariant === "full"
-                ? "flex min-w-[132px] sm:min-w-[160px] items-center justify-between gap-2.5 rounded-full border border-border/50 bg-secondary py-0.5 pl-4 pr-2.5 sm:pr-3.5 transition-colors hover:bg-accent/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                ? "flex min-w-[132px] items-center justify-between gap-2.5 rounded-full border border-border/50 bg-secondary py-0.5 pl-4 pr-2.5 transition-colors hover:bg-accent/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:min-w-[160px] sm:pr-3.5"
                 : organizationSwitcher
-                  ? "flex max-w-[220px] sm:max-w-[260px] items-center gap-2 rounded-xl border border-border bg-card/90 py-1 pl-1.5 pr-2 ring-1 ring-border/60 transition-colors hover:bg-accent/50 hover:ring-primary/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:pr-2.5"
-                  : "rounded-full border border-border bg-card/90 ring-1 ring-border/60 transition-colors hover:bg-accent/50 hover:ring-primary/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            }
+                  ? "flex max-w-[220px] items-center gap-2 rounded-xl border border-border bg-card/90 py-1 pl-1.5 pr-2 ring-1 ring-border/60 transition-colors hover:bg-accent/50 hover:ring-primary/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:max-w-[260px] sm:pr-2.5"
+                  : "rounded-full border border-border bg-card/90 ring-1 ring-border/60 transition-colors hover:bg-accent/50 hover:ring-primary/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+              triggerClassName,
+            )}
             aria-label="Open profile menu"
           >
             <Avatar className={triggerVariant === "full" ? "size-7 shrink-0" : "size-8 shrink-0"}>
