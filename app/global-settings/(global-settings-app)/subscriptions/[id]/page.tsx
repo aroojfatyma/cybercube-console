@@ -1294,7 +1294,7 @@ export default function SubscriptionDetailPage({ params }: { params: Promise<{ i
                       >
                         <p className="text-sm font-medium text-foreground capitalize">{typeLabel}</p>
                         <p className="mt-3 text-2xl font-bold tabular-nums text-foreground">
-                          {unlimited ? "Unlimited" : remaining}
+                          {unlimited ? 0 : remaining}
                           <span className="text-sm font-normal text-muted-foreground ml-1">remaining</span>
                         </p>
                         <div className="mt-2 flex items-center justify-between text-xs text-muted-foreground">

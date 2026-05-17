@@ -17,6 +17,11 @@ export type CreditRowSummary = {
   unlimited: boolean
 }
 
+export type CreditBalanceFetchResult = {
+  summary: CreditRowSummary | null
+  error?: string
+}
+
 function subscriptionRowsFromResponse(res: unknown): Array<{ id?: number | string }> {
   const data = (res as { data?: unknown }).data
   return Array.isArray(data) ? (data as Array<{ id?: number | string }>) : []
@@ -69,6 +74,32 @@ export function normalizeSubscriptionCreditRow(row: MeSubscriptionCreditBalanceR
  * Omit `platform` to match Threats Hub (`loadHubTakedownCredits`): plain balances URL, no `?platform=`.
  * Pass `platform` when the caller wants the query string (e.g. org-scoped flows that expect it).
  */
+/**
+ * Credits for the active subscription linked to `organizationNumericId` (drp-be org-scoped balances).
+ */
+export async function fetchCreditSummaryForOrganization(
+  organizationNumericId: number,
+  creditTypeSnake: string,
+  platform: "DRP" | "EASM" = "DRP",
+): Promise<CreditBalanceFetchResult> {
+  const want = creditTypeSnake.trim().toLowerCase()
+  if (!Number.isInteger(organizationNumericId) || organizationNumericId < 1) {
+    return { summary: null }
+  }
+  const qs = `?platform=${encodeURIComponent(platform)}`
+  const balRes = await apiClient.get<MeSubscriptionCreditBalanceRow[]>(
+    `/subscriptions/organizations/${organizationNumericId}/credits/balances${qs}`,
+  )
+  const apiError = (balRes as { error?: string }).error
+  if (apiError) {
+    return { summary: null, error: apiError }
+  }
+  const balances = balancesFromResponse(balRes)
+  const hit = balances.find((b) => balancesMatchCreditType(b.creditType ?? "", want))
+  if (hit != null) return { summary: normalizeSubscriptionCreditRow(hit) }
+  return { summary: null }
+}
+
 export async function fetchCreditSummaryFromMeSubscriptions(
   creditTypeSnake: string,
   platform?: "DRP" | "EASM",
@@ -90,6 +121,12 @@ export async function fetchCreditSummaryFromMeSubscriptions(
     if (hit != null) return normalizeSubscriptionCreditRow(hit)
   }
   return null
+}
+
+/** Remaining count for UI (unlimited subscriptions show as 0). */
+export function creditDisplayRemaining(summary: CreditRowSummary | null | undefined): number {
+  if (!summary || summary.unlimited) return 0
+  return Math.max(0, summary.remaining)
 }
 
 /** Optimistic decrement for increment-type rows; unlimited rows are unchanged. */

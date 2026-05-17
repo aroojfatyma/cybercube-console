@@ -75,7 +75,8 @@ import {
 import { useOrganizations } from "@/hooks/use-organizations"
 import { apiClient } from "@/lib/api-client"
 import { extractArrayData } from "@/lib/api-utils"
-import { isCreditLimitError, isOrgSubscriptionCreditError } from "@/lib/credit-constants"
+import { formatCreditErrorMessage, isCreditLimitError, isOrgSubscriptionCreditError } from "@/lib/credit-constants"
+import { notifyCreditError } from "@/lib/credit-error-toast"
 import { getIncidentTypeDescription } from "@/lib/incident-type-descriptions"
 import { formatPlatformSourceLabel, getPlatformSourceTheme, normalizePlatformSource } from "@/lib/platform-source"
 import { cn, fetchWithAuth } from "@/lib/utils"
@@ -954,16 +955,19 @@ export default function CubeVisionBrandPage() {
 
       if (response.error) {
         const isCreditLimit = isCreditLimitError(response.error)
-        const isOrgSub = isOrgSubscriptionCreditError(response.error)
         const message = isCreditLimit
           ? "No takedown credits remaining for this organization’s subscription. Contact your administrator to request more."
-          : response.error
+          : isOrgSubscriptionCreditError(response.error)
+            ? formatCreditErrorMessage(response.error)
+            : response.error
         setTakedownRequestError(message)
-        toast({
-          title: isCreditLimit ? "No takedown credits" : isOrgSub ? "Subscription billing" : "Error",
-          description: message,
-          variant: "destructive",
-        })
+        if (!notifyCreditError(response.error)) {
+          toast({
+            title: "Error",
+            description: message,
+            variant: "destructive",
+          })
+        }
         return
       }
 
@@ -980,11 +984,13 @@ export default function CubeVisionBrandPage() {
         ? "You have no takedown credits remaining. Contact your administrator to request more."
         : message
       setTakedownRequestError(description)
-      toast({
-        title: isCreditLimit ? "No takedown credits" : "Error",
-        description,
-        variant: "destructive",
-      })
+      if (!notifyCreditError(message)) {
+        toast({
+          title: isCreditLimit ? "No takedown credits" : "Error",
+          description,
+          variant: "destructive",
+        })
+      }
     } finally {
       setIsRequestingTakedown(false)
     }

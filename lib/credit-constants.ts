@@ -8,9 +8,14 @@
  * - Enforcement: action blocked if no credits remain
  * - User feedback: clear inline message when limit is reached
  *
- * Org-scoped actions (internal and client users): the backend resolves the single active
- * subscription that covers the selected organization for the relevant product line (DRP / EASM),
- * then checks and debits credits on that subscription—not a user-level pool.
+ * Org-scoped actions: the backend resolves the single active subscription that covers the
+ * organization for the relevant product line (DRP / EASM), then checks and debits credits on
+ * that subscription—not a user-level pool.
+ *
+ * Internal users (console): balances and pre-checks use GET
+ * `/subscriptions/organizations/:organizationId/credits/balances`. When the header has all orgs
+ * or multiple orgs selected, the UI prompts to pick one organization before credit actions.
+ * Client users continue to use `/auth/me/subscriptions` for display.
  */
 
 /** Display label for "X / Y [label] used" (e.g. "takedowns", "user seats") */
@@ -28,12 +33,15 @@ export const CREDIT_TYPE_LABELS: Record<string, string> = {
 
 /** Partial API messages when no / ambiguous subscription covers the org (DRP/EASM billing) */
 export const ORG_SUBSCRIPTION_CREDIT_HINTS = [
-  'No active subscription',
+  'No subscription',
   'Credits cannot be billed',
-  'Multiple active subscriptions',
+  'Multiple subscriptions',
   'configure exactly one',
+  'Multiple active subscriptions',
   'not linked to an organization',
   "organization's subscription",
+  'No subscription is linked',
+  'No subscription covers',
 ] as const
 
 /** Known limit-reached messages from API (for consistent user feedback) */
@@ -68,9 +76,53 @@ export function isCreditLimitError(message: string | undefined): boolean {
   return Object.keys(CREDIT_LIMIT_MESSAGES).some((msg) => trimmed === msg || trimmed.endsWith(msg))
 }
 
+/** Credit limit or org subscription billing errors (for toasts and inline handling). */
+export function isCreditRelatedError(message: string | undefined): boolean {
+  return isCreditLimitError(message) || isOrgSubscriptionCreditError(message)
+}
+
 /** Subscription resolution / org billing errors from drp-be (403/400) */
 export function isOrgSubscriptionCreditError(message: string | undefined): boolean {
   if (!message || typeof message !== 'string') return false
   const t = message.trim()
   return ORG_SUBSCRIPTION_CREDIT_HINTS.some((h) => t.includes(h))
+}
+
+/** User-facing copy for org ↔ subscription billing errors from the API. */
+export function formatCreditErrorMessage(
+  message: string | undefined,
+  options?: { organizationName?: string | null },
+): string {
+  if (!message || typeof message !== 'string') return 'Credit action could not be completed.'
+  const t = message.trim()
+  const orgLabel = options?.organizationName?.trim()
+
+  const notLinkedMessage = orgLabel
+    ? `${orgLabel} is not linked to any subscription.`
+    : 'The selected organization is not linked to any subscription.'
+
+  if (
+    (t.includes('No subscription') || t.includes('No active subscription')) &&
+    (t.includes('covers this organization') ||
+      t.includes('linked to this organization') ||
+      t.includes('cannot be billed'))
+  ) {
+    return notLinkedMessage
+  }
+
+  if (t.includes('No subscription is linked to this organization')) {
+    return notLinkedMessage
+  }
+
+  if (t.includes('No subscription covers this organization')) {
+    return notLinkedMessage
+  }
+
+  if (t.includes('Multiple subscriptions') && t.toLowerCase().includes('cover')) {
+    return orgLabel
+      ? `Multiple subscriptions are linked to ${orgLabel}. Configure exactly one subscription for credit billing in Global Settings.`
+      : 'Multiple subscriptions are linked to the selected organization. Configure exactly one subscription for credit billing in Global Settings.'
+  }
+
+  return t
 }
