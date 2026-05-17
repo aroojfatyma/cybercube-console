@@ -40,10 +40,9 @@ import { useCubeSightUI } from "@/hooks/use-cubesight-ui"
 import { useCurrentUserProfile } from "@/hooks/use-current-user-profile"
 import { useOrganizations } from "@/hooks/use-organizations"
 import { apiClient } from "@/lib/api-client"
-import {
-  fetchCreditSummaryFromMeSubscriptions,
-  type CreditRowSummary,
-} from "@/lib/me-subscription-credits"
+import { useOrgScopedCredits } from "@/hooks/use-org-scoped-credits"
+import { creditDisplayRemaining } from "@/lib/me-subscription-credits"
+import { notifyCreditError } from "@/lib/credit-error-toast"
 import { buildCubeSightNumericOrgScope } from "@/lib/cubesight-org-scope"
 import type {
   TprmDashboardResponse,
@@ -170,8 +169,6 @@ export default function VendorRiskPage() {
   const [addVendorOpen, setAddVendorOpen] = useState(false)
   const [requestsOpen, setRequestsOpen] = useState(false)
   const [tierBusyId, setTierBusyId] = useState<number | null>(null)
-  const [tprmSessionCredit, setTprmSessionCredit] = useState<CreditRowSummary | null>(null)
-  const [tprmSessionCreditLoading, setTprmSessionCreditLoading] = useState(false)
 
   useEffect(() => {
     document.documentElement.classList.add('asset-stable-scroll')
@@ -251,27 +248,22 @@ export default function VendorRiskPage() {
     [hasHydratedSelectedOrganizations, selectionUnresolved, refreshData],
   )
 
-  const loadTprmSessionCredits = useCallback(async (options?: { silent?: boolean }) => {
-    const silent = options?.silent === true
-    if (!silent) setTprmSessionCreditLoading(true)
-    try {
-      const row = await fetchCreditSummaryFromMeSubscriptions("tprm_vendors")
-      setTprmSessionCredit(row)
-    } catch {
-      setTprmSessionCredit(null)
-    } finally {
-      if (!silent) setTprmSessionCreditLoading(false)
-    }
-  }, [])
+  const tprmCredits = useOrgScopedCredits({
+    isInternalUser,
+    enabled: hasHydratedSelectedOrganizations,
+    selectedOrganizations: selectedOrgIds,
+    organizations,
+    creditType: "tprm_vendors",
+    platform: "EASM",
+  })
+
+  const tprmSessionCredit = tprmCredits.creditSummary
+  const tprmSessionCreditLoading = tprmCredits.creditLoading
 
   const refreshAfterTprmMutation = useCallback(() => {
     void refreshData({ background: true })
-    void loadTprmSessionCredits({ silent: true })
-  }, [refreshData, loadTprmSessionCredits])
-
-  useEffect(() => {
-    void loadTprmSessionCredits()
-  }, [loadTprmSessionCredits])
+    void tprmCredits.reloadCredits({ silent: true })
+  }, [refreshData, tprmCredits])
 
   const handleAddVendorModalSuccess = useCallback(() => {
     refreshAfterTprmMutation()
@@ -322,7 +314,9 @@ export default function VendorRiskPage() {
     const res = await apiClient.updateTprmVendorRiskTier(id, tier)
     setTierBusyId(null)
     if (res.error) {
-      toast.error(res.error)
+      if (!notifyCreditError(res.error)) {
+        toast.error(res.error, { duration: 3000 })
+      }
       return
     }
     toast.success('Risk tier updated', { id: 'vendor-risk-tier' })
@@ -429,34 +423,32 @@ export default function VendorRiskPage() {
                         </span>
                       )}
                     </div>
-                    {(tprmSessionCreditLoading || tprmSessionCredit != null) && (
+                    {(isInternalUser || isClientUser) && (tprmSessionCreditLoading || tprmSessionCredit != null || tprmCredits.needsHeaderOrgPick) ? (
                       <span
                         className="shrink-0 text-xs text-muted-foreground tabular-nums whitespace-nowrap"
                         aria-live="polite"
                       >
                         {tprmSessionCreditLoading ? (
                           "TPRM vendor slots…"
-                        ) : tprmSessionCredit == null ? null : tprmSessionCredit.unlimited ? (
-                          <>
-                            TPRM vendor slots remaining:{" "}
-                            <span className="font-medium text-foreground">Unlimited</span>
-                          </>
-                        ) : (
+                        ) : tprmCredits.needsHeaderOrgPick && tprmCredits.billingOrgNumericId == null ? (
+                          "Select one organization for TPRM vendor slots"
+                        ) : tprmSessionCredit == null ? null : (
                           <>
                             TPRM vendor slots remaining:{" "}
                             <span
                               className={
-                                tprmSessionCredit.remaining <= 0
+                                creditDisplayRemaining(tprmSessionCredit) <= 0 &&
+                                !tprmSessionCredit.unlimited
                                   ? "font-medium text-destructive"
                                   : "font-medium text-foreground"
                               }
                             >
-                              {tprmSessionCredit.remaining}
+                              {creditDisplayRemaining(tprmSessionCredit)}
                             </span>
                           </>
                         )}
                       </span>
-                    )}
+                    ) : null}
                   </div>
                 </div>
                 <div className="flex shrink-0 flex-wrap items-center gap-2 lg:pt-1">
@@ -472,7 +464,18 @@ export default function VendorRiskPage() {
                     Requests
                   </Button>
                   {canOpenAddVendor && (
-                    <Button type="button" size="sm" className="gap-2 shadow-sm" onClick={() => setAddVendorOpen(true)}>
+                    <Button
+                      type="button"
+                      size="sm"
+                      className="gap-2 shadow-sm"
+                      onClick={async () => {
+                        if (isInternalUser) {
+                          const billingOrg = await tprmCredits.ensureBillingOrg()
+                          if (billingOrg == null) return
+                        }
+                        setAddVendorOpen(true)
+                      }}
+                    >
                       <Plus className="h-4 w-4" />
                       Add vendor
                     </Button>
@@ -812,9 +815,14 @@ export default function VendorRiskPage() {
               <ComplianceAddVendorModal
                 open={addVendorOpen}
                 onOpenChange={setAddVendorOpen}
-                clientOrganizationId={addVendorInitialOrgNumericId}
+                clientOrganizationId={
+                  isInternalUser && tprmCredits.billingOrgNumericId != null
+                    ? tprmCredits.billingOrgNumericId
+                    : addVendorInitialOrgNumericId
+                }
                 showOrganizationPicker={shouldShowVendorOrgPicker}
                 organizationPickerOptions={organizationsForVendorModal}
+                isInternalUser={isInternalUser}
                 onSuccess={handleAddVendorModalSuccess}
               />
             )}
@@ -826,6 +834,7 @@ export default function VendorRiskPage() {
               isInternalUser={isInternalUser}
               onChanged={refreshAfterTprmMutation}
             />
+            {tprmCredits.creditBillingOrgDialog}
           </div>
         </main>
       </div>

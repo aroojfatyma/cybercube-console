@@ -4,7 +4,10 @@ import { useCallback, useEffect, useMemo, useState } from "react"
 import { useOrganizations } from "@/hooks/use-organizations"
 import { useThreatHubUI } from "@/hooks/use-threat-hub-ui"
 import { apiClient } from "@/lib/api-client"
-import { fetchCreditSummaryFromMeSubscriptions } from "@/lib/me-subscription-credits"
+import { isInternalStaffUserType } from "@/lib/internal-credit-billing"
+import { useOrgScopedCredits } from "@/hooks/use-org-scoped-credits"
+import { creditDisplayRemaining } from "@/lib/me-subscription-credits"
+import { notifyCreditError } from "@/lib/credit-error-toast"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
@@ -833,6 +836,16 @@ function getApiError(res: { error?: string }): string {
   return (res as { error?: string }).error ?? "Something went wrong"
 }
 
+function toastApiError(
+  res: { error?: string },
+  title: string,
+  options?: { organizationName?: string | null },
+) {
+  const msg = getApiError(res)
+  if (notifyCreditError(msg, options)) return
+  toast({ title, description: msg, variant: "destructive" })
+}
+
 export default function IdentifiersPage() {
   const { toast } = useToast()
   const { organizations, selectedOrganizationId } = useOrganizations()
@@ -936,56 +949,6 @@ export default function IdentifiersPage() {
 
   const [profileUserType, setProfileUserType] = useState<string | null>(null)
   const [isProfileResolved, setIsProfileResolved] = useState(false)
-  const [vvipProfileBalance, setVvipProfileBalance] = useState<number | null>(null)
-  const [keywordCreditSummary, setKeywordCreditSummary] = useState<{
-    remaining: number
-    allocated: number
-    consumed: number
-    unlimited?: boolean
-  } | null>(null)
-  /** Same pattern as Threats Hub `hubTakedownCredits` / `loadHubTakedownCredits`. */
-  const [keywordCreditsLoading, setKeywordCreditsLoading] = useState(false)
-
-  const reloadClientSubscriptionCredits = useCallback(async () => {
-    // Match Threats Hub: wait until profile user type is known (`loadHubTakedownCredits` uses the same guard).
-    if (!isProfileResolved || profileUserType == null) return
-    const isClient = profileUserType.toLowerCase() === "client"
-    if (!isClient) {
-      setVvipProfileBalance(null)
-    }
-    setKeywordCreditsLoading(true)
-    try {
-      // Same resolution as Request takedown credits: `/auth/me/subscriptions` + `/subscriptions/:id/credits/balances` (no `?platform=`).
-      const keywordPromise = fetchCreditSummaryFromMeSubscriptions("cubex_keywords")
-      const vvipPromise = isClient
-        ? fetchCreditSummaryFromMeSubscriptions("vvip_profile")
-        : Promise.resolve(null)
-      const [vvipRow, keywordRow] = await Promise.all([vvipPromise, keywordPromise])
-      if (isClient) {
-        setVvipProfileBalance(
-          vvipRow == null ? null : vvipRow.unlimited ? Number.MAX_SAFE_INTEGER : vvipRow.remaining,
-        )
-      }
-      if (keywordRow == null) {
-        setKeywordCreditSummary(null)
-        return
-      }
-      const unlimited = keywordRow.unlimited === true
-      const remaining = unlimited ? Number.MAX_SAFE_INTEGER : Math.max(0, keywordRow.remaining)
-      setKeywordCreditSummary({
-        remaining,
-        allocated: Math.max(0, keywordRow.allocated),
-        consumed: Math.max(0, keywordRow.consumed),
-        unlimited,
-      })
-    } catch {
-      setVvipProfileBalance(null)
-      setKeywordCreditSummary(null)
-    } finally {
-      setKeywordCreditsLoading(false)
-    }
-  }, [profileUserType, isProfileResolved])
-
   useEffect(() => {
     let cancelled = false
     apiClient.get<{ userType?: string }>("/auth/profile")
@@ -999,17 +962,40 @@ export default function IdentifiersPage() {
       })
     return () => { cancelled = true }
   }, [])
-  useEffect(() => {
-    let cancelled = false
-    void (async () => {
-      await reloadClientSubscriptionCredits()
-      if (cancelled) return
-    })()
-    return () => { cancelled = true }
-  }, [reloadClientSubscriptionCredits])
 
-  const normalizedUserType = String(profileUserType ?? "").toLowerCase()
-  const isInternalUser = normalizedUserType === "internal" || normalizedUserType === "system"
+  const isInternalUser = isInternalStaffUserType(profileUserType)
+  const isClientUser = profileUserType != null && String(profileUserType).toLowerCase() === "client"
+
+  const keywordCredits = useOrgScopedCredits({
+    isInternalUser,
+    enabled: isProfileResolved,
+    selectedOrganizations,
+    organizations,
+    creditType: "cubex_keywords",
+    platform: "DRP",
+  })
+
+  const vvipCredits = useOrgScopedCredits({
+    isInternalUser,
+    enabled: isProfileResolved && (isInternalUser || isClientUser),
+    selectedOrganizations,
+    organizations,
+    creditType: "vvip_profile",
+    platform: "EASM",
+  })
+
+  const keywordCreditSummary = keywordCredits.creditSummary
+    ? {
+        remaining: creditDisplayRemaining(keywordCredits.creditSummary),
+        allocated: Math.max(0, keywordCredits.creditSummary.allocated),
+        consumed: Math.max(0, keywordCredits.creditSummary.consumed),
+        unlimited: keywordCredits.creditSummary.unlimited,
+      }
+    : null
+  const keywordCreditsLoading = keywordCredits.creditLoading
+
+  const vvipProfileBalance =
+    vvipCredits.creditSummary == null ? null : creditDisplayRemaining(vvipCredits.creditSummary)
 
   const orgIdsToFetch = useMemo(() => {
     if (selectedOrganizations.length > 0) {
@@ -1113,7 +1099,12 @@ export default function IdentifiersPage() {
   }, [fetchAllOrgs, isProfileResolved, orgIdsToFetch.join(",")])
 
   const canEditIdentifiers = isInternalUser
-  const canAddVvipProfile = isInternalUser || (vvipProfileBalance != null && vvipProfileBalance > 0)
+  const canAddVvipProfile =
+    isInternalUser || isClientUser
+      ? vvipCredits.needsHeaderOrgPick && vvipCredits.billingOrgNumericId == null
+        ? false
+        : vvipCredits.hasCredits || vvipCredits.creditSummary?.unlimited === true
+      : false
 
   // Get current section
   const currentSection = useMemo(
@@ -1158,7 +1149,12 @@ export default function IdentifiersPage() {
     (keywordCreditSummary.unlimited === true || keywordCreditSummary.remaining > 0)
   /** cubex_keywords applies only to Sentiment Analysis keywords; other sections are not capped by this pool. */
   const hasKeywordCreditsRemaining =
-    isInternalUser || !isSentimentAnalysis || hasSentimentKeywordPoolForClient
+    !isSentimentAnalysis ||
+    (isInternalUser || isClientUser
+      ? keywordCredits.needsHeaderOrgPick && keywordCredits.billingOrgNumericId == null
+        ? false
+        : keywordCredits.hasCredits || keywordCredits.creditSummary?.unlimited === true
+      : hasSentimentKeywordPoolForClient)
   const supportsPlatformScanConfig = isBrandImpersonation || isSentimentAnalysis
   const supportsKeywordTypes = activeType === "phishing" || activeType === "cloned-sites"
   const isDomainImpersonation = activeType === "impersonated-domains"
@@ -1456,6 +1452,10 @@ export default function IdentifiersPage() {
 
   const saveKeyword = async () => {
     setKeywordFormErrors({})
+    if (isInternalUser && isSentimentAnalysis) {
+      const billingOrg = await keywordCredits.ensureBillingOrg()
+      if (billingOrg == null) return
+    }
     const bulkValues = keywordBulkInput
       .split(/\r?\n+/)
       .map((value) => value.trim())
@@ -1649,7 +1649,8 @@ export default function IdentifiersPage() {
           if (createdCount > 0) {
             store.dispatch(clearCacheByPattern({ pattern: "cubex/identifiers" }))
             await refetchIdentifiers(organizationId, true)
-            void reloadClientSubscriptionCredits()
+            void keywordCredits.reloadCredits({ silent: true })
+            void vvipCredits.reloadCredits({ silent: true })
           }
           const allAlreadyExists = [
             ...alreadyExistsFromFrontend.map((v) => v.trim()),
@@ -1742,7 +1743,8 @@ export default function IdentifiersPage() {
             [activeType]: (prev[activeType] ?? []).filter((e) => !deletedIds.includes(e.id)),
           }))
           setSelectedKeywordIds(new Set())
-          void reloadClientSubscriptionCredits()
+          void keywordCredits.reloadCredits({ silent: true })
+        void vvipCredits.reloadCredits({ silent: true })
         }
 
         if (failedResults.length === 0) {
@@ -1782,7 +1784,8 @@ export default function IdentifiersPage() {
               return next
             })
             toast({ title: "Keyword removed", description: "Keyword permanently deleted." })
-            void reloadClientSubscriptionCredits()
+            void keywordCredits.reloadCredits({ silent: true })
+            void vvipCredits.reloadCredits({ silent: true })
           } else {
             setVvipProfiles((prev) => prev.filter((p) => p.id !== deleteTarget.id))
             toast({ title: "Profile removed", description: "VVIP profile permanently deleted." })
@@ -2024,6 +2027,13 @@ export default function IdentifiersPage() {
   const saveVvipProfile = async () => {
     setVvipFormErrors({})
     setIsSavingVvipProfile(true)
+    if (isInternalUser) {
+      const billingOrg = await vvipCredits.ensureBillingOrg()
+      if (billingOrg == null) {
+        setIsSavingVvipProfile(false)
+        return
+      }
+    }
     if (!vvipForm.name.trim() || !vvipForm.title.trim()) {
       const errs: Record<string, string> = {}
       if (!vvipForm.name.trim()) errs.name = "Name is required."
@@ -2112,7 +2122,7 @@ export default function IdentifiersPage() {
         { ...payload, organizationId: undefined }
       )
       if (res.error) {
-        toast({ title: "Save failed", description: getApiError(res), variant: "destructive" })
+        toastApiError(res, "Save failed", { organizationName: vvipCredits.billingOrgDisplayName })
         setIsSavingVvipProfile(false)
         return
       }
@@ -2121,7 +2131,7 @@ export default function IdentifiersPage() {
     } else {
       const res = await apiClient.post<{ profile?: VvipProfile }>("/cubex/vvip-profiles", payload)
       if (res.error) {
-        toast({ title: "Save failed", description: getApiError(res), variant: "destructive" })
+        toastApiError(res, "Save failed", { organizationName: vvipCredits.billingOrgDisplayName })
         setIsSavingVvipProfile(false)
         return
       }
@@ -2390,7 +2400,8 @@ export default function IdentifiersPage() {
           refetchIdentifiers(targetOrg.id, true),
           refetchVvipProfiles(),
         ])
-        void reloadClientSubscriptionCredits()
+        void keywordCredits.reloadCredits({ silent: true })
+        void vvipCredits.reloadCredits({ silent: true })
       }
 
       const duplicateSuffix =
@@ -2474,13 +2485,19 @@ export default function IdentifiersPage() {
               <div>
                 <CardTitle className="text-2xl">{activeConfig.label}</CardTitle>
                 <p className="text-sm text-muted-foreground">{activeConfig.description}</p>
-                {isSentimentAnalysis && (keywordCreditsLoading || keywordCreditSummary != null) ? (
+                {isSentimentAnalysis && (isInternalUser || isClientUser) ? (
                   <p className="mt-2 text-xs text-muted-foreground tabular-nums" aria-live="polite">
                     {keywordCreditsLoading ? (
                       "Sentiment keywords credits…"
+                    ) : keywordCredits.needsHeaderOrgPick && keywordCredits.billingOrgNumericId == null ? (
+                      "Select one organization for sentiment keyword credits"
                     ) : keywordCreditSummary != null ? (
                       <>
-                        Sentiment keywords credits remaining:{" "}
+                        Sentiment keywords credits remaining
+                        {keywordCredits.billingOrgDisplayName ? (
+                          <span className="text-muted-foreground"> ({keywordCredits.billingOrgDisplayName})</span>
+                        ) : null}
+                        :{" "}
                         <span
                           className={
                             !keywordCreditSummary.unlimited && keywordCreditSummary.remaining <= 0
@@ -2488,7 +2505,7 @@ export default function IdentifiersPage() {
                               : "font-medium text-foreground"
                           }
                         >
-                          {keywordCreditSummary.unlimited ? "Unlimited" : keywordCreditSummary.remaining}
+                          {keywordCreditSummary.remaining}
                         </span>
                       </>
                     ) : null}
@@ -4386,6 +4403,8 @@ export default function IdentifiersPage() {
           </div>
         </DialogContent>
       </Dialog>
+      {keywordCredits.creditBillingOrgDialog}
+      {vvipCredits.creditBillingOrgDialog}
     </div>
   )
 }

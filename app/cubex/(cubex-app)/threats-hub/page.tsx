@@ -41,7 +41,11 @@ import { getIncidentTypeDescription } from "@/lib/incident-type-descriptions"
 import { apiClient } from "@/lib/api-client"
 import { extractArrayData } from "@/lib/api-utils"
 import { matchesSelectedOrganization } from "@/lib/cubex-org-ids"
-import { isCreditLimitError, isOrgSubscriptionCreditError } from "@/lib/credit-constants"
+import { formatCreditErrorMessage, isCreditLimitError, isOrgSubscriptionCreditError } from "@/lib/credit-constants"
+import { notifyCreditError, showCreditErrorToast } from "@/lib/credit-error-toast"
+import { isInternalStaffUserType } from "@/lib/internal-credit-billing"
+import { useOrgScopedCredits } from "@/hooks/use-org-scoped-credits"
+import { creditDisplayRemaining } from "@/lib/me-subscription-credits"
 import {
   formatPlatformSourceLabel,
   getPlatformSourceTheme,
@@ -318,35 +322,6 @@ function threatStatusToApiFormat(status: string): string {
 function hubIncidentThreatStatusIsWorkInProgress(displayStatus: string | undefined | null): boolean {
   if (displayStatus == null || !String(displayStatus).trim()) return false
   return threatStatusToApiFormat(String(displayStatus)).trim().toLowerCase() === "work in progress"
-}
-
-/** First takedown `remaining` from `/auth/me/subscriptions` + balances (same pre-check as Request Takedown). */
-async function fetchSessionTakedownRemainingForHub(): Promise<number | null> {
-  try {
-    const subRes = await apiClient.get<Array<{ id?: number | string }>>("/auth/me/subscriptions")
-    if ((subRes as { error?: string }).error) return null
-    const subList = Array.isArray((subRes as { data?: unknown }).data)
-      ? (subRes as { data: Array<{ id?: number | string }> }).data
-      : []
-    for (const sub of subList) {
-      const subId = sub.id != null ? String(sub.id) : null
-      if (!subId) continue
-      const balRes = await apiClient.get<Array<{ creditType?: string; balance?: number; remaining?: number }>>(
-        `/subscriptions/${subId}/credits/balances`,
-      )
-      const balances = Array.isArray((balRes as { data?: unknown }).data)
-        ? (balRes as { data: Array<{ creditType?: string; balance?: number; remaining?: number }> }).data
-        : []
-      const takedown = balances.find((b) => (b.creditType ?? "").toLowerCase() === "takedown")
-      if (takedown != null) {
-        const rem = takedown.remaining ?? takedown.balance
-        return typeof rem === "number" ? rem : null
-      }
-    }
-    return null
-  } catch {
-    return null
-  }
 }
 
 function severityToApiFormat(severity: string): string {
@@ -815,7 +790,7 @@ export default function ThreatsHubPage() {
     })
     return () => { cancelled = true }
   }, [])
-  const isInternalUser = profileUserType != null && String(profileUserType).toLowerCase() === "internal"
+  const isInternalUser = isInternalStaffUserType(profileUserType)
   const canEditPreAuthRules = true
   const canEditIncident = isInternalUser
   const canChangeStatusOrSeverity = isInternalUser
@@ -991,59 +966,16 @@ export default function ThreatsHubPage() {
     return organizationOptions[0]?.id ?? ""
   }, [selectedOrganizations, selectedOrganizationId, organizationOptions, organizations])
 
-  const [hubTakedownCredits, setHubTakedownCredits] = useState<number | null>(null)
-  const [hubTakedownCreditsLoading, setHubTakedownCreditsLoading] = useState(false)
+  const takedownCredits = useOrgScopedCredits({
+    isInternalUser,
+    enabled: profileUserType != null,
+    selectedOrganizations,
+    organizations,
+    creditType: "takedown",
+    platform: "DRP",
+  })
 
-  type CreditBalanceRow = { creditType?: string; balance?: number; remaining?: number }
-
-  const loadHubTakedownCredits = useCallback(async (options?: { silent?: boolean }) => {
-    if (profileUserType == null) return
-    const silent = options?.silent === true
-    if (!silent) setHubTakedownCreditsLoading(true)
-    try {
-      const subRes = await apiClient.get<Array<{ id?: number | string }>>("/auth/me/subscriptions")
-      const subList = Array.isArray((subRes as { data?: unknown }).data)
-        ? (subRes as { data: Array<{ id?: number | string }> }).data
-        : []
-      let remaining: number | null = null
-      for (const sub of subList) {
-        const subId = sub.id != null ? String(sub.id) : null
-        if (!subId) continue
-        const balRes = await apiClient.get<CreditBalanceRow[]>(`/subscriptions/${subId}/credits/balances`)
-        const balances = Array.isArray((balRes as { data?: unknown }).data)
-          ? (balRes as { data: CreditBalanceRow[] }).data
-          : []
-        const takedown = balances.find((b) => (b.creditType ?? "").toLowerCase() === "takedown")
-        if (takedown != null) {
-          const rem = takedown.remaining ?? takedown.balance
-          remaining = typeof rem === "number" ? rem : null
-          break
-        }
-      }
-      setHubTakedownCredits(remaining)
-    } catch {
-      setHubTakedownCredits(null)
-    } finally {
-      if (!silent) setHubTakedownCreditsLoading(false)
-    }
-  }, [profileUserType])
-
-  /** Decrement displayed credits immediately; pass `priorRemainingFromPrecheck` when hub state is still null (same value as the pre-PATCH balance check). */
-  const applyHubTakedownCreditConsumption = useCallback(
-    (consumed: number, priorRemainingFromPrecheck?: number | null) => {
-      if (consumed <= 0) return
-      setHubTakedownCredits((c) => {
-        if (typeof c === "number") return Math.max(0, c - consumed)
-        if (typeof priorRemainingFromPrecheck === "number") return Math.max(0, priorRemainingFromPrecheck - consumed)
-        return c
-      })
-    },
-    [],
-  )
-
-  useEffect(() => {
-    void loadHubTakedownCredits()
-  }, [loadHubTakedownCredits])
+  const hubTakedownCreditsRemaining = creditDisplayRemaining(takedownCredits.creditSummary)
 
   const stats = useMemo(
     () => ({
@@ -1725,10 +1657,18 @@ export default function ThreatsHubPage() {
     setIsRequestingTakedown(true)
     setTakedownRequestError(null)
     try {
-      // Enforce takedown credits from the signed-in user's subscription(s) (same as hub balance + bulk takedown).
-      const takedownBalance = await fetchSessionTakedownRemainingForHub()
+      if (isInternalUser) {
+        const billingOrg = await takedownCredits.ensureBillingOrg()
+        if (billingOrg == null) {
+          setIsRequestingTakedown(false)
+          return
+        }
+      }
+      const takedownBalance = await takedownCredits.getRemainingForPrecheck()
       if (takedownBalance !== null && takedownBalance <= 0) {
-        const message = "No takedown credits remaining for this subscription. Contact your administrator to request more."
+        const message = isInternalUser
+          ? "No takedown credits remaining for this organization’s subscription. Contact your administrator to request more."
+          : "No takedown credits remaining for this subscription. Contact your administrator to request more."
         setTakedownRequestError(message)
         toast({
           title: "No takedown credits",
@@ -1749,22 +1689,25 @@ export default function ThreatsHubPage() {
       if (response.error) {
         const errMsg = response.error || "Failed to request takedown"
         const isCreditLimit = isCreditLimitError(errMsg)
-        const isOrgSub = isOrgSubscriptionCreditError(errMsg)
         const message = isCreditLimit
           ? "No takedown credits remaining for this organization’s subscription. Contact your administrator to request more."
-          : errMsg
+          : isOrgSubscriptionCreditError(errMsg)
+            ? formatCreditErrorMessage(errMsg, {
+                organizationName: takedownCredits.billingOrgDisplayName,
+              })
+            : errMsg
         setTakedownRequestError(message)
-        toast({
-          title: isCreditLimit ? "No takedown credits" : isOrgSub ? "Subscription billing" : "Error",
-          description: message,
-          variant: "destructive",
-        })
+        if (notifyCreditError(errMsg, { organizationName: takedownCredits.billingOrgDisplayName })) {
+          /* toast shown (≥3s) */
+        } else {
+          showCreditErrorToast(errMsg, { title: "Error" })
+        }
         setIsRequestingTakedown(false)
         return
       }
 
-      applyHubTakedownCreditConsumption(1, takedownBalance)
-      void loadHubTakedownCredits({ silent: true })
+      takedownCredits.applyConsumption(1, takedownBalance)
+      void takedownCredits.reloadCredits({ silent: true })
 
       const incidentLabel = `INC-${incidentId}`
       toast({
@@ -1774,7 +1717,7 @@ export default function ThreatsHubPage() {
 
       await refetch()
       await refreshOpenIncidentChangeLogs(incidentId, { delayMs: 500 })
-      void loadHubTakedownCredits()
+      void takedownCredits.reloadCredits()
       // Wait a bit for React to re-render with the updated data before closing dialog
       await new Promise((resolve) => setTimeout(resolve, 300))
       setTakedownRequestId(null)
@@ -1784,13 +1727,17 @@ export default function ThreatsHubPage() {
       const isCreditLimit = isCreditLimitError(msg)
       const message = isCreditLimit
         ? "You have no takedown credits remaining. Contact your administrator to request more."
-        : msg
+        : isOrgSubscriptionCreditError(msg)
+          ? formatCreditErrorMessage(msg, {
+              organizationName: takedownCredits.billingOrgDisplayName,
+            })
+          : msg
       setTakedownRequestError(message)
-      toast({
-        title: isCreditLimit ? "No takedown credits" : "Error",
-        description: message,
-        variant: "destructive",
-      })
+      if (
+        !notifyCreditError(msg, { organizationName: takedownCredits.billingOrgDisplayName })
+      ) {
+        showCreditErrorToast(message, { title: isCreditLimit ? "No takedown credits" : "Error" })
+      }
     } finally {
       setIsRequestingTakedown(false)
     }
@@ -2593,7 +2540,11 @@ export default function ThreatsHubPage() {
       }).length
 
       if (pendingTakedownConsumes > 0) {
-        takedownBalance = await fetchSessionTakedownRemainingForHub()
+        if (isInternalUser) {
+          const billingOrg = await takedownCredits.ensureBillingOrg()
+          if (billingOrg == null) return
+        }
+        takedownBalance = await takedownCredits.getRemainingForPrecheck()
         if (takedownBalance !== null && takedownBalance < pendingTakedownConsumes) {
           toast({
             title: "No takedown credits",
@@ -2619,16 +2570,14 @@ export default function ThreatsHubPage() {
 
     const errMsg = response.error || (typeof response.message === "string" ? response.message : "")
     if (errMsg) {
-      if (isCreditLimitError(errMsg)) void loadHubTakedownCredits()
-      toast({
-        title: isCreditLimitError(errMsg)
-          ? "No takedown credits"
-          : isOrgSubscriptionCreditError(errMsg)
-            ? "Subscription billing"
-            : "Error",
-        description: errMsg,
-        variant: "destructive",
-      })
+      if (isCreditLimitError(errMsg) || isOrgSubscriptionCreditError(errMsg)) {
+        void takedownCredits.reloadCredits()
+      }
+      if (
+        !notifyCreditError(errMsg, { organizationName: takedownCredits.billingOrgDisplayName })
+      ) {
+        showCreditErrorToast(errMsg, { title: "Error" })
+      }
       return
     }
 
@@ -2639,9 +2588,9 @@ export default function ThreatsHubPage() {
 
     if (apiStatusNorm === "work in progress" && pendingTakedownConsumes > 0) {
       if (failed === 0) {
-        applyHubTakedownCreditConsumption(pendingTakedownConsumes, takedownBalance)
+        takedownCredits.applyConsumption(pendingTakedownConsumes, takedownBalance)
       }
-      void loadHubTakedownCredits({ silent: true })
+      void takedownCredits.reloadCredits({ silent: true })
     }
 
     toast({
@@ -2678,10 +2627,18 @@ export default function ThreatsHubPage() {
     setIsBulkRequestingTakedown(true)
     setBulkTakedownError(null)
     try {
-      // Pre-check: no takedown credits
-      const takedownBalance = await fetchSessionTakedownRemainingForHub()
+      if (isInternalUser) {
+        const billingOrg = await takedownCredits.ensureBillingOrg()
+        if (billingOrg == null) {
+          setIsBulkRequestingTakedown(false)
+          return { success: false }
+        }
+      }
+      const takedownBalance = await takedownCredits.getRemainingForPrecheck()
       if (takedownBalance !== null && takedownBalance <= 0) {
-        const message = "You have no takedown credits remaining. Contact your administrator to request more."
+        const message = isInternalUser
+          ? "No takedown credits remaining for this organization’s subscription. Contact your administrator to request more."
+          : "You have no takedown credits remaining. Contact your administrator to request more."
         setBulkTakedownError(message)
         toast({
           title: "No takedown credits",
@@ -2708,19 +2665,31 @@ export default function ThreatsHubPage() {
       ).length
       const failCount = incidentIds.length - successCount
       if (successCount > 0) {
-        applyHubTakedownCreditConsumption(successCount, takedownBalance)
-        void loadHubTakedownCredits({ silent: true })
+        takedownCredits.applyConsumption(successCount, takedownBalance)
+        void takedownCredits.reloadCredits({ silent: true })
       }
-      const anyCreditLimitFailure = results.some(
-        (r) => r.status === "fulfilled" && r.value?.error && isCreditLimitError(r.value.error),
+      const firstCreditError = results.find(
+        (r) =>
+          r.status === "fulfilled" &&
+          r.value?.error &&
+          (isCreditLimitError(r.value.error) || isOrgSubscriptionCreditError(r.value.error)),
       )
+      const creditErrMsg =
+        firstCreditError?.status === "fulfilled" ? firstCreditError.value.error : undefined
+      const anyCreditLimitFailure = creditErrMsg != null && isCreditLimitError(creditErrMsg)
 
       const description =
         failCount === 0
           ? `Takedown requested for ${successCount} incident(s). Status updated to "work in progress".`
           : anyCreditLimitFailure
             ? `Takedown requested for ${successCount} incident(s), ${failCount} failed. You have no takedown credits remaining—contact your administrator to request more.`
-            : `Takedown requested for ${successCount} incident(s), ${failCount} failed.`
+            : creditErrMsg
+              ? `Takedown requested for ${successCount} incident(s), ${failCount} failed. ${creditErrMsg}`
+              : `Takedown requested for ${successCount} incident(s), ${failCount} failed.`
+
+      if (failCount > 0 && creditErrMsg) {
+        notifyCreditError(creditErrMsg, { organizationName: takedownCredits.billingOrgDisplayName })
+      }
 
       toast({
         title: failCount === 0 ? "Success" : failCount === incidentIds.length && anyCreditLimitFailure ? "No takedown credits" : "Partial success",
@@ -3029,26 +2998,30 @@ export default function ThreatsHubPage() {
             )
           })}
         </div>
-        {(hubTakedownCreditsLoading || hubTakedownCredits !== null) && (
-          <span className="shrink-0 text-xs text-muted-foreground tabular-nums" aria-live="polite">
-            {hubTakedownCreditsLoading ? (
-              "Takedown credits…"
-            ) : (
-              <>
-                Request takedown credits remaining:{" "}
-                <span
-                  className={
-                    hubTakedownCredits !== null && hubTakedownCredits <= 0
-                      ? "font-medium text-destructive"
-                      : "font-medium text-foreground"
-                  }
-                >
-                  {hubTakedownCredits}
-                </span>
-              </>
-            )}
-          </span>
-        )}
+        <span className="shrink-0 text-xs text-muted-foreground tabular-nums" aria-live="polite">
+          {takedownCredits.creditLoading ? (
+            "Takedown credits…"
+          ) : takedownCredits.needsHeaderOrgPick && takedownCredits.billingOrgNumericId == null ? (
+            "Select one organization for takedown credits"
+          ) : (
+            <>
+              Request takedown credits remaining
+              {takedownCredits.billingOrgDisplayName ? (
+                <span className="text-muted-foreground"> ({takedownCredits.billingOrgDisplayName})</span>
+              ) : null}
+              :{" "}
+              <span
+                className={
+                  hubTakedownCreditsRemaining <= 0 && !takedownCredits.creditSummary?.unlimited
+                    ? "font-medium text-destructive"
+                    : "font-medium text-foreground"
+                }
+              >
+                {hubTakedownCreditsRemaining}
+              </span>
+            </>
+          )}
+        </span>
       </div>
 
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border/60 bg-muted/10 p-4">
@@ -5211,7 +5184,7 @@ export default function ThreatsHubPage() {
                     if (result.success) {
                       await refetch()
                       await refreshOpenIncidentChangeLogs(selectedIncidentIds, { delayMs: 500 })
-                      void loadHubTakedownCredits()
+                      void takedownCredits.reloadCredits()
                       await new Promise((resolve) => setTimeout(resolve, 300))
                       setActiveBulkAction(null)
                       resetBulkInputs()
@@ -5454,6 +5427,7 @@ export default function ThreatsHubPage() {
           </div>
         </div>
       )}
+      {takedownCredits.creditBillingOrgDialog}
     </div>
   )
 }

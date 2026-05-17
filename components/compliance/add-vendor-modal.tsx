@@ -16,7 +16,10 @@ import { SearchableOrganizationSelect } from '@/components/searchable-organizati
 import { apiClient } from '@/lib/api-client'
 import type { Organization } from '@/hooks/use-organizations'
 import { parseDomainLinesFromText, validateDomainList } from '@/lib/tprm-domain'
+import { notifyCreditError } from '@/lib/credit-error-toast'
 import {
+  creditDisplayRemaining,
+  fetchCreditSummaryForOrganization,
   fetchCreditSummaryFromMeSubscriptions,
   type CreditRowSummary,
 } from '@/lib/me-subscription-credits'
@@ -37,6 +40,8 @@ export interface ComplianceAddVendorModalProps {
    */
   showOrganizationPicker?: boolean
   organizationPickerOptions?: Organization[]
+  /** When true, slot balance is loaded from the selected org’s subscription (internal users). */
+  isInternalUser?: boolean
   onSuccess?: (detail?: { domainsSubmitted: number }) => void
 }
 
@@ -46,6 +51,7 @@ export function ComplianceAddVendorModal({
   clientOrganizationId,
   showOrganizationPicker = false,
   organizationPickerOptions,
+  isInternalUser = false,
   onSuccess,
 }: ComplianceAddVendorModalProps) {
   const [text, setText] = useState('')
@@ -56,20 +62,14 @@ export function ComplianceAddVendorModal({
 
   const pickerOptions = organizationPickerOptions ?? []
 
-  useEffect(() => {
-    if (!open) return
-    let cancelled = false
-    setSlotsLoading(true)
-    setSlotSummary(null)
-    void (async () => {
-      const row = await fetchCreditSummaryFromMeSubscriptions('tprm_vendors')
-      if (!cancelled) setSlotSummary(row)
-      if (!cancelled) setSlotsLoading(false)
-    })()
-    return () => {
-      cancelled = true
+  const effectiveClientOrganizationId = useMemo(() => {
+    if (showOrganizationPicker && pickerOptions.length > 0 && pickedOrgId) {
+      const org = pickerOptions.find((o) => String(o.id) === pickedOrgId)
+      const n = org ? organizationNumericId(org) : null
+      if (n != null) return n
     }
-  }, [open])
+    return clientOrganizationId
+  }, [showOrganizationPicker, pickerOptions, pickedOrgId, clientOrganizationId])
 
   useEffect(() => {
     if (!open || !showOrganizationPicker || pickerOptions.length === 0) {
@@ -84,16 +84,42 @@ export function ComplianceAddVendorModal({
     })
   }, [open, showOrganizationPicker, pickerOptions, clientOrganizationId])
 
-  const effectiveClientOrganizationId = useMemo(() => {
-    if (showOrganizationPicker && pickerOptions.length > 0 && pickedOrgId) {
-      const org = pickerOptions.find((o) => String(o.id) === pickedOrgId)
-      const n = org ? organizationNumericId(org) : null
-      if (n != null) return n
+  useEffect(() => {
+    if (!open) return
+    let cancelled = false
+    setSlotsLoading(true)
+    setSlotSummary(null)
+    void (async () => {
+      let row: CreditRowSummary | null = null
+      if (isInternalUser) {
+        if (effectiveClientOrganizationId >= 1) {
+          const result = await fetchCreditSummaryForOrganization(
+            effectiveClientOrganizationId,
+            'tprm_vendors',
+            'EASM',
+          )
+          if (result.error) {
+            if (!cancelled) notifyCreditError(result.error)
+          } else {
+            row = result.summary
+          }
+        }
+      } else {
+        row = await fetchCreditSummaryFromMeSubscriptions('tprm_vendors')
+      }
+      if (!cancelled) setSlotSummary(row)
+      if (!cancelled) setSlotsLoading(false)
+    })()
+    return () => {
+      cancelled = true
     }
-    return clientOrganizationId
-  }, [showOrganizationPicker, pickerOptions, pickedOrgId, clientOrganizationId])
+  }, [open, isInternalUser, effectiveClientOrganizationId])
 
   const handleSubmit = async () => {
+    if (isInternalUser && effectiveClientOrganizationId < 1) {
+      toast.error('Select an organization before submitting a vendor request.')
+      return
+    }
     const domains = parseDomainLinesFromText(text)
     if (domains.length === 0) {
       toast.error('Enter at least one domain, one per line.')
@@ -114,7 +140,9 @@ export function ComplianceAddVendorModal({
       })
 
       if (res.error) {
-        toast.error(res.error)
+        if (!notifyCreditError(res.error)) {
+          toast.error(res.error, { duration: 3000 })
+        }
         return
       }
 
@@ -143,19 +171,17 @@ export function ComplianceAddVendorModal({
             <p className="text-sm text-foreground tabular-nums" aria-live="polite">
               {slotsLoading ? (
                 <>TPRM vendor slots remaining: …</>
-              ) : slotSummary == null ? null : slotSummary.unlimited ? (
-                <>
-                  TPRM vendor slots remaining: <span className="font-medium">Unlimited</span>
-                </>
-              ) : (
+              ) : slotSummary == null ? null : (
                 <>
                   TPRM vendor slots remaining:{' '}
                   <span
                     className={
-                      slotSummary.remaining <= 0 ? 'font-medium text-destructive' : 'font-medium'
+                      creditDisplayRemaining(slotSummary) <= 0 && !slotSummary.unlimited
+                        ? 'font-medium text-destructive'
+                        : 'font-medium'
                     }
                   >
-                    {slotSummary.remaining}
+                    {creditDisplayRemaining(slotSummary)}
                   </span>
                 </>
               )}

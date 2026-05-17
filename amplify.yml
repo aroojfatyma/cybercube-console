@@ -4,26 +4,30 @@ frontend:
     preBuild:
       commands:
         - export NEXT_TELEMETRY_DISABLED=1
-        # Skip Puppeteer bundled Chrome on CI (Linux uses puppeteer-core + @sparticuz/chromium at runtime)
-        - export PUPPETEER_SKIP_DOWNLOAD=1
-        # Large Next.js production builds: extra heap reduces GC thrash on Amplify Linux builders
+        # Large Next.js + webpack builds: extra heap reduces GC thrash on Amplify Linux builders
         - export NODE_OPTIONS="${NODE_OPTIONS:-} --max-old-space-size=8192"
         - echo "Installing dependencies..."
+        - node --version
+        - npm --version
         # --prefer-offline uses Amplify cache when available; --no-fund skips funding metadata
         - npm install --legacy-peer-deps --no-audit --no-fund --prefer-offline
-        # Drop macOS native modules if a bad node_modules cache restored them; reinstall Linux optional deps once
+        # Fix lightningcss platform-specific binary (CodeBuild Linux vs cached macOS artifacts)
+        - rm -rf node_modules/lightningcss-darwin-* || true
         - |
-          if [ -d node_modules/lightningcss-darwin-arm64 ] || [ -d node_modules/lightningcss-darwin-x64 ]; then
-            rm -rf node_modules/lightningcss-darwin-* || true
-          fi
-          if [ ! -f node_modules/lightningcss-linux-x64-gnu/lightningcss.linux-x64-gnu.node ]; then
+          if [ ! -f "node_modules/lightningcss-linux-x64-gnu/lightningcss.linux-x64-gnu.node" ]; then
+            echo "Installing lightningcss Linux binary..."
             npm install lightningcss-linux-x64-gnu@1.30.2 --legacy-peer-deps --no-audit --no-fund --prefer-offline --force || true
+          else
+            echo "lightningcss Linux binary already present"
           fi
-          if [ -d node_modules/@tailwindcss/oxide-darwin-arm64 ] || [ -d node_modules/@tailwindcss/oxide-darwin-x64 ]; then
-            rm -rf node_modules/@tailwindcss/oxide-darwin-* || true
-          fi
-          if [ ! -d node_modules/@tailwindcss/oxide-linux-x64-gnu ]; then
+        # Fix @tailwindcss/oxide platform-specific binary
+        - rm -rf node_modules/@tailwindcss/oxide-darwin-* || true
+        - |
+          if [ ! -d "node_modules/@tailwindcss/oxide-linux-x64-gnu" ]; then
+            echo "Installing @tailwindcss/oxide Linux binary..."
             npm install @tailwindcss/oxide-linux-x64-gnu@4.1.17 --legacy-peer-deps --no-audit --no-fund --prefer-offline --force || true
+          else
+            echo "@tailwindcss/oxide Linux binary already present"
           fi
         - echo "Dependencies installed successfully"
     build:

@@ -116,6 +116,78 @@ html {
   --sidebar-ring: oklch(0.62 0.18 285);
 }
 
+.cyber-light .landing-home {
+  background: linear-gradient(180deg, #f3f0ff 0%, #fbfaff 46%, #f7f3ff 100%);
+}
+
+.cyber-light .landing-page-glow {
+  background:
+    radial-gradient(circle at 14% 0%, rgba(124, 92, 255, 0.16), transparent 30%),
+    radial-gradient(circle at 88% 14%, rgba(124, 92, 255, 0.12), transparent 34%),
+    linear-gradient(180deg, #f3f0ff 0%, #fbfaff 100%) !important;
+}
+
+.cyber-light .landing-hero-bottom-fade {
+  background: linear-gradient(
+    0deg,
+    rgba(5, 8, 24, 0.72) 0%,
+    rgba(5, 8, 24, 0.34) 42%,
+    rgba(5, 8, 24, 0) 100%
+  ) !important;
+}
+
+.cyber-light .landing-product-card {
+  background: linear-gradient(145deg, rgba(255, 255, 255, 0.98), rgba(248, 245, 255, 0.94)) !important;
+  border-color: rgba(124, 92, 255, 0.22) !important;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.95),
+    0 24px 70px -54px rgba(70, 43, 130, 0.55) !important;
+}
+
+.cyber-light .landing-product-card:hover {
+  border-color: rgba(124, 92, 255, 0.42) !important;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 1),
+    0 28px 80px -54px rgba(70, 43, 130, 0.7) !important;
+}
+
+.cyber-light .landing-product-glow {
+  background: radial-gradient(circle at 16% 0%, rgba(124, 92, 255, 0.14), transparent 40%) !important;
+}
+
+.cyber-light .landing-product-stat {
+  background: rgba(124, 92, 255, 0.055) !important;
+  border-color: rgba(124, 92, 255, 0.16) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.75);
+}
+
+.cyber-light .landing-product-card:hover .landing-product-stat {
+  background: rgba(124, 92, 255, 0.075) !important;
+  border-color: rgba(124, 92, 255, 0.24) !important;
+}
+
+.cyber-light .landing-more-products-button {
+  background: rgba(255, 255, 255, 0.94) !important;
+  border-color: rgba(124, 92, 255, 0.2) !important;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.9),
+    0 18px 48px -38px rgba(70, 43, 130, 0.55) !important;
+}
+
+.cyber-light .landing-more-products-button:hover {
+  background: rgba(255, 255, 255, 0.96) !important;
+  border-color: rgba(124, 92, 255, 0.36) !important;
+}
+
+.locked-chart-preview :is(h4, p, span) {
+  color: transparent !important;
+  text-shadow: 0 0 10px color-mix(in oklch, var(--foreground) 45%, transparent);
+}
+
+.locked-chart-preview svg text {
+  fill: transparent !important;
+}
+
 .cyber-cube {
   --background: #221a3d;
   --foreground: #f4efff;
