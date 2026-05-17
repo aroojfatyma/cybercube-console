@@ -4,7 +4,6 @@ import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react
 import Image from "next/image"
 import Link from "next/link"
 import { Plus_Jakarta_Sans } from "next/font/google"
-import { useTheme } from "next-themes"
 import type { LucideIcon } from "lucide-react"
 import {
   AlertTriangle,
@@ -250,8 +249,6 @@ function aggregateBy<T>(items: T[], getKey: (item: T) => string | undefined | nu
 }
 
 function BrandMark() {
-  const { theme } = useTheme()
-
   return (
     <Link href="/" className="flex min-w-0 items-center gap-5">
       <Image
@@ -260,13 +257,6 @@ function BrandMark() {
         width={199}
         height={84}
         className="h-12 w-auto transition-all"
-        style={
-          theme === "cyber-light"
-            ? {
-                filter: "invert(1) hue-rotate(180deg) saturate(0.8) brightness(0.9)",
-              }
-            : undefined
-        }
         priority
       />
       <span className="h-9 w-px shrink-0 bg-white/20" aria-hidden />
@@ -385,7 +375,7 @@ function StatusBadge({ status, liveLabel = "Live" }: { status: Status; liveLabel
 function ProductMetricCard({ card }: { card: ProductCard }) {
   const Icon = card.icon
   const cardClassName = cn(
-    "group/product relative flex min-h-[292px] overflow-hidden rounded-[1.75rem] border border-white/10 bg-card/85 p-5 text-card-foreground shadow-[0_24px_80px_-56px_rgba(124,92,255,0.75)] backdrop-blur-xl transition duration-300 2xl:p-6",
+    "landing-product-card group/product relative flex min-h-[292px] overflow-hidden rounded-[1.75rem] border border-white/10 bg-card/85 p-5 text-card-foreground shadow-[0_24px_80px_-56px_rgba(124,92,255,0.75)] backdrop-blur-xl transition duration-300 2xl:p-6",
     card.comingSoon
       ? "cursor-not-allowed opacity-90"
       : "hover:border-primary/35 hover:bg-card/95 hover:shadow-[0_28px_90px_-52px_rgba(124,92,255,0.95)]",
@@ -393,7 +383,7 @@ function ProductMetricCard({ card }: { card: ProductCard }) {
 
   const content = (
     <>
-      <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_16%_0%,color-mix(in_oklch,var(--primary)_18%,transparent),transparent_36%)]" />
+      <div className="landing-product-glow pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_16%_0%,color-mix(in_oklch,var(--primary)_18%,transparent),transparent_36%)]" />
       <div className="pointer-events-none absolute inset-x-6 top-0 h-px bg-gradient-to-r from-transparent via-primary/60 to-transparent" />
       <div className="relative flex h-full min-h-0 w-full flex-col">
         <div className="flex items-start justify-between gap-3">
@@ -440,7 +430,7 @@ function ProductMetricCard({ card }: { card: ProductCard }) {
               {card.supportingMetrics.map((metric) => (
                 <div
                   key={metric.label}
-                  className="flex min-h-16 items-center justify-between gap-3 rounded-2xl border border-border/70 bg-background/35 px-3 py-2.5 transition group-hover/product:border-primary/20 group-hover/product:bg-accent/10"
+                  className="landing-product-stat flex min-h-16 items-center justify-between gap-3 rounded-2xl border border-border/70 bg-background/35 px-3 py-2.5 transition group-hover/product:border-primary/20 group-hover/product:bg-accent/10"
                 >
                   <p className="min-w-0 truncate text-xs text-muted-foreground">{metric.label}</p>
                   <p className="shrink-0 text-base font-semibold text-primary">{metric.value}</p>
@@ -486,7 +476,7 @@ function MoreProductsButton({
       onClick={onToggle}
       aria-expanded={expanded}
       className={cn(
-        "group/more flex min-w-[170px] items-center justify-between gap-2.5 rounded-2xl border border-white/10 bg-card/80 px-3 py-2.5 text-left text-foreground shadow-[0_18px_54px_-42px_rgba(124,92,255,0.8)] backdrop-blur-xl transition",
+        "landing-more-products-button group/more flex min-w-[170px] items-center justify-between gap-2.5 rounded-2xl border border-white/10 bg-card/80 px-3 py-2.5 text-left text-foreground shadow-[0_18px_54px_-42px_rgba(124,92,255,0.8)] backdrop-blur-xl transition",
         "hover:-translate-y-0.5 hover:border-primary/35 hover:bg-card/95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50",
       )}
     >
@@ -606,7 +596,7 @@ function HeroPanel() {
       />
       <div className="absolute inset-0 bg-[linear-gradient(90deg,rgba(4,6,24,0.98)_0%,rgba(4,6,24,0.92)_38%,rgba(4,6,24,0.58)_72%,rgba(4,6,24,0.2)_100%)]" />
       <div className="absolute inset-0 bg-[radial-gradient(circle_at_18%_35%,color-mix(in_oklch,var(--primary)_14%,transparent),transparent_34%)]" />
-      <div className="absolute bottom-0 left-0 right-0 h-20 bg-gradient-to-t from-background to-transparent" />
+      <div className="landing-hero-bottom-fade absolute bottom-0 left-0 right-0 h-20 bg-gradient-to-t from-black/55 via-black/20 to-transparent" />
 
       <div className="relative">
         <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
@@ -1470,8 +1460,8 @@ function DashboardContent() {
   }))
 
   return (
-    <div className={cn(dashboardFont.className, "min-h-screen overflow-x-hidden bg-background text-foreground")}>
-      <div className="pointer-events-none fixed inset-0 bg-[radial-gradient(circle_at_15%_0%,color-mix(in_oklch,var(--primary)_16%,transparent),transparent_28%),radial-gradient(circle_at_86%_12%,color-mix(in_oklch,var(--primary)_10%,transparent),transparent_30%),linear-gradient(180deg,var(--background)_0%,var(--background)_100%)]" />
+    <div className={cn(dashboardFont.className, "landing-home min-h-screen overflow-x-hidden bg-background text-foreground")}>
+      <div className="landing-page-glow pointer-events-none fixed inset-0 bg-[radial-gradient(circle_at_15%_0%,color-mix(in_oklch,var(--primary)_16%,transparent),transparent_28%),radial-gradient(circle_at_86%_12%,color-mix(in_oklch,var(--primary)_10%,transparent),transparent_30%),linear-gradient(180deg,var(--background)_0%,var(--background)_100%)]" />
 
       <main className="relative z-10 flex w-full flex-col gap-4 px-3 py-4 sm:px-4 lg:px-5">
         <HeroPanel />
