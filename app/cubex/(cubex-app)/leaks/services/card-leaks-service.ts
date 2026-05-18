@@ -46,7 +46,7 @@ const normalizeRecord = (raw: any): CardLeakRecord => ({
   country: raw?.country ?? "UNKNOWN",
   hits: Number(raw?.hits ?? 0),
   status: raw?.status ?? "New",
-  organizationId: raw?.organizationId ?? null,
+  organizationId: raw?.organizationId != null ? Number(raw.organizationId) : null,
   uniqueId: raw?.uniqueId,
   month: raw?.month,
   year: raw?.year,
