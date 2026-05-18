@@ -342,43 +342,6 @@ function HeroOrganizationSelector() {
   )
 }
 
-function StatusBadge({ status, liveLabel = "Live" }: { status: Status; liveLabel?: string }) {
-  const config = {
-    loading: {
-      label: "Loading",
-      className: "border-primary/20 bg-primary/10 text-primary",
-      icon: Loader2,
-      iconClassName: "animate-spin",
-    },
-    live: {
-      label: liveLabel,
-      className: "border-primary/20 bg-primary/10 text-primary",
-      icon: Check,
-      iconClassName: "",
-    },
-    empty: {
-      label: "No data",
-      className: "border-border bg-muted text-muted-foreground",
-      icon: AlertTriangle,
-      iconClassName: "",
-    },
-    error: {
-      label: "Unavailable",
-      className: "border-border bg-muted text-muted-foreground",
-      icon: AlertTriangle,
-      iconClassName: "",
-    },
-  }[status]
-  const Icon = config.icon
-
-  return (
-    <span className={cn("inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-[11px] font-medium", config.className)}>
-      <Icon className={cn("h-3 w-3", config.iconClassName)} />
-      {config.label}
-    </span>
-  )
-}
-
 function ProductMetricCard({ card }: { card: ProductCard }) {
   const Icon = card.icon
   const isLocked = Boolean(card.locked || card.comingSoon)
@@ -409,9 +372,7 @@ function ProductMetricCard({ card }: { card: ProductCard }) {
               {card.accessLoading ? <Loader2 className="h-3 w-3 animate-spin" /> : <Lock className="h-3 w-3" />}
               {card.accessLoading ? "Checking" : "Locked"}
             </span>
-          ) : (
-            <StatusBadge status={card.status} />
-          )}
+          ) : null}
         </div>
 
         {isLocked ? (
@@ -665,16 +626,14 @@ function AttentionRequiredCard({ card }: { card: AttentionCard }) {
   const Icon = card.icon
   const content = (
     <>
-      <div className="mb-4 flex justify-end">
-        {card.locked ? (
+      {card.locked ? (
+        <div className="mb-4 flex justify-end">
           <span className="inline-flex items-center gap-1.5 rounded-full border border-primary/20 bg-primary/10 px-2 py-0.5 text-[11px] font-medium text-primary">
             {card.accessLoading ? <Loader2 className="h-3 w-3 animate-spin" /> : <Lock className="h-3 w-3" />}
             {card.accessLoading ? "Checking" : "Locked"}
           </span>
-        ) : (
-          <StatusBadge status={card.status} />
-        )}
-      </div>
+        </div>
+      ) : null}
       {card.locked ? (
         <div className="pointer-events-none min-h-[150px] opacity-60 blur-[3px]">
           <div className="flex items-start gap-4">
@@ -695,9 +654,11 @@ function AttentionRequiredCard({ card }: { card: AttentionCard }) {
       ) : (
         <div>
           {card.status === "loading" ? (
-          <BoxLoader className="min-h-[150px]" />
-        ) : (
-          <div className="flex items-start gap-4">
+            <div className="flex min-h-[88px] items-center justify-center">
+              <Loader2 className="h-6 w-6 animate-spin text-primary" role="status" aria-label="Loading" />
+            </div>
+          ) : (
+            <div className="flex items-start gap-4">
             <span className={cn("flex h-[52px] w-[52px] shrink-0 items-center justify-center rounded-full border shadow-xl", card.tone)}>
               <Icon className="h-6 w-6" />
             </span>
@@ -716,7 +677,7 @@ function AttentionRequiredCard({ card }: { card: AttentionCard }) {
                 </div>
               ) : null}
             </div>
-          </div>
+            </div>
           )}
 
           <div className="mt-5 flex items-center justify-between border-t border-border pt-3 text-xs text-primary">
@@ -1453,7 +1414,7 @@ function DashboardContent() {
       supportingMetrics: [
         { label: "Visibility", value: "Unified" },
         { label: "Collections", value: "Scoped" },
-        { label: "Insights", value: "Live" },
+        { label: "Insights", value: "Ready" },
         { label: "Access", value: "Enabled" },
       ],
     },
@@ -1668,7 +1629,7 @@ function DashboardContent() {
             <OperationalGroup
               number="2"
               title="Incident & Leak Signals"
-              badge="Live incidents and leak exposure"
+              badge="Incident and leak exposure"
               locked={incidentChartAccess.locked}
               accessLoading={incidentChartAccess.accessLoading}
             >
