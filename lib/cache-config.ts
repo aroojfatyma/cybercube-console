@@ -71,6 +71,9 @@ export const ENDPOINT_CACHE_MAP: Record<string, CacheType> = {
   
   // Infostealer summary - short cache (changes when status changes)
   '/info-stealer/summary': CacheType.SHORT,
+  // Card leak records/statuses are analyst workflow data and must refresh immediately after status changes.
+  '/card-leaks': CacheType.NO_CACHE,
+  '/api/proxy/card-leaks': CacheType.NO_CACHE,
   // Job status polling - must not cache so each poll gets fresh status and we can see "finished"
   '/api/proxy/info-stealer/populate/status': CacheType.NO_CACHE,
   '/api/proxy/breaches/sync/job': CacheType.NO_CACHE,

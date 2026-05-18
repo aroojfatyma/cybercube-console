@@ -2,12 +2,13 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { breachService } from "@/app/cubex/(cubex-app)/leaks/services/breach-service"
+import { cardLeaksService } from "@/app/cubex/(cubex-app)/leaks/services/card-leaks-service"
 import { infostealerService } from "@/app/cubex/(cubex-app)/leaks/services/infostealer-service"
 import { useOrganizations } from "@/hooks/use-organizations"
 import { useCurrentUserProfile } from "@/hooks/use-current-user-profile"
 import { useThreatHubUI } from "@/hooks/use-threat-hub-ui"
 import type { LeakBreakdownData } from "@/components/cubex-dashboard"
-import { getOrgIdsToFetch } from "@/lib/cubex-org-ids"
+import { getOrgIdsToFetch, getResolvedNumericOrgId } from "@/lib/cubex-org-ids"
 import type { InfostealerType } from "@/types/leaks"
 
 type UseLeakCountsOptions = {
@@ -83,6 +84,36 @@ export function useLeakCounts(options: UseLeakCountsOptions = {}): {
     selectedOrganizations,
   ])
 
+  const numericOrgIds = useMemo(() => {
+    if (!hasHydratedSelectedOrganizations || organizations.length === 0) {
+      return []
+    }
+
+    if (isAllOrganizationsMode && isProfileLoading) {
+      return []
+    }
+
+    if (selectedOrganizations.length > 0) {
+      return selectedOrganizations
+    }
+
+    if (forceAllOrganizations || !isInternalUser) {
+      return organizations
+        .map((organization) => getResolvedNumericOrgId(organization))
+        .filter((organizationId): organizationId is number => organizationId != null)
+    }
+
+    return []
+  }, [
+    forceAllOrganizations,
+    hasHydratedSelectedOrganizations,
+    isAllOrganizationsMode,
+    isInternalUser,
+    isProfileLoading,
+    organizations,
+    selectedOrganizations,
+  ])
+
   const fetchCounts = useCallback(async () => {
     if (orgIds.length === 0) {
       setData(null)
@@ -98,6 +129,7 @@ export function useLeakCounts(options: UseLeakCountsOptions = {}): {
 
     try {
       let breachedCredentials = 0
+      let cardLeaks = 0
       let infostealer = 0
       let infostealerBreakdown = {
         employees: 0,
@@ -135,10 +167,24 @@ export function useLeakCounts(options: UseLeakCountsOptions = {}): {
         )
       }
 
+      const fetchCardLeakTotal = async (orgId?: string | null) => {
+        try {
+          const response = await cardLeaksService.getCardLeaks({
+            orgId,
+            page: 1,
+            limit: 1,
+          })
+          return response.pagination.total
+        } catch {
+          return 0
+        }
+      }
+
       if (shouldUseUnscopedAllOrganizations) {
-        const [breachesResult, infostealerResult] = await Promise.allSettled([
+        const [breachesResult, infostealerResult, cardLeaksResult] = await Promise.allSettled([
           breachService.getBreaches({ page: 1, limit: 1, startDate, endDate }),
           fetchInfostealerBreakdown(),
+          fetchCardLeakTotal(),
         ])
 
         if (fetchIdRef.current !== thisFetchId) return
@@ -154,9 +200,13 @@ export function useLeakCounts(options: UseLeakCountsOptions = {}): {
             infostealerBreakdown.thirdParty +
             infostealerBreakdown.customers
         }
+
+        if (cardLeaksResult.status === "fulfilled") {
+          cardLeaks = cardLeaksResult.value
+        }
       } else {
         // Same APIs as CubeX leaks section: breach total per org, infostealer summary per org
-        const [breachTotals, infostealerSummary] = await Promise.allSettled([
+        const [breachTotals, infostealerSummary, cardLeakTotals] = await Promise.allSettled([
           Promise.all(
             orgIds.map((orgId) =>
               breachService
@@ -166,6 +216,7 @@ export function useLeakCounts(options: UseLeakCountsOptions = {}): {
             )
           ),
           Promise.all(orgIds.map((orgId) => fetchInfostealerBreakdown(orgId))),
+          Promise.all(numericOrgIds.map((orgId) => fetchCardLeakTotal(orgId))),
         ])
 
         if (fetchIdRef.current !== thisFetchId) return
@@ -188,14 +239,17 @@ export function useLeakCounts(options: UseLeakCountsOptions = {}): {
             return sum + counts.employees + counts.thirdParty + counts.customers
           }, 0)
         }
+
+        if (cardLeakTotals.status === "fulfilled") {
+          cardLeaks = cardLeakTotals.value.reduce((a, b) => a + b, 0)
+        }
       }
       
-      // Card Leaks: no dedicated API in CubeX leaks yet; use 0 so breakdown reflects only leaks-section data
       setData({
         breachedCredentials,
         infostealer,
         infostealerBreakdown,
-        cardLeaks: 0,
+        cardLeaks,
       })
     } catch (err) {
       if (fetchIdRef.current !== thisFetchId) return
@@ -206,7 +260,7 @@ export function useLeakCounts(options: UseLeakCountsOptions = {}): {
         setIsLoading(false)
       }
     }
-  }, [endDate, orgIds, shouldUseUnscopedAllOrganizations, startDate])
+  }, [endDate, numericOrgIds, orgIds, shouldUseUnscopedAllOrganizations, startDate])
 
   useEffect(() => {
     if (!hasHydratedSelectedOrganizations || isProfileLoading) {

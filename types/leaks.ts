@@ -48,6 +48,63 @@ export interface InfostealerSummaryItem {
   count: number
 }
 
+// Card Leaks Types
+export type CardLeakStatus = "New" | "Investigating" | "Reviewed" | "False Positive"
+
+export interface CardLeakRecord {
+  id: string
+  cardNumber: string
+  bin: string
+  last4: string
+  expiryDate: string
+  brand: string
+  category: string
+  cardType: string
+  issuingBank: string
+  country: string
+  hits: number
+  status: CardLeakStatus
+  organizationId?: number | null
+  uniqueId?: string
+  month?: string
+  year?: string
+  cvv?: string
+  createdAt?: string
+  updatedAt?: string
+}
+
+export interface CardLeaksResponse {
+  records: CardLeakRecord[]
+  pagination: {
+    page: number
+    limit: number
+    total: number
+  }
+}
+
+export interface CardLeakStatsBucket {
+  count: number
+  bin?: string
+  issuingBank?: string
+  country?: string
+  brand?: string
+  cardType?: string
+  status?: CardLeakStatus | string
+  year?: string
+}
+
+export interface CardLeakStats {
+  totalCards: number
+  totalHits: number
+  byBin: CardLeakStatsBucket[]
+  byIssuingBank: CardLeakStatsBucket[]
+  byCountry: CardLeakStatsBucket[]
+  byBrand: CardLeakStatsBucket[]
+  byCardType: CardLeakStatsBucket[]
+  byStatus: CardLeakStatsBucket[]
+  byExpiryYear: CardLeakStatsBucket[]
+}
+
 // Breach Credentials Types
 export interface ApiBreachResponse {
   id: number
