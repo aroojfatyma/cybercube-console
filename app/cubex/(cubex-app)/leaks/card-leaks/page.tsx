@@ -2,6 +2,8 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import {
+  Bar,
+  BarChart,
   CartesianGrid,
   Legend,
   Line,
@@ -50,6 +52,10 @@ const formatDateTime = (value?: string) => {
   const date = new Date(value)
   if (Number.isNaN(date.getTime())) return value
   return date.toLocaleString()
+}
+
+const formatNumber = (value?: number) => {
+  return new Intl.NumberFormat("en-US").format(value ?? 0)
 }
 
 export default function CardLeaksPage() {
@@ -366,6 +372,47 @@ export default function CardLeaksPage() {
       .sort((a, b) => a.year.localeCompare(b.year))
   }, [stats])
 
+  const topBins = useMemo(() => {
+    return (stats?.byBin ?? [])
+      .map((bucket) => ({
+        bin: bucket.bin ?? "UNKNOWN",
+        count: bucket.count,
+      }))
+      .sort((a, b) => b.count - a.count)
+      .slice(0, 10)
+  }, [stats])
+
+  const topBin = topBins[0]
+  const topBank = useMemo(() => {
+    return [...(stats?.byIssuingBank ?? [])].sort((a, b) => b.count - a.count)[0]
+  }, [stats])
+
+  const summaryCards = useMemo(
+    () => [
+      {
+        label: "Total Cards",
+        value: formatNumber(stats?.totalCards),
+        detail: "Visible card records",
+      },
+      {
+        label: "Total Hits",
+        value: formatNumber(stats?.totalHits),
+        detail: "Including repeated appearances",
+      },
+      {
+        label: "Unique BINs",
+        value: formatNumber(stats?.byBin?.length ?? 0),
+        detail: topBin ? `Top BIN ${topBin.bin}` : "No BIN data",
+      },
+      {
+        label: "Top Bank",
+        value: topBank?.issuingBank ?? "--",
+        detail: topBank ? `${formatNumber(topBank.count)} cards` : "No bank data",
+      },
+    ],
+    [stats, topBank, topBin]
+  )
+
   const countries = useMemo(() => (stats?.byCountry ?? []).map((bucket) => bucket.country).filter((value): value is string => Boolean(value)), [stats])
   const banks = useMemo(() => (stats?.byIssuingBank ?? []).map((bucket) => bucket.issuingBank).filter((value): value is string => Boolean(value)), [stats])
   const cardTypes = useMemo(() => (stats?.byCardType ?? []).map((bucket) => bucket.cardType).filter((value): value is string => Boolean(value)), [stats])
@@ -482,40 +529,93 @@ export default function CardLeaksPage() {
         <CubeXLeaksTabs />
       </div>
 
-      <Card className="border-border/70 bg-card/70">
-        <CardHeader className="space-y-2">
-          <CardTitle>Cards by Expiry Year</CardTitle>
-          <p className="text-xs text-muted-foreground">Distribution of leaked cards by expiry year.</p>
-        </CardHeader>
-        <CardContent>
-          {isStatsLoading ? (
-            <div className="flex h-48 items-center justify-center rounded-lg border border-dashed border-border text-sm text-muted-foreground">
-              <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-              Loading stats...
-            </div>
-          ) : expiryTrend.length === 0 ? (
-            <div className="flex h-48 items-center justify-center rounded-lg border border-dashed border-border text-sm text-muted-foreground">
-              No data available
-            </div>
-          ) : (
-            <ChartContainer
-              className="h-56 w-full"
-              config={{
-                cards: { label: "Cards", color: "#38bdf8" },
-              }}
-            >
-              <LineChart data={expiryTrend}>
-                <CartesianGrid strokeDasharray="4 4" />
-                <XAxis dataKey="year" tickLine={false} axisLine={false} />
-                <YAxis tickLine={false} axisLine={false} />
-                <RechartsTooltip content={renderTooltip} />
-                <Legend />
-                <Line dataKey="cards" name="Cards" stroke="var(--color-cards)" strokeWidth={2} dot={false} />
-              </LineChart>
-            </ChartContainer>
-          )}
-        </CardContent>
-      </Card>
+      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        {summaryCards.map((card) => (
+          <Card key={card.label} className="border-border/70 bg-card/70">
+            <CardContent className="p-4">
+              <p className="text-xs uppercase tracking-wide text-muted-foreground">{card.label}</p>
+              <p className="mt-2 truncate text-2xl font-semibold text-foreground" title={card.value}>
+                {isStatsLoading ? "--" : card.value}
+              </p>
+              <p className="mt-1 truncate text-xs text-muted-foreground" title={card.detail}>
+                {isStatsLoading ? "Loading stats..." : card.detail}
+              </p>
+            </CardContent>
+          </Card>
+        ))}
+      </div>
+
+      <div className="grid gap-4 xl:grid-cols-2">
+        <Card className="border-border/70 bg-card/70">
+          <CardHeader className="space-y-2">
+            <CardTitle>Cards by Expiry Year</CardTitle>
+            <p className="text-xs text-muted-foreground">Distribution of leaked cards by expiry year.</p>
+          </CardHeader>
+          <CardContent>
+            {isStatsLoading ? (
+              <div className="flex h-56 items-center justify-center rounded-lg border border-dashed border-border text-sm text-muted-foreground">
+                <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                Loading stats...
+              </div>
+            ) : expiryTrend.length === 0 ? (
+              <div className="flex h-56 items-center justify-center rounded-lg border border-dashed border-border text-sm text-muted-foreground">
+                No data available
+              </div>
+            ) : (
+              <ChartContainer
+                className="h-56 w-full"
+                config={{
+                  cards: { label: "Cards", color: "#38bdf8" },
+                }}
+              >
+                <LineChart data={expiryTrend}>
+                  <CartesianGrid strokeDasharray="4 4" />
+                  <XAxis dataKey="year" tickLine={false} axisLine={false} />
+                  <YAxis tickLine={false} axisLine={false} />
+                  <RechartsTooltip content={renderTooltip} />
+                  <Legend />
+                  <Line dataKey="cards" name="Cards" stroke="var(--color-cards)" strokeWidth={2} dot={false} />
+                </LineChart>
+              </ChartContainer>
+            )}
+          </CardContent>
+        </Card>
+
+        <Card className="border-border/70 bg-card/70">
+          <CardHeader className="space-y-2">
+            <CardTitle>Top BINs</CardTitle>
+            <p className="text-xs text-muted-foreground">Most common BIN numbers in the selected card leaks.</p>
+          </CardHeader>
+          <CardContent>
+            {isStatsLoading ? (
+              <div className="flex h-56 items-center justify-center rounded-lg border border-dashed border-border text-sm text-muted-foreground">
+                <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                Loading stats...
+              </div>
+            ) : topBins.length === 0 ? (
+              <div className="flex h-56 items-center justify-center rounded-lg border border-dashed border-border text-sm text-muted-foreground">
+                No BIN data available
+              </div>
+            ) : (
+              <ChartContainer
+                className="h-56 w-full"
+                config={{
+                  count: { label: "Cards", color: "#8b5cf6" },
+                }}
+              >
+                <BarChart data={topBins}>
+                  <CartesianGrid strokeDasharray="4 4" />
+                  <XAxis dataKey="bin" tickLine={false} axisLine={false} />
+                  <YAxis tickLine={false} axisLine={false} />
+                  <RechartsTooltip content={renderTooltip} />
+                  <Legend />
+                  <Bar dataKey="count" name="Cards" fill="var(--color-count)" radius={[6, 6, 0, 0]} />
+                </BarChart>
+              </ChartContainer>
+            )}
+          </CardContent>
+        </Card>
+      </div>
 
       <Card className="border-border/70 bg-card/70">
         <CardHeader className="space-y-2">
