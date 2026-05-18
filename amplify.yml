@@ -1,131 +1,131 @@
+# AWS Amplify build spec — env vars mirror .env.example (set values in Amplify Console).
 version: 1
 frontend:
   phases:
     preBuild:
       commands:
         - export NEXT_TELEMETRY_DISABLED=1
-        # Large Next.js + webpack builds: extra heap reduces GC thrash on Amplify Linux builders
         - export NODE_OPTIONS="${NODE_OPTIONS:-} --max-old-space-size=8192"
         - echo "Installing dependencies..."
         - node --version
         - npm --version
-        # --prefer-offline uses Amplify cache when available; --no-fund skips funding metadata
         - npm install --legacy-peer-deps --no-audit --no-fund --prefer-offline
-        # Fix lightningcss platform-specific binary (CodeBuild Linux vs cached macOS artifacts)
         - rm -rf node_modules/lightningcss-darwin-* || true
         - |
           if [ ! -f "node_modules/lightningcss-linux-x64-gnu/lightningcss.linux-x64-gnu.node" ]; then
             echo "Installing lightningcss Linux binary..."
             npm install lightningcss-linux-x64-gnu@1.30.2 --legacy-peer-deps --no-audit --no-fund --prefer-offline --force || true
-          else
-            echo "lightningcss Linux binary already present"
           fi
-        # Fix @tailwindcss/oxide platform-specific binary
         - rm -rf node_modules/@tailwindcss/oxide-darwin-* || true
         - |
           if [ ! -d "node_modules/@tailwindcss/oxide-linux-x64-gnu" ]; then
             echo "Installing @tailwindcss/oxide Linux binary..."
             npm install @tailwindcss/oxide-linux-x64-gnu@4.1.17 --legacy-peer-deps --no-audit --no-fund --prefer-offline --force || true
-          else
-            echo "@tailwindcss/oxide Linux binary already present"
           fi
         - echo "Dependencies installed successfully"
     build:
       commands:
         - export NEXT_TELEMETRY_DISABLED=1
         - export NODE_OPTIONS="${NODE_OPTIONS:-} --max-old-space-size=8192"
+        - export NODE_ENV=production
+        - echo "Building the application..."
         - 'echo "Node version: $(node --version)"'
         - 'echo "NPM version: $(npm --version)"'
-        - export NODE_ENV=production
-        # Single shell: exports, .env.production, and next build (see .env.example — set vars in Amplify Console)
+
+        # --- Validate & export (.env.example) ---
         - |
-          echo "=== Prepare env + .env.production (aligned with .env.example) ==="
-
-          warn() { echo "WARNING: $*"; }
-          info() { echo "INFO: $*"; }
-
-          # S3
-          for v in S3_REGION S3_BUCKET_NAME S3_ACCESS_KEY_ID S3_SECRET_ACCESS_KEY S3_BASE_URL; do
-            eval "val=\$$v"
-            if [ -n "$val" ]; then export "${v}=${val}" && echo "$v is set"; else warn "$v not set"; fi
-          done
-
-          # API bases (lib/api-config.ts, app-url)
-          if [ -n "$DRP_BE_URL" ]; then export DRP_BE_URL="$DRP_BE_URL" && echo "DRP_BE_URL is set"; else warn "DRP_BE_URL not set"; fi
-          if [ -n "$JOBS_SERVER_URL" ]; then export JOBS_SERVER_URL="$JOBS_SERVER_URL" && echo "JOBS_SERVER_URL is set"; else info "JOBS_SERVER_URL not set (scans API uses code default)"; fi
-
-          # Email (reserved for routes / integrations — keep if you wire SendGrid in app)
-          if [ -n "$SENDGRID_API_KEY" ]; then export SENDGRID_API_KEY="$SENDGRID_API_KEY" && echo "SENDGRID_API_KEY is set"; else info "SENDGRID_API_KEY not set"; fi
-
-          # OpenAI: server key may be OPENAI_API_KEY or OPENAI_API_KEY_CUBEX (Amplify naming)
-          if [ -n "$OPENAI_API_KEY" ]; then
-            export OPENAI_API_KEY="$OPENAI_API_KEY"
-            echo "OPENAI_API_KEY is set"
-          elif [ -n "$OPENAI_API_KEY_CUBEX" ]; then
-            export OPENAI_API_KEY="$OPENAI_API_KEY_CUBEX"
-            echo "OPENAI_API_KEY set from OPENAI_API_KEY_CUBEX"
+          _amplify_env_check() {
+            name="$1"
+            secret="${2:-0}"
+            eval "val=\$$name"
+            if [ -n "$val" ]; then
+              export "$name=$val"
+              if [ "$secret" = "1" ]; then
+                echo "$name is set (length: ${#val})"
+              else
+                echo "$name is set: $val"
+              fi
+            else
+              echo "WARNING: $name not found in Amplify environment variables"
+            fi
+          }
+          echo "=== .env.example variables ==="
+          _amplify_env_check S3_REGION
+          _amplify_env_check S3_ACCESS_KEY_ID 1
+          _amplify_env_check S3_SECRET_ACCESS_KEY 1
+          _amplify_env_check S3_BUCKET_NAME
+          _amplify_env_check S3_BASE_URL
+          _amplify_env_check DRP_BE_URL
+          _amplify_env_check SENDGRID_API_KEY 1
+          _amplify_env_check NEXT_PUBLIC_OPENAI_API_KEY 1
+          _amplify_env_check FALCON_API_KEY 1
+          _amplify_env_check DEMO_ACCESS_PASSWORD 1
+          _amplify_env_check OPENAI_API_KEY 1
+          _amplify_env_check OPENAI_MODEL
+          _amplify_env_check DB_HOST
+          _amplify_env_check DB_PORT
+          _amplify_env_check DB_NAME
+          _amplify_env_check DB_USER
+          _amplify_env_check DB_PASSWORD 1
+          _amplify_env_check LEAKRADAR_API_KEY 1
+          _amplify_env_check NOTIFICATION_EVENT_EMIT_TOKEN 1
+          _amplify_env_check CUBEINTEL_INTERNAL_NOTIFICATION_SECRET 1
+          _amplify_env_check JOBS_SERVER_URL
+          # Browser bundle uses NEXT_PUBLIC_API_URL (not in .env.example); derive from DRP_BE_URL
+          if [ -n "$NEXT_PUBLIC_API_URL" ]; then
+            export NEXT_PUBLIC_API_URL="$NEXT_PUBLIC_API_URL"
+            echo "NEXT_PUBLIC_API_URL is set: $NEXT_PUBLIC_API_URL"
+          elif [ -n "$DRP_BE_URL" ]; then
+            export NEXT_PUBLIC_API_URL="$DRP_BE_URL"
+            echo "NEXT_PUBLIC_API_URL derived from DRP_BE_URL: $NEXT_PUBLIC_API_URL"
           else
-            warn "OPENAI_API_KEY and OPENAI_API_KEY_CUBEX not set"
+            echo "WARNING: DRP_BE_URL not set — client API calls will use lib/api-config default"
           fi
 
-          if [ -n "$NEXT_PUBLIC_OPENAI_API_KEY" ]; then export NEXT_PUBLIC_OPENAI_API_KEY="$NEXT_PUBLIC_OPENAI_API_KEY" && echo "NEXT_PUBLIC_OPENAI_API_KEY is set"; else warn "NEXT_PUBLIC_OPENAI_API_KEY not set"; fi
-          if [ -n "$OPENAI_MODEL" ]; then export OPENAI_MODEL="$OPENAI_MODEL" && echo "OPENAI_MODEL is set"; else info "OPENAI_MODEL not set (optional)"; fi
+        # --- Write .env.production for Next.js build + Amplify SSR runtime (.next/.env.production) ---
+        - rm -f .env.production
+        - |
+          _amplify_env_write() {
+            name="$1"
+            eval "val=\$$name"
+            if [ -n "$val" ]; then
+              printf "%s=%s\n" "$name" "$val" >> .env.production
+            fi
+          }
+          echo "Writing .env.production from Amplify env..."
+          _amplify_env_write S3_REGION
+          _amplify_env_write S3_ACCESS_KEY_ID
+          _amplify_env_write S3_SECRET_ACCESS_KEY
+          _amplify_env_write S3_BUCKET_NAME
+          _amplify_env_write S3_BASE_URL
+          _amplify_env_write DRP_BE_URL
+          _amplify_env_write SENDGRID_API_KEY
+          _amplify_env_write NEXT_PUBLIC_OPENAI_API_KEY
+          _amplify_env_write FALCON_API_KEY
+          _amplify_env_write DEMO_ACCESS_PASSWORD
+          _amplify_env_write OPENAI_API_KEY
+          _amplify_env_write OPENAI_MODEL
+          _amplify_env_write DB_HOST
+          _amplify_env_write DB_PORT
+          _amplify_env_write DB_NAME
+          _amplify_env_write DB_USER
+          _amplify_env_write DB_PASSWORD
+          _amplify_env_write LEAKRADAR_API_KEY
+          _amplify_env_write NOTIFICATION_EVENT_EMIT_TOKEN
+          _amplify_env_write CUBEINTEL_INTERNAL_NOTIFICATION_SECRET
+          _amplify_env_write JOBS_SERVER_URL
+          _amplify_env_write NEXT_PUBLIC_API_URL
+          echo "Wrote $(wc -l < .env.production | tr -d ' ') keys to .env.production"
 
-          if [ -n "$FALCON_API_KEY" ]; then export FALCON_API_KEY="$FALCON_API_KEY" && echo "FALCON_API_KEY is set"; else warn "FALCON_API_KEY not set"; fi
-          if [ -n "$DEMO_ACCESS_PASSWORD" ]; then export DEMO_ACCESS_PASSWORD="$DEMO_ACCESS_PASSWORD" && echo "DEMO_ACCESS_PASSWORD is set"; else info "DEMO_ACCESS_PASSWORD not set (optional)"; fi
-
-          for v in DB_HOST DB_NAME DB_USER DB_PASSWORD; do
-            eval "val=\$$v"
-            if [ -n "$val" ]; then export "${v}=${val}" && echo "$v is set"; else warn "$v not set"; fi
-          done
-          if [ -n "$DB_PORT" ]; then export DB_PORT="$DB_PORT" && echo "DB_PORT is set"; else info "DB_PORT not set (defaults to 5432 in app)"; fi
-
-          if [ -n "$LEAKRADAR_API_KEY" ]; then export LEAKRADAR_API_KEY="$LEAKRADAR_API_KEY" && echo "LEAKRADAR_API_KEY is set"; else info "LEAKRADAR_API_KEY not set (optional)"; fi
-
-          if [ -n "$NOTIFICATION_EVENT_EMIT_TOKEN" ]; then export NOTIFICATION_EVENT_EMIT_TOKEN="$NOTIFICATION_EVENT_EMIT_TOKEN" && echo "NOTIFICATION_EVENT_EMIT_TOKEN is set"; else warn "NOTIFICATION_EVENT_EMIT_TOKEN not set"; fi
-          if [ -n "$CUBEINTEL_INTERNAL_NOTIFICATION_SECRET" ]; then export CUBEINTEL_INTERNAL_NOTIFICATION_SECRET="$CUBEINTEL_INTERNAL_NOTIFICATION_SECRET" && echo "CUBEINTEL_INTERNAL_NOTIFICATION_SECRET is set"; else warn "CUBEINTEL_INTERNAL_NOTIFICATION_SECRET not set"; fi
-
-          rm -f .env.production
-          write_env() { [ -n "$2" ] && printf '%s=%s\n' "$1" "$2" >> .env.production; }
-
-          write_env S3_REGION "$S3_REGION"
-          write_env S3_ACCESS_KEY_ID "$S3_ACCESS_KEY_ID"
-          write_env S3_SECRET_ACCESS_KEY "$S3_SECRET_ACCESS_KEY"
-          write_env S3_BUCKET_NAME "$S3_BUCKET_NAME"
-          write_env S3_BASE_URL "$S3_BASE_URL"
-          write_env DRP_BE_URL "$DRP_BE_URL"
-          write_env JOBS_SERVER_URL "$JOBS_SERVER_URL"
-          write_env SENDGRID_API_KEY "$SENDGRID_API_KEY"
-          write_env NEXT_PUBLIC_OPENAI_API_KEY "$NEXT_PUBLIC_OPENAI_API_KEY"
-          write_env FALCON_API_KEY "$FALCON_API_KEY"
-          write_env DEMO_ACCESS_PASSWORD "$DEMO_ACCESS_PASSWORD"
-          write_env OPENAI_API_KEY "$OPENAI_API_KEY"
-          write_env OPENAI_MODEL "$OPENAI_MODEL"
-          write_env DB_HOST "$DB_HOST"
-          write_env DB_PORT "$DB_PORT"
-          write_env DB_NAME "$DB_NAME"
-          write_env DB_USER "$DB_USER"
-          write_env DB_PASSWORD "$DB_PASSWORD"
-          write_env LEAKRADAR_API_KEY "$LEAKRADAR_API_KEY"
-          write_env NOTIFICATION_EVENT_EMIT_TOKEN "$NOTIFICATION_EVENT_EMIT_TOKEN"
-          write_env CUBEINTEL_INTERNAL_NOTIFICATION_SECRET "$CUBEINTEL_INTERNAL_NOTIFICATION_SECRET"
-
+        - |
           if [ "${AMPLIFY_DEBUG_ENV_SUMMARY:-}" = "1" ]; then
-            echo "=== Environment summary (variable names present, values omitted) ==="
-            env | grep -E '^(S3_|DRP_BE_URL|JOBS_SERVER_URL|SENDGRID_API_KEY|OPENAI_|NEXT_PUBLIC_OPENAI_|FALCON_|DEMO_|DB_|LEAKRADAR_|NOTIFICATION_EVENT_EMIT_TOKEN|CUBEINTEL_)' | cut -d= -f1 | sort -u || true
-            echo "=== End ==="
-          else
-            echo "Skipping env summary (set AMPLIFY_DEBUG_ENV_SUMMARY=1 to log sanitized keys)."
+            echo "=== Debug: keys in .env.production (names only) ==="
+            cut -d= -f1 .env.production 2>/dev/null || true
           fi
 
-          echo "=== npm run build ==="
-          npm run build
-
-          if [ -f .env.production ]; then
-            cp .env.production .next/.env.production
-            echo "Copied .env.production into .next/ for deployment runtime."
-          fi
-          echo "Build completed successfully"
+        - npm run build
+        - '[ -f .env.production ] && cp .env.production .next/.env.production || true'
+        - echo "Build completed successfully"
   artifacts:
     baseDirectory: .next
     files:

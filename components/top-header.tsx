@@ -13,6 +13,7 @@ import type { OrganizationSwitchItem } from "@/components/organization-switch-di
 export const TopHeader = memo(function TopHeader() {
   const { organizations, refetchOrganizations } = useOrganizations()
   const { selectedOrganizations, setSelectedOrganizations } = useCubeSightUI()
+  const { profile } = useCurrentUserProfile()
 
   const organizationSwitchItems = useMemo((): OrganizationSwitchItem[] => {
     return organizations

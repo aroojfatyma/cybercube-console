@@ -33,6 +33,13 @@ export function IssueTypeBreakdownCard() {
     const otherTotal = entries.slice(4).reduce((sum, [, count]) => sum + count, 0)
 
     if (otherTotal > 0) {
+      const existingOtherIndex = topEntries.findIndex(([typeName]) => typeName === "Other")
+      if (existingOtherIndex >= 0) {
+        return topEntries.map((entry, index) =>
+          index === existingOtherIndex ? (["Other", entry[1] + otherTotal] as [string, number]) : entry,
+        )
+      }
+
       return [...topEntries, ["Other", otherTotal] as [string, number]]
     }
 

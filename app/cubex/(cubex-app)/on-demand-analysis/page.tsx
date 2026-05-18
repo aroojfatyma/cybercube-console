@@ -387,6 +387,11 @@ export default function OnDemandAnalysisPage() {
           setIsSubmitting(false)
           return
         }
+        const billingSub = await customAnalysisCredits.ensureBillingSubscription()
+        if (billingSub == null && customAnalysisCredits.needsSubscriptionPick) {
+          setIsSubmitting(false)
+          return
+        }
       }
       if ((requestType === "File" || requestType === "Image") && formState.attachments.length === 0) {
         toast({
@@ -1359,6 +1364,7 @@ export default function OnDemandAnalysisPage() {
         {renderDrawerContent()}
       </div>
       {customAnalysisCredits.creditBillingOrgDialog}
+      {customAnalysisCredits.creditBillingSubscriptionDialog}
     </div>
   )
 }
