@@ -383,9 +383,6 @@ export default function CardLeaksPage() {
   }, [stats])
 
   const topBin = topBins[0]
-  const topBank = useMemo(() => {
-    return [...(stats?.byIssuingBank ?? [])].sort((a, b) => b.count - a.count)[0]
-  }, [stats])
 
   const summaryCards = useMemo(
     () => [
@@ -404,13 +401,8 @@ export default function CardLeaksPage() {
         value: formatNumber(stats?.byBin?.length ?? 0),
         detail: topBin ? `Top BIN ${topBin.bin}` : "No BIN data",
       },
-      {
-        label: "Top Bank",
-        value: topBank?.issuingBank ?? "--",
-        detail: topBank ? `${formatNumber(topBank.count)} cards` : "No bank data",
-      },
     ],
-    [stats, topBank, topBin]
+    [stats, topBin]
   )
 
   const countries = useMemo(() => (stats?.byCountry ?? []).map((bucket) => bucket.country).filter((value): value is string => Boolean(value)), [stats])
@@ -529,7 +521,7 @@ export default function CardLeaksPage() {
         <CubeXLeaksTabs />
       </div>
 
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      <div className="grid gap-4 md:grid-cols-3">
         {summaryCards.map((card) => (
           <Card key={card.label} className="border-border/70 bg-card/70">
             <CardContent className="p-4">
