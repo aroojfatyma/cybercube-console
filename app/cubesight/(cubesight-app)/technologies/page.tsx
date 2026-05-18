@@ -20,7 +20,6 @@ import { ComingSoonCard } from "@/components/coming-soon-card"
 import {
   Building2,
   CheckCircle2,
-  CircleDot,
   Clock3,
   Cpu,
   Download,
@@ -577,14 +576,10 @@ export default function TechnologiesPage() {
                         </p>
                       )}
                     </div>
-                    <div className="inline-flex items-center gap-2 rounded-full border border-emerald-500/35 bg-emerald-500/10 px-3 py-1.5 text-xs font-medium text-emerald-300">
-                      <CircleDot className="h-3.5 w-3.5 fill-emerald-300" />
-                      Live
-                    </div>
                   </div>
                   <p className="text-sm text-muted-foreground">
                     {isDataLoading
-                      ? "Loading technologies from the API..."
+                      ? "Loading technologies..."
                       : `Showing filtered technologies from ${summary.total.toLocaleString()} total records. ${statusLabel}.`}
                   </p>
                   <div className="grid grid-cols-2 gap-2">
@@ -600,7 +595,7 @@ export default function TechnologiesPage() {
                 label="Total Technologies"
                 value={summary.total}
                 icon={Layers}
-                hint="API records"
+                hint="Detected records"
                 tone="emerald"
                 loading={isDataLoading}
                 onClick={showAllTechnologies}
@@ -610,7 +605,7 @@ export default function TechnologiesPage() {
                 label="Technology Types"
                 value={summary.types}
                 icon={Cpu}
-                hint="Unique API categories"
+                hint="Unique categories"
                 tone="violet"
                 loading={isDataLoading}
                 onClick={filterToTypedTechnologies}
@@ -630,7 +625,7 @@ export default function TechnologiesPage() {
                 label="Recently Seen"
                 value={summary.recentlySeen}
                 icon={Clock3}
-                hint="API last_seen in 30d"
+                hint="Seen in the last 30 days"
                 tone="lime"
                 loading={isDataLoading}
                 onClick={filterToRecentlySeenTechnologies}
@@ -640,7 +635,7 @@ export default function TechnologiesPage() {
                 label="Organizations Covered"
                 value={summary.organizationsCovered}
                 icon={Building2}
-                hint="Unique API orgs"
+                hint="Covered organizations"
                 tone="pink"
                 loading={isDataLoading}
                 onClick={filterToOrganizationTechnologies}
@@ -706,7 +701,7 @@ export default function TechnologiesPage() {
                       <CardTitle className="text-lg 2xl:text-xl">Technology Inventory</CardTitle>
                       <CardDescription className="text-sm 2xl:text-base">
                         {isDataLoading
-                          ? "Loading technologies from the API..."
+                          ? "Loading technologies..."
                           : `Showing ${sortedTechnologies.length.toLocaleString()} of ${technologies.length.toLocaleString()} technologies`}
                       </CardDescription>
                     </div>
@@ -1217,9 +1212,6 @@ function SummaryCard({
                   <p className="text-2xl font-bold leading-none tracking-tight text-foreground tabular-nums 2xl:text-3xl">
                     {value.toLocaleString()}
                   </p>
-                  <span className={cn("rounded-full border px-2 py-0.5 text-[10px] font-medium", toneClass.badge)}>
-                    API
-                  </span>
                 </div>
                 <p className="mt-2 text-[10px] text-muted-foreground 2xl:mt-3 2xl:text-[11px]">{hint}</p>
               </>
