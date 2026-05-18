@@ -11,7 +11,7 @@
  * - Server (Next API routes, etc.): DRP_BE_URL if set, else DRP_BE_URL, else default.
  */
 
-const DEFAULT_DRP_BE_URL = 'http://13.60.42.156'
+const DEFAULT_DRP_BE_URL = 'http://13.60.45.212'
 
 function normalizeBaseUrl(url: string): string {
   return url.trim().replace(/\/+$/, '')
