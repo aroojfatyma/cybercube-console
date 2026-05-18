@@ -624,81 +624,109 @@ function HeroPanel() {
 
 function AttentionRequiredCard({ card }: { card: AttentionCard }) {
   const Icon = card.icon
+  const isLocked = Boolean(card.locked)
+  const isLoading = card.status === "loading" && !isLocked
+  const showPlaceholder = isLocked || isLoading
+
+  const iconClassName = cn(
+    "flex h-10 w-10 shrink-0 items-center justify-center rounded-full border shadow-xl",
+    card.tone,
+  )
+
+  const cardBody = (
+    <div className="flex min-h-[76px] flex-1 items-start gap-3">
+      <span className={iconClassName}>
+        {isLoading ? (
+          <Loader2 className="h-5 w-5 animate-spin text-primary" role="status" aria-label="Loading" />
+        ) : (
+          <Icon className="h-5 w-5" />
+        )}
+      </span>
+      <div className="flex min-w-0 flex-1 flex-col">
+        <h3 className="text-sm font-semibold text-foreground">{card.title}</h3>
+        <div className="mt-1 flex h-8 items-center">
+          {showPlaceholder ? (
+            <div
+              className={cn("h-8 w-20 rounded-lg bg-primary/10", isLoading && "animate-pulse")}
+            />
+          ) : (
+            <p className="text-3xl font-semibold leading-none text-current">{card.value}</p>
+          )}
+        </div>
+        <div className="mt-2 min-h-10">
+          {showPlaceholder ? (
+            <div
+              className={cn(
+                "h-3 w-full max-w-[180px] rounded-full bg-muted/70",
+                isLoading && "animate-pulse",
+              )}
+            />
+          ) : (
+            <p className="text-xs leading-5 text-muted-foreground">{card.description}</p>
+          )}
+        </div>
+        {!showPlaceholder && card.details && card.details.length > 0 ? (
+          <div className="mt-3 grid grid-cols-3 gap-x-3 gap-y-2">
+            {card.details.map((detail) => (
+              <div key={detail.label} className="min-w-0">
+                <p className="truncate text-[10px] font-medium uppercase tracking-wide text-muted-foreground">{detail.label}</p>
+                <p className="mt-1 text-sm font-semibold text-foreground">{detail.value}</p>
+              </div>
+            ))}
+          </div>
+        ) : null}
+      </div>
+    </div>
+  )
+
+  const cardFooter = (
+    <div className="mt-4 flex shrink-0 items-center justify-between border-t border-border pt-3 text-xs text-primary">
+      {showPlaceholder ? (
+        <>
+          <span className={cn("h-3 w-16 rounded-full bg-primary/20", isLoading && "animate-pulse")} />
+          <span className={cn("h-4 w-4 rounded-full bg-primary/20", isLoading && "animate-pulse")} />
+        </>
+      ) : (
+        <>
+          <span>View details</span>
+          <ArrowRight className="h-4 w-4 transition group-hover:translate-x-1" />
+        </>
+      )}
+    </div>
+  )
+
   const content = (
     <>
-      {card.locked ? (
-        <div className="mb-4 flex justify-end">
-          <span className="inline-flex items-center gap-1.5 rounded-full border border-primary/20 bg-primary/10 px-2 py-0.5 text-[11px] font-medium text-primary">
-            {card.accessLoading ? <Loader2 className="h-3 w-3 animate-spin" /> : <Lock className="h-3 w-3" />}
-            {card.accessLoading ? "Checking" : "Locked"}
-          </span>
-        </div>
+      {isLocked ? (
+        <span className="absolute right-3 top-3 z-20 inline-flex items-center gap-1.5 rounded-full border border-primary/20 bg-primary/10 px-2 py-0.5 text-[11px] font-medium text-primary">
+          {card.accessLoading ? <Loader2 className="h-3 w-3 animate-spin" /> : <Lock className="h-3 w-3" />}
+          {card.accessLoading ? "Checking" : "Locked"}
+        </span>
       ) : null}
-      {card.locked ? (
-        <div className="pointer-events-none min-h-[150px] opacity-60 blur-[3px]">
-          <div className="flex items-start gap-4">
-            <span className={cn("flex h-[52px] w-[52px] shrink-0 items-center justify-center rounded-full border shadow-xl", card.tone)}>
-              <Icon className="h-6 w-6" />
-            </span>
-            <div className="min-w-0 flex-1">
-              <h3 className="text-sm font-semibold text-foreground">{card.title}</h3>
-              <div className="mt-4 h-8 w-24 rounded-xl bg-primary/10" />
-              <div className="mt-3 h-3 w-full max-w-[180px] rounded-full bg-muted/70" />
-            </div>
-          </div>
-          <div className="mt-5 flex items-center justify-between border-t border-border pt-3 text-xs text-primary">
-            <span className="h-3 w-16 rounded-full bg-primary/20 text-transparent">Locked</span>
-            <span className="h-4 w-4 rounded-full bg-primary/20" />
-          </div>
-        </div>
-      ) : (
-        <div>
-          {card.status === "loading" ? (
-            <div className="flex min-h-[88px] items-center justify-center">
-              <Loader2 className="h-6 w-6 animate-spin text-primary" role="status" aria-label="Loading" />
-            </div>
-          ) : (
-            <div className="flex items-start gap-4">
-            <span className={cn("flex h-[52px] w-[52px] shrink-0 items-center justify-center rounded-full border shadow-xl", card.tone)}>
-              <Icon className="h-6 w-6" />
-            </span>
-            <div className="min-w-0">
-              <h3 className="text-sm font-semibold text-foreground">{card.title}</h3>
-              <p className="mt-1 text-3xl font-semibold leading-none text-current">{card.value}</p>
-              <p className="mt-2 text-xs leading-5 text-muted-foreground">{card.description}</p>
-              {card.details && card.details.length > 0 ? (
-                <div className="mt-4 grid grid-cols-3 gap-x-4 gap-y-2">
-                  {card.details.map((detail) => (
-                    <div key={detail.label} className="min-w-0">
-                      <p className="truncate text-[10px] font-medium uppercase tracking-wide text-muted-foreground">{detail.label}</p>
-                      <p className="mt-1 text-sm font-semibold text-foreground">{detail.value}</p>
-                    </div>
-                  ))}
-                </div>
-              ) : null}
-            </div>
-            </div>
-          )}
-
-          <div className="mt-5 flex items-center justify-between border-t border-border pt-3 text-xs text-primary">
-            <span>View details</span>
-            <ArrowRight className="h-4 w-4 transition group-hover:translate-x-1" />
-          </div>
-        </div>
-      )}
-      {card.locked ? (
+      <div
+        className={cn(
+          "flex flex-1 flex-col",
+          isLocked && "pointer-events-none opacity-60 blur-[3px]",
+        )}
+      >
+        {cardBody}
+        {cardFooter}
+      </div>
+      {isLocked ? (
         <div className="absolute inset-0 z-10 flex items-center justify-center rounded-2xl bg-background/35 backdrop-blur-[3px]">
-          <span className="flex h-12 w-12 items-center justify-center rounded-2xl border border-primary/20 bg-primary/10 text-primary shadow-[0_18px_40px_-28px_hsl(var(--primary))]">
+          <span className="flex h-11 w-11 items-center justify-center rounded-2xl border border-primary/20 bg-primary/10 text-primary shadow-[0_18px_40px_-28px_hsl(var(--primary))]">
             {card.accessLoading ? <Loader2 className="h-5 w-5 animate-spin" /> : <Lock className="h-5 w-5" />}
           </span>
         </div>
       ) : null}
     </>
   )
-  const className =
-    "group relative overflow-hidden rounded-2xl border border-border bg-card p-5 text-card-foreground shadow-sm transition duration-300 hover:border-primary/30 hover:bg-accent/20"
 
-  if (card.locked) {
+  const className = cn(
+    "group relative flex h-full min-h-[148px] flex-col overflow-hidden rounded-2xl border border-border bg-card p-4 text-card-foreground shadow-sm transition duration-300 hover:border-primary/30 hover:bg-accent/20",
+  )
+
+  if (isLocked) {
     return (
       <div className={cn(className, "cursor-not-allowed")} aria-disabled="true">
         {content}
