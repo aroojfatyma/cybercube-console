@@ -29,7 +29,7 @@ const buildQueryString = (params: GetCardLeaksParams = {}) => {
   if (params.cardType) query.set("card_type", params.cardType)
   if (params.brand) query.set("brand_code", params.brand)
   if (params.bin) query.set("bin", params.bin)
-  if (params.orgId != null && params.orgId !== "") query.set("orgId", String(params.orgId))
+  if (params.orgId != null && params.orgId !== "") query.set("organizationId", String(params.orgId))
   return query.toString()
 }
 
@@ -111,7 +111,7 @@ export const cardLeaksService = {
 
   async getStats(params: Pick<GetCardLeaksParams, "orgId"> = {}): Promise<CardLeakStats> {
     const query = new URLSearchParams()
-    if (params.orgId != null && params.orgId !== "") query.set("orgId", String(params.orgId))
+    if (params.orgId != null && params.orgId !== "") query.set("organizationId", String(params.orgId))
     const response = await apiClient.get<CardLeakStats>(`/card-leaks/stats${query.toString() ? `?${query}` : ""}`, undefined, true)
     if (response.error) {
       throw new Error(response.error)
