@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
 import { API_CONFIG } from "@/lib/api-config"
 import { safeFetch } from "@/lib/api-utils"
+import { mergeBillingHeaders } from "@/lib/forward-billing-headers"
 
 export async function GET(
   request: NextRequest,
@@ -68,10 +69,13 @@ export async function PATCH(
       `${API_CONFIG.baseURL}/organizations/threat/${encodeURIComponent(incidentId)}`,
       {
         method: "PATCH",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: authHeader,
-        },
+        headers: mergeBillingHeaders(
+          {
+            "Content-Type": "application/json",
+            Authorization: authHeader,
+          },
+          request,
+        ),
         body: JSON.stringify(body),
       },
     )

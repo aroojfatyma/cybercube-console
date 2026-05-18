@@ -81,14 +81,42 @@ export async function fetchCreditSummaryForOrganization(
   organizationNumericId: number,
   creditTypeSnake: string,
   platform: "DRP" | "EASM" = "DRP",
+  subscriptionId?: number | null,
 ): Promise<CreditBalanceFetchResult> {
   const want = creditTypeSnake.trim().toLowerCase()
   if (!Number.isInteger(organizationNumericId) || organizationNumericId < 1) {
     return { summary: null }
   }
-  const qs = `?platform=${encodeURIComponent(platform)}`
+  const params = new URLSearchParams({ platform })
+  if (subscriptionId != null && Number.isInteger(subscriptionId) && subscriptionId >= 1) {
+    params.set("subscriptionId", String(subscriptionId))
+  }
   const balRes = await apiClient.get<MeSubscriptionCreditBalanceRow[]>(
-    `/subscriptions/organizations/${organizationNumericId}/credits/balances${qs}`,
+    `/subscriptions/organizations/${organizationNumericId}/credits/balances?${params.toString()}`,
+  )
+  const apiError = (balRes as { error?: string }).error
+  if (apiError) {
+    return { summary: null, error: apiError }
+  }
+  const balances = balancesFromResponse(balRes)
+  const hit = balances.find((b) => balancesMatchCreditType(b.creditType ?? "", want))
+  if (hit != null) return { summary: normalizeSubscriptionCreditRow(hit) }
+  return { summary: null }
+}
+
+/** Direct balances for a known subscription (used when org has an explicit billing subscription pick). */
+export async function fetchCreditSummaryForSubscription(
+  subscriptionId: number,
+  creditTypeSnake: string,
+  platform?: "DRP" | "EASM",
+): Promise<CreditBalanceFetchResult> {
+  const want = creditTypeSnake.trim().toLowerCase()
+  if (!Number.isInteger(subscriptionId) || subscriptionId < 1) {
+    return { summary: null }
+  }
+  const qs = platform != null ? `?platform=${encodeURIComponent(platform)}` : ""
+  const balRes = await apiClient.get<MeSubscriptionCreditBalanceRow[]>(
+    `/subscriptions/${subscriptionId}/credits/balances${qs}`,
   )
   const apiError = (balRes as { error?: string }).error
   if (apiError) {
