@@ -32,6 +32,7 @@ import { Copy, Download, Eye, EyeOff, FileJson, X, ChevronLeft, ChevronRight, Ar
 import { SearchableFilterSelect } from "@/components/searchable-filter-select"
 import { cardLeaksService } from "../services/card-leaks-service"
 import type { CardLeakRecord, CardLeakStats, CardLeakStatus } from "@/types/leaks"
+import type { CardLeakSortField, CardLeakSortOrder } from "../services/card-leaks-service"
 
 const statusOptions: Array<CardLeakStatus | "All Status"> = ["All Status", "New", "Investigating", "Reviewed", "False Positive"]
 
@@ -56,6 +57,19 @@ const formatDateTime = (value?: string) => {
 
 const formatNumber = (value?: number) => {
   return new Intl.NumberFormat("en-US").format(value ?? 0)
+}
+
+type CardLeakSortColumn = "Leak ID" | "Card Number" | "Expiry Date" | "Card Type" | "Issuing Bank" | "Country" | "Hits" | "Status"
+
+const CARD_LEAK_BACKEND_SORT_FIELDS: Record<CardLeakSortColumn, CardLeakSortField> = {
+  "Leak ID": "id",
+  "Card Number": "cardNumber",
+  "Expiry Date": "expiryDate",
+  "Card Type": "cardType",
+  "Issuing Bank": "issuingBank",
+  Country: "country",
+  Hits: "hits",
+  Status: "status",
 }
 
 export default function CardLeaksPage() {
@@ -87,7 +101,7 @@ export default function CardLeaksPage() {
   const detailsRequestRef = useRef(0)
   
   // Sorting state
-  const [sortColumn, setSortColumn] = useState<"Leak ID" | "Expiry Date" | "Card Type" | "Issuing Bank" | "Country" | "Hits" | "Status">("Leak ID")
+  const [sortColumn, setSortColumn] = useState<CardLeakSortColumn>("Leak ID")
   const [sortDirection, setSortDirection] = useState<"asc" | "desc">("desc")
   
   // Pagination state
@@ -137,61 +151,6 @@ export default function CardLeaksPage() {
     return () => clearTimeout(handler)
   }, [searchQuery])
 
-  const sortedRecords = useMemo(() => {
-    const sorted = [...records]
-    sorted.sort((a, b) => {
-      let comparison = 0
-      
-      switch (sortColumn) {
-        case "Leak ID": {
-          const idA = (a.id || "").toLowerCase()
-          const idB = (b.id || "").toLowerCase()
-          comparison = idA.localeCompare(idB)
-          break
-        }
-        case "Expiry Date": {
-          const expiryA = a.expiryDate || ""
-          const expiryB = b.expiryDate || ""
-          comparison = expiryA.localeCompare(expiryB)
-          break
-        }
-        case "Card Type": {
-          const typeA = (a.cardType || "").toLowerCase()
-          const typeB = (b.cardType || "").toLowerCase()
-          comparison = typeA.localeCompare(typeB)
-          break
-        }
-        case "Issuing Bank": {
-          const bankA = (a.issuingBank || "").toLowerCase()
-          const bankB = (b.issuingBank || "").toLowerCase()
-          comparison = bankA.localeCompare(bankB)
-          break
-        }
-        case "Country": {
-          const countryA = (a.country || "").toLowerCase()
-          const countryB = (b.country || "").toLowerCase()
-          comparison = countryA.localeCompare(countryB)
-          break
-        }
-        case "Hits": {
-          comparison = a.hits - b.hits
-          break
-        }
-        case "Status": {
-          const statusA = (a.status || "").toLowerCase()
-          const statusB = (b.status || "").toLowerCase()
-          comparison = statusA.localeCompare(statusB)
-          break
-        }
-      }
-      
-      // Apply sort direction
-      return sortDirection === "asc" ? comparison : -comparison
-    })
-    
-    return sorted
-  }, [records, sortColumn, sortDirection])
-
   // Pagination calculations
   const [totalRecords, setTotalRecords] = useState(0)
   const totalPages = Math.max(1, Math.ceil(totalRecords / pageSize))
@@ -228,6 +187,8 @@ export default function CardLeaksPage() {
         brand: brandFilter !== "all" ? brandFilter : undefined,
         bin: binFilter !== "all" ? binFilter : undefined,
         orgId: useAllOrgReadMode ? undefined : selectedOrganizationIdsParam,
+        sortBy: CARD_LEAK_BACKEND_SORT_FIELDS[sortColumn],
+        sortOrder: (sortDirection === "asc" ? "ASC" : "DESC") satisfies CardLeakSortOrder,
       })
       if (listRequestRef.current !== requestId) return
       setRecords(response.records)
@@ -249,7 +210,7 @@ export default function CardLeaksPage() {
         setIsLoading(false)
       }
     }
-  }, [bankFilter, binFilter, brandFilter, cardTypeFilter, countryFilter, currentPage, debouncedSearch, pageSize, selectedOrganizationIdsParam, statusFilter, toast, useAllOrgReadMode])
+  }, [bankFilter, binFilter, brandFilter, cardTypeFilter, countryFilter, currentPage, debouncedSearch, pageSize, selectedOrganizationIdsParam, sortColumn, sortDirection, statusFilter, toast, useAllOrgReadMode])
 
   const fetchStats = useCallback(async () => {
     if (selectedOrganizationIdsParam === undefined) {
@@ -350,18 +311,18 @@ export default function CardLeaksPage() {
   }, [currentPage])
 
   useEffect(() => {
-    if (!sortedRecords.length) {
+    if (!records.length) {
       setSelectedRecordId(null)
       setIsDrawerOpen(false)
       return
     }
-    if (selectedRecordId && !sortedRecords.some((record) => record.id === selectedRecordId)) {
-      setSelectedRecordId(sortedRecords[0].id)
+    if (selectedRecordId && !records.some((record) => record.id === selectedRecordId)) {
+      setSelectedRecordId(records[0].id)
     }
-  }, [selectedRecordId, sortedRecords])
+  }, [records, selectedRecordId])
 
   const selectedRecord =
-    selectedRecordDetails ?? sortedRecords.find((record) => record.id === selectedRecordId) ?? sortedRecords[0]
+    selectedRecordDetails ?? records.find((record) => record.id === selectedRecordId) ?? records[0]
 
   const expiryTrend = useMemo(() => {
     return (stats?.byExpiryYear ?? [])
@@ -441,7 +402,7 @@ export default function CardLeaksPage() {
     }
   }
 
-  const handleSort = (column: "Leak ID" | "Expiry Date" | "Card Type" | "Issuing Bank" | "Country" | "Hits" | "Status") => {
+  const handleSort = (column: CardLeakSortColumn) => {
     if (sortColumn === column) {
       // Toggle direction if clicking the same column
       setSortDirection(sortDirection === "asc" ? "desc" : "asc")
@@ -450,6 +411,8 @@ export default function CardLeaksPage() {
       setSortColumn(column)
       setSortDirection("desc")
     }
+    setCurrentPage(1)
+    setPageInput("1")
   }
 
   const handleStatusChange = async (recordId: string, status: CardLeakStatus) => {
@@ -709,7 +672,23 @@ export default function CardLeaksPage() {
                       )}
                     </div>
                   </TableHead>
-                  <TableHead>Card Number</TableHead>
+                  <TableHead
+                    className="cursor-pointer select-none hover:bg-muted/50"
+                    onClick={() => handleSort("Card Number")}
+                  >
+                    <div className="flex items-center gap-1">
+                      Card Number
+                      {sortColumn === "Card Number" ? (
+                        sortDirection === "asc" ? (
+                          <ArrowUp className="h-3 w-3" />
+                        ) : (
+                          <ArrowDown className="h-3 w-3" />
+                        )
+                      ) : (
+                        <ArrowUpDown className="h-3 w-3 text-muted-foreground" />
+                      )}
+                    </div>
+                  </TableHead>
                   <TableHead />
                   <TableHead 
                     className="cursor-pointer hover:bg-muted/50 select-none"
@@ -832,14 +811,14 @@ export default function CardLeaksPage() {
                       {error}
                     </TableCell>
                   </TableRow>
-                ) : sortedRecords.length === 0 ? (
+                ) : records.length === 0 ? (
                   <TableRow>
                     <TableCell colSpan={10} className="text-center text-muted-foreground py-8">
                       No records found
                     </TableCell>
                   </TableRow>
                 ) : (
-                  sortedRecords.map((record) => {
+                  records.map((record) => {
                   const isCardVisible = revealedCards[record.id]
                   const isUpdating = updatingStatusIds[record.id]
                   return (

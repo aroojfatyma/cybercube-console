@@ -5,6 +5,9 @@ import type { CardLeakRecord, CardLeaksResponse, CardLeakStats, CardLeakStatus }
 
 const DEFAULT_PAGE_SIZE = 25
 
+export type CardLeakSortField = "id" | "cardNumber" | "expiryDate" | "cardType" | "issuingBank" | "country" | "hits" | "status"
+export type CardLeakSortOrder = "ASC" | "DESC"
+
 export interface GetCardLeaksParams {
   page?: number
   limit?: number
@@ -16,6 +19,8 @@ export interface GetCardLeaksParams {
   brand?: string | null
   bin?: string | null
   orgId?: string | number | null
+  sortBy?: CardLeakSortField | null
+  sortOrder?: CardLeakSortOrder | null
 }
 
 const buildQueryString = (params: GetCardLeaksParams = {}) => {
@@ -30,6 +35,8 @@ const buildQueryString = (params: GetCardLeaksParams = {}) => {
   if (params.brand) query.set("brand_code", params.brand)
   if (params.bin) query.set("bin", params.bin)
   if (params.orgId != null && params.orgId !== "") query.set("organizationId", String(params.orgId))
+  if (params.sortBy) query.set("sortBy", params.sortBy)
+  if (params.sortOrder) query.set("sortOrder", params.sortOrder)
   return query.toString()
 }
 
