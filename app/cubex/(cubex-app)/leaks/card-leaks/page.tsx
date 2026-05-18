@@ -21,7 +21,10 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { useToast } from "@/components/ui/use-toast"
 import { CubeXLeaksTabs } from "@/components/cubex-leaks-tabs"
+import { useCurrentUserProfile } from "@/hooks/use-current-user-profile"
+import { useOrganizations } from "@/hooks/use-organizations"
 import { useThreatHubUI } from "@/hooks/use-threat-hub-ui"
+import { getResolvedNumericOrgId } from "@/lib/cubex-org-ids"
 import { cn } from "@/lib/utils"
 import { Copy, Download, Eye, EyeOff, FileJson, X, ChevronLeft, ChevronRight, ArrowUp, ArrowDown, ArrowUpDown, Loader2 } from "lucide-react"
 import { SearchableFilterSelect } from "@/components/searchable-filter-select"
@@ -51,6 +54,8 @@ const formatDateTime = (value?: string) => {
 
 export default function CardLeaksPage() {
   const { toast } = useToast()
+  const { organizations } = useOrganizations()
+  const { isInternalUser, isLoading: isProfileLoading } = useCurrentUserProfile()
   const { selectedOrganizations } = useThreatHubUI()
   const [records, setRecords] = useState<CardLeakRecord[]>([])
   const [stats, setStats] = useState<CardLeakStats | null>(null)
@@ -99,7 +104,25 @@ export default function CardLeaksPage() {
     return 25
   })
 
-  const selectedOrgId = selectedOrganizations.length === 1 ? selectedOrganizations[0] : null
+  const useAllOrgReadMode = selectedOrganizations.length === 0 && isInternalUser
+  const selectedOrganizationIdsParam = useMemo(() => {
+    if (selectedOrganizations.length > 0) {
+      return selectedOrganizations.join(",")
+    }
+
+    if (isProfileLoading) {
+      return undefined
+    }
+
+    if (isInternalUser) {
+      return null
+    }
+
+    return organizations
+      .map((organization) => getResolvedNumericOrgId(organization))
+      .filter((organizationId): organizationId is number => organizationId != null)
+      .join(",")
+  }, [isInternalUser, isProfileLoading, organizations, selectedOrganizations])
 
   useEffect(() => {
     const handler = setTimeout(() => {
@@ -170,6 +193,19 @@ export default function CardLeaksPage() {
   const showingTo = totalRecords === 0 ? 0 : Math.min(currentPage * pageSize, totalRecords)
 
   const fetchCardLeaks = useCallback(async () => {
+    if (selectedOrganizationIdsParam === undefined) {
+      setIsLoading(true)
+      return
+    }
+
+    if (!useAllOrgReadMode && selectedOrganizationIdsParam === "") {
+      setRecords([])
+      setTotalRecords(0)
+      setError(null)
+      setIsLoading(false)
+      return
+    }
+
     const requestId = listRequestRef.current + 1
     listRequestRef.current = requestId
     setIsLoading(true)
@@ -185,7 +221,7 @@ export default function CardLeaksPage() {
         cardType: cardTypeFilter !== "all" ? cardTypeFilter : undefined,
         brand: brandFilter !== "all" ? brandFilter : undefined,
         bin: binFilter !== "all" ? binFilter : undefined,
-        orgId: selectedOrgId,
+        orgId: useAllOrgReadMode ? undefined : selectedOrganizationIdsParam,
       })
       if (listRequestRef.current !== requestId) return
       setRecords(response.records)
@@ -207,14 +243,25 @@ export default function CardLeaksPage() {
         setIsLoading(false)
       }
     }
-  }, [bankFilter, binFilter, brandFilter, cardTypeFilter, countryFilter, currentPage, debouncedSearch, pageSize, selectedOrgId, statusFilter, toast])
+  }, [bankFilter, binFilter, brandFilter, cardTypeFilter, countryFilter, currentPage, debouncedSearch, pageSize, selectedOrganizationIdsParam, statusFilter, toast, useAllOrgReadMode])
 
   const fetchStats = useCallback(async () => {
+    if (selectedOrganizationIdsParam === undefined) {
+      setIsStatsLoading(true)
+      return
+    }
+
+    if (!useAllOrgReadMode && selectedOrganizationIdsParam === "") {
+      setStats(null)
+      setIsStatsLoading(false)
+      return
+    }
+
     const requestId = statsRequestRef.current + 1
     statsRequestRef.current = requestId
     setIsStatsLoading(true)
     try {
-      const response = await cardLeaksService.getStats({ orgId: selectedOrgId })
+      const response = await cardLeaksService.getStats({ orgId: useAllOrgReadMode ? undefined : selectedOrganizationIdsParam })
       if (statsRequestRef.current !== requestId) return
       setStats(response)
     } catch (error) {
@@ -226,7 +273,7 @@ export default function CardLeaksPage() {
         setIsStatsLoading(false)
       }
     }
-  }, [selectedOrgId])
+  }, [selectedOrganizationIdsParam, useAllOrgReadMode])
 
   useEffect(() => {
     fetchCardLeaks()
@@ -289,7 +336,7 @@ export default function CardLeaksPage() {
   useEffect(() => {
     setCurrentPage(1)
     setPageInput("1")
-  }, [debouncedSearch, statusFilter, countryFilter, bankFilter, cardTypeFilter, brandFilter, binFilter, selectedOrgId])
+  }, [debouncedSearch, statusFilter, countryFilter, bankFilter, cardTypeFilter, brandFilter, binFilter, selectedOrganizationIdsParam])
 
   // Sync pageInput with currentPage
   useEffect(() => {
