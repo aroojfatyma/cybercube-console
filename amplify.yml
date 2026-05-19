@@ -9,6 +9,8 @@ frontend:
         - echo "Installing dependencies..."
         - node --version
         - npm --version
+        - git checkout -- package.json package-lock.json
+        - rm -rf node_modules .npm
         - npm ci --legacy-peer-deps --no-audit --no-fund --include=optional --cache .npm
         - rm -rf node_modules/lightningcss-darwin-* || true
         - |
@@ -133,8 +135,6 @@ frontend:
   cache:
     paths:
       - .next/cache/**/*
-      - package-lock.json
-      - .npm/**/*
   customHeaders:
     - pattern: '**/*'
       headers:
