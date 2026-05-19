@@ -34,10 +34,6 @@ const nextConfig = {
   typescript: {
     ignoreBuildErrors: true,
   },
-  // Do not block production builds on ESLint (lint stays available via npm run lint)
-  eslint: {
-    ignoreDuringBuilds: true,
-  },
   images: {
     unoptimized: true,
   },
