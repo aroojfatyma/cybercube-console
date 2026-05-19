@@ -121,6 +121,7 @@ import {
   Search,
   SlidersHorizontal,
   Link2,
+  ShieldX,
   X,
 } from "lucide-react"
 
@@ -3010,33 +3011,47 @@ export default function ThreatsHubPage() {
             )
           })}
         </div>
-        <span className="shrink-0 text-xs text-muted-foreground tabular-nums" aria-live="polite">
-          {takedownCredits.creditLoading ? (
-            "Takedown credits…"
-          ) : takedownCredits.needsHeaderOrgPick && takedownCredits.billingOrgNumericId == null ? (
-            "Select one organization for takedown credits"
-          ) : (
-            <>
-              Request takedown credits remaining
-              {takedownCredits.billingOrgDisplayName ? (
-                <span className="text-muted-foreground">
-                  {" "}
-                  ({takedownCredits.billingOrgDisplayName})
+        <div
+          className="flex max-w-sm shrink-0 items-center gap-2 rounded-lg border border-border/60 bg-card/90 px-2 py-1.5 shadow-sm"
+          aria-live="polite"
+        >
+          <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-violet-500/15">
+            <ShieldX className="h-3.5 w-3.5 text-violet-400" aria-hidden />
+          </div>
+          <div className="min-w-0 max-w-[11rem] flex-1 sm:max-w-[14rem]">
+            {takedownCredits.creditLoading ? (
+              <p className="text-xs text-muted-foreground">Takedown credits…</p>
+            ) : takedownCredits.needsHeaderOrgPick && takedownCredits.billingOrgNumericId == null ? (
+              <p className="text-xs text-muted-foreground">Select one organization for takedown credits</p>
+            ) : (
+              <>
+                <p className="text-[11px] leading-tight text-muted-foreground underline decoration-dotted decoration-muted-foreground/50 underline-offset-2">
+                  Request takedown credits remaining
+                </p>
+                {takedownCredits.billingOrgDisplayName ? (
+                  <p className="truncate text-xs font-semibold leading-tight text-foreground">
+                    {takedownCredits.billingOrgDisplayName}
+                  </p>
+                ) : null}
+              </>
+            )}
+          </div>
+          {!takedownCredits.creditLoading &&
+            !(takedownCredits.needsHeaderOrgPick && takedownCredits.billingOrgNumericId == null) && (
+              <div className="flex shrink-0 items-center gap-2 pl-2 pr-0.5">
+                <div className="h-6 w-px shrink-0 bg-border/70" aria-hidden />
+                <span
+                  className={`flex min-w-[1.75rem] items-center justify-center px-1.5 text-center text-lg font-semibold tabular-nums leading-none ${
+                    hubTakedownCreditsRemaining <= 0 && !takedownCredits.creditSummary?.unlimited
+                      ? "text-destructive"
+                      : "text-violet-400"
+                  }`}
+                >
+                  {hubTakedownCreditsRemaining}
                 </span>
-              ) : null}
-              :{" "}
-              <span
-                className={
-                  hubTakedownCreditsRemaining <= 0 && !takedownCredits.creditSummary?.unlimited
-                    ? "font-medium text-destructive"
-                    : "font-medium text-foreground"
-                }
-              >
-                {hubTakedownCreditsRemaining}
-              </span>
-            </>
-          )}
-        </span>
+              </div>
+            )}
+        </div>
       </div>
 
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border/60 bg-muted/10 p-4">
