@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { CreditCard } from "lucide-react"
 import {
   Dialog,
@@ -22,6 +22,8 @@ export type CreditBillingSubscriptionDialogProps = {
   title?: string
   description?: string
   continueLabel?: string
+  /** Pre-select when opening (e.g. current billing subscription for the org). */
+  initialSubscriptionId?: number | null
   onConfirm: (subscriptionId: number | null) => void
 }
 
@@ -33,9 +35,12 @@ export function CreditBillingSubscriptionDialog({
   title = "Select subscription",
   description,
   continueLabel = "Continue",
+  initialSubscriptionId = null,
   onConfirm,
 }: CreditBillingSubscriptionDialogProps) {
   const [pickedId, setPickedId] = useState<number | null>(null)
+  const initialSubscriptionIdRef = useRef(initialSubscriptionId)
+  initialSubscriptionIdRef.current = initialSubscriptionId
 
   useEffect(() => {
     if (!open) {
@@ -44,6 +49,13 @@ export function CreditBillingSubscriptionDialog({
     }
     if (subscriptions.length === 1) {
       setPickedId(subscriptions[0].id)
+      return
+    }
+    const initialId = initialSubscriptionIdRef.current ?? null
+    if (initialId != null && subscriptions.some((sub) => sub.id === initialId)) {
+      setPickedId(initialId)
+    } else {
+      setPickedId(null)
     }
   }, [open, subscriptions])
 

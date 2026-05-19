@@ -318,13 +318,16 @@ function HeroOrganizationSelector() {
     [organizationOptions],
   )
 
-  const { onChange: onOrganizationChange, billingSubscriptionDialog } =
-    useOrganizationSwitchWithBilling(setSelectedOrganizations, {
-      isInternalUser,
-      selectedIds: selectedOrganizations,
-      getOrganizationName,
-      setOrgDialogOpen,
-    })
+  const {
+    onChange: onOrganizationChange,
+    billingSubscriptionDialog,
+    openBillingSubscriptionForOrg,
+  } = useOrganizationSwitchWithBilling(setSelectedOrganizations, {
+    isInternalUser,
+    selectedIds: selectedOrganizations,
+    getOrganizationName,
+    setOrgDialogOpen,
+  })
 
   return (
     <>
@@ -355,6 +358,8 @@ function HeroOrganizationSelector() {
         selectedIds={selectedOrganizations}
         onChange={onOrganizationChange}
         onRefetch={refetchOrganizations}
+        isInternalUser={isInternalUser}
+        onOpenBillingSubscription={openBillingSubscriptionForOrg}
       />
       {billingSubscriptionDialog}
     </>
