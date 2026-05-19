@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { CreditCard } from "lucide-react"
 import {
   Dialog,
@@ -39,6 +39,8 @@ export function CreditBillingSubscriptionDialog({
   onConfirm,
 }: CreditBillingSubscriptionDialogProps) {
   const [pickedId, setPickedId] = useState<number | null>(null)
+  const initialSubscriptionIdRef = useRef(initialSubscriptionId)
+  initialSubscriptionIdRef.current = initialSubscriptionId
 
   useEffect(() => {
     if (!open) {
@@ -49,13 +51,13 @@ export function CreditBillingSubscriptionDialog({
       setPickedId(subscriptions[0].id)
       return
     }
-    if (
-      initialSubscriptionId != null &&
-      subscriptions.some((sub) => sub.id === initialSubscriptionId)
-    ) {
-      setPickedId(initialSubscriptionId)
+    const initialId = initialSubscriptionIdRef.current ?? null
+    if (initialId != null && subscriptions.some((sub) => sub.id === initialId)) {
+      setPickedId(initialId)
+    } else {
+      setPickedId(null)
     }
-  }, [open, subscriptions, initialSubscriptionId])
+  }, [open, subscriptions])
 
   const resolvedDescription =
     description ??
