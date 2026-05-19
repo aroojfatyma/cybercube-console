@@ -41,6 +41,10 @@ import { getIncidentTypeDescription } from "@/lib/incident-type-descriptions"
 import { apiClient } from "@/lib/api-client"
 import { extractArrayData } from "@/lib/api-utils"
 import { matchesSelectedOrganization } from "@/lib/cubex-org-ids"
+import {
+  resolveTakedownBillingOrgNumericId,
+  TakedownBillingOrgField,
+} from "@/components/takedown-billing-org-field"
 import { formatCreditErrorMessage, isCreditLimitError, isOrgSubscriptionCreditError } from "@/lib/credit-constants"
 import { notifyCreditError, showCreditErrorToast } from "@/lib/credit-error-toast"
 import { isInternalStaffUserType } from "@/lib/internal-credit-billing"
@@ -735,6 +739,7 @@ export default function ThreatsHubPage() {
   const [imagePreviewSrc, setImagePreviewSrc] = useState<string | null>(null)
   const [imagePreviewZoom, setImagePreviewZoom] = useState(1)
   const [takedownRequestId, setTakedownRequestId] = useState<string | null>(null)
+  const [takedownConfirmOrgId, setTakedownConfirmOrgId] = useState("")
   const [takedownRequestError, setTakedownRequestError] = useState<string | null>(null)
   const [isRequestingTakedown, setIsRequestingTakedown] = useState(false)
   const [bulkTakedownError, setBulkTakedownError] = useState<string | null>(null)
@@ -976,6 +981,38 @@ export default function ThreatsHubPage() {
   })
 
   const hubTakedownCreditsRemaining = creditDisplayRemaining(takedownCredits.creditSummary)
+
+  const takedownNeedsOrgPickInModal = isInternalUser && takedownCredits.needsHeaderOrgPick
+
+  const initTakedownConfirmOrg = useCallback(() => {
+    if (!takedownNeedsOrgPickInModal) {
+      setTakedownConfirmOrgId("")
+      return
+    }
+    const pickable = takedownCredits.pickableOrganizations
+    const first = pickable[0]
+    if (!first) {
+      setTakedownConfirmOrgId("")
+      return
+    }
+    setTakedownConfirmOrgId(String(first.id))
+  }, [takedownNeedsOrgPickInModal, takedownCredits.pickableOrganizations])
+
+  const applyTakedownBillingOrgFromModal = useCallback((): boolean => {
+    if (!takedownNeedsOrgPickInModal) return true
+    const numericId = resolveTakedownBillingOrgNumericId(
+      takedownCredits.pickableOrganizations,
+      takedownConfirmOrgId,
+    )
+    if (numericId == null) return false
+    takedownCredits.setPickedBillingOrg(numericId)
+    return true
+  }, [
+    takedownNeedsOrgPickInModal,
+    takedownCredits.pickableOrganizations,
+    takedownCredits.setPickedBillingOrg,
+    takedownConfirmOrgId,
+  ])
 
   const stats = useMemo(
     () => ({
@@ -1751,6 +1788,7 @@ export default function ThreatsHubPage() {
   const handleRequestTakedown = (incidentId: string) => {
     setTakedownRequestError(null)
     setTakedownRequestId(incidentId)
+    initTakedownConfirmOrg()
   }
 
   const markAsClosed = async (incidentId: string) => {
@@ -2805,7 +2843,10 @@ export default function ThreatsHubPage() {
   const handleBulkAction = (action: BulkAction) => {
     setActiveBulkAction(action)
     if (action === "uploadScreenshot" || action === "uploadAttachment") setBulkUploadError(null)
-    if (action === "requestTakedown") setBulkTakedownError(null)
+    if (action === "requestTakedown") {
+      setBulkTakedownError(null)
+      initTakedownConfirmOrg()
+    }
     if (action === "bulkTag") {
       setBulkTagsToRemove([])
       void fetchCubexTagInventory()
@@ -4778,6 +4819,7 @@ export default function ThreatsHubPage() {
           if (!open) {
             setTakedownRequestId(null)
             setTakedownRequestError(null)
+            setTakedownConfirmOrgId("")
           }
         }}
       >
@@ -4788,6 +4830,12 @@ export default function ThreatsHubPage() {
               Submit a takedown request for this incident?
             </AlertDialogDescription>
           </AlertDialogHeader>
+          <TakedownBillingOrgField
+            visible={takedownNeedsOrgPickInModal}
+            organizations={takedownCredits.pickableOrganizations}
+            value={takedownConfirmOrgId}
+            onValueChange={setTakedownConfirmOrgId}
+          />
           {takedownRequestError && (
             <div className="rounded-md border border-red-500/40 bg-red-500/10 px-3 py-2 text-sm text-red-200">
               {takedownRequestError}
@@ -4810,11 +4858,19 @@ export default function ThreatsHubPage() {
                 <AlertDialogAction
                   onClick={async (e) => {
                     e.preventDefault()
-                    if (takedownRequestId) {
-                      await requestTakedown(takedownRequestId)
+                    if (!takedownRequestId) return
+                    if (!applyTakedownBillingOrgFromModal()) {
+                      setTakedownRequestError(
+                        "Select an organization to bill for this takedown.",
+                      )
+                      return
                     }
+                    await requestTakedown(takedownRequestId)
                   }}
-                  disabled={isRequestingTakedown}
+                  disabled={
+                    isRequestingTakedown ||
+                    (takedownNeedsOrgPickInModal && !takedownConfirmOrgId)
+                  }
                 >
                   {isRequestingTakedown ? (
                     <>
@@ -5169,6 +5225,7 @@ export default function ThreatsHubPage() {
           if (!open) {
             setActiveBulkAction(null)
             resetBulkInputs()
+            setTakedownConfirmOrgId("")
           }
         }}
       >
@@ -5180,6 +5237,12 @@ export default function ThreatsHubPage() {
               {selectedIncidentIds.length === 1 ? "" : "s"}? This will update their status to "work in progress".
             </AlertDialogDescription>
           </AlertDialogHeader>
+          <TakedownBillingOrgField
+            visible={takedownNeedsOrgPickInModal}
+            organizations={takedownCredits.pickableOrganizations}
+            value={takedownConfirmOrgId}
+            onValueChange={setTakedownConfirmOrgId}
+          />
           {bulkTakedownError && (
             <div className="rounded-md border border-red-500/40 bg-red-500/10 px-3 py-2 text-sm text-red-200">
               {bulkTakedownError}
@@ -5202,6 +5265,12 @@ export default function ThreatsHubPage() {
                 <AlertDialogAction
                   onClick={async (e) => {
                     e.preventDefault()
+                    if (!applyTakedownBillingOrgFromModal()) {
+                      setBulkTakedownError(
+                        "Select an organization to bill for this takedown.",
+                      )
+                      return
+                    }
                     const result = await bulkRequestTakedown(selectedIncidentIds)
                     if (result.success) {
                       await refetch()
@@ -5213,7 +5282,10 @@ export default function ThreatsHubPage() {
                       setSelectedIncidentIds([])
                     }
                   }}
-                  disabled={isBulkRequestingTakedown}
+                  disabled={
+                    isBulkRequestingTakedown ||
+                    (takedownNeedsOrgPickInModal && !takedownConfirmOrgId)
+                  }
                 >
                   {isBulkRequestingTakedown ? (
                     <>

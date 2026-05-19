@@ -21,6 +21,7 @@ export type CreditBillingSubscriptionDialogProps = {
   subscriptions: OrgCoveringSubscription[]
   title?: string
   description?: string
+  continueLabel?: string
   onConfirm: (subscriptionId: number | null) => void
 }
 
@@ -31,6 +32,7 @@ export function CreditBillingSubscriptionDialog({
   subscriptions,
   title = "Select subscription",
   description,
+  continueLabel = "Continue",
   onConfirm,
 }: CreditBillingSubscriptionDialogProps) {
   const [pickedId, setPickedId] = useState<number | null>(null)
@@ -62,6 +64,11 @@ export function CreditBillingSubscriptionDialog({
           <DialogDescription>{resolvedDescription}</DialogDescription>
         </DialogHeader>
         <div className="grid max-h-[min(360px,50vh)] gap-2 overflow-y-auto pr-1">
+          {subscriptions.length === 0 ? (
+            <p className="py-6 text-center text-sm text-muted-foreground">
+              No subscriptions found for this organization. Check Global Settings or try again later.
+            </p>
+          ) : null}
           {subscriptions.map((sub) => {
             const selected = pickedId === sub.id
             return (
@@ -115,11 +122,10 @@ export function CreditBillingSubscriptionDialog({
             onClick={() => {
               if (pickedId == null) return
               onConfirm(pickedId)
-              onOpenChange(false)
             }}
             disabled={pickedId == null}
           >
-            Continue
+            {continueLabel}
           </Button>
         </DialogFooter>
       </DialogContent>

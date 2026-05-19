@@ -15,6 +15,8 @@ import type { OrganizationSwitchItem } from "@/components/organization-switch-di
 export function CubeXTopHeader() {
   const { organizations, refetchOrganizations } = useOrganizations()
   const { selectedOrganizations, setSelectedOrganizations } = useThreatHubUI()
+  const { profile } = useCurrentUserProfile()
+  const isInternalUser = isInternalStaffUserType(profile?.userType)
 
   const organizationSwitchItems = useMemo((): OrganizationSwitchItem[] => {
     return organizations
@@ -33,8 +35,15 @@ export function CubeXTopHeader() {
       selectedIds: selectedOrganizations,
       onChange: setSelectedOrganizations,
       onRefetch: refetchOrganizations,
+      isInternalUser,
     }),
-    [organizationSwitchItems, selectedOrganizations, setSelectedOrganizations, refetchOrganizations],
+    [
+      organizationSwitchItems,
+      selectedOrganizations,
+      setSelectedOrganizations,
+      refetchOrganizations,
+      isInternalUser,
+    ],
   )
 
   return (

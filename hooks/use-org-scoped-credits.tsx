@@ -221,6 +221,10 @@ export function useOrgScopedCredits({
     selectSubscription,
   ])
 
+  const setPickedBillingOrg = useCallback((organizationNumericId: number | null) => {
+    setPickedBillingOrgNumericId(organizationNumericId)
+  }, [])
+
   const handlePickerConfirm = useCallback(
     (organizationNumericId: number | null) => {
       if (organizationNumericId != null) {
@@ -324,6 +328,8 @@ export function useOrgScopedCredits({
     reloadCredits,
     needsHeaderOrgPick,
     needsSubscriptionPick,
+    pickableOrganizations,
+    setPickedBillingOrg,
     billingOrgNumericId,
     billingOrgDisplayName,
     billingSubscriptionNumericId,

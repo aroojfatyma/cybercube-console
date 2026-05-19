@@ -4,6 +4,8 @@ import { memo, useMemo } from "react"
 import { Eye } from "lucide-react"
 import { useOrganizations } from "@/hooks/use-organizations"
 import { useCubeSightUI } from "@/hooks/use-cubesight-ui"
+import { useCurrentUserProfile } from "@/hooks/use-current-user-profile"
+import { isInternalStaffUserType } from "@/lib/internal-credit-billing"
 import { PlatformSwitcher } from "@/components/platform-switcher"
 import { ProfileMenu } from "@/components/profile-menu"
 import { HeaderHomeButton } from "@/components/header-home-button"
@@ -13,6 +15,8 @@ import type { OrganizationSwitchItem } from "@/components/organization-switch-di
 export const TopHeader = memo(function TopHeader() {
   const { organizations, refetchOrganizations } = useOrganizations()
   const { selectedOrganizations, setSelectedOrganizations } = useCubeSightUI()
+  const { profile } = useCurrentUserProfile()
+  const isInternalUser = isInternalStaffUserType(profile?.userType)
 
   const organizationSwitchItems = useMemo((): OrganizationSwitchItem[] => {
     return organizations
@@ -31,8 +35,15 @@ export const TopHeader = memo(function TopHeader() {
       selectedIds: selectedOrganizations,
       onChange: setSelectedOrganizations,
       onRefetch: refetchOrganizations,
+      isInternalUser,
     }),
-    [organizationSwitchItems, selectedOrganizations, setSelectedOrganizations, refetchOrganizations],
+    [
+      organizationSwitchItems,
+      selectedOrganizations,
+      setSelectedOrganizations,
+      refetchOrganizations,
+      isInternalUser,
+    ],
   )
 
   return (
