@@ -472,6 +472,8 @@ export default function VendorRiskPage() {
                         if (isInternalUser) {
                           const billingOrg = await tprmCredits.ensureBillingOrg()
                           if (billingOrg == null) return
+                          const billingSub = await tprmCredits.ensureBillingSubscription()
+                          if (billingSub == null && tprmCredits.needsSubscriptionPick) return
                         }
                         setAddVendorOpen(true)
                       }}
@@ -835,6 +837,7 @@ export default function VendorRiskPage() {
               onChanged={refreshAfterTprmMutation}
             />
             {tprmCredits.creditBillingOrgDialog}
+            {tprmCredits.creditBillingSubscriptionDialog}
           </div>
         </main>
       </div>

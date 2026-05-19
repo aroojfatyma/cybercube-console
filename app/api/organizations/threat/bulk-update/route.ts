@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
 import { API_CONFIG } from "@/lib/api-config"
 import { safeFetch } from "@/lib/api-utils"
+import { mergeBillingHeaders } from "@/lib/forward-billing-headers"
 
 /**
  * POST /api/organizations/threat/bulk-update
@@ -26,11 +27,14 @@ export async function POST(request: NextRequest) {
       `${API_CONFIG.baseURL}/organizations/threat/bulk-update`,
       {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Accept: "application/json",
-          Authorization: authHeader,
-        },
+        headers: mergeBillingHeaders(
+          {
+            "Content-Type": "application/json",
+            Accept: "application/json",
+            Authorization: authHeader,
+          },
+          request,
+        ),
         body: JSON.stringify(body),
       },
     )

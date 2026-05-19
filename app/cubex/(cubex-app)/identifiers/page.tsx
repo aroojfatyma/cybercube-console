@@ -1455,6 +1455,8 @@ export default function IdentifiersPage() {
     if (isInternalUser && isSentimentAnalysis) {
       const billingOrg = await keywordCredits.ensureBillingOrg()
       if (billingOrg == null) return
+      const billingSub = await keywordCredits.ensureBillingSubscription()
+      if (billingSub == null && keywordCredits.needsSubscriptionPick) return
     }
     const bulkValues = keywordBulkInput
       .split(/\r?\n+/)
@@ -2030,6 +2032,11 @@ export default function IdentifiersPage() {
     if (isInternalUser) {
       const billingOrg = await vvipCredits.ensureBillingOrg()
       if (billingOrg == null) {
+        setIsSavingVvipProfile(false)
+        return
+      }
+      const billingSub = await vvipCredits.ensureBillingSubscription()
+      if (billingSub == null && vvipCredits.needsSubscriptionPick) {
         setIsSavingVvipProfile(false)
         return
       }
@@ -4404,7 +4411,9 @@ export default function IdentifiersPage() {
         </DialogContent>
       </Dialog>
       {keywordCredits.creditBillingOrgDialog}
+      {keywordCredits.creditBillingSubscriptionDialog}
       {vvipCredits.creditBillingOrgDialog}
+      {vvipCredits.creditBillingSubscriptionDialog}
     </div>
   )
 }

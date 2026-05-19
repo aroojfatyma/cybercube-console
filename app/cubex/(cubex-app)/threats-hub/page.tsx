@@ -1663,6 +1663,11 @@ export default function ThreatsHubPage() {
           setIsRequestingTakedown(false)
           return
         }
+        const billingSub = await takedownCredits.ensureBillingSubscription()
+        if (billingSub == null && takedownCredits.needsSubscriptionPick) {
+          setIsRequestingTakedown(false)
+          return
+        }
       }
       const takedownBalance = await takedownCredits.getRemainingForPrecheck()
       if (takedownBalance !== null && takedownBalance <= 0) {
@@ -1682,7 +1687,7 @@ export default function ThreatsHubPage() {
       const response = await apiClient.patch(
         `/organizations/threat/${encodeURIComponent(incidentId)}`,
         { threatStatus: "work in progress" },
-        undefined,
+        takedownCredits.getCreditRequestInit(),
         true,
       )
 
@@ -2543,6 +2548,8 @@ export default function ThreatsHubPage() {
         if (isInternalUser) {
           const billingOrg = await takedownCredits.ensureBillingOrg()
           if (billingOrg == null) return
+          const billingSub = await takedownCredits.ensureBillingSubscription()
+          if (billingSub == null && takedownCredits.needsSubscriptionPick) return
         }
         takedownBalance = await takedownCredits.getRemainingForPrecheck()
         if (takedownBalance !== null && takedownBalance < pendingTakedownConsumes) {
@@ -2564,7 +2571,7 @@ export default function ThreatsHubPage() {
     }>(
       "/organizations/threat/bulk-update",
       { incidentIds, threatStatus: apiStatusRaw },
-      undefined,
+      takedownCredits.getCreditRequestInit(),
       true,
     )
 
@@ -2633,6 +2640,11 @@ export default function ThreatsHubPage() {
           setIsBulkRequestingTakedown(false)
           return { success: false }
         }
+        const billingSub = await takedownCredits.ensureBillingSubscription()
+        if (billingSub == null && takedownCredits.needsSubscriptionPick) {
+          setIsBulkRequestingTakedown(false)
+          return { success: false }
+        }
       }
       const takedownBalance = await takedownCredits.getRemainingForPrecheck()
       if (takedownBalance !== null && takedownBalance <= 0) {
@@ -2654,7 +2666,7 @@ export default function ThreatsHubPage() {
           apiClient.patch(
             `/organizations/threat/${encodeURIComponent(incidentId)}`,
             { threatStatus: "work in progress" },
-            undefined,
+            takedownCredits.getCreditRequestInit(),
             true,
           ),
         ),
@@ -3003,12 +3015,22 @@ export default function ThreatsHubPage() {
             "Takedown credits…"
           ) : takedownCredits.needsHeaderOrgPick && takedownCredits.billingOrgNumericId == null ? (
             "Select one organization for takedown credits"
+          ) : takedownCredits.needsSubscriptionPick ? (
+            "Select a subscription for takedown credits"
           ) : (
             <>
               Request takedown credits remaining
-              {takedownCredits.billingOrgDisplayName ? (
-                <span className="text-muted-foreground"> ({takedownCredits.billingOrgDisplayName})</span>
-              ) : null}
+              {(takedownCredits.billingOrgDisplayName ||
+                takedownCredits.billingSubscriptionDisplayName) && (
+                <span className="text-muted-foreground">
+                  {" "}
+                  (
+                  {[takedownCredits.billingOrgDisplayName, takedownCredits.billingSubscriptionDisplayName]
+                    .filter(Boolean)
+                    .join(" · ")}
+                  )
+                </span>
+              )}
               :{" "}
               <span
                 className={
@@ -5428,6 +5450,7 @@ export default function ThreatsHubPage() {
         </div>
       )}
       {takedownCredits.creditBillingOrgDialog}
+      {takedownCredits.creditBillingSubscriptionDialog}
     </div>
   )
 }
