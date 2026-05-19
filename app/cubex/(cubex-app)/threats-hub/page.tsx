@@ -3015,22 +3015,15 @@ export default function ThreatsHubPage() {
             "Takedown credits…"
           ) : takedownCredits.needsHeaderOrgPick && takedownCredits.billingOrgNumericId == null ? (
             "Select one organization for takedown credits"
-          ) : takedownCredits.needsSubscriptionPick ? (
-            "Select a subscription for takedown credits"
           ) : (
             <>
               Request takedown credits remaining
-              {(takedownCredits.billingOrgDisplayName ||
-                takedownCredits.billingSubscriptionDisplayName) && (
+              {takedownCredits.billingOrgDisplayName ? (
                 <span className="text-muted-foreground">
                   {" "}
-                  (
-                  {[takedownCredits.billingOrgDisplayName, takedownCredits.billingSubscriptionDisplayName]
-                    .filter(Boolean)
-                    .join(" · ")}
-                  )
+                  ({takedownCredits.billingOrgDisplayName})
                 </span>
-              )}
+              ) : null}
               :{" "}
               <span
                 className={

@@ -164,8 +164,11 @@ export function ProfileMenu({
     return (id: number) => byId.get(id) ?? null
   }, [organizationSwitcher])
 
-  const { onChange: onOrganizationChange, billingSubscriptionDialog } =
-    useOrganizationSwitchWithBilling(organizationSwitcher?.onChange ?? (() => {}), {
+  const {
+    onChange: onOrganizationChange,
+    billingSubscriptionDialog,
+    openBillingSubscriptionForOrg,
+  } = useOrganizationSwitchWithBilling(organizationSwitcher?.onChange ?? (() => {}), {
       isInternalUser: organizationSwitcher?.isInternalUser ?? false,
       selectedIds: organizationSwitcher?.selectedIds ?? [],
       getOrganizationName,
@@ -287,6 +290,8 @@ export function ProfileMenu({
           selectedIds={organizationSwitcher.selectedIds}
           onChange={onOrganizationChange}
           onRefetch={organizationSwitcher.onRefetch}
+          isInternalUser={organizationSwitcher.isInternalUser}
+          onOpenBillingSubscription={openBillingSubscriptionForOrg}
         />
       )}
       {billingSubscriptionDialog}

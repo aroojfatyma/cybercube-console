@@ -22,6 +22,8 @@ export type CreditBillingSubscriptionDialogProps = {
   title?: string
   description?: string
   continueLabel?: string
+  /** Pre-select when opening (e.g. current billing subscription for the org). */
+  initialSubscriptionId?: number | null
   onConfirm: (subscriptionId: number | null) => void
 }
 
@@ -33,6 +35,7 @@ export function CreditBillingSubscriptionDialog({
   title = "Select subscription",
   description,
   continueLabel = "Continue",
+  initialSubscriptionId = null,
   onConfirm,
 }: CreditBillingSubscriptionDialogProps) {
   const [pickedId, setPickedId] = useState<number | null>(null)
@@ -44,8 +47,15 @@ export function CreditBillingSubscriptionDialog({
     }
     if (subscriptions.length === 1) {
       setPickedId(subscriptions[0].id)
+      return
     }
-  }, [open, subscriptions])
+    if (
+      initialSubscriptionId != null &&
+      subscriptions.some((sub) => sub.id === initialSubscriptionId)
+    ) {
+      setPickedId(initialSubscriptionId)
+    }
+  }, [open, subscriptions, initialSubscriptionId])
 
   const resolvedDescription =
     description ??
