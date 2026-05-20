@@ -57,7 +57,7 @@ type AIInsightsProps = {
 
 export function AIInsights({
   insightText,
-  sparklineData = [20, 35, 28, 45, 38, 50, 42],
+  sparklineData = [],
   onGenerateSummary,
   isGenerating = false,
 }: AIInsightsProps) {

@@ -1,7 +1,7 @@
 "use client"
 
 import { memo, useCallback, useEffect, useMemo, useState } from "react"
-import { ArrowRightLeft, Check, Globe, RotateCcw, Search } from "lucide-react"
+import { ArrowRightLeft, Check, CreditCard, Globe, RotateCcw, Search } from "lucide-react"
 import {
   Dialog,
   DialogContent,
@@ -12,7 +12,7 @@ import {
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { cn } from "@/lib/utils"
-
+import { fetchCoveringSubscriptionsForOrganization } from "@/lib/org-covering-subscriptions"
 export type OrganizationSwitchItem = {
   id: number
   name: string
@@ -53,19 +53,21 @@ const OrganizationSwitchRow = memo(function OrganizationSwitchRow({
   org,
   highlighted,
   onToggle,
+  showSubscriptionButton = false,
+  onOpenSubscription,
 }: {
   org: OrganizationSwitchItem
   highlighted: boolean
   onToggle: (orgId: number) => void
+  showSubscriptionButton?: boolean
+  onOpenSubscription?: () => void
 }) {
   const domains = normalizeDomains(org)
 
   return (
-    <button
-      type="button"
-      onClick={() => onToggle(org.id)}
+    <div
       className={cn(
-        "rounded-lg border p-4 text-left transition-colors hover:shadow-sm",
+        "rounded-lg border p-4 transition-colors hover:shadow-sm",
         highlighted
           ? "border-primary bg-primary/5 shadow-sm ring-1 ring-primary/20"
           : "border-border bg-card hover:bg-accent/40",
@@ -73,7 +75,11 @@ const OrganizationSwitchRow = memo(function OrganizationSwitchRow({
       style={{ contentVisibility: "auto" }}
     >
       <div className="flex items-center justify-between gap-3">
-        <div className="flex min-w-0 flex-1 items-center gap-4">
+        <button
+          type="button"
+          onClick={() => onToggle(org.id)}
+          className="flex min-w-0 flex-1 items-center gap-4 text-left"
+        >
           <div className="relative shrink-0">
             {highlighted && (
               <span className="absolute -right-0.5 -top-0.5 h-2 w-2 rounded-full border-2 border-background bg-primary" />
@@ -113,20 +119,32 @@ const OrganizationSwitchRow = memo(function OrganizationSwitchRow({
               </div>
             )}
           </div>
-        </div>
+        </button>
         <div className="flex shrink-0 items-center gap-2">
+          {showSubscriptionButton && onOpenSubscription ? (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="h-8 shrink-0 gap-1.5 px-2.5 text-xs"
+              onClick={onOpenSubscription}
+            >
+              <CreditCard className="h-3.5 w-3.5" />
+              Subscription
+            </Button>
+          ) : null}
           {highlighted ? (
             <div className="flex h-8 w-8 items-center justify-center rounded-full bg-primary/15">
               <Check className="h-5 w-5 text-primary" />
             </div>
           ) : (
-            <span className="rounded-md bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground">
+            <Button type="button" size="sm" className="h-8 shrink-0 px-3 text-xs" onClick={() => onToggle(org.id)}>
               Select
-            </span>
+            </Button>
           )}
         </div>
       </div>
-    </button>
+    </div>
   )
 })
 
@@ -137,6 +155,8 @@ export const OrganizationSwitchDialog = memo(function OrganizationSwitchDialog({
   selectedIds,
   onChange,
   onRefetch,
+  isInternalUser = false,
+  onOpenBillingSubscription,
 }: {
   open: boolean
   onOpenChange: (open: boolean) => void
@@ -144,8 +164,13 @@ export const OrganizationSwitchDialog = memo(function OrganizationSwitchDialog({
   selectedIds: number[]
   onChange: (ids: number[]) => void
   onRefetch?: () => Promise<void>
+  isInternalUser?: boolean
+  onOpenBillingSubscription?: (organizationNumericId: number) => void
 }) {
   const [searchTerm, setSearchTerm] = useState("")
+  const [orgsWithMultipleSubscriptions, setOrgsWithMultipleSubscriptions] = useState<Set<number>>(
+    () => new Set(),
+  )
 
   useEffect(() => {
     if (open && onRefetch && organizations.length === 0) {
@@ -156,8 +181,36 @@ export const OrganizationSwitchDialog = memo(function OrganizationSwitchDialog({
   useEffect(() => {
     if (!open) {
       setSearchTerm("")
+      setOrgsWithMultipleSubscriptions(new Set())
     }
   }, [open])
+
+  const selectedIdsKey = useMemo(() => selectedIds.join(","), [selectedIds])
+
+  useEffect(() => {
+    if (!open || !isInternalUser || selectedIds.length === 0) {
+      setOrgsWithMultipleSubscriptions(new Set())
+      return
+    }
+    let cancelled = false
+    void (async () => {
+      const results = await Promise.all(
+        selectedIds.map(async (orgId) => {
+          const subs = await fetchCoveringSubscriptionsForOrganization(orgId)
+          return { orgId, hasMultiple: subs.length > 1 }
+        }),
+      )
+      if (cancelled) return
+      const next = new Set<number>()
+      for (const { orgId, hasMultiple } of results) {
+        if (hasMultiple) next.add(orgId)
+      }
+      setOrgsWithMultipleSubscriptions(next)
+    })()
+    return () => {
+      cancelled = true
+    }
+  }, [open, isInternalUser, selectedIdsKey, selectedIds])
 
   const selectedSummary = useMemo(() => {
     if (selectedIds.length === 0) return "All organizations"
@@ -213,6 +266,9 @@ export const OrganizationSwitchDialog = memo(function OrganizationSwitchDialog({
 
   const isAllScope = selectedIds.length === 0
   const selectedIdSet = useMemo(() => new Set(selectedIds), [selectedIds])
+
+  const canOpenBillingSubscription =
+    isInternalUser && onOpenBillingSubscription != null && selectedIds.length > 0
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -312,6 +368,14 @@ export const OrganizationSwitchDialog = memo(function OrganizationSwitchDialog({
                         org={org}
                         highlighted={selectedIdSet.has(org.id)}
                         onToggle={toggleOrg}
+                        showSubscriptionButton={
+                          canOpenBillingSubscription && orgsWithMultipleSubscriptions.has(org.id)
+                        }
+                        onOpenSubscription={
+                          canOpenBillingSubscription && orgsWithMultipleSubscriptions.has(org.id)
+                            ? () => onOpenBillingSubscription?.(org.id)
+                            : undefined
+                        }
                       />
                     ))}
                   </>

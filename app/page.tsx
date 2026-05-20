@@ -41,7 +41,10 @@ import { useCubeSightUI } from "@/hooks/use-cubesight-ui"
 import { useDashboardData } from "@/hooks/use-dashboard-data"
 import { useLeakCounts } from "@/hooks/use-leak-counts"
 import { useOrganizations } from "@/hooks/use-organizations"
+import { useOrganizationSwitchWithBilling } from "@/hooks/use-organization-switch-with-billing"
+import { useCurrentUserProfile } from "@/hooks/use-current-user-profile"
 import { ThreatHubUIProvider, useThreatHubUI } from "@/hooks/use-threat-hub-ui"
+import { isInternalStaffUserType } from "@/lib/internal-credit-billing"
 import { useThreats } from "@/hooks/use-threats"
 import { hasPlatformAccess, useSubscriptionModuleAccess, type PlatformKey } from "@/hooks/use-subscription-module-access"
 import { resolveCubeSightDateRange, type CubeSightDateFilterMode } from "@/lib/cubesight-timeline"
@@ -285,6 +288,8 @@ const heroGlassControlClassName =
 function HeroOrganizationSelector() {
   const { organizations, refetchOrganizations } = useOrganizations()
   const { selectedOrganizations, setSelectedOrganizations } = useCubeSightUI()
+  const { profile } = useCurrentUserProfile()
+  const isInternalUser = isInternalStaffUserType(profile?.userType)
   const [orgDialogOpen, setOrgDialogOpen] = useState(false)
 
   const organizationOptions = useMemo(
@@ -307,6 +312,22 @@ function HeroOrganizationSelector() {
     }
     return `${selectedOrganizations.length} organizations`
   }, [organizationOptions, selectedOrganizations])
+
+  const getOrganizationName = useCallback(
+    (id: number) => organizationOptions.find((org) => org.id === id)?.name ?? null,
+    [organizationOptions],
+  )
+
+  const {
+    onChange: onOrganizationChange,
+    billingSubscriptionDialog,
+    openBillingSubscriptionForOrg,
+  } = useOrganizationSwitchWithBilling(setSelectedOrganizations, {
+    isInternalUser,
+    selectedIds: selectedOrganizations,
+    getOrganizationName,
+    setOrgDialogOpen,
+  })
 
   return (
     <>
@@ -335,9 +356,12 @@ function HeroOrganizationSelector() {
         onOpenChange={setOrgDialogOpen}
         organizations={organizationOptions}
         selectedIds={selectedOrganizations}
-        onChange={setSelectedOrganizations}
+        onChange={onOrganizationChange}
         onRefetch={refetchOrganizations}
+        isInternalUser={isInternalUser}
+        onOpenBillingSubscription={openBillingSubscriptionForOrg}
       />
+      {billingSubscriptionDialog}
     </>
   )
 }

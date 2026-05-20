@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { CreditCard } from "lucide-react"
 import {
   Dialog,
@@ -21,6 +21,9 @@ export type CreditBillingSubscriptionDialogProps = {
   subscriptions: OrgCoveringSubscription[]
   title?: string
   description?: string
+  continueLabel?: string
+  /** Pre-select when opening (e.g. current billing subscription for the org). */
+  initialSubscriptionId?: number | null
   onConfirm: (subscriptionId: number | null) => void
 }
 
@@ -31,9 +34,13 @@ export function CreditBillingSubscriptionDialog({
   subscriptions,
   title = "Select subscription",
   description,
+  continueLabel = "Continue",
+  initialSubscriptionId = null,
   onConfirm,
 }: CreditBillingSubscriptionDialogProps) {
   const [pickedId, setPickedId] = useState<number | null>(null)
+  const initialSubscriptionIdRef = useRef(initialSubscriptionId)
+  initialSubscriptionIdRef.current = initialSubscriptionId
 
   useEffect(() => {
     if (!open) {
@@ -42,6 +49,13 @@ export function CreditBillingSubscriptionDialog({
     }
     if (subscriptions.length === 1) {
       setPickedId(subscriptions[0].id)
+      return
+    }
+    const initialId = initialSubscriptionIdRef.current ?? null
+    if (initialId != null && subscriptions.some((sub) => sub.id === initialId)) {
+      setPickedId(initialId)
+    } else {
+      setPickedId(null)
     }
   }, [open, subscriptions])
 
@@ -62,6 +76,11 @@ export function CreditBillingSubscriptionDialog({
           <DialogDescription>{resolvedDescription}</DialogDescription>
         </DialogHeader>
         <div className="grid max-h-[min(360px,50vh)] gap-2 overflow-y-auto pr-1">
+          {subscriptions.length === 0 ? (
+            <p className="py-6 text-center text-sm text-muted-foreground">
+              No subscriptions found for this organization. Check Global Settings or try again later.
+            </p>
+          ) : null}
           {subscriptions.map((sub) => {
             const selected = pickedId === sub.id
             return (
@@ -115,11 +134,10 @@ export function CreditBillingSubscriptionDialog({
             onClick={() => {
               if (pickedId == null) return
               onConfirm(pickedId)
-              onOpenChange(false)
             }}
             disabled={pickedId == null}
           >
-            Continue
+            {continueLabel}
           </Button>
         </DialogFooter>
       </DialogContent>

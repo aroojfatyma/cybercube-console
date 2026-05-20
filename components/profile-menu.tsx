@@ -20,6 +20,7 @@ import {
   OrganizationSwitchDialog,
   type OrganizationSwitchItem,
 } from "@/components/organization-switch-dialog"
+import { useOrganizationSwitchWithBilling } from "@/hooks/use-organization-switch-with-billing"
 import { cn } from "@/lib/utils"
 
 const themeOptions = [
@@ -85,6 +86,8 @@ export type ProfileOrganizationSwitcher = {
   selectedIds: number[]
   onChange: (ids: number[]) => void
   onRefetch?: () => Promise<void>
+  /** When true, prompts to pick a subscription if the selected org has multiple. */
+  isInternalUser?: boolean
 }
 
 type ProfileMenuProps = {
@@ -154,6 +157,23 @@ export function ProfileMenu({
   }, [organizationSwitcher])
 
   const hasOrgSwitcher = !!organizationSwitcher
+
+  const getOrganizationName = useMemo(() => {
+    if (!organizationSwitcher) return undefined
+    const byId = new Map(organizationSwitcher.organizations.map((o) => [o.id, o.name]))
+    return (id: number) => byId.get(id) ?? null
+  }, [organizationSwitcher])
+
+  const {
+    onChange: onOrganizationChange,
+    billingSubscriptionDialog,
+    openBillingSubscriptionForOrg,
+  } = useOrganizationSwitchWithBilling(organizationSwitcher?.onChange ?? (() => {}), {
+      isInternalUser: organizationSwitcher?.isInternalUser ?? false,
+      selectedIds: organizationSwitcher?.selectedIds ?? [],
+      getOrganizationName,
+      setOrgDialogOpen,
+    })
 
   return (
     <>
@@ -268,10 +288,13 @@ export function ProfileMenu({
           onOpenChange={setOrgDialogOpen}
           organizations={organizationSwitcher.organizations}
           selectedIds={organizationSwitcher.selectedIds}
-          onChange={organizationSwitcher.onChange}
+          onChange={onOrganizationChange}
           onRefetch={organizationSwitcher.onRefetch}
+          isInternalUser={organizationSwitcher.isInternalUser}
+          onOpenBillingSubscription={openBillingSubscriptionForOrg}
         />
       )}
+      {billingSubscriptionDialog}
     </>
   )
 }

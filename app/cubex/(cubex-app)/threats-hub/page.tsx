@@ -121,6 +121,7 @@ import {
   Search,
   SlidersHorizontal,
   Link2,
+  ShieldX,
   X,
 } from "lucide-react"
 
@@ -2971,108 +2972,124 @@ export default function ThreatsHubPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-3">
-          <h1 className="text-3xl font-bold text-balance">Threats Hub</h1>
-          <Badge variant="secondary">{(isAllOrganizationsMode ? totalIncidents : incidentRows.length).toLocaleString()} Incidents</Badge>
-          {DASHBOARD_STATUSES.map((status) => {
-            const isActive = statusFilter === status
-            const count = statusQuickCounts[status]
-            const StatusIcon = statusIcons[status]
-            const isAwaitingFeedback = status === "Awaiting Feedback"
-            const shouldPulse = isAwaitingFeedback && !isActive && count > 0
-            const statusTagStyle =
+      <section className="relative overflow-hidden rounded-2xl border border-border/70 bg-gradient-to-br from-primary/[0.08] via-card to-violet-500/[0.07] px-4 py-5 shadow-sm sm:px-5">
+        <div className="pointer-events-none absolute -right-24 -top-24 h-72 w-72 rounded-full bg-primary/10 blur-3xl" />
+        <div className="pointer-events-none absolute -bottom-24 left-1/3 h-56 w-56 rounded-full bg-violet-500/10 blur-3xl" />
+        <div className="relative flex flex-col gap-4">
+          <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
+            <div className="flex min-w-0 flex-wrap items-center gap-2">
+              <h1 className="text-balance text-2xl font-bold tracking-tight text-foreground sm:text-3xl">
+                Threats Hub
+              </h1>
+              <Badge variant="secondary" className="gap-1 font-medium">
+                <FileText className="h-3 w-3 shrink-0" aria-hidden />
+                {(isAllOrganizationsMode ? totalIncidents : incidentRows.length).toLocaleString()} Incidents
+              </Badge>
+              {DASHBOARD_STATUSES.map((status) => {
+              const isActive = statusFilter === status
+              const count = statusQuickCounts[status]
+              const StatusIcon = statusIcons[status]
+              const isAwaitingFeedback = status === "Awaiting Feedback"
+              const shouldPulse = isAwaitingFeedback && !isActive && count > 0
+              const statusTagStyle =
               statusFilterTagStyles[status] ?? "border-border bg-muted/30 text-foreground"
-
-            return (
-              <span key={`status-tab-${status}`} className={shouldPulse ? "inline-block animate-pulse-scale" : "inline-block"}>
-                <Badge
-                  asChild
-                  className={`h-8 rounded-md border px-2.5 py-1 text-xs font-semibold shadow-sm ${statusTagStyle} ${
-                    isActive
-                      ? "ring-1 ring-offset-1 ring-sky-300/70 dark:ring-sky-500/70"
-                      : "cursor-pointer opacity-95 hover:brightness-110"
-                  }`}
-                >
-                  <button
-                    type="button"
-                    className="inline-flex items-center gap-1"
-                    onClick={() => setStatusFilter(isActive ? "all" : status)}
-                  >
-                    {StatusIcon && <StatusIcon className="mr-1.5 h-3 w-3 shrink-0" />}
-                    {status}
-                    <span className="ml-1 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-black/25 px-1.5 text-[10px] leading-none text-white">
-                      {count}
-                    </span>
-                  </button>
-                </Badge>
-              </span>
-            )
-          })}
-        </div>
-        <span className="shrink-0 text-xs text-muted-foreground tabular-nums" aria-live="polite">
-          {takedownCredits.creditLoading ? (
-            "Takedown credits…"
-          ) : takedownCredits.needsHeaderOrgPick && takedownCredits.billingOrgNumericId == null ? (
-            "Select one organization for takedown credits"
-          ) : takedownCredits.needsSubscriptionPick ? (
-            "Select a subscription for takedown credits"
-          ) : (
-            <>
-              Request takedown credits remaining
-              {(takedownCredits.billingOrgDisplayName ||
-                takedownCredits.billingSubscriptionDisplayName) && (
-                <span className="text-muted-foreground">
-                  {" "}
-                  (
-                  {[takedownCredits.billingOrgDisplayName, takedownCredits.billingSubscriptionDisplayName]
-                    .filter(Boolean)
-                    .join(" · ")}
-                  )
-                </span>
-              )}
-              :{" "}
+              
+              return (
               <span
-                className={
-                  hubTakedownCreditsRemaining <= 0 && !takedownCredits.creditSummary?.unlimited
-                    ? "font-medium text-destructive"
-                    : "font-medium text-foreground"
-                }
+              key={`status-tab-${status}`}
+              className={shouldPulse ? "inline-block animate-pulse-scale" : "inline-block"}
               >
-                {hubTakedownCreditsRemaining}
+              <Badge
+              asChild
+              className={`h-8 rounded-md border px-2.5 py-1 text-xs font-semibold shadow-sm ${statusTagStyle} ${
+              isActive
+              ? "ring-1 ring-offset-1 ring-sky-300/70 dark:ring-sky-500/70"
+              : "cursor-pointer opacity-95 hover:brightness-110"
+              }`}
+              >
+              <button
+              type="button"
+              className="inline-flex items-center gap-1"
+              onClick={() => setStatusFilter(isActive ? "all" : status)}
+              >
+              {StatusIcon && <StatusIcon className="mr-1.5 h-3 w-3 shrink-0" />}
+              {status}
+              <span className="ml-1 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-black/25 px-1.5 text-[10px] leading-none text-white">
+              {count}
               </span>
-            </>
-          )}
-        </span>
-      </div>
-
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border/60 bg-muted/10 p-4">
-        <div className="relative min-w-[240px] flex-1">
-          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground/80" />
-          <Input
-            value={globalSearchQuery}
-            onChange={(event) => setGlobalSearchQuery(event.target.value)}
-            placeholder="Search Incident ID, Finding ID, or URL"
-            className="h-9 border-border/60 bg-background/60 pl-9 focus-visible:ring-1 focus-visible:ring-primary/40"
-          />
-        </div>
-        <div className="flex items-center gap-2">
-          <SubmitThreatDialog organizationOptions={organizationOptions} />
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <Button
-                variant="ghost"
-                size="icon"
-                onClick={() => router.push("/cubex/threats-hub/submitted-threats")}
+              </button>
+              </Badge>
+              </span>
+              )
+              })}
+            </div>
+            <div className="flex shrink-0 flex-wrap items-center gap-2">
+              <div
+                className="flex w-auto max-w-[min(14rem,85vw)] shrink-0 items-center gap-2 rounded-lg border border-border/70 bg-background/50 px-2 py-1.5 shadow-sm ring-1 ring-border/40 backdrop-blur-sm"
+                aria-live="polite"
               >
-                <Eye className="h-4 w-4" />
-              </Button>
-            </TooltipTrigger>
-            <TooltipContent side="bottom">View submitted threats</TooltipContent>
-          </Tooltip>
+                <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-violet-500/15 ring-1 ring-violet-500/20">
+                  <ShieldX className="h-3.5 w-3.5 text-violet-400" aria-hidden />
+                </div>
+                <div className="min-w-0 flex-1">
+                  {takedownCredits.creditLoading ? (
+                    <p className="text-[11px] text-muted-foreground">Takedown credits…</p>
+                  ) : takedownCredits.needsHeaderOrgPick && takedownCredits.billingOrgNumericId == null ? (
+                    <p className="text-[11px] leading-snug text-muted-foreground">Select one organization for takedown credits</p>
+                  ) : takedownCredits.needsSubscriptionPick ? (
+                    <p className="text-[11px] leading-snug text-muted-foreground">Select a subscription for takedown credits</p>
+                  ) : (
+                    <p className="text-[11px] leading-tight text-muted-foreground">takedown credits remaining</p>
+                  )}
+                </div>
+                {!takedownCredits.creditLoading &&
+                  !(takedownCredits.needsHeaderOrgPick && takedownCredits.billingOrgNumericId == null) &&
+                  !takedownCredits.needsSubscriptionPick && (
+                    <>
+                      <div className="h-6 w-px shrink-0 bg-border/60" aria-hidden />
+                      <span
+                        className={`flex min-w-[1.75rem] shrink-0 items-center justify-center px-1.5 text-center text-lg font-semibold tabular-nums leading-none ${
+                          hubTakedownCreditsRemaining <= 0 && !takedownCredits.creditSummary?.unlimited
+                            ? "text-destructive"
+                            : "text-violet-400"
+                        }`}
+                      >
+                        {hubTakedownCreditsRemaining}
+                      </span>
+                    </>
+                  )}
+              </div>
+            </div>
+          </div>
+          <div className="flex w-full flex-col gap-3 sm:flex-row sm:items-center">
+            <div className="relative min-w-0 w-full flex-1">
+              <Search className="pointer-events-none absolute left-4 top-1/2 z-10 h-4 w-4 -translate-y-1/2 text-primary/80" />
+              <Input
+                value={globalSearchQuery}
+                onChange={(event) => setGlobalSearchQuery(event.target.value)}
+                placeholder="Search Incident ID, Finding ID, or URL"
+                className="h-10 w-full border-border/70 bg-background/80 pl-11 shadow-sm backdrop-blur-sm focus-visible:ring-1 focus-visible:ring-primary/40"
+              />
+            </div>
+            <div className="flex shrink-0 items-center gap-2">
+              <SubmitThreatDialog organizationOptions={organizationOptions} />
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <Button
+                    variant="outline"
+                    size="icon"
+                    className="h-10 w-10 bg-background/80 shadow-sm backdrop-blur-sm"
+                    onClick={() => router.push("/cubex/threats-hub/submitted-threats")}
+                  >
+                    <Eye className="h-4 w-4" />
+                  </Button>
+                </TooltipTrigger>
+                <TooltipContent side="bottom">View submitted threats</TooltipContent>
+              </Tooltip>
+            </div>
+          </div>
         </div>
-      </div>
-
+      </section>
       <div className="flex flex-wrap items-center gap-2 text-sm">
         <Badge
           asChild

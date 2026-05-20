@@ -17,6 +17,7 @@ import { notifyCreditError } from "@/lib/credit-error-toast"
 import {
   applyCreditRowConsumption,
   fetchCreditSummaryForOrganization,
+  fetchCreditSummaryForSubscription,
   fetchCreditSummaryFromMeSubscriptions,
   type CreditRowSummary,
 } from "@/lib/me-subscription-credits"
@@ -133,12 +134,18 @@ export function useOrgScopedCredits({
             setCreditSummary(null)
             return
           }
-          const result = await fetchCreditSummaryForOrganization(
-            billingOrgNumericId,
-            creditType,
-            platform,
-            billingSubscriptionNumericId,
-          )
+          const result =
+            billingSubscriptionNumericId != null
+              ? await fetchCreditSummaryForSubscription(
+                  billingSubscriptionNumericId,
+                  creditType,
+                  platform,
+                )
+              : await fetchCreditSummaryForOrganization(
+                  billingOrgNumericId,
+                  creditType,
+                  platform,
+                )
           if (result.error) {
             setCreditSummary(null)
             if (!silent) {

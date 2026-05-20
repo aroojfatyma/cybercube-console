@@ -11,6 +11,7 @@ import Link from "next/link"
 import { useParams, useSearchParams } from "next/navigation"
 import { useEffect, useState, useCallback } from "react"
 import { usePermissions } from "@/hooks/use-permissions"
+import { useOrganizations } from "@/hooks/use-organizations"
 import { apiClient } from "@/lib/api-client"
 import {
   applyCreditRowConsumption,
@@ -75,6 +76,7 @@ export default function IssueDetailPage() {
   const id = params?.id as string
   const cveIdFromUrl = searchParams.get("cve_id")?.trim() ?? ""
   const { isInternal: isInternalUser } = usePermissions()
+  const { organizations } = useOrganizations()
   const [scan, setScan] = useState<Scan | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
@@ -424,6 +426,20 @@ export default function IssueDetailPage() {
     remediationStepsFromCve.length > 0 ||
     hasStructuredTaxonomyRemediation
 
+  const rescanMissingBillingOrg =
+    isInternalUser &&
+    (scan.orgId == null || !Number.isFinite(scan.orgId) || scan.orgId < 1)
+
+  const rescanBillingOrgDisplayName =
+    isInternalUser && scan.orgId != null && Number.isFinite(scan.orgId) && scan.orgId >= 1
+      ? (organizations.find((o) => {
+          const n = o.numericId ?? Number(o.id)
+          return Number.isFinite(n) && n === scan.orgId
+        })?.name ?? null)
+      : null
+
+  const issueRescanCreditsRemaining = creditDisplayRemaining(rescanCredit)
+
   return (
     <div className="flex min-h-screen w-full min-w-0">
       <NavSidebar />
@@ -474,28 +490,46 @@ export default function IssueDetailPage() {
                 {displayTitle}
               </h1>
               <div className="flex flex-wrap items-center gap-2 shrink-0">
-                {(rescanCreditLoading || rescanCredit != null) && (
-                  <span
-                    className="shrink-0 text-xs text-muted-foreground tabular-nums whitespace-nowrap"
+                {(rescanCreditLoading || rescanCredit != null || isInternalUser) && (
+                  <div
+                    className="flex w-auto max-w-[min(32rem,90vw)] shrink-0 items-center gap-2 rounded-2xl border border-border/60 bg-background/45 px-3 py-1.5 shadow-sm backdrop-blur-sm"
                     aria-live="polite"
                   >
-                    {rescanCreditLoading ? (
-                      "Issue rescan credits…"
-                    ) : (
-                      <>
-                        Issue rescan credits remaining:{" "}
+                    <div className="min-w-0 flex-1">
+                      {rescanCreditLoading ? (
+                        <p className="text-xs text-muted-foreground">Issue rescan credits…</p>
+                      ) : rescanMissingBillingOrg ? (
+                        <p className="text-xs text-muted-foreground">
+                          No organization for issue rescan credits
+                        </p>
+                      ) : (
+                        <>
+                          <p className="text-[11px] leading-tight text-muted-foreground">
+                            Issue rescan credits remaining
+                          </p>
+                          {rescanBillingOrgDisplayName && (
+                            <p className="truncate text-xs font-semibold leading-tight text-foreground">
+                              {rescanBillingOrgDisplayName}
+                            </p>
+                          )}
+                        </>
+                      )}
+                    </div>
+                    {!rescanCreditLoading && !rescanMissingBillingOrg && (
+                      <div className="flex shrink-0 items-center gap-2 pl-2 pr-0.5">
+                        <div className="h-6 w-px shrink-0 bg-border/70" aria-hidden />
                         <span
-                          className={
-                            creditDisplayRemaining(rescanCredit) <= 0 && !rescanCredit?.unlimited
-                              ? "font-medium text-destructive"
-                              : "font-medium text-foreground"
-                          }
+                          className={`flex min-w-[1.75rem] items-center justify-center px-1.5 text-center text-lg font-semibold tabular-nums leading-none ${
+                            issueRescanCreditsRemaining <= 0 && !rescanCredit?.unlimited
+                              ? "text-destructive"
+                              : "text-violet-400"
+                          }`}
                         >
-                          {creditDisplayRemaining(rescanCredit)}
+                          {issueRescanCreditsRemaining}
                         </span>
-                      </>
+                      </div>
                     )}
-                  </span>
+                  </div>
                 )}
                 <Button
                   variant="outline"
