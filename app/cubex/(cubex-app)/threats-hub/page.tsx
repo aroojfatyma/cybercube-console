@@ -411,6 +411,16 @@ function formatMttrValue(value: unknown): string {
   return normalized.length > 0 ? normalized : "-"
 }
 
+function getExternalThreatHref(value: string | null | undefined): string {
+  const trimmed = String(value || "").trim()
+  if (!trimmed) return "#"
+  if (/^[a-z][a-z0-9+.-]*:/i.test(trimmed)) return trimmed
+  if (trimmed.startsWith("//")) return `https:${trimmed}`
+  if (trimmed.startsWith("/")) return trimmed
+  if (trimmed.includes("@") && !trimmed.includes("/")) return `mailto:${trimmed}`
+  return `https://${trimmed}`
+}
+
 type PreAuthorizationRule = {
   incidentType: string
   preAuthorized: boolean
@@ -3608,7 +3618,7 @@ export default function ThreatsHubPage() {
                               </div>
                               <div className="flex min-w-0 w-full items-center gap-2">
                                 <a
-                                  href={incident.url}
+                                  href={getExternalThreatHref(incident.url)}
                                   target="_blank"
                                   rel="noreferrer"
                                   onClick={(event) => event.stopPropagation()}
@@ -3769,7 +3779,7 @@ export default function ThreatsHubPage() {
                           </TableCell>
                           <TableCell className="max-w-[320px] whitespace-normal">
                             <a
-                              href={incident.url}
+                              href={getExternalThreatHref(incident.url)}
                               target="_blank"
                               rel="noreferrer"
                               onClick={(event) => event.stopPropagation()}
@@ -5490,7 +5500,12 @@ function SheetHeaderTitle({
         <SeverityChip severity={severity} />
         <StatusChip status={status} />
       </div>
-      <a href={url} target="_blank" rel="noreferrer" className="block text-sm text-primary hover:underline break-all">
+      <a
+        href={getExternalThreatHref(url)}
+        target="_blank"
+        rel="noreferrer"
+        className="block text-sm text-primary hover:underline break-all"
+      >
         {url}
       </a>
     </div>
