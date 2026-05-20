@@ -93,6 +93,12 @@ export const ENDPOINT_CACHE_MAP: Record<string, CacheType> = {
  * Get cache type for an endpoint
  */
 export function getCacheTypeForEndpoint(endpoint: string): CacheType {
+  // Webhook destinations are mutated from the integrations page; stale GET cache makes
+  // newly created/deleted destinations disappear or reappear until a full reload.
+  if (endpoint.includes('/webhook-destinations')) {
+    return CacheType.NO_CACHE
+  }
+
   // Subscription credit balances change on takedown / on-demand / rescans — never use Redux GET cache.
   if (endpoint.includes('/credits/balances')) {
     return CacheType.NO_CACHE
