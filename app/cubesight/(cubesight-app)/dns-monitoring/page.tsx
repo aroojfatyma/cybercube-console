@@ -237,16 +237,19 @@ type ActivityLogView = {
   message: string
 }
 
-const monitorLabel = (domain: string) => {
-  const base = domain.split(".")[0]?.trim()
-  if (!base) return domain
+const monitorLabel = (domain?: string | null) => {
+  const value = typeof domain === "string" ? domain.trim() : ""
+  if (!value) return "Monitor"
+  const base = value.split(".")[0]?.trim()
+  if (!base) return value
   return base.charAt(0).toUpperCase() + base.slice(1)
 }
 
 const getMonitorDisplayName = (monitor: Pick<DnsMonitor, "name" | "domain">) => {
   const name = typeof monitor.name === "string" ? monitor.name.trim() : ""
   if (name) return name
-  return monitorLabel(monitor.domain)
+  const domain = typeof monitor.domain === "string" ? monitor.domain.trim() : ""
+  return domain ? monitorLabel(domain) : "Monitor"
 }
 
 const logPanelClass = (level?: string) => {
