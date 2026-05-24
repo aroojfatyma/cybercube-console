@@ -1175,6 +1175,7 @@ class ApiClient {
 
   async createDnsMonitor(payload: {
     organizationId: number
+    name?: string
     domain: string
     recordTypes: string[]
     resolutionMode: 'recursive' | 'authoritative' | 'both'
@@ -1198,6 +1199,7 @@ class ApiClient {
     id: number,
     payload: Partial<{
       organizationId: number
+      name?: string
       domain: string
       recordTypes: string[]
       resolutionMode: 'recursive' | 'authoritative' | 'both'
