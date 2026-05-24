@@ -29,7 +29,6 @@ const drpBeBaseURL = resolveDrpBeBaseURL()
 
 export const API_CONFIG = {
   baseURL: drpBeBaseURL,
-  portalBaseURL: 'https://portal.attackmetricx.com',
   /** Same as baseURL — used by getApiUrl() for non-portal paths */
   defaultBaseURL: drpBeBaseURL,
   /** jobs-server: scans API (GET/DELETE /scans, run-by-targets, jobs). Override with JOBS_SERVER_URL. */
@@ -47,21 +46,9 @@ export const API_CONFIG = {
 
 /**
  * Get the appropriate base URL based on the endpoint path
- * Login and organization-limitations endpoints use portal.attackmetricx.com
- * All other endpoints use the drp-be base URL (DRP_BE_URL / DRP_BE_URL / default).
+ * All endpoints use the drp-be base URL (DRP_BE_URL / DRP_BE_URL / default).
  */
-const getBaseUrlForPath = (path: string): string => {
-  const lowerPath = path.toLowerCase()
-  
-  // Check if path contains login or organization-limitations/organization-limits
-  if (
-    lowerPath.includes('/login') ||
-    lowerPath.includes('organization-limitations') ||
-    lowerPath.includes('organization-limits')
-  ) {
-    return API_CONFIG.portalBaseURL
-  }
-  
+const getBaseUrlForPath = (path: string): string => {  
   return API_CONFIG.defaultBaseURL
 }
 
