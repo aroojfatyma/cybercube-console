@@ -193,11 +193,14 @@ const statusBadgeClass = (status?: string) => {
 
 const formatStatusLabel = (status?: string) => (status || "unknown").toUpperCase()
 
-const targetCardClass = (status?: string) => {
-  if (status === "warning") return "border-amber-500/40 bg-amber-500/5"
+const targetCardClass = (status?: string, lastChanged?: string | null) => {
   if (status === "error") return "border-rose-500/40 bg-rose-500/5"
+  if (status === "warning" || lastChanged) return "border-amber-500/40 bg-amber-500/5"
   return "border-border bg-muted/40"
 }
+
+const shouldShowTargetAlert = (target: Pick<DnsTargetView, "lastChanged" | "status">) =>
+  Boolean(target.lastChanged) || target.status === "warning" || target.status === "error"
 
 type DnsTargetAlert = {
   header: {
@@ -235,6 +238,8 @@ type DnsTargetView = {
   lastRcode: string | null
   lastError: string | null
   lastChanged: string | null
+  lastChangeFrom: string[]
+  lastChangeTo: string[]
   answers: string[]
   firstSeen: string | null
   lastStatusChange: string | null
@@ -446,26 +451,19 @@ const buildDnsRecordChanges = (beforeValues: string[], nowValues: string[], fall
 const buildTargetAlert = (
   monitor: DnsMonitor,
   target: Omit<DnsTargetView, "alert">,
-  activeChanges: DnsChange[],
+  snapshotChanges: DnsChange[],
 ): DnsTargetAlert | null => {
-  if (target.status !== "warning" && target.status !== "error") return null
+  if (!shouldShowTargetAlert(target)) return null
 
-  const domain = typeof monitor.domain === "string" ? monitor.domain.trim() : ""
-  const before: string[] = []
-  const nowLines: string[] = []
-  for (const change of activeChanges) {
-    if (change.oldRecord && domain) before.push(formatAnswerLine(domain, change.oldRecord))
-    if (change.newRecord && domain) nowLines.push(formatAnswerLine(domain, change.newRecord))
-  }
-  const now = nowLines.length > 0 ? nowLines : [...target.answers]
+  const before = target.lastChangeFrom.length > 0 ? [...target.lastChangeFrom] : [...target.answers]
+  const now = target.lastChangeTo.length > 0 ? [...target.lastChangeTo] : [...target.answers]
   const recentChanges =
-    activeChanges.length > 0
-      ? activeChanges.map(mapApiChangeToView)
+    snapshotChanges.length > 0
+      ? snapshotChanges.map(mapApiChangeToView)
       : buildDnsRecordChanges(before, now, target.recordType).map((change) => ({
           ...change,
           detectedAt: target.lastChanged,
         }))
-  const latestChange = activeChanges[0]
 
   if (target.status === "error") {
     return {
@@ -486,13 +484,13 @@ const buildTargetAlert = (
     }
   }
 
-  if (target.lastChanged || activeChanges.length > 0) {
+  if (target.lastChanged) {
     return {
       header: {
         alertType: "DNS Record Change",
         domain: monitor.domain,
         recordType: target.recordType,
-        detectionTime: target.lastChanged || latestChange?.created_at || target.lastChecked,
+        detectionTime: target.lastChanged || target.lastChecked,
         sourceResolver: target.server,
       },
       summary: buildChangeSummary(target.recordType),
@@ -623,7 +621,9 @@ function DnsTargetAlertPanel({ target }: { target: DnsTargetView }) {
 
 const buildMonitorTargets = (monitor: DnsMonitor, checks: DnsCheck[], changes: DnsChange[]): DnsTargetView[] => {
   const sortedChecks = [...checks].sort((a, b) => b.id - a.id)
+  const sortedChecksAsc = [...checks].sort((a, b) => a.id - b.id)
   const latestCheck = sortedChecks[0]
+  const domain = typeof monitor.domain === "string" ? monitor.domain.trim() : ""
   const diagnostics = getCheckDiagnostics(latestCheck)
   const defaultResolver = formatResolverChip(latestCheck?.resolverUsed || safeStringArray(monitor.resolvers)[0] || "8.8.8.8")
 
@@ -681,25 +681,44 @@ const buildMonitorTargets = (monitor: DnsMonitor, checks: DnsCheck[], changes: D
       const serverKey = splitAt >= 0 ? key.slice(splitAt + 1) : defaultResolver
       const server = serverKey.includes("://") ? serverKey : formatResolverChip(serverKey)
       const targetChanges = typeChanges(recordType).filter((change) => changeMatchesTarget(change, recordType, server))
-      const activeTargetChanges = targetChanges.filter((change) => {
-        if (latestCheck?.id && typeof change.checkId === "number") return change.checkId === latestCheck.id
-        if (!latestCheck?.checkedAt) return false
-        const changeTime = new Date(change.created_at).getTime()
-        const checkTime = new Date(latestCheck.checkedAt).getTime()
-        return Number.isFinite(changeTime) && Number.isFinite(checkTime) && Math.abs(changeTime - checkTime) < 120_000
-      })
-      const latestChange = activeTargetChanges[0] ?? null
+      const materialChanges = targetChanges.filter((change) =>
+        ["ADDED", "MODIFIED", "REMOVED"].includes(change.changeType),
+      )
+      const lastMaterialChange = materialChanges[0] ?? null
+      const latestCheckChanges = latestCheck?.id
+        ? materialChanges.filter((change) => change.checkId === latestCheck.id)
+        : []
+      const latestCheckIndex = latestCheck ? sortedChecksAsc.findIndex((check) => check.id === latestCheck.id) : -1
+      const previousCheck = latestCheckIndex > 0 ? sortedChecksAsc[latestCheckIndex - 1] : undefined
+      const latestBefore = getRecordsForTarget(previousCheck, recordType, server, domain, defaultResolver)
+      const latestNow = getRecordsForTarget(latestCheck, recordType, server, domain, defaultResolver)
+      const answersChangedOnLatestCheck = latestBefore.join("|") !== latestNow.join("|")
+      const hasChangeOnLatestCheck = latestCheckChanges.length > 0 || answersChangedOnLatestCheck
+
+      let lastChangeFrom: string[] = []
+      let lastChangeTo: string[] = []
+      let lastChanged: string | null = null
+      if (lastMaterialChange && typeof lastMaterialChange.checkId === "number") {
+        const changeCheckIndex = sortedChecksAsc.findIndex((check) => check.id === lastMaterialChange.checkId)
+        const changeCheck = changeCheckIndex >= 0 ? sortedChecksAsc[changeCheckIndex] : undefined
+        const previousForChange = changeCheckIndex > 0 ? sortedChecksAsc[changeCheckIndex - 1] : undefined
+        lastChangeFrom = getRecordsForTarget(previousForChange, recordType, server, domain, defaultResolver)
+        lastChangeTo = getRecordsForTarget(changeCheck, recordType, server, domain, defaultResolver)
+        lastChanged = lastMaterialChange.created_at ?? changeCheck?.checkedAt ?? null
+      }
+
+      const snapshotChanges = lastMaterialChange?.checkId
+        ? materialChanges.filter((change) => change.checkId === lastMaterialChange.checkId)
+        : latestCheckChanges
+
       const { lastSuccess, lastFailure } = targetTimestamps(recordType)
       const diagnostic = group.diagnostic
       const diagnosticError = typeof diagnostic?.error === "string" ? diagnostic.error : null
-      const answers = group.records.map((record) => formatAnswerLine(monitor.domain, record))
-      const hasRecordChange = activeTargetChanges.some((change) =>
-        ["ADDED", "MODIFIED", "REMOVED"].includes(change.changeType),
-      )
+      const answers = group.records.map((record) => formatAnswerLine(domain || monitor.domain, record))
       const status =
         diagnostic?.status === "error" || (answers.length === 0 && Boolean(diagnosticError))
           ? "error"
-          : hasRecordChange
+          : hasChangeOnLatestCheck
             ? "warning"
             : answers.length > 0 && diagnostic?.status !== "error"
               ? "healthy"
@@ -719,27 +738,23 @@ const buildMonitorTargets = (monitor: DnsMonitor, checks: DnsCheck[], changes: D
             ? diagnostic.responseCode
             : latestCheck?.responseCode ?? null,
         lastError: diagnosticError || latestCheck?.errorMessage || null,
-        lastChanged: latestChange?.created_at ?? null,
+        lastChanged,
+        lastChangeFrom,
+        lastChangeTo,
         answers,
         firstSeen: monitor.created_at ?? null,
-        lastStatusChange: latestChange?.created_at ?? latestCheck?.checkedAt ?? null,
+        lastStatusChange: lastChanged ?? latestCheck?.checkedAt ?? null,
         lastSuccessAt: lastSuccess,
         lastFailureAt: lastFailure,
       }
 
       return {
         ...baseTarget,
-        alert: buildTargetAlert(monitor, baseTarget, activeTargetChanges),
+        alert: buildTargetAlert(monitor, baseTarget, snapshotChanges),
       }
     })
     .sort((a, b) => a.recordType.localeCompare(b.recordType))
 }
-
-const isAggregateDnsChangeAlert = (message: string) => /^DNS changes detected:/i.test(message.trim())
-
-const isGenericMonitorStatusAlert = (message: string) => /^Monitor check completed with status:/i.test(message.trim())
-
-const normalizeLogLevel = (level: string) => (level === "critical" ? "error" : level)
 
 const formatDnsCheckFailedMessage = (recordType: string, domain: string, resolver: string, details: string) => {
   const type = recordType.trim().toUpperCase() || "DNS"
@@ -747,74 +762,72 @@ const formatDnsCheckFailedMessage = (recordType: string, domain: string, resolve
   return `DNS ${type} check failed for ${domain} via ${resolver}. Details: ${detailText}.`
 }
 
-const normalizeChangeType = (value: unknown) => String(value ?? "").trim().toUpperCase()
+const formatDnsChangeWarningMessage = (
+  recordType: string,
+  domain: string,
+  resolver: string,
+  beforeLines: string[],
+  nowLines: string[],
+) => {
+  const beforeText = beforeLines.length > 0 ? beforeLines.join(" | ") : "no previous values"
+  const nowText = nowLines.length > 0 ? nowLines.join(" | ") : "no current values"
+  return `${buildChangeSummary(recordType)} for ${domain} via ${resolver}. Before: ${beforeText}. Now: ${nowText}.`
+}
 
-const buildActivityLogs = (monitor: DnsMonitor, alerts: DnsAlert[], changes: DnsChange[], checks: DnsCheck[]): ActivityLogView[] => {
+const getRecordsForTarget = (
+  check: DnsCheck | undefined,
+  recordType: string,
+  resolver: string,
+  domain: string,
+  defaultResolver: string,
+) => {
+  if (!check?.records) return []
+  return check.records
+    .map(asRecord)
+    .filter((record): record is Record<string, unknown> => {
+      if (!record || record.recordType !== recordType) return false
+      const source =
+        typeof record.source === "string" && record.source.includes("://")
+          ? formatResolverChip(record.source)
+          : defaultResolver
+      return source === resolver
+    })
+    .map((record) => formatAnswerLine(domain, record))
+}
+
+const collectTargetKeys = (check: DnsCheck | undefined, defaultResolver: string) => {
+  const keys = new Set<string>()
+  if (!check?.records) return keys
+  for (const item of check.records) {
+    const record = asRecord(item)
+    if (!record || typeof record.recordType !== "string") continue
+    const resolver =
+      typeof record.source === "string" && record.source.includes("://")
+        ? formatResolverChip(record.source)
+        : defaultResolver
+    keys.add(`${record.recordType}|${resolver}`)
+  }
+  return keys
+}
+
+const logLevelHeaderClass = (level?: string) => {
+  if (level === "critical" || level === "error") return "text-rose-400"
+  if (level === "warning") return "text-amber-400"
+  return "text-muted-foreground"
+}
+
+const buildWarningErrorLogs = (monitor: DnsMonitor, changes: DnsChange[], checks: DnsCheck[]): ActivityLogView[] => {
   const items: ActivityLogView[] = []
+  const domain = typeof monitor.domain === "string" ? monitor.domain.trim() : ""
+  if (!domain) return items
+
   const sortedChecksAsc = [...checks].sort((a, b) => a.id - b.id)
   const sortedChecksDesc = [...checks].sort((a, b) => b.id - a.id)
-  const latestCheck = sortedChecksDesc[0]
-  const firstCheckWithRecords = sortedChecksAsc.find((check) => Array.isArray(check.records) && check.records.length > 0)
-  const baselineCaptured = new Set<string>()
-
-  const resolverForRecordType = (recordType: string) => {
-    for (const check of sortedChecksDesc) {
-      const diagnostics = getCheckDiagnostics(check)
-      const diagnostic = diagnostics.find((item) => item.recordType === recordType)
-      if (typeof diagnostic?.resolverUsed === "string") {
-        return formatResolverChip(diagnostic.resolverUsed)
-      }
-      const matchingRecord = (check.records || [])
-        .map((row) => asRecord(row))
-        .find((record) => record?.recordType === recordType)
-      if (typeof matchingRecord?.source === "string" && matchingRecord.source.includes("://")) {
-        return formatResolverChip(matchingRecord.source)
-      }
-    }
-    return formatResolverChip(latestCheck?.resolverUsed || safeStringArray(monitor.resolvers)[0] || "8.8.8.8")
-  }
-
-  const pushBaselineLog = (recordType: string, time: string) => {
-    const key = recordType.trim().toUpperCase()
-    if (!key || baselineCaptured.has(key)) return
-    baselineCaptured.add(key)
-    items.push({
-      level: "info",
-      time,
-      message: `${monitor.domain} ${key} via ${resolverForRecordType(key)} baseline captured`,
-    })
-  }
-
-  for (const change of changes) {
-    if (normalizeChangeType(change.changeType) !== "ADDED") continue
-    pushBaselineLog(change.recordType, change.created_at)
-  }
-
-  for (const alert of alerts) {
-    const metadata = asRecord(alert.metadata)
-    if (!metadata || !Array.isArray(metadata.changes)) continue
-    for (const rawChange of metadata.changes) {
-      const row = asRecord(rawChange)
-      if (!row) continue
-      const changeType = normalizeChangeType(row.type ?? row.changeType)
-      const recordType = typeof row.recordType === "string" ? row.recordType : ""
-      if (changeType === "ADDED" && recordType) {
-        pushBaselineLog(recordType, alert.created_at)
-      }
-    }
-  }
-
-  if (firstCheckWithRecords?.records) {
-    const baselineTime = firstCheckWithRecords.checkedAt || monitor.created_at || new Date().toISOString()
-    for (const row of firstCheckWithRecords.records) {
-      const record = asRecord(row)
-      const recordType = typeof record?.recordType === "string" ? record.recordType : ""
-      if (recordType) pushBaselineLog(recordType, baselineTime)
-    }
-  }
 
   for (const check of sortedChecksDesc) {
     const checkTime = check.checkedAt || monitor.updated_at || new Date().toISOString()
+    const defaultResolver = formatResolverChip(check.resolverUsed || safeStringArray(monitor.resolvers)[0] || "8.8.8.8")
+
     for (const diagnostic of getCheckDiagnostics(check)) {
       const recordType = typeof diagnostic.recordType === "string" ? diagnostic.recordType : "DNS"
       const error = typeof diagnostic.error === "string" ? diagnostic.error.trim() : ""
@@ -823,36 +836,61 @@ const buildActivityLogs = (monitor: DnsMonitor, alerts: DnsAlert[], changes: Dns
       const resolver =
         typeof diagnostic.resolverUsed === "string"
           ? formatResolverChip(diagnostic.resolverUsed)
-          : resolverForRecordType(recordType)
+          : formatResolverChip(check.resolverUsed || safeStringArray(monitor.resolvers)[0] || "8.8.8.8")
 
       items.push({
         level: "error",
         time: checkTime,
-        message: formatDnsCheckFailedMessage(recordType, monitor.domain, resolver, error),
+        message: formatDnsCheckFailedMessage(recordType, domain, resolver, error),
       })
     }
   }
 
-  for (const alert of alerts) {
-    if (isAggregateDnsChangeAlert(alert.message)) continue
-    if (isGenericMonitorStatusAlert(alert.message)) continue
-    items.push({
-      level: normalizeLogLevel(alert.level),
-      time: alert.created_at,
-      message: alert.message,
-    })
-  }
+  for (let index = 1; index < sortedChecksAsc.length; index += 1) {
+    const previousCheck = sortedChecksAsc[index - 1]
+    const currentCheck = sortedChecksAsc[index]
+    const currentTime = currentCheck.checkedAt || monitor.updated_at || new Date().toISOString()
+    const defaultResolver = formatResolverChip(
+      currentCheck.resolverUsed || safeStringArray(monitor.resolvers)[0] || "8.8.8.8",
+    )
+    const checkChanges = changes.filter((change) => change.checkId === currentCheck.id)
+    const hasMaterialChange = checkChanges.some((change) =>
+      ["ADDED", "MODIFIED", "REMOVED"].includes(change.changeType),
+    )
 
-  if (monitor.created_at) {
-    items.push({
-      level: "info",
-      time: monitor.created_at,
-      message: `Monitor "${getMonitorDisplayName(monitor)}" created for ${monitor.domain}`,
+    const targetKeys = new Set<string>()
+    collectTargetKeys(previousCheck, defaultResolver).forEach((key) => targetKeys.add(key))
+    collectTargetKeys(currentCheck, defaultResolver).forEach((key) => targetKeys.add(key))
+    checkChanges.forEach((change) => {
+      const resolver = resolverFromChange(change) || defaultResolver
+      targetKeys.add(`${change.recordType}|${resolver}`)
     })
+
+    for (const key of targetKeys) {
+      const splitAt = key.indexOf("|")
+      const recordType = splitAt >= 0 ? key.slice(0, splitAt) : key
+      const resolver = splitAt >= 0 ? key.slice(splitAt + 1) : defaultResolver
+      const beforeLines = getRecordsForTarget(previousCheck, recordType, resolver, domain, defaultResolver)
+      const nowLines = getRecordsForTarget(currentCheck, recordType, resolver, domain, defaultResolver)
+      const answersChanged = beforeLines.join("|") !== nowLines.join("|")
+      const typeHasChange = checkChanges.some(
+        (change) => change.recordType === recordType && changeMatchesTarget(change, recordType, resolver),
+      )
+
+      if (!answersChanged && !typeHasChange) continue
+      if (!hasMaterialChange && !answersChanged) continue
+
+      items.push({
+        level: "warning",
+        time: checkChanges.find((c) => changeMatchesTarget(c, recordType, resolver))?.created_at || currentTime,
+        message: formatDnsChangeWarningMessage(recordType, domain, resolver, beforeLines, nowLines),
+      })
+    }
   }
 
   const seenKeys = new Set<string>()
   return items
+    .filter((item) => item.level === "warning" || item.level === "error")
     .filter((item) => {
       const key = `${item.time}|${item.level}|${item.message}`
       if (seenKeys.has(key)) return false
@@ -1167,15 +1205,14 @@ export default function DNSMonitoringPage() {
     )
   }, [changesMap, checksMap, selectedMonitor])
 
-  const selectedMonitorLogs = useMemo(() => {
+  const selectedMonitorEventLogs = useMemo(() => {
     if (!selectedMonitor) return []
-    return buildActivityLogs(
+    return buildWarningErrorLogs(
       selectedMonitor,
-      alertsMap[selectedMonitor.id] || [],
       changesMap[selectedMonitor.id] || [],
       checksMap[selectedMonitor.id] || [],
     )
-  }, [alertsMap, changesMap, checksMap, selectedMonitor])
+  }, [changesMap, checksMap, selectedMonitor])
 
   const selectedMonitorState = useMemo(() => {
     if (!selectedMonitor) return null
@@ -1647,7 +1684,10 @@ export default function DNSMonitoringPage() {
                             </div>
                           ) : (
                             selectedMonitorTargets.map((target) => (
-                              <div key={target.key} className={cn("rounded-lg border p-3", targetCardClass(target.status))}>
+                              <div
+                                key={target.key}
+                                className={cn("rounded-lg border p-3", targetCardClass(target.status, target.lastChanged))}
+                              >
                                 <div className="flex items-start justify-between gap-2">
                                   <p className="min-w-0 pr-2 text-sm font-semibold leading-snug">
                                     {target.recordType} via {target.server}
@@ -1690,20 +1730,20 @@ export default function DNSMonitoringPage() {
                         </div>
 
                         <div className="grid gap-2">
-                          {selectedMonitorLogs.length === 0 ? (
+                          {selectedMonitorEventLogs.length === 0 ? (
                             <div className="rounded-lg border border-dashed px-5 py-6 text-center text-sm text-muted-foreground">
-                              No logs yet for this monitor.
+                              No warnings or errors yet for this monitor.
                             </div>
                           ) : (
-                            selectedMonitorLogs.map((log, index) => (
+                            selectedMonitorEventLogs.map((log, index) => (
                               <div
                                 key={`${log.time}|${log.level}|${index}`}
                                 className={cn("rounded-lg border p-3", logPanelClass(log.level))}
                               >
-                                <p className="text-xs text-muted-foreground">
+                                <p className={cn("text-xs font-medium", logLevelHeaderClass(log.level))}>
                                   {log.level.toUpperCase()} · {relTime(log.time)}
                                 </p>
-                                <p className="mt-1 text-sm leading-snug">{log.message}</p>
+                                <p className="mt-1 text-sm leading-relaxed text-foreground">{log.message}</p>
                               </div>
                             ))
                           )}
