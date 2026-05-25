@@ -62,6 +62,26 @@ const statusVariant = (status: string) => {
   return "outline"
 }
 
+const formatSubscriptionStatus = (status?: string) => {
+  const normalized = String(status || "").toLowerCase()
+  if (normalized === "poc") return "PoC"
+  if (!normalized) return "Active"
+  return normalized.charAt(0).toUpperCase() + normalized.slice(1)
+}
+
+const getEffectiveSubscriptionStatus = (sub: Subscription) => {
+  const rawStatus = formatSubscriptionStatus(sub.status)
+  const endValue = sub.endDate || sub.termEnd
+  if (!endValue || rawStatus === "Draft") return rawStatus
+
+  const today = new Date()
+  today.setHours(0, 0, 0, 0)
+  const endDate = new Date(endValue)
+  endDate.setHours(23, 59, 59, 999)
+
+  return today > endDate ? "Expired" : rawStatus
+}
+
 const healthLabel = (value: number) => {
   if (value >= 75) return "Healthy"
   if (value >= 45) return "Watch"
@@ -107,28 +127,7 @@ export default function GlobalSubscriptionsPage() {
         setSubscriptions([])
       } else {
         let subList = extractArrayData(response)
-        // Map API fields to display format and calculate status based on dates
-        const today = new Date()
-        today.setHours(0, 0, 0, 0) // Set to start of day for comparison
-        
         subList = subList.map(sub => {
-          let calculatedStatus = 'Active' // Default
-          
-          if (sub.startDate && sub.endDate) {
-            const startDate = new Date(sub.startDate)
-            startDate.setHours(0, 0, 0, 0)
-            const endDate = new Date(sub.endDate)
-            endDate.setHours(23, 59, 59, 999) // Set to end of day
-            
-            if (today < startDate) {
-              calculatedStatus = 'Pending'
-            } else if (today > endDate) {
-              calculatedStatus = 'Expired'
-            } else {
-              calculatedStatus = 'Active'
-            }
-          }
-          
           // Handle organization data from API: prefer orgCount (real count from backend), then orgs array length, then single org
           const rawOrgs = sub.orgs
           const orgCountFromApi =
@@ -158,7 +157,7 @@ export default function GlobalSubscriptionsPage() {
             ...sub,
             id: sub.id?.toString() || 'N/A',
             name: sub.subscriptionName || sub.name || 'Unnamed Subscription',
-            status: sub.status || calculatedStatus,
+            status: getEffectiveSubscriptionStatus(sub),
             termStart: sub.startDate || sub.termStart || '',
             termEnd: sub.endDate || sub.termEnd || '',
             products: sub.platformAccess || sub.platforms || sub.products || [],
@@ -380,32 +379,6 @@ export default function GlobalSubscriptionsPage() {
                         <Button asChild size="sm" variant="outline" className="bg-transparent text-xs sm:text-sm h-7 sm:h-8">
                           <Link href={`/global-settings/subscriptions/${sub.id}`}>View</Link>
                         </Button>
-                        {canEditSubscription && sub.status === 'Active' && (
-                          <Button 
-                            size="sm" 
-                            variant="ghost"
-                            onClick={async () => {
-                              if (!confirm('Are you sure you want to close this subscription? This action cannot be undone.')) return
-                              try {
-                                const response = await apiClient.post(`/subscriptions/${sub.id}/close`)
-                                if (response.error) {
-                                  toast.error(response.error)
-                                } else {
-                                  toast.success('Subscription closed successfully')
-                                  dispatch(clearCacheByPattern({ pattern: "/api/subscriptions" }))
-                                  dispatch(clearCacheByPattern({ pattern: "/api/auth" }))
-                                  fetchSubscriptions()
-                                  refetchOrganizations()
-                                  dispatch(clearDashboardCache())
-                                }
-                              } catch (err: any) {
-                                toast.error(err.message || 'Failed to close subscription')
-                              }
-                            }}
-                          >
-                            Close
-                          </Button>
-                        )}
                         {canDeleteSubscription && sub.id != null && sub.id !== "N/A" && !Number.isNaN(Number(sub.id)) && (
                           <Button
                             size="sm"
