@@ -20,6 +20,14 @@ import { CountryMultiSelect } from "@/components/organization/country-multi-sele
 import { RegionMultiSelect } from "@/components/organization/region-multi-select"
 import { SubRegionMultiSelect } from "@/components/organization/subregion-multi-select"
 import { IndustryMultiSelect } from "@/components/organization/industry-multi-select"
+import { OrganizationLogoUpload } from "@/components/organization/organization-logo-upload"
+import { getOrganizationLogoUrl } from "@/lib/organization-brand"
+import {
+  getOrgCountries,
+  getOrgIndustries,
+  getOrgRegions,
+  getOrgSubRegions,
+} from "@/lib/organization-geo-filters"
 
 interface Organization {
   id?: number
@@ -35,6 +43,8 @@ interface Organization {
   subRegions?: string[]
   industry?: string | string[]
   industries?: string[]
+  logoUrl?: string | null
+  logo_url?: string | null
 }
 
 export default function EditOrganizationPage() {
@@ -46,6 +56,7 @@ export default function EditOrganizationPage() {
   const id = params?.id as string
   const [isLoading, setIsLoading] = useState(false)
   const [isLoadingOrg, setIsLoadingOrg] = useState(true)
+  const [logoUrl, setLogoUrl] = useState<string | null>(null)
   const [formData, setFormData] = useState({
     brandName: "",
     domain: "",
@@ -80,14 +91,11 @@ export default function EditOrganizationPage() {
           return
         }
         const org = response.data
-        const countries = Array.isArray(org.country)
-          ? org.country
-          : (org.countries || (org.country ? [org.country] : []))
-        const industries = Array.isArray(org.industry)
-          ? org.industry
-          : (org.industries || (org.industry ? [org.industry] : []))
-        const regions = org.regions || (org.region ? [org.region] : [])
-        const subRegions = org.subRegions ?? (org as { sub_regions?: string[] }).sub_regions ?? []
+        const countries = getOrgCountries(org)
+        const industries = getOrgIndustries(org)
+        const regions = getOrgRegions(org)
+        const subRegions = getOrgSubRegions(org)
+        setLogoUrl(getOrganizationLogoUrl(org))
         setFormData({
           brandName: org.brandName || org.brand_name || org.name || "",
           domain: org.domain || "",
@@ -120,6 +128,7 @@ export default function EditOrganizationPage() {
       const response = await apiClient.patch(`/organizations/${numId}`, {
         brandName: formData.brandName,
         domain: formData.domain,
+        logoUrl,
         country: formData.countries.length > 0 ? formData.countries.map(String) : [],
         industry: formData.industries.length > 0 ? formData.industries.map(String) : [],
         region: formData.regions.length > 0 ? formData.regions.map(String) : [],
@@ -157,12 +166,12 @@ export default function EditOrganizationPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-center gap-3">
-        <Building2 className="h-5 w-5" />
-        <div>
+      <div className="min-w-0 space-y-1">
+        <div className="flex items-start gap-2.5 sm:gap-3">
+          <Building2 className="mt-0.5 h-5 w-5 shrink-0 text-primary sm:mt-1 sm:h-6 sm:w-6" strokeWidth={1.75} />
           <h1 className="text-3xl font-bold">Edit Organization</h1>
-          <p className="text-sm text-muted-foreground">Update organization profile.</p>
         </div>
+        <p className="text-sm text-muted-foreground">Update organization profile.</p>
       </div>
 
       <div className="grid gap-6 xl:grid-cols-[1.1fr_0.9fr]">
@@ -171,6 +180,13 @@ export default function EditOrganizationPage() {
             <CardTitle>Organization Profile</CardTitle>
           </CardHeader>
           <CardContent className="grid gap-4 md:grid-cols-2">
+            <div className="md:col-span-2">
+              <OrganizationLogoUpload
+                brandName={formData.brandName}
+                logoUrl={logoUrl}
+                onLogoUrlChange={setLogoUrl}
+              />
+            </div>
             <div className="space-y-2">
               <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Brand ID</p>
               <Input value={id} disabled />

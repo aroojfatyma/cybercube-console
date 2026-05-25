@@ -3,12 +3,9 @@
 import { useState, useEffect } from "react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
-import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
-import { Checkbox } from "@/components/ui/checkbox"
 import { Input } from "@/components/ui/input"
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Building2, Loader2, Plus, X } from "lucide-react"
 import { apiClient } from "@/lib/api-client"
 import { toast } from "sonner"
@@ -23,6 +20,7 @@ import { CountryMultiSelect } from "@/components/organization/country-multi-sele
 import { RegionMultiSelect } from "@/components/organization/region-multi-select"
 import { SubRegionMultiSelect } from "@/components/organization/subregion-multi-select"
 import { IndustryMultiSelect } from "@/components/organization/industry-multi-select"
+import { OrganizationLogoUpload } from "@/components/organization/organization-logo-upload"
 
 export default function NewOrganizationPage() {
   const router = useRouter()
@@ -37,6 +35,7 @@ export default function NewOrganizationPage() {
       router.replace("/global-settings/organizations")
     }
   }, [canCreateOrganization, router])
+  const [logoUrl, setLogoUrl] = useState<string | null>(null)
   const [formData, setFormData] = useState({
     brandName: "",
     domains: [""] as string[],
@@ -69,6 +68,7 @@ export default function NewOrganizationPage() {
 
       const orgData = {
         brandName: formData.brandName,
+        ...(logoUrl ? { logoUrl } : {}),
         domains: domainList,
         country: Array.isArray(formData.countries) ? formData.countries.map(String) : [],
         region: Array.isArray(formData.regions) ? formData.regions.map(String) : [],
@@ -102,12 +102,12 @@ export default function NewOrganizationPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-center gap-3">
-        <Building2 className="h-5 w-5" />
-        <div>
+      <div className="min-w-0 space-y-1">
+        <div className="flex items-start gap-2.5 sm:gap-3">
+          <Building2 className="mt-0.5 h-5 w-5 shrink-0 text-primary sm:mt-1 sm:h-6 sm:w-6" strokeWidth={1.75} />
           <h1 className="text-3xl font-bold">Create Organization</h1>
-          <p className="text-sm text-muted-foreground">Create and manage organization profiles.</p>
         </div>
+        <p className="text-sm text-muted-foreground">Create and manage organization profiles.</p>
       </div>
 
       <div className="grid gap-6 xl:grid-cols-[1.1fr_0.9fr]">
@@ -116,6 +116,13 @@ export default function NewOrganizationPage() {
             <CardTitle>Organization Profile</CardTitle>
           </CardHeader>
           <CardContent className="grid gap-4 md:grid-cols-2">
+            <div className="md:col-span-2">
+              <OrganizationLogoUpload
+                brandName={formData.brandName}
+                logoUrl={logoUrl}
+                onLogoUrlChange={setLogoUrl}
+              />
+            </div>
             <div className="space-y-2">
               <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Brand ID</p>
               <Input value="Auto-generated on save" disabled />
@@ -214,27 +221,6 @@ export default function NewOrganizationPage() {
           </CardContent>
         </Card>
       </div>
-
-      <Card>
-        <CardHeader>
-          <CardTitle>Whitelisted Social Media Profiles</CardTitle>
-        </CardHeader>
-        <CardContent className="grid gap-3 md:grid-cols-2">
-          {[
-            "Facebook",
-            "Instagram",
-            "X (Twitter)",
-            "LinkedIn",
-            "TikTok",
-            "YouTube",
-          ].map((platform) => (
-            <div key={platform} className="space-y-1">
-              <p className="text-xs text-muted-foreground">{platform}</p>
-              <Input placeholder={`Official ${platform} URL`} />
-            </div>
-          ))}
-        </CardContent>
-      </Card>
 
       <form onSubmit={handleSubmit}>
         <div className="flex flex-wrap justify-end gap-2">
