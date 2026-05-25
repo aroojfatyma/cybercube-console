@@ -60,8 +60,10 @@ type DnsCheck = {
 
 type DnsChange = {
   id: number
+  checkId?: number
   changeType: "ADDED" | "MODIFIED" | "REMOVED"
   recordType: string
+  recordKey?: string
   oldRecord: Record<string, unknown> | null
   newRecord: Record<string, unknown> | null
   created_at: string
@@ -189,6 +191,14 @@ const statusBadgeClass = (status?: string) => {
   return "border-slate-500/40 bg-slate-500/10 text-slate-300"
 }
 
+const formatStatusLabel = (status?: string) => (status || "unknown").toUpperCase()
+
+const targetCardClass = (status?: string) => {
+  if (status === "warning") return "border-amber-500/40 bg-amber-500/5"
+  if (status === "error") return "border-rose-500/40 bg-rose-500/5"
+  return "border-border bg-muted/40"
+}
+
 type DnsTargetAlert = {
   header: {
     alertType: string
@@ -199,6 +209,7 @@ type DnsTargetAlert = {
   }
   summary: string
   changeDetails: { before: string[]; now: string[] }
+  recentChanges: DnsRecordChangeView[]
   status: {
     healthStatus: string
     responseTimeMs: number | null
@@ -209,6 +220,7 @@ type DnsRecordChangeView = {
   type: "added" | "modified" | "removed"
   recordType: string
   detail: string
+  detectedAt?: string | null
 }
 
 type DnsTargetView = {
@@ -287,6 +299,54 @@ const formatAnswerLine = (domain: string, record: Record<string, unknown>) => {
 }
 
 const healthLabel = (status: string) => (status === "healthy" ? "Healthy" : "Unhealthy")
+
+const recordDisplayValue = (record: Record<string, unknown> | null) => {
+  if (!record) return "n/a"
+  const raw = asRecord(record.raw)
+  if (typeof record.display === "string" && record.display.trim()) return record.display.trim()
+  if (typeof raw?.value === "string" && raw.value.trim()) return raw.value.trim()
+  if (typeof record.identity === "string" && record.identity.trim()) return record.identity.trim()
+  return formatDnsRecord(record).primary
+}
+
+const resolverFromChange = (change: DnsChange) => {
+  if (typeof change.recordKey === "string" && change.recordKey.includes("|")) {
+    return formatResolverChip(change.recordKey.split("|")[0] || "")
+  }
+  const source =
+    (typeof change.oldRecord?.source === "string" && change.oldRecord.source) ||
+    (typeof change.newRecord?.source === "string" && change.newRecord.source) ||
+    ""
+  return source.includes("://") ? formatResolverChip(source) : null
+}
+
+const changeMatchesTarget = (change: DnsChange, recordType: string, server: string) => {
+  if (change.recordType !== recordType) return false
+  const changeResolver = resolverFromChange(change)
+  if (changeResolver) return changeResolver === server
+  return true
+}
+
+const mapApiChangeToView = (change: DnsChange): DnsRecordChangeView => {
+  const type = change.changeType.toLowerCase() as DnsRecordChangeView["type"]
+  if (change.changeType === "MODIFIED") {
+    const oldValue = recordDisplayValue(change.oldRecord)
+    const newValue = recordDisplayValue(change.newRecord)
+    return {
+      type,
+      recordType: change.recordType,
+      detail: `Value: ${oldValue} → ${newValue}`,
+      detectedAt: change.created_at,
+    }
+  }
+  const record = change.changeType === "REMOVED" ? change.oldRecord : change.newRecord
+  return {
+    type,
+    recordType: change.recordType,
+    detail: `Value: ${recordDisplayValue(record)}`,
+    detectedAt: change.created_at,
+  }
+}
 
 const buildChangeSummary = (recordType: string) => {
   const type = recordType.toUpperCase()
@@ -386,18 +446,26 @@ const buildDnsRecordChanges = (beforeValues: string[], nowValues: string[], fall
 const buildTargetAlert = (
   monitor: DnsMonitor,
   target: Omit<DnsTargetView, "alert">,
-  materialChange?: DnsChange,
+  activeChanges: DnsChange[],
 ): DnsTargetAlert | null => {
   if (target.status !== "warning" && target.status !== "error") return null
 
+  const domain = typeof monitor.domain === "string" ? monitor.domain.trim() : ""
   const before: string[] = []
-  let now = [...target.answers]
-  if (materialChange?.oldRecord) {
-    before.push(formatAnswerLine(monitor.domain, materialChange.oldRecord))
+  const nowLines: string[] = []
+  for (const change of activeChanges) {
+    if (change.oldRecord && domain) before.push(formatAnswerLine(domain, change.oldRecord))
+    if (change.newRecord && domain) nowLines.push(formatAnswerLine(domain, change.newRecord))
   }
-  if (materialChange?.newRecord) {
-    now = [formatAnswerLine(monitor.domain, materialChange.newRecord)]
-  }
+  const now = nowLines.length > 0 ? nowLines : [...target.answers]
+  const recentChanges =
+    activeChanges.length > 0
+      ? activeChanges.map(mapApiChangeToView)
+      : buildDnsRecordChanges(before, now, target.recordType).map((change) => ({
+          ...change,
+          detectedAt: target.lastChanged,
+        }))
+  const latestChange = activeChanges[0]
 
   if (target.status === "error") {
     return {
@@ -410,6 +478,7 @@ const buildTargetAlert = (
       },
       summary: `DNS ${target.recordType} record could not be checked`,
       changeDetails: { before, now },
+      recentChanges,
       status: {
         healthStatus: healthLabel(target.status),
         responseTimeMs: target.latencyMs,
@@ -417,17 +486,18 @@ const buildTargetAlert = (
     }
   }
 
-  if (target.lastChanged || materialChange) {
+  if (target.lastChanged || activeChanges.length > 0) {
     return {
       header: {
         alertType: "DNS Record Change",
         domain: monitor.domain,
         recordType: target.recordType,
-        detectionTime: target.lastChanged || materialChange?.created_at || target.lastChecked,
+        detectionTime: target.lastChanged || latestChange?.created_at || target.lastChecked,
         sourceResolver: target.server,
       },
       summary: buildChangeSummary(target.recordType),
       changeDetails: { before, now },
+      recentChanges,
       status: {
         healthStatus: healthLabel(target.status),
         responseTimeMs: target.latencyMs,
@@ -445,6 +515,7 @@ const buildTargetAlert = (
     },
     summary: `DNS ${target.recordType} record returned a warning response`,
     changeDetails: { before, now },
+    recentChanges,
     status: {
       healthStatus: healthLabel(target.status),
       responseTimeMs: target.latencyMs,
@@ -467,12 +538,15 @@ const changePillClass = (type: DnsRecordChangeView["type"]) => {
 function DnsTargetAlertPanel({ target }: { target: DnsTargetView }) {
   if (!target.alert) return null
 
-  const changes = buildDnsRecordChanges(
-    target.alert.changeDetails.before,
-    target.alert.changeDetails.now,
-    target.recordType,
-  )
-  const detected = relTime(target.alert.header.detectionTime || target.lastChanged)
+  const changes =
+    target.alert.recentChanges.length > 0
+      ? target.alert.recentChanges
+      : buildDnsRecordChanges(target.alert.changeDetails.before, target.alert.changeDetails.now, target.recordType).map(
+          (change) => ({
+            ...change,
+            detectedAt: target.alert?.header.detectionTime || target.lastChanged,
+          }),
+        )
 
   return (
     <div className="mt-2.5 grid gap-2 rounded-xl border border-border/80 bg-background/80 p-3">
@@ -535,7 +609,9 @@ function DnsTargetAlertPanel({ target }: { target: DnsTargetView }) {
                   <p className="mt-2 text-sm font-semibold">{change.recordType} record</p>
                   <p className="mt-0.5 text-xs leading-relaxed text-muted-foreground">{change.detail}</p>
                 </div>
-                <p className="self-center text-xs text-muted-foreground sm:text-right">{detected}</p>
+                <p className="self-center text-xs text-muted-foreground sm:text-right">
+                  {relTime(change.detectedAt || target.alert?.header.detectionTime || target.lastChanged)}
+                </p>
               </div>
             ))}
           </div>
@@ -604,28 +680,29 @@ const buildMonitorTargets = (monitor: DnsMonitor, checks: DnsCheck[], changes: D
       const recordType = splitAt >= 0 ? key.slice(0, splitAt) : key
       const serverKey = splitAt >= 0 ? key.slice(splitAt + 1) : defaultResolver
       const server = serverKey.includes("://") ? serverKey : formatResolverChip(serverKey)
-      const recentChanges = typeChanges(recordType)
-      const checkTime = latestCheck?.checkedAt ? new Date(latestCheck.checkedAt).getTime() : null
-      const isActiveChange = (change: DnsChange) => {
-        if (!checkTime) return false
+      const targetChanges = typeChanges(recordType).filter((change) => changeMatchesTarget(change, recordType, server))
+      const activeTargetChanges = targetChanges.filter((change) => {
+        if (latestCheck?.id && typeof change.checkId === "number") return change.checkId === latestCheck.id
+        if (!latestCheck?.checkedAt) return false
         const changeTime = new Date(change.created_at).getTime()
-        return Number.isFinite(changeTime) && Math.abs(changeTime - checkTime) < 10_000
-      }
-      const materialChange = recentChanges.find(
-        (change) =>
-          (change.changeType === "MODIFIED" || change.changeType === "REMOVED") && isActiveChange(change),
-      )
+        const checkTime = new Date(latestCheck.checkedAt).getTime()
+        return Number.isFinite(changeTime) && Number.isFinite(checkTime) && Math.abs(changeTime - checkTime) < 120_000
+      })
+      const latestChange = activeTargetChanges[0] ?? null
       const { lastSuccess, lastFailure } = targetTimestamps(recordType)
       const diagnostic = group.diagnostic
       const diagnosticError = typeof diagnostic?.error === "string" ? diagnostic.error : null
       const answers = group.records.map((record) => formatAnswerLine(monitor.domain, record))
+      const hasRecordChange = activeTargetChanges.some((change) =>
+        ["ADDED", "MODIFIED", "REMOVED"].includes(change.changeType),
+      )
       const status =
         diagnostic?.status === "error" || (answers.length === 0 && Boolean(diagnosticError))
           ? "error"
-          : answers.length > 0 && diagnostic?.status !== "error"
-            ? "healthy"
-            : materialChange
-              ? "warning"
+          : hasRecordChange
+            ? "warning"
+            : answers.length > 0 && diagnostic?.status !== "error"
+              ? "healthy"
               : latestCheck?.healthStatus || "unknown"
 
       const baseTarget: Omit<DnsTargetView, "alert"> = {
@@ -642,17 +719,17 @@ const buildMonitorTargets = (monitor: DnsMonitor, checks: DnsCheck[], changes: D
             ? diagnostic.responseCode
             : latestCheck?.responseCode ?? null,
         lastError: diagnosticError || latestCheck?.errorMessage || null,
-        lastChanged: materialChange?.created_at ?? null,
+        lastChanged: latestChange?.created_at ?? null,
         answers,
         firstSeen: monitor.created_at ?? null,
-        lastStatusChange: materialChange?.created_at ?? latestCheck?.checkedAt ?? null,
+        lastStatusChange: latestChange?.created_at ?? latestCheck?.checkedAt ?? null,
         lastSuccessAt: lastSuccess,
         lastFailureAt: lastFailure,
       }
 
       return {
         ...baseTarget,
-        alert: buildTargetAlert(monitor, baseTarget, materialChange),
+        alert: buildTargetAlert(monitor, baseTarget, activeTargetChanges),
       }
     })
     .sort((a, b) => a.recordType.localeCompare(b.recordType))
@@ -1570,20 +1647,14 @@ export default function DNSMonitoringPage() {
                             </div>
                           ) : (
                             selectedMonitorTargets.map((target) => (
-                              <div
-                                key={target.key}
-                                className={cn(
-                                  "rounded-lg border bg-muted/40 p-3",
-                                  target.lastChanged && "border-amber-500/40 bg-amber-500/5",
-                                )}
-                              >
+                              <div key={target.key} className={cn("rounded-lg border p-3", targetCardClass(target.status))}>
                                 <div className="flex items-start justify-between gap-2">
                                   <p className="min-w-0 pr-2 text-sm font-semibold leading-snug">
                                     {target.recordType} via {target.server}
                                   </p>
                                   <div className="flex shrink-0 flex-col items-end gap-0.5">
                                     <Badge variant="outline" className={statusBadgeClass(target.status)}>
-                                      {target.status}
+                                      {formatStatusLabel(target.status)}
                                     </Badge>
                                     <span className="text-[10px] leading-none text-muted-foreground">
                                       {typeof target.latencyMs === "number" ? `${target.latencyMs.toFixed(1)} ms` : "n/a"}
