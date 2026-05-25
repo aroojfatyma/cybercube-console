@@ -49,17 +49,19 @@ export function DnsMonitorsDirectory({
 }: DnsMonitorsDirectoryProps) {
   return (
     <Card className="border-border/80 shadow-sm">
-      <CardHeader className="flex flex-col gap-4 bg-muted/10 sm:flex-row sm:items-center sm:justify-between sm:space-y-0">
-        <CardTitle className={dnsType.sectionTitle}>Monitor directory</CardTitle>
-        <div className="relative w-full sm:w-72">
-          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-          <Input
-            type="search"
-            placeholder="Search monitors"
-            value={search}
-            onChange={(e) => onSearchChange(e.target.value)}
-            className="h-10 border-border/80 bg-background pl-9 text-sm shadow-sm"
-          />
+      <CardHeader className="flex flex-col gap-4 border-b border-border/60 bg-muted/10 pb-4">
+        <div className="flex w-full items-center gap-4">
+          <CardTitle className={cn(dnsType.sectionTitle, "shrink-0 whitespace-nowrap")}>Monitor directory</CardTitle>
+          <div className="relative ml-auto w-full max-w-xs shrink-0 sm:max-w-sm sm:w-72 md:w-80 lg:w-96">
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+            <Input
+              type="search"
+              placeholder="Search monitors"
+              value={search}
+              onChange={(e) => onSearchChange(e.target.value)}
+              className="h-10 w-full border-border/80 bg-background pl-9 text-sm shadow-sm"
+            />
+          </div>
         </div>
       </CardHeader>
       <CardContent className="space-y-4 pt-5">
