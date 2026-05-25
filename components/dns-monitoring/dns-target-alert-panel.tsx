@@ -66,21 +66,20 @@ export function DnsTargetAlertPanel({ target }: { target: DnsTargetView }) {
             {changes.map((change, index) => (
               <div
                 key={`${change.type}-${change.recordType}-${index}`}
-                className={cn(
-                  "grid grid-cols-1 gap-2 rounded-lg border-l-[3px] px-3 py-2.5 sm:grid-cols-[1fr_auto]",
-                  changeCardClass(change.type),
-                )}
+                className={cn("flex items-start justify-between gap-3 rounded-lg border-l-[3px] px-3 py-2.5", changeCardClass(change.type))}
               >
-                <div>
+                <div className="min-w-0 flex-1">
+                  <p className={cn(dnsType.body, "font-semibold")}>{change.recordType} record</p>
+                  <p className={cn("mt-0.5 leading-relaxed", dnsType.meta)}>{change.detail}</p>
+                </div>
+                <div className="flex shrink-0 flex-col items-end gap-1">
                   <span className={cn("inline-flex rounded px-1.5 py-0.5", dnsType.changePill, changePillClass(change.type))}>
                     {change.type.toUpperCase()}
                   </span>
-                  <p className={cn(dnsType.body, "mt-2 font-semibold")}>{change.recordType} record</p>
-                  <p className={cn("mt-0.5 leading-relaxed", dnsType.meta)}>{change.detail}</p>
+                  <p className={dnsType.meta}>
+                    {relTime(change.detectedAt || target.alert?.header.detectionTime || target.lastChanged)}
+                  </p>
                 </div>
-                <p className={cn("self-center sm:text-right", dnsType.meta)}>
-                  {relTime(change.detectedAt || target.alert?.header.detectionTime || target.lastChanged)}
-                </p>
               </div>
             ))}
           </div>
