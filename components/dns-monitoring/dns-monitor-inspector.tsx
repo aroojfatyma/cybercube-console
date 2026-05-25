@@ -43,7 +43,7 @@ export function DnsMonitorInspector({
 }: DnsMonitorInspectorProps) {
   const [tab, setTab] = useState("records")
   const errorCount = targets.filter((t) => t.status === "error").length
-  const changeCount = targets.filter((t) => t.lastChanged).length
+  const resolverCount = safeStringArray(monitor.resolvers).length
   const displayStatus = monitor.isPaused ? "paused" : state.healthStatus
 
   return (
@@ -112,9 +112,9 @@ export function DnsMonitorInspector({
               {errorCount} failing
             </Badge>
           ) : null}
-          {changeCount > 0 ? (
-            <Badge variant="outline" className="border-amber-500/40 text-xs text-amber-400">
-              {changeCount} changed
+          {resolverCount > 0 ? (
+            <Badge variant="outline" className="text-xs font-normal">
+              {resolverCount} {resolverCount === 1 ? "resolver" : "resolvers"}
             </Badge>
           ) : null}
         </div>
