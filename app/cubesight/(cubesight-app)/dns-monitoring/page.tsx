@@ -7,6 +7,7 @@ import { DnsDashboardSkeleton } from "@/components/dns-monitoring/dns-dashboard-
 import { DnsEmptyState } from "@/components/dns-monitoring/dns-empty-state"
 import { DnsHeroHeader } from "@/components/dns-monitoring/dns-hero-header"
 import { DnsMonitorFormDialog } from "@/components/dns-monitoring/dns-monitor-form-dialog"
+import { DnsNotifyDialog } from "@/components/dns-monitoring/dns-notify-dialog"
 import { DnsMonitorInspector } from "@/components/dns-monitoring/dns-monitor-inspector"
 import {
   DnsMonitorsDirectory,
@@ -49,6 +50,7 @@ export default function DNSMonitoringPage() {
   const [editingMonitorId, setEditingMonitorId] = useState<number | null>(null)
   const [selectedMonitorId, setSelectedMonitorId] = useState<number | null>(null)
   const [isMonitorDialogOpen, setIsMonitorDialogOpen] = useState(false)
+  const [isNotifyDialogOpen, setIsNotifyDialogOpen] = useState(false)
   const [monitors, setMonitors] = useState<DnsMonitor[]>([])
   const [stateMap, setStateMap] = useState<Record<number, DnsMonitor>>({})
   const [checksMap, setChecksMap] = useState<Record<number, DnsCheck[]>>({})
@@ -519,6 +521,7 @@ export default function DNSMonitoringPage() {
                 monitorCount={monitors.length}
                 runningCount={overview.runningCount}
                 canManage={hasSingleOrganizationSelection}
+                onGetNotified={() => setIsNotifyDialogOpen(true)}
                 onCreateMonitor={onOpenCreateMonitorDialog}
               />
             ) : (
@@ -586,6 +589,17 @@ export default function DNSMonitoringPage() {
                   />
                 ) : null}
               </div>
+            ) : null}
+
+            {hasSingleOrganizationSelection && selectedOrgNumericId != null ? (
+              <DnsNotifyDialog
+                open={isNotifyDialogOpen}
+                onOpenChange={setIsNotifyDialogOpen}
+                organizationId={selectedOrgNumericId}
+                organizationLabel={organizationLabel}
+                monitors={monitors}
+                defaultMonitorId={selectedMonitorId}
+              />
             ) : null}
 
             <DnsMonitorFormDialog
