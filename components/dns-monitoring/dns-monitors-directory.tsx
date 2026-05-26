@@ -7,7 +7,9 @@ import { Input } from "@/components/ui/input"
 import type { DnsMonitor } from "@/lib/dns-monitoring"
 import {
   formatIntervalLabel,
+  formatNotificationEmailForDisplay,
   getMonitorDisplayName,
+  hasDnsChangeNotifications,
   relTime,
   safeStringArray,
   statusBadgeClass,
@@ -82,11 +84,12 @@ export function DnsMonitorsDirectory({
 
         <div className="overflow-hidden rounded-xl border border-border/70">
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[880px] border-collapse">
+            <table className="w-full min-w-[1020px] border-collapse">
               <thead>
                 <tr className="border-b border-border bg-muted/50 text-left">
                   <th className={cn("px-4 py-3", dnsType.tableHead)}>Monitor</th>
                   <th className={cn("px-4 py-3", dnsType.tableHead)}>Status</th>
+                  <th className={cn("px-4 py-3", dnsType.tableHead)}>Notifications</th>
                   <th className={cn("px-4 py-3", dnsType.tableHead)}>Success</th>
                   <th className={cn("px-4 py-3", dnsType.tableHead)}>Latency</th>
                   <th className={cn("px-4 py-3", dnsType.tableHead)}>Records</th>
@@ -110,24 +113,33 @@ export function DnsMonitorsDirectory({
                     >
                       <td className="px-4 py-3">
                         <p className={cn("font-medium", dnsType.tableCell)}>{getMonitorDisplayName(m)}</p>
-                        <p className={dnsType.tableCellMono}>{m.domain}</p>
+                        <p className={cn(dnsType.tableCell, dnsType.mono)}>{m.domain}</p>
                       </td>
                       <td className="px-4 py-3">
                         <Badge variant="outline" className={cn("text-xs capitalize", statusBadgeClass(displayStatus))}>
                           {displayStatus}
                         </Badge>
                       </td>
+                      <td className={cn("max-w-[200px] px-4 py-3", dnsType.tableCell, dnsType.meta)}>
+                        {hasDnsChangeNotifications(m) ? (
+                          <span className="line-clamp-1" title={formatNotificationEmailForDisplay(m.notificationEmail)}>
+                            {formatNotificationEmailForDisplay(m.notificationEmail)}
+                          </span>
+                        ) : (
+                          <span className="text-muted-foreground">—</span>
+                        )}
+                      </td>
                       <td className={cn("px-4 py-3 tabular-nums", dnsType.tableCell)}>{m.successRate.toFixed(1)}%</td>
-                      <td className={cn("px-4 py-3 tabular-nums", dnsType.tableCellMuted)}>
+                      <td className={cn("px-4 py-3 tabular-nums", dnsType.tableCell, dnsType.meta)}>
                         {typeof m.lastLatencyMs === "number" ? `${m.lastLatencyMs.toFixed(1)} ms` : "—"}
                       </td>
-                      <td className={cn("max-w-[180px] px-4 py-3", dnsType.tableCellMuted)}>
+                      <td className={cn("max-w-[180px] px-4 py-3", dnsType.tableCell, dnsType.meta)}>
                         <span className="line-clamp-1">{safeStringArray(m.recordTypes).join(", ") || "—"}</span>
                       </td>
-                      <td className={cn("px-4 py-3 whitespace-nowrap", dnsType.tableCellMuted)}>
+                      <td className={cn("px-4 py-3 whitespace-nowrap", dnsType.tableCell, dnsType.meta)}>
                         {formatIntervalLabel(m.intervalValue, m.intervalUnit)}
                       </td>
-                      <td className={cn("px-4 py-3 whitespace-nowrap", dnsType.tableCellMuted)}>
+                      <td className={cn("px-4 py-3 whitespace-nowrap", dnsType.tableCell, dnsType.meta)}>
                         {relTime(state.nextCheckAt || null)}
                       </td>
                     </tr>

@@ -20,8 +20,159 @@ export type DnsMonitor = {
   lastCheckAt: string | null
   nextCheckAt?: string | null
   lastError?: string | null
+  notificationEmail?: string | null
   created_at?: string
   updated_at: string
+}
+
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+const NOTIFICATION_EMAIL_MAX_LENGTH = 255
+
+/** Matches drp-be CreateDnsMonitorDto domain/host validation. */
+export const DNS_MONITOR_DOMAIN_PATTERN = /^[a-zA-Z0-9.-]+$/
+
+export const DNS_INTERVAL_LIMITS = {
+  seconds: { min: 5, max: 86400 },
+  minutes: { min: 1, max: 1440 },
+  hours: { min: 1, max: 24 },
+} as const
+
+export function isValidNotificationEmail(value: string): boolean {
+  const trimmed = value.trim()
+  return trimmed.length > 0 && trimmed.length <= NOTIFICATION_EMAIL_MAX_LENGTH && EMAIL_PATTERN.test(trimmed)
+}
+
+/** Trim for form display; backend stores lowercase. */
+export function formatNotificationEmailForDisplay(value: string | null | undefined): string {
+  return typeof value === "string" ? value.trim() : ""
+}
+
+export function hasDnsChangeNotifications(monitor: Pick<DnsMonitor, "notificationEmail">): boolean {
+  return Boolean(formatNotificationEmailForDisplay(monitor.notificationEmail))
+}
+
+/** Empty input → null; non-empty must be valid email (caller validates). */
+export function normalizeNotificationEmailForApi(value: string): string | null {
+  const trimmed = value.trim()
+  if (!trimmed) return null
+  return trimmed.toLowerCase()
+}
+
+export function isValidDnsMonitorDomain(value: string): boolean {
+  const trimmed = value.trim()
+  return trimmed.length > 0 && trimmed.length <= 255 && DNS_MONITOR_DOMAIN_PATTERN.test(trimmed)
+}
+
+export function normalizeDomainForApi(value: string): string {
+  return value.trim().toLowerCase()
+}
+
+export function parseResolversText(text: string): string[] {
+  return text
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean)
+}
+
+export function formatResolversForForm(resolvers: string[] | null | undefined): string {
+  return safeStringArray(resolvers).join("\n")
+}
+
+/** Pass resolver lines through; drp-be normalizes to udp://host:port or tcp://host:port. */
+export function normalizeResolversForApi(text: string): string[] {
+  return parseResolversText(text)
+}
+
+export function requiresDnsResolvers(resolutionMode: DnsMonitor["resolutionMode"]): boolean {
+  return resolutionMode === "recursive" || resolutionMode === "both"
+}
+
+export function clampIntervalForApi(
+  value: number,
+  unit: DnsMonitor["intervalUnit"],
+): { value: number; unit: DnsMonitor["intervalUnit"] } {
+  const limits = DNS_INTERVAL_LIMITS[unit]
+  const numeric = Math.floor(Number(value)) || limits.min
+  return { value: Math.min(limits.max, Math.max(limits.min, numeric)), unit }
+}
+
+/** drp-be accepts 500ms–60000ms per query; stored as whole seconds. */
+export function clampTimeoutSecondsForApi(value: number): number {
+  const seconds = Math.max(1, Math.floor(Number(value)) || 1)
+  const timeoutMs = Math.min(60000, Math.max(500, seconds * 1000))
+  return Math.ceil(timeoutMs / 1000)
+}
+
+export function getIntervalInputBounds(unit: DnsMonitor["intervalUnit"]) {
+  return DNS_INTERVAL_LIMITS[unit]
+}
+
+export type DnsMonitorFormInput = {
+  domain: string
+  resolversText: string
+  resolutionMode: DnsMonitor["resolutionMode"]
+  intervalValue: string
+  intervalUnit: DnsMonitor["intervalUnit"]
+  timeoutSeconds: string
+  selectedRecordTypes: string[]
+  notificationEmail: string
+}
+
+export function validateDnsMonitorForm(input: DnsMonitorFormInput): string | null {
+  if (!isValidDnsMonitorDomain(input.domain)) {
+    return "Enter a valid domain (letters, numbers, dots, and hyphens only)."
+  }
+  if (input.selectedRecordTypes.length === 0) {
+    return "Select at least one record type."
+  }
+  const trimmedNotificationEmail = input.notificationEmail.trim()
+  if (trimmedNotificationEmail && !isValidNotificationEmail(trimmedNotificationEmail)) {
+    return "Enter a valid notification email (max 255 characters) or leave the field empty."
+  }
+  if (requiresDnsResolvers(input.resolutionMode) && normalizeResolversForApi(input.resolversText).length === 0) {
+    return "At least one resolver is required for recursive or both resolution mode."
+  }
+  const interval = clampIntervalForApi(Number(input.intervalValue), input.intervalUnit)
+  const limits = DNS_INTERVAL_LIMITS[input.intervalUnit]
+  if (interval.value < limits.min || interval.value > limits.max) {
+    return `Check interval must be between ${limits.min} and ${limits.max} ${input.intervalUnit}.`
+  }
+  const timeout = clampTimeoutSecondsForApi(Number(input.timeoutSeconds))
+  if (timeout < 1) {
+    return "Timeout must be at least 1 second."
+  }
+  return null
+}
+
+export function buildDnsMonitorApiPayload(
+  organizationId: number,
+  input: DnsMonitorFormInput & { monitorName: string },
+): {
+  organizationId: number
+  name: string
+  domain: string
+  recordTypes: string[]
+  resolutionMode: DnsMonitor["resolutionMode"]
+  resolvers: string[]
+  intervalValue: number
+  intervalUnit: DnsMonitor["intervalUnit"]
+  timeoutSeconds: number
+  notificationEmail: string | null
+} {
+  const domain = normalizeDomainForApi(input.domain)
+  const interval = clampIntervalForApi(Number(input.intervalValue), input.intervalUnit)
+  return {
+    organizationId,
+    name: input.monitorName.trim() || domain,
+    domain,
+    recordTypes: input.selectedRecordTypes,
+    resolutionMode: input.resolutionMode,
+    resolvers: normalizeResolversForApi(input.resolversText),
+    intervalValue: interval.value,
+    intervalUnit: interval.unit,
+    timeoutSeconds: clampTimeoutSecondsForApi(Number(input.timeoutSeconds)),
+    notificationEmail: normalizeNotificationEmailForApi(input.notificationEmail),
+  }
 }
 
 export type DnsCheck = {
