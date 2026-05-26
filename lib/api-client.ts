@@ -1184,8 +1184,8 @@ class ApiClient {
     intervalUnit: 'seconds' | 'minutes' | 'hours'
     timeoutSeconds: number
     notificationEmail?: string | null
-  }): Promise<ApiResponse<any>> {
-    return this.post('/dns-monitoring', payload, undefined, true)
+  }, options?: RequestInit): Promise<ApiResponse<any>> {
+    return this.post('/dns-monitoring', payload, options, true)
   }
 
   async getDnsMonitor(id: number): Promise<ApiResponse<any>> {

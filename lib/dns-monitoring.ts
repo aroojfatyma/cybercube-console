@@ -13,7 +13,7 @@ export type DnsMonitor = {
   timeoutSeconds: number
   isPaused: boolean
   healthStatus: "healthy" | "warning" | "error" | "unknown"
-  successRate: number
+  successRate?: number | null
   lastLatencyMs: number | null
   lastResolverUsed?: string | null
   totalChecks: number
@@ -239,6 +239,13 @@ export const formatIntervalLabel = (value: number, unit: "seconds" | "minutes" |
   const normalizedValue = Math.max(1, Number(value) || 1)
   const label = normalizedValue === 1 ? unit.replace(/s$/, "") : unit
   return `${normalizedValue} ${label}`
+}
+
+/** Success rate for display; API may omit until the first completed check. */
+export function formatDnsSuccessRate(value: number | null | undefined): string {
+  const n = typeof value === "number" ? value : Number(value)
+  if (!Number.isFinite(n)) return "—"
+  return `${n.toFixed(1)}%`
 }
 
 export const formatResolverChip = (resolver: string) => {

@@ -42,6 +42,8 @@ type DnsMonitorFormDialogProps = {
   setNotificationEmail: (v: string) => void
   intervalPreview: string
   isSaving: boolean
+  creditsLoading?: boolean
+  creditsRemaining?: number | null
   onCancel: () => void
   onSubmit: () => void
 }
@@ -73,9 +75,17 @@ export function DnsMonitorFormDialog(props: DnsMonitorFormDialogProps) {
     setNotificationEmail,
     intervalPreview,
     isSaving,
+    creditsLoading = false,
+    creditsRemaining = null,
     onCancel,
     onSubmit,
   } = props
+  const isCreate = editingId == null
+  const createBlocked =
+    isCreate &&
+    !creditsLoading &&
+    creditsRemaining != null &&
+    creditsRemaining <= 0
 
   const intervalBounds = getIntervalInputBounds(intervalUnit)
   const resolversRequired = requiresDnsResolvers(resolutionMode)
@@ -94,6 +104,20 @@ export function DnsMonitorFormDialog(props: DnsMonitorFormDialogProps) {
           <DialogDescription className={dnsType.bodyMuted}>
             {canManage ? `Organization: ${organizationLabel}` : "Select one organization from the header to continue."}
           </DialogDescription>
+          {isCreate && (creditsLoading || creditsRemaining != null) ? (
+            <p className="text-sm text-foreground tabular-nums" aria-live="polite">
+              {creditsLoading ? (
+                <>DNS monitor slots remaining: …</>
+              ) : (
+                <>
+                  DNS monitor slots remaining:{" "}
+                  <span className={createBlocked ? "font-medium text-destructive" : "font-medium"}>
+                    {creditsRemaining}
+                  </span>
+                </>
+              )}
+            </p>
+          ) : null}
         </DialogHeader>
 
         <div className="space-y-4">
@@ -224,7 +248,7 @@ export function DnsMonitorFormDialog(props: DnsMonitorFormDialogProps) {
           <Button type="button" variant="outline" onClick={onCancel}>
             Cancel
           </Button>
-          <Button type="button" disabled={isSaving || !canManage} onClick={onSubmit}>
+          <Button type="button" disabled={isSaving || !canManage || createBlocked} onClick={onSubmit}>
             {isSaving ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
             {editingId ? "Save changes" : "Create monitor"}
           </Button>

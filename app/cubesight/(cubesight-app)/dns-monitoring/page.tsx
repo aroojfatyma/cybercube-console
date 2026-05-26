@@ -33,6 +33,11 @@ import {
 } from "@/lib/dns-monitoring"
 import { useOrganizations } from "@/hooks/use-organizations"
 import { useCubeSightUI } from "@/hooks/use-cubesight-ui"
+import { useCurrentUserProfile } from "@/hooks/use-current-user-profile"
+import { useOrgScopedCredits } from "@/hooks/use-org-scoped-credits"
+import { creditDisplayRemaining } from "@/lib/me-subscription-credits"
+import { notifyCreditError } from "@/lib/credit-error-toast"
+import { toast } from "sonner"
 import { cn } from "@/lib/utils"
 import { dnsType } from "@/components/dns-monitoring/dns-typography"
 import { AlertTriangle, ShieldAlert } from "lucide-react"
@@ -40,6 +45,7 @@ import { AlertTriangle, ShieldAlert } from "lucide-react"
 export default function DNSMonitoringPage() {
   const { organizations } = useOrganizations()
   const { selectedOrganizations } = useCubeSightUI()
+  const { isInternalUser, isClientUser } = useCurrentUserProfile()
   const [monitorName, setMonitorName] = useState("")
   const [domain, setDomain] = useState("")
   const [resolversText, setResolversText] = useState("")
@@ -90,6 +96,22 @@ export default function DNSMonitoringPage() {
   const organizationLabel = hasSingleOrganizationSelection
     ? selectedOrganizationName || `Org #${selectedOrgNumericId}`
     : "Select one organization"
+
+  const dnsCredits = useOrgScopedCredits({
+    isInternalUser,
+    enabled: hasSingleOrganizationSelection,
+    selectedOrganizations,
+    organizations,
+    creditType: "dns_monitors",
+    platform: "EASM",
+  })
+
+  const dnsMonitorSlotsRemaining = creditDisplayRemaining(dnsCredits.creditSummary)
+  const canAddDnsMonitor =
+    hasSingleOrganizationSelection &&
+    (dnsCredits.creditSummary == null ||
+      dnsCredits.creditSummary.unlimited ||
+      dnsCredits.creditSummary.remaining > 0)
 
   const intervalPreview = useMemo(() => {
     const n = Math.max(1, Number(intervalValue) || 1)
@@ -371,6 +393,22 @@ export default function DNSMonitoringPage() {
     if (!hasSingleOrganizationSelection || !selectedOrgNumericId) {
       return setError("Select exactly one organization to manage DNS monitors")
     }
+    if (!editingMonitorId) {
+      if (isInternalUser) {
+        const billingOrg = await dnsCredits.ensureBillingOrg()
+        if (billingOrg == null) return
+        const billingSub = await dnsCredits.ensureBillingSubscription()
+        if (billingSub == null && dnsCredits.needsSubscriptionPick) return
+      }
+      const remaining = await dnsCredits.getRemainingForPrecheck()
+      if (remaining != null && remaining <= 0) {
+        toast.error("No DNS monitor slots remaining", {
+          description:
+            "You have reached the DNS monitor limit for this subscription. Contact your administrator to request more.",
+        })
+        return
+      }
+    }
     const formError = validateDnsMonitorForm({
       domain,
       resolversText,
@@ -396,8 +434,20 @@ export default function DNSMonitoringPage() {
       notificationEmail,
     })
     try {
-      const res = editingMonitorId ? await apiClient.updateDnsMonitor(editingMonitorId, payload) : await apiClient.createDnsMonitor(payload)
-      if (res.error) return setError(res.error)
+      const res = editingMonitorId
+        ? await apiClient.updateDnsMonitor(editingMonitorId, payload)
+        : await apiClient.createDnsMonitor(payload, dnsCredits.getCreditRequestInit())
+      if (res.error) {
+        if (notifyCreditError(res.error)) {
+          void dnsCredits.reloadCredits()
+        } else {
+          setError(res.error)
+        }
+        return
+      }
+      if (!editingMonitorId) {
+        void dnsCredits.reloadCredits({ silent: true })
+      }
       onCancelEdit()
       if (editingMonitorId) {
         await fetchMonitorLiveData(editingMonitorId, true)
@@ -504,7 +554,20 @@ export default function DNSMonitoringPage() {
     setIsMonitorDialogOpen(false)
   }
 
-  const onOpenCreateMonitorDialog = () => {
+  const onOpenCreateMonitorDialog = async () => {
+    if (isInternalUser) {
+      const billingOrg = await dnsCredits.ensureBillingOrg()
+      if (billingOrg == null) return
+      const billingSub = await dnsCredits.ensureBillingSubscription()
+      if (billingSub == null && dnsCredits.needsSubscriptionPick) return
+    }
+    if (!canAddDnsMonitor) {
+      toast.error("No DNS monitor slots remaining", {
+        description:
+          "You have reached the DNS monitor limit for this subscription. Contact your administrator to request more.",
+      })
+      return
+    }
     setEditingMonitorId(null)
     setMonitorName("")
     setDomain("")
@@ -530,8 +593,25 @@ export default function DNSMonitoringPage() {
                 organizationLabel={organizationLabel}
                 monitorCount={monitors.length}
                 runningCount={overview.runningCount}
-                canManage={hasSingleOrganizationSelection}
-                onCreateMonitor={onOpenCreateMonitorDialog}
+                canManage={hasSingleOrganizationSelection && canAddDnsMonitor}
+                onCreateMonitor={() => void onOpenCreateMonitorDialog()}
+                showCredits={
+                  (isInternalUser || isClientUser) &&
+                  (dnsCredits.creditLoading ||
+                    dnsCredits.creditSummary != null ||
+                    dnsCredits.needsHeaderOrgPick)
+                }
+                creditsLoading={dnsCredits.creditLoading}
+                creditsRemaining={
+                  dnsCredits.creditSummary != null && !dnsCredits.creditSummary.unlimited
+                    ? dnsMonitorSlotsRemaining
+                    : null
+                }
+                creditsOrgPickHint={
+                  dnsCredits.needsHeaderOrgPick && dnsCredits.billingOrgNumericId == null
+                    ? "Select one organization for DNS monitor slots"
+                    : null
+                }
               />
             ) : (
               <header className="mb-8">
@@ -561,7 +641,10 @@ export default function DNSMonitoringPage() {
             {hasSingleOrganizationSelection && loading ? <DnsDashboardSkeleton /> : null}
 
             {hasSingleOrganizationSelection && !loading && monitors.length === 0 ? (
-              <DnsEmptyState canManage={hasSingleOrganizationSelection} onCreate={onOpenCreateMonitorDialog} />
+              <DnsEmptyState
+                canManage={hasSingleOrganizationSelection && canAddDnsMonitor}
+                onCreate={() => void onOpenCreateMonitorDialog()}
+              />
             ) : null}
 
             {hasSingleOrganizationSelection && !loading && monitors.length > 0 ? (
@@ -604,7 +687,15 @@ export default function DNSMonitoringPage() {
               open={isMonitorDialogOpen}
               onOpenChange={setIsMonitorDialogOpen}
               editingId={editingMonitorId}
-              canManage={hasSingleOrganizationSelection}
+              canManage={hasSingleOrganizationSelection && (editingMonitorId != null || canAddDnsMonitor)}
+              creditsLoading={dnsCredits.creditLoading}
+              creditsRemaining={
+                editingMonitorId == null &&
+                dnsCredits.creditSummary != null &&
+                !dnsCredits.creditSummary.unlimited
+                  ? dnsMonitorSlotsRemaining
+                  : null
+              }
               organizationLabel={organizationLabel}
               monitorName={monitorName}
               setMonitorName={setMonitorName}
@@ -632,6 +723,8 @@ export default function DNSMonitoringPage() {
           </div>
         </main>
       </div>
+      {dnsCredits.creditBillingOrgDialog}
+      {dnsCredits.creditBillingSubscriptionDialog}
     </div>
   )
 }

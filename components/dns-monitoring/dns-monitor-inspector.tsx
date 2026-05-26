@@ -7,6 +7,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import type { ActivityLogView, DnsMonitor, DnsTargetView } from "@/lib/dns-monitoring"
 import {
+  formatDnsSuccessRate,
   formatIntervalLabel,
   formatNotificationEmailForDisplay,
   formatResolverChip,
@@ -96,7 +97,7 @@ export function DnsMonitorInspector({
 
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           {[
-            { label: "Success rate", value: `${monitor.successRate.toFixed(1)}%` },
+            { label: "Success rate", value: formatDnsSuccessRate(monitor.successRate) },
             { label: "Total checks", value: (Number(monitor.totalChecks) || 0).toLocaleString("en-GB") },
             { label: "Check interval", value: formatIntervalLabel(monitor.intervalValue, monitor.intervalUnit) },
             { label: "Last check", value: relTime(state.lastCheckAt) },

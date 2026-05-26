@@ -12,6 +12,10 @@ type DnsHeroHeaderProps = {
   runningCount: number
   canManage: boolean
   onCreateMonitor: () => void
+  creditsLoading?: boolean
+  creditsRemaining?: number | null
+  creditsOrgPickHint?: string | null
+  showCredits?: boolean
 }
 
 export function DnsHeroHeader({
@@ -20,6 +24,10 @@ export function DnsHeroHeader({
   runningCount,
   canManage,
   onCreateMonitor,
+  creditsLoading = false,
+  creditsRemaining = null,
+  creditsOrgPickHint = null,
+  showCredits = false,
 }: DnsHeroHeaderProps) {
   return (
     <header className="relative mb-8 overflow-hidden rounded-2xl border border-border/70 bg-gradient-to-br from-primary/[0.07] via-card to-chart-2/[0.06] px-5 py-6 shadow-sm sm:px-8 sm:py-8">
@@ -51,10 +59,35 @@ export function DnsHeroHeader({
             </span>
           </div>
         </div>
-        <Button size="sm" className="shrink-0 gap-2 text-sm shadow-sm" disabled={!canManage} onClick={onCreateMonitor}>
-          <Plus className="h-4 w-4" />
-          Add monitor
-        </Button>
+        <div className="flex shrink-0 flex-col items-stretch gap-2 sm:items-end">
+          {showCredits ? (
+            <span
+              className="text-xs text-muted-foreground tabular-nums whitespace-nowrap text-right"
+              aria-live="polite"
+            >
+              {creditsLoading ? (
+                "DNS monitor slots…"
+              ) : creditsOrgPickHint ? (
+                creditsOrgPickHint
+              ) : creditsRemaining == null ? null : (
+                <>
+                  DNS monitor slots remaining:{" "}
+                  <span
+                    className={
+                      creditsRemaining <= 0 ? "font-medium text-destructive" : "font-medium text-foreground"
+                    }
+                  >
+                    {creditsRemaining}
+                  </span>
+                </>
+              )}
+            </span>
+          ) : null}
+          <Button size="sm" className="gap-2 text-sm shadow-sm" disabled={!canManage} onClick={onCreateMonitor}>
+            <Plus className="h-4 w-4" />
+            Add monitor
+          </Button>
+        </div>
       </div>
     </header>
   )

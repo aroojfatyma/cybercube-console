@@ -6,6 +6,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import type { DnsMonitor } from "@/lib/dns-monitoring"
 import {
+  formatDnsSuccessRate,
   formatIntervalLabel,
   formatNotificationEmailForDisplay,
   getMonitorDisplayName,
@@ -129,7 +130,7 @@ export function DnsMonitorsDirectory({
                           <span className="text-muted-foreground">—</span>
                         )}
                       </td>
-                      <td className={cn("px-4 py-3 tabular-nums", dnsType.tableCell)}>{m.successRate.toFixed(1)}%</td>
+                      <td className={cn("px-4 py-3 tabular-nums", dnsType.tableCell)}>{formatDnsSuccessRate(m.successRate)}</td>
                       <td className={cn("px-4 py-3 tabular-nums", dnsType.tableCell, dnsType.meta)}>
                         {typeof m.lastLatencyMs === "number" ? `${m.lastLatencyMs.toFixed(1)} ms` : "—"}
                       </td>
