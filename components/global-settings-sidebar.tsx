@@ -26,6 +26,7 @@ import { useSidebarState } from "@/hooks/use-sidebar-state"
 import { useIsMobile } from "@/components/ui/use-mobile"
 import { Sheet, SheetContent, SheetTrigger } from "@/components/ui/sheet"
 import { usePermissions } from "@/hooks/use-permissions"
+import { useCurrentUserProfile } from "@/hooks/use-current-user-profile"
 
 type NavPermissionKey = "tag-inventory" | "audit-logs"
 
@@ -34,6 +35,7 @@ interface GlobalSettingsNavItem {
   href: string
   icon: LucideIcon
   permissionKey?: NavPermissionKey
+  internalOnly?: boolean
 }
 
 interface GlobalSettingsNavGroup {
@@ -58,6 +60,7 @@ const ALL_NAV_GROUPS: GlobalSettingsNavGroup[] = [
     label: "Platform",
     items: [
       { label: "Notification Center", href: "/global-settings/notifications", icon: Bell },
+      { label: "Takedown Monitor", href: "/global-settings/takedown-monitor", icon: ShieldHalf, internalOnly: true },
       { label: "Tag Inventory", href: "/global-settings/tags", icon: Tag, permissionKey: "tag-inventory" },
       { label: "Integrations", href: "/global-settings/integrations", icon: Plug },
       { label: "Audit Logs", href: "/global-settings/audit", icon: ClipboardList, permissionKey: "audit-logs" },
@@ -191,17 +194,19 @@ export function GlobalSettingsSidebar() {
   const [mobileOpen, setMobileOpen] = useState(false)
   const { theme } = useTheme()
   const { canSeeTagInventory, canSeeAuditLogs } = usePermissions()
+  const { isInternalUser } = useCurrentUserProfile()
 
   const navGroups = useMemo(() => {
     return ALL_NAV_GROUPS.map((group) => ({
       ...group,
       items: group.items.filter((item) => {
+        if (item.internalOnly) return isInternalUser
         if (item.permissionKey === "tag-inventory") return canSeeTagInventory
         if (item.permissionKey === "audit-logs") return canSeeAuditLogs
         return true
       }),
     })).filter((group) => group.items.length > 0)
-  }, [canSeeTagInventory, canSeeAuditLogs])
+  }, [canSeeTagInventory, canSeeAuditLogs, isInternalUser])
 
   useEffect(() => {
     if (isMobile) {

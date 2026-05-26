@@ -1,9 +1,9 @@
 "use client"
 
-import { useState, useEffect, useRef } from "react"
+import { useState, useEffect, useMemo, useRef } from "react"
 import { useRouter } from "next/navigation"
 import Image from "next/image"
-import { X, Sparkles, Languages, Loader2, Share2, ExternalLink, FileText } from "lucide-react"
+import { X, Sparkles, Loader2, Share2, ExternalLink, FileText } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import {
   Select,
@@ -14,6 +14,8 @@ import {
 } from "@/components/ui/select"
 import { fetchWithAuth } from "@/lib/utils"
 import { NEWS_PLACEHOLDER_IMAGE_ROUTE } from "@/lib/news-placeholder-image"
+import { NewsAiTagsPanel, type NewsAiTags } from "@/components/news/news-ai-tags"
+import { sanitizeArticleHtml } from "@/lib/news-html-sanitizer"
 
 interface ArticlePanelProps {
   article: {
@@ -25,6 +27,8 @@ interface ArticlePanelProps {
     pubDate: string
     source: string
     image?: string
+    aiTags?: NewsAiTags
+    aiTaggingStatus?: string
   }
   onClose: () => void
   /** Base path for share URL and "Open full page" link. Defaults to "/cubeintel/news". */
@@ -73,6 +77,10 @@ export default function ArticlePanel({
   const [loadingContent, setLoadingContent] = useState(false)
   const [showOriginal, setShowOriginal] = useState(true)
   const aiRequestInProgress = useRef(false)
+  const sanitizedArticleContent = useMemo(
+    () => sanitizeArticleHtml(article.content || ""),
+    [article.content],
+  )
 
   // Fetch full content when panel opens (only if content is short)
   useEffect(() => {
@@ -123,7 +131,7 @@ export default function ArticlePanel({
     if (navigator.share) {
       try {
         await navigator.share(shareData)
-      } catch (error) {
+      } catch {
         // User cancelled or error occurred
         console.log("Share cancelled")
       }
@@ -203,8 +211,6 @@ export default function ArticlePanel({
     }
   }
 
-  const displayContent = showOriginal ? article.content : translatedContent
-
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50" onClick={onClose}>
       <div
@@ -273,6 +279,8 @@ export default function ArticlePanel({
             </div>
           </div>
 
+          <NewsAiTagsPanel tags={article.aiTags} />
+
           {showSummary && summary && (
             <div className="bg-primary/10 border border-primary rounded-lg p-4">
               <h3 className="text-sm font-semibold text-primary mb-2">AI Summary</h3>
@@ -306,7 +314,7 @@ export default function ArticlePanel({
                 article.content.includes("<") ? (
                   <div
                     className="text-foreground leading-relaxed article-content"
-                    dangerouslySetInnerHTML={{ __html: article.content }}
+                    dangerouslySetInnerHTML={{ __html: sanitizedArticleContent }}
                   />
                 ) : (
                   <div className="text-foreground leading-relaxed whitespace-pre-wrap">

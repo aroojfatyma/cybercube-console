@@ -139,6 +139,7 @@ type BulkAction =
   | "changeStatus"
   | "changeSeverity"
   | "requestTakedown"
+  | "takedownMonitor"
   | "delete"
 
 type CaptureScreenshotResponse = {
@@ -183,6 +184,24 @@ type BulkTagResponse = {
   failed: number
   message: string
   results: BulkTagRowResult[]
+}
+
+type TakedownMonitorRunResponse = {
+  checked?: number
+  completed?: number
+  unchanged?: number
+  failed?: number
+  results?: Array<{
+    incidentId?: string
+    url?: string
+    platform?: string | null
+    matched?: boolean
+    matchedSignal?: string | null
+    oldStatus?: string | null
+    newStatus?: string | null
+    checkedAt?: string
+    error?: string | null
+  }>
 }
 type TagBulkOperation = "add" | "remove" | "set"
 
@@ -325,6 +344,12 @@ function hubIncidentThreatStatusIsWorkInProgress(displayStatus: string | undefin
   return threatStatusToApiFormat(String(displayStatus)).trim().toLowerCase() === "work in progress"
 }
 
+function hubIncidentThreatStatusIsTakedownMonitorEligible(displayStatus: string | undefined | null): boolean {
+  if (displayStatus == null || !String(displayStatus).trim()) return false
+  const normalized = threatStatusToApiFormat(String(displayStatus)).trim().toLowerCase()
+  return normalized === "work in progress" || normalized === "awaiting feedback"
+}
+
 function severityToApiFormat(severity: string): string {
   const normalized = severity.trim().toLowerCase()
   const map: Record<string, string> = {
@@ -452,6 +477,7 @@ function detectionSourceToApiReportedBy(value: string): string {
 /** Fixed severity list so filter and action menus always show all 4 options. */
 const SEVERITY_OPTIONS = ["Critical", "High", "Medium", "Low"] as const
 const DASHBOARD_STATUSES = ["Awaiting Feedback"] as const
+const TAKEDOWN_MONITOR_RESOLVED_TAG = "resolved_by_takedown_monitor"
 const BULK_CHANGE_STATUS_OPTIONS = [
   "Awaiting Feedback",
   "Takedown Completed",
@@ -532,6 +558,12 @@ const timelineStyles: Record<string, TimelineStyle> = {
     ring: "bg-sky-500",
     label: "Status",
   },
+  takedownMonitor: {
+    icon: <ShieldCheck className="h-4 w-4 text-white" />,
+    badge: "bg-violet-500/20 text-violet-800 dark:bg-violet-500/15 dark:text-violet-300",
+    ring: "bg-violet-500",
+    label: "Status",
+  },
   action: {
     icon: <ShieldAlert className="h-4 w-4 text-white" />,
     badge: "bg-amber-500/20 text-amber-800 dark:bg-amber-500/15 dark:text-amber-300",
@@ -609,6 +641,29 @@ function getTimelineStyleForLog(log: {
     return timelineStyles.severityMedium
   }
   return timelineStyles[eventType] ?? timelineStyles.status
+}
+
+function incidentWasResolvedByTakedownMonitor(incident: Incident): boolean {
+  const tags = incident.tags || []
+  const hasMonitorTag = tags.some((tag) => String(tag).trim().toLowerCase() === TAKEDOWN_MONITOR_RESOLVED_TAG)
+  return hasMonitorTag && threatStatusToApiFormat(incident.status).trim().toLowerCase() === "takedown completed"
+}
+
+function isTakedownMonitorStatusLog(log: {
+  changeDescription?: string
+  fieldName?: string
+  newValue?: string | number | null
+}): boolean {
+  const description = String(log.changeDescription ?? "").toLowerCase()
+  const fieldName = String(log.fieldName ?? "").toLowerCase()
+  const newValue = String(log.newValue ?? "").toLowerCase()
+  const isStatusLog =
+    fieldName.includes("status") ||
+    fieldName.includes("threatstatus") ||
+    description.includes("status changed") ||
+    description.includes("threat status")
+
+  return isStatusLog && (newValue.includes("takedown completed") || description.includes("takedown completed"))
 }
 
 export default function ThreatsHubPage() {
@@ -750,6 +805,8 @@ export default function ThreatsHubPage() {
   const [isRequestingTakedown, setIsRequestingTakedown] = useState(false)
   const [bulkTakedownError, setBulkTakedownError] = useState<string | null>(null)
   const [isBulkRequestingTakedown, setIsBulkRequestingTakedown] = useState(false)
+  const [takedownMonitorError, setTakedownMonitorError] = useState<string | null>(null)
+  const [isRunningTakedownMonitor, setIsRunningTakedownMonitor] = useState(false)
   const [sidePanelStatusLoading, setSidePanelStatusLoading] = useState<'close' | 'reopen' | null>(null)
   const [removingScreenshot, setRemovingScreenshot] = useState(false)
   const [removingAttachment, setRemovingAttachment] = useState(false)
@@ -1490,6 +1547,37 @@ export default function ThreatsHubPage() {
       }),
     [selectedIncidentIds, incidentRows],
   )
+
+  const selectedTakedownMonitorEligibleIncidentIds = useMemo(
+    () =>
+      selectedBulkIncidents
+        .filter((incident) => hubIncidentThreatStatusIsTakedownMonitorEligible(incident.status))
+        .map((incident) => incident.id),
+    [selectedBulkIncidents],
+  )
+
+  const hasAnySelectedTakedownMonitorIneligible = useMemo(
+    () =>
+      selectedBulkIncidents.some(
+        (incident) => !hubIncidentThreatStatusIsTakedownMonitorEligible(incident.status),
+      ),
+    [selectedBulkIncidents],
+  )
+
+  const takedownMonitorDisabledReason = useMemo(() => {
+    if (selectedIncidentIds.length === 0) return "Select at least one incident."
+    if (hasAnySelectedTakedownMonitorIneligible) {
+      return "Takedown Monitor only supports Work In Progress and Awaiting Feedback incidents."
+    }
+    if (selectedTakedownMonitorEligibleIncidentIds.length === 0) {
+      return "No selected incidents are eligible for Takedown Monitor."
+    }
+    return null
+  }, [
+    hasAnySelectedTakedownMonitorIneligible,
+    selectedIncidentIds.length,
+    selectedTakedownMonitorEligibleIncidentIds.length,
+  ])
 
   const selectedClosedIncidentIds = useMemo(
     () =>
@@ -2730,6 +2818,54 @@ export default function ThreatsHubPage() {
     }
   }
 
+  const runTakedownMonitorForIncidents = async (
+    incidentIds: string[],
+  ): Promise<{ success: boolean; completedCount: number; errorMessage?: string }> => {
+    if (isRunningTakedownMonitor) return { success: false, completedCount: 0 }
+    setIsRunningTakedownMonitor(true)
+    setTakedownMonitorError(null)
+
+    try {
+      const response = await apiClient.post<TakedownMonitorRunResponse>(
+        "/threat-hub/takedown-monitor/run",
+        {
+          incidentIds,
+          dryRun: false,
+        },
+        undefined,
+        true,
+      )
+
+      if (response.error) {
+        const message = response.error || "Failed to run Takedown Monitor."
+        setTakedownMonitorError(message)
+        toast({ title: "Takedown Monitor failed", description: message, variant: "destructive" })
+        return { success: false, completedCount: 0, errorMessage: message }
+      }
+
+      const payload = response.data ?? {}
+      const checked = typeof payload.checked === "number" ? payload.checked : incidentIds.length
+      const completed = typeof payload.completed === "number" ? payload.completed : 0
+      const unchanged = typeof payload.unchanged === "number" ? payload.unchanged : Math.max(0, checked - completed)
+      const failed = typeof payload.failed === "number" ? payload.failed : 0
+
+      toast({
+        title: failed > 0 ? "Takedown Monitor completed with failures" : "Takedown Monitor completed",
+        description: `Checked ${checked}, completed ${completed}, unchanged ${unchanged}, failed ${failed}.`,
+        variant: failed > 0 ? "destructive" : "default",
+      })
+
+      return { success: true, completedCount: completed }
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "Failed to run Takedown Monitor."
+      setTakedownMonitorError(message)
+      toast({ title: "Takedown Monitor failed", description: message, variant: "destructive" })
+      return { success: false, completedCount: 0, errorMessage: message }
+    } finally {
+      setIsRunningTakedownMonitor(false)
+    }
+  }
+
   const bulkDeleteThreats = async (incidentIds: string[]) => {
     const results = await Promise.allSettled(
       incidentIds.map((incidentId) =>
@@ -2817,6 +2953,7 @@ export default function ThreatsHubPage() {
     setActiveBulkAction(action)
     if (action === "uploadScreenshot" || action === "uploadAttachment") setBulkUploadError(null)
     if (action === "requestTakedown") setBulkTakedownError(null)
+    if (action === "takedownMonitor") setTakedownMonitorError(null)
     if (action === "bulkTag") {
       setBulkTagsToRemove([])
       void fetchCubexTagInventory()
@@ -2832,6 +2969,7 @@ export default function ThreatsHubPage() {
     setBulkScreenshotFile(null)
     setBulkUploadError(null)
     setBulkTakedownError(null)
+    setTakedownMonitorError(null)
     setBulkSource("")
     setBulkStatus("")
     setBulkSeverity("")
@@ -3288,6 +3426,14 @@ export default function ThreatsHubPage() {
                       Capture Screenshot
                     </DropdownMenuItem>
                     <DropdownMenuSeparator />
+                    <DropdownMenuItem
+                      onSelect={() => handleBulkAction("takedownMonitor")}
+                      disabled={takedownMonitorDisabledReason !== null}
+                      title={takedownMonitorDisabledReason ?? undefined}
+                    >
+                      <ShieldCheck className="mr-2 h-4 w-4" />
+                      Takedown Monitor
+                    </DropdownMenuItem>
                     <DropdownMenuItem onSelect={() => handleBulkAction("changeSource")}>
                       <ShieldAlert className="mr-2 h-4 w-4" />
                       Change Detection Source
@@ -4633,7 +4779,9 @@ export default function ThreatsHubPage() {
                         <div style={{ height: END_CAP_PX, minHeight: END_CAP_PX }} aria-hidden />
                         <div className="space-y-0 flex-shrink-0">
                         {orderedLogs.map((log, index) => {
-                          const style = getTimelineStyleForLog(log)
+                          const isTakedownMonitorLog =
+                            incidentWasResolvedByTakedownMonitor(selectedIncident) && isTakedownMonitorStatusLog(log)
+                          const style = isTakedownMonitorLog ? timelineStyles.takedownMonitor : getTimelineStyleForLog(log)
                           const changedBy = log.changedBy
                           const changedByEmail = changedBy?.email ?? ""
                           const changedByName = changedBy
@@ -4643,7 +4791,9 @@ export default function ThreatsHubPage() {
                               "—"
                             : "—"
                           const changedByDisplay =
-                            changedByEmail && changedByEmail.toLowerCase().endsWith("@cc.com.sa")
+                            isTakedownMonitorLog
+                              ? "Takedown Monitor"
+                              : changedByEmail && changedByEmail.toLowerCase().endsWith("@cc.com.sa")
                               ? "CyberCube"
                               : (changedByEmail || changedByName)
                           const changeDate = log.createdAt
@@ -4667,6 +4817,9 @@ export default function ThreatsHubPage() {
                           const isLastItem = index === orderedLogs.length - 1
                           const isConnectorBeforeLast = index === orderedLogs.length - 2
                           const rowLineTop = ICON_H + LINE_GAP_PX
+                          const timelineCardClass = isTakedownMonitorLog
+                            ? "border-violet-500/40 bg-violet-500/10 hover:bg-violet-500/15"
+                            : "border-border bg-muted/10 hover:bg-muted/20"
                           return (
                             <div key={log.id ?? index}>
                               <div className={`relative flex gap-3 ${isLastItem ? "items-start" : "items-stretch"}`}>
@@ -4687,7 +4840,7 @@ export default function ThreatsHubPage() {
                                     {style.icon}
                                   </div>
                                 </div>
-                                <div className={`min-w-0 flex-1 rounded-xl border border-border bg-muted/10 p-4 space-y-2 transition hover:bg-muted/20 ${!isLastItem ? "mb-4" : ""}`}>
+                                <div className={`min-w-0 flex-1 rounded-xl border p-4 space-y-2 transition ${timelineCardClass} ${!isLastItem ? "mb-4" : ""}`}>
                                   <div className="flex items-center justify-between gap-3">
                                     <span
                                       className={`inline-flex items-center rounded-md px-2 py-1 text-xs font-semibold ${style.badge}`}
@@ -4862,7 +5015,8 @@ export default function ThreatsHubPage() {
         open={
           Boolean(activeBulkAction) &&
           activeBulkAction !== "delete" &&
-          activeBulkAction !== "requestTakedown"
+          activeBulkAction !== "requestTakedown" &&
+          activeBulkAction !== "takedownMonitor"
         }
         onOpenChange={(open) => {
           if (isBulkActionSubmitting) return
@@ -5204,7 +5358,8 @@ export default function ThreatsHubPage() {
             <AlertDialogTitle>Request Takedown</AlertDialogTitle>
             <AlertDialogDescription>
               Submit takedown requests for {selectedIncidentIds.length} selected incident
-              {selectedIncidentIds.length === 1 ? "" : "s"}? This will update their status to "work in progress".
+              {selectedIncidentIds.length === 1 ? "" : "s"}? This will update their status to{" "}
+              <span className="font-medium">work in progress</span>.
             </AlertDialogDescription>
           </AlertDialogHeader>
           {bulkTakedownError && (
@@ -5249,6 +5404,80 @@ export default function ThreatsHubPage() {
                     </>
                   ) : (
                     "Confirm"
+                  )}
+                </AlertDialogAction>
+              </>
+            )}
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      <AlertDialog
+        open={activeBulkAction === "takedownMonitor"}
+        onOpenChange={(open) => {
+          if (isRunningTakedownMonitor) return
+          if (!open) {
+            setActiveBulkAction(null)
+            resetBulkInputs()
+          }
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Takedown Monitor</AlertDialogTitle>
+            <AlertDialogDescription>
+              Run Takedown Monitor for {selectedTakedownMonitorEligibleIncidentIds.length} selected eligible incident
+              {selectedTakedownMonitorEligibleIncidentIds.length === 1 ? "" : "s"}? Matched incidents will be updated to
+              <span className="font-medium"> takedown completed</span>.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          {takedownMonitorError && (
+            <div className="rounded-md border border-red-500/40 bg-red-500/10 px-3 py-2 text-sm text-red-200">
+              {takedownMonitorError}
+            </div>
+          )}
+          <AlertDialogFooter>
+            {takedownMonitorError ? (
+              <AlertDialogAction
+                onClick={(e) => {
+                  e.preventDefault()
+                  setActiveBulkAction(null)
+                  resetBulkInputs()
+                }}
+              >
+                Close
+              </AlertDialogAction>
+            ) : (
+              <>
+                <AlertDialogCancel disabled={isRunningTakedownMonitor}>Cancel</AlertDialogCancel>
+                <AlertDialogAction
+                  onClick={async (e) => {
+                    e.preventDefault()
+
+                    if (takedownMonitorDisabledReason) {
+                      setTakedownMonitorError(takedownMonitorDisabledReason)
+                      return
+                    }
+
+                    const result = await runTakedownMonitorForIncidents(selectedTakedownMonitorEligibleIncidentIds)
+                    if (result.success) {
+                      await refetch()
+                      await refreshOpenIncidentChangeLogs(selectedTakedownMonitorEligibleIncidentIds, { delayMs: 500 })
+                      await new Promise((resolve) => setTimeout(resolve, 300))
+                      setActiveBulkAction(null)
+                      resetBulkInputs()
+                      setSelectedIncidentIds([])
+                    }
+                  }}
+                  disabled={isRunningTakedownMonitor || takedownMonitorDisabledReason !== null}
+                >
+                  {isRunningTakedownMonitor ? (
+                    <>
+                      <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                      Running monitor...
+                    </>
+                  ) : (
+                    "Run Monitor"
                   )}
                 </AlertDialogAction>
               </>
