@@ -3,7 +3,7 @@
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { cn } from "@/lib/utils"
-import { Globe2, Plus, Radio } from "lucide-react"
+import { Bell, Globe2, Plus, Radio } from "lucide-react"
 import { dnsType } from "./dns-typography"
 
 type DnsHeroHeaderProps = {
@@ -11,6 +11,7 @@ type DnsHeroHeaderProps = {
   monitorCount: number
   runningCount: number
   canManage: boolean
+  onGetNotified: () => void
   onCreateMonitor: () => void
 }
 
@@ -19,6 +20,7 @@ export function DnsHeroHeader({
   monitorCount,
   runningCount,
   canManage,
+  onGetNotified,
   onCreateMonitor,
 }: DnsHeroHeaderProps) {
   return (
@@ -37,8 +39,7 @@ export function DnsHeroHeader({
             </Badge>
           </div>
           <p className={cn("max-w-2xl text-pretty", dnsType.pageLead)}>
-            Create monitors, run checks, and review DNS record changes. Optionally set a notification email per monitor to
-            receive alerts when records change.
+            Create monitors, run checks, and review DNS record changes or alert activity.
           </p>
           <div className="flex flex-wrap items-center gap-3 pt-1">
             <Badge variant="outline" className="text-xs font-normal text-muted-foreground">
@@ -51,10 +52,16 @@ export function DnsHeroHeader({
             </span>
           </div>
         </div>
-        <Button size="sm" className="shrink-0 gap-2 text-sm shadow-sm" disabled={!canManage} onClick={onCreateMonitor}>
-          <Plus className="h-4 w-4" />
-          Add monitor
-        </Button>
+        <div className="flex shrink-0 flex-wrap items-center gap-2">
+          <Button size="sm" variant="outline" className="gap-2 text-sm" disabled={!canManage} onClick={onGetNotified}>
+            <Bell className="h-4 w-4" />
+            Get Notified
+          </Button>
+          <Button size="sm" className="gap-2 text-sm shadow-sm" disabled={!canManage} onClick={onCreateMonitor}>
+            <Plus className="h-4 w-4" />
+            Add monitor
+          </Button>
+        </div>
       </div>
     </header>
   )

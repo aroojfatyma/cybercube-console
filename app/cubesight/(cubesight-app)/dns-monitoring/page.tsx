@@ -7,6 +7,7 @@ import { DnsDashboardSkeleton } from "@/components/dns-monitoring/dns-dashboard-
 import { DnsEmptyState } from "@/components/dns-monitoring/dns-empty-state"
 import { DnsHeroHeader } from "@/components/dns-monitoring/dns-hero-header"
 import { DnsMonitorFormDialog } from "@/components/dns-monitoring/dns-monitor-form-dialog"
+import { DnsNotifyDialog } from "@/components/dns-monitoring/dns-notify-dialog"
 import { DnsMonitorInspector } from "@/components/dns-monitoring/dns-monitor-inspector"
 import {
   DnsMonitorsDirectory,
@@ -16,13 +17,9 @@ import { DnsOverviewPanel } from "@/components/dns-monitoring/dns-overview-panel
 import { Card, CardContent } from "@/components/ui/card"
 import { apiClient } from "@/lib/api-client"
 import {
-  buildDnsMonitorApiPayload,
   buildMonitorTargets,
   buildWarningErrorLogs,
-  formatNotificationEmailForDisplay,
-  formatResolversForForm,
   intervalToMs,
-  validateDnsMonitorForm,
   LIVE_RECORD_LIMIT,
   MAX_RECORD_PAGES,
   mergeById,
@@ -47,13 +44,13 @@ export default function DNSMonitoringPage() {
   const [intervalValue, setIntervalValue] = useState("5")
   const [intervalUnit, setIntervalUnit] = useState<"seconds" | "minutes" | "hours">("seconds")
   const [timeoutSeconds, setTimeoutSeconds] = useState("5")
-  const [notificationEmail, setNotificationEmail] = useState("")
   const [search, setSearch] = useState("")
   const [statusFilter, setStatusFilter] = useState<DnsStatusFilter>("all")
   const [selectedRecordTypes, setSelectedRecordTypes] = useState<string[]>([])
   const [editingMonitorId, setEditingMonitorId] = useState<number | null>(null)
   const [selectedMonitorId, setSelectedMonitorId] = useState<number | null>(null)
   const [isMonitorDialogOpen, setIsMonitorDialogOpen] = useState(false)
+  const [isNotifyDialogOpen, setIsNotifyDialogOpen] = useState(false)
   const [monitors, setMonitors] = useState<DnsMonitor[]>([])
   const [stateMap, setStateMap] = useState<Record<number, DnsMonitor>>({})
   const [checksMap, setChecksMap] = useState<Record<number, DnsCheck[]>>({})
@@ -300,8 +297,7 @@ export default function DNSMonitoringPage() {
       if (!q) return true
       const recordTypes = Array.isArray(m.recordTypes) ? m.recordTypes : []
       const resolvers = Array.isArray(m.resolvers) ? m.resolvers : []
-      const notifyEmail = formatNotificationEmailForDisplay(m.notificationEmail)
-      return [m.name, m.domain, displayStatus, m.resolutionMode, recordTypes.join(" "), resolvers.join(" "), notifyEmail]
+      return [m.name, m.domain, displayStatus, m.resolutionMode, recordTypes.join(" "), resolvers.join(" ")]
         .join(" ")
         .toLowerCase()
         .includes(q)
@@ -371,30 +367,27 @@ export default function DNSMonitoringPage() {
     if (!hasSingleOrganizationSelection || !selectedOrgNumericId) {
       return setError("Select exactly one organization to manage DNS monitors")
     }
-    const formError = validateDnsMonitorForm({
-      domain,
-      resolversText,
-      resolutionMode,
-      intervalValue,
-      intervalUnit,
-      timeoutSeconds,
-      selectedRecordTypes,
-      notificationEmail,
-    })
-    if (formError) return setError(formError)
+    if (!domain.trim()) return setError("Domain is required")
+    if (selectedRecordTypes.length === 0) return setError("Select at least one record type")
     setIsSavingMonitor(true)
     setError(null)
-    const payload = buildDnsMonitorApiPayload(selectedOrgNumericId, {
-      monitorName,
-      domain,
-      resolversText,
+    const resolvers = resolversText
+      .split("\n")
+      .map((x) => x.trim())
+      .filter(Boolean)
+      .map((x) => x.replace(/^[a-z]+:\/\//i, "").replace(/:\d+$/, ""))
+    const trimmedDomain = domain.trim().toLowerCase()
+    const payload = {
+      organizationId: selectedOrgNumericId,
+      name: monitorName.trim() || trimmedDomain,
+      domain: trimmedDomain,
+      recordTypes: selectedRecordTypes,
       resolutionMode,
-      intervalValue,
+      resolvers,
+      intervalValue: Math.max(1, Number(intervalValue) || 1),
       intervalUnit,
-      timeoutSeconds,
-      selectedRecordTypes,
-      notificationEmail,
-    })
+      timeoutSeconds: Math.max(1, Number(timeoutSeconds) || 1),
+    }
     try {
       const res = editingMonitorId ? await apiClient.updateDnsMonitor(editingMonitorId, payload) : await apiClient.createDnsMonitor(payload)
       if (res.error) return setError(res.error)
@@ -430,13 +423,12 @@ export default function DNSMonitoringPage() {
       setEditingMonitorId(id)
       setMonitorName(m.name?.trim() || "")
       setDomain(m.domain || "")
-      setResolversText(formatResolversForForm(m.resolvers))
+      setResolversText((m.resolvers || []).join("\n"))
       setResolutionMode((m.resolutionMode || "recursive") as "recursive" | "authoritative" | "both")
       setIntervalValue(String(m.intervalValue || 1))
       setIntervalUnit((m.intervalUnit || "seconds") as "seconds" | "minutes" | "hours")
       setTimeoutSeconds(String(m.timeoutSeconds || 5))
       setSelectedRecordTypes(m.recordTypes?.length ? m.recordTypes : [])
-      setNotificationEmail(formatNotificationEmailForDisplay(m.notificationEmail))
       setIsMonitorDialogOpen(true)
     } finally {
       setActiveActionByMonitor((prev) => ({ ...prev, [id]: null }))
@@ -500,7 +492,6 @@ export default function DNSMonitoringPage() {
     setIntervalUnit("seconds")
     setTimeoutSeconds("5")
     setSelectedRecordTypes([])
-    setNotificationEmail("")
     setIsMonitorDialogOpen(false)
   }
 
@@ -514,7 +505,6 @@ export default function DNSMonitoringPage() {
     setIntervalUnit("seconds")
     setTimeoutSeconds("5")
     setSelectedRecordTypes([])
-    setNotificationEmail("")
     setIsMonitorDialogOpen(true)
   }
 
@@ -531,6 +521,7 @@ export default function DNSMonitoringPage() {
                 monitorCount={monitors.length}
                 runningCount={overview.runningCount}
                 canManage={hasSingleOrganizationSelection}
+                onGetNotified={() => setIsNotifyDialogOpen(true)}
                 onCreateMonitor={onOpenCreateMonitorDialog}
               />
             ) : (
@@ -600,6 +591,17 @@ export default function DNSMonitoringPage() {
               </div>
             ) : null}
 
+            {hasSingleOrganizationSelection && selectedOrgNumericId != null ? (
+              <DnsNotifyDialog
+                open={isNotifyDialogOpen}
+                onOpenChange={setIsNotifyDialogOpen}
+                organizationId={selectedOrgNumericId}
+                organizationLabel={organizationLabel}
+                monitors={monitors}
+                defaultMonitorId={selectedMonitorId}
+              />
+            ) : null}
+
             <DnsMonitorFormDialog
               open={isMonitorDialogOpen}
               onOpenChange={setIsMonitorDialogOpen}
@@ -622,8 +624,6 @@ export default function DNSMonitoringPage() {
               setTimeoutSeconds={setTimeoutSeconds}
               selectedRecordTypes={selectedRecordTypes}
               setSelectedRecordTypes={setSelectedRecordTypes}
-              notificationEmail={notificationEmail}
-              setNotificationEmail={setNotificationEmail}
               intervalPreview={intervalPreview}
               isSaving={isSavingMonitor}
               onCancel={onCancelEdit}
