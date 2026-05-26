@@ -1183,6 +1183,7 @@ class ApiClient {
     intervalValue: number
     intervalUnit: 'seconds' | 'minutes' | 'hours'
     timeoutSeconds: number
+    notificationEmail?: string | null
   }): Promise<ApiResponse<any>> {
     return this.post('/dns-monitoring', payload, undefined, true)
   }
@@ -1207,6 +1208,7 @@ class ApiClient {
       intervalValue: number
       intervalUnit: 'seconds' | 'minutes' | 'hours'
       timeoutSeconds: number
+      notificationEmail?: string | null
     }>,
   ): Promise<ApiResponse<any>> {
     return this.patch(`/dns-monitoring/${id}`, payload, undefined, true)

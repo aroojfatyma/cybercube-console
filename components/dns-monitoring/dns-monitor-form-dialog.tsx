@@ -6,7 +6,12 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from "@/components/ui/input"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Textarea } from "@/components/ui/textarea"
-import { RECORD_TYPES } from "@/lib/dns-monitoring"
+import {
+  DNS_INTERVAL_LIMITS,
+  RECORD_TYPES,
+  getIntervalInputBounds,
+  requiresDnsResolvers,
+} from "@/lib/dns-monitoring"
 import { Loader2 } from "lucide-react"
 import { cn } from "@/lib/utils"
 import { dnsType } from "./dns-typography"
@@ -33,6 +38,8 @@ type DnsMonitorFormDialogProps = {
   setTimeoutSeconds: (v: string) => void
   selectedRecordTypes: string[]
   setSelectedRecordTypes: (fn: (prev: string[]) => string[]) => void
+  notificationEmail: string
+  setNotificationEmail: (v: string) => void
   intervalPreview: string
   isSaving: boolean
   onCancel: () => void
@@ -62,11 +69,16 @@ export function DnsMonitorFormDialog(props: DnsMonitorFormDialogProps) {
     setTimeoutSeconds,
     selectedRecordTypes,
     setSelectedRecordTypes,
+    notificationEmail,
+    setNotificationEmail,
     intervalPreview,
     isSaving,
     onCancel,
     onSubmit,
   } = props
+
+  const intervalBounds = getIntervalInputBounds(intervalUnit)
+  const resolversRequired = requiresDnsResolvers(resolutionMode)
 
   return (
     <Dialog
@@ -88,8 +100,30 @@ export function DnsMonitorFormDialog(props: DnsMonitorFormDialogProps) {
           <Field label="Monitor name">
             <Input value={monitorName} onChange={(e) => setMonitorName(e.target.value)} placeholder="Primary public DNS" disabled={!canManage} />
           </Field>
-          <Field label="Domain or IP">
-            <Input value={domain} onChange={(e) => setDomain(e.target.value)} placeholder="example.com" disabled={!canManage} />
+          <Field label="Domain">
+            <Input
+              value={domain}
+              onChange={(e) => setDomain(e.target.value)}
+              placeholder="example.com"
+              disabled={!canManage}
+              maxLength={255}
+            />
+            <p className={dnsType.meta}>Hostname only (letters, numbers, dots, hyphens). Stored lowercase.</p>
+          </Field>
+          <Field label="Notification email (optional)">
+            <Input
+              type="email"
+              autoComplete="email"
+              value={notificationEmail}
+              onChange={(e) => setNotificationEmail(e.target.value)}
+              placeholder="security-team@example.com"
+              disabled={!canManage}
+              maxLength={255}
+            />
+            <p className={dnsType.meta}>
+              Email sent only when DNS record changes are detected and this field is set. Leave empty for no alerts.
+              {editingId ? " Clear the field and save to send null and remove notifications." : null}
+            </p>
           </Field>
           <div className="grid gap-3 sm:grid-cols-2">
             <Field label="Resolution mode">
@@ -105,15 +139,43 @@ export function DnsMonitorFormDialog(props: DnsMonitorFormDialogProps) {
               </Select>
             </Field>
             <Field label="Timeout (seconds)">
-              <Input type="number" min={1} value={timeoutSeconds} onChange={(e) => setTimeoutSeconds(e.target.value)} disabled={!canManage} />
+              <Input
+                type="number"
+                min={1}
+                max={60}
+                value={timeoutSeconds}
+                onChange={(e) => setTimeoutSeconds(e.target.value)}
+                disabled={!canManage}
+              />
+              <p className={dnsType.meta}>Per-query timeout (1–60 seconds; backend allows 500ms–60s).</p>
             </Field>
           </div>
-          <Field label="Resolvers (one per line)">
-            <Textarea value={resolversText} onChange={(e) => setResolversText(e.target.value)} className="min-h-24 font-mono text-sm" disabled={!canManage} />
+          <Field label={resolversRequired ? "Resolvers (required)" : "Resolvers (optional)"}>
+            <Textarea
+              value={resolversText}
+              onChange={(e) => setResolversText(e.target.value)}
+              placeholder={"udp://8.8.8.8:53\ntcp://1.1.1.1:53"}
+              className="min-h-24 font-mono text-sm"
+              disabled={!canManage}
+            />
+            <p className={dnsType.meta}>
+              One resolver per line. Use IP or hostname with optional udp:// or tcp:// and port (default 53).
+              {resolversRequired ? " Required for recursive and both modes." : null}
+            </p>
           </Field>
           <div className="grid gap-3 sm:grid-cols-2">
             <Field label="Interval value">
-              <Input type="number" min={1} value={intervalValue} onChange={(e) => setIntervalValue(e.target.value)} disabled={!canManage} />
+              <Input
+                type="number"
+                min={intervalBounds.min}
+                max={intervalBounds.max}
+                value={intervalValue}
+                onChange={(e) => setIntervalValue(e.target.value)}
+                disabled={!canManage}
+              />
+              <p className={dnsType.meta}>
+                {intervalBounds.min}–{intervalBounds.max} {intervalUnit} (min {DNS_INTERVAL_LIMITS.seconds.min}s when using seconds).
+              </p>
             </Field>
             <Field label="Interval unit">
               <Select value={intervalUnit} onValueChange={(v) => setIntervalUnit(v as typeof intervalUnit)} disabled={!canManage}>
