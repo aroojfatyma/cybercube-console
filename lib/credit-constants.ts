@@ -26,6 +26,7 @@ export const CREDIT_TYPE_LABELS: Record<string, string> = {
   tprm_vendors: 'TPRM vendor slots',
   takedown: 'takedowns',
   vvip_profile: 'VVIP profiles',
+  dns_monitors: 'DNS monitors',
   custom_analysis: 'custom analyses',
   cubex_keywords: 'Sentiment keywords',
   cubex_identifier: 'Sentiment keywords',
@@ -53,6 +54,7 @@ export const CREDIT_LIMIT_MESSAGES: Record<string, string> = {
   'Takedown request limit reached.': 'takedown',
   'You have no takedown credits remaining. Contact your administrator to request more.': 'takedown',
   'VVIP monitoring limit reached.': 'vvip_profile',
+  'DNS monitor limit reached for this subscription.': 'dns_monitors',
   'Custom analysis request limit reached.': 'custom_analysis',
   'Sentiment keyword limit reached for this subscription (Sentiment Analysis keywords share one pool).':
     'cubex_keywords',
