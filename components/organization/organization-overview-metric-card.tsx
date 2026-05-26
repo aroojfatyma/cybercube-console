@@ -6,6 +6,10 @@ import { cn } from "@/lib/utils"
 /** Visible on dark cards — Recharts does not resolve CSS variables in SVG. */
 export const ORG_METRIC_CHART_PRIMARY = "#a78bfa"
 export const ORG_METRIC_CHART_EMERALD = "#34d399"
+export const ORG_METRIC_CHART_SLATE = "#94a3b8"
+export const ORG_METRIC_CHART_SKY = "#38bdf8"
+export const ORG_METRIC_CHART_AMBER = "#fbbf24"
+export const ORG_METRIC_CHART_ROSE = "#f87171"
 
 export type OrganizationOverviewMetricCardProps = {
   title: string
@@ -13,9 +17,22 @@ export type OrganizationOverviewMetricCardProps = {
   subtitle: string
   icon: React.ReactNode
   iconClassName?: string
+  /** When true, sparkline is shown on the right (default false). */
+  showSparkline?: boolean
+  /** Hide sparkline below this breakpoint so labels stay readable (default 2xl). */
+  sparklineFrom?: "sm" | "md" | "lg" | "xl" | "2xl"
   sparklineData?: { v: number }[]
   strokeColor?: string
   fillOpacity?: number
+  className?: string
+}
+
+const SPARKLINE_VISIBLE_CLASS: Record<NonNullable<OrganizationOverviewMetricCardProps["sparklineFrom"]>, string> = {
+  sm: "hidden sm:block",
+  md: "hidden md:block",
+  lg: "hidden lg:block",
+  xl: "hidden xl:block",
+  "2xl": "hidden 2xl:block",
 }
 
 function decorativeSparkline(seed: number, points = 8): { v: number }[] {
@@ -37,9 +54,12 @@ export function OrganizationOverviewMetricCard({
   subtitle,
   icon,
   iconClassName = "bg-primary/15 text-primary",
+  showSparkline = false,
+  sparklineFrom = "2xl",
   sparklineData,
   strokeColor = ORG_METRIC_CHART_PRIMARY,
   fillOpacity = 0.5,
+  className,
 }: OrganizationOverviewMetricCardProps) {
   const data = sparklineData?.length ? sparklineData : buildMetricSparkline(typeof value === "number" ? value : 12)
   const gradientId = `org-metric-${title.replace(/\s+/g, "-").toLowerCase()}`
@@ -53,6 +73,7 @@ export function OrganizationOverviewMetricCard({
         "md:gap-3 md:px-3.5 md:py-2.5",
         "lg:gap-4 lg:rounded-xl lg:px-4 lg:py-3.5",
         "xl:px-5 xl:py-4",
+        className,
       )}
     >
       <div
@@ -66,12 +87,14 @@ export function OrganizationOverviewMetricCard({
       >
         {icon}
       </div>
-      <div className="min-w-0 flex-1">
+      <div className="min-w-0 flex-1 overflow-hidden">
         <p
           className={cn(
-            "font-medium leading-tight text-muted-foreground truncate",
+            "font-medium leading-snug text-muted-foreground",
+            showSparkline ? "line-clamp-2" : "line-clamp-1",
             "text-[9px] sm:text-[10px] md:text-xs lg:text-sm",
           )}
+          title={title}
         >
           {title}
         </p>
@@ -85,41 +108,45 @@ export function OrganizationOverviewMetricCard({
         </p>
         <p
           className={cn(
-            "mt-0.5 truncate text-muted-foreground",
+            "mt-0.5 text-muted-foreground",
+            showSparkline ? "line-clamp-2" : "line-clamp-1",
             "text-[8px] sm:text-[9px] md:text-[10px] lg:text-xs xl:text-sm",
           )}
+          title={subtitle}
         >
           {subtitle}
         </p>
       </div>
-      <div
-        className={cn(
-          "hidden shrink-0 sm:block",
-          "h-6 w-12 sm:h-7 sm:w-14",
-          "md:h-9 md:w-[4.5rem]",
-          "lg:h-11 lg:w-20 xl:h-12 xl:w-24",
-        )}
-      >
-        <ResponsiveContainer width="100%" height="100%">
-          <AreaChart data={data} margin={{ top: 2, right: 0, left: 0, bottom: 0 }}>
-            <defs>
-              <linearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">
-                <stop offset="5%" stopColor={strokeColor} stopOpacity={fillOpacity} />
-                <stop offset="95%" stopColor={strokeColor} stopOpacity={0.05} />
-              </linearGradient>
-            </defs>
-            <Area
-              type="monotone"
-              dataKey="v"
-              stroke={strokeColor}
-              strokeWidth={2.5}
-              fill={`url(#${gradientId})`}
-              isAnimationActive={false}
-              dot={false}
-            />
-          </AreaChart>
-        </ResponsiveContainer>
-      </div>
+      {showSparkline ? (
+        <div
+          className={cn(
+            "shrink-0",
+            SPARKLINE_VISIBLE_CLASS[sparklineFrom],
+            "h-9 w-12 2xl:h-10 2xl:w-14",
+          )}
+          aria-hidden
+        >
+          <ResponsiveContainer width="100%" height="100%">
+            <AreaChart data={data} margin={{ top: 2, right: 0, left: 0, bottom: 0 }}>
+              <defs>
+                <linearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="5%" stopColor={strokeColor} stopOpacity={fillOpacity} />
+                  <stop offset="95%" stopColor={strokeColor} stopOpacity={0.05} />
+                </linearGradient>
+              </defs>
+              <Area
+                type="monotone"
+                dataKey="v"
+                stroke={strokeColor}
+                strokeWidth={2.5}
+                fill={`url(#${gradientId})`}
+                isAnimationActive={false}
+                dot={false}
+              />
+            </AreaChart>
+          </ResponsiveContainer>
+        </div>
+      ) : null}
     </div>
   )
 }

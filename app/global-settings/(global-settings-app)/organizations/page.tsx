@@ -27,6 +27,8 @@ import { useAppDispatch } from "@/store/hooks"
 import { clearDashboardCache } from "@/store/slices/dashboardSlice"
 import { clearCacheByPattern } from "@/store/slices/apiCacheSlice"
 import { DeleteConfirmationModal } from "@/components/shared/delete-confirmation-modal"
+import { TablePagination } from "@/components/shared/table-pagination"
+import { useClientTablePagination } from "@/hooks/use-client-table-pagination"
 import { OrganizationAvatar } from "@/components/organization/organization-avatar"
 import { OrganizationCountryBadge } from "@/components/organization/organization-country-badge"
 import { OrganizationFiltersBar } from "@/components/organization/organization-filters-bar"
@@ -269,7 +271,24 @@ export default function GlobalOrganizationsPage() {
     return filtered
   }, [searchQuery, organizations, statusFilter, countryFilter, regionFilter, subRegionFilter, industryFilter])
 
-  const visibleOrganizations = filteredOrganizations
+  const {
+    paginatedItems: paginatedOrganizations,
+    currentPage: tablePage,
+    setCurrentPage: setTablePage,
+    totalItems: filteredOrgTotal,
+    totalPages: tableTotalPages,
+    startItem: tableStartItem,
+    endItem: tableEndItem,
+  } = useClientTablePagination(filteredOrganizations, {
+    resetDeps: [
+      searchQuery,
+      statusFilter,
+      countryFilter,
+      regionFilter,
+      subRegionFilter,
+      industryFilter,
+    ],
+  })
 
   const formatDate = (dateString?: string) => {
     if (!dateString) return 'N/A'
@@ -431,7 +450,7 @@ export default function GlobalOrganizationsPage() {
                 <div className="flex items-center justify-center p-8">
                   <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
                 </div>
-              ) : visibleOrganizations.length === 0 ? (
+              ) : filteredOrgTotal === 0 ? (
                 <div className="p-8 text-center text-muted-foreground">
                   {organizations.length === 0 ? 'No organizations found' : 'No organizations match your filters'}
                 </div>
@@ -451,7 +470,7 @@ export default function GlobalOrganizationsPage() {
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {visibleOrganizations.map((org) => {
+                    {paginatedOrganizations.map((org) => {
                       const orgId = getOrgId(org)
                       const orgIdForUrl = getOrgIdForUrl(org)
                       const orgName = getOrgName(org)
@@ -598,6 +617,17 @@ export default function GlobalOrganizationsPage() {
               )}
             </div>
           </div>
+
+          <TablePagination
+            currentPage={tablePage}
+            totalPages={tableTotalPages}
+            totalItems={filteredOrgTotal}
+            startItem={tableStartItem}
+            endItem={tableEndItem}
+            onPageChange={setTablePage}
+            itemLabel="records"
+            loading={isLoading}
+          />
         </CardContent>
       </Card>
 

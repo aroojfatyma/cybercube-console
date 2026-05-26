@@ -92,6 +92,8 @@ export function OrganizationOverviewMetrics({
         icon={<Building2 className="h-3.5 w-3.5 sm:h-4 sm:w-4 md:h-5 md:w-5 lg:h-6 lg:w-6" />}
         iconClassName="bg-primary/20 text-primary"
         strokeColor={ORG_METRIC_CHART_PRIMARY}
+        showSparkline={true}
+        sparklineFrom="md"
       />
       <OrganizationOverviewMetricCard
         title="Active Subscriptions"
@@ -105,6 +107,8 @@ export function OrganizationOverviewMetrics({
         iconClassName="bg-emerald-500/20 text-emerald-400"
         strokeColor={ORG_METRIC_CHART_EMERALD}
         fillOpacity={0.55}
+        showSparkline={true}
+        sparklineFrom="md"
       />
       <OrganizationOverviewMetricCard
         title="Regions Covered"
@@ -117,6 +121,8 @@ export function OrganizationOverviewMetrics({
         icon={<Globe className="h-3.5 w-3.5 sm:h-4 sm:w-4 md:h-5 md:w-5 lg:h-6 lg:w-6" />}
         iconClassName="bg-primary/20 text-primary"
         strokeColor={ORG_METRIC_CHART_PRIMARY}
+        showSparkline={true}
+        sparklineFrom="md"
       />
     </div>
   )
