@@ -8,16 +8,14 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import type { ActivityLogView, DnsMonitor, DnsTargetView } from "@/lib/dns-monitoring"
 import {
   formatIntervalLabel,
-  formatNotificationEmailForDisplay,
   formatResolverChip,
   getMonitorDisplayName,
-  hasDnsChangeNotifications,
   relTime,
   safeStringArray,
   statusBadgeClass,
 } from "@/lib/dns-monitoring"
 import { cn } from "@/lib/utils"
-import { Loader2, Mail, Pause, Pencil, Play, Trash2 } from "lucide-react"
+import { Loader2, Pause, Pencil, Play, Trash2 } from "lucide-react"
 import { DnsActivityStream } from "./dns-activity-stream"
 import { DnsTargetList } from "./dns-target-list"
 import { dnsType } from "./dns-typography"
@@ -45,8 +43,7 @@ export function DnsMonitorInspector({
 }: DnsMonitorInspectorProps) {
   const [tab, setTab] = useState("records")
   const errorCount = targets.filter((t) => t.status === "error").length
-  const notificationEmail = formatNotificationEmailForDisplay(monitor.notificationEmail)
-  const emailAlertsEnabled = hasDnsChangeNotifications(monitor)
+  const resolverCount = safeStringArray(monitor.resolvers).length
   const displayStatus = monitor.isPaused ? "paused" : state.healthStatus
 
   return (
@@ -61,16 +58,6 @@ export function DnsMonitorInspector({
               </Badge>
             </div>
             <CardDescription className={dnsType.mono}>{monitor.domain}</CardDescription>
-            <p className={cn("flex items-center gap-1.5", dnsType.meta)}>
-              <Mail className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
-              {emailAlertsEnabled ? (
-                <span>
-                  Change alerts: <span className="font-medium text-foreground">{notificationEmail}</span>
-                </span>
-              ) : (
-                <span className="text-muted-foreground">Change alerts off — set a notification email in Edit</span>
-              )}
-            </p>
           </div>
           <div className="flex flex-wrap gap-2">
             <Button variant="outline" size="sm" className="text-sm" disabled={Boolean(activeAction)} onClick={onEdit}>
@@ -125,16 +112,11 @@ export function DnsMonitorInspector({
               {errorCount} failing
             </Badge>
           ) : null}
-          {emailAlertsEnabled ? (
+          {resolverCount > 0 ? (
             <Badge variant="outline" className="text-xs font-normal">
-              <Mail className="mr-1 inline h-3 w-3" />
-              Email on changes
+              {resolverCount} {resolverCount === 1 ? "resolver" : "resolvers"}
             </Badge>
-          ) : (
-            <Badge variant="outline" className="text-xs font-normal text-muted-foreground">
-              No email alerts
-            </Badge>
-          )}
+          ) : null}
         </div>
       </CardHeader>
 
