@@ -8,8 +8,8 @@ export type DnsMonitor = {
   recordTypes: string[]
   resolutionMode: "recursive" | "authoritative" | "both"
   resolvers: string[]
-  intervalValue: number
-  intervalUnit: "seconds" | "minutes" | "hours"
+  intervalValue?: number | null
+  intervalUnit?: "seconds" | "minutes" | "hours" | null
   timeoutSeconds: number
   isPaused: boolean
   healthStatus: "healthy" | "warning" | "error" | "unknown"
@@ -89,8 +89,8 @@ export function requiresDnsResolvers(resolutionMode: DnsMonitor["resolutionMode"
 
 export function clampIntervalForApi(
   value: number,
-  unit: DnsMonitor["intervalUnit"],
-): { value: number; unit: DnsMonitor["intervalUnit"] } {
+  unit: DnsIntervalUnit,
+): { value: number; unit: DnsIntervalUnit } {
   const limits = DNS_INTERVAL_LIMITS[unit]
   const numeric = Math.floor(Number(value)) || limits.min
   return { value: Math.min(limits.max, Math.max(limits.min, numeric)), unit }
@@ -103,7 +103,7 @@ export function clampTimeoutSecondsForApi(value: number): number {
   return Math.ceil(timeoutMs / 1000)
 }
 
-export function getIntervalInputBounds(unit: DnsMonitor["intervalUnit"]) {
+export function getIntervalInputBounds(unit: DnsIntervalUnit) {
   return DNS_INTERVAL_LIMITS[unit]
 }
 
@@ -112,7 +112,7 @@ export type DnsMonitorFormInput = {
   resolversText: string
   resolutionMode: DnsMonitor["resolutionMode"]
   intervalValue: string
-  intervalUnit: DnsMonitor["intervalUnit"]
+  intervalUnit: DnsIntervalUnit
   timeoutSeconds: string
   selectedRecordTypes: string[]
   notificationEmail: string
@@ -228,16 +228,34 @@ export const relTime = (value?: string | null) => {
   return formatUnit(Math.round(hr / 24), "d")
 }
 
-export const intervalToMs = (value: number, unit: "seconds" | "minutes" | "hours") => {
+export type DnsIntervalUnit = "seconds" | "minutes" | "hours"
+
+export function normalizeDnsIntervalUnit(unit: string | null | undefined): DnsIntervalUnit {
+  const u = typeof unit === "string" ? unit.trim().toLowerCase() : ""
+  if (u === "hours" || u === "hour") return "hours"
+  if (u === "minutes" || u === "minute") return "minutes"
+  if (u === "seconds" || u === "second") return "seconds"
+  return "seconds"
+}
+
+export const intervalToMs = (
+  value: number | null | undefined,
+  unit: DnsIntervalUnit | string | null | undefined,
+) => {
   const normalizedValue = Math.max(1, Number(value) || 1)
-  if (unit === "hours") return normalizedValue * 60 * 60 * 1000
-  if (unit === "minutes") return normalizedValue * 60 * 1000
+  const normalizedUnit = normalizeDnsIntervalUnit(unit)
+  if (normalizedUnit === "hours") return normalizedValue * 60 * 60 * 1000
+  if (normalizedUnit === "minutes") return normalizedValue * 60 * 1000
   return normalizedValue * 1000
 }
 
-export const formatIntervalLabel = (value: number, unit: "seconds" | "minutes" | "hours") => {
+export const formatIntervalLabel = (
+  value: number | null | undefined,
+  unit: DnsIntervalUnit | string | null | undefined,
+) => {
   const normalizedValue = Math.max(1, Number(value) || 1)
-  const label = normalizedValue === 1 ? unit.replace(/s$/, "") : unit
+  const normalizedUnit = normalizeDnsIntervalUnit(unit)
+  const label = normalizedValue === 1 ? normalizedUnit.replace(/s$/, "") : normalizedUnit
   return `${normalizedValue} ${label}`
 }
 
