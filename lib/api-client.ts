@@ -1175,6 +1175,7 @@ class ApiClient {
 
   async createDnsMonitor(payload: {
     organizationId: number
+    name?: string
     domain: string
     recordTypes: string[]
     resolutionMode: 'recursive' | 'authoritative' | 'both'
@@ -1182,8 +1183,9 @@ class ApiClient {
     intervalValue: number
     intervalUnit: 'seconds' | 'minutes' | 'hours'
     timeoutSeconds: number
-  }): Promise<ApiResponse<any>> {
-    return this.post('/dns-monitoring', payload, undefined, true)
+    notificationEmail?: string | null
+  }, options?: RequestInit): Promise<ApiResponse<any>> {
+    return this.post('/dns-monitoring', payload, options, true)
   }
 
   async getDnsMonitor(id: number): Promise<ApiResponse<any>> {
@@ -1198,6 +1200,7 @@ class ApiClient {
     id: number,
     payload: Partial<{
       organizationId: number
+      name?: string
       domain: string
       recordTypes: string[]
       resolutionMode: 'recursive' | 'authoritative' | 'both'
@@ -1205,6 +1208,7 @@ class ApiClient {
       intervalValue: number
       intervalUnit: 'seconds' | 'minutes' | 'hours'
       timeoutSeconds: number
+      notificationEmail?: string | null
     }>,
   ): Promise<ApiResponse<any>> {
     return this.patch(`/dns-monitoring/${id}`, payload, undefined, true)
