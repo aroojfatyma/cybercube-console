@@ -6,12 +6,6 @@ import { statusToApiMap, severityToApiMap } from "../utils/finding-helpers"
 import { toApiReportedBy } from "../utils/reported-by"
 import { store } from "@/store"
 import { clearCache } from "@/store/slices/apiCacheSlice"
-import {
-  applyPlatformInference,
-  resolveBulkCreateIncidentType,
-} from "../utils/bulk-create-incident"
-
-const BULK_CREATE_ENDPOINT = "/organizations/incidents/bulk-create"
 
 export type FormData = {
   url: string
@@ -177,14 +171,9 @@ export async function createFinding(
     delete requestBody.url
   }
 
-  const incidentType = resolveBulkCreateIncidentType(configWithRefetch.endpoint.create)
-  applyPlatformInference(incidentType, requestBody)
 
-  // Workspace creates use bulk-create so backend auto-screenshot worker runs
-  const response = await apiClient.post(BULK_CREATE_ENDPOINT, {
-    incidents: [{ type: incidentType, data: requestBody }],
-    skipDuplicates: false,
-  })
+  // Call API
+  const response = await apiClient.post(configWithRefetch.endpoint.create, requestBody)
 
   if (response.error) {
     return {

@@ -1,6 +1,6 @@
 "use client"
 
-import { useState, useEffect, useCallback } from "react"
+import { useMemo, useState, useEffect, useCallback } from "react"
 import Link from "next/link"
 import { useParams, usePathname, useRouter, useSearchParams } from "next/navigation"
 import { Badge } from "@/components/ui/badge"
@@ -13,9 +13,7 @@ import { Checkbox } from "@/components/ui/checkbox"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Textarea } from "@/components/ui/textarea"
-import { ChevronDown, Loader2, Scan } from "lucide-react"
-import { OrganizationAvatar } from "@/components/organization/organization-avatar"
-import { OrganizationCountryBadge } from "@/components/organization/organization-country-badge"
+import { Building2, ChevronDown, Loader2, Scan } from "lucide-react"
 import { usePermissions } from "@/hooks/use-permissions"
 import { useCurrentUserProfile } from "@/hooks/use-current-user-profile"
 import { useOrganizations } from "@/hooks/use-organizations"
@@ -28,16 +26,15 @@ import {
   extractHostnameListFromOrganization,
   normalizeGlobalSettingsOrganizationPayload,
 } from "@/lib/global-settings-organization-domains"
-import {
-  getOrgCountries,
-  getOrgIndustries,
-  getOrgRegions,
-  getOrgSubRegions,
-} from "@/lib/organization-geo-filters"
+import type { OrganizationSecurityScoreHistoryPoint } from "@/lib/tprm-types"
 import { toast } from "sonner"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { DeleteConfirmationModal } from "@/components/shared/delete-confirmation-modal"
 import { Label } from "@/components/ui/label"
+import { CountryMultiSelect } from "@/components/organization/country-multi-select"
+import { RegionMultiSelect } from "@/components/organization/region-multi-select"
+import { SubRegionMultiSelect } from "@/components/organization/subregion-multi-select"
+import { IndustryMultiSelect } from "@/components/organization/industry-multi-select"
 
 interface Organization {
   id?: number
@@ -46,8 +43,6 @@ interface Organization {
   brandName?: string
   brand_name?: string
   name?: string
-  logoUrl?: string | null
-  logo_url?: string | null
   domain?: string
   country?: string | string[]
   countries?: string[]
@@ -59,6 +54,8 @@ interface Organization {
   domains?: string[]
   status?: string
   subscription?: string
+  easm_org_score?: number | string | null
+  easmOrgScore?: number | string | null
   updatedAt?: string
   createdAt?: string
   rawData?: {
@@ -112,6 +109,16 @@ export default function OrganizationDetailPage({ params }: { params: Promise<{ i
   const [domainToRemove, setDomainToRemove] = useState<{ id: number; name: string } | null>(null)
   const [isRemovingDomain, setIsRemovingDomain] = useState(false)
   const [assignedSubscriptions, setAssignedSubscriptions] = useState<Array<{ id: number; subscriptionName?: string; name?: string; status?: string }>>([])
+  const [whitelistProfiles, setWhitelistProfiles] = useState<Array<{ id: number; platform: string; profile_url: string }>>([])
+  const [isLoadingWhitelist, setIsLoadingWhitelist] = useState(false)
+  const [isAddWhitelistOpen, setIsAddWhitelistOpen] = useState(false)
+  const [addWhitelistPlatform, setAddWhitelistPlatform] = useState("Facebook")
+  const [addWhitelistUrl, setAddWhitelistUrl] = useState("")
+  const [isAddingWhitelist, setIsAddingWhitelist] = useState(false)
+  const [whitelistProfileToRemove, setWhitelistProfileToRemove] = useState<{ id: number; platform: string; profile_url: string } | null>(null)
+  const [isRemovingWhitelist, setIsRemovingWhitelist] = useState(false)
+  const [scoreHistory, setScoreHistory] = useState<OrganizationSecurityScoreHistoryPoint[]>([])
+  const [scoreHistoryLoading, setScoreHistoryLoading] = useState(false)
 
   useEffect(() => {
     params.then(setResolvedParams)
@@ -211,6 +218,24 @@ export default function OrganizationDetailPage({ params }: { params: Promise<{ i
     router.replace(pathname ?? `/global-settings/organizations/${resolvedParams.id}`)
   }, [searchParams, resolvedParams?.id, pathname, router, dispatch])
 
+  useEffect(() => {
+    if (!resolvedParams?.id) return
+    let cancelled = false
+    setScoreHistoryLoading(true)
+    void apiClient.getOrganizationScoreHistory(resolvedParams.id).then((res) => {
+      if (cancelled) return
+      setScoreHistoryLoading(false)
+      if (!res.error && Array.isArray(res.data)) {
+        setScoreHistory(res.data)
+      } else {
+        setScoreHistory([])
+      }
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [resolvedParams?.id, refetchTrigger])
+
   // Open Domains tab when linked with ?tab=domains (e.g. from Edit page "Domains & Brand Names" link)
   useEffect(() => {
     if (searchParams.get("tab") === "domains") setActiveTab("domains")
@@ -234,6 +259,111 @@ export default function OrganizationDetailPage({ params }: { params: Promise<{ i
       syncDomainsFromOrganization(organization)
     }
   }, [organization, syncDomainsFromOrganization])
+
+  const getNumericOrgId = useCallback((): number | null => {
+    if (organization?.id != null && typeof organization.id === "number") return organization.id
+    const id = resolvedParams?.id
+    if (!id) return null
+    const num = Number(id)
+    return Number.isInteger(num) && num > 0 ? num : null
+  }, [organization?.id, resolvedParams?.id])
+
+  const fetchWhitelistProfiles = useCallback(async (orgId: number) => {
+    setIsLoadingWhitelist(true)
+    try {
+      const response = await apiClient.get<Array<{ id: number; platform: string; profile_url: string }>>(
+        `/cs-social-media-profiles?organization_id=${orgId}`
+      )
+      if (response.error) {
+        toast.error(response.error)
+        setWhitelistProfiles([])
+      } else {
+        const list = Array.isArray(response.data) ? response.data : []
+        setWhitelistProfiles(list)
+      }
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : "Failed to load whitelisted profiles")
+      setWhitelistProfiles([])
+    } finally {
+      setIsLoadingWhitelist(false)
+    }
+  }, [])
+
+  useEffect(() => {
+    const numericId = getNumericOrgId()
+    if (numericId != null && activeTab === "whitelist") {
+      fetchWhitelistProfiles(numericId)
+    }
+  }, [getNumericOrgId, activeTab, fetchWhitelistProfiles])
+
+  const WHITELIST_PLATFORMS = ["Facebook", "Instagram", "X (Twitter)", "LinkedIn", "TikTok", "YouTube"] as const
+  const platformToApiValue: Record<string, string> = {
+    "Facebook": "facebook",
+    "Instagram": "instagram",
+    "X (Twitter)": "twitter",
+    "LinkedIn": "linkedin",
+    "TikTok": "tiktok",
+    "YouTube": "youtube",
+  }
+
+  const handleAddWhitelistProfile = async () => {
+    const numericId = getNumericOrgId()
+    if (numericId == null) {
+      toast.error("Organization not found")
+      return
+    }
+    const url = addWhitelistUrl.trim()
+    if (!url) {
+      toast.error("Profile URL is required")
+      return
+    }
+    setIsAddingWhitelist(true)
+    try {
+      const response = await apiClient.post("/cs-social-media-profiles", {
+        organizationId: numericId,
+        platform: platformToApiValue[addWhitelistPlatform] ?? addWhitelistPlatform.toLowerCase().replace(/\s*\([^)]*\)/g, ""),
+        profile_url: url,
+      })
+      if (response.error) {
+        toast.error(response.error)
+      } else {
+        const created = response.data
+        if (created && typeof created === "object" && "id" in created && "platform" in created && "profile_url" in created) {
+          setWhitelistProfiles((prev) => [...prev, { id: created.id, platform: created.platform, profile_url: created.profile_url }])
+        } else {
+          fetchWhitelistProfiles(numericId)
+        }
+        toast.success("Profile added to whitelist")
+        setIsAddWhitelistOpen(false)
+        setAddWhitelistUrl("")
+        setAddWhitelistPlatform("Facebook")
+      }
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : "Failed to add profile")
+    } finally {
+      setIsAddingWhitelist(false)
+    }
+  }
+
+  const handleRemoveWhitelistProfile = async () => {
+    if (!whitelistProfileToRemove) return
+    const idToRemove = whitelistProfileToRemove.id
+    setIsRemovingWhitelist(true)
+    try {
+      const response = await apiClient.delete(`/cs-social-media-profiles/${idToRemove}`)
+      if (response.error) {
+        toast.error(response.error)
+      } else {
+        setWhitelistProfiles((prev) => prev.filter((p) => p.id !== idToRemove))
+        setWhitelistProfileToRemove(null)
+        toast.success("Profile removed from whitelist")
+      }
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : "Failed to remove profile")
+    } finally {
+      setIsRemovingWhitelist(false)
+    }
+  }
 
   const handleAddDomains = async () => {
     if (!resolvedParams?.id || !newDomains.trim()) {
@@ -441,15 +571,19 @@ export default function OrganizationDetailPage({ params }: { params: Promise<{ i
 
   const orgId = getOrgIdFromOrganization(organization) || resolvedParams?.id || 'N/A'
   const orgName = organization.brandName || organization.brand_name || organization.name || 'Unnamed Organization'
-  const regions = getOrgRegions(organization)
-  const countries = getOrgCountries(organization)
-  const industries = getOrgIndustries(organization)
-  const subRegions = getOrgSubRegions(organization)
+  const regions = organization.regions || (organization.region ? [organization.region] : [])
+  const countries = Array.isArray(organization.country) 
+    ? organization.country 
+    : (organization.countries || (organization.country ? [organization.country] : []))
+  const industries = Array.isArray(organization.industry)
+    ? organization.industry
+    : (organization.industries || (organization.industry ? [organization.industry] : []))
+  const subRegions = organization.subRegions || []
 
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center gap-3">
-        <OrganizationAvatar organization={organization} size="xl" />
+        <Building2 className="h-5 w-5" />
         <div>
           <h1 className="text-3xl font-bold">{orgName}</h1>
           <p className="text-sm text-muted-foreground">Brand ID {orgId}</p>
@@ -478,6 +612,8 @@ export default function OrganizationDetailPage({ params }: { params: Promise<{ i
         <TabsList className="flex flex-wrap">
           <TabsTrigger value="overview">Overview</TabsTrigger>
           <TabsTrigger value="domains">Domains</TabsTrigger>
+          <TabsTrigger value="whitelist">Whitelisted Profiles</TabsTrigger>
+          <TabsTrigger value="policy">Policies</TabsTrigger>
           <TabsTrigger value="initial-scan">Initial Scan</TabsTrigger>
           <TabsTrigger value="audit">Audit Log</TabsTrigger>
         </TabsList>
@@ -488,19 +624,14 @@ export default function OrganizationDetailPage({ params }: { params: Promise<{ i
               <CardTitle>Organization Profile</CardTitle>
             </CardHeader>
             <CardContent className="grid gap-3 md:grid-cols-2">
-              <div className="rounded-lg border border-border bg-muted/20 p-3 md:col-span-2 flex items-center gap-4">
-                <OrganizationAvatar organization={organization} size="lg" />
-                <div>
-                  <p className="text-xs text-muted-foreground">Organization</p>
-                  <p className="mt-1 text-lg font-semibold text-foreground">{orgName}</p>
-                </div>
-              </div>
               <div className="rounded-lg border border-border bg-muted/20 p-3">
                 <p className="text-xs text-muted-foreground">Countries</p>
                 <div className="mt-2 flex flex-wrap gap-2">
                   {countries.length > 0 ? (
                     countries.map((country, idx) => (
-                      <OrganizationCountryBadge key={idx} country={country} />
+                      <Badge key={idx} variant="outline">
+                        {country}
+                      </Badge>
                     ))
                   ) : (
                     <span className="text-sm text-muted-foreground">N/A</span>
@@ -564,6 +695,56 @@ export default function OrganizationDetailPage({ params }: { params: Promise<{ i
                   </div>
                 </div>
               )}
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader>
+              <CardTitle>EASM security score</CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              <div className="rounded-lg border border-border bg-muted/20 p-3">
+                <p className="text-xs text-muted-foreground">Current score</p>
+                <p className="mt-1 text-2xl font-semibold tabular-nums text-foreground">
+                  {(() => {
+                    const raw = organization.easm_org_score ?? organization.easmOrgScore
+                    if (raw == null || raw === "") return "—"
+                    const n = typeof raw === "number" ? raw : Number(raw)
+                    return Number.isFinite(n) ? Math.round(n) : "—"
+                  })()}
+                </p>
+              </div>
+              <div>
+                <p className="mb-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">Recent history</p>
+                {scoreHistoryLoading ? (
+                  <div className="flex justify-center py-6">
+                    <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
+                  </div>
+                ) : scoreHistory.length === 0 ? (
+                  <p className="text-sm text-muted-foreground">No score history recorded yet.</p>
+                ) : (
+                  <div className="max-h-56 overflow-auto rounded-lg border border-border">
+                    <Table>
+                      <TableHeader>
+                        <TableRow>
+                          <TableHead>Date</TableHead>
+                          <TableHead className="text-right">Score</TableHead>
+                        </TableRow>
+                      </TableHeader>
+                      <TableBody>
+                        {[...scoreHistory].reverse().map((row, i) => (
+                          <TableRow key={`${row.date}-${i}`}>
+                            <TableCell className="font-mono text-xs">{row.date}</TableCell>
+                            <TableCell className="text-right tabular-nums">
+                              {row.securityScore != null ? Math.round(row.securityScore) : "—"}
+                            </TableCell>
+                          </TableRow>
+                        ))}
+                      </TableBody>
+                    </Table>
+                  </div>
+                )}
+              </div>
             </CardContent>
           </Card>
         </TabsContent>
@@ -632,6 +813,116 @@ export default function OrganizationDetailPage({ params }: { params: Promise<{ i
                     </TableBody>
                   </Table>
                 )}
+              </div>
+            </CardContent>
+          </Card>
+        </TabsContent>
+
+        <TabsContent value="whitelist" className="mt-4 space-y-4">
+          <Card>
+            <CardHeader className="flex flex-col gap-2 md:flex-row md:items-center md:justify-between">
+              <CardTitle>Whitelisted Social Profiles</CardTitle>
+              {canEditOrganization && (
+                <Button size="sm" onClick={() => setIsAddWhitelistOpen(true)}>
+                  Add Profile
+                </Button>
+              )}
+            </CardHeader>
+            <CardContent className="space-y-3">
+              {isLoadingWhitelist ? (
+                <div className="flex items-center justify-center py-8">
+                  <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
+                </div>
+              ) : (
+                <div className="rounded-lg border border-border bg-card/60">
+                  <Table>
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead>Platform</TableHead>
+                        <TableHead>Profile URL</TableHead>
+                        {canEditOrganization && <TableHead className="w-[100px]">Actions</TableHead>}
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {whitelistProfiles.length > 0 ? (
+                        whitelistProfiles.map((profile) => (
+                          <TableRow key={profile.id}>
+                            <TableCell className="font-medium capitalize">
+                              {profile.platform.replace(/_/g, " ")}
+                            </TableCell>
+                            <TableCell>
+                              <a
+                                href={profile.profile_url}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="text-primary underline hover:no-underline truncate block max-w-md"
+                              >
+                                {profile.profile_url}
+                              </a>
+                            </TableCell>
+                            {canEditOrganization && (
+                              <TableCell>
+                                <Button
+                                  size="sm"
+                                  variant="ghost"
+                                  onClick={() => setWhitelistProfileToRemove(profile)}
+                                >
+                                  Remove
+                                </Button>
+                              </TableCell>
+                            )}
+                          </TableRow>
+                        ))
+                      ) : (
+                        <TableRow>
+                          <TableCell
+                            colSpan={canEditOrganization ? 3 : 2}
+                            className="text-center text-muted-foreground py-8"
+                          >
+                            No whitelisted profiles yet. Add official social media profile URLs to whitelist them.
+                          </TableCell>
+                        </TableRow>
+                      )}
+                    </TableBody>
+                  </Table>
+                </div>
+              )}
+            </CardContent>
+          </Card>
+        </TabsContent>
+
+        <TabsContent value="policy" className="mt-4 space-y-4">
+          <Card>
+            <CardHeader>
+              <CardTitle>Policy Controls</CardTitle>
+            </CardHeader>
+            <CardContent className="grid gap-4 md:grid-cols-2">
+              <div className="space-y-2">
+                <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">SLA Tier</p>
+                {canEditOrganization ? (
+                  <Select defaultValue="Gold">
+                    <SelectTrigger>
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {["Bronze", "Silver", "Gold", "Platinum"].map((tier) => (
+                        <SelectItem key={tier} value={tier}>
+                          {tier}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                ) : (
+                  <p className="text-sm text-muted-foreground">Gold</p>
+                )}
+              </div>
+              <div className="space-y-2">
+                <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Grace Days</p>
+                {canEditOrganization ? <Input defaultValue="14" /> : <p className="text-sm text-muted-foreground">14</p>}
+              </div>
+              <div className="space-y-2 md:col-span-2">
+                <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Notes</p>
+                {canEditOrganization ? <Textarea rows={3} placeholder="Policy notes or SLA exceptions" /> : <p className="text-sm text-muted-foreground">—</p>}
               </div>
             </CardContent>
           </Card>
@@ -1524,6 +1815,53 @@ export default function OrganizationDetailPage({ params }: { params: Promise<{ i
         </DialogContent>
       </Dialog>
 
+      {/* Add Whitelist Profile Dialog */}
+      <Dialog open={isAddWhitelistOpen} onOpenChange={setIsAddWhitelistOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Add Whitelisted Profile</DialogTitle>
+            <DialogDescription>
+              Add an official social media profile URL for this organization. Whitelisted profiles are used to identify official brand presence.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-4 py-4">
+            <div className="space-y-2">
+              <Label htmlFor="whitelist-platform">Platform</Label>
+              <Select value={addWhitelistPlatform} onValueChange={setAddWhitelistPlatform}>
+                <SelectTrigger id="whitelist-platform">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {WHITELIST_PLATFORMS.map((p) => (
+                    <SelectItem key={p} value={p}>
+                      {p}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="whitelist-url">Profile URL *</Label>
+              <Input
+                id="whitelist-url"
+                value={addWhitelistUrl}
+                onChange={(e) => setAddWhitelistUrl(e.target.value)}
+                placeholder="https://www.facebook.com/yourbrand"
+              />
+            </div>
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setIsAddWhitelistOpen(false)}>
+              Cancel
+            </Button>
+            <Button onClick={handleAddWhitelistProfile} disabled={isAddingWhitelist || !addWhitelistUrl.trim()}>
+              {isAddingWhitelist ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
+              Add Profile
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
       <DeleteConfirmationModal
         isOpen={domainToRemove !== null}
         onClose={() => setDomainToRemove(null)}
@@ -1536,6 +1874,20 @@ export default function OrganizationDetailPage({ params }: { params: Promise<{ i
         }
         itemName={domainToRemove?.name}
         isLoading={isRemovingDomain}
+      />
+
+      <DeleteConfirmationModal
+        isOpen={whitelistProfileToRemove !== null}
+        onClose={() => setWhitelistProfileToRemove(null)}
+        onConfirm={handleRemoveWhitelistProfile}
+        title="Remove whitelisted profile"
+        description={
+          whitelistProfileToRemove
+            ? `Are you sure you want to remove this ${whitelistProfileToRemove.platform} profile from the whitelist?`
+            : ""
+        }
+        itemName={whitelistProfileToRemove?.profile_url}
+        isLoading={isRemovingWhitelist}
       />
     </div>
   )

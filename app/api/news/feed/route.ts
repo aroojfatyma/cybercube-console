@@ -1,12 +1,15 @@
 /**
- * News Intelligence feed API - DB-backed and cached for fast page loads.
+ * News Intelligence feed API – cached, fast per-feed timeout, Cache-Control for CDN/browser.
  */
 export const runtime = "nodejs"
-export const maxDuration = 15
+export const maxDuration = 30
 
 import { NextResponse } from "next/server"
 import { getFeedCache, setFeedCache } from "@/lib/news-feed-cache"
-import { listNewsArticles } from "@/lib/cubeintel/news-articles"
+import { buildFeed } from "@/lib/news-feed-build"
+import { buildNewsNotificationEmit } from "@/lib/cubeintel-notification-build"
+import { emitDrpNotificationEvent } from "@/lib/drp-notification-emit"
+import { trackAndEmitNewNewsItems } from "@/lib/news-notification-tracker"
 
 const CACHE_CONTROL_HEADER = "public, s-maxage=120, stale-while-revalidate=60"
 
@@ -19,15 +22,10 @@ export async function GET() {
       })
     }
 
-    const news = await listNewsArticles({ taggedOnly: true })
-    const body = {
-      news,
-      stats: {
-        total: news.length,
-        sources: 0,
-        failed: 0,
-      },
-    }
+    const body = await buildFeed()
+    trackAndEmitNewNewsItems(body, async (item) => {
+      await emitDrpNotificationEvent(buildNewsNotificationEmit(item))
+    })
     setFeedCache(body)
 
     return NextResponse.json(body, {

@@ -26,8 +26,6 @@ export type WebhookDestination = {
   payloadFormat: WebhookPayloadFormat
   lastSuccessAt: string | null
   lastFailureAt: string | null
-  createdByUserId?: number | null
-  updatedByUserId?: number | null
   createdAt: string
   updatedAt: string
 }
@@ -51,20 +49,14 @@ export type WebhookTestResponse = {
 
 export type WebhookDelivery = {
   id: string
-  jobId?: string
   destinationId: string
   organizationId: number
-  destinationName?: string
   eventKey: string
-  platform?: string
+  platform: string
   payloadJson?: Record<string, unknown>
   status: string
   attemptCount: number
   nextAttemptAt: string | null
-  lastHttpStatus?: number | null
-  lastDurationMs?: number | null
-  lastAttemptAt?: string | null
-  enqueuedAt?: string | null
   lastError: string | null
   subjectType: string | null
   subjectId: string | null
@@ -78,136 +70,8 @@ export type WebhookDeliveriesResponse = {
   total: number
 }
 
-export type InternalWebhookDeliveryLog = WebhookDelivery & {
-  jobId: string
-  destinationName: string | null
-  lastHttpStatus: number | null
-  lastDurationMs: number | null
-  lastAttemptAt: string | null
-  enqueuedAt: string | null
-}
-
-export type InternalWebhookDeliveryLogsParams = {
-  organizationId?: number
-  destinationId?: string
-  status?: string
-  eventKey?: string
-  limit?: number
-  offset?: number
-}
-
-export type InternalWebhookDeliveryLogsResponse = {
-  data: InternalWebhookDeliveryLog[]
-  total: number
-}
-
-export type WebhookAuditAction =
-  | "CREATE_WEBHOOK_DESTINATION"
-  | "UPDATE_WEBHOOK_DESTINATION"
-  | "DELETE_WEBHOOK_DESTINATION"
-  | "TEST_WEBHOOK_DESTINATION"
-
-export type WebhookAuditUser = {
-  id: number
-  username?: string | null
-  email?: string | null
-  userType?: string | null
-}
-
-export type WebhookAuditLog = {
-  id: number | string
-  timestamp: string
-  userId: number | null
-  user: WebhookAuditUser | null
-  action: WebhookAuditAction
-  module: string | null
-  status: string
-  target: string | null
-  details: string | null
-  metadata: Record<string, unknown>
-}
-
-export type WebhookAuditLogsParams = {
-  page?: number
-  limit?: number
-}
-
-export type WebhookAuditLogsResponse = {
-  data: WebhookAuditLog[]
-  total: number
-}
-
-const WEBHOOK_AUDIT_ACTIONS: WebhookAuditAction[] = [
-  "CREATE_WEBHOOK_DESTINATION",
-  "UPDATE_WEBHOOK_DESTINATION",
-  "DELETE_WEBHOOK_DESTINATION",
-  "TEST_WEBHOOK_DESTINATION",
-]
-
 const webhookPath = (organizationId: number, suffix = "") =>
   `/organizations/${encodeURIComponent(String(organizationId))}/webhook-destinations${suffix}/`
-
-function buildInternalDeliveryLogsPath(params: InternalWebhookDeliveryLogsParams = {}) {
-  const query = new URLSearchParams()
-  if (params.organizationId != null) query.set("organizationId", String(params.organizationId))
-  if (params.destinationId) query.set("destinationId", params.destinationId)
-  if (params.status) query.set("status", params.status)
-  if (params.eventKey) query.set("eventKey", params.eventKey)
-  if (params.limit != null) query.set("limit", String(params.limit))
-  if (params.offset != null) query.set("offset", String(params.offset))
-
-  const queryString = query.toString()
-  return `/internal/webhook-delivery-logs${queryString ? `?${queryString}` : ""}`
-}
-
-function buildAuditLogsPath(action: WebhookAuditAction, params: WebhookAuditLogsParams = {}) {
-  const query = new URLSearchParams()
-  query.set("page", String(params.page ?? 1))
-  query.set("limit", String(params.limit ?? 10))
-  return `/audit-logs/action/${encodeURIComponent(action)}?${query.toString()}`
-}
-
-function sanitizeAuditUser(user: unknown): WebhookAuditUser | null {
-  if (!user || typeof user !== "object") return null
-  const value = user as Record<string, unknown>
-  const id = Number(value.id)
-  if (!Number.isFinite(id)) return null
-
-  return {
-    id,
-    username: typeof value.username === "string" ? value.username : null,
-    email: typeof value.email === "string" ? value.email : null,
-    userType: typeof value.userType === "string" ? value.userType : null,
-  }
-}
-
-function normalizeAuditLog(item: unknown, fallbackAction: WebhookAuditAction): WebhookAuditLog | null {
-  if (!item || typeof item !== "object") return null
-  const value = item as Record<string, unknown>
-  const id = typeof value.id === "string" || typeof value.id === "number" ? value.id : null
-  const timestamp = typeof value.timestamp === "string" ? value.timestamp : null
-  if (id == null || !timestamp) return null
-
-  const action = WEBHOOK_AUDIT_ACTIONS.includes(value.action as WebhookAuditAction)
-    ? (value.action as WebhookAuditAction)
-    : fallbackAction
-
-  return {
-    id,
-    timestamp,
-    userId: Number.isFinite(Number(value.userId)) ? Number(value.userId) : null,
-    user: sanitizeAuditUser(value.user),
-    action,
-    module: typeof value.module === "string" ? value.module : null,
-    status: typeof value.status === "string" ? value.status : "UNKNOWN",
-    target: typeof value.target === "string" ? value.target : null,
-    details: typeof value.details === "string" ? value.details : null,
-    metadata:
-      value.metadata && typeof value.metadata === "object" && !Array.isArray(value.metadata)
-        ? (value.metadata as Record<string, unknown>)
-        : {},
-  }
-}
 
 function unwrapList<T>(responseData: unknown): T[] {
   if (Array.isArray(responseData)) return responseData as T[]
@@ -306,45 +170,5 @@ export const organizationWebhooksApi = {
       true,
     )
     return ensureResponse(response, "Webhook deliveries response was empty")
-  },
-
-  async listInternalDeliveryLogs(
-    params: InternalWebhookDeliveryLogsParams = {},
-  ): Promise<InternalWebhookDeliveryLogsResponse> {
-    const response = await apiClient.get<InternalWebhookDeliveryLogsResponse>(
-      buildInternalDeliveryLogsPath(params),
-      undefined,
-      true,
-    )
-    return ensureResponse(response, "Internal webhook delivery logs response was empty")
-  },
-
-  async listWebhookAuditLogs(params: WebhookAuditLogsParams = {}): Promise<WebhookAuditLogsResponse> {
-    const responses = await Promise.all(
-      WEBHOOK_AUDIT_ACTIONS.map(async (action) => {
-        const response = await apiClient.get<{ data: unknown[]; total?: number }>(
-          buildAuditLogsPath(action, params),
-          undefined,
-          true,
-        )
-        const data = ensureResponse(response, `${action} audit log response was empty`)
-        const logs = Array.isArray(data.data)
-          ? data.data
-              .map((item) => normalizeAuditLog(item, action))
-              .filter((item): item is WebhookAuditLog => item != null)
-          : []
-        return {
-          data: logs,
-          total: Number.isFinite(Number(data.total)) ? Number(data.total) : logs.length,
-        }
-      }),
-    )
-
-    return {
-      data: responses
-        .flatMap((response) => response.data)
-        .sort((left, right) => new Date(right.timestamp).getTime() - new Date(left.timestamp).getTime()),
-      total: responses.reduce((sum, response) => sum + response.total, 0),
-    }
   },
 }

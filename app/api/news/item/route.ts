@@ -7,7 +7,6 @@ export const maxDuration = 15
 import { NextRequest, NextResponse } from "next/server"
 import { getFeedCache, setFeedCache } from "@/lib/news-feed-cache"
 import { buildFeed } from "@/lib/news-feed-build"
-import { buildPersistedNewsFeed, getNewsArticleById } from "@/lib/cubeintel/news-articles"
 
 export async function GET(request: NextRequest) {
   try {
@@ -18,17 +17,9 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ error: "id parameter is required" }, { status: 400 })
     }
 
-    const persistedItem = await getNewsArticleById(id)
-    if (persistedItem) {
-      return NextResponse.json(persistedItem, {
-        headers: { "Cache-Control": "public, s-maxage=120, stale-while-revalidate=60" },
-      })
-    }
-
     let body = getFeedCache()
     if (!body) {
-      const rssBody = await buildFeed()
-      body = await buildPersistedNewsFeed(rssBody)
+      body = await buildFeed()
       setFeedCache(body)
     }
 

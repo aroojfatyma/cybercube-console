@@ -34,11 +34,14 @@ export default function NewSubscriptionPage() {
   const handleSaveCreate = async (state: SubscriptionWizardState, activate: boolean) => {
     const {
       subscriptionName: name,
+      subscriptionStatus: statusValue,
       orgs: stateOrgs,
       productState: prodState,
       creditAllocations: credits,
       termStart,
       termEnd,
+      autoRenew,
+      graceDays,
       slaTier,
       availableOrganizations,
       selectedCubeVisionCollectionIds,
@@ -99,9 +102,7 @@ export default function NewSubscriptionPage() {
         platformAccess,
         numberOfUsers,
         createdBy,
-        // Create as draft first so organizations, modules, credits, and policy can be configured
-        // before the lifecycle status is finalized by activation/expiry logic.
-        status: "draft",
+        status: statusValue || "draft",
       })
       if (response.error) {
         toast.error(response.error)
@@ -177,6 +178,8 @@ export default function NewSubscriptionPage() {
         await apiClient.put(`/subscriptions/${subscriptionId}/policy`, {
           startDate: termStart,
           endDate: termEnd,
+          autoRenew,
+          graceDays: parseInt(graceDays) || 14,
           slaTier,
         })
       } catch (err: any) {
@@ -187,9 +190,9 @@ export default function NewSubscriptionPage() {
       const creditTypeByKey: Record<string, string> = {
         cubesight_user_seats: "user_seats",
         cubesight_issues_rescan: "issues_rescan",
+        cubesight_third_party_monitoring: "third_party_watchlist",
         cubesight_tprm_vendors: "tprm_vendors",
         cubesight_vvip_monitoring: "vvip_profile",
-        cubesight_dns_monitors: "dns_monitors",
         cubex_takedown: "takedown",
         cubex_custom_analysis: "custom_analysis",
         cubex_keywords: "cubex_keywords",

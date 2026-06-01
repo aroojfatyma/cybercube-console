@@ -24,15 +24,11 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Switch } from "@/components/ui/switch"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { Textarea } from "@/components/ui/textarea"
-import { CubeXWebhookUsageGuide } from "@/components/cubex-webhook-usage-guide"
 import { useOrganizations } from "@/hooks/use-organizations"
-import { usePermissions } from "@/hooks/use-permissions"
 import { getResolvedNumericOrgId } from "@/lib/cubex-org-ids"
 import {
   organizationWebhooksApi,
-  type InternalWebhookDeliveryLog,
   type WebhookAuthType,
-  type WebhookAuditLog,
   type WebhookDelivery,
   type WebhookDestination,
   type WebhookDestinationPayload,
@@ -58,8 +54,6 @@ import {
 } from "lucide-react"
 
 type IntegrationCardId = "google-soar" | "generic-webhook"
-type DestinationFormMode = "create" | "view" | "edit"
-type IntegrationFilterId = "all" | IntegrationCardId
 
 const SHARED_SELECTED_ORGS_STORAGE_KEY = "shared.selectedOrganizations"
 const SELECTED_ORG_STORAGE_KEY = "global-settings.webhooks.selectedOrganization"
@@ -183,45 +177,6 @@ function getDefaultDestinationName(integrationId: IntegrationCardId) {
   return integrationId === "google-soar" ? "Google SecOps SOAR" : "Generic Webhook"
 }
 
-function getIntegrationIdFromPayloadFormat(payloadFormat: WebhookPayloadFormat): IntegrationCardId {
-  return payloadFormat === "GOOGLE_SECOPS_SOAR_V1" ? "google-soar" : "generic-webhook"
-}
-
-function getAuditActionLabel(action: string) {
-  return action
-    .replace(/_WEBHOOK_DESTINATION$/, "")
-    .replaceAll("_", " ")
-    .toLowerCase()
-    .replace(/\b\w/g, (character) => character.toUpperCase())
-}
-
-function getAuditActor(log: WebhookAuditLog) {
-  return log.user?.email || log.user?.username || (log.userId ? `User #${log.userId}` : "-")
-}
-
-function formatAuditMetadata(log: WebhookAuditLog) {
-  const metadata = log.metadata
-  const parts: string[] = []
-
-  if (typeof metadata.destinationName === "string") {
-    parts.push(metadata.destinationName)
-  }
-  if (typeof metadata.organizationId === "number" || typeof metadata.organizationId === "string") {
-    parts.push(`Org ${metadata.organizationId}`)
-  }
-  if (typeof metadata.payloadFormat === "string") {
-    parts.push(metadata.payloadFormat)
-  }
-  if (Array.isArray(metadata.subscribedEvents) && metadata.subscribedEvents.length > 0) {
-    parts.push(`${metadata.subscribedEvents.length} event${metadata.subscribedEvents.length === 1 ? "" : "s"}`)
-  }
-  if (parts.length === 0 && typeof metadata.url === "string") {
-    parts.push(metadata.url)
-  }
-
-  return parts.join(" - ") || log.details || log.target || "-"
-}
-
 function parseCustomHeaders(input: string): Record<string, string> {
   const trimmed = input.trim()
   if (!trimmed) return {}
@@ -270,27 +225,18 @@ function getAuthHelperText(authType: WebhookAuthType, hasExistingToken: boolean)
 
 export default function GlobalIntegrationsPage() {
   const { organizations, selectedOrganizationId } = useOrganizations()
-  const { isInternal } = usePermissions()
   const [selectedIntegration, setSelectedIntegration] = useState<IntegrationCardId>("google-soar")
-  const [integrationFilter, setIntegrationFilter] = useState<IntegrationFilterId>("all")
   const [selectedOrgId, setSelectedOrgId] = useState<number | null>(null)
   const [eventCatalog, setEventCatalog] = useState<WebhookEventCatalogItem[]>([])
   const [destinations, setDestinations] = useState<WebhookDestination[]>([])
   const [selectedDestinationId, setSelectedDestinationId] = useState<string>("new")
-  const [formMode, setFormMode] = useState<DestinationFormMode>("create")
   const [deliveries, setDeliveries] = useState<WebhookDelivery[]>([])
-  const [internalDeliveryLogs, setInternalDeliveryLogs] = useState<InternalWebhookDeliveryLog[]>([])
-  const [internalDeliveryLogsTotal, setInternalDeliveryLogsTotal] = useState(0)
-  const [auditLogs, setAuditLogs] = useState<WebhookAuditLog[]>([])
-  const [auditLogsTotal, setAuditLogsTotal] = useState(0)
   const [isLoading, setIsLoading] = useState(false)
   const [isSaving, setIsSaving] = useState(false)
   const [isTesting, setIsTesting] = useState(false)
   const [isDeleting, setIsDeleting] = useState(false)
   const [isManualRefreshing, setIsManualRefreshing] = useState(false)
   const [isRefreshingLogs, setIsRefreshingLogs] = useState(false)
-  const [isRefreshingInternalLogs, setIsRefreshingInternalLogs] = useState(false)
-  const [isRefreshingAuditLogs, setIsRefreshingAuditLogs] = useState(false)
   const [isPreparingNewDestination, setIsPreparingNewDestination] = useState(false)
   const [isDeleteDialogOpen, setIsDeleteDialogOpen] = useState(false)
   const [isOrganizationPickerOpen, setIsOrganizationPickerOpen] = useState(false)
@@ -322,17 +268,6 @@ export default function GlobalIntegrationsPage() {
     () => destinations.find((destination) => destination.id === selectedDestinationId) ?? null,
     [destinations, selectedDestinationId],
   )
-  const visibleDestinations = useMemo(
-    () =>
-      integrationFilter === "all"
-        ? destinations
-        : destinations.filter(
-            (destination) => getIntegrationIdFromPayloadFormat(destination.payloadFormat) === integrationFilter,
-          ),
-    [destinations, integrationFilter],
-  )
-  const isExistingDestination = selectedDestinationId !== "new"
-  const isFormEditable = formMode !== "view"
 
   const selectedEventKeys = useMemo(
     () => Object.entries(selectedEvents).filter(([, selected]) => selected).map(([key]) => key),
@@ -348,13 +283,6 @@ export default function GlobalIntegrationsPage() {
     setSelectedIntegration(integrationId)
     if (selectedDestinationId === "new") {
       setDestinationName(getDefaultDestinationName(integrationId))
-    }
-  }
-
-  const handleIntegrationCardChange = (integrationId: IntegrationCardId) => {
-    setIntegrationFilter((current) => (current === integrationId ? "all" : integrationId))
-    if (formMode === "create") {
-      handleIntegrationChange(integrationId)
     }
   }
 
@@ -401,12 +329,10 @@ export default function GlobalIntegrationsPage() {
     return () => window.removeEventListener("organizations-selection-changed", handleSharedSelectionChange)
   }, [organizationOptions])
 
-  const resetForm = useCallback((events: WebhookEventCatalogItem[], integrationId = selectedIntegration) => {
-    setFormMode("create")
+  const resetForm = useCallback((events: WebhookEventCatalogItem[]) => {
     setSelectedDestinationId("new")
-    setSelectedIntegration(integrationId)
     setEnabled(true)
-    setDestinationName(getDefaultDestinationName(integrationId))
+    setDestinationName(getDefaultDestinationName(selectedIntegration))
     setWebhookUrl("")
     setAuthType("NONE")
     setAuthToken("")
@@ -417,9 +343,7 @@ export default function GlobalIntegrationsPage() {
 
   const hydrateFormFromDestination = useCallback(
     (destination: WebhookDestination, events: WebhookEventCatalogItem[]) => {
-      setFormMode("view")
       setSelectedDestinationId(destination.id)
-      setSelectedIntegration(getIntegrationIdFromPayloadFormat(destination.payloadFormat))
       setEnabled(destination.enabled)
       setDestinationName(destination.name)
       setWebhookUrl(destination.urlMasked ?? "")
@@ -486,29 +410,10 @@ export default function GlobalIntegrationsPage() {
     }
   }
 
-  const handleRefreshInternalLogs = async () => {
-    setIsRefreshingInternalLogs(true)
-    try {
-      await Promise.all([loadInternalDeliveryLogs(), sleep(MIN_REFRESH_SPINNER_MS)])
-    } finally {
-      setIsRefreshingInternalLogs(false)
-    }
-  }
-
-  const handleRefreshAuditLogs = async () => {
-    setIsRefreshingAuditLogs(true)
-    try {
-      await Promise.all([loadAuditLogs(), sleep(MIN_REFRESH_SPINNER_MS)])
-    } finally {
-      setIsRefreshingAuditLogs(false)
-    }
-  }
-
-  const handleNewDestination = async (integrationId = selectedIntegration) => {
+  const handleNewDestination = async () => {
     setIsPreparingNewDestination(true)
     try {
-      resetForm(eventCatalog, integrationId)
-      setIntegrationFilter(integrationId)
+      resetForm(eventCatalog)
       if (selectedOrgId != null) {
         storeSelectedDestinationId(selectedOrgId, "new")
       }
@@ -516,16 +421,6 @@ export default function GlobalIntegrationsPage() {
     } finally {
       setIsPreparingNewDestination(false)
     }
-  }
-
-  const handleStartEdit = () => {
-    if (!selectedDestination) return
-    setFormMode("edit")
-  }
-
-  const handleCancelEdit = () => {
-    if (!selectedDestination) return
-    hydrateFormFromDestination(selectedDestination, eventCatalog)
   }
 
   useEffect(() => {
@@ -548,60 +443,10 @@ export default function GlobalIntegrationsPage() {
     }
   }, [selectedDestinationId, selectedOrgId])
 
-  const loadInternalDeliveryLogs = useCallback(async () => {
-    if (!isInternal || selectedOrgId == null) {
-      setInternalDeliveryLogs([])
-      setInternalDeliveryLogsTotal(0)
-      return
-    }
-
-    try {
-      const response = await organizationWebhooksApi.listInternalDeliveryLogs({
-        organizationId: selectedOrgId,
-        destinationId: selectedDestinationId !== "new" ? selectedDestinationId : undefined,
-        limit: 10,
-        offset: 0,
-      })
-      setInternalDeliveryLogs(response.data)
-      setInternalDeliveryLogsTotal(response.total)
-    } catch (error: unknown) {
-      toast.error(getErrorMessage(error, "Failed to load internal webhook delivery logs."))
-    }
-  }, [isInternal, selectedDestinationId, selectedOrgId])
-
-  const loadAuditLogs = useCallback(async () => {
-    if (!isInternal) {
-      setAuditLogs([])
-      setAuditLogsTotal(0)
-      return
-    }
-
-    try {
-      const response = await organizationWebhooksApi.listWebhookAuditLogs({
-        page: 1,
-        limit: 10,
-      })
-      setAuditLogs(response.data.slice(0, 20))
-      setAuditLogsTotal(response.total)
-    } catch (error: unknown) {
-      toast.error(getErrorMessage(error, "Failed to load webhook audit logs."))
-    }
-  }, [isInternal])
-
   useEffect(() => {
     // Fetching remote delivery state is the side effect for this page.
     void loadDeliveries()
   }, [loadDeliveries])
-
-  useEffect(() => {
-    // Internal operational logs are separate from selected-destination delivery history.
-    void loadInternalDeliveryLogs()
-  }, [loadInternalDeliveryLogs])
-
-  useEffect(() => {
-    // Configuration audit logs are internal-only and separate from delivery attempts.
-    void loadAuditLogs()
-  }, [loadAuditLogs])
 
   const buildPayload = (forUpdate: boolean): WebhookDestinationPayload | Partial<WebhookDestinationPayload> => {
     if (!destinationName.trim()) throw new Error("Destination name is required.")
@@ -638,10 +483,6 @@ export default function GlobalIntegrationsPage() {
 
   const handleSave = async () => {
     if (selectedOrgId == null) return
-    if (formMode === "view") {
-      toast.info("Click Edit before changing this saved destination.")
-      return
-    }
 
     setIsSaving(true)
     try {
@@ -670,8 +511,6 @@ export default function GlobalIntegrationsPage() {
       )
       hydrateFormFromDestination(freshSavedDestination, eventCatalog)
       void organizationWebhooksApi.listDeliveries(selectedOrgId, saved.id).then((response) => setDeliveries(response.data))
-      void loadInternalDeliveryLogs()
-      void loadAuditLogs()
     } catch (error: unknown) {
       toast.error(getErrorMessage(error, "Failed to save webhook destination."))
     } finally {
@@ -694,8 +533,6 @@ export default function GlobalIntegrationsPage() {
         toast.success(`Test event queued${result.jobId ? ` (${result.jobId})` : ""}.`)
       }
       await loadDeliveries()
-      void loadInternalDeliveryLogs()
-      void loadAuditLogs()
     } catch (error: unknown) {
       toast.error(getErrorMessage(error, "Failed to send test event."))
     } finally {
@@ -717,8 +554,6 @@ export default function GlobalIntegrationsPage() {
       resetForm(eventCatalog)
       const freshDestinations = await organizationWebhooksApi.listDestinations(selectedOrgId)
       setDestinations(freshDestinations.filter((destination) => destination.id !== deletedDestinationId))
-      void loadInternalDeliveryLogs()
-      void loadAuditLogs()
       setIsDeleteDialogOpen(false)
     } catch (error: unknown) {
       toast.error(getErrorMessage(error, "Failed to delete webhook destination."))
@@ -783,14 +618,7 @@ export default function GlobalIntegrationsPage() {
       <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
         {integrationCards.map((integration) => {
           const Icon = integration.icon
-          const isSelected = integrationFilter === integration.id
-          const destinationCount =
-            integration.enabled && (integration.id === "google-soar" || integration.id === "generic-webhook")
-              ? destinations.filter(
-                  (destination) =>
-                    getIntegrationIdFromPayloadFormat(destination.payloadFormat) === (integration.id as IntegrationCardId),
-                ).length
-              : 0
+          const isSelected = integration.id === selectedIntegration
           return (
             <Card
               key={integration.id}
@@ -798,7 +626,7 @@ export default function GlobalIntegrationsPage() {
                 isSelected ? "border-primary/60 shadow-sm shadow-primary/10" : "border-border"
               } ${integration.enabled ? "cursor-pointer hover:border-primary/40" : "opacity-70"}`}
               onClick={() => {
-                if (integration.enabled) handleIntegrationCardChange(integration.id as IntegrationCardId)
+                if (integration.enabled) handleIntegrationChange(integration.id as IntegrationCardId)
               }}
             >
               <CardHeader className="space-y-3">
@@ -815,12 +643,6 @@ export default function GlobalIntegrationsPage() {
                 <div>
                   <CardTitle className="text-base">{integration.name}</CardTitle>
                   <CardDescription className="mt-1 text-xs leading-relaxed">{integration.description}</CardDescription>
-                  {integration.enabled ? (
-                    <p className="mt-3 text-xs text-muted-foreground">
-                      {destinationCount} saved destination{destinationCount === 1 ? "" : "s"}
-                      {isSelected ? " shown" : ""}
-                    </p>
-                  ) : null}
                 </div>
               </CardHeader>
             </Card>
@@ -835,27 +657,14 @@ export default function GlobalIntegrationsPage() {
               <div>
                 <CardTitle className="text-base">Webhook Destination</CardTitle>
                 <CardDescription>
-                  {formMode === "view"
-                    ? "Review this saved destination, send test events, or click Edit to make changes."
-                    : "Configure a destination for one organization, then save it and review delivery logs."}
+                  Save a destination for one organization, then send test events and review delivery logs.
                 </CardDescription>
-                {selectedDestination ? (
-                  <p className="mt-2 text-xs text-muted-foreground">
-                    Created by user #{selectedDestination.createdByUserId ?? "-"} - Updated by user #
-                    {selectedDestination.updatedByUserId ?? "-"}
-                  </p>
-                ) : null}
               </div>
               <div className="flex items-center gap-2">
                 <Label htmlFor="destination-enabled" className="text-xs text-muted-foreground">
                   Enabled
                 </Label>
-                <Switch
-                  id="destination-enabled"
-                  checked={enabled}
-                  onCheckedChange={setEnabled}
-                  disabled={!isFormEditable}
-                />
+                <Switch id="destination-enabled" checked={enabled} onCheckedChange={setEnabled} />
               </div>
             </div>
           </CardHeader>
@@ -870,7 +679,6 @@ export default function GlobalIntegrationsPage() {
                       role="combobox"
                       aria-expanded={isOrganizationPickerOpen}
                       className="w-full justify-between bg-transparent"
-                      disabled={formMode !== "create"}
                     >
                       <span className="truncate">{selectedOrganizationOption?.name ?? "Select organization"}</span>
                       <ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
@@ -887,7 +695,6 @@ export default function GlobalIntegrationsPage() {
                               key={organization.id}
                               value={`${organization.name} ${organization.id}`}
                               onSelect={() => {
-                                if (formMode !== "create") return
                                 setSelectedOrgId(organization.id)
                                 if (typeof window !== "undefined") {
                                   window.localStorage.setItem(SELECTED_ORG_STORAGE_KEY, String(organization.id))
@@ -911,24 +718,19 @@ export default function GlobalIntegrationsPage() {
               </div>
               <div className="space-y-2">
                 <Label>Saved destination</Label>
-                <Select value={selectedDestinationId} onValueChange={handleDestinationChange} disabled={formMode === "edit"}>
+                <Select value={selectedDestinationId} onValueChange={handleDestinationChange}>
                   <SelectTrigger className="w-full">
                     <SelectValue placeholder="New destination" />
                   </SelectTrigger>
                   <SelectContent>
                     <SelectItem value="new">New destination</SelectItem>
-                    {visibleDestinations.map((destination) => (
+                    {destinations.map((destination) => (
                       <SelectItem key={destination.id} value={destination.id}>
                         {destination.name}
                       </SelectItem>
                     ))}
                   </SelectContent>
                 </Select>
-                <p className="text-xs text-muted-foreground">
-                  {integrationFilter === "all"
-                    ? "Showing all saved destinations."
-                    : `Filtered by ${getDefaultDestinationName(integrationFilter)}.`}
-                </p>
               </div>
               <div className="space-y-2">
                 <Label htmlFor="destination-name">Destination name</Label>
@@ -937,16 +739,11 @@ export default function GlobalIntegrationsPage() {
                   value={destinationName}
                   onChange={(event) => setDestinationName(event.target.value)}
                   placeholder="Google SecOps SOAR"
-                  disabled={!isFormEditable}
                 />
               </div>
               <div className="space-y-2">
                 <Label>Destination type</Label>
-                <Select
-                  value={selectedIntegration}
-                  onValueChange={(value) => handleIntegrationChange(value as IntegrationCardId)}
-                  disabled={!isFormEditable}
-                >
+                <Select value={selectedIntegration} onValueChange={(value) => handleIntegrationChange(value as IntegrationCardId)}>
                   <SelectTrigger className="w-full">
                     <SelectValue placeholder="Select destination" />
                   </SelectTrigger>
@@ -963,7 +760,6 @@ export default function GlobalIntegrationsPage() {
                   value={webhookUrl}
                   onChange={(event) => setWebhookUrl(event.target.value)}
                   placeholder="https://example.com/webhooks/cubex"
-                  disabled={!isFormEditable}
                 />
                 <p className="text-xs text-muted-foreground">Backend validates and stores the URL securely.</p>
               </div>
@@ -971,7 +767,6 @@ export default function GlobalIntegrationsPage() {
                 <Label>Authentication</Label>
                 <Select
                   value={authType}
-                  disabled={!isFormEditable}
                   onValueChange={(value) => {
                     const nextAuthType = value as WebhookAuthType
                     setAuthType(nextAuthType)
@@ -999,7 +794,6 @@ export default function GlobalIntegrationsPage() {
                     value={authToken}
                     onChange={(event) => setAuthToken(event.target.value)}
                     placeholder={selectedDestination?.hasAuthToken ? "Leave blank to keep existing token" : "Enter bearer token"}
-                    disabled={!isFormEditable}
                   />
                   <p className="text-xs text-muted-foreground">
                     {getAuthHelperText(authType, Boolean(selectedDestination?.hasAuthToken))}
@@ -1018,7 +812,6 @@ export default function GlobalIntegrationsPage() {
                   value={customHeadersInput}
                   onChange={(event) => setCustomHeadersInput(event.target.value)}
                   placeholder='{"X-Custom-Source": "cubex"}'
-                  disabled={!isFormEditable}
                 />
                 {selectedDestination?.customHeaderKeys?.length ? (
                   <p className="text-xs text-muted-foreground">
@@ -1037,33 +830,22 @@ export default function GlobalIntegrationsPage() {
                 </p>
               </div>
               <div className="flex flex-wrap gap-2">
-                {isExistingDestination ? (
+                {selectedDestinationId !== "new" ? (
                   <Button
                     variant="outline"
                     className="bg-transparent text-destructive hover:text-destructive"
                     onClick={() => setIsDeleteDialogOpen(true)}
-                    disabled={isDeleting || isSaving || formMode === "edit"}
+                    disabled={isDeleting || isSaving}
                   >
                     {isDeleting ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Trash2 className="mr-2 h-4 w-4" />}
                     Delete
                   </Button>
                 ) : null}
-                {isExistingDestination && formMode === "view" ? (
-                  <Button variant="outline" className="bg-transparent" onClick={handleStartEdit} disabled={isSaving || isLoading}>
-                    Edit Destination
-                  </Button>
-                ) : (
-                  <Button variant="outline" className="bg-transparent" onClick={handleSave} disabled={isSaving || isLoading}>
-                    {isSaving ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
-                    {formMode === "create" ? "Create Destination" : "Save Changes"}
-                  </Button>
-                )}
-                {formMode === "edit" ? (
-                  <Button variant="ghost" onClick={handleCancelEdit} disabled={isSaving}>
-                    Cancel
-                  </Button>
-                ) : null}
-                <Button onClick={handleTest} disabled={isTesting || !isExistingDestination || formMode === "edit"}>
+                <Button variant="outline" className="bg-transparent" onClick={handleSave} disabled={isSaving || isLoading}>
+                  {isSaving ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
+                  {selectedDestinationId === "new" ? "Create Destination" : "Save Changes"}
+                </Button>
+                <Button onClick={handleTest} disabled={isTesting || selectedDestinationId === "new"}>
                   {isTesting ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Send className="mr-2 h-4 w-4" />}
                   Send Test Event
                 </Button>
@@ -1095,7 +877,6 @@ export default function GlobalIntegrationsPage() {
                       id={eventOption.key}
                       className="mt-0.5"
                       checked={Boolean(selectedEvents[eventOption.key])}
-                      disabled={!isFormEditable}
                       onCheckedChange={(checked) =>
                         setSelectedEvents((current) => ({ ...current, [eventOption.key]: checked === true }))
                       }
@@ -1151,8 +932,6 @@ export default function GlobalIntegrationsPage() {
           </CardContent>
         </Card>
       </div>
-
-      <CubeXWebhookUsageGuide />
 
       <Card>
         <CardHeader>
@@ -1222,171 +1001,6 @@ export default function GlobalIntegrationsPage() {
           </div>
         </CardContent>
       </Card>
-
-      {isInternal ? (
-        <Card>
-          <CardHeader>
-            <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
-              <div>
-                <CardTitle className="text-base">Internal Delivery Logs</CardTitle>
-                <CardDescription>
-                  Operational delivery records for the selected organization
-                  {selectedDestinationId !== "new" ? " and destination" : ""}. These are delivery attempts, not
-                  configuration audit logs.
-                </CardDescription>
-              </div>
-              <Button
-                variant="outline"
-                size="sm"
-                className="min-w-[150px] bg-transparent"
-                onClick={() => void handleRefreshInternalLogs()}
-                disabled={selectedOrgId == null || isRefreshingInternalLogs}
-              >
-                {isRefreshingInternalLogs ? (
-                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                ) : (
-                  <RefreshCw className="mr-2 h-4 w-4" />
-                )}
-                {isRefreshingInternalLogs ? "Refreshing..." : "Refresh Internal"}
-              </Button>
-            </div>
-          </CardHeader>
-          <CardContent>
-            <div className="mb-3 text-xs text-muted-foreground">
-              Showing {internalDeliveryLogs.length} of {internalDeliveryLogsTotal} delivery log
-              {internalDeliveryLogsTotal === 1 ? "" : "s"}.
-            </div>
-            <div className="rounded-lg border border-border bg-card/60">
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Destination</TableHead>
-                    <TableHead>Event</TableHead>
-                    <TableHead>Status</TableHead>
-                    <TableHead>HTTP</TableHead>
-                    <TableHead>Attempts</TableHead>
-                    <TableHead>Subject</TableHead>
-                    <TableHead>Enqueued</TableHead>
-                    <TableHead>Completed</TableHead>
-                    <TableHead>Error</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {internalDeliveryLogs.length === 0 ? (
-                    <TableRow>
-                      <TableCell colSpan={9} className="py-6 text-center text-sm text-muted-foreground">
-                        No internal delivery logs found for this scope.
-                      </TableCell>
-                    </TableRow>
-                  ) : (
-                    internalDeliveryLogs.map((log) => (
-                      <TableRow key={log.id} className="text-sm">
-                        <TableCell className="max-w-[180px] truncate font-medium">
-                          {log.destinationName || log.destinationId}
-                        </TableCell>
-                        <TableCell>
-                          <code className="rounded bg-muted px-2 py-1 text-xs text-muted-foreground">{log.eventKey}</code>
-                        </TableCell>
-                        <TableCell>
-                          <Badge variant="outline" className={getStatusBadgeClass(log.status)}>
-                            {log.status}
-                          </Badge>
-                        </TableCell>
-                        <TableCell className="text-muted-foreground">{log.lastHttpStatus ?? "-"}</TableCell>
-                        <TableCell>{log.attemptCount}</TableCell>
-                        <TableCell className="max-w-[160px] truncate text-muted-foreground">
-                          {log.subjectType ? `${log.subjectType}: ${log.subjectId ?? "-"}` : "-"}
-                        </TableCell>
-                        <TableCell className="text-muted-foreground">{formatDateTime(log.enqueuedAt ?? log.createdAt)}</TableCell>
-                        <TableCell className="text-muted-foreground">{formatDateTime(log.completedAt)}</TableCell>
-                        <TableCell className="max-w-[240px] truncate text-muted-foreground">{log.lastError || "-"}</TableCell>
-                      </TableRow>
-                    ))
-                  )}
-                </TableBody>
-              </Table>
-            </div>
-          </CardContent>
-        </Card>
-      ) : null}
-
-      {isInternal ? (
-        <Card>
-          <CardHeader>
-            <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
-              <div>
-                <CardTitle className="text-base">Webhook Audit Logs</CardTitle>
-                <CardDescription>
-                  Internal configuration history for webhook create, update, delete, and test actions.
-                </CardDescription>
-              </div>
-              <Button
-                variant="outline"
-                size="sm"
-                className="min-w-[140px] bg-transparent"
-                onClick={() => void handleRefreshAuditLogs()}
-                disabled={isRefreshingAuditLogs}
-              >
-                {isRefreshingAuditLogs ? (
-                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                ) : (
-                  <RefreshCw className="mr-2 h-4 w-4" />
-                )}
-                {isRefreshingAuditLogs ? "Refreshing..." : "Refresh Audit"}
-              </Button>
-            </div>
-          </CardHeader>
-          <CardContent>
-            <div className="mb-3 text-xs text-muted-foreground">
-              Showing {auditLogs.length} of {auditLogsTotal} audit log{auditLogsTotal === 1 ? "" : "s"}.
-            </div>
-            <div className="rounded-lg border border-border bg-card/60">
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Action</TableHead>
-                    <TableHead>User</TableHead>
-                    <TableHead>Status</TableHead>
-                    <TableHead>When</TableHead>
-                    <TableHead>Target</TableHead>
-                    <TableHead>Details</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {auditLogs.length === 0 ? (
-                    <TableRow>
-                      <TableCell colSpan={6} className="py-6 text-center text-sm text-muted-foreground">
-                        No webhook audit logs found.
-                      </TableCell>
-                    </TableRow>
-                  ) : (
-                    auditLogs.map((log) => (
-                      <TableRow key={`${log.action}-${log.id}`} className="text-sm">
-                        <TableCell>
-                          <Badge variant="outline" className="border-primary/30 bg-primary/10 text-primary">
-                            {getAuditActionLabel(log.action)}
-                          </Badge>
-                        </TableCell>
-                        <TableCell className="max-w-[190px] truncate text-muted-foreground">{getAuditActor(log)}</TableCell>
-                        <TableCell>
-                          <Badge variant="outline" className={getStatusBadgeClass(log.status)}>
-                            {log.status}
-                          </Badge>
-                        </TableCell>
-                        <TableCell className="text-muted-foreground">{formatDateTime(log.timestamp)}</TableCell>
-                        <TableCell className="max-w-[220px] truncate text-muted-foreground">{log.target || "-"}</TableCell>
-                        <TableCell className="max-w-[320px] truncate text-muted-foreground">
-                          {formatAuditMetadata(log)}
-                        </TableCell>
-                      </TableRow>
-                    ))
-                  )}
-                </TableBody>
-              </Table>
-            </div>
-          </CardContent>
-        </Card>
-      ) : null}
 
       <AlertDialog open={isDeleteDialogOpen} onOpenChange={setIsDeleteDialogOpen}>
         <AlertDialogContent>

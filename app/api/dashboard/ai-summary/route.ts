@@ -1,49 +1,40 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { API_CONFIG } from '@/lib/api-config'
+import { generateBrandProtectionSummary } from '@/lib/ai/generate-brand-protection-summary'
 
 /**
- * POST /api/dashboard/ai-summary
- * Proxies to drp-be POST /cubex/dashboard/ai-summary (OpenAI runs on drp-be).
+ * API Route for generating AI-powered Brand Protection Summary for dashboard
  */
-export const dynamic = 'force-dynamic'
-
 export async function POST(request: NextRequest) {
-  const drpBase = API_CONFIG.baseURL.replace(/\/$/, '')
-  const target = `${drpBase}/cubex/dashboard/ai-summary`
-
-  const auth = request.headers.get('authorization')
-  const headers: Record<string, string> = {
-    'Content-Type': 'application/json',
-    Accept: 'application/json',
-  }
-  if (auth) headers['Authorization'] = auth
-
-  let body: string
   try {
-    body = await request.text()
-  } catch {
-    return NextResponse.json({ error: 'Invalid request body' }, { status: 400 })
-  }
+    const body = await request.json()
+    const { dashboardData, brandName, periodStart, periodEnd } = body
 
-  let res: Response
-  try {
-    res = await fetch(target, {
-      method: 'POST',
-      headers,
-      body: body.length > 0 ? body : undefined,
+    if (!dashboardData) {
+      return NextResponse.json(
+        { error: 'Dashboard data is required' },
+        { status: 400 }
+      )
+    }
+
+    const summary = await generateBrandProtectionSummary({
+      dashboardData,
+      brandName,
+      periodStart,
+      periodEnd,
     })
-  } catch (err) {
-    console.error('[api/dashboard/ai-summary] upstream fetch failed:', target, err)
+
+    return NextResponse.json({ summary })
+  } catch (error: unknown) {
+    if (error instanceof Error && error.message === 'OpenAI API key not configured') {
+      return NextResponse.json(
+        { error: 'OpenAI API key not configured' },
+        { status: 500 }
+      )
+    }
+    console.error('Summary generation error:', error)
     return NextResponse.json(
-      { error: 'Bad gateway: could not reach API service' },
-      { status: 502 },
+      { error: error instanceof Error ? error.message : 'Failed to generate summary' },
+      { status: 500 }
     )
   }
-
-  const contentType = res.headers.get('content-type') || 'application/json'
-  const text = await res.text()
-  return new NextResponse(text, {
-    status: res.status,
-    headers: { 'Content-Type': contentType },
-  })
 }

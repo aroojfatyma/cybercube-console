@@ -332,31 +332,6 @@ const deduplicateCountries = (countries: Country[]): Country[] => {
 // Get all countries sorted alphabetically (deduplicated)
 export const COUNTRIES_SORTED = deduplicateCountries([...COUNTRIES]).sort((a, b) => a.name.localeCompare(b.name))
 
-const COUNTRY_BY_NAME = new Map(
-  COUNTRIES_SORTED.map((country) => [country.name.toLowerCase(), country]),
-)
-
-const COUNTRY_BY_CODE = new Map(
-  COUNTRIES_SORTED.map((country) => [country.code.toLowerCase(), country]),
-)
-
-/** Common API / form aliases → canonical country name in COUNTRIES_SORTED */
-const COUNTRY_NAME_ALIASES: Record<string, string> = {
-  usa: "United States",
-  us: "United States",
-  "united states of america": "United States",
-  uk: "United Kingdom",
-  "great britain": "United Kingdom",
-  uae: "United Arab Emirates",
-  ksa: "Saudi Arabia",
-  "kingdom of saudi arabia": "Saudi Arabia",
-  "south korea": "South Korea",
-  "north korea": "North Korea",
-  "czechia": "Czech Republic",
-  "ivory coast": "Ivory Coast",
-  "cote d'ivoire": "Ivory Coast",
-}
-
 // Get all unique regions
 export const ALL_REGIONS = Array.from(new Set(COUNTRIES.map(c => c.region))).sort()
 
@@ -374,46 +349,4 @@ export function getCountriesBySubRegion(subRegion: string): Country[] {
 
 export function getSubRegionsByRegion(region: string): string[] {
   return Array.from(new Set(COUNTRIES.filter(c => c.region === region).map(c => c.subRegion))).sort()
-}
-
-export function getCountryByName(name: string): Country | undefined {
-  const key = name.trim().toLowerCase()
-  if (!key) return undefined
-  const alias = COUNTRY_NAME_ALIASES[key]
-  if (alias) return COUNTRY_BY_NAME.get(alias.toLowerCase())
-  if (key.length === 2) return COUNTRY_BY_CODE.get(key)
-  return COUNTRY_BY_NAME.get(key)
-}
-
-/** Emoji flag (legacy / fallback) */
-export function getCountryFlag(name: string): string | null {
-  return getCountryByName(name)?.flag ?? null
-}
-
-/** ISO 3166-1 alpha-2 code for flag images */
-export function getCountryCode(name: string): string | null {
-  return getCountryByName(name)?.code ?? null
-}
-
-const FLAG_ICONS_CDN =
-  "https://cdn.jsdelivr.net/gh/lipis/flag-icons@7.2.3/flags/4x3"
-
-function resolveCountryCode(name: string, code?: string): string | null {
-  const fromProp = code?.trim()
-  if (fromProp && fromProp.length === 2) return fromProp.toUpperCase()
-  return getCountryCode(name)
-}
-
-/** Rectangular flag SVG (jsDelivr / lipis flag-icons) */
-export function getCountryFlagImageUrl(name: string, code?: string): string | null {
-  const resolved = resolveCountryCode(name, code)
-  if (!resolved) return null
-  return `${FLAG_ICONS_CDN}/${resolved.toLowerCase()}.svg`
-}
-
-/** PNG fallback when SVG cannot load */
-export function getCountryFlagPngUrl(name: string, width = 40, code?: string): string | null {
-  const resolved = resolveCountryCode(name, code)
-  if (!resolved) return null
-  return `https://flagcdn.com/w${width}/${resolved.toLowerCase()}.png`
 }

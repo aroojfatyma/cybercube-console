@@ -5,6 +5,7 @@ import Image from "next/image"
 import { Card, CardContent } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
+import { Badge } from "@/components/ui/badge"
 import {
   Select,
   SelectContent,
@@ -12,18 +13,10 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select"
-import { Calendar, Globe, Loader2, RefreshCw, Search, X } from "lucide-react"
+import { Filter, Calendar, Globe, Loader2, RefreshCw, Search } from "lucide-react"
 import ArticlePanel from "@/components/news/article-panel"
 import { CubeIntelPageHeader } from "@/components/cubeintel-page-header"
 import { NEWS_PLACEHOLDER_IMAGE_ROUTE } from "@/lib/news-placeholder-image"
-import { usePermissions } from "@/hooks/use-permissions"
-import {
-  NewsAiTagBadges,
-  formatTechnologyTags,
-  formatTtpTags,
-  getCompactNewsTagBadges,
-  type NewsAiTags,
-} from "@/components/news/news-ai-tags"
 import { format } from "date-fns"
 
 interface NewsItem {
@@ -36,8 +29,13 @@ interface NewsItem {
   image?: string
   source: string
   guid?: string
-  aiTags?: NewsAiTags
-  aiTaggingStatus?: string
+  threatActor?: string
+  category?: string
+  vendor?: string
+  technology?: string
+  country?: string
+  sector?: string
+  ttps?: string
 }
 
 const PLACEHOLDER_IMAGE = NEWS_PLACEHOLDER_IMAGE_ROUTE
@@ -45,130 +43,29 @@ const PLACEHOLDER_IMAGE = NEWS_PLACEHOLDER_IMAGE_ROUTE
 const NEWS_FEED_STORAGE_KEY = "cubeintel-news-feed"
 const NEWS_FEED_STORAGE_TTL_MS = 5 * 60 * 1000 // 5 minutes
 
-type NewsSyncResponse = {
-  rss?: {
-    total?: number
-    sources?: number
-    failed?: number
-  }
-  persistence?: {
-    attempted?: number
-    inserted?: number
-    updated?: number
-    upserted?: number
-    skipped?: number
-    insertedArticleIds?: string[]
-  } | null
-  tagging?: {
-    requested?: number
-    processed?: number
-    tagged?: number
-    failed?: number
-    articles?: Array<{
-      id: string
-      status: "pending" | "tagged" | "failed"
-    }>
-  } | null
-  error?: string
-}
-
-function getAuthHeaders(): HeadersInit {
-  const token = localStorage.getItem("cybercube_token") || localStorage.getItem("cyber_cube_auth_token")
-
+function addMetadata(item: NewsItem): NewsItem {
   return {
-    "Content-Type": "application/json",
-    Accept: "application/json",
-    ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    ...item,
+    threatActor: item.title.toLowerCase().includes("apt") ? "APT Group" : "N/A",
+    category: item.title.toLowerCase().includes("ransomware")
+      ? "Ransomware"
+      : item.title.toLowerCase().includes("breach")
+        ? "Breach"
+        : item.title.toLowerCase().includes("vulnerability")
+          ? "Vulnerability"
+          : "N/A",
+    vendor: "N/A",
+    technology: "N/A",
+    country: "N/A",
+    sector: "N/A",
+    ttps: "N/A",
   }
-}
-
-function getRemainingInsertedArticleIds(data: NewsSyncResponse): string[] {
-  const insertedArticleIds = data.persistence?.insertedArticleIds || []
-  const processedArticleIds = new Set(
-    (data.tagging?.articles || [])
-      .filter((article) => article.status === "tagged" || article.status === "failed")
-      .map((article) => article.id),
-  )
-
-  return insertedArticleIds.filter((id) => !processedArticleIds.has(id))
-}
-
-function formatNewsSyncMessage(data: NewsSyncResponse, remainingNewArticles = 0): string {
-  const fetched = data.rss?.total ?? 0
-  const sourceFailures = data.rss?.failed ?? 0
-  const inserted = data.persistence?.inserted ?? 0
-  const updated = data.persistence?.updated ?? 0
-  const processed = data.tagging?.processed ?? 0
-  const tagged = data.tagging?.tagged ?? 0
-  const failed = data.tagging?.failed ?? 0
-
-  const parts = [
-    `Fetched ${fetched} RSS articles`,
-    `${inserted} new`,
-    `${updated} updated`,
-    processed > 0
-      ? `tagged ${tagged}/${processed}${failed > 0 ? `, ${failed} failed` : ""}`
-      : inserted > 0
-        ? "no new articles needed tagging"
-        : "no new articles to tag",
-  ]
-
-  if (remainingNewArticles > 0) {
-    parts.push(`${remainingNewArticles} new left to tag`)
-  }
-
-  if (sourceFailures > 0) {
-    parts.push(`${sourceFailures} source${sourceFailures === 1 ? "" : "s"} failed`)
-  }
-
-  return parts.join(" • ")
-}
-
-function uniqueSorted(values: string[]): string[] {
-  return Array.from(new Set(values.map((value) => value.trim()).filter(Boolean))).sort((a, b) =>
-    a.localeCompare(b),
-  )
-}
-
-function tagValues(items: NewsItem[], getValues: (item: NewsItem) => string[] | undefined): string[] {
-  return uniqueSorted(items.flatMap((item) => getValues(item) || []))
-}
-
-function includesTag(values: string[] | undefined, selected: string): boolean {
-  return selected === "all" || Boolean(values?.includes(selected))
-}
-
-function getCategoryAccentClass(item: NewsItem): string {
-  const category = item.aiTags?.categories?.[0]?.toLowerCase() || ""
-
-  if (category.includes("vulnerability") || category.includes("exploit")) {
-    return "border-l-4 border-l-amber-500"
-  }
-  if (category.includes("data breach") || category.includes("credential")) {
-    return "border-l-4 border-l-red-500"
-  }
-  if (category.includes("malware") || category.includes("ransomware")) {
-    return "border-l-4 border-l-orange-500"
-  }
-  if (category.includes("phishing") || category.includes("fraud")) {
-    return "border-l-4 border-l-blue-500"
-  }
-  if (category.includes("apt") || category.includes("nation-state")) {
-    return "border-l-4 border-l-purple-500"
-  }
-
-  return "border-l-4 border-l-primary/60"
 }
 
 export default function NewsIntelligencePage() {
-  const { isInternal } = usePermissions()
   const [newsItems, setNewsItems] = useState<NewsItem[]>([])
   const [selectedArticle, setSelectedArticle] = useState<NewsItem | null>(null)
   const [loading, setLoading] = useState(true)
-  const [syncingNews, setSyncingNews] = useState(false)
-  const [taggingNewArticles, setTaggingNewArticles] = useState(false)
-  const [syncMessage, setSyncMessage] = useState<string | null>(null)
-  const [pendingInsertedArticleIds, setPendingInsertedArticleIds] = useState<string[]>([])
   const [page, setPage] = useState(1)
   const itemsPerPage = 10
 
@@ -177,15 +74,12 @@ export default function NewsIntelligencePage() {
   const [debouncedSearchQuery, setDebouncedSearchQuery] = useState("")
   const [selectedThreatActor, setSelectedThreatActor] = useState<string>("all")
   const [selectedCategory, setSelectedCategory] = useState<string>("all")
+  const [selectedVendor, setSelectedVendor] = useState<string>("all")
   const [selectedTechnology, setSelectedTechnology] = useState<string>("all")
   const [selectedCountry, setSelectedCountry] = useState<string>("all")
   const [selectedSector, setSelectedSector] = useState<string>("all")
   const [selectedSource, setSelectedSource] = useState<string>("all")
   const [selectedTTPs, setSelectedTTPs] = useState<string>("all")
-  const [selectedMalware, setSelectedMalware] = useState<string>("all")
-  const [selectedTool, setSelectedTool] = useState<string>("all")
-  const [selectedCve, setSelectedCve] = useState<string>("all")
-  const [selectedOrganization, setSelectedOrganization] = useState<string>("all")
 
   const fetchingRef = useRef(false)
 
@@ -211,12 +105,12 @@ export default function NewsIntelligencePage() {
       }
       const data = await response.json()
       if (data.news) {
-        const news = data.news as NewsItem[]
-        setNewsItems(news)
+        const newsWithMetadata = data.news.map((item: NewsItem) => addMetadata(item))
+        setNewsItems(newsWithMetadata)
         try {
           sessionStorage.setItem(
             NEWS_FEED_STORAGE_KEY,
-            JSON.stringify({ data: { news }, ts: Date.now() })
+            JSON.stringify({ data: { news: newsWithMetadata }, ts: Date.now() })
           )
         } catch {
           // ignore storage quota / private mode
@@ -233,91 +127,6 @@ export default function NewsIntelligencePage() {
     }
   }, [])
 
-  const syncNews = useCallback(async () => {
-    if (syncingNews) return
-
-    setSyncingNews(true)
-    setPendingInsertedArticleIds([])
-    setSyncMessage("Sync started: fetching RSS, saving new articles, then tagging new articles...")
-
-    try {
-      const response = await fetch("/api/internal/cubeintel/news/ingest", {
-        method: "POST",
-        headers: getAuthHeaders(),
-        body: JSON.stringify({
-          tagAfterIngest: true,
-          tagInsertedOnly: true,
-          tagLimit: 10,
-          maxAgeDays: 7,
-        }),
-      })
-
-      const data = (await response.json().catch(() => ({}))) as NewsSyncResponse
-      if (!response.ok) {
-        throw new Error(data.error || `News sync failed with status ${response.status}`)
-      }
-
-      setSyncMessage("Sync completed. Refreshing visible tagged articles...")
-      await fetchNews(true)
-      const remainingInsertedArticleIds = getRemainingInsertedArticleIds(data)
-      setPendingInsertedArticleIds(remainingInsertedArticleIds)
-      setSyncMessage(formatNewsSyncMessage(data, remainingInsertedArticleIds.length))
-    } catch (error) {
-      const message = error instanceof Error ? error.message : "News sync failed"
-      console.error("Error syncing news:", error)
-      setSyncMessage(message)
-    } finally {
-      setSyncingNews(false)
-    }
-  }, [fetchNews, syncingNews])
-
-  const tagNextNewArticleBatch = useCallback(async () => {
-    if (taggingNewArticles || pendingInsertedArticleIds.length === 0) return
-
-    setTaggingNewArticles(true)
-    setSyncMessage(`Tagging next ${Math.min(10, pendingInsertedArticleIds.length)} new articles...`)
-
-    try {
-      const idsToTag = pendingInsertedArticleIds.slice(0, 10)
-      const response = await fetch("/api/internal/cubeintel/news/tag-pending", {
-        method: "POST",
-        headers: getAuthHeaders(),
-        body: JSON.stringify({
-          ids: idsToTag,
-          limit: idsToTag.length,
-        }),
-      })
-
-      const data = (await response.json().catch(() => ({}))) as NonNullable<NewsSyncResponse["tagging"]> & {
-        error?: string
-      }
-      if (!response.ok) {
-        throw new Error(data.error || `News tagging failed with status ${response.status}`)
-      }
-
-      const processedIds = new Set(
-        (data.articles || [])
-          .filter((article) => article.status === "tagged" || article.status === "failed")
-          .map((article) => article.id),
-      )
-      const remainingIds = pendingInsertedArticleIds.filter((id) => !processedIds.has(id))
-
-      await fetchNews(true)
-      setPendingInsertedArticleIds(remainingIds)
-      setSyncMessage(
-        `Tagged ${data.tagged ?? 0}/${data.processed ?? 0} new articles${
-          data.failed ? `, ${data.failed} failed` : ""
-        }${remainingIds.length > 0 ? ` • ${remainingIds.length} new left to tag` : ""}`,
-      )
-    } catch (error) {
-      const message = error instanceof Error ? error.message : "News tagging failed"
-      console.error("Error tagging new articles:", error)
-      setSyncMessage(message)
-    } finally {
-      setTaggingNewArticles(false)
-    }
-  }, [fetchNews, pendingInsertedArticleIds, taggingNewArticles])
-
   useEffect(() => {
     let fromCache = false
     try {
@@ -325,67 +134,50 @@ export default function NewsIntelligencePage() {
       if (raw) {
         const parsed = JSON.parse(raw) as { data: { news: NewsItem[] }; ts: number }
         if (parsed?.data?.news && Array.isArray(parsed.data.news) && Date.now() - (parsed.ts || 0) < NEWS_FEED_STORAGE_TTL_MS) {
-          window.setTimeout(() => {
-            setNewsItems(parsed.data.news)
-            setLoading(false)
-          }, 0)
+          setNewsItems(parsed.data.news.map((item: NewsItem) => addMetadata(item)))
+          setLoading(false)
           fromCache = true
         }
       }
     } catch {
       // ignore
     }
-    const initialFetch = window.setTimeout(() => fetchNews(fromCache), 0)
+    fetchNews(fromCache)
     const interval = setInterval(() => fetchNews(true), 10 * 60 * 1000)
-    return () => {
-      clearTimeout(initialFetch)
-      clearInterval(interval)
-    }
+    return () => clearInterval(interval)
   }, [fetchNews])
 
   // Memoize unique values for filters
   const uniqueThreatActors = useMemo(() => 
-    tagValues(newsItems, (item) => item.aiTags?.threat_actors),
+    Array.from(new Set(newsItems.map((item) => item.threatActor).filter((v): v is string => Boolean(v) && v !== "N/A"))),
     [newsItems]
   )
   const uniqueCategories = useMemo(() => 
-    tagValues(newsItems, (item) => item.aiTags?.categories),
+    Array.from(new Set(newsItems.map((item) => item.category).filter((v): v is string => Boolean(v) && v !== "N/A"))),
+    [newsItems]
+  )
+  const uniqueVendors = useMemo(() => 
+    Array.from(new Set(newsItems.map((item) => item.vendor).filter((v): v is string => Boolean(v) && v !== "N/A"))),
     [newsItems]
   )
   const uniqueTechnologies = useMemo(() => 
-    tagValues(newsItems, (item) => formatTechnologyTags(item.aiTags)),
+    Array.from(new Set(newsItems.map((item) => item.technology).filter((v): v is string => Boolean(v) && v !== "N/A"))),
     [newsItems]
   )
   const uniqueCountries = useMemo(() => 
-    tagValues(newsItems, (item) => item.aiTags?.countries),
+    Array.from(new Set(newsItems.map((item) => item.country).filter((v): v is string => Boolean(v) && v !== "N/A"))),
     [newsItems]
   )
   const uniqueSectors = useMemo(() => 
-    tagValues(newsItems, (item) => item.aiTags?.sectors),
+    Array.from(new Set(newsItems.map((item) => item.sector).filter((v): v is string => Boolean(v) && v !== "N/A"))),
     [newsItems]
   )
   const uniqueSources = useMemo(() => 
-    uniqueSorted(newsItems.map((item) => item.source).filter(Boolean)),
+    Array.from(new Set(newsItems.map((item) => item.source).filter((v): v is string => Boolean(v)))),
     [newsItems]
   )
   const uniqueTTPs = useMemo(() => 
-    tagValues(newsItems, (item) => formatTtpTags(item.aiTags)),
-    [newsItems]
-  )
-  const uniqueMalware = useMemo(() =>
-    tagValues(newsItems, (item) => item.aiTags?.malware),
-    [newsItems]
-  )
-  const uniqueTools = useMemo(() =>
-    tagValues(newsItems, (item) => item.aiTags?.tools),
-    [newsItems]
-  )
-  const uniqueCves = useMemo(() =>
-    tagValues(newsItems, (item) => item.aiTags?.cves),
-    [newsItems]
-  )
-  const uniqueOrganizations = useMemo(() =>
-    tagValues(newsItems, (item) => item.aiTags?.organizations),
+    Array.from(new Set(newsItems.map((item) => item.ttps).filter((v): v is string => Boolean(v) && v !== "N/A"))),
     [newsItems]
   )
 
@@ -403,25 +195,44 @@ export default function NewsIntelligencePage() {
       )
     }
 
-    filtered = filtered.filter((item) => {
-      const tags = item.aiTags
-      return (
-        includesTag(tags?.threat_actors, selectedThreatActor) &&
-        includesTag(tags?.categories, selectedCategory) &&
-        includesTag(formatTechnologyTags(tags), selectedTechnology) &&
-        includesTag(tags?.countries, selectedCountry) &&
-        includesTag(tags?.sectors, selectedSector) &&
-        includesTag(formatTtpTags(tags), selectedTTPs) &&
-        includesTag(tags?.malware, selectedMalware) &&
-        includesTag(tags?.tools, selectedTool) &&
-        includesTag(tags?.cves, selectedCve) &&
-        includesTag(tags?.organizations, selectedOrganization)
-      )
-    })
+    // Filter by threat actor
+    if (selectedThreatActor !== "all") {
+      filtered = filtered.filter((item) => item.threatActor === selectedThreatActor)
+    }
+
+    // Filter by category
+    if (selectedCategory !== "all") {
+      filtered = filtered.filter((item) => item.category === selectedCategory)
+    }
+
+    // Filter by vendor
+    if (selectedVendor !== "all") {
+      filtered = filtered.filter((item) => item.vendor === selectedVendor)
+    }
+
+    // Filter by technology
+    if (selectedTechnology !== "all") {
+      filtered = filtered.filter((item) => item.technology === selectedTechnology)
+    }
+
+    // Filter by country
+    if (selectedCountry !== "all") {
+      filtered = filtered.filter((item) => item.country === selectedCountry)
+    }
+
+    // Filter by sector
+    if (selectedSector !== "all") {
+      filtered = filtered.filter((item) => item.sector === selectedSector)
+    }
 
     // Filter by source
     if (selectedSource !== "all") {
       filtered = filtered.filter((item) => item.source === selectedSource)
+    }
+
+    // Filter by TTPs
+    if (selectedTTPs !== "all") {
+      filtered = filtered.filter((item) => item.ttps === selectedTTPs)
     }
 
     return filtered
@@ -430,15 +241,12 @@ export default function NewsIntelligencePage() {
     debouncedSearchQuery,
     selectedThreatActor,
     selectedCategory,
+    selectedVendor,
     selectedTechnology,
     selectedCountry,
     selectedSector,
     selectedSource,
     selectedTTPs,
-    selectedMalware,
-    selectedTool,
-    selectedCve,
-    selectedOrganization,
   ])
 
   // Paginated results
@@ -480,56 +288,25 @@ export default function NewsIntelligencePage() {
             className="pl-10 w-full"
           />
         </div>
-        {isInternal ? (
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={syncNews}
-            disabled={loading || syncingNews}
-          >
-            {loading || syncingNews ? (
-              <Loader2 className="w-4 h-4 mr-2 animate-spin" />
-            ) : (
-              <RefreshCw className="w-4 h-4 mr-2" />
-            )}
-            Sync News
-          </Button>
-        ) : null}
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={fetchNews}
+          disabled={loading}
+        >
+          {loading ? (
+            <Loader2 className="w-4 h-4 mr-2 animate-spin" />
+          ) : (
+            <RefreshCw className="w-4 h-4 mr-2" />
+          )}
+          Refresh
+        </Button>
       </div>
-
-      {isInternal && syncMessage ? (
-        <div className="flex flex-wrap items-center gap-2 rounded-md border border-border bg-card/60 px-3 py-2 text-xs text-muted-foreground">
-          <span className="mr-auto">{syncMessage}</span>
-          {pendingInsertedArticleIds.length > 0 ? (
-            <Button
-              variant="outline"
-              size="sm"
-              className="h-7 text-xs"
-              onClick={tagNextNewArticleBatch}
-              disabled={taggingNewArticles || syncingNews}
-            >
-              {taggingNewArticles ? (
-                <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
-              ) : null}
-              Tag next {Math.min(10, pendingInsertedArticleIds.length)}
-            </Button>
-          ) : null}
-          <Button
-            variant="ghost"
-            size="sm"
-            className="h-7 w-7 p-0"
-            onClick={() => setSyncMessage(null)}
-            aria-label="Dismiss sync status"
-          >
-            <X className="h-3.5 w-3.5" />
-          </Button>
-        </div>
-      ) : null}
 
       {/* Filter Bar - full column width */}
       <Card className="border-border">
         <CardContent className="p-4 space-y-4">
-          <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6 gap-4 w-full">
+          <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-8 gap-4 w-full">
             <Select value={selectedThreatActor} onValueChange={setSelectedThreatActor}>
               <SelectTrigger className="w-full text-xs">
                 <SelectValue placeholder="Threat Actor" />
@@ -553,6 +330,20 @@ export default function NewsIntelligencePage() {
                 {uniqueCategories.map((cat) => (
                   <SelectItem key={cat} value={cat}>
                     {cat}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+
+            <Select value={selectedVendor} onValueChange={setSelectedVendor}>
+              <SelectTrigger className="w-full text-xs">
+                <SelectValue placeholder="Vendor" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All Vendors</SelectItem>
+                {uniqueVendors.map((vendor) => (
+                  <SelectItem key={vendor} value={vendor}>
+                    {vendor}
                   </SelectItem>
                 ))}
               </SelectContent>
@@ -627,62 +418,6 @@ export default function NewsIntelligencePage() {
                 ))}
               </SelectContent>
             </Select>
-
-            <Select value={selectedMalware} onValueChange={setSelectedMalware}>
-              <SelectTrigger className="w-full text-xs">
-                <SelectValue placeholder="Malware" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">All Malware</SelectItem>
-                {uniqueMalware.map((malware) => (
-                  <SelectItem key={malware} value={malware}>
-                    {malware}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-
-            <Select value={selectedTool} onValueChange={setSelectedTool}>
-              <SelectTrigger className="w-full text-xs">
-                <SelectValue placeholder="Tool" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">All Tools</SelectItem>
-                {uniqueTools.map((tool) => (
-                  <SelectItem key={tool} value={tool}>
-                    {tool}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-
-            <Select value={selectedCve} onValueChange={setSelectedCve}>
-              <SelectTrigger className="w-full text-xs">
-                <SelectValue placeholder="CVE" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">All CVEs</SelectItem>
-                {uniqueCves.map((cve) => (
-                  <SelectItem key={cve} value={cve}>
-                    {cve}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-
-            <Select value={selectedOrganization} onValueChange={setSelectedOrganization}>
-              <SelectTrigger className="w-full text-xs">
-                <SelectValue placeholder="Organization" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">All Organizations</SelectItem>
-                {uniqueOrganizations.map((organization) => (
-                  <SelectItem key={organization} value={organization}>
-                    {organization}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
           </div>
         </CardContent>
       </Card>
@@ -697,14 +432,14 @@ export default function NewsIntelligencePage() {
           {paginatedNews.map((item) => (
             <Card
               key={item.id}
-              className={`${getCategoryAccentClass(item)} hover:border-primary/50 transition-colors cursor-pointer bg-card/80`}
+              className="hover:border-primary/50 transition-colors cursor-pointer"
               onClick={() => setSelectedArticle(item)}
               onMouseEnter={() => prefetchArticleContent(item.link)}
             >
-              <CardContent className="px-2.5 pt-1 pb-0.5 sm:px-3 sm:pt-1.5 sm:pb-1">
-                <div className="flex gap-3 sm:gap-4">
+              <CardContent className="p-4">
+                <div className="flex gap-4">
                   {/* Image */}
-                  <div className="flex-shrink-0 w-32 h-24 sm:w-40 sm:h-28 relative rounded-lg overflow-hidden bg-muted ring-1 ring-border">
+                  <div className="flex-shrink-0 w-32 h-24 relative rounded-lg overflow-hidden bg-muted">
                     <Image
                       src={item.image || PLACEHOLDER_IMAGE}
                       alt={item.title}
@@ -720,7 +455,7 @@ export default function NewsIntelligencePage() {
 
                   {/* Content */}
                   <div className="flex-1 min-w-0">
-                    <div className="flex items-start justify-between gap-3 mb-1">
+                    <div className="flex items-start justify-between mb-2">
                       <div className="flex items-center gap-2 flex-1 min-w-0">
                         <Globe className="w-4 h-4 text-primary flex-shrink-0" />
                         <span className="text-xs text-muted-foreground truncate">{item.source}</span>
@@ -731,30 +466,23 @@ export default function NewsIntelligencePage() {
                         </div>
                       </div>
                     </div>
-                    <h3 className="text-base font-semibold mb-1 line-clamp-2">{item.title}</h3>
-                    <p className="text-muted-foreground text-sm line-clamp-1 mb-2 max-w-5xl">
+                    <h3 className="text-base font-semibold mb-2 line-clamp-2">{item.title}</h3>
+                    <p className="text-muted-foreground text-sm line-clamp-2 mb-3">
                       {/* Ensure contentSnippet is displayed as plain text, stripping any HTML */}
                       {item.contentSnippet
                         ? item.contentSnippet.replace(/<[^>]*>/g, "").replace(/&[^;]+;/g, " ").trim()
                         : "No description available"}
                     </p>
-                    <NewsAiTagBadges
-                      labels={getCompactNewsTagBadges(item.aiTags)}
-                      className="mb-2"
-                    />
-                    <div className="flex items-center gap-3">
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        className="h-7 cursor-pointer rounded-[5px] border-border hover:!border-primary hover:bg-primary/10"
-                        onClick={(e) => {
-                          e.stopPropagation()
-                          setSelectedArticle(item)
-                        }}
-                      >
-                        Read News
-                      </Button>
-                    </div>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={(e) => {
+                        e.stopPropagation()
+                        setSelectedArticle(item)
+                      }}
+                    >
+                      Read News
+                    </Button>
                   </div>
                 </div>
               </CardContent>
