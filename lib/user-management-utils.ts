@@ -1,3 +1,5 @@
+import { parsePhoneNumberFromString } from 'libphonenumber-js'
+
 export type WizardUserDraft = {
   id: string
   fullName: string
@@ -27,6 +29,56 @@ export function parseFullName(fullName: string): { firstname: string; lastname: 
   }
   const single = parts[0] ?? ''
   return { firstname: single, lastname: '' }
+}
+
+/** Prefill phone country + national number from API user fields. */
+export function phoneFieldsFromUser(user: {
+  phone?: string | null
+  phoneCountryCode?: string | null
+  phoneNumber?: string | null
+}): { phoneCountryCode: string; phoneNumber: string } {
+  const code = user.phoneCountryCode?.trim()
+  const national = user.phoneNumber?.trim()
+  if (code) {
+    return {
+      phoneCountryCode: code.startsWith('+') ? code : `+${code}`,
+      phoneNumber: national ?? '',
+    }
+  }
+  const full = user.phone?.trim()
+  if (full) {
+    const parsed = parsePhoneNumberFromString(full)
+    if (parsed) {
+      return {
+        phoneCountryCode: `+${parsed.countryCallingCode}`,
+        phoneNumber: parsed.nationalNumber,
+      }
+    }
+  }
+  return { phoneCountryCode: '+1', phoneNumber: '' }
+}
+
+/** PATCH payload fields for optional phone (clears when national number empty). */
+export function buildPhoneUpdateFields(
+  phoneCountryCode: string,
+  phoneNumber: string,
+): { phoneCountryCode: string | null; phoneNumber: string | null } {
+  const national = phoneNumber.trim()
+  if (!national) {
+    return { phoneCountryCode: null, phoneNumber: null }
+  }
+  const code = phoneCountryCode.trim() || '+1'
+  return {
+    phoneCountryCode: code,
+    phoneNumber: national,
+  }
+}
+
+export function formatPhoneDisplay(phoneCountryCode: string, phoneNumber: string, phone?: string | null): string {
+  if (phoneCountryCode && phoneNumber) {
+    return `${phoneCountryCode} ${phoneNumber}`.trim()
+  }
+  return phone?.trim() || '—'
 }
 
 /** Map API status to display label for tables and profile. */

@@ -29,9 +29,13 @@ import {
   isUserStatusActive,
   isUserStatusInvited,
   matchesStatusFilter,
+  buildPhoneUpdateFields,
+  formatPhoneDisplay,
   parseFullName,
+  phoneFieldsFromUser,
   type WizardUserDraft,
 } from "@/lib/user-management-utils"
+import { PhoneNumberField } from "@/components/phone-country-code-input"
 import { apiClient } from "@/lib/api-client"
 import { extractArrayData, extractDomainsFromRawData } from "@/lib/api-utils"
 import { getOrganizationDomainEntries } from "@/lib/global-settings-organization-domains"
@@ -57,14 +61,98 @@ function socialProfileLabel(type: string): string {
   return type ? type.charAt(0).toUpperCase() + type.slice(1) : type
 }
 
-/** Stable numeric org id for API payloads; NaN/invalid must never enter state (JSON serializes NaN as null). */
+/** Stable numeric org id for scope bindings (uses DB `id`, not string `org_id` UUID). */
 function resolveOrganizationNumericId(org: Record<string, unknown> | null | undefined): number | null {
   if (!org || typeof org !== 'object') return null
-  const raw = org.org_id ?? org.organization_id ?? org.id
+  const candidates = [org.id, org.organizationId, org.organization_id, org.org_id]
+  for (const raw of candidates) {
+    if (raw === null || raw === undefined || raw === '') continue
+    const n = typeof raw === 'number' ? raw : Number(raw)
+    if (Number.isFinite(n) && n > 0) return Math.trunc(n)
+  }
+  return null
+}
+
+function resolveDomainNumericId(domain: Record<string, unknown> | null | undefined): number | null {
+  if (!domain || typeof domain !== 'object') return null
+  const raw = domain.id ?? domain.domain_id
   if (raw === null || raw === undefined || raw === '') return null
   const n = typeof raw === 'number' ? raw : Number(raw)
   if (!Number.isFinite(n) || n <= 0) return null
   return Math.trunc(n)
+}
+
+type ScopeDomainRow = {
+  id?: number
+  domain?: string
+  name?: string
+  org_id?: string | number
+}
+
+function resolveDomainOrgNumericId(domain: ScopeDomainRow): number | null {
+  const raw = domain.org_id
+  if (raw === null || raw === undefined || raw === '') return null
+  const n = typeof raw === 'number' ? raw : Number(raw)
+  if (!Number.isFinite(n) || n <= 0) return null
+  return Math.trunc(n)
+}
+
+function getDomainsForOrganization(domains: ScopeDomainRow[], orgId: number): ScopeDomainRow[] {
+  return domains.filter((d) => resolveDomainOrgNumericId(d) === orgId)
+}
+
+function domainSelectionKeys(domain: ScopeDomainRow): { id: number | null; hostname: string } {
+  const id = resolveDomainNumericId(domain as Record<string, unknown>)
+  const hostname = (domain.domain || domain.name || '').trim().toLowerCase()
+  return { id, hostname }
+}
+
+/** When an org is selected, select all of its domains (at least one when any exist). */
+function syncDomainSelectionForOrg(
+  domains: ScopeDomainRow[],
+  orgId: number,
+  orgSelected: boolean,
+  domainIds: number[],
+  domainHostnames: string[],
+): { domainIds: number[]; domainHostnames: string[] } {
+  const orgDomains = getDomainsForOrganization(domains, orgId)
+  if (!orgSelected) {
+    const removeIds = new Set<number>()
+    const removeHostnames = new Set<string>()
+    for (const d of orgDomains) {
+      const { id, hostname } = domainSelectionKeys(d)
+      if (id != null) removeIds.add(id)
+      if (hostname) removeHostnames.add(hostname)
+    }
+    return {
+      domainIds: domainIds.filter((id) => !removeIds.has(id)),
+      domainHostnames: domainHostnames.filter((h) => !removeHostnames.has(h)),
+    }
+  }
+
+  const ids = [...domainIds]
+  const hostnames = [...domainHostnames]
+  for (const d of orgDomains) {
+    const { id, hostname } = domainSelectionKeys(d)
+    if (id != null) {
+      if (!ids.includes(id)) ids.push(id)
+    } else if (hostname && !hostnames.includes(hostname)) {
+      hostnames.push(hostname)
+    }
+  }
+
+  const hasSelectedForOrg = orgDomains.some((d) => {
+    const { id, hostname } = domainSelectionKeys(d)
+    return (id != null && ids.includes(id)) || (hostname.length > 0 && hostnames.includes(hostname))
+  })
+  if (orgDomains.length > 0 && !hasSelectedForOrg) {
+    const first = orgDomains[0]
+    const { id, hostname } = domainSelectionKeys(first)
+    if (id != null) ids.push(id)
+    else if (hostname) hostnames.push(hostname)
+  }
+
+  return { domainIds: ids, domainHostnames: hostnames }
 }
 
 function normalizeOrganizationIdsList(values: Iterable<unknown>): number[] {
@@ -155,6 +243,12 @@ export default function GlobalUsersPage() {
   const [isSavingEdit, setIsSavingEdit] = useState(false)
   const [isLoadingEditPrefill, setIsLoadingEditPrefill] = useState(false)
   const isEditMode = Boolean(editingUser?.id && isCreateOpen)
+  const [addUsersDialogContainer, setAddUsersDialogContainer] = useState<HTMLElement | null>(null)
+  const bindAddUsersDialogContainer = useCallback((node: HTMLDivElement | null) => {
+    setAddUsersDialogContainer(
+      (node?.closest('[data-slot="dialog-content"]') as HTMLElement | null) ?? node,
+    )
+  }, [])
   const [subscriptions, setSubscriptions] = useState<Subscription[]>([])
   const [isLoadingSubscriptions, setIsLoadingSubscriptions] = useState(false)
   const fetchingSubscriptionsRef = useRef(false)
@@ -356,7 +450,9 @@ export default function GlobalUsersPage() {
   const [internalSubscriptionId, setInternalSubscriptionId] = useState<string | number>("")
 
   const [clientEmail, setClientEmail] = useState("")
-  const [clientPhone, setClientPhone] = useState("")
+  const [internalPhoneCountryCode, setInternalPhoneCountryCode] = useState("+1")
+  const [internalPhoneNumber, setInternalPhoneNumber] = useState("")
+  const [internalPosition, setInternalPosition] = useState("")
   const [clientPhoneCountryCode, setClientPhoneCountryCode] = useState("+1")
   const [clientPhoneNumber, setClientPhoneNumber] = useState("")
   const phoneCountryOptions = useMemo(() => getPhoneCountryOptions(), [])
@@ -372,6 +468,7 @@ export default function GlobalUsersPage() {
   const [scopeOrgSearch, setScopeOrgSearch] = useState("")
   const [selectedOrgIds, setSelectedOrgIds] = useState<number[]>([])
   const [selectedDomainIds, setSelectedDomainIds] = useState<number[]>([])
+  const [selectedDomainHostnames, setSelectedDomainHostnames] = useState<string[]>([])
   const [subscriptionDetails, setSubscriptionDetails] = useState<any>(null)
   const [subscriptionOrgs, setSubscriptionOrgs] = useState<any[]>([])
   const [subscriptionDomains, setSubscriptionDomains] = useState<any[]>([])
@@ -494,14 +591,37 @@ export default function GlobalUsersPage() {
     // Reset scope selections and module access
     setSelectedOrgIds([])
     setSelectedDomainIds([])
+    setSelectedDomainHostnames([])
     setSubscriptionDetails(null)
     setSubscriptionOrgs([])
     setSubscriptionDomains([])
     setModuleBindings({})
     setClientDrafts([createWizardUserDraft("View-Only")])
     setInternalDrafts([createWizardUserDraft("Security Analyst")])
+    setClientEmail("")
+    setClientFullName("")
+    setClientPhoneCountryCode("+1")
+    setClientPhoneNumber("")
+    setClientDesignation("")
+    setInternalEmail("")
+    setInternalName("")
+    setInternalPhoneCountryCode("+1")
+    setInternalPhoneNumber("")
+    setInternalPosition("")
+    setInternalRole("Security Analyst")
+    setInternalSsoOnly(false)
     setIsBulkCreating(false)
   }
+
+  const buildClientSocialProfilesPayload = useCallback((): SocialProfile[] | undefined => {
+    const profiles = clientSocials
+      .filter((s) => s.value.trim())
+      .map((s) => ({
+        type: s.id.startsWith("other") ? s.label.trim().toLowerCase() || "other" : s.id,
+        url: s.value.trim(),
+      }))
+    return profiles.length > 0 ? profiles : undefined
+  }, [clientSocials])
 
   const fetchSubscriptionDetails = useCallback(async (subscriptionId: string | number) => {
     if (!subscriptionId || subscriptionId === 'N/A' || subscriptionId === '') {
@@ -536,7 +656,8 @@ export default function GlobalUsersPage() {
               : []
           let orgs: any[] = rawLinked.map((org: any) => ({
             id: org.id,
-            org_id: org.org_id ?? org.organization_id ?? org.id,
+            org_id: org.org_id,
+            organization_id: org.organization_id ?? org.organizationId,
             name: org.brandName ?? org.brand_name ?? org.name ?? 'Unnamed Organization',
             country: org.country,
             domains: getOrganizationDomainEntries(org),
@@ -546,7 +667,9 @@ export default function GlobalUsersPage() {
             orgs = [
               {
                 id: sub.organization.id,
-                org_id: (sub.organization as any).org_id ?? (sub.organization as any).organization_id ?? sub.organization.id,
+                org_id: (sub.organization as any).org_id,
+                organization_id:
+                  (sub.organization as any).organization_id ?? (sub.organization as any).organizationId,
                 name: sub.organization.brandName ?? (sub.organization as any).brand_name ?? sub.organization.name ?? 'Unnamed Organization',
                 country: sub.organization.country,
                 domains: getOrganizationDomainEntries(sub.organization),
@@ -555,14 +678,23 @@ export default function GlobalUsersPage() {
             ]
           }
           setSubscriptionOrgs(orgs)
-          setSelectedOrgIds(normalizeOrganizationIdsList(orgs.map((o: any) => o.org_id ?? o.organization_id ?? o.id)))
+          setSelectedOrgIds(
+            normalizeOrganizationIdsList(
+              orgs.map((o) => resolveOrganizationNumericId(o as Record<string, unknown>)),
+            ),
+          )
 
-          const flatDomains: Array<{ id: number; domain: string; name: string; org_id?: string | number }> = []
+          const flatDomains: Array<{
+            id?: number
+            domain: string
+            name: string
+            org_id?: string | number
+          }> = []
           for (const org of orgs) {
-            const oid = org.org_id ?? org.organization_id ?? org.id
+            const oid = resolveOrganizationNumericId(org as Record<string, unknown>) ?? org.id
             for (const e of getOrganizationDomainEntries(org)) {
               flatDomains.push({
-                id: e.id != null && e.id > 0 ? e.id : 0,
+                ...(e.id != null && e.id > 0 ? { id: e.id } : {}),
                 domain: e.domain,
                 name: e.domain,
                 org_id: oid,
@@ -572,23 +704,36 @@ export default function GlobalUsersPage() {
           let domainsHydratedFromSubscriptionOrgs = false
           if (flatDomains.length > 0) {
             setSubscriptionDomains(flatDomains)
-            setSelectedDomainIds(flatDomains.map((d) => Number(d.id)).filter((n) => n > 0))
+            setSelectedDomainIds(
+              flatDomains
+                .map((d) => resolveDomainNumericId(d as Record<string, unknown>))
+                .filter((n): n is number => n != null),
+            )
+            setSelectedDomainHostnames(
+              flatDomains
+                .filter((d) => resolveDomainNumericId(d as Record<string, unknown>) == null)
+                .map((d) => d.domain.trim().toLowerCase())
+                .filter(Boolean),
+            )
             domainsHydratedFromSubscriptionOrgs = true
           } else {
             setSubscriptionDomains([])
             setSelectedDomainIds([])
+            setSelectedDomainHostnames([])
           }
 
           if (!domainsHydratedFromSubscriptionOrgs && sub.organization?.rawData) {
             const domainsFromRawData = extractDomainsFromRawData(sub.organization.rawData)
             if (domainsFromRawData.length > 0) {
-              const domains = domainsFromRawData.map((domain: string, idx: number) => ({
-                id: idx,
+              const domains = domainsFromRawData.map((domain: string) => ({
                 domain,
                 name: domain,
               }))
               setSubscriptionDomains(domains)
-              setSelectedDomainIds(domains.map((d, idx) => d.id ?? idx))
+              setSelectedDomainIds([])
+              setSelectedDomainHostnames(
+                domains.map((d) => d.domain.trim().toLowerCase()).filter(Boolean),
+              )
             }
           }
 
@@ -662,6 +807,7 @@ export default function GlobalUsersPage() {
       setSubscriptionDomains([])
       setSelectedOrgIds([])
       setSelectedDomainIds([])
+      setSelectedDomainHostnames([])
       setModuleBindings({})
     }
   }, [userType, clientSubscriptionId, internalSubscriptionId, fetchSubscriptionDetails])
@@ -711,6 +857,14 @@ export default function GlobalUsersPage() {
         if (isInternal) {
           setInternalEmail((user.email as string) ?? '')
           setInternalName(([user.firstname, user.lastname].filter(Boolean).join(' ') || (user.name as string) || (editingUser.name as string)) ?? '')
+          const internalPhone = phoneFieldsFromUser({
+            phone: user.phone as string | null | undefined,
+            phoneCountryCode: user.phoneCountryCode as string | null | undefined,
+            phoneNumber: user.phoneNumber as string | null | undefined,
+          })
+          setInternalPhoneCountryCode(internalPhone.phoneCountryCode)
+          setInternalPhoneNumber(internalPhone.phoneNumber)
+          setInternalPosition((user.position as string) ?? '')
           const rInternal = (user.roleInternal ?? user.role) as string
           setInternalRole(roleInternalToDisplay[rInternal] ?? (rInternal ? roleInternalToDisplay[rInternal.toLowerCase?.()] : 'Security Analyst') ?? 'Security Analyst')
           setInternalSsoOnly(Boolean(user.ssoOnly))
@@ -732,7 +886,14 @@ export default function GlobalUsersPage() {
         } else {
           setClientEmail((user.email as string) ?? '')
           setClientFullName(([user.firstname, user.lastname].filter(Boolean).join(' ') || (user.name as string) || (editingUser.name as string)) ?? '')
-          setClientPhone((user.phone as string) ?? '')
+          const clientPhone = phoneFieldsFromUser({
+            phone: user.phone as string | null | undefined,
+            phoneCountryCode: user.phoneCountryCode as string | null | undefined,
+            phoneNumber: user.phoneNumber as string | null | undefined,
+          })
+          setClientPhoneCountryCode(clientPhone.phoneCountryCode)
+          setClientPhoneNumber(clientPhone.phoneNumber)
+          setClientDesignation((user.position as string) ?? '')
           const subBinding = bindings.find((b) => b.scopeType === 'subscription')
           const roleClient = subBinding?.roleClient as string | undefined
           setClientRole(roleClientToDisplay[roleClient ?? ''] ?? 'View-Only')
@@ -751,11 +912,41 @@ export default function GlobalUsersPage() {
             setSelectedOrgIds([])
             setSelectedDomainIds([])
           }
-          const linkedinEntry = (editingUser as any).linkedin ?? user.linkedin
-          if (linkedinEntry && Array.isArray(clientSocials) && clientSocials.length > 0) {
-            setClientSocials((prev) =>
-              prev.map((item) => (item.id === 'linkedin' ? { ...item, value: String(linkedinEntry ?? '') } : item)),
-            )
+          const apiProfiles = Array.isArray(user.socialProfiles)
+            ? (user.socialProfiles as SocialProfile[])
+            : []
+          const linkedinLegacy = (editingUser as { linkedin?: string }).linkedin ?? (user.linkedin as string | undefined)
+          if (apiProfiles.length > 0 || linkedinLegacy) {
+            setClientSocials((prev) => {
+              const next = prev.map((item) => ({ ...item, value: '' }))
+              const extras: { id: string; label: string; value: string }[] = []
+              const applyProfile = (type: string, url: string) => {
+                const normalized = type.toLowerCase()
+                const known = next.find(
+                  (s) =>
+                    s.id === normalized ||
+                    (normalized === 'x' && s.id === 'twitter') ||
+                    (normalized === 'twitter' && s.id === 'twitter'),
+                )
+                if (known) {
+                  known.value = url
+                } else {
+                  extras.push({
+                    id: `other-${normalized}-${extras.length}`,
+                    label: type,
+                    value: url,
+                  })
+                }
+              }
+              for (const profile of apiProfiles) {
+                if (profile?.url?.trim()) applyProfile(profile.type || 'other', profile.url.trim())
+              }
+              if (linkedinLegacy?.trim()) {
+                const linkedin = next.find((s) => s.id === 'linkedin')
+                if (linkedin && !linkedin.value) linkedin.value = linkedinLegacy.trim()
+              }
+              return [...next, ...extras]
+            })
           }
         }
       } catch (e) {
@@ -978,23 +1169,57 @@ export default function GlobalUsersPage() {
     const orgIdsResolved = normalizeOrganizationIdsList(
       selectedOrgIds.length > 0
         ? selectedOrgIds
-        : subscriptionOrgs.map(
-            (o: Record<string, unknown>) => o.org_id ?? o.organization_id ?? o.id,
+        : subscriptionOrgs.map((o: Record<string, unknown>) =>
+            resolveOrganizationNumericId(o),
           ),
     )
     orgIdsResolved.forEach((orgId) => {
       scopeBindings.push({ scopeType: "organization", scopeId: orgId })
     })
-    const domainIdsForBindings =
-      selectedDomainIds.length > 0
-        ? selectedDomainIds
-        : subscriptionDomains.map((d: Record<string, unknown>) => Number(d.id ?? d.domain_id))
+    let domainIdsForBindings = [...selectedDomainIds]
+    if (domainIdsForBindings.length === 0 && selectedOrgIds.length > 0) {
+      const seen = new Set<number>()
+      for (const orgId of selectedOrgIds) {
+        for (const d of getDomainsForOrganization(subscriptionDomains, orgId)) {
+          const id = resolveDomainNumericId(d as Record<string, unknown>)
+          if (id != null && !seen.has(id)) {
+            seen.add(id)
+            domainIdsForBindings.push(id)
+          }
+        }
+      }
+    }
+    if (domainIdsForBindings.length === 0) {
+      domainIdsForBindings = subscriptionDomains
+        .map((d: Record<string, unknown>) => resolveDomainNumericId(d))
+        .filter((n): n is number => n != null)
+    }
     domainIdsForBindings.forEach((domainId) => {
       const n = Number(domainId)
       if (Number.isFinite(n) && n > 0) scopeBindings.push({ scopeType: "domain", scopeId: n })
     })
     return scopeBindings
   }, [clientSubscriptionId, selectedOrgIds, selectedDomainIds, subscriptionOrgs, subscriptionDomains])
+
+  const handleOrganizationScopeToggle = useCallback(
+    (orgId: number, checked: boolean) => {
+      setSelectedOrgIds((prev) =>
+        checked ? (prev.includes(orgId) ? prev : [...prev, orgId]) : prev.filter((id) => id !== orgId),
+      )
+      setSelectedDomainIds((prevIds) => {
+        const next = syncDomainSelectionForOrg(
+          subscriptionDomains,
+          orgId,
+          checked,
+          prevIds,
+          selectedDomainHostnames,
+        )
+        setSelectedDomainHostnames(next.domainHostnames)
+        return next.domainIds
+      })
+    },
+    [subscriptionDomains, selectedDomainHostnames],
+  )
 
   const buildRequestedModules = useCallback(() => {
     return subscriptionModuleOptions
@@ -1030,14 +1255,31 @@ export default function GlobalUsersPage() {
       toast.error("Subscription is required")
       return
     }
+    if (!clientFullName.trim() || !clientEmail.trim()) {
+      toast.error("Full name and email are required")
+      return
+    }
     const editUserId = typeof editingUser.id === "number" ? editingUser.id : Number(editingUser.id)
     if (Number.isNaN(editUserId) || editUserId <= 0) {
       toast.error("Invalid user")
       return
     }
     const role = CLIENT_ROLE_MAP[clientRole] || "client_view_only"
+    const { firstname, lastname } = parseFullName(clientFullName)
     setIsSavingEdit(true)
     try {
+      const patchRes = await apiClient.patch(`/users/${editUserId}`, {
+        firstname,
+        lastname,
+        email: clientEmail.trim(),
+        ...buildPhoneUpdateFields(clientPhoneCountryCode, clientPhoneNumber),
+        position: clientDesignation.trim() || null,
+        socialProfiles: buildClientSocialProfilesPayload() ?? null,
+      })
+      if (patchRes.error) {
+        toast.error(patchRes.error)
+        return
+      }
       const targetSubId = Number(clientSubscriptionId)
       const bindingsRes = await apiClient.get<Array<{ id: string; scopeType: string; scopeId: number }>>(
         `/users/${editUserId}/bindings`,
@@ -1092,10 +1334,81 @@ export default function GlobalUsersPage() {
     editingUser,
     clientSubscriptionId,
     clientRole,
+    clientFullName,
+    clientEmail,
+    clientPhoneCountryCode,
+    clientPhoneNumber,
+    clientDesignation,
+    buildClientSocialProfilesPayload,
     buildClientScopeBindings,
     invalidateUsersCache,
     fetchUsers,
     fetchSubscriptions,
+    refetchGlobalData,
+  ])
+
+  const saveInternalUserEdit = useCallback(async () => {
+    if (!editingUser?.id) {
+      toast.error("Invalid user")
+      return
+    }
+    if (!internalEmail.trim()) {
+      toast.error("Email is required")
+      return
+    }
+    if (!internalName.trim()) {
+      toast.error("Full name is required")
+      return
+    }
+    const editUserId = typeof editingUser.id === "number" ? editingUser.id : Number(editingUser.id)
+    if (Number.isNaN(editUserId) || editUserId <= 0) {
+      toast.error("Invalid user")
+      return
+    }
+    const roleInternal = INTERNAL_ROLE_MAP[internalRole] || "internal_security_analyst"
+    const { firstname, lastname } = parseFullName(internalName)
+    setIsSavingEdit(true)
+    try {
+      const patchRes = await apiClient.patch(`/users/${editUserId}`, {
+        firstname,
+        lastname,
+        email: internalEmail.trim(),
+        ...buildPhoneUpdateFields(internalPhoneCountryCode, internalPhoneNumber),
+        position: internalPosition.trim() || null,
+        ssoOnly: internalSsoOnly,
+      })
+      if (patchRes.error) {
+        toast.error(patchRes.error)
+        return
+      }
+      const roleRes = await apiClient.put(`/internal/users/${editUserId}/role`, { roleInternal })
+      if (roleRes.error) {
+        toast.error(roleRes.error)
+        return
+      }
+      toast.success("User updated successfully")
+      setIsCreateOpen(false)
+      setEditingUser(null)
+      resetWizard()
+      invalidateUsersCache()
+      fetchUsers()
+      refetchGlobalData()
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : "Failed to update user")
+    } finally {
+      setIsSavingEdit(false)
+    }
+  }, [
+    editingUser,
+    internalEmail,
+    internalName,
+    internalRole,
+    internalPhoneCountryCode,
+    internalPhoneNumber,
+    internalPosition,
+    internalSsoOnly,
+    invalidateUsersCache,
+    fetchUsers,
     refetchGlobalData,
   ])
 
@@ -1597,7 +1910,10 @@ export default function GlobalUsersPage() {
             <DialogTitle>{isEditMode ? "Edit User" : "Add users"}</DialogTitle>
           </DialogHeader>
 
-          <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-4 overflow-x-hidden overflow-y-auto">
+          <div
+            ref={bindAddUsersDialogContainer}
+            className="flex min-h-0 min-w-0 flex-1 flex-col gap-4 overflow-x-hidden overflow-y-auto"
+          >
             {isEditMode && isLoadingEditPrefill ? (
               <div className="flex flex-1 items-center justify-center py-8">
                 <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
@@ -1659,8 +1975,36 @@ export default function GlobalUsersPage() {
                 <CardContent className="space-y-4">
                   {isEditMode ? (
                     <div className="grid gap-3 md:grid-cols-2">
-                      <Input value={internalName} onChange={(event) => setInternalName(event.target.value)} placeholder="Full name" />
-                      <Input value={internalEmail} onChange={(event) => setInternalEmail(event.target.value)} placeholder="Email" />
+                      <div className="space-y-2">
+                        <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                          Full Name <span className="text-destructive">*</span>
+                        </p>
+                        <Input value={internalName} onChange={(event) => setInternalName(event.target.value)} placeholder="Full name" />
+                      </div>
+                      <div className="space-y-2">
+                        <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                          Email <span className="text-destructive">*</span>
+                        </p>
+                        <Input value={internalEmail} onChange={(event) => setInternalEmail(event.target.value)} placeholder="Email" />
+                      </div>
+                      <div className="space-y-2 md:col-span-2">
+                        <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                          Phone Number <span className="text-muted-foreground">(optional)</span>
+                        </p>
+                        <PhoneNumberField
+                          countryCode={internalPhoneCountryCode}
+                          phoneNumber={internalPhoneNumber}
+                          onCountryCodeChange={setInternalPhoneCountryCode}
+                          onPhoneNumberChange={setInternalPhoneNumber}
+                          options={phoneCountryOptions}
+                        />
+                      </div>
+                      <Input
+                        value={internalPosition}
+                        onChange={(event) => setInternalPosition(event.target.value)}
+                        placeholder="Position / job title (optional)"
+                        className="md:col-span-2"
+                      />
                     </div>
                   ) : (
                     <UserDraftRowsEditor
@@ -1761,7 +2105,15 @@ export default function GlobalUsersPage() {
                     <div className="space-y-2 text-muted-foreground">
                       <p>Name: <span className="text-foreground">{internalName || "—"}</span></p>
                       <p>Email: <span className="text-foreground">{internalEmail || "—"}</span></p>
+                      <p>
+                        Phone:{" "}
+                        <span className="text-foreground">
+                          {formatPhoneDisplay(internalPhoneCountryCode, internalPhoneNumber)}
+                        </span>
+                      </p>
+                      <p>Position: <span className="text-foreground">{internalPosition.trim() || "—"}</span></p>
                       <p>Role: <span className="text-foreground">{internalRole}</span></p>
+                      <p>SSO-only: <span className="text-foreground">{internalSsoOnly ? "Yes" : "No"}</span></p>
                       <p>Subscription: <span className="text-foreground">{internalSubscription || "None"}</span></p>
                       <p>Seats: <span className="text-foreground">—</span></p>
                     </div>
@@ -1828,26 +2180,13 @@ export default function GlobalUsersPage() {
                         <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                           Phone Number <span className="text-muted-foreground">(optional)</span>
                         </p>
-                        <div className="flex gap-2">
-                          <Select value={clientPhoneCountryCode} onValueChange={setClientPhoneCountryCode}>
-                            <SelectTrigger className="w-[140px]">
-                              <SelectValue placeholder="Code" />
-                            </SelectTrigger>
-                            <SelectContent className="max-h-[280px]">
-                              {phoneCountryOptions.map((opt) => (
-                                <SelectItem key={opt.countryCode} value={opt.value}>
-                                  {opt.label}
-                                </SelectItem>
-                              ))}
-                            </SelectContent>
-                          </Select>
-                          <Input
-                            className="flex-1"
-                            value={clientPhoneNumber}
-                            onChange={(e) => setClientPhoneNumber(e.target.value)}
-                            placeholder="555 012 1000"
-                          />
-                        </div>
+                        <PhoneNumberField
+                          countryCode={clientPhoneCountryCode}
+                          phoneNumber={clientPhoneNumber}
+                          onCountryCodeChange={setClientPhoneCountryCode}
+                          onPhoneNumberChange={setClientPhoneNumber}
+                          options={phoneCountryOptions}
+                        />
                       </div>
                       <Input
                         value={clientDesignation}
@@ -1936,12 +2275,15 @@ export default function GlobalUsersPage() {
                           const selected = subscriptions.find((sub) => sub.name === value)
                           setClientSubscriptionId(selected?.id ?? "")
                           setSelectedOrgIds([])
+                          setSelectedDomainIds([])
+                          setSelectedDomainHostnames([])
                         }}
                         subscriptions={subscriptions}
                         isLoading={isLoadingSubscriptions}
                         placeholder="Select subscription"
                         selectedSubscription={selectedSubscription}
                         inDialog
+                        portalContainer={addUsersDialogContainer}
                       />
                       {clientSubscriptionId && clientSubscriptionSeatCounts ? (
                         <p className="text-xs text-muted-foreground">
@@ -1979,13 +2321,17 @@ export default function GlobalUsersPage() {
                                         const orgName = org.name || (org as any).brandName || (org as any).brand_name || ""
                                         return !scopeOrgSearch.trim() || orgName.toLowerCase().includes(scopeOrgSearch.trim().toLowerCase())
                                       })
-                                      .map((org) => {
+                                      .map((org, orgIndex) => {
                                         const numericId = resolveOrganizationNumericId(org as Record<string, unknown>)
                                         const orgName = org.name || (org as any).brandName || (org as any).brand_name || 'Unnamed Organization'
                                         const isSelected = numericId != null && selectedOrgIds.includes(numericId)
+                                        const orgKey =
+                                          numericId != null
+                                            ? `org-${numericId}-${orgIndex}`
+                                            : `org-${orgName}-${orgIndex}`
                                         return (
                                           <label
-                                            key={numericId != null ? String(numericId) : orgName}
+                                            key={orgKey}
                                             className="flex items-start gap-3 rounded-md border border-border/60 bg-muted/10 px-3 py-2 text-sm leading-snug cursor-pointer hover:bg-muted/20"
                                           >
                                             <Checkbox
@@ -1993,11 +2339,7 @@ export default function GlobalUsersPage() {
                                               disabled={numericId == null}
                                               onCheckedChange={(checked) => {
                                                 if (numericId == null) return
-                                                if (checked) {
-                                                  setSelectedOrgIds((prev) => [...prev, numericId])
-                                                } else {
-                                                  setSelectedOrgIds((prev) => prev.filter((id) => id !== numericId))
-                                                }
+                                                handleOrganizationScopeToggle(numericId, checked === true)
                                               }}
                                             />
                                             <span className="min-w-0 break-words">{orgName}</span>
@@ -2022,16 +2364,14 @@ export default function GlobalUsersPage() {
                               ) : (
                                 <div className="max-h-44 overflow-y-auto grid gap-2">
                                   {subscriptionDomains.map((domain, domainIndex) => {
-                                    const domainId = domain.id ?? domain.domain_id
                                     const domainName = domain.domain || domain.name || String(domain)
-                                    const domainKey =
-                                      domainId != null && domainId !== ''
-                                        ? String(domainId)
-                                        : `domain-${domainName}-${domainIndex}`
-                                    const domainIdNum =
-                                      domainId != null && domainId !== '' ? Number(domainId) : NaN
+                                    const domainIdNum = resolveDomainNumericId(domain as Record<string, unknown>)
+                                    const hostnameKey = domainName.trim().toLowerCase()
+                                    const domainKey = `domain-${domainIdNum ?? hostnameKey}-${domainIndex}`
                                     const isSelected =
-                                      Number.isFinite(domainIdNum) && selectedDomainIds.includes(domainIdNum)
+                                      domainIdNum != null
+                                        ? selectedDomainIds.includes(domainIdNum)
+                                        : selectedDomainHostnames.includes(hostnameKey)
                                     return (
                                       <label
                                         key={domainKey}
@@ -2040,13 +2380,25 @@ export default function GlobalUsersPage() {
                                         <Checkbox
                                           checked={isSelected}
                                           onCheckedChange={(checked) => {
-                                            if (!Number.isFinite(domainIdNum)) return
+                                            if (domainIdNum != null) {
+                                              if (checked) {
+                                                setSelectedDomainIds((prev) =>
+                                                  prev.includes(domainIdNum) ? prev : [...prev, domainIdNum],
+                                                )
+                                              } else {
+                                                setSelectedDomainIds((prev) => prev.filter((id) => id !== domainIdNum))
+                                              }
+                                              return
+                                            }
+                                            if (!hostnameKey) return
                                             if (checked) {
-                                              setSelectedDomainIds((prev) =>
-                                                prev.includes(domainIdNum) ? prev : [...prev, domainIdNum],
+                                              setSelectedDomainHostnames((prev) =>
+                                                prev.includes(hostnameKey) ? prev : [...prev, hostnameKey],
                                               )
                                             } else {
-                                              setSelectedDomainIds((prev) => prev.filter((id) => id !== domainIdNum))
+                                              setSelectedDomainHostnames((prev) =>
+                                                prev.filter((h) => h !== hostnameKey),
+                                              )
                                             }
                                           }}
                                         />
@@ -2190,6 +2542,13 @@ export default function GlobalUsersPage() {
                     <div className="space-y-2 text-muted-foreground">
                       <p>Name: <span className="text-foreground">{clientFullName || "—"}</span></p>
                       <p>Email: <span className="text-foreground">{clientEmail || "—"}</span></p>
+                      <p>
+                        Phone:{" "}
+                        <span className="text-foreground">
+                          {formatPhoneDisplay(clientPhoneCountryCode, clientPhoneNumber)}
+                        </span>
+                      </p>
+                      <p>Position: <span className="text-foreground">{clientDesignation.trim() || "—"}</span></p>
                       <p>Role: <span className="text-foreground">{clientRole}</span></p>
                       <p>Subscription: <span className="text-foreground">{clientSubscription}</span></p>
                       <p>
@@ -2270,47 +2629,8 @@ export default function GlobalUsersPage() {
                       await saveClientUserEdit()
                       return
                     }
-                    if (isEditMode && userType === "internal" && editingUser?.id) {
-                      const editUserId = typeof editingUser.id === "number" ? editingUser.id : Number(editingUser.id)
-                      if (Number.isNaN(editUserId) || editUserId <= 0) {
-                        toast.error("Invalid user")
-                        return
-                      }
-                      if (!internalEmail) {
-                        toast.error("Email is required")
-                        return
-                      }
-                      const roleInternal = INTERNAL_ROLE_MAP[internalRole] || "internal_security_analyst"
-                      const nameParts = (internalName || "").trim().split(/\s+/)
-                      const firstname = nameParts[0] ?? ""
-                      const lastname = (nameParts.slice(1).join(" ") || nameParts[0]) ?? ""
-                      setIsSavingEdit(true)
-                      try {
-                        const patchRes = await apiClient.patch(`/users/${editUserId}`, {
-                          firstname: firstname || (editingUser as User).firstname,
-                          lastname: lastname || (editingUser as User).lastname,
-                          email: internalEmail,
-                        })
-                        if (patchRes.error) {
-                          toast.error(patchRes.error)
-                          return
-                        }
-                        const roleRes = await apiClient.put(`/internal/users/${editUserId}/role`, { roleInternal })
-                        if (roleRes.error) {
-                          toast.error(roleRes.error)
-                          return
-                        }
-                        toast.success("User updated successfully")
-                        setIsCreateOpen(false)
-                        setEditingUser(null)
-                        resetWizard()
-                        fetchUsers()
-                        refetchGlobalData()
-                      } catch (err: unknown) {
-                        toast.error(err instanceof Error ? err.message : "Failed to update user")
-                      } finally {
-                        setIsSavingEdit(false)
-                      }
+                    if (isEditMode && userType === "internal") {
+                      await saveInternalUserEdit()
                       return
                     }
                     if (userType === "client") {
