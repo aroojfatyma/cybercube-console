@@ -34,6 +34,8 @@ interface SearchableSubscriptionSelectProps {
   triggerClassName?: string
   /** Optional: show seat counts in trigger (e.g. "Name — 2/10 seats") */
   selectedSubscription?: SubscriptionOption | null
+  /** Use when rendered inside a scroll-locked dialog so the list remains scrollable */
+  inDialog?: boolean
 }
 
 function getSubscriptionName(sub: SubscriptionOption): string {
@@ -58,6 +60,7 @@ export function SearchableSubscriptionSelect({
   placeholder = "Select subscription",
   triggerClassName,
   selectedSubscription,
+  inDialog = false,
 }: SearchableSubscriptionSelectProps) {
   const [open, setOpen] = React.useState(false)
 
@@ -99,7 +102,7 @@ export function SearchableSubscriptionSelect({
     : null
 
   return (
-    <Popover open={open} onOpenChange={setOpen}>
+    <Popover open={open} onOpenChange={setOpen} modal={inDialog}>
       <PopoverTrigger asChild>
         <Button
           variant="outline"
@@ -130,12 +133,15 @@ export function SearchableSubscriptionSelect({
         </Button>
       </PopoverTrigger>
       <PopoverContent
-        className="w-[var(--radix-popover-trigger-width)] max-h-[min(400px,70vh)] flex flex-col overflow-hidden p-0"
+        className={cn(
+          "w-[var(--radix-popover-trigger-width)] max-h-[min(400px,70vh)] flex flex-col overflow-hidden p-0",
+          inDialog && "z-[200]",
+        )}
         align="start"
       >
         <Command className="flex flex-col overflow-hidden" shouldFilter={true}>
           <CommandInput placeholder="Search subscriptions..." className="h-9 shrink-0" />
-          <CommandList className="max-h-[300px] min-h-0 shrink overflow-y-auto">
+          <CommandList className="max-h-[min(300px,50vh)] min-h-0 shrink overflow-y-auto overscroll-contain">
             <CommandEmpty>No subscription found.</CommandEmpty>
             <CommandGroup>
               {sortedSubscriptions.map((sub) => {

@@ -22,6 +22,7 @@ function CompleteInviteContent() {
     firstname: '',
     lastname: '',
     phone: '',
+    position: '',
     linkedin: ''
   })
   const [totpCode, setTotpCode] = useState('')
@@ -171,8 +172,11 @@ function CompleteInviteContent() {
       return
     }
 
-    // Validate phone if provided
-    if (phone && phone.length > 20) {
+    if (!phone) {
+      toast.error('Phone number is required')
+      return
+    }
+    if (phone.length > 20) {
       toast.error('Phone number must be 20 characters or less')
       return
     }
@@ -411,18 +415,16 @@ function CompleteInviteContent() {
 
     try {
       // Prepare payload - only include optional fields if they have values
-      const payload: any = {
+      const payload: Record<string, string> = {
         token: token,
         firstname: userInfo.firstname.trim(),
-        lastname: userInfo.lastname.trim()
+        lastname: userInfo.lastname.trim(),
+        phone: userInfo.phone.trim(),
       }
       
-      // Only add phone if provided
-      if (userInfo.phone.trim()) {
-        payload.phone = userInfo.phone.trim()
+      if (userInfo.position.trim()) {
+        payload.position = userInfo.position.trim()
       }
-      
-      // Only add linkedin if provided
       if (userInfo.linkedin.trim()) {
         payload.linkedin = userInfo.linkedin.trim()
       }
@@ -980,13 +982,26 @@ function CompleteInviteContent() {
                       />
                     </div>
                     <div className="space-y-2">
-                      <Label htmlFor="phone">Phone Number</Label>
+                      <Label htmlFor="phone">Phone Number *</Label>
                       <Input
                         id="phone"
                         type="tel"
                         placeholder="Enter your phone number"
                         value={userInfo.phone}
                         onChange={(e) => setUserInfo({ ...userInfo, phone: e.target.value })}
+                        disabled={isLoading}
+                        className="h-11 bg-background/50 border-border/50"
+                        required
+                      />
+                    </div>
+                    <div className="space-y-2">
+                      <Label htmlFor="position">Position / job title (optional)</Label>
+                      <Input
+                        id="position"
+                        type="text"
+                        placeholder="e.g. Security Analyst"
+                        value={userInfo.position}
+                        onChange={(e) => setUserInfo({ ...userInfo, position: e.target.value })}
                         disabled={isLoading}
                         className="h-11 bg-background/50 border-border/50"
                       />
