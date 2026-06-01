@@ -28,6 +28,7 @@ import {
 } from "@/components/ui/dialog"
 import { Calendar, CheckCircle2, Database, Loader2, Rocket, Sparkles } from "lucide-react"
 import type { CubeSightDateFilterMode } from "@/lib/cubesight-timeline"
+import { formatAiSummaryText } from "@/lib/format-ai-summary-text"
 
 const DATE_FILTER_LABELS: Record<CubeSightDateFilterMode, string> = {
   last24: "Last 24 hours",
@@ -40,26 +41,6 @@ const DATE_FILTER_LABELS: Record<CubeSightDateFilterMode, string> = {
 
 type DashboardAiSummaryResponse = {
   summary?: string
-}
-
-function renderAiSummary(summary: string) {
-  return summary.split("\n").map((line, index) => {
-    const trimmed = line.trim()
-    if (!trimmed) return null
-    if (trimmed.startsWith("-") || trimmed.startsWith("•")) {
-      return (
-        <div key={index} className="flex items-start gap-2 my-1.5">
-          <span className="mt-2 inline-block h-1.5 w-1.5 rounded-full bg-primary" />
-          <span className="text-sm text-foreground/90 leading-relaxed">{trimmed.replace(/^[-•]\s*/, "")}</span>
-        </div>
-      )
-    }
-    return (
-      <p key={index} className="text-sm text-foreground/90 leading-relaxed my-1.5">
-        {trimmed}
-      </p>
-    )
-  })
 }
 
 export default function CubesightDashboardPage() {
@@ -361,7 +342,7 @@ export default function CubesightDashboardPage() {
                 {aiSummaryError ? (
                   <p className="text-sm text-destructive">{aiSummaryError}</p>
                 ) : aiSummary ? (
-                  <div className="text-foreground/90 leading-relaxed">{renderAiSummary(aiSummary)}</div>
+                  <div className="text-foreground/90 leading-relaxed">{formatAiSummaryText(aiSummary)}</div>
                 ) : (
                   <p className="text-muted-foreground">No summary available</p>
                 )}

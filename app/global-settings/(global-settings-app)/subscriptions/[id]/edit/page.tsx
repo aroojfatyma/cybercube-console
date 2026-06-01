@@ -26,10 +26,7 @@ interface SubscriptionDetail {
   platformAccess?: string[]
   numberOfUsers?: number
   status?: string
-  autoRenew?: boolean
-  graceDays?: number | string
   slaTier?: string
-  rateLimit?: string
   organization?: {
     id?: number
     name?: string
@@ -53,9 +50,9 @@ const creditGroups = [
     group: "CubeSight (EASM) Credits",
     credits: [
       { key: "cubesight_issues_rescan" },
-      { key: "cubesight_third_party_monitoring" },
       { key: "cubesight_tprm_vendors" },
       { key: "cubesight_vvip_monitoring" },
+      { key: "cubesight_dns_monitors" },
       { key: "cubesight_user_seats" },
     ],
   },
@@ -94,9 +91,9 @@ function creditBalancesToAllocations(
   if (!Array.isArray(balances)) return out
   const keyMap: Record<string, string> = {
     "EASM:issues_rescan": "cubesight_issues_rescan",
-    "EASM:third_party_watchlist": "cubesight_third_party_monitoring",
     "EASM:tprm_vendors": "cubesight_tprm_vendors",
     "EASM:vvip_profile": "cubesight_vvip_monitoring",
+    "EASM:dns_monitors": "cubesight_dns_monitors",
     "EASM:user_seats": "cubesight_user_seats",
     "DRP:takedown": "cubex_takedown",
     "DRP:custom_analysis": "cubex_custom_analysis",
@@ -106,9 +103,9 @@ function creditBalancesToAllocations(
   const keyByCreditType: Record<string, string> = {
     user_seats: "cubesight_user_seats",
     issues_rescan: "cubesight_issues_rescan",
-    third_party_watchlist: "cubesight_third_party_monitoring",
     tprm_vendors: "cubesight_tprm_vendors",
     vvip_profile: "cubesight_vvip_monitoring",
+    dns_monitors: "cubesight_dns_monitors",
     takedown: "cubex_takedown",
     custom_analysis: "cubex_custom_analysis",
     cubex_keywords: "cubex_keywords",
@@ -253,10 +250,7 @@ export default function EditSubscriptionPage() {
         creditAllocations,
         termStart: sub.startDate || sub.termStart || "",
         termEnd: sub.endDate || sub.termEnd || "",
-        autoRenew: sub.autoRenew ?? true,
-        graceDays: String(sub.graceDays ?? 14),
         slaTier: sub.slaTier || "Gold",
-        rateLimit: sub.rateLimit || "120 req/min",
         inviteClients: false,
       })
     } catch (err: any) {
@@ -283,8 +277,6 @@ export default function EditSubscriptionPage() {
       creditAllocations: credits,
       termStart,
       termEnd,
-      autoRenew,
-      graceDays,
       slaTier,
       availableOrganizations,
       selectedCubeVisionCollectionIds,
@@ -376,8 +368,6 @@ export default function EditSubscriptionPage() {
           await apiClient.put(`/subscriptions/${id}/policy`, {
             startDate: termStart,
             endDate: termEnd,
-            autoRenew,
-            graceDays: parseInt(graceDays) || 14,
             slaTier,
           })
         } catch (err: any) {
@@ -413,9 +403,9 @@ export default function EditSubscriptionPage() {
       const creditTypeByKey: Record<string, string> = {
         cubesight_user_seats: "user_seats",
         cubesight_issues_rescan: "issues_rescan",
-        cubesight_third_party_monitoring: "third_party_watchlist",
         cubesight_tprm_vendors: "tprm_vendors",
         cubesight_vvip_monitoring: "vvip_profile",
+        cubesight_dns_monitors: "dns_monitors",
         cubex_takedown: "takedown",
         cubex_custom_analysis: "custom_analysis",
         cubex_keywords: "cubex_keywords",
