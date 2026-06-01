@@ -2,7 +2,6 @@
 
 import { useMemo, useState, useEffect, useCallback, useRef } from "react"
 import { AuditLogTimeline } from "@/components/audit-log-timeline"
-import { Avatar, AvatarFallback } from "@/components/ui/avatar"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
@@ -19,12 +18,13 @@ import { Switch } from "@/components/ui/switch"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { cn } from "@/lib/utils"
-import { ShieldCheck, Users, Loader2, ExternalLink } from "lucide-react"
+import { ShieldCheck, Users, Loader2, ExternalLink, Plus, Trash2 } from "lucide-react"
 import { apiClient } from "@/lib/api-client"
 import { extractArrayData, extractDomainsFromRawData } from "@/lib/api-utils"
 import { getOrganizationDomainEntries } from "@/lib/global-settings-organization-domains"
 import { subscriptionProductCatalog } from "@/lib/subscription-product-catalog"
 import { getPhoneCountryOptions } from "@/lib/phone-utils"
+import { getUserDisplayName, joinUserNameParts } from "@/lib/user-display"
 import { getFrontendBaseUrl } from "@/lib/app-url"
 import { toast } from "sonner"
 import { useAuth } from "@/contexts/auth-context"
@@ -35,6 +35,13 @@ import { useAppDispatch } from "@/store/hooks"
 import { clearDashboardCache } from "@/store/slices/dashboardSlice"
 import { clearCacheByPattern } from "@/store/slices/apiCacheSlice"
 import { DeleteConfirmationModal } from "@/components/shared/delete-confirmation-modal"
+import { UserOverviewMetrics } from "@/components/user/user-overview-metrics"
+import { UserFiltersBar } from "@/components/user/user-filters-bar"
+import { UserAudienceTabsList } from "@/components/user/user-audience-tabs"
+import { UserIdentityCell } from "@/components/user/user-identity-cell"
+import { UserTableActions } from "@/components/user/user-table-actions"
+import { UserRoleBadge, UserStatusBadge, UserTypeBadge } from "@/components/user/user-table-badges"
+import { PhoneNumberField } from "@/components/phone-country-code-input"
 
 export type SocialProfile = { type: string; url: string }
 
@@ -120,8 +127,110 @@ const roleSummary = {
   Admin: "Manage users in subscription and view credit usage.",
 }
 
-const internalSteps = ["Basic Info", "Role", "Security Settings", "Review & Invite"]
+const internalSteps = ["Basic Info", "Role", "Review & Invite"]
 const clientSteps = ["Identity", "Role", "Scope & Module Access", "Review & Invite"]
+
+const INTERNAL_ROLE_OPTIONS = ["Trainee", "Security Analyst", "Super Admin"] as const
+const DEFAULT_INTERNAL_ROLE = "Security Analyst"
+
+type InternalUserDraftRow = {
+  id: string
+  fullName: string
+  email: string
+  phoneCountryCode: string
+  phoneNumber: string
+  role: string
+}
+
+function createInternalUserDraftRow(): InternalUserDraftRow {
+  return {
+    id: `${Date.now()}-${Math.random().toString(36).slice(2, 9)}`,
+    fullName: "",
+    email: "",
+    phoneCountryCode: "+1",
+    phoneNumber: "",
+    role: DEFAULT_INTERNAL_ROLE,
+  }
+}
+
+function splitInternalFullName(fullName: string) {
+  const nameParts = fullName.trim().split(/\s+/).filter(Boolean)
+  const firstname = nameParts[0] ?? ""
+  const lastname = nameParts.slice(1).join(" ")
+  return { firstname, lastname }
+}
+
+function validateInternalUserRows(rows: InternalUserDraftRow[]): string | null {
+  for (let index = 0; index < rows.length; index += 1) {
+    const row = rows[index]
+    if (!row.fullName.trim()) {
+      return rows.length > 1 ? `Full name is required for user ${index + 1}` : "Full name is required"
+    }
+    if (!row.email.trim()) {
+      return rows.length > 1 ? `Email is required for user ${index + 1}` : "Email is required"
+    }
+  }
+  const emails = rows.map((row) => row.email.trim().toLowerCase())
+  const duplicateEmail = emails.find((email, index) => emails.indexOf(email) !== index)
+  if (duplicateEmail) {
+    return `Duplicate email: ${duplicateEmail}`
+  }
+  return null
+}
+
+function formatInternalDraftPhone(row: InternalUserDraftRow): string {
+  return row.phoneNumber.trim() ? `${row.phoneCountryCode} ${row.phoneNumber}`.trim() : "—"
+}
+
+const INTERNAL_ROLE_MAP: Record<string, string> = {
+  Trainee: "internal_trainee",
+  "Security Analyst": "internal_security_analyst",
+  "Super Admin": "internal_super_admin",
+}
+
+type InternalUserCreatePayload = {
+  email: string
+  roleInternal: string
+  ssoOnly: boolean
+  firstname: string
+  lastname: string
+  phone?: string
+  phoneCountryCode?: string
+  phoneNumber?: string
+  subscriptionId?: number
+  organizationIds?: number[]
+}
+
+function buildInternalUserCreatePayload(
+  row: InternalUserDraftRow,
+  internalSubscriptionId: string | number,
+  selectedOrgIds: number[],
+  subscriptionOrgs: Array<{ org_id?: unknown; organization_id?: unknown; id?: unknown }>,
+): InternalUserCreatePayload {
+  const { firstname, lastname } = splitInternalFullName(row.fullName)
+  const payload: InternalUserCreatePayload = {
+    email: row.email.trim(),
+    roleInternal: INTERNAL_ROLE_MAP[row.role] || "internal_security_analyst",
+    ssoOnly: false,
+    firstname,
+    lastname,
+  }
+  if (row.phoneNumber.trim()) {
+    payload.phone = `${row.phoneCountryCode} ${row.phoneNumber}`.trim()
+    payload.phoneCountryCode = row.phoneCountryCode
+    payload.phoneNumber = row.phoneNumber.trim()
+  }
+  if (internalSubscriptionId) {
+    payload.subscriptionId = Number(internalSubscriptionId)
+    const orgIds = normalizeOrganizationIdsList(
+      selectedOrgIds.length > 0
+        ? selectedOrgIds
+        : subscriptionOrgs.map((o) => o.org_id ?? o.organization_id ?? o.id),
+    )
+    if (orgIds.length > 0) payload.organizationIds = orgIds
+  }
+  return payload
+}
 
 export default function GlobalUsersPage() {
   const [activeTab, setActiveTab] = useState("internal")
@@ -129,6 +238,7 @@ export default function GlobalUsersPage() {
   const [roleFilter, setRoleFilter] = useState("All")
   const [statusFilter, setStatusFilter] = useState("All")
   const [typeFilter, setTypeFilter] = useState("All")
+  const [mfaFilter, setMfaFilter] = useState("All")
   const [isCreateOpen, setIsCreateOpen] = useState(false)
   const [userType, setUserType] = useState<"internal" | "client" | "">("")
   const [stepIndex, setStepIndex] = useState(0)
@@ -216,9 +326,7 @@ export default function GlobalUsersPage() {
         const userList = deduped.map((user: any) => ({
           ...user,
           id: user.id ?? user.userId,
-          name: user.firstname && user.lastname
-            ? `${user.firstname} ${user.lastname}`
-            : user.firstname || user.lastname || user.username || user.email || 'Unknown',
+          name: getUserDisplayName(user),
           type: user.userType ?? user.type ?? listType(user),
           userType: user.userType ?? user.type ?? listType(user),
           status: user.status ?? (user.isTotpEnabled ? 'Active' : 'Inactive'),
@@ -327,10 +435,10 @@ export default function GlobalUsersPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [subscriptions])
 
-  const [internalEmail, setInternalEmail] = useState("")
-  const [internalName, setInternalName] = useState("")
-  const [internalRole, setInternalRole] = useState("Security Analyst")
-  const [internalSsoOnly, setInternalSsoOnly] = useState(false)
+  const [internalUserRows, setInternalUserRows] = useState<InternalUserDraftRow[]>(() => [
+    createInternalUserDraftRow(),
+  ])
+  const [isCreatingInternalUsers, setIsCreatingInternalUsers] = useState(false)
   const [internalSubscription, setInternalSubscription] = useState("")
   const [internalSubscriptionId, setInternalSubscriptionId] = useState<string | number>("")
 
@@ -445,12 +553,39 @@ export default function GlobalUsersPage() {
         !query || email.toLowerCase().includes(query) || name.toLowerCase().includes(query)
       const matchesRole = roleFilter === "All" || (user.role || '').toLowerCase() === roleFilter.toLowerCase()
       const matchesStatus = statusFilter === "All" || (user.status || '').toLowerCase() === statusFilter.toLowerCase()
-      const matchesType = typeFilter === "All" || (user.type || '').toLowerCase() === typeFilter.toLowerCase()
-      return matchesQuery && matchesRole && matchesStatus && matchesType
+      const ut = String(user.userType ?? user.type ?? '').toLowerCase()
+      const matchesType =
+        typeFilter === "All" ||
+        (typeFilter.toLowerCase() === "internal" && (ut === "internal" || ut.includes("internal"))) ||
+        (typeFilter.toLowerCase() === "client" && (ut === "client" || (ut !== "" && !ut.includes("internal"))))
+      const mfaEnforced = Boolean(user.mfa ?? user.isTotpEnabled)
+      const matchesMfa =
+        mfaFilter === "All" ||
+        (mfaFilter === "Enforced" && mfaEnforced) ||
+        (mfaFilter === "Optional" && !mfaEnforced)
+      return matchesQuery && matchesRole && matchesStatus && matchesType && matchesMfa
     })
-  }, [users, roleFilter, searchQuery, statusFilter, typeFilter])
+  }, [users, roleFilter, searchQuery, statusFilter, typeFilter, mfaFilter])
 
   const steps = userType === "client" ? clientSteps : internalSteps
+
+  const updateInternalUserRow = useCallback(
+    (id: string, patch: Partial<Omit<InternalUserDraftRow, "id">>) => {
+      setInternalUserRows((rows) => rows.map((row) => (row.id === id ? { ...row, ...patch } : row)))
+    },
+    [],
+  )
+
+  const addInternalUserRow = useCallback(() => {
+    setInternalUserRows((rows) => [...rows, createInternalUserDraftRow()])
+  }, [])
+
+  const removeInternalUserRow = useCallback((id: string) => {
+    setInternalUserRows((rows) => {
+      if (rows.length <= 1) return rows
+      return rows.filter((row) => row.id !== id)
+    })
+  }, [])
 
   const resetWizard = () => {
     setUserType("")
@@ -465,6 +600,7 @@ export default function GlobalUsersPage() {
     setClientSubscriptionId(firstSub?.id || "")
     setInternalSubscription("")
     setInternalSubscriptionId("")
+    setInternalUserRows([createInternalUserDraftRow()])
     // Reset scope selections and module access
     setSelectedOrgIds([])
     setSelectedDomainIds([])
@@ -680,11 +816,36 @@ export default function GlobalUsersPage() {
         const userTypeVal = (user.userType ?? user.type ?? editingUser.type ?? '').toString().toLowerCase()
         const isInternal = userTypeVal === 'internal' || userTypeVal.includes('internal')
         if (isInternal) {
-          setInternalEmail((user.email as string) ?? '')
-          setInternalName(([user.firstname, user.lastname].filter(Boolean).join(' ') || (user.name as string) || (editingUser.name as string)) ?? '')
+          const fullName =
+            joinUserNameParts(user.firstname as string, user.lastname as string) ||
+            (user.name as string) ||
+            (editingUser.name as string) ||
+            ""
+          const phoneCountryCode =
+            user.phoneCountryCode != null && user.phoneCountryCode !== ""
+              ? String(user.phoneCountryCode)
+              : "+1"
+          const phoneNumber =
+            user.phoneNumber != null && user.phoneNumber !== ""
+              ? String(user.phoneNumber)
+              : user.phone
+                ? String(user.phone)
+                : ""
           const rInternal = (user.roleInternal ?? user.role) as string
-          setInternalRole(roleInternalToDisplay[rInternal] ?? (rInternal ? roleInternalToDisplay[rInternal.toLowerCase?.()] : 'Security Analyst') ?? 'Security Analyst')
-          setInternalSsoOnly(Boolean(user.ssoOnly))
+          const displayRole =
+            roleInternalToDisplay[rInternal] ??
+            (rInternal ? roleInternalToDisplay[rInternal.toLowerCase?.()] : DEFAULT_INTERNAL_ROLE) ??
+            DEFAULT_INTERNAL_ROLE
+          setInternalUserRows([
+            {
+              id: createInternalUserDraftRow().id,
+              fullName,
+              email: (user.email as string) ?? "",
+              phoneCountryCode,
+              phoneNumber,
+              role: displayRole,
+            },
+          ])
           const subBinding = bindings.find((b) => b.scopeType === 'subscription')
           if (subBinding) {
             const subId = subBinding.scopeId
@@ -778,6 +939,13 @@ export default function GlobalUsersPage() {
     }
   }, [])
 
+  const openEditUser = useCallback((user: User) => {
+    setEditingUser(user)
+    setUserType((user.type ?? "").toString().toLowerCase().includes("internal") ? "internal" : "client")
+    setStepIndex(0)
+    setIsCreateOpen(true)
+  }, [])
+
   const openDeleteUserModal = (user: User) => {
     setUserToDelete(user)
     setDeleteUserModalOpen(true)
@@ -868,90 +1036,78 @@ export default function GlobalUsersPage() {
   const getUserStatusLower = (user?: User | null) => (user?.status || "").toLowerCase()
   const isDeactivatedUser = (user?: User | null) => ["deactivated", "disabled", "inactive"].includes(getUserStatusLower(user))
 
+  const openCreateUser = () => {
+    setIsCreateOpen(true)
+    setUserType(isClientByRole ? "client" : activeTab === "internal" ? "internal" : "client")
+    setStepIndex(0)
+    if (isClientByRole || activeTab === "client") {
+      const statusLower = (s: { status?: string }) => (s.status || "").toLowerCase()
+      const firstInviteableSub = subscriptions.find(
+        (sub) => statusLower(sub) === "active" || statusLower(sub) === "poc",
+      )
+      const firstSub = firstInviteableSub || subscriptions[0]
+      setClientSubscription(firstSub?.name || "")
+      setClientSubscriptionId(firstSub?.id || "")
+    }
+  }
+
   return (
     <div className="space-y-4 sm:space-y-6 min-w-0">
-      <div className="flex items-center gap-2">
-        <Users className="h-4 w-4 sm:h-5 sm:w-5 flex-shrink-0" />
-        <h1 className="text-lg sm:text-xl md:text-2xl lg:text-3xl font-bold">Users</h1>
+      <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between sm:gap-6">
+        <div className="min-w-0 flex-1 space-y-1">
+          <div className="flex items-start gap-2.5 sm:gap-3">
+            <Users
+              className="mt-0.5 h-5 w-5 shrink-0 text-primary sm:mt-1 sm:h-6 sm:w-6"
+              strokeWidth={1.75}
+              aria-hidden
+            />
+            <h1 className="min-w-0 text-xl font-bold tracking-tight text-foreground sm:text-2xl md:text-3xl">
+              Users
+            </h1>
+          </div>
+          <p className="text-sm text-muted-foreground sm:text-base">
+            {isClientByRole
+              ? "Manage users in your subscription, roles, and access."
+              : "Manage internal and client users, roles, and access."}
+          </p>
+        </div>
+        <Button
+          size="default"
+          className="h-9 shrink-0 px-4 sm:h-10 sm:px-5"
+          onClick={openCreateUser}
+        >
+          <Plus className="mr-2 h-4 w-4" />
+          Create User
+        </Button>
       </div>
 
-      <Card>
-        <CardContent className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 sm:gap-4 p-3 sm:p-4">
-          <div className="flex flex-wrap items-center gap-2 sm:gap-3 w-full sm:w-auto">
-            <Input
-              value={searchQuery}
-              onChange={(event) => setSearchQuery(event.target.value)}
-              placeholder="Search by name or email..."
-              className="h-9 sm:h-10 w-full sm:w-[200px] md:w-[280px] text-sm"
-            />
-            <Select value={roleFilter} onValueChange={setRoleFilter}>
-              <SelectTrigger className="h-9 sm:h-10 w-full sm:w-[140px] md:w-[180px] text-sm">
-                <SelectValue placeholder="Role" />
-              </SelectTrigger>
-              <SelectContent>
-                {["All", "Trainee", "Security Analyst", "Super Admin", "View-Only", "Custom", "Admin"].map((role) => (
-                  <SelectItem key={role} value={role}>
-                    {role}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-            {!isClientByRole && (
-              <Select value={typeFilter} onValueChange={setTypeFilter}>
-                <SelectTrigger className="h-9 sm:h-10 w-full sm:w-[120px] md:w-[160px] text-sm">
-                  <SelectValue placeholder="User Type" />
-                </SelectTrigger>
-                <SelectContent>
-                  {["All", "Internal", "Client"].map((type) => (
-                    <SelectItem key={type} value={type}>
-                      {type}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            )}
-            <Select value={statusFilter} onValueChange={setStatusFilter}>
-              <SelectTrigger className="h-9 sm:h-10 w-full sm:w-[120px] md:w-[160px] text-sm">
-                <SelectValue placeholder="Status" />
-              </SelectTrigger>
-              <SelectContent>
-                {["All", "Invited", "Active", "Suspended", "Deactivated"].map((status) => (
-                  <SelectItem key={status} value={status}>
-                    {status}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-          <Button
-            onClick={() => {
-              setIsCreateOpen(true)
-              setUserType(isClientByRole ? "client" : (activeTab === "internal" ? "internal" : "client"))
-              setStepIndex(0)
-              // Set initial subscription for client users (active or POC both allow invite)
-              if (isClientByRole || activeTab === "client") {
-                const statusLower = (s: { status?: string }) => (s.status || '').toLowerCase()
-                const firstInviteableSub = subscriptions.find(sub =>
-                  statusLower(sub) === 'active' || statusLower(sub) === 'poc'
-                )
-                const firstSub = firstInviteableSub || subscriptions[0]
-                setClientSubscription(firstSub?.name || "")
-                setClientSubscriptionId(firstSub?.id || "")
-              }
-            }}
-          >
-            Create User
-          </Button>
+      {!isClientByRole && (
+        <UserOverviewMetrics
+          users={allUsers}
+          isLoading={isLoading && allUsers.length === 0}
+        />
+      )}
+
+      <Card className="gap-0 py-2">
+        <CardContent className="px-3 py-2 sm:px-4 sm:py-2.5">
+          <UserFiltersBar
+            searchQuery={searchQuery}
+            onSearchQueryChange={setSearchQuery}
+            typeFilter={typeFilter}
+            onTypeFilterChange={setTypeFilter}
+            roleFilter={roleFilter}
+            onRoleFilterChange={setRoleFilter}
+            statusFilter={statusFilter}
+            onStatusFilterChange={setStatusFilter}
+            mfaFilter={mfaFilter}
+            onMfaFilterChange={setMfaFilter}
+            showUserTypeFilter={!isClientByRole}
+          />
         </CardContent>
       </Card>
 
       <Tabs value={isClientByRole ? "client" : activeTab} onValueChange={isClientByRole ? () => {} : setActiveTab}>
-        {!isClientByRole && (
-          <TabsList className="flex flex-wrap">
-            <TabsTrigger value="internal">Internal Users</TabsTrigger>
-            <TabsTrigger value="client">Client Users</TabsTrigger>
-          </TabsList>
-        )}
+        {!isClientByRole && <UserAudienceTabsList />}
 
         <TabsContent value="internal" className="mt-4 space-y-4">
           <Card>
@@ -990,31 +1146,16 @@ export default function GlobalUsersPage() {
                         </TableCell>
                       </TableRow>
                     ) : (
-                      filteredUsers.map((user) => {
-                        const userName = user.name || user.email || 'Unknown'
-                        const initials = userName.split(" ").map((part) => part[0]).join("").toUpperCase().slice(0, 2)
-                        return (
+                      filteredUsers.map((user) => (
                           <TableRow key={user.id || user.email} className="h-16 text-sm">
-                            <TableCell className="font-semibold text-foreground">
-                              <div className="flex items-center gap-3">
-                                <Avatar className="h-9 w-9">
-                                  <AvatarFallback>
-                                    {initials}
-                                  </AvatarFallback>
-                                </Avatar>
-                                <div>
-                                  <p className="text-sm font-semibold text-foreground">{userName}</p>
-                                  <p className="text-xs text-muted-foreground">{user.email || 'N/A'}</p>
-                                </div>
-                              </div>
+                            <TableCell>
+                              <UserIdentityCell user={user} />
                             </TableCell>
                             <TableCell>
-                              <Badge variant="outline">{user.type || 'N/A'}</Badge>
+                              <UserTypeBadge type={user.type ?? user.userType} />
                             </TableCell>
                             <TableCell>
-                              <Badge variant={(user.role || '').includes("Admin") ? "default" : "secondary"}>
-                                {user.role || 'N/A'}
-                              </Badge>
+                              <UserRoleBadge role={user.role} />
                             </TableCell>
                             <TableCell className="text-muted-foreground">
                               <div className="space-y-1">
@@ -1046,9 +1187,7 @@ export default function GlobalUsersPage() {
                               </div>
                             </TableCell>
                             <TableCell>
-                              <Badge variant={user.status === "Active" ? "default" : "secondary"}>
-                                {user.status || 'N/A'}
-                              </Badge>
+                              <UserStatusBadge status={user.status} />
                             </TableCell>
                             {!isClientByRole && (
                               <TableCell className="text-muted-foreground text-xs">
@@ -1062,43 +1201,17 @@ export default function GlobalUsersPage() {
                               </div>
                             </TableCell>
                             <TableCell>
-                              <div className="flex flex-wrap gap-2">
-                                <Button 
-                                  size="sm" 
-                                  variant="outline" 
-                                  className="bg-transparent"
-                                  onClick={() => openViewUserModal(user)}
-                                >
-                                  View
-                                </Button>
-                                <Button 
-                                  size="sm" 
-                                  variant="outline" 
-                                  className="bg-transparent"
-                                  onClick={() => {
-                                    setEditingUser(user)
-                                    setUserType((user.type ?? '').toString().toLowerCase().includes('internal') ? 'internal' : 'client')
-                                    setStepIndex(0)
-                                    setIsCreateOpen(true)
-                                  }}
-                                >
-                                  Edit
-                                </Button>
-                                {canDeleteUsers && user.id != null && !Number.isNaN(Number(user.id)) && Number(user.id) > 0 && (
-                                  <Button
-                                    size="sm"
-                                    variant="ghost"
-                                    className="text-destructive hover:text-destructive hover:bg-destructive/10"
-                                    onClick={() => openDisableUserModal(user)}
-                                  >
-                                    {isDeactivatedUser(user) ? "Enable" : "Disable"}
-                                  </Button>
-                                )}
-                              </div>
+                              <UserTableActions
+                                user={user}
+                                canManageUsers={canDeleteUsers}
+                                isDeactivated={isDeactivatedUser(user)}
+                                onView={() => openViewUserModal(user)}
+                                onEdit={() => openEditUser(user)}
+                                onToggleDisable={() => openDisableUserModal(user)}
+                              />
                             </TableCell>
                           </TableRow>
-                        )
-                      })
+                      ))
                     )}
                   </TableBody>
                 </Table>
@@ -1165,31 +1278,16 @@ export default function GlobalUsersPage() {
                         </TableCell>
                       </TableRow>
                     ) : (
-                      filteredUsers.map((user) => {
-                        const userName = user.name || user.email || 'Unknown'
-                        const initials = userName.split(" ").map((part) => part[0]).join("").toUpperCase().slice(0, 2)
-                        return (
+                      filteredUsers.map((user) => (
                           <TableRow key={user.id || user.email} className="h-16 text-sm">
-                            <TableCell className="font-semibold text-foreground">
-                              <div className="flex items-center gap-3">
-                                <Avatar className="h-9 w-9">
-                                  <AvatarFallback>
-                                    {initials}
-                                  </AvatarFallback>
-                                </Avatar>
-                                <div>
-                                  <p className="text-sm font-semibold text-foreground">{userName}</p>
-                                  <p className="text-xs text-muted-foreground">{user.email || 'N/A'}</p>
-                                </div>
-                              </div>
+                            <TableCell>
+                              <UserIdentityCell user={user} />
                             </TableCell>
                             <TableCell>
-                              <Badge variant="outline">{user.type || 'N/A'}</Badge>
+                              <UserTypeBadge type={user.type ?? user.userType} />
                             </TableCell>
                             <TableCell>
-                              <Badge variant={user.role === "Admin" ? "default" : "secondary"}>
-                                {user.role || 'N/A'}
-                              </Badge>
+                              <UserRoleBadge role={user.role} />
                             </TableCell>
                             <TableCell className="text-muted-foreground">
                               <div className="space-y-1">
@@ -1221,9 +1319,7 @@ export default function GlobalUsersPage() {
                               </div>
                             </TableCell>
                             <TableCell>
-                              <Badge variant={user.status === "Active" ? "default" : "secondary"}>
-                                {user.status || 'N/A'}
-                              </Badge>
+                              <UserStatusBadge status={user.status} />
                             </TableCell>
                             {!isClientByRole && (
                               <TableCell className="text-muted-foreground text-xs">
@@ -1237,43 +1333,17 @@ export default function GlobalUsersPage() {
                               </div>
                             </TableCell>
                             <TableCell>
-                              <div className="flex flex-wrap gap-2">
-                                <Button 
-                                  size="sm" 
-                                  variant="outline" 
-                                  className="bg-transparent"
-                                  onClick={() => openViewUserModal(user)}
-                                >
-                                  View
-                                </Button>
-                                <Button 
-                                  size="sm" 
-                                  variant="outline" 
-                                  className="bg-transparent"
-                                  onClick={() => {
-                                    setEditingUser(user)
-                                    setUserType((user.type ?? '').toString().toLowerCase().includes('internal') ? 'internal' : 'client')
-                                    setStepIndex(0)
-                                    setIsCreateOpen(true)
-                                  }}
-                                >
-                                  Edit
-                                </Button>
-                                {canDeleteUsers && user.id != null && !Number.isNaN(Number(user.id)) && Number(user.id) > 0 && (
-                                  <Button
-                                    size="sm"
-                                    variant="ghost"
-                                    className="text-destructive hover:text-destructive hover:bg-destructive/10"
-                                    onClick={() => openDisableUserModal(user)}
-                                  >
-                                    {isDeactivatedUser(user) ? "Enable" : "Disable"}
-                                  </Button>
-                                )}
-                              </div>
+                              <UserTableActions
+                                user={user}
+                                canManageUsers={canDeleteUsers}
+                                isDeactivated={isDeactivatedUser(user)}
+                                onView={() => openViewUserModal(user)}
+                                onEdit={() => openEditUser(user)}
+                                onToggleDisable={() => openDisableUserModal(user)}
+                              />
                             </TableCell>
                           </TableRow>
-                        )
-                      })
+                      ))
                     )}
                   </TableBody>
                 </Table>
@@ -1326,21 +1396,34 @@ export default function GlobalUsersPage() {
             ) : null}
             {!(isEditMode && isLoadingEditPrefill) ? (
               <>
-            <div className="grid shrink-0 gap-2 md:grid-cols-4">
+            <div
+              className="grid shrink-0 gap-2"
+              style={{ gridTemplateColumns: `repeat(${Math.max(steps.length, 1)}, minmax(0, 1fr))` }}
+            >
               {steps.map((step, index) => (
                 <button
                   key={step}
                   type="button"
                   onClick={() => userType !== "" && setStepIndex(index)}
                   className={cn(
-                    "space-y-2 text-left transition-opacity",
+                    "min-w-0 space-y-2 text-left transition-opacity",
                     userType !== "" ? "cursor-pointer hover:opacity-90" : "cursor-default",
                   )}
                   disabled={userType === ""}
                   aria-current={index === stepIndex ? "step" : undefined}
                 >
-                  <div className={cn("h-1 rounded-full", index <= stepIndex ? "bg-foreground" : "bg-muted")} />
-                  <p className={cn("text-xs font-semibold", index === stepIndex ? "text-foreground" : "text-muted-foreground")}>
+                  <div
+                    className={cn(
+                      "h-1 w-full rounded-full transition-colors",
+                      index <= stepIndex ? "bg-foreground" : "bg-muted",
+                    )}
+                  />
+                  <p
+                    className={cn(
+                      "truncate text-xs font-semibold",
+                      index === stepIndex ? "text-foreground" : "text-muted-foreground",
+                    )}
+                  >
                     {index + 1}. {step}
                   </p>
                 </button>
@@ -1376,10 +1459,98 @@ export default function GlobalUsersPage() {
                   <CardTitle>Basic Info</CardTitle>
                 </CardHeader>
                 <CardContent className="space-y-4">
-                  <div className="grid gap-3 md:grid-cols-2">
-                    <Input value={internalName} onChange={(event) => setInternalName(event.target.value)} placeholder="Full name" />
-                    <Input value={internalEmail} onChange={(event) => setInternalEmail(event.target.value)} placeholder="Email" />
-                  </div>
+                  {internalUserRows.map((row, rowIndex) => (
+                    <div
+                      key={row.id}
+                      className={cn(
+                        "space-y-4",
+                        !isEditMode && internalUserRows.length > 1 && "rounded-lg border border-border p-4",
+                      )}
+                    >
+                      {!isEditMode && internalUserRows.length > 1 ? (
+                        <div className="flex items-center justify-between">
+                          <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                            User {rowIndex + 1}
+                          </p>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon"
+                            className="h-8 w-8 text-muted-foreground hover:text-destructive"
+                            onClick={() => removeInternalUserRow(row.id)}
+                            aria-label={`Remove user ${rowIndex + 1}`}
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </Button>
+                        </div>
+                      ) : null}
+                      <div className="grid gap-3 md:grid-cols-2">
+                        <div className="space-y-2">
+                          <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                            Full Name <span className="text-destructive">*</span>
+                          </p>
+                          <Input
+                            value={row.fullName}
+                            onChange={(event) =>
+                              updateInternalUserRow(row.id, { fullName: event.target.value })
+                            }
+                            placeholder="Full name"
+                          />
+                        </div>
+                        <div className="space-y-2">
+                          <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                            Email <span className="text-destructive">*</span>
+                          </p>
+                          <Input
+                            value={row.email}
+                            onChange={(event) =>
+                              updateInternalUserRow(row.id, { email: event.target.value })
+                            }
+                            placeholder="Email"
+                            type="email"
+                          />
+                        </div>
+                      </div>
+                      <div className="space-y-2">
+                        <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                          Phone Number
+                        </p>
+                        <PhoneNumberField
+                          countryCode={row.phoneCountryCode}
+                          phoneNumber={row.phoneNumber}
+                          onCountryCodeChange={(value) =>
+                            updateInternalUserRow(row.id, { phoneCountryCode: value })
+                          }
+                          onPhoneNumberChange={(value) =>
+                            updateInternalUserRow(row.id, { phoneNumber: value })
+                          }
+                          options={phoneCountryOptions}
+                        />
+                      </div>
+                    </div>
+                  ))}
+                  {!isEditMode ? (
+                    <div className="space-y-2">
+                      <button
+                        type="button"
+                        onClick={addInternalUserRow}
+                        className="flex w-full flex-col items-center justify-center gap-1 rounded-lg border border-dashed border-border bg-muted/15 px-4 py-3 text-sm transition-colors hover:border-foreground/25 hover:bg-muted/30"
+                      >
+                        <span className="flex items-center gap-2 font-medium text-foreground">
+                          <Plus className="h-4 w-4 shrink-0" />
+                          Add another user
+                        </span>
+                        <span className="text-xs text-muted-foreground">
+                          Invite multiple internal users at once — assign each role in the next step.
+                        </span>
+                      </button>
+                      {internalUserRows.length > 1 ? (
+                        <p className="text-center text-xs text-muted-foreground">
+                          {internalUserRows.length} users added
+                        </p>
+                      ) : null}
+                    </div>
+                  ) : null}
                   <div className="space-y-2">
                     <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                       Assign to subscription (optional)
@@ -1453,22 +1624,42 @@ export default function GlobalUsersPage() {
                 <CardHeader>
                   <CardTitle>Role</CardTitle>
                 </CardHeader>
-                <CardContent className="space-y-2">
-                  <Select value={internalRole} onValueChange={setInternalRole}>
-                    <SelectTrigger>
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {["Trainee", "Security Analyst", "Super Admin"].map((role) => (
-                        <SelectItem key={role} value={role}>
-                          {role}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
+                <CardContent className="space-y-4">
                   <p className="text-xs text-muted-foreground">
-                    Role determines access across all subscriptions and products.
+                    Assign a role to each user. Role determines access across all subscriptions and products.
                   </p>
+                  {internalUserRows.map((row, rowIndex) => (
+                    <div key={row.id} className="space-y-3 rounded-lg border border-border p-4">
+                      <div className="space-y-0.5">
+                        <p className="text-sm font-medium text-foreground">
+                          {row.fullName.trim() || `User ${rowIndex + 1}`}
+                        </p>
+                        <p className="text-xs text-muted-foreground">
+                          {row.email.trim() || "No email"}
+                        </p>
+                      </div>
+                      <div className="space-y-2">
+                        <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                          Role
+                        </p>
+                        <Select
+                          value={row.role}
+                          onValueChange={(value) => updateInternalUserRow(row.id, { role: value })}
+                        >
+                          <SelectTrigger>
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent>
+                            {INTERNAL_ROLE_OPTIONS.map((role) => (
+                              <SelectItem key={role} value={role}>
+                                {role}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      </div>
+                    </div>
+                  ))}
                 </CardContent>
               </Card>
             ) : null}
@@ -1476,50 +1667,52 @@ export default function GlobalUsersPage() {
             {userType === "internal" && stepIndex === 2 ? (
               <Card>
                 <CardHeader>
-                  <CardTitle>Security Settings</CardTitle>
+                  <CardTitle>Review & Invite</CardTitle>
                 </CardHeader>
-                <CardContent className="space-y-4">
-                  <div className="flex items-center justify-between rounded-lg border border-border bg-muted/20 p-3">
-                    <div>
-                      <p className="text-sm font-semibold">SSO-only</p>
-                      <p className="text-xs text-muted-foreground">Restrict to SSO authentication.</p>
-                    </div>
-                    <Switch checked={internalSsoOnly} onCheckedChange={setInternalSsoOnly} />
+                <CardContent className="space-y-3 text-sm text-muted-foreground">
+                  <p>
+                    {internalUserRows.length === 1
+                      ? "1 user will be invited"
+                      : `${internalUserRows.length} users will be invited`}
+                  </p>
+                  <div className="space-y-3">
+                    {internalUserRows.map((row, rowIndex) => (
+                      <div
+                        key={row.id}
+                        className={cn(
+                          "space-y-1",
+                          internalUserRows.length > 1 && "rounded-md border border-border p-3",
+                        )}
+                      >
+                        {internalUserRows.length > 1 ? (
+                          <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                            User {rowIndex + 1}
+                          </p>
+                        ) : null}
+                        <p>
+                          Name:{" "}
+                          <span className="text-foreground">{row.fullName || "Full name"}</span>
+                        </p>
+                        <p>
+                          Email:{" "}
+                          <span className="text-foreground">{row.email || "user@company.com"}</span>
+                        </p>
+                        <p>
+                          Phone:{" "}
+                          <span className="text-foreground">{formatInternalDraftPhone(row)}</span>
+                        </p>
+                        <p>
+                          Role: <span className="text-foreground">{row.role}</span>
+                        </p>
+                      </div>
+                    ))}
                   </div>
-                  <div className="rounded-lg border border-border bg-muted/20 p-3 text-sm text-muted-foreground">
-                    MFA enforced: <span className="text-foreground">Always required</span>
-                  </div>
+                  <p>
+                    Subscription:{" "}
+                    <span className="text-foreground">{internalSubscription || "None"}</span>
+                  </p>
                 </CardContent>
               </Card>
-            ) : null}
-
-            {userType === "internal" && stepIndex === 3 ? (
-              <div className="grid gap-4 md:grid-cols-[1.1fr_0.9fr]">
-                <Card>
-                  <CardHeader>
-                    <CardTitle>Review & Invite</CardTitle>
-                  </CardHeader>
-                  <CardContent className="space-y-2 text-sm text-muted-foreground">
-                    <p>Name: <span className="text-foreground">{internalName || "Full name"}</span></p>
-                    <p>Email: <span className="text-foreground">{internalEmail || "user@company.com"}</span></p>
-                    <p>Role: <span className="text-foreground">{internalRole}</span></p>
-                    <p>SSO-only: <span className="text-foreground">{internalSsoOnly ? "Enabled" : "Disabled"}</span></p>
-                    <p>Subscription: <span className="text-foreground">{internalSubscription || "None"}</span></p>
-                  </CardContent>
-                </Card>
-                <AuditLogTimeline
-                  title="Audit Preview"
-                  entries={[
-                    {
-                      id: "audit-internal",
-                      actor: "You",
-                      action: "internal.user.invited",
-                      time: "Just now",
-                      status: "pending",
-                    },
-                  ]}
-                />
-              </div>
             ) : null}
 
             {userType === "client" && stepIndex === 0 ? (
@@ -1626,26 +1819,13 @@ export default function GlobalUsersPage() {
                       <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                         Phone Number <span className="text-destructive">*</span>
                       </p>
-                      <div className="flex gap-2">
-                        <Select value={clientPhoneCountryCode} onValueChange={setClientPhoneCountryCode}>
-                          <SelectTrigger className="w-[140px]">
-                            <SelectValue placeholder="Code" />
-                          </SelectTrigger>
-                          <SelectContent className="max-h-[280px]">
-                            {phoneCountryOptions.map((opt) => (
-                              <SelectItem key={opt.countryCode} value={opt.value}>
-                                {opt.label}
-                              </SelectItem>
-                            ))}
-                          </SelectContent>
-                        </Select>
-                        <Input
-                          className="flex-1"
-                          value={clientPhoneNumber}
-                          onChange={(e) => setClientPhoneNumber(e.target.value)}
-                          placeholder="555 012 1000"
-                        />
-                      </div>
+                      <PhoneNumberField
+                        countryCode={clientPhoneCountryCode}
+                        phoneNumber={clientPhoneNumber}
+                        onCountryCodeChange={setClientPhoneCountryCode}
+                        onPhoneNumberChange={setClientPhoneNumber}
+                        options={phoneCountryOptions}
+                      />
                       <p className="text-xs text-muted-foreground">Country code and number stored separately; display with code in profile.</p>
                     </div>
                   </div>
@@ -2264,25 +2444,35 @@ export default function GlobalUsersPage() {
                       toast.error("Invalid user")
                       return
                     }
-                    if (!internalEmail) {
-                      toast.error('Email is required')
+                    const editRow = internalUserRows[0]
+                    if (!editRow) {
+                      toast.error("User details are missing")
                       return
                     }
-                    const roleMap: Record<string, string> = {
-                      'Trainee': 'internal_trainee',
-                      'Security Analyst': 'internal_security_analyst',
-                      'Super Admin': 'internal_super_admin',
+                    const validationError = validateInternalUserRows([editRow])
+                    if (validationError) {
+                      toast.error(validationError)
+                      return
                     }
-                    const roleInternal = roleMap[internalRole] || 'internal_security_analyst'
-                    const nameParts = (internalName || '').trim().split(/\s+/)
-                    const firstname = nameParts[0] ?? ''
-                    const lastname = (nameParts.slice(1).join(' ') || nameParts[0]) ?? ''
+                    const roleInternal = INTERNAL_ROLE_MAP[editRow.role] || "internal_security_analyst"
+                    const { firstname, lastname } = splitInternalFullName(editRow.fullName)
                     setIsSavingEdit(true)
                     try {
                       const patchRes = await apiClient.patch(`/users/${editUserId}`, {
-                        firstname: firstname || (editingUser as any).firstname,
-                        lastname: lastname || (editingUser as any).lastname,
-                        email: internalEmail,
+                        firstname,
+                        lastname,
+                        email: editRow.email.trim(),
+                        ...(editRow.phoneNumber.trim()
+                          ? {
+                              phone: `${editRow.phoneCountryCode} ${editRow.phoneNumber}`.trim(),
+                              phoneCountryCode: editRow.phoneCountryCode,
+                              phoneNumber: editRow.phoneNumber.trim(),
+                            }
+                          : {
+                              phone: null,
+                              phoneCountryCode: null,
+                              phoneNumber: null,
+                            }),
                       })
                       if (patchRes.error) {
                         toast.error(patchRes.error)
@@ -2327,63 +2517,75 @@ export default function GlobalUsersPage() {
 
                   // If at the last step for internal users (create mode), perform the invite/create action
                   if (userType === "internal" && stepIndex === steps.length - 1) {
-                    if (!internalEmail) {
-                      toast.error('Email is required')
+                    const validationError = validateInternalUserRows(internalUserRows)
+                    if (validationError) {
+                      toast.error(validationError)
                       return
                     }
-                    
-                    // Map role names to enum values
-                    const roleMap: Record<string, string> = {
-                      'Trainee': 'internal_trainee',
-                      'Security Analyst': 'internal_security_analyst',
-                      'Super Admin': 'internal_super_admin',
-                    }
-                    
-                    const roleInternal = roleMap[internalRole] || 'internal_security_analyst'
-                    
+
+                    setIsCreatingInternalUsers(true)
                     try {
-                      const payload: { email: string; roleInternal: string; ssoOnly: boolean; subscriptionId?: number; organizationIds?: number[] } = {
-                        email: internalEmail,
-                        roleInternal,
-                        ssoOnly: internalSsoOnly,
-                      }
-                      if (internalSubscriptionId) {
-                        payload.subscriptionId = Number(internalSubscriptionId)
-                        const orgIds = normalizeOrganizationIdsList(
-                          selectedOrgIds.length > 0
-                            ? selectedOrgIds
-                            : subscriptionOrgs.map(
-                                (o: any) => (o as any).org_id ?? (o as any).organization_id ?? (o as any).id,
-                              ),
+                      let successCount = 0
+                      const failedEmails: string[] = []
+
+                      for (const row of internalUserRows) {
+                        const payload = buildInternalUserCreatePayload(
+                          row,
+                          internalSubscriptionId,
+                          selectedOrgIds,
+                          subscriptionOrgs,
                         )
-                        if (orgIds.length > 0) payload.organizationIds = orgIds
+                        const response = await apiClient.post("/internal/users", payload)
+                        if (response.error) {
+                          failedEmails.push(row.email.trim())
+                        } else {
+                          successCount += 1
+                        }
                       }
-                      const response = await apiClient.post('/internal/users', payload)
-                      
-                      if (response.error) {
-                        toast.error(response.error)
+
+                      if (successCount === 0) {
+                        toast.error(
+                          failedEmails.length === 1
+                            ? `Failed to create user (${failedEmails[0]})`
+                            : `Failed to create ${failedEmails.length} users`,
+                        )
+                        return
+                      }
+
+                      if (failedEmails.length > 0) {
+                        toast.warning(
+                          `Created ${successCount} user${successCount === 1 ? "" : "s"}. Failed: ${failedEmails.join(", ")}`,
+                        )
                       } else {
-                        toast.success('Internal user created and invited successfully')
-                        setIsCreateOpen(false)
-                        resetWizard()
-                        setInternalEmail("")
-                        setInternalName("")
-                        setInternalRole("Security Analyst")
-                        setInternalSsoOnly(false)
-                        setInternalSubscription("")
-                        setInternalSubscriptionId("")
-                        invalidateUsersCache()
-                        fetchUsers()
-                        fetchSubscriptions()
-                        refetchGlobalData()
+                        toast.success(
+                          successCount === 1
+                            ? "Internal user created and invited successfully"
+                            : `${successCount} internal users created and invited successfully`,
+                        )
                       }
+
+                      setIsCreateOpen(false)
+                      resetWizard()
+                      invalidateUsersCache()
+                      fetchUsers()
+                      fetchSubscriptions()
+                      refetchGlobalData()
                     } catch (err: any) {
-                      toast.error(err.message || 'Failed to create internal user')
+                      toast.error(err.message || "Failed to create internal user(s)")
+                    } finally {
+                      setIsCreatingInternalUsers(false)
                     }
                     return
                   }
                   
                   // Validate before proceeding to next step
+                  if (userType === "internal" && stepIndex === 0) {
+                    const validationError = validateInternalUserRows(internalUserRows)
+                    if (validationError) {
+                      toast.error(validationError)
+                      return
+                    }
+                  }
                   if (userType === "client" && stepIndex === 0) {
                     if (!clientSubscriptionId) {
                       toast.error('Please select a subscription')
@@ -2402,14 +2604,18 @@ export default function GlobalUsersPage() {
                   isEditMode && userType === "internal" && stepIndex === steps.length - 1
                     ? isSavingEdit
                     : userType === "internal" && stepIndex === steps.length - 1
-                      ? false
+                      ? isCreatingInternalUsers
                       : stepIndex >= steps.length - 1
                 }
               >
                 {isEditMode && userType === "internal" && stepIndex === steps.length - 1
                   ? (isSavingEdit ? "Saving…" : "Save Changes")
                   : userType === "internal" && stepIndex === steps.length - 1
-                    ? (internalSsoOnly ? "Invite User" : "Create User")
+                    ? isCreatingInternalUsers
+                      ? "Creating…"
+                      : internalUserRows.length > 1
+                        ? `Create ${internalUserRows.length} Users`
+                        : "Create User"
                     : "Next"}
               </Button>
             </div>
@@ -2456,19 +2662,15 @@ export default function GlobalUsersPage() {
                 </div>
                 <div className="space-y-2">
                   <Label>User Type</Label>
-                  <Badge variant="outline">{viewingUser.type || viewingUser.userType || 'N/A'}</Badge>
+                  <UserTypeBadge type={viewingUser.type ?? viewingUser.userType} />
                 </div>
                 <div className="space-y-2">
                   <Label>Role</Label>
-                  <Badge variant={viewingUser.role === "Admin" ? "default" : "secondary"}>
-                    {viewingUser.role || 'N/A'}
-                  </Badge>
+                  <UserRoleBadge role={viewingUser.role} />
                 </div>
                 <div className="space-y-2">
                   <Label>Status</Label>
-                  <Badge variant={viewingUser.status === "Active" ? "default" : "secondary"}>
-                    {viewingUser.status || 'N/A'}
-                  </Badge>
+                  <UserStatusBadge status={viewingUser.status} />
                 </div>
                 <div className="space-y-2">
                   <Label>MFA</Label>
