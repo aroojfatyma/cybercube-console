@@ -37,6 +37,15 @@ export function getPhoneCountryOptions(): PhoneCountryOption[] {
   return options;
 }
 
+/** Normalize typed dial code to +digits (empty allowed while editing). */
+export function normalizePhoneCountryCode(raw: string, allowEmpty = false): string {
+  const trimmed = raw.trim();
+  if (!trimmed) return allowEmpty ? '' : '+1';
+  const digits = trimmed.replace(/^\+/, '').replace(/\D/g, '');
+  if (!digits) return allowEmpty ? '' : '+1';
+  return `+${digits}`;
+}
+
 /**
  * Validate a phone number (full international or national with default country).
  */
