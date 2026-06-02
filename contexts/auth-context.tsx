@@ -7,6 +7,10 @@ import { toast } from 'sonner'
 import { useAppDispatch, useAppSelector } from '@/store/hooks'
 import { setAuth, clearAuth, setLoading as setAuthLoading } from '@/store/slices/authSlice'
 import { clearCache } from '@/store/slices/apiCacheSlice'
+import {
+  SUBSCRIPTION_EXPIRED_ACCESS_MESSAGE,
+  buildLoginRedirectUrl,
+} from '@/lib/auth-access-messages'
 
 interface User {
   id: string
@@ -115,7 +119,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       const isDisabledUser = isBlockedUserStatus(normalizedUserStatus)
 
       if (isDisabledUser) {
-        toast.error("This account is disabled. Please contact your administrator.")
+        toast.error(SUBSCRIPTION_EXPIRED_ACCESS_MESSAGE)
         apiClient.removeAuthToken()
         dispatch(clearAuth())
         dispatch(setAuthLoading(false))
@@ -157,35 +161,32 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   }
 
-  const logout = () => {
-    // Clear Redux state
+  const clearSessionState = useCallback(() => {
     dispatch(clearAuth())
-    // Clear API cache (in-memory and any cached request data)
     dispatch(clearCache())
-
-    // Clear user state
     setUser(null)
-
-    // Remove auth token
     apiClient.removeAuthToken()
-
-    // Clear all cache and stored data so the next user gets a clean slate
     if (typeof window !== 'undefined') {
       localStorage.clear()
       sessionStorage.clear()
     }
+  }, [dispatch])
 
-    // Redirect to login page
-    router.push('/login')
-  }
+  const logout = useCallback(
+    (reason?: 'subscriptionExpired' | 'sessionExpired') => {
+      clearSessionState()
+      router.push(buildLoginRedirectUrl({ reason }))
+    },
+    [clearSessionState, router],
+  )
 
   useEffect(() => {
     if (!reduxIsAuthenticated || !reduxToken) return
 
     const localStatus = getNormalizedStatus(reduxUser as User | null)
     if (isBlockedUserStatus(localStatus)) {
-      toast.error("Your account is disabled. Please contact your administrator.")
-      logout()
+      toast.error(SUBSCRIPTION_EXPIRED_ACCESS_MESSAGE)
+      logout('subscriptionExpired')
       return
     }
 
@@ -200,8 +201,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       if (cancelled || response.error || !response.data) return
       const remoteStatus = getNormalizedStatus(response.data)
       if (isBlockedUserStatus(remoteStatus)) {
-        toast.error("Your account has been disabled. Please contact your administrator.")
-        logout()
+        toast.error(SUBSCRIPTION_EXPIRED_ACCESS_MESSAGE)
+        logout('subscriptionExpired')
       }
     }
 
@@ -214,7 +215,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       cancelled = true
       window.clearInterval(interval)
     }
-  }, [reduxIsAuthenticated, reduxToken, reduxUser])
+  }, [reduxIsAuthenticated, reduxToken, reduxUser, logout])
 
   // Use Redux state for authentication status
   const isAuthenticated = reduxIsAuthenticated

@@ -11,6 +11,10 @@ import { Label } from '@/components/ui/label'
 import { Card, CardContent } from '@/components/ui/card'
 import { Loader2, Shield, ArrowLeft } from 'lucide-react'
 import { toast } from 'sonner'
+import {
+  SESSION_EXPIRED_MESSAGE,
+  SUBSCRIPTION_EXPIRED_ACCESS_MESSAGE,
+} from '@/lib/auth-access-messages'
 
 export default function LoginPage() {
   const [username, setUsername] = useState('')
@@ -29,20 +33,26 @@ export default function LoginPage() {
     setMounted(true)
   }, [])
 
-  // Show toast notification when session expires
+  // Show toast when access was revoked (subscription expiry or session end)
   useEffect(() => {
+    const subscriptionExpired = searchParams?.get('subscriptionExpired') === 'true'
     const sessionExpired = searchParams?.get('sessionExpired') === 'true'
-    if (mounted && sessionExpired) {
-      toast.info('Your session has expired. Please log in again.')
+    if (!mounted) return
+    if (subscriptionExpired) {
+      toast.info(SUBSCRIPTION_EXPIRED_ACCESS_MESSAGE)
+    } else if (sessionExpired) {
+      toast.info(SESSION_EXPIRED_MESSAGE)
     }
   }, [mounted, searchParams])
 
   // Redirect if already authenticated (but not if session expired)
   useEffect(() => {
-    const sessionExpired = searchParams?.get('sessionExpired') === 'true'
-    
+    const accessRevoked =
+      searchParams?.get('sessionExpired') === 'true' ||
+      searchParams?.get('subscriptionExpired') === 'true'
+
     // Don't redirect if session expired - let user stay on login page
-    if (sessionExpired) {
+    if (accessRevoked) {
       return
     }
     
