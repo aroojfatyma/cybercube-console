@@ -2,10 +2,16 @@
 
 import { Avatar, AvatarFallback } from "@/components/ui/avatar"
 import { getUserDisplayName, getUserInitials, type UserDisplayFields } from "@/lib/user-display"
+import { getUserPhoneDisplay } from "@/components/user/user-professional-info"
 import { cn } from "@/lib/utils"
 
 type UserIdentityCellProps = {
-  user: UserDisplayFields & { position?: string | null }
+  user: UserDisplayFields & {
+    position?: string | null
+    phone?: string | null
+    phoneCountryCode?: string | null
+    phoneNumber?: string | null
+  }
   className?: string
 }
 
@@ -26,6 +32,9 @@ export function UserIdentityCell({ user, className }: UserIdentityCellProps) {
           <p className="truncate text-xs text-muted-foreground">{user.position.trim()}</p>
         ) : null}
         <p className="truncate text-xs text-muted-foreground">{user.email?.trim() || "N/A"}</p>
+        {getUserPhoneDisplay(user) !== "—" ? (
+          <p className="truncate text-[11px] text-muted-foreground/80">{getUserPhoneDisplay(user)}</p>
+        ) : null}
       </div>
     </div>
   )

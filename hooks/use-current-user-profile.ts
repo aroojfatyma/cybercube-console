@@ -7,6 +7,14 @@ export interface CurrentUserProfile {
   id: number
   userType?: string
   subscriptionId?: number
+  firstname?: string
+  lastname?: string
+  username?: string
+  email?: string
+  phone?: string | null
+  phoneCountryCode?: string | null
+  phoneNumber?: string | null
+  position?: string | null
   [key: string]: unknown
 }
 

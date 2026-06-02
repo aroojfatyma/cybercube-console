@@ -24,6 +24,7 @@ import { UserAudienceTabsList } from "@/components/user/user-audience-tabs"
 import { UserIdentityCell } from "@/components/user/user-identity-cell"
 import { UserTableActions } from "@/components/user/user-table-actions"
 import { UserRoleBadge, UserStatusBadge, UserTypeBadge } from "@/components/user/user-table-badges"
+import { UserProfessionalInfoGrid } from "@/components/user/user-professional-info"
 import { UserDraftRowsEditor } from "@/components/global-settings/user-draft-rows-editor"
 import {
   CLIENT_ROLE_MAP,
@@ -973,6 +974,10 @@ export default function GlobalUsersPage() {
             ? {
                 ...prev,
                 ...full,
+                name:
+                  full.firstname && full.lastname
+                    ? `${full.firstname} ${full.lastname}`
+                    : full.firstname || full.lastname || prev.name,
                 socialProfiles: full.socialProfiles ?? prev.socialProfiles,
                 phone: full.phone ?? prev.phone,
                 phoneCountryCode: full.phoneCountryCode ?? prev.phoneCountryCode,
@@ -2701,29 +2706,15 @@ export default function GlobalUsersPage() {
             </DialogDescription>
           </DialogHeader>
           {viewingUser && (
-            <div className="space-y-4 py-4">
+            <div className="space-y-6 py-4">
               <div className="grid gap-4 md:grid-cols-2">
                 <div className="space-y-2">
                   <Label>Name</Label>
                   <p className="text-sm font-medium">{viewingUser.name || 'N/A'}</p>
                 </div>
                 <div className="space-y-2">
-                  <Label>Position</Label>
-                  <p className="text-sm font-medium">{viewingUser.position?.trim() || '—'}</p>
-                </div>
-                <div className="space-y-2">
                   <Label>Email</Label>
                   <p className="text-sm font-medium">{viewingUser.email || 'N/A'}</p>
-                </div>
-                <div className="space-y-2">
-                  <Label>Phone</Label>
-                  <p className="text-sm font-medium">
-                    {formatPhoneDisplay(
-                      viewingUser.phoneCountryCode ?? '',
-                      viewingUser.phoneNumber ?? '',
-                      viewingUser.phone,
-                    )}
-                  </p>
                 </div>
                 <div className="space-y-2">
                   <Label>Username</Label>
@@ -2760,6 +2751,15 @@ export default function GlobalUsersPage() {
                 <div className="space-y-2">
                   <Label>Subscription</Label>
                   <p className="text-sm font-medium">{getSubscriptionDisplayName(viewingUser)}</p>
+                </div>
+              </div>
+
+              <div className="rounded-lg border border-border/80 bg-muted/10 p-4">
+                <p className="mb-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                  Professional information
+                </p>
+                <div className="grid gap-4 md:grid-cols-2">
+                  <UserProfessionalInfoGrid user={viewingUser} />
                 </div>
               </div>
               {viewingUser.scopes && viewingUser.scopes.length > 0 && (
