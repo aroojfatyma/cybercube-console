@@ -53,9 +53,6 @@ interface Subscription {
   endDate?: string
   sla?: string
   slaTier?: string
-  autoRenew?: boolean
-  graceDays?: number | string
-  rateLimit?: string
   numberOfUsers?: number
   /** Linked orgs from GET /subscriptions/:id (same shape as GET /organizations list). */
   organizations?: Array<{
@@ -89,6 +86,26 @@ interface Subscription {
     subModules?: string[]
   }>
   platformAccess?: string[]
+}
+
+const formatSubscriptionStatus = (status?: string) => {
+  const normalized = String(status || "").toLowerCase()
+  if (normalized === "poc") return "PoC"
+  if (!normalized) return "Active"
+  return normalized.charAt(0).toUpperCase() + normalized.slice(1)
+}
+
+const getEffectiveSubscriptionStatus = (sub: Subscription) => {
+  const rawStatus = formatSubscriptionStatus(sub.status)
+  const endValue = sub.endDate || sub.termEnd
+  if (!endValue || rawStatus === "Draft") return rawStatus
+
+  const today = new Date()
+  today.setHours(0, 0, 0, 0)
+  const endDate = new Date(endValue)
+  endDate.setHours(23, 59, 59, 999)
+
+  return today > endDate ? "Expired" : rawStatus
 }
 
 const auditEntries = [
@@ -278,17 +295,10 @@ export default function SubscriptionDetailPage({ params }: { params: Promise<{ i
           setSubscription({
             id: sub.id?.toString() || id,
             name: sub.subscriptionName || sub.name || 'Unnamed Subscription',
-            status: sub.status
-              ? String(sub.status).toLowerCase() === 'poc'
-                ? 'PoC'
-                : String(sub.status).charAt(0).toUpperCase() + String(sub.status).slice(1).toLowerCase()
-              : 'Active',
+            status: getEffectiveSubscriptionStatus(sub),
             termStart: sub.startDate || sub.termStart || '',
             termEnd: sub.endDate || sub.termEnd || '',
             sla: sub.slaTier || sub.sla || 'Gold',
-            autoRenew: sub.autoRenew ?? true,
-            graceDays: sub.graceDays ?? 14,
-            rateLimit: sub.rateLimit || '120 req/min',
             orgs,
             moduleAccesses: sub.moduleAccesses || [],
           })
@@ -563,8 +573,6 @@ export default function SubscriptionDetailPage({ params }: { params: Promise<{ i
       const policyData: any = {}
       if (subscription.termStart) policyData.startDate = subscription.termStart
       if (subscription.termEnd) policyData.endDate = subscription.termEnd
-      if (subscription.autoRenew !== undefined) policyData.autoRenew = subscription.autoRenew
-      if (subscription.graceDays) policyData.graceDays = Number(subscription.graceDays)
       if (subscription.sla) policyData.slaTier = subscription.sla
 
       const response = await apiClient.put(`/subscriptions/${subscriptionId}/policy`, policyData)
@@ -1352,27 +1360,6 @@ export default function SubscriptionDetailPage({ params }: { params: Promise<{ i
                 <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">SLA Tier</p>
                 <p className="rounded-lg border border-border bg-muted/20 px-3 py-2 text-sm text-foreground">
                   {subscription.sla || 'Gold'}
-                </p>
-              </div>
-              <div className="space-y-2">
-                <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Grace Days</p>
-                <p className="rounded-lg border border-border bg-muted/20 px-3 py-2 text-sm text-foreground">
-                  {subscription.graceDays?.toString() ?? '14'}
-                </p>
-              </div>
-              <div className="space-y-2">
-                <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Rate Limits</p>
-                <p className="rounded-lg border border-border bg-muted/20 px-3 py-2 text-sm text-foreground">
-                  {subscription.rateLimit || '120 req/min'}
-                </p>
-              </div>
-              <div className="flex items-center justify-between rounded-lg border border-border bg-muted/20 p-3">
-                <div>
-                  <p className="text-sm font-semibold">Auto-Renew</p>
-                  <p className="text-xs text-muted-foreground">Apply renewal at term end.</p>
-                </div>
-                <p className="text-sm font-medium text-foreground">
-                  {subscription.autoRenew ?? true ? 'Yes' : 'No'}
                 </p>
               </div>
             </CardContent>
