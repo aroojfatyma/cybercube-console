@@ -335,7 +335,7 @@ function HeroOrganizationSelector() {
         type="button"
         variant="outline"
         className={cn(
-          "h-[58px] w-[260px] max-w-full justify-start gap-3 rounded-2xl px-3 text-left",
+          "h-[58px] w-[min(100%,320px)] sm:w-[320px] justify-start gap-3 rounded-2xl px-3 text-left",
           heroGlassControlClassName,
         )}
         onClick={() => setOrgDialogOpen(true)}
@@ -344,7 +344,7 @@ function HeroOrganizationSelector() {
           <Building2 className="h-4 w-4" />
         </span>
         <span className="min-w-0 flex-1">
-          <span className="block truncate text-[10px] font-semibold uppercase tracking-[0.22em] text-white/45">
+          <span className="block whitespace-nowrap text-[10px] font-semibold uppercase tracking-[0.22em] text-white/45">
             Selected Organization
           </span>
           <span className="mt-0.5 block truncate text-sm font-semibold text-white">{organizationSummary}</span>
@@ -504,7 +504,7 @@ function DashboardTimeFrameFilter() {
   const selectedLabel = timeFrameOptions.find((option) => option.value === dateFilterMode)?.label ?? "Custom range"
 
   return (
-    <div className="w-[156px] min-w-0 sm:w-[180px]">
+    <div className="w-[min(100%,220px)] sm:w-[220px]">
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
           <Button
@@ -519,7 +519,7 @@ function DashboardTimeFrameFilter() {
               <Calendar className="h-4 w-4" />
             </span>
             <span className="min-w-0 flex-1">
-              <span className="block truncate text-[10px] font-semibold uppercase tracking-[0.22em] text-white/45">
+              <span className="block whitespace-nowrap text-[10px] font-semibold uppercase tracking-[0.22em] text-white/45">
                 Time Range
               </span>
               <span className="mt-0.5 block truncate text-sm font-semibold text-white">{selectedLabel}</span>
