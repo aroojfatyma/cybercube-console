@@ -12,18 +12,33 @@ import {
   CommandItem,
   CommandList,
 } from "@/components/ui/command"
+import type { LucideIcon } from "lucide-react"
 import { Check, ChevronDown, X } from "lucide-react"
 import { COUNTRIES_SORTED, type Country } from "@/lib/organization-data"
+import { CountryFlag } from "@/components/organization/country-flag"
+import {
+  OrganizationFilterFieldTrigger,
+  formatOrganizationFilterValue,
+} from "@/components/organization/organization-filter-field-trigger"
 
 export const CountryMultiSelect = memo(function CountryMultiSelect({
   selectedCountries,
   onChange,
   placeholder = "Select countries...",
+  filterLabel,
+  filterIcon,
+  allLabel = "All Countries",
+  compact,
 }: {
   selectedCountries: string[] // Array of country names
   onChange: (countries: string[]) => void
   placeholder?: string
+  filterLabel?: string
+  filterIcon?: LucideIcon
+  allLabel?: string
+  compact?: boolean
 }) {
+  const filterFieldMode = Boolean(filterLabel && filterIcon)
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState("")
 
@@ -69,6 +84,14 @@ export const CountryMultiSelect = memo(function CountryMultiSelect({
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
+        {filterFieldMode ? (
+          <OrganizationFilterFieldTrigger
+            label={filterLabel!}
+            value={formatOrganizationFilterValue(selectedCountries, allLabel)}
+            icon={filterIcon!}
+            compact={compact}
+          />
+        ) : (
         <Button variant="outline" className="h-9 w-full justify-between gap-2 bg-transparent">
           <div className="flex flex-1 items-center gap-1 overflow-hidden">
             {selectedCountries.length === 0 ? (
@@ -77,7 +100,7 @@ export const CountryMultiSelect = memo(function CountryMultiSelect({
               <>
                 {displayedCountries.map((country) => (
                   <Badge key={country.name} variant="secondary" className="flex items-center gap-1 flex-shrink-0">
-                    <span className="text-base">{country.flag}</span>
+                    <CountryFlag country={country.name} code={country.code} size="sm" />
                     <span className="truncate max-w-[120px]">{country.name}</span>
                     <span
                       role="button"
@@ -105,6 +128,7 @@ export const CountryMultiSelect = memo(function CountryMultiSelect({
           </div>
           <ChevronDown className="h-4 w-4 text-muted-foreground flex-shrink-0" />
         </Button>
+        )}
       </PopoverTrigger>
       <PopoverContent align="start" className="w-[400px] p-2">
         <Command>
@@ -124,7 +148,7 @@ export const CountryMultiSelect = memo(function CountryMultiSelect({
                   className="justify-between"
                 >
                   <div className="flex items-center gap-2">
-                    <span className="text-lg">{country.flag}</span>
+                    <CountryFlag country={country.name} code={country.code} size="md" />
                     <span>{country.name}</span>
                   </div>
                   {selectedCountries.includes(country.name) && <Check className="h-4 w-4 text-primary" />}

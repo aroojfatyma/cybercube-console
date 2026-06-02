@@ -5,16 +5,19 @@ import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
-import { Input } from "@/components/ui/input"
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+import { Card, CardContent } from "@/components/ui/card"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
-import { Building2, Plus, Search, Loader2, AlertCircle, Trash2 } from "lucide-react"
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu"
+import { Building2, Plus, Loader2, AlertCircle, Eye, MoreVertical, Trash2 } from "lucide-react"
 import { apiClient } from "@/lib/api-client"
 import { extractArrayData } from "@/lib/api-utils"
 import { toast } from "sonner"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
-import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
 import { useAuth } from "@/contexts/auth-context"
 import { usePermissions } from "@/hooks/use-permissions"
@@ -24,10 +27,24 @@ import { useAppDispatch } from "@/store/hooks"
 import { clearDashboardCache } from "@/store/slices/dashboardSlice"
 import { clearCacheByPattern } from "@/store/slices/apiCacheSlice"
 import { DeleteConfirmationModal } from "@/components/shared/delete-confirmation-modal"
-import { CountryMultiSelect } from "@/components/organization/country-multi-select"
-import { RegionMultiSelect } from "@/components/organization/region-multi-select"
-import { SubRegionMultiSelect } from "@/components/organization/subregion-multi-select"
-import { IndustryMultiSelect } from "@/components/organization/industry-multi-select"
+import { TablePagination } from "@/components/shared/table-pagination"
+import { useClientTablePagination } from "@/hooks/use-client-table-pagination"
+import { OrganizationAvatar } from "@/components/organization/organization-avatar"
+import { OrganizationCountryBadge } from "@/components/organization/organization-country-badge"
+import { OrganizationFiltersBar } from "@/components/organization/organization-filters-bar"
+import { OrganizationOverviewMetrics } from "@/components/organization/organization-overview-metrics"
+import {
+  getOrgCountries,
+  getOrgIndustries,
+  getOrgRegions,
+  getOrgRegionsForDisplay,
+  getOrgSubRegions,
+  normalizeOrganizationTags,
+} from "@/lib/organization-geo-filters"
+import {
+  countActiveSubscriptions,
+  countOrganizationsWithActiveSubscription,
+} from "@/lib/subscription-metrics"
 
 interface Organization {
   id?: number
@@ -36,12 +53,14 @@ interface Organization {
   brandName?: string
   brand_name?: string
   name?: string
+  logoUrl?: string | null
+  logo_url?: string | null
   domain?: string
   country?: string | string[]
   countries?: string[]
-  region?: string
+  region?: string | string[]
   regions?: string[]
-  subRegions?: string[]
+  subRegions?: string | string[]
   industry?: string | string[]
   industries?: string[]
   domains?: string[]
@@ -79,6 +98,17 @@ export default function GlobalOrganizationsPage() {
   const [orgToDelete, setOrgToDelete] = useState<Organization | null>(null)
   const [deleteError, setDeleteError] = useState<string | null>(null)
   const [isDeleting, setIsDeleting] = useState(false)
+  const [subscriptionsForMetrics, setSubscriptionsForMetrics] = useState<
+    Array<{
+      status?: string
+      endDate?: string
+      termEnd?: string
+      organizations?: Organization[]
+      organization?: Organization
+      orgs?: unknown
+      orgNames?: string[]
+    }>
+  >([])
 
   const fetchOrganizations = useCallback(async () => {
     // Prevent duplicate calls
@@ -123,6 +153,43 @@ export default function GlobalOrganizationsPage() {
     }
   }, [])
 
+  const fetchSubscriptionMetrics = useCallback(async () => {
+    try {
+      const url = isClientByRole ? "/auth/me/subscriptions" : "/subscriptions"
+      const response = await apiClient.get<
+        Array<{
+          status?: string
+          endDate?: string
+          termEnd?: string
+          organizations?: Organization[]
+          organization?: Organization
+          orgs?: unknown
+          orgNames?: string[]
+        }>
+      >(url)
+      if (response.error) {
+        setSubscriptionsForMetrics([])
+        return
+      }
+      setSubscriptionsForMetrics(extractArrayData(response))
+    } catch {
+      setSubscriptionsForMetrics([])
+    }
+  }, [isClientByRole])
+
+  const subscriptionOverviewMetrics = useMemo(() => {
+    if (subscriptionsForMetrics.length === 0) {
+      return { activeSubscriptions: null, organizationsWithActiveSubscription: null }
+    }
+    return {
+      activeSubscriptions: countActiveSubscriptions(subscriptionsForMetrics),
+      organizationsWithActiveSubscription: countOrganizationsWithActiveSubscription(
+        subscriptionsForMetrics,
+        organizations,
+      ),
+    }
+  }, [subscriptionsForMetrics, organizations])
+
   const handleApproveSharedDomain = async (domainId: number) => {
     if (!approveReason.trim()) {
       toast.error('Please provide a reason for approval')
@@ -155,7 +222,8 @@ export default function GlobalOrganizationsPage() {
     if (isClientByRole && (profileLoading || clientUserId == null)) return
     fetchOrganizations()
     fetchPendingSharedDomains()
-  }, [fetchOrganizations, fetchPendingSharedDomains, isClientByRole, profileLoading, clientUserId])
+    fetchSubscriptionMetrics()
+  }, [fetchOrganizations, fetchPendingSharedDomains, fetchSubscriptionMetrics, isClientByRole, profileLoading, clientUserId])
 
   const filteredOrganizations = useMemo(() => {
     let filtered = organizations
@@ -177,45 +245,50 @@ export default function GlobalOrganizationsPage() {
 
     // Country filter
     if (countryFilter.length > 0) {
-      filtered = filtered.filter((org) => {
-        const orgCountries = Array.isArray(org.country) 
-          ? org.country 
-          : (org.countries || (org.country ? [org.country] : []))
-        return orgCountries.some(country => countryFilter.includes(country))
-      })
+      filtered = filtered.filter((org) =>
+        getOrgCountries(org).some((country) => countryFilter.includes(country)),
+      )
     }
 
-    // Region filter
     if (regionFilter.length > 0) {
-      filtered = filtered.filter((org) => {
-        const orgRegions = org.regions || (org.region ? [org.region] : [])
-        return orgRegions.some(region => regionFilter.includes(region))
-      })
+      filtered = filtered.filter((org) =>
+        getOrgRegions(org).some((region) => regionFilter.includes(region)),
+      )
     }
 
-    // Sub-region filter (support both camelCase and snake_case from API)
     if (subRegionFilter.length > 0) {
-      filtered = filtered.filter((org) => {
-        const orgSubRegions = org.subRegions ?? (org as { sub_regions?: string[] }).sub_regions ?? []
-        const list = Array.isArray(orgSubRegions) ? orgSubRegions : []
-        return list.some((subRegion: string) => subRegionFilter.includes(subRegion))
-      })
+      filtered = filtered.filter((org) =>
+        getOrgSubRegions(org).some((subRegion) => subRegionFilter.includes(subRegion)),
+      )
     }
 
-    // Industry filter
     if (industryFilter.length > 0) {
-      filtered = filtered.filter((org) => {
-        const orgIndustries = Array.isArray(org.industry)
-          ? org.industry
-          : (org.industries || (org.industry ? [org.industry] : []))
-        return orgIndustries.some(industry => industryFilter.includes(industry))
-      })
+      filtered = filtered.filter((org) =>
+        getOrgIndustries(org).some((industry) => industryFilter.includes(industry)),
+      )
     }
 
     return filtered
   }, [searchQuery, organizations, statusFilter, countryFilter, regionFilter, subRegionFilter, industryFilter])
 
-  const visibleOrganizations = filteredOrganizations
+  const {
+    paginatedItems: paginatedOrganizations,
+    currentPage: tablePage,
+    setCurrentPage: setTablePage,
+    totalItems: filteredOrgTotal,
+    totalPages: tableTotalPages,
+    startItem: tableStartItem,
+    endItem: tableEndItem,
+  } = useClientTablePagination(filteredOrganizations, {
+    resetDeps: [
+      searchQuery,
+      statusFilter,
+      countryFilter,
+      regionFilter,
+      subRegionFilter,
+      industryFilter,
+    ],
+  })
 
   const formatDate = (dateString?: string) => {
     if (!dateString) return 'N/A'
@@ -303,148 +376,101 @@ export default function GlobalOrganizationsPage() {
 
   return (
     <div className="space-y-4 sm:space-y-6 min-w-0">
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-        <div className="flex items-center gap-2 min-w-0 flex-1">
-          <Building2 className="h-4 w-4 sm:h-5 sm:w-5 flex-shrink-0" />
-          <h1 className="text-lg sm:text-xl md:text-2xl lg:text-3xl font-bold truncate">Organization Management</h1>
+      <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between sm:gap-6">
+        <div className="min-w-0 flex-1 space-y-1">
+          <div className="flex items-start gap-2.5 sm:gap-3">
+            <Building2
+              className="mt-0.5 h-5 w-5 shrink-0 text-primary sm:mt-1 sm:h-6 sm:w-6"
+              strokeWidth={1.75}
+              aria-hidden
+            />
+            <h1 className="min-w-0 text-xl font-bold tracking-tight text-foreground sm:text-2xl md:text-3xl">
+              Organization Management
+            </h1>
+          </div>
+          <p className="text-sm text-muted-foreground sm:text-base">
+            Central registry of all organizations in the CyberCube platform.
+          </p>
         </div>
-        <div className="flex flex-wrap items-center gap-2 flex-shrink-0">
+        <div className="flex shrink-0 flex-wrap items-center gap-2 sm:justify-end">
           {pendingSharedDomains.length > 0 && (
-            <Button 
-              variant="outline" 
+            <Button
+              variant="outline"
               onClick={() => setIsPendingDomainsDialogOpen(true)}
-              className="relative text-xs sm:text-sm h-8 sm:h-9"
+              className="relative bg-transparent text-xs sm:text-sm h-9"
               size="sm"
             >
-              <AlertCircle className="mr-1 sm:mr-2 h-3 w-3 sm:h-4 sm:w-4" />
+              <AlertCircle className="mr-2 h-4 w-4" />
               <span className="hidden sm:inline">Pending Shared Domains</span>
               <span className="sm:hidden">Pending</span>
-              <span className="ml-1 sm:ml-2 rounded-full bg-destructive px-1.5 sm:px-2 py-0.5 text-[10px] sm:text-xs text-destructive-foreground">
+              <span className="ml-2 rounded-full bg-destructive px-2 py-0.5 text-[10px] text-destructive-foreground sm:text-xs">
                 {pendingSharedDomains.length}
               </span>
+            </Button>
+          )}
+          {canCreateOrganization && (
+            <Button asChild size="default" className="h-9 shrink-0 px-4 sm:h-10 sm:px-5">
+              <Link href="/global-settings/organizations/new">
+                <Plus className="mr-2 h-4 w-4" />
+                Create Organization
+              </Link>
             </Button>
           )}
         </div>
       </div>
 
+      <OrganizationOverviewMetrics
+        organizations={organizations}
+        activeSubscriptions={subscriptionOverviewMetrics.activeSubscriptions}
+        organizationsWithActiveSubscription={
+          subscriptionOverviewMetrics.organizationsWithActiveSubscription
+        }
+        isLoading={isLoading && organizations.length === 0}
+      />
+
       <Card>
-        <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <div className="min-w-0 flex-1">
-            <CardTitle className="text-base sm:text-lg">Organizations</CardTitle>
-            <p className="text-xs sm:text-sm text-muted-foreground">Central registry of organizations.</p>
-          </div>
-          {canCreateOrganization && (
-            <Button asChild size="sm" className="w-full sm:w-auto flex-shrink-0">
-              <Link href="/global-settings/organizations/new">
-                <Plus className="mr-2 h-4 w-4" />
-                <span className="text-xs sm:text-sm">Create Organization</span>
-              </Link>
-            </Button>
-          )}
-        </CardHeader>
-        <CardContent className="space-y-4">
-          <div className="flex flex-wrap items-center gap-3">
-            <div className="relative w-full sm:max-w-md min-w-0 flex-1">
-              <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
-              <Input
-                value={searchQuery}
-                onChange={(event) => setSearchQuery(event.target.value)}
-                placeholder="Search by brand ID or name..."
-                className="pl-9"
-              />
-            </div>
-            <Select value={statusFilter} onValueChange={setStatusFilter}>
-              <SelectTrigger className="h-9 w-full sm:w-[160px] flex-shrink-0">
-                <SelectValue placeholder="Status" />
-              </SelectTrigger>
-              <SelectContent>
-                {["All", "Active", "Draft"].map((status) => (
-                  <SelectItem key={status} value={status}>
-                    {status}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-          <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-4">
-            <div className="space-y-2">
-              <Label className="text-xs">Filter by Countries</Label>
-              <CountryMultiSelect
-                selectedCountries={countryFilter}
-                onChange={setCountryFilter}
-                placeholder="All countries"
-              />
-            </div>
-            <div className="space-y-2">
-              <Label className="text-xs">Filter by Regions</Label>
-              <RegionMultiSelect
-                selectedRegions={regionFilter}
-                onChange={setRegionFilter}
-                placeholder="All regions"
-              />
-            </div>
-            <div className="space-y-2">
-              <Label className="text-xs">Filter by Sub-Regions</Label>
-              <SubRegionMultiSelect
-                selectedSubRegions={subRegionFilter}
-                onChange={setSubRegionFilter}
-                placeholder="All sub-regions"
-              />
-            </div>
-            <div className="space-y-2">
-              <Label className="text-xs">Filter by Industries</Label>
-              <IndustryMultiSelect
-                selectedIndustries={industryFilter}
-                onChange={setIndustryFilter}
-                placeholder="All industries"
-              />
-            </div>
-          </div>
-          {(countryFilter.length > 0 || regionFilter.length > 0 || subRegionFilter.length > 0 || industryFilter.length > 0) && (
-            <div className="flex items-center gap-2">
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={() => {
-                  setCountryFilter([])
-                  setRegionFilter([])
-                  setSubRegionFilter([])
-                  setIndustryFilter([])
-                }}
-                className="h-7 text-xs"
-              >
-                Clear all filters
-              </Button>
-            </div>
-          )}
-          <div className="rounded-lg border border-border bg-card/60 overflow-x-auto -mx-4 sm:mx-0">
-            <div className="min-w-[800px] sm:min-w-0">
+        <CardContent className="space-y-4 pt-6">
+          <OrganizationFiltersBar
+            searchQuery={searchQuery}
+            onSearchQueryChange={setSearchQuery}
+            statusFilter={statusFilter}
+            onStatusFilterChange={setStatusFilter}
+            countryFilter={countryFilter}
+            onCountryFilterChange={setCountryFilter}
+            regionFilter={regionFilter}
+            onRegionFilterChange={setRegionFilter}
+            subRegionFilter={subRegionFilter}
+            onSubRegionFilterChange={setSubRegionFilter}
+            industryFilter={industryFilter}
+            onIndustryFilterChange={setIndustryFilter}
+          />
+          <div className="overflow-x-auto rounded-lg border border-border bg-card/60">
+            <div className="min-w-[1100px]">
               {isLoading ? (
                 <div className="flex items-center justify-center p-8">
                   <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
                 </div>
-              ) : visibleOrganizations.length === 0 ? (
+              ) : filteredOrgTotal === 0 ? (
                 <div className="p-8 text-center text-muted-foreground">
                   {organizations.length === 0 ? 'No organizations found' : 'No organizations match your filters'}
                 </div>
               ) : (
-                <Table>
+                <Table className="w-full text-sm">
                   <TableHeader>
                     <TableRow>
-                      <TableHead className="min-w-[100px]">Brand ID</TableHead>
-                      <TableHead className="min-w-[150px]">Brand Name</TableHead>
-                      <TableHead className="min-w-[120px]">Subscription</TableHead>
-                      <TableHead className="min-w-[80px]">Country</TableHead>
-                      <TableHead className="min-w-[120px]">Regions</TableHead>
-                      <TableHead className="min-w-[100px]">Industry</TableHead>
-                      <TableHead className="min-w-[150px]">Domains</TableHead>
-                      <TableHead className="min-w-[80px]">Status</TableHead>
-                      <TableHead className="min-w-[140px]">Last Updated</TableHead>
-                      <TableHead className="min-w-[80px]">Actions</TableHead>
+                      <TableHead className="min-w-[200px]">Organization</TableHead>
+                      <TableHead className="min-w-[160px]">Subscription</TableHead>
+                      <TableHead className="min-w-[120px]">Country</TableHead>
+                      <TableHead className="min-w-[160px]">Regions</TableHead>
+                      <TableHead className="min-w-[120px]">Industry</TableHead>
+                      <TableHead className="min-w-[180px]">Domains</TableHead>
+                      <TableHead className="min-w-[90px]">Status</TableHead>
+                      <TableHead className="min-w-[150px]">Last Updated</TableHead>
+                      <TableHead className="min-w-[72px] text-center">Actions</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {visibleOrganizations.map((org) => {
+                    {paginatedOrganizations.map((org) => {
                       const orgId = getOrgId(org)
                       const orgIdForUrl = getOrgIdForUrl(org)
                       const orgName = getOrgName(org)
@@ -452,122 +478,136 @@ export default function GlobalOrganizationsPage() {
                       const domains = rawDomains.map((d) =>
                         typeof d === 'string' ? d : (d && typeof d === 'object' && 'domain' in d ? (d as { domain: string }).domain : '')
                       )
-                      const regions = org.regions || (org.region ? [org.region] : [])
-                      const countries = Array.isArray(org.country) 
-                        ? org.country 
-                        : (org.countries || (org.country ? [org.country] : []))
-                      const industries = Array.isArray(org.industry)
-                        ? org.industry
-                        : (org.industries || (org.industry ? [org.industry] : []))
-                      const subRegions = org.subRegions || []
                       const status = org.status || 'Active'
+                      const subscriptionLabels = org.assignedSubscriptions?.length
+                        ? normalizeOrganizationTags(org.assignedSubscriptions)
+                        : org.subscription?.trim()
+                          ? normalizeOrganizationTags([org.subscription])
+                          : []
+                      const countryLabels = normalizeOrganizationTags(getOrgCountries(org))
+                      const regionLabels = normalizeOrganizationTags(getOrgRegionsForDisplay(org))
+                      const industryLabels = normalizeOrganizationTags(getOrgIndustries(org))
+                      const domainLabels = normalizeOrganizationTags(domains.filter(Boolean))
                       
                     return (
-                      <TableRow key={orgId} className="text-xs sm:text-sm">
-                        <TableCell className="font-semibold text-foreground break-words">{orgId}</TableCell>
-                        <TableCell className="break-words">{orgName}</TableCell>
-                        <TableCell className="text-muted-foreground break-words">
-                          {org.assignedSubscriptions?.length
-                            ? org.assignedSubscriptions.join(', ')
-                            : (org.subscription || 'N/A')}
-                        </TableCell>
+                      <TableRow key={orgId}>
                         <TableCell>
-                          {countries.length > 0 ? (
+                          <div className="flex items-center gap-3">
+                            <OrganizationAvatar organization={org} size="md" />
+                            <div>
+                              <p className="font-medium text-foreground">{orgName}</p>
+                              <p className="text-xs text-muted-foreground">Brand ID {orgId}</p>
+                            </div>
+                          </div>
+                        </TableCell>
+                        <TableCell className="whitespace-normal">
+                          {subscriptionLabels.length > 0 ? (
                             <div className="flex flex-wrap gap-1">
-                              {countries.slice(0, 2).map((country, idx) => (
-                                <Badge key={idx} variant="outline" className="text-xs">
-                                  {country}
+                              {subscriptionLabels.map((subscription, idx) => (
+                                <Badge key={idx} variant="outline" className="text-xs whitespace-normal">
+                                  {subscription}
                                 </Badge>
                               ))}
-                              {countries.length > 2 && (
-                                <Badge variant="outline" className="text-xs">
-                                  +{countries.length - 2}
-                                </Badge>
-                              )}
                             </div>
                           ) : (
                             <span className="text-muted-foreground">N/A</span>
                           )}
                         </TableCell>
-                        <TableCell>
-                          {regions.length > 0 ? (
+                        <TableCell className="whitespace-normal">
+                          {countryLabels.length > 0 ? (
                             <div className="flex flex-wrap gap-1">
-                              {regions.slice(0, 2).map((region, idx) => (
-                                <Badge key={idx} variant="outline" className="text-xs">
+                              {countryLabels.map((country, idx) => (
+                                <OrganizationCountryBadge key={idx} country={country} />
+                              ))}
+                            </div>
+                          ) : (
+                            <span className="text-muted-foreground">N/A</span>
+                          )}
+                        </TableCell>
+                        <TableCell className="whitespace-normal">
+                          {regionLabels.length > 0 ? (
+                            <div className="flex flex-wrap gap-1">
+                              {regionLabels.map((region, idx) => (
+                                <Badge key={idx} variant="outline" className="text-xs whitespace-normal">
                                   {region}
                                 </Badge>
                               ))}
-                              {regions.length > 2 && (
-                                <Badge variant="outline" className="text-xs">
-                                  +{regions.length - 2}
-                                </Badge>
-                              )}
                             </div>
                           ) : (
                             <span className="text-muted-foreground">N/A</span>
                           )}
                         </TableCell>
-                        <TableCell>
-                          {industries.length > 0 ? (
+                        <TableCell className="whitespace-normal">
+                          {industryLabels.length > 0 ? (
                             <div className="flex flex-wrap gap-1">
-                              {industries.slice(0, 2).map((industry, idx) => (
-                                <Badge key={idx} variant="outline" className="text-xs">
+                              {industryLabels.map((industry, idx) => (
+                                <Badge key={idx} variant="outline" className="text-xs whitespace-normal">
                                   {industry}
                                 </Badge>
                               ))}
-                              {industries.length > 2 && (
-                                <Badge variant="outline" className="text-xs">
-                                  +{industries.length - 2}
-                                </Badge>
-                              )}
                             </div>
                           ) : (
                             <span className="text-muted-foreground">N/A</span>
                           )}
                         </TableCell>
-                          <TableCell>
-                            {domains.length > 0 ? (
-                              <div className="flex flex-wrap gap-1">
-                                {domains.filter(Boolean).map((domain, idx) => (
-                                  <Badge key={idx} variant="secondary" className="text-xs break-all">
-                                    {domain}
-                                  </Badge>
-                                ))}
-                              </div>
-                            ) : (
-                              <span className="text-muted-foreground">N/A</span>
-                            )}
-                          </TableCell>
-                          <TableCell>
-                            <Badge variant={status === "Active" ? "default" : "secondary"}>{status}</Badge>
-                          </TableCell>
-                          <TableCell className="text-muted-foreground text-xs break-words">
-                            {formatDate(org.updatedAt || org.updated)}
-                          </TableCell>
+                        <TableCell className="whitespace-normal">
+                          {domainLabels.length > 0 ? (
+                            <div className="flex flex-wrap gap-1">
+                              {domainLabels.map((domain, idx) => (
+                                <Badge key={idx} variant="secondary" className="text-xs break-all whitespace-normal">
+                                  {domain}
+                                </Badge>
+                              ))}
+                            </div>
+                          ) : (
+                            <span className="text-muted-foreground">N/A</span>
+                          )}
+                        </TableCell>
                         <TableCell>
-                          <div className="flex items-center gap-2">
-                            {orgIdForUrl ? (
-                              <Button asChild size="sm" variant="outline" className="bg-transparent whitespace-nowrap text-xs sm:text-sm h-7 sm:h-8">
-                                <Link href={`/global-settings/organizations/${orgIdForUrl}`}>View</Link>
-                              </Button>
-                            ) : (
-                              <span className="text-xs text-muted-foreground">N/A</span>
-                            )}
-                            {orgIdForUrl && canDeleteOrganization && (() => {
-                              const n = Number(org.id ?? org.org_id ?? org.organization_id)
-                              if (Number.isNaN(n) || n <= 0) return null
-                              return (
+                          <Badge variant={status === "Active" ? "default" : "secondary"}>{status}</Badge>
+                        </TableCell>
+                        <TableCell className="text-muted-foreground whitespace-normal">
+                          {formatDate(org.updatedAt || org.updated)}
+                        </TableCell>
+                        <TableCell className="text-center">
+                          {orgIdForUrl ? (
+                            <DropdownMenu>
+                              <DropdownMenuTrigger asChild>
                                 <Button
-                                  size="sm"
-                                  variant="outline"
-                                  className="bg-transparent whitespace-nowrap text-xs sm:text-sm h-7 sm:h-8 text-destructive hover:text-destructive hover:bg-destructive/10"
-                                  onClick={() => handleDeleteOrganization(org)}
+                                  type="button"
+                                  variant="ghost"
+                                  size="icon"
+                                  className="h-8 w-8 text-muted-foreground hover:text-foreground"
+                                  aria-label={`Actions for ${orgName}`}
                                 >
-                                  <Trash2 className="h-3 w-3 sm:h-4 sm:w-4" />
+                                  <MoreVertical className="h-4 w-4" />
                                 </Button>
-                              )
-                            })()}
-                          </div>
+                              </DropdownMenuTrigger>
+                              <DropdownMenuContent align="end" className="min-w-[8.5rem]">
+                                <DropdownMenuItem asChild>
+                                  <Link href={`/global-settings/organizations/${orgIdForUrl}`}>
+                                    <Eye className="h-4 w-4" />
+                                    View
+                                  </Link>
+                                </DropdownMenuItem>
+                                {canDeleteOrganization && (() => {
+                                  const n = Number(org.id ?? org.org_id ?? org.organization_id)
+                                  if (Number.isNaN(n) || n <= 0) return null
+                                  return (
+                                    <DropdownMenuItem
+                                      variant="destructive"
+                                      onClick={() => handleDeleteOrganization(org)}
+                                    >
+                                      <Trash2 className="h-4 w-4" />
+                                      Delete
+                                    </DropdownMenuItem>
+                                  )
+                                })()}
+                              </DropdownMenuContent>
+                            </DropdownMenu>
+                          ) : (
+                            <span className="text-xs text-muted-foreground">—</span>
+                          )}
                         </TableCell>
                         </TableRow>
                       )
@@ -577,6 +617,17 @@ export default function GlobalOrganizationsPage() {
               )}
             </div>
           </div>
+
+          <TablePagination
+            currentPage={tablePage}
+            totalPages={tableTotalPages}
+            totalItems={filteredOrgTotal}
+            startItem={tableStartItem}
+            endItem={tableEndItem}
+            onPageChange={setTablePage}
+            itemLabel="records"
+            loading={isLoading}
+          />
         </CardContent>
       </Card>
 
