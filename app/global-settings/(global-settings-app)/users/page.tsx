@@ -1235,7 +1235,12 @@ export default function GlobalUsersPage() {
           </div>
         </TableCell>
         <TableCell>
-          <UserStatusBadge status={formatUserStatusDisplay(user.status, user.inviteAccepted)} />
+          <UserStatusBadge
+            status={
+              user.status?.trim() ||
+              formatUserStatusDisplay(user.statusRaw, user.inviteAccepted)
+            }
+          />
         </TableCell>
         {!isClientByRole && (
           <TableCell className="text-xs text-muted-foreground">
@@ -2652,24 +2657,25 @@ export default function GlobalUsersPage() {
                 <div className="space-y-2">
                   <Label>Name</Label>
                   <p className="text-sm font-medium">{viewingUser.name || 'N/A'}</p>
-                  {viewingUser.position ? (
-                    <p className="text-xs text-muted-foreground">{viewingUser.position}</p>
-                  ) : null}
+                </div>
+                <div className="space-y-2">
+                  <Label>Position</Label>
+                  <p className="text-sm font-medium">{viewingUser.position?.trim() || '—'}</p>
                 </div>
                 <div className="space-y-2">
                   <Label>Email</Label>
                   <p className="text-sm font-medium">{viewingUser.email || 'N/A'}</p>
                 </div>
-                {(viewingUser.phoneCountryCode || viewingUser.phoneNumber || viewingUser.phone) ? (
-                  <div className="space-y-2">
-                    <Label>Phone</Label>
-                    <p className="text-sm font-medium">
-                      {viewingUser.phoneCountryCode && viewingUser.phoneNumber
-                        ? `${viewingUser.phoneCountryCode} ${viewingUser.phoneNumber}`
-                        : viewingUser.phone || 'N/A'}
-                    </p>
-                  </div>
-                ) : null}
+                <div className="space-y-2">
+                  <Label>Phone</Label>
+                  <p className="text-sm font-medium">
+                    {formatPhoneDisplay(
+                      viewingUser.phoneCountryCode ?? '',
+                      viewingUser.phoneNumber ?? '',
+                      viewingUser.phone,
+                    )}
+                  </p>
+                </div>
                 <div className="space-y-2">
                   <Label>Username</Label>
                   <p className="text-sm font-medium">{viewingUser.username || 'N/A'}</p>

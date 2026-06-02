@@ -5,7 +5,7 @@ import { getUserDisplayName, getUserInitials, type UserDisplayFields } from "@/l
 import { cn } from "@/lib/utils"
 
 type UserIdentityCellProps = {
-  user: UserDisplayFields
+  user: UserDisplayFields & { position?: string | null }
   className?: string
 }
 
@@ -22,6 +22,9 @@ export function UserIdentityCell({ user, className }: UserIdentityCellProps) {
       </Avatar>
       <div className="min-w-0">
         <p className="truncate text-sm font-semibold text-foreground">{userName}</p>
+        {user.position?.trim() ? (
+          <p className="truncate text-xs text-muted-foreground">{user.position.trim()}</p>
+        ) : null}
         <p className="truncate text-xs text-muted-foreground">{user.email?.trim() || "N/A"}</p>
       </div>
     </div>
