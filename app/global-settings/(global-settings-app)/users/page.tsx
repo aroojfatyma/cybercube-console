@@ -56,6 +56,7 @@ import { useAppDispatch } from "@/store/hooks"
 import { clearDashboardCache } from "@/store/slices/dashboardSlice"
 import { clearCacheByPattern } from "@/store/slices/apiCacheSlice"
 import { DeleteConfirmationModal } from "@/components/shared/delete-confirmation-modal"
+import { resolveSubscriptionListStatus } from "@/lib/subscription-status"
 
 export type SocialProfile = { type: string; url: string }
 
@@ -380,33 +381,12 @@ export default function GlobalUsersPage() {
         setSubscriptions([])
       } else {
         let subList = extractArrayData(response)
-        // Map API fields to display format and calculate status based on dates
-        const today = new Date()
-        today.setHours(0, 0, 0, 0) // Set to start of day for comparison
-        
         subList = subList.map(sub => {
-          let calculatedStatus = 'Active' // Default
-          
-          if (sub.startDate && sub.endDate) {
-            const startDate = new Date(sub.startDate)
-            startDate.setHours(0, 0, 0, 0)
-            const endDate = new Date(sub.endDate)
-            endDate.setHours(23, 59, 59, 999) // Set to end of day
-            
-            if (today < startDate) {
-              calculatedStatus = 'Pending'
-            } else if (today > endDate) {
-              calculatedStatus = 'Expired'
-            } else {
-              calculatedStatus = 'Active'
-            }
-          }
-          
           return {
             ...sub,
             id: sub.id?.toString() || 'N/A',
             name: sub.subscriptionName || sub.name || 'Unnamed Subscription',
-            status: sub.status || calculatedStatus,
+            status: resolveSubscriptionListStatus(sub),
             seatsUsed: sub.seatUsed ?? sub.seatsUsed ?? 0,
             seatsTotal: sub.seatTotal ?? sub.seatsTotal ?? sub.numberOfUsers ?? 0,
           }

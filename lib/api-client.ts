@@ -4,6 +4,10 @@
  */
 
 import { getApiUrl } from './api-config'
+import {
+  buildLoginRedirectUrl,
+  shouldTreatUnauthorizedAsSubscriptionExpired,
+} from '@/lib/auth-access-messages'
 import type {
   OrganizationSecurityScoreHistoryPoint,
   TprmDashboardResponse,
@@ -311,7 +315,7 @@ class ApiClient {
     return text ? { message: text } : {}
   }
 
-  private handleUnauthorizedRedirect(): void {
+  private handleUnauthorizedRedirect(errorPayload?: unknown): void {
     if (typeof window === 'undefined' || this.isRedirectingToLogin) {
       return
     }
@@ -338,9 +342,14 @@ class ApiClient {
       return
     }
 
-    // Redirect to login with session expired flag to prevent redirect loop
     const currentPath = window.location.pathname + window.location.search
-    window.location.href = `/login?sessionExpired=true&redirect=${encodeURIComponent(currentPath)}`
+    const reason = shouldTreatUnauthorizedAsSubscriptionExpired(errorPayload)
+      ? 'subscriptionExpired'
+      : 'sessionExpired'
+    window.location.href = buildLoginRedirectUrl({
+      reason,
+      redirectPath: currentPath,
+    })
   }
 
   // Retry mechanism with exponential backoff
@@ -386,7 +395,7 @@ class ApiClient {
           }
 
           if (response.status === 401) {
-            this.handleUnauthorizedRedirect()
+            this.handleUnauthorizedRedirect(data)
             return {
               error: errorMessage,
               message: Array.isArray(data?.message) ? data.message.join('. ') : data?.message,
