@@ -1106,6 +1106,69 @@ export default function GlobalUsersPage() {
     [canDeleteUsers],
   )
 
+  const resendInvitationFallback = useCallback(
+    async (user: User, frontendBaseUrl?: string) => {
+      const email = user.email?.trim()
+      if (!email) {
+        return { error: "User email is required to resend invitation" }
+      }
+      const ut = String(user.userType ?? user.type ?? "").toLowerCase()
+      const isInternal = ut.includes("internal")
+
+      if (isInternal) {
+        const roleInternal =
+          INTERNAL_ROLE_MAP[user.role ?? ""] ??
+          (user.role === "Trainee"
+            ? "internal_trainee"
+            : user.role === "Super Admin"
+              ? "internal_super_admin"
+              : "internal_security_analyst")
+        return apiClient.post(
+          "/invites/send",
+          {
+            email,
+            userType: "internal",
+            userRole: roleInternal,
+            firstname: user.firstname,
+            lastname: user.lastname,
+            position: user.position,
+            phoneCountryCode: user.phoneCountryCode,
+            phoneNumber: user.phoneNumber,
+            phone: user.phone,
+          },
+          undefined,
+          true,
+        )
+      }
+
+      const subscriptionId = user.scopeId
+      if (subscriptionId == null) {
+        return {
+          error:
+            "Cannot resend invitation: subscription is unknown. Deploy the latest backend or re-invite from the subscription.",
+        }
+      }
+      const roleKey = (["View-Only", "Custom", "Admin"] as const).find((r) => r === user.role) ?? "View-Only"
+      return apiClient.post(
+        `/subscriptions/${subscriptionId}/users/invite`,
+        {
+          email,
+          role: CLIENT_ROLE_MAP[roleKey] || "client_view_only",
+          firstname: user.firstname,
+          lastname: user.lastname,
+          position: user.position,
+          phoneCountryCode: user.phoneCountryCode,
+          phoneNumber: user.phoneNumber,
+          phone: user.phone,
+          ...(frontendBaseUrl && { frontendBaseUrl }),
+        },
+        undefined,
+        true,
+      )
+    },
+    [],
+  )
+
   const resendInvitation = useCallback(
     async (user: User) => {
       const rawId = user.id
@@ -1121,12 +1184,18 @@ export default function GlobalUsersPage() {
       setResendingUserId(userId)
       try {
         const frontendBaseUrl = getFrontendBaseUrl()
-        const response = await apiClient.post(
+        let response = await apiClient.post(
           `/users/${userId}/resend-invite`,
           { ...(frontendBaseUrl && { frontendBaseUrl }) },
           undefined,
           true,
         )
+        const isResendRouteMissing =
+          response.status === 404 ||
+          (response.error?.includes("Cannot POST") && response.error?.includes("resend-invite"))
+        if (isResendRouteMissing) {
+          response = await resendInvitationFallback(user, frontendBaseUrl)
+        }
         if (response.error) {
           toast.error(response.error)
         } else {
@@ -1140,7 +1209,7 @@ export default function GlobalUsersPage() {
         setResendingUserId(null)
       }
     },
-    [fetchUsers, invalidateUsersCache],
+    [fetchUsers, invalidateUsersCache, resendInvitationFallback],
   )
 
   const openEditUser = useCallback((user: User) => {
