@@ -48,7 +48,7 @@ function userStatusStyles(status?: string) {
   if (normalized === "active") {
     return "border-emerald-500/30 bg-emerald-500/10 text-emerald-400"
   }
-  if (normalized === "invited") {
+  if (normalized === "invited" || normalized === "pending") {
     return "border-primary/35 bg-primary/15 text-primary"
   }
   if (normalized === "suspended" || normalized === "deactivated" || normalized === "disabled") {
