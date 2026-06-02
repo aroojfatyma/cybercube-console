@@ -25,6 +25,8 @@ import {
   type SubscriptionCubeVisionCollectionAssignment,
 } from "@/lib/cubevision/subscription-collections-api"
 import { toast } from "sonner"
+import { formatSubscriptionShortDate } from "@/lib/subscription-term-display"
+import { SUBSCRIPTION_EXPIRY_TIME_LABEL } from "@/lib/subscription-status"
 
 const STEPS = [
   "Basics",
@@ -917,9 +919,13 @@ export function SubscriptionWizard({
                 </CardHeader>
                 <CardContent className="space-y-3 text-sm text-muted-foreground">
                   <div className="rounded-lg border border-border bg-muted/20 p-3">
-                    Active until {termEnd || "end date"}
+                    {termEnd
+                      ? `Active until ${formatSubscriptionShortDate(termEnd)} at ${SUBSCRIPTION_EXPIRY_TIME_LABEL}`
+                      : "Active until end date"}
                   </div>
-                  <div className="rounded-lg border border-border bg-muted/20 p-3">At end date → Read-only</div>
+                  <div className="rounded-lg border border-border bg-muted/20 p-3">
+                    At end date ({SUBSCRIPTION_EXPIRY_TIME_LABEL}) → Read-only
+                  </div>
                 </CardContent>
               </Card>
             </div>
