@@ -1,7 +1,7 @@
 "use client"
 
 import { useMemo, useState, useEffect, useCallback, useRef } from "react"
-import { Avatar, AvatarFallback } from "@/components/ui/avatar"
+import { AuditLogTimeline } from "@/components/audit-log-timeline"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
@@ -15,10 +15,15 @@ import { SearchableSubscriptionSelect } from "@/components/searchable-subscripti
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Switch } from "@/components/ui/switch"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import { Tabs, TabsContent } from "@/components/ui/tabs"
 import { cn } from "@/lib/utils"
-import { ShieldCheck, Users, Loader2, ExternalLink } from "lucide-react"
-import { UserRowActionsMenu } from "@/components/global-settings/user-row-actions-menu"
+import { ShieldCheck, Users, Loader2, ExternalLink, Plus } from "lucide-react"
+import { UserOverviewMetrics } from "@/components/user/user-overview-metrics"
+import { UserFiltersBar } from "@/components/user/user-filters-bar"
+import { UserAudienceTabsList } from "@/components/user/user-audience-tabs"
+import { UserIdentityCell } from "@/components/user/user-identity-cell"
+import { UserTableActions } from "@/components/user/user-table-actions"
+import { UserRoleBadge, UserStatusBadge, UserTypeBadge } from "@/components/user/user-table-badges"
 import { UserDraftRowsEditor } from "@/components/global-settings/user-draft-rows-editor"
 import {
   CLIENT_ROLE_MAP,
@@ -230,6 +235,8 @@ export default function GlobalUsersPage() {
   const [searchQuery, setSearchQuery] = useState("")
   const [roleFilter, setRoleFilter] = useState("All")
   const [statusFilter, setStatusFilter] = useState("All")
+  const [typeFilter, setTypeFilter] = useState("All")
+  const [mfaFilter, setMfaFilter] = useState("All")
   const [resendingUserId, setResendingUserId] = useState<number | null>(null)
   const [isCreateOpen, setIsCreateOpen] = useState(false)
   const [userType, setUserType] = useState<"internal" | "client" | "">("")
@@ -561,19 +568,21 @@ export default function GlobalUsersPage() {
         user.statusRaw,
         user.inviteAccepted,
       )
-      return matchesQuery && matchesRole && matchesStatus
+      const ut = String(user.userType ?? user.type ?? "").toLowerCase()
+      const matchesType =
+        typeFilter === "All" ||
+        (typeFilter.toLowerCase() === "internal" && (ut === "internal" || ut.includes("internal"))) ||
+        (typeFilter.toLowerCase() === "client" && (ut === "client" || (ut !== "" && !ut.includes("internal"))))
+      const mfaEnforced = Boolean(user.mfa ?? user.isTotpEnabled)
+      const matchesMfa =
+        mfaFilter === "All" ||
+        (mfaFilter === "Enforced" && mfaEnforced) ||
+        (mfaFilter === "Optional" && !mfaEnforced)
+      return matchesQuery && matchesRole && matchesStatus && matchesType && matchesMfa
     })
-  }, [users, roleFilter, searchQuery, statusFilter])
+  }, [users, roleFilter, searchQuery, statusFilter, typeFilter, mfaFilter])
 
   const steps = userType === "client" ? clientSteps : internalSteps
-
-  const roleFilterOptions = useMemo(() => {
-    const roles = new Set<string>()
-    for (const user of users) {
-      if (user.role) roles.add(user.role)
-    }
-    return ["All", ...Array.from(roles).sort()]
-  }, [users])
 
   const resetWizard = () => {
     setUserType("")
@@ -1134,30 +1143,117 @@ export default function GlobalUsersPage() {
     [fetchUsers, invalidateUsersCache],
   )
 
-  const renderUserRowActions = useCallback(
+  const openEditUser = useCallback((user: User) => {
+    setEditingUser(user)
+    setUserType((user.type ?? "").toString().toLowerCase().includes("internal") ? "internal" : "client")
+    setStepIndex(0)
+    setIsCreateOpen(true)
+  }, [])
+
+  const openCreateUser = useCallback(() => {
+    setIsCreateOpen(true)
+    setUserType(isClientByRole ? "client" : activeTab === "internal" ? "internal" : "client")
+    setStepIndex(0)
+    if (isClientByRole || activeTab === "client") {
+      const statusLower = (s: { status?: string }) => (s.status || "").toLowerCase()
+      const firstInviteableSub = subscriptions.find(
+        (sub) => statusLower(sub) === "active" || statusLower(sub) === "poc",
+      )
+      const firstSub = firstInviteableSub || subscriptions[0]
+      setClientSubscription(firstSub?.name || "")
+      setClientSubscriptionId(firstSub?.id || "")
+    }
+  }, [activeTab, isClientByRole, subscriptions])
+
+  const renderUserTableActions = useCallback(
     (user: User) => {
       const menu = getUserRowMenuState(user)
       const canManage = canManageUserRow(user)
       const userId = Number(user.id)
       return (
-        <UserRowActionsMenu
+        <UserTableActions
+          user={user}
+          canManageUsers={canManage}
+          isDeactivated={isDeactivatedUser(user)}
           onView={() => openViewUserModal(user)}
-          onEdit={() => {
-            setEditingUser(user)
-            setUserType((user.type ?? '').toString().toLowerCase().includes('internal') ? 'internal' : 'client')
-            setStepIndex(0)
-            setIsCreateOpen(true)
-          }}
+          onEdit={() => openEditUser(user)}
+          onToggleDisable={() => openDisableUserModal(user)}
           showResendInvite={canManage && menu.showResendInvite}
           onResendInvite={() => void resendInvitation(user)}
           resendInviteLoading={resendingUserId === userId}
-          showDisable={canManage && menu.showDisable}
-          onDisable={() => openDisableUserModal(user)}
-          disableLabel={isDeactivatedUser(user) ? "Enable" : "Disable"}
         />
       )
     },
-    [canManageUserRow, isDeactivatedUser, openDisableUserModal, openViewUserModal, resendInvitation, resendingUserId],
+    [
+      canManageUserRow,
+      isDeactivatedUser,
+      openDisableUserModal,
+      openEditUser,
+      openViewUserModal,
+      resendInvitation,
+      resendingUserId,
+    ],
+  )
+
+  const renderUserDataRow = useCallback(
+    (user: User) => (
+      <TableRow key={user.id || user.email} className="h-16 text-sm">
+        <TableCell>
+          <UserIdentityCell user={user} />
+        </TableCell>
+        <TableCell>
+          <UserTypeBadge type={user.type ?? user.userType} />
+        </TableCell>
+        <TableCell>
+          <UserRoleBadge role={user.role} />
+        </TableCell>
+        <TableCell className="text-muted-foreground">
+          <div className="space-y-1">
+            <p>{getSubscriptionDisplayName(user)}</p>
+            {user.scopeSummary && user.scopeSummary.trim() && user.scopeSummary !== "N/A" && (
+              <p className="text-xs text-muted-foreground">{user.scopeSummary}</p>
+            )}
+            {user.scopes && user.scopes.length > 0 && (
+              <Popover>
+                <PopoverTrigger asChild>
+                  <button type="button" className="text-xs text-muted-foreground underline-offset-4 hover:underline">
+                    View access
+                  </button>
+                </PopoverTrigger>
+                <PopoverContent className="w-64">
+                  <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Access Scope</p>
+                  <div className="mt-2 flex flex-wrap gap-2">
+                    {user.scopes.map((scope, idx) => (
+                      <Badge key={idx} variant="outline">
+                        {scope}
+                      </Badge>
+                    ))}
+                  </div>
+                </PopoverContent>
+              </Popover>
+            )}
+          </div>
+        </TableCell>
+        <TableCell>
+          <UserStatusBadge status={formatUserStatusDisplay(user.status, user.inviteAccepted)} />
+        </TableCell>
+        {!isClientByRole && (
+          <TableCell className="text-xs text-muted-foreground">
+            {user.lastLoginAt
+              ? new Date(user.lastLoginAt).toLocaleString(undefined, { dateStyle: "short", timeStyle: "short" })
+              : "—"}
+          </TableCell>
+        )}
+        <TableCell>
+          <div className="flex items-center gap-2 text-xs text-muted-foreground">
+            <ShieldCheck className="h-4 w-4 text-emerald-500" />
+            {user.mfa ? "Enforced" : "Optional"}
+          </div>
+        </TableCell>
+        <TableCell>{renderUserTableActions(user)}</TableCell>
+      </TableRow>
+    ),
+    [getSubscriptionDisplayName, isClientByRole, renderUserTableActions],
   )
 
   const buildClientScopeBindings = useCallback((): Array<{ scopeType: string; scopeId: number }> => {
@@ -1567,74 +1663,54 @@ export default function GlobalUsersPage() {
 
   return (
     <div className="space-y-4 sm:space-y-6 min-w-0">
-      <div className="flex items-center gap-2">
-        <Users className="h-4 w-4 sm:h-5 sm:w-5 flex-shrink-0" />
-        <h1 className="text-lg sm:text-xl md:text-2xl lg:text-3xl font-bold">Users</h1>
+      <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between sm:gap-6">
+        <div className="min-w-0 flex-1 space-y-1">
+          <div className="flex items-start gap-2.5 sm:gap-3">
+            <Users
+              className="mt-0.5 h-5 w-5 shrink-0 text-primary sm:mt-1 sm:h-6 sm:w-6"
+              strokeWidth={1.75}
+              aria-hidden
+            />
+            <h1 className="min-w-0 text-xl font-bold tracking-tight text-foreground sm:text-2xl md:text-3xl">
+              Users
+            </h1>
+          </div>
+          <p className="text-sm text-muted-foreground sm:text-base">
+            {isClientByRole
+              ? "Manage users in your subscription, roles, and access."
+              : "Manage internal and client users, roles, and access."}
+          </p>
+        </div>
+        <Button size="default" className="h-9 shrink-0 px-4 sm:h-10 sm:px-5" onClick={openCreateUser}>
+          <Plus className="mr-2 h-4 w-4" />
+          Create User
+        </Button>
       </div>
 
-      <Card>
-        <CardContent className="flex flex-col gap-3 p-3 sm:flex-row sm:items-center sm:justify-between sm:p-4">
-          <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
-            <Input
-              value={searchQuery}
-              onChange={(event) => setSearchQuery(event.target.value)}
-              placeholder="Search name or email"
-              className="h-9 w-full min-w-[140px] flex-1 text-sm sm:max-w-[240px]"
-            />
-            <Select value={roleFilter} onValueChange={setRoleFilter}>
-              <SelectTrigger className="h-9 w-[120px] text-sm">
-                <SelectValue placeholder="Role" />
-              </SelectTrigger>
-              <SelectContent>
-                {roleFilterOptions.map((role) => (
-                  <SelectItem key={role} value={role}>
-                    {role}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-            <Select value={statusFilter} onValueChange={setStatusFilter}>
-              <SelectTrigger className="h-9 w-[120px] text-sm">
-                <SelectValue placeholder="Status" />
-              </SelectTrigger>
-              <SelectContent>
-                {["All", "Invited", "Pending", "Active", "Suspended", "Deactivated"].map((status) => (
-                  <SelectItem key={status} value={status}>
-                    {status}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-          <Button
-            onClick={() => {
-              setIsCreateOpen(true)
-              setUserType(isClientByRole ? "client" : (activeTab === "internal" ? "internal" : "client"))
-              setStepIndex(0)
-              // Set initial subscription for client users (active or POC both allow invite)
-              if (isClientByRole || activeTab === "client") {
-                const statusLower = (s: { status?: string }) => (s.status || '').toLowerCase()
-                const firstInviteableSub = subscriptions.find(sub =>
-                  statusLower(sub) === 'active' || statusLower(sub) === 'poc'
-                )
-                const firstSub = firstInviteableSub || subscriptions[0]
-                setClientSubscription(firstSub?.name || "")
-                setClientSubscriptionId(firstSub?.id || "")
-              }
-            }}
-          >
-            Add users
-          </Button>
+      {!isClientByRole && (
+        <UserOverviewMetrics users={allUsers} isLoading={isLoading && allUsers.length === 0} />
+      )}
+
+      <Card className="gap-0 py-2">
+        <CardContent className="px-3 py-2 sm:px-4 sm:py-2.5">
+          <UserFiltersBar
+            searchQuery={searchQuery}
+            onSearchQueryChange={setSearchQuery}
+            typeFilter={typeFilter}
+            onTypeFilterChange={setTypeFilter}
+            roleFilter={roleFilter}
+            onRoleFilterChange={setRoleFilter}
+            statusFilter={statusFilter}
+            onStatusFilterChange={setStatusFilter}
+            mfaFilter={mfaFilter}
+            onMfaFilterChange={setMfaFilter}
+            showUserTypeFilter={!isClientByRole}
+          />
         </CardContent>
       </Card>
 
       <Tabs value={isClientByRole ? "client" : activeTab} onValueChange={isClientByRole ? () => {} : setActiveTab}>
-        {!isClientByRole && (
-          <TabsList className="flex flex-wrap">
-            <TabsTrigger value="client">Client Users</TabsTrigger>
-            <TabsTrigger value="internal">Internal Users</TabsTrigger>
-          </TabsList>
-        )}
+        {!isClientByRole && <UserAudienceTabsList />}
 
         <TabsContent value="internal" className="mt-4 space-y-4">
           <Card>
@@ -1673,93 +1749,30 @@ export default function GlobalUsersPage() {
                         </TableCell>
                       </TableRow>
                     ) : (
-                      filteredUsers.map((user) => {
-                        const userName = user.name || user.email || 'Unknown'
-                        const initials = userName.split(" ").map((part) => part[0]).join("").toUpperCase().slice(0, 2)
-                        return (
-                          <TableRow key={user.id || user.email} className="h-16 text-sm">
-                            <TableCell className="font-semibold text-foreground">
-                              <div className="flex items-center gap-3">
-                                <Avatar className="h-9 w-9">
-                                  <AvatarFallback>
-                                    {initials}
-                                  </AvatarFallback>
-                                </Avatar>
-                                <div>
-                                  <p className="text-sm font-semibold text-foreground">{userName}</p>
-                                  <p className="text-xs text-muted-foreground">{user.email || 'N/A'}</p>
-                                </div>
-                              </div>
-                            </TableCell>
-                            <TableCell>
-                              <Badge variant="outline">{user.type || 'N/A'}</Badge>
-                            </TableCell>
-                            <TableCell>
-                              <Badge variant={(user.role || '').includes("Admin") ? "default" : "secondary"}>
-                                {user.role || 'N/A'}
-                              </Badge>
-                            </TableCell>
-                            <TableCell className="text-muted-foreground">
-                              <div className="space-y-1">
-                                <p>{getSubscriptionDisplayName(user)}</p>
-                                {user.scopeSummary && user.scopeSummary.trim() && user.scopeSummary !== 'N/A' && (
-                                  <p className="text-xs text-muted-foreground">{user.scopeSummary}</p>
-                                )}
-                                {user.scopes && user.scopes.length > 0 && (
-                                  <Popover>
-                                    <PopoverTrigger asChild>
-                                      <button className="text-xs text-muted-foreground underline-offset-4 hover:underline">
-                                        View access
-                                      </button>
-                                    </PopoverTrigger>
-                                    <PopoverContent className="w-64">
-                                      <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                                        Access Scope
-                                      </p>
-                                      <div className="mt-2 flex flex-wrap gap-2">
-                                        {user.scopes.map((scope, idx) => (
-                                          <Badge key={idx} variant="outline">
-                                            {scope}
-                                          </Badge>
-                                        ))}
-                                      </div>
-                                    </PopoverContent>
-                                  </Popover>
-                                )}
-                              </div>
-                            </TableCell>
-                            <TableCell>
-                              <Badge
-                                variant={
-                                  isUserStatusActive(user.status || "")
-                                    ? "default"
-                                    : isUserStatusInvited(user.status || "")
-                                      ? "outline"
-                                      : "secondary"
-                                }
-                              >
-                                {user.status || "N/A"}
-                              </Badge>
-                            </TableCell>
-                            {!isClientByRole && (
-                              <TableCell className="text-muted-foreground text-xs">
-                                {user.lastLoginAt ? new Date(user.lastLoginAt).toLocaleString(undefined, { dateStyle: 'short', timeStyle: 'short' }) : '—'}
-                              </TableCell>
-                            )}
-                            <TableCell>
-                              <div className="flex items-center gap-2 text-xs text-muted-foreground">
-                                <ShieldCheck className="h-4 w-4 text-emerald-500" />
-                                {user.mfa ? "Enforced" : "Optional"}
-                              </div>
-                            </TableCell>
-                            <TableCell>{renderUserRowActions(user)}</TableCell>
-                          </TableRow>
-                        )
-                      })
+                      filteredUsers.map((user) => renderUserDataRow(user))
                     )}
                   </TableBody>
                 </Table>
               </div>
+              <AuditLogTimeline
+                title="Recent Admin Actions"
+                entries={[
+                  {
+                    id: "audit-internal-1",
+                    actor: "Security Lead",
+                    action: "user.role.updated",
+                    time: "2025-10-01 09:10",
+                    requiresReason: true,
+                  },
+                  {
+                    id: "audit-internal-2",
+                    actor: "Security Lead",
+                    action: "user.suspended",
+                    time: "2025-10-02 14:22",
+                    requiresReason: true,
+                  },
+                ]}
+              />
             </CardContent>
           </Card>
         </TabsContent>
@@ -1803,93 +1816,30 @@ export default function GlobalUsersPage() {
                         </TableCell>
                       </TableRow>
                     ) : (
-                      filteredUsers.map((user) => {
-                        const userName = user.name || user.email || 'Unknown'
-                        const initials = userName.split(" ").map((part) => part[0]).join("").toUpperCase().slice(0, 2)
-                        return (
-                          <TableRow key={user.id || user.email} className="h-16 text-sm">
-                            <TableCell className="font-semibold text-foreground">
-                              <div className="flex items-center gap-3">
-                                <Avatar className="h-9 w-9">
-                                  <AvatarFallback>
-                                    {initials}
-                                  </AvatarFallback>
-                                </Avatar>
-                                <div>
-                                  <p className="text-sm font-semibold text-foreground">{userName}</p>
-                                  <p className="text-xs text-muted-foreground">{user.email || 'N/A'}</p>
-                                </div>
-                              </div>
-                            </TableCell>
-                            <TableCell>
-                              <Badge variant="outline">{user.type || 'N/A'}</Badge>
-                            </TableCell>
-                            <TableCell>
-                              <Badge variant={user.role === "Admin" ? "default" : "secondary"}>
-                                {user.role || 'N/A'}
-                              </Badge>
-                            </TableCell>
-                            <TableCell className="text-muted-foreground">
-                              <div className="space-y-1">
-                                <p>{getSubscriptionDisplayName(user)}</p>
-                                {user.scopeSummary && user.scopeSummary.trim() && user.scopeSummary !== 'N/A' && (
-                                  <p className="text-xs text-muted-foreground">{user.scopeSummary}</p>
-                                )}
-                                {user.scopes && user.scopes.length > 0 && (
-                                  <Popover>
-                                    <PopoverTrigger asChild>
-                                      <button className="text-xs text-muted-foreground underline-offset-4 hover:underline">
-                                        View access
-                                      </button>
-                                    </PopoverTrigger>
-                                    <PopoverContent className="w-64">
-                                      <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                                        Access Scope
-                                      </p>
-                                      <div className="mt-2 flex flex-wrap gap-2">
-                                        {user.scopes.map((scope, idx) => (
-                                          <Badge key={idx} variant="outline">
-                                            {scope}
-                                          </Badge>
-                                        ))}
-                                      </div>
-                                    </PopoverContent>
-                                  </Popover>
-                                )}
-                              </div>
-                            </TableCell>
-                            <TableCell>
-                              <Badge
-                                variant={
-                                  isUserStatusActive(user.status || "")
-                                    ? "default"
-                                    : isUserStatusInvited(user.status || "")
-                                      ? "outline"
-                                      : "secondary"
-                                }
-                              >
-                                {user.status || "N/A"}
-                              </Badge>
-                            </TableCell>
-                            {!isClientByRole && (
-                              <TableCell className="text-muted-foreground text-xs">
-                                {user.lastLoginAt ? new Date(user.lastLoginAt).toLocaleString(undefined, { dateStyle: 'short', timeStyle: 'short' }) : '—'}
-                              </TableCell>
-                            )}
-                            <TableCell>
-                              <div className="flex items-center gap-2 text-xs text-muted-foreground">
-                                <ShieldCheck className="h-4 w-4 text-emerald-500" />
-                                {user.mfa ? "Enforced" : "Optional"}
-                              </div>
-                            </TableCell>
-                            <TableCell>{renderUserRowActions(user)}</TableCell>
-                          </TableRow>
-                        )
-                      })
+                      filteredUsers.map((user) => renderUserDataRow(user))
                     )}
                   </TableBody>
                 </Table>
               </div>
+              <AuditLogTimeline
+                title="Recent Client Actions"
+                entries={[
+                  {
+                    id: "audit-client-1",
+                    actor: "Account Admin",
+                    action: "client.user.role.updated",
+                    time: "2025-10-01 11:05",
+                    requiresReason: true,
+                  },
+                  {
+                    id: "audit-client-2",
+                    actor: "Account Admin",
+                    action: "client.user.suspended",
+                    time: "2025-10-02 16:40",
+                    requiresReason: true,
+                  },
+                ]}
+              />
             </CardContent>
           </Card>
         </TabsContent>
