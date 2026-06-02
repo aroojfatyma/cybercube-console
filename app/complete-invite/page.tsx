@@ -21,7 +21,6 @@ function buildCompleteInvitePayload(
     lastname: string
     phone: string
     position: string
-    linkedin: string
   },
 ): Record<string, string> {
   const payload: Record<string, string> = {
@@ -31,7 +30,6 @@ function buildCompleteInvitePayload(
     phone: userInfo.phone.trim(),
   }
   if (userInfo.position.trim()) payload.position = userInfo.position.trim()
-  if (userInfo.linkedin.trim()) payload.linkedin = userInfo.linkedin.trim()
   const frontendBaseUrl = getFrontendBaseUrl()
   if (frontendBaseUrl) payload.frontendBaseUrl = frontendBaseUrl
   return payload
@@ -47,7 +45,6 @@ function CompleteInviteContent() {
     lastname: '',
     phone: '',
     position: '',
-    linkedin: ''
   })
   const [totpCode, setTotpCode] = useState('')
   const [step, setStep] = useState<'loading' | 'email-username' | 'user-info' | 'totp' | 'verify-totp'>('loading')
@@ -155,7 +152,6 @@ function CompleteInviteContent() {
     const firstname = userInfo.firstname.trim()
     const lastname = userInfo.lastname.trim()
     const phone = userInfo.phone.trim()
-    const linkedin = userInfo.linkedin.trim()
 
     // Validate firstname
     if (!firstname) {
@@ -192,20 +188,6 @@ function CompleteInviteContent() {
     if (phone.length > 20) {
       toast.error('Phone number must be 20 characters or less')
       return
-    }
-
-    // Validate linkedin URL if provided
-    if (linkedin) {
-      if (linkedin.length > 255) {
-        toast.error('LinkedIn URL must be 255 characters or less')
-        return
-      }
-      try {
-        new URL(linkedin)
-      } catch {
-        toast.error('Please enter a valid LinkedIn URL (e.g., https://linkedin.com/in/your-profile)')
-        return
-      }
     }
 
     setIsLoading(true)
@@ -922,18 +904,6 @@ function CompleteInviteContent() {
                         placeholder="e.g. Security Analyst"
                         value={userInfo.position}
                         onChange={(e) => setUserInfo({ ...userInfo, position: e.target.value })}
-                        disabled={isLoading}
-                        className="h-11 bg-background/50 border-border/50"
-                      />
-                    </div>
-                    <div className="space-y-2">
-                      <Label htmlFor="linkedin">LinkedIn Profile URL</Label>
-                      <Input
-                        id="linkedin"
-                        type="url"
-                        placeholder="https://linkedin.com/in/your-profile"
-                        value={userInfo.linkedin}
-                        onChange={(e) => setUserInfo({ ...userInfo, linkedin: e.target.value })}
                         disabled={isLoading}
                         className="h-11 bg-background/50 border-border/50"
                       />
