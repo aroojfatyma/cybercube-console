@@ -11,6 +11,7 @@ import { ProfileMenu } from "@/components/profile-menu"
 import { HeaderHomeButton } from "@/components/header-home-button"
 import { NotificationInboxPopover } from "@/components/notification-inbox-popover"
 import type { OrganizationSwitchItem } from "@/components/organization-switch-dialog"
+import { toOrganizationSwitchItem } from "@/components/organization-switch-dialog"
 
 export function CubeXTopHeader() {
   const { organizations, refetchOrganizations } = useOrganizations()
@@ -20,13 +21,8 @@ export function CubeXTopHeader() {
 
   const organizationSwitchItems = useMemo((): OrganizationSwitchItem[] => {
     return organizations
-      .map((org) => {
-        const id = org.numericId ?? Number(org.id)
-        const domains =
-          org.domains?.length ? org.domains : org.primaryDomain ? [org.primaryDomain] : []
-        return { id, name: org.name, domains }
-      })
-      .filter((o) => Number.isFinite(o.id))
+      .map((org) => toOrganizationSwitchItem(org))
+      .filter((o): o is OrganizationSwitchItem => o != null)
   }, [organizations])
 
   const organizationSwitcher = useMemo(
