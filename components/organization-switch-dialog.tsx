@@ -1,7 +1,7 @@
 "use client"
 
 import { memo, useCallback, useEffect, useMemo, useState } from "react"
-import { ArrowRightLeft, Check, CreditCard, Globe, RotateCcw, Search } from "lucide-react"
+import { ArrowRightLeft, Check, CreditCard, Globe, Search, X } from "lucide-react"
 import {
   Dialog,
   DialogContent,
@@ -11,43 +11,65 @@ import {
 } from "@/components/ui/dialog"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
+import { OrganizationAvatar } from "@/components/organization/organization-avatar"
 import { cn } from "@/lib/utils"
 import { fetchCoveringSubscriptionsForOrganization } from "@/lib/org-covering-subscriptions"
+
 export type OrganizationSwitchItem = {
   id: number
   name: string
   domains: string[]
+  logoUrl?: string | null
 }
 
-const AVATAR_VARIANTS = [
-  "bg-primary text-primary-foreground",
-  "bg-sky-600 text-white dark:bg-sky-500",
-  "bg-violet-600 text-white dark:bg-violet-500",
-  "bg-emerald-600 text-white dark:bg-emerald-500",
-  "bg-amber-600 text-white dark:bg-amber-500",
-] as const
-
-function getOrganizationInitials(name: string): string {
-  return name
-    .split(/\s+/)
-    .map((word) => word.charAt(0))
-    .join("")
-    .toUpperCase()
-    .slice(0, 2)
-}
-
-function getAvatarVariantClass(name: string): string {
-  const hash = name.split("").reduce((a, b) => {
-    a = (a << 5) - a + b.charCodeAt(0)
-    return a & a
-  }, 0)
-  return AVATAR_VARIANTS[Math.abs(hash) % AVATAR_VARIANTS.length]
+export function toOrganizationSwitchItem(org: {
+  numericId?: number
+  id: string | number
+  name: string
+  domains?: string[]
+  primaryDomain?: string
+  logoUrl?: string | null
+  logo_url?: string | null
+}): OrganizationSwitchItem | null {
+  const id = org.numericId ?? Number(org.id)
+  if (!Number.isFinite(id)) return null
+  const domains = org.domains?.length ? org.domains : org.primaryDomain ? [org.primaryDomain] : []
+  const logoUrl = org.logoUrl ?? org.logo_url ?? null
+  return { id, name: org.name, domains, logoUrl }
 }
 
 function normalizeDomains(org: OrganizationSwitchItem): string[] {
   const list = org.domains.filter((d) => typeof d === "string" && d.trim() !== "")
   return list.length > 0 ? list : []
 }
+
+const SelectedOrganizationChip = memo(function SelectedOrganizationChip({
+  org,
+  onRemove,
+}: {
+  org: OrganizationSwitchItem
+  onRemove: (orgId: number) => void
+}) {
+  return (
+    <div
+      className="flex h-14 items-center gap-2 rounded-lg border border-border bg-card px-2.5 shadow-xs"
+      title={org.name}
+    >
+      <OrganizationAvatar organization={org} size="sm" className="shrink-0" />
+      <span className="line-clamp-2 min-w-0 flex-1 text-sm font-medium leading-tight text-foreground">
+        {org.name}
+      </span>
+      <button
+        type="button"
+        onClick={() => onRemove(org.id)}
+        className="shrink-0 rounded-sm p-0.5 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+        aria-label={`Remove ${org.name}`}
+      >
+        <X className="h-3.5 w-3.5" />
+      </button>
+    </div>
+  )
+})
 
 const OrganizationSwitchRow = memo(function OrganizationSwitchRow({
   org,
@@ -80,26 +102,9 @@ const OrganizationSwitchRow = memo(function OrganizationSwitchRow({
           onClick={() => onToggle(org.id)}
           className="flex min-w-0 flex-1 items-center gap-4 text-left"
         >
-          <div className="relative shrink-0">
-            {highlighted && (
-              <span className="absolute -right-0.5 -top-0.5 h-2 w-2 rounded-full border-2 border-background bg-primary" />
-            )}
-            <div
-              className={cn(
-                "flex h-12 w-12 items-center justify-center rounded-full text-sm font-bold",
-                getAvatarVariantClass(org.name),
-              )}
-            >
-              {getOrganizationInitials(org.name)}
-            </div>
-          </div>
+          <OrganizationAvatar organization={org} size="md" className="h-12 w-12 text-sm" />
           <div className="min-w-0 flex-1">
-            <div className="flex flex-wrap items-baseline gap-2">
-              <span className="text-base font-medium text-foreground">{org.name}</span>
-              {highlighted && (
-                <span className="text-xs font-medium text-primary">Selected</span>
-              )}
-            </div>
+            <span className="text-base font-medium text-foreground">{org.name}</span>
             {domains.length > 0 && (
               <div className="mt-2 flex flex-wrap gap-1.5">
                 {domains.slice(0, 3).map((d) => (
@@ -134,9 +139,15 @@ const OrganizationSwitchRow = memo(function OrganizationSwitchRow({
             </Button>
           ) : null}
           {highlighted ? (
-            <div className="flex h-8 w-8 items-center justify-center rounded-full bg-primary/15">
-              <Check className="h-5 w-5 text-primary" />
-            </div>
+            <Button
+              type="button"
+              size="sm"
+              className="h-8 shrink-0 gap-1.5 px-3 text-xs"
+              onClick={() => onToggle(org.id)}
+            >
+              <Check className="h-3.5 w-3.5" />
+              Selected
+            </Button>
           ) : (
             <Button type="button" size="sm" className="h-8 shrink-0 px-3 text-xs" onClick={() => onToggle(org.id)}>
               Select
@@ -212,15 +223,6 @@ export const OrganizationSwitchDialog = memo(function OrganizationSwitchDialog({
     }
   }, [open, isInternalUser, selectedIdsKey, selectedIds])
 
-  const selectedSummary = useMemo(() => {
-    if (selectedIds.length === 0) return "All organizations"
-    if (selectedIds.length === 1) {
-      const o = organizations.find((org) => org.id === selectedIds[0])
-      return o?.name ?? `Org #${selectedIds[0]}`
-    }
-    return `${selectedIds.length} organizations`
-  }, [organizations, selectedIds])
-
   const filtered = useMemo(() => {
     const q = searchTerm.trim().toLowerCase()
     if (!q) return organizations
@@ -230,24 +232,27 @@ export const OrganizationSwitchDialog = memo(function OrganizationSwitchDialog({
     })
   }, [organizations, searchTerm])
 
-  const { selectedOrgs, otherOrgs } = useMemo(() => {
-    if (selectedIds.length === 0) {
-      return { selectedOrgs: [] as OrganizationSwitchItem[], otherOrgs: filtered }
-    }
-    const byId = new Map(filtered.map((o) => [o.id, o]))
+  const allSelectedOrgs = useMemo(() => {
+    if (selectedIds.length === 0) return [] as OrganizationSwitchItem[]
+    const byId = new Map(organizations.map((o) => [o.id, o]))
     const selected: OrganizationSwitchItem[] = []
     for (const id of selectedIds) {
       const o = byId.get(id)
       if (o) selected.push(o)
     }
-    const selectedSet = new Set(selectedIds)
-    const other = filtered.filter((o) => !selectedSet.has(o.id))
-    return { selectedOrgs: selected, otherOrgs: other }
-  }, [filtered, selectedIds])
+    return selected
+  }, [organizations, selectedIds])
 
   const selectAll = useCallback(() => {
     onChange([])
   }, [onChange])
+
+  const removeOrg = useCallback(
+    (orgId: number) => {
+      onChange(selectedIds.filter((id) => id !== orgId))
+    },
+    [selectedIds, onChange],
+  )
 
   const toggleOrg = useCallback(
     (orgId: number) => {
@@ -289,24 +294,27 @@ export const OrganizationSwitchDialog = memo(function OrganizationSwitchDialog({
         </DialogHeader>
 
         <div className="flex min-h-0 flex-1 flex-col space-y-4 overflow-y-auto px-6 py-4">
-          <div className="flex flex-wrap items-start justify-between gap-2">
-            <p className="text-sm text-muted-foreground">
-              Currently selected:{" "}
-              <span className="font-semibold text-foreground">{selectedSummary}</span>
-            </p>
-            {!isAllScope && (
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                className="shrink-0"
-                onClick={selectAll}
-              >
-                <RotateCcw className="size-3.5" />
-                Reset to all organizations
-              </Button>
-            )}
-          </div>
+          {!isAllScope && (
+            <div className="space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-sm font-medium text-foreground">
+                  Selected organizations ({allSelectedOrgs.length})
+                </p>
+                <button
+                  type="button"
+                  onClick={selectAll}
+                  className="shrink-0 text-xs font-medium text-primary transition-colors hover:text-primary/80"
+                >
+                  Clear all
+                </button>
+              </div>
+              <div className="max-h-44 grid grid-cols-2 gap-2 overflow-y-auto pr-0.5">
+                {allSelectedOrgs.map((org) => (
+                  <SelectedOrganizationChip key={org.id} org={org} onRemove={removeOrg} />
+                ))}
+              </div>
+            </div>
+          )}
 
           <div className="relative flex items-center rounded-md border border-input bg-background px-3 shadow-xs">
             <Search className="mr-2 h-4 w-4 shrink-0 text-muted-foreground" />
@@ -314,8 +322,18 @@ export const OrganizationSwitchDialog = memo(function OrganizationSwitchDialog({
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
               placeholder="Search organizations or domains..."
-              className="h-10 border-0 bg-transparent shadow-none focus-visible:ring-0"
+              className="h-10 border-0 bg-transparent pr-8 shadow-none focus-visible:ring-0"
             />
+            {searchTerm.trim() !== "" && (
+              <button
+                type="button"
+                onClick={() => setSearchTerm("")}
+                className="absolute right-3 rounded-sm p-0.5 text-muted-foreground transition-colors hover:text-foreground"
+                aria-label="Clear search"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            )}
           </div>
 
           <div className="grid max-h-[min(400px,50vh)] gap-3 overflow-y-auto pr-1">
@@ -348,56 +366,23 @@ export const OrganizationSwitchDialog = memo(function OrganizationSwitchDialog({
               <p className="py-10 text-center text-sm text-muted-foreground">
                 {searchTerm.trim() ? "No organizations found matching your search" : "No organizations available"}
               </p>
-            ) : isAllScope ? (
+            ) : (
               filtered.map((org) => (
                 <OrganizationSwitchRow
                   key={org.id}
                   org={org}
-                  highlighted={false}
+                  highlighted={!isAllScope && selectedIdSet.has(org.id)}
                   onToggle={toggleOrg}
+                  showSubscriptionButton={
+                    canOpenBillingSubscription && orgsWithMultipleSubscriptions.has(org.id)
+                  }
+                  onOpenSubscription={
+                    canOpenBillingSubscription && orgsWithMultipleSubscriptions.has(org.id)
+                      ? () => onOpenBillingSubscription?.(org.id)
+                      : undefined
+                  }
                 />
               ))
-            ) : (
-              <>
-                {selectedOrgs.length > 0 && (
-                  <>
-                    <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Selected</p>
-                    {selectedOrgs.map((org) => (
-                      <OrganizationSwitchRow
-                        key={org.id}
-                        org={org}
-                        highlighted={selectedIdSet.has(org.id)}
-                        onToggle={toggleOrg}
-                        showSubscriptionButton={
-                          canOpenBillingSubscription && orgsWithMultipleSubscriptions.has(org.id)
-                        }
-                        onOpenSubscription={
-                          canOpenBillingSubscription && orgsWithMultipleSubscriptions.has(org.id)
-                            ? () => onOpenBillingSubscription?.(org.id)
-                            : undefined
-                        }
-                      />
-                    ))}
-                  </>
-                )}
-                {otherOrgs.length > 0 && (
-                  <>
-                    {selectedOrgs.length > 0 && (
-                      <p className="pt-1 text-xs font-medium uppercase tracking-wide text-muted-foreground">
-                        Other organizations
-                      </p>
-                    )}
-                    {otherOrgs.map((org) => (
-                      <OrganizationSwitchRow
-                        key={org.id}
-                        org={org}
-                        highlighted={selectedIdSet.has(org.id)}
-                        onToggle={toggleOrg}
-                      />
-                    ))}
-                  </>
-                )}
-              </>
             )}
           </div>
         </div>

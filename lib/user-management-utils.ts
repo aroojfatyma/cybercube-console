@@ -1,5 +1,8 @@
 import { parsePhoneNumberFromString } from 'libphonenumber-js'
 
+/** Default country code for new user phone fields (Saudi Arabia). */
+export const DEFAULT_PHONE_COUNTRY_CODE = '+966'
+
 export type WizardUserDraft = {
   id: string
   fullName: string
@@ -15,7 +18,7 @@ export function createWizardUserDraft(defaultRole: string): WizardUserDraft {
     id: typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : `row-${Date.now()}-${Math.random()}`,
     fullName: '',
     email: '',
-    phoneCountryCode: '+1',
+    phoneCountryCode: DEFAULT_PHONE_COUNTRY_CODE,
     phoneNumber: '',
     position: '',
     role: defaultRole,
@@ -55,7 +58,7 @@ export function phoneFieldsFromUser(user: {
       }
     }
   }
-  return { phoneCountryCode: '+1', phoneNumber: '' }
+  return { phoneCountryCode: DEFAULT_PHONE_COUNTRY_CODE, phoneNumber: '' }
 }
 
 /** PATCH payload fields for optional phone (clears when national number empty). */
@@ -67,7 +70,7 @@ export function buildPhoneUpdateFields(
   if (!national) {
     return { phoneCountryCode: null, phoneNumber: null }
   }
-  const code = phoneCountryCode.trim() || '+1'
+  const code = phoneCountryCode.trim() || DEFAULT_PHONE_COUNTRY_CODE
   return {
     phoneCountryCode: code,
     phoneNumber: national,
@@ -144,6 +147,34 @@ export const INTERNAL_ROLE_MAP: Record<string, string> = {
 
 export function isUserStatusActive(displayStatus: string): boolean {
   return displayStatus.toLowerCase() === 'active'
+}
+
+const INTERNAL_ROLE_TO_DISPLAY: Record<string, string> = {
+  internal_trainee: 'Trainee',
+  internal_security_analyst: 'Security Analyst',
+  internal_super_admin: 'Super Admin',
+}
+
+const CLIENT_ROLE_TO_DISPLAY: Record<string, string> = {
+  client_view_only: 'View-Only',
+  client_custom: 'Custom',
+  client_admin: 'Admin',
+}
+
+/** Normalize API or display role to a filter-friendly display label. */
+export function getRoleDisplayLabel(role?: string | null): string {
+  const raw = String(role ?? '').trim()
+  if (!raw) return ''
+  const lower = raw.toLowerCase()
+  if (INTERNAL_ROLE_TO_DISPLAY[lower]) return INTERNAL_ROLE_TO_DISPLAY[lower]
+  if (CLIENT_ROLE_TO_DISPLAY[lower]) return CLIENT_ROLE_TO_DISPLAY[lower]
+  for (const [display, api] of Object.entries(INTERNAL_ROLE_MAP)) {
+    if (lower === api.toLowerCase()) return display
+  }
+  for (const [display, api] of Object.entries(CLIENT_ROLE_MAP)) {
+    if (lower === api.toLowerCase()) return display
+  }
+  return raw
 }
 
 export function isUserStatusDeactivated(displayStatus: string): boolean {

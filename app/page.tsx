@@ -27,7 +27,7 @@ import {
 } from "lucide-react"
 import type { LandscapeData } from "@/app/cubeintel/components/threat-landscape/types"
 import { NotificationInboxPopover } from "@/components/notification-inbox-popover"
-import { OrganizationSwitchDialog } from "@/components/organization-switch-dialog"
+import { OrganizationSwitchDialog, toOrganizationSwitchItem } from "@/components/organization-switch-dialog"
 import { ProfileMenu } from "@/components/profile-menu"
 import { Button } from "@/components/ui/button"
 import {
@@ -295,12 +295,8 @@ function HeroOrganizationSelector() {
   const organizationOptions = useMemo(
     () =>
       organizations
-        .map((org) => ({
-          id: org.numericId ?? Number(org.id),
-          name: org.name,
-          domains: org.domains ?? [],
-        }))
-        .filter((org) => Number.isFinite(org.id)),
+        .map((org) => toOrganizationSwitchItem(org))
+        .filter((org): org is NonNullable<ReturnType<typeof toOrganizationSwitchItem>> => org != null),
     [organizations],
   )
 

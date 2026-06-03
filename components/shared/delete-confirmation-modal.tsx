@@ -10,7 +10,8 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog"
 import { Button } from "@/components/ui/button"
-import { Loader2, AlertTriangle } from "lucide-react"
+import { AlertTriangle, Loader2, Mail } from "lucide-react"
+import { cn } from "@/lib/utils"
 
 interface DeleteConfirmationModalProps {
   isOpen: boolean
@@ -23,6 +24,8 @@ interface DeleteConfirmationModalProps {
   error?: string | null
   confirmLabel?: string
   loadingLabel?: string
+  /** Destructive (default) for delete/disable; default for neutral confirmations like resend invite. */
+  confirmVariant?: "destructive" | "default"
 }
 
 export function DeleteConfirmationModal({
@@ -36,7 +39,9 @@ export function DeleteConfirmationModal({
   error = null,
   confirmLabel = "Delete",
   loadingLabel = "Deleting...",
+  confirmVariant = "destructive",
 }: DeleteConfirmationModalProps) {
+  const isDestructive = confirmVariant === "destructive"
   const handleConfirm = async () => {
     try {
       await onConfirm()
@@ -54,8 +59,17 @@ export function DeleteConfirmationModal({
       <AlertDialogContent>
         <AlertDialogHeader>
           <div className="flex items-center gap-3">
-            <div className="flex items-center justify-center w-10 h-10 rounded-full bg-destructive/10">
-              <AlertTriangle className="h-5 w-5 text-destructive" />
+            <div
+              className={cn(
+                "flex h-10 w-10 items-center justify-center rounded-full",
+                isDestructive ? "bg-destructive/10" : "bg-primary/10",
+              )}
+            >
+              {isDestructive ? (
+                <AlertTriangle className="h-5 w-5 text-destructive" />
+              ) : (
+                <Mail className="h-5 w-5 text-primary" />
+              )}
             </div>
             <AlertDialogTitle>{defaultTitle}</AlertDialogTitle>
           </div>
@@ -78,7 +92,7 @@ export function DeleteConfirmationModal({
             type="button"
             onClick={handleConfirm}
             disabled={isLoading}
-            variant="destructive"
+            variant={isDestructive ? "destructive" : "default"}
           >
             {isLoading ? (
               <>

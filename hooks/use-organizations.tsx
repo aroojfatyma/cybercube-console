@@ -37,6 +37,7 @@ export type Organization = {
   primaryDomain?: string
   /** Domains from API when present (used for org switcher chips) */
   domains?: string[]
+  logoUrl?: string | null
   industry: string
   primaryContact: string
   tier: string
@@ -145,6 +146,7 @@ function mapApiOrganizationToOrganization(apiOrg: any): Organization {
     name: orgName,
     primaryDomain,
     domains: domains.length > 0 ? domains : undefined,
+    logoUrl: apiOrg.logoUrl ?? apiOrg.logo_url ?? null,
     industry: apiOrg.industry || "Unknown",
     primaryContact: apiOrg.primaryContact || apiOrg.contact || "",
     tier: apiOrg.tier || apiOrg.subscription || "Standard",
