@@ -10,11 +10,28 @@ import {
   type CountryCode,
 } from 'libphonenumber-js';
 
-export type PhoneCountryOption = { value: string; label: string; countryCode: string };
+export type PhoneCountryOption = {
+  value: string
+  label: string
+  countryCode: string
+  countryName: string
+}
+
+const regionDisplayNames =
+  typeof Intl !== "undefined" && typeof Intl.DisplayNames !== "undefined"
+    ? new Intl.DisplayNames(["en"], { type: "region" })
+    : null
+
+function getCountryDisplayName(iso: string): string {
+  try {
+    return regionDisplayNames?.of(iso) ?? iso
+  } catch {
+    return iso
+  }
+}
 
 /**
- * List of phone country options for dropdowns. Label shows only the calling code (e.g. "+1", "+44").
- * One option per unique calling code; sorted by code number ascending.
+ * List of phone country options. One entry per unique calling code; sorted numerically.
  */
 export function getPhoneCountryOptions(): PhoneCountryOption[] {
   const countries = getCountries();
@@ -24,11 +41,15 @@ export function getPhoneCountryOptions(): PhoneCountryOption[] {
     const value = `+${callingCode}`;
     if (!byCode.has(value)) byCode.set(value, { value, countryCode: cc });
   }
-  const options: PhoneCountryOption[] = Array.from(byCode.values()).map(({ value, countryCode }) => ({
-    value,
-    label: value,
-    countryCode,
-  }));
+  const options: PhoneCountryOption[] = Array.from(byCode.values()).map(({ value, countryCode }) => {
+    const countryName = getCountryDisplayName(countryCode)
+    return {
+      value,
+      label: value,
+      countryCode,
+      countryName,
+    }
+  });
   options.sort((a, b) => {
     const numA = parseInt(a.value.replace(/\D/g, ''), 10) || 0;
     const numB = parseInt(b.value.replace(/\D/g, ''), 10) || 0;
@@ -37,13 +58,30 @@ export function getPhoneCountryOptions(): PhoneCountryOption[] {
   return options;
 }
 
+const DEFAULT_DIAL_CODE = "+966"
+
 /** Normalize typed dial code to +digits (empty allowed while editing). */
 export function normalizePhoneCountryCode(raw: string, allowEmpty = false): string {
   const trimmed = raw.trim();
-  if (!trimmed) return allowEmpty ? '' : '+1';
-  const digits = trimmed.replace(/^\+/, '').replace(/\D/g, '');
-  if (!digits) return allowEmpty ? '' : '+1';
+  if (!trimmed) return allowEmpty ? "" : DEFAULT_DIAL_CODE;
+  const digits = trimmed.replace(/^\+/, "").replace(/\D/g, "");
+  if (!digits) return allowEmpty ? "" : DEFAULT_DIAL_CODE;
   return `+${digits}`;
+}
+
+/** Resolve display metadata for a dial code (flag, ISO, name). */
+export function resolvePhoneCountryOption(
+  dialCode: string,
+  options?: PhoneCountryOption[],
+): PhoneCountryOption | undefined {
+  const normalized = normalizePhoneCountryCode(dialCode, true)
+  const list = options ?? getPhoneCountryOptions()
+  const exact = list.find((opt) => opt.value === normalized)
+  if (exact) return exact
+  const partial = [...list]
+    .filter((opt) => normalized.startsWith(opt.value) || opt.value.startsWith(normalized))
+    .sort((a, b) => b.value.length - a.value.length)[0]
+  return partial
 }
 
 /**

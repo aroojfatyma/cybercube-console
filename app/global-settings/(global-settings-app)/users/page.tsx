@@ -23,13 +23,15 @@ import { UserFiltersBar } from "@/components/user/user-filters-bar"
 import { UserAudienceTabsList } from "@/components/user/user-audience-tabs"
 import { UserIdentityCell } from "@/components/user/user-identity-cell"
 import { UserTableActions } from "@/components/user/user-table-actions"
-import { UserRoleBadge, UserStatusBadge, UserTypeBadge } from "@/components/user/user-table-badges"
+import { UserRoleBadge, UserStatusBadge } from "@/components/user/user-table-badges"
 import { UserProfessionalInfoGrid } from "@/components/user/user-professional-info"
 import { UserDraftRowsEditor } from "@/components/global-settings/user-draft-rows-editor"
 import {
   CLIENT_ROLE_MAP,
+  DEFAULT_PHONE_COUNTRY_CODE,
   INTERNAL_ROLE_MAP,
   createWizardUserDraft,
+  getRoleDisplayLabel,
   formatUserStatusDisplay,
   getUserRowMenuState,
   isUserStatusActive,
@@ -229,7 +231,7 @@ const roleSummary = {
   Admin: "Manage users in subscription and view credit usage.",
 }
 
-const internalSteps = ["User Information", "Role Assignment", "Security Settings", "Review"]
+const internalSteps = ["User Information", "Role Assignment", "Review"]
 const clientSteps = ["User Information", "Access & Subscription", "Role Assignment", "Review"]
 
 export default function GlobalUsersPage() {
@@ -237,7 +239,6 @@ export default function GlobalUsersPage() {
   const [searchQuery, setSearchQuery] = useState("")
   const [roleFilter, setRoleFilter] = useState("All")
   const [statusFilter, setStatusFilter] = useState("All")
-  const [typeFilter, setTypeFilter] = useState("All")
   const [mfaFilter, setMfaFilter] = useState("All")
   const [resendingUserId, setResendingUserId] = useState<number | null>(null)
   const [isCreateOpen, setIsCreateOpen] = useState(false)
@@ -291,6 +292,9 @@ export default function GlobalUsersPage() {
   const [deleteUserError, setDeleteUserError] = useState<string | null>(null)
   const [userToDisable, setUserToDisable] = useState<User | null>(null)
   const [disableUserModalOpen, setDisableUserModalOpen] = useState(false)
+  const [userToResendInvite, setUserToResendInvite] = useState<User | null>(null)
+  const [resendInviteModalOpen, setResendInviteModalOpen] = useState(false)
+  const [resendInviteError, setResendInviteError] = useState<string | null>(null)
   const [isDisablingUser, setIsDisablingUser] = useState(false)
   const [disableUserError, setDisableUserError] = useState<string | null>(null)
   const [clientSubscription, setClientSubscription] = useState("")
@@ -310,6 +314,17 @@ export default function GlobalUsersPage() {
       html.style.overflowY = previousOverflowY
     }
   }, [])
+
+  const filtersAudience: "internal" | "client" = isClientByRole
+    ? "client"
+    : activeTab === "internal"
+      ? "internal"
+      : "client"
+
+  useEffect(() => {
+    if (isClientByRole) return
+    setRoleFilter("All")
+  }, [activeTab, isClientByRole])
 
   const fetchUsers = useCallback(async () => {
     if (fetchingUsersRef.current) return
@@ -343,6 +358,7 @@ export default function GlobalUsersPage() {
           name: user.firstname && user.lastname
             ? `${user.firstname} ${user.lastname}`
             : user.firstname || user.lastname || user.username || user.email || 'Unknown',
+          role: getRoleDisplayLabel(user.roleInternal ?? user.roleClient ?? user.role) || user.role,
           type: user.userType ?? user.type ?? listType(user),
           userType: user.userType ?? user.type ?? listType(user),
           status: formatUserStatusDisplay(user.status, user.inviteAccepted),
@@ -433,15 +449,14 @@ export default function GlobalUsersPage() {
   const [internalEmail, setInternalEmail] = useState("")
   const [internalName, setInternalName] = useState("")
   const [internalRole, setInternalRole] = useState("Security Analyst")
-  const [internalSsoOnly, setInternalSsoOnly] = useState(false)
   const [internalSubscription, setInternalSubscription] = useState("")
   const [internalSubscriptionId, setInternalSubscriptionId] = useState<string | number>("")
 
   const [clientEmail, setClientEmail] = useState("")
-  const [internalPhoneCountryCode, setInternalPhoneCountryCode] = useState("+1")
+  const [internalPhoneCountryCode, setInternalPhoneCountryCode] = useState(DEFAULT_PHONE_COUNTRY_CODE)
   const [internalPhoneNumber, setInternalPhoneNumber] = useState("")
   const [internalPosition, setInternalPosition] = useState("")
-  const [clientPhoneCountryCode, setClientPhoneCountryCode] = useState("+1")
+  const [clientPhoneCountryCode, setClientPhoneCountryCode] = useState(DEFAULT_PHONE_COUNTRY_CODE)
   const [clientPhoneNumber, setClientPhoneNumber] = useState("")
   const phoneCountryOptions = useMemo(() => getPhoneCountryOptions(), [])
   const [clientFullName, setClientFullName] = useState("")
@@ -542,26 +557,23 @@ export default function GlobalUsersPage() {
       const email = user.email || ''
       const matchesQuery =
         !query || email.toLowerCase().includes(query) || name.toLowerCase().includes(query)
-      const matchesRole = roleFilter === "All" || (user.role || '').toLowerCase() === roleFilter.toLowerCase()
+      const roleLabel = getRoleDisplayLabel(user.role)
+      const matchesRole =
+        roleFilter === "All" || roleLabel.toLowerCase() === roleFilter.toLowerCase()
       const matchesStatus = matchesStatusFilter(
         user.status,
         statusFilter,
         user.statusRaw,
         user.inviteAccepted,
       )
-      const ut = String(user.userType ?? user.type ?? "").toLowerCase()
-      const matchesType =
-        typeFilter === "All" ||
-        (typeFilter.toLowerCase() === "internal" && (ut === "internal" || ut.includes("internal"))) ||
-        (typeFilter.toLowerCase() === "client" && (ut === "client" || (ut !== "" && !ut.includes("internal"))))
       const mfaEnforced = Boolean(user.mfa ?? user.isTotpEnabled)
       const matchesMfa =
         mfaFilter === "All" ||
         (mfaFilter === "Enforced" && mfaEnforced) ||
         (mfaFilter === "Optional" && !mfaEnforced)
-      return matchesQuery && matchesRole && matchesStatus && matchesType && matchesMfa
+      return matchesQuery && matchesRole && matchesStatus && matchesMfa
     })
-  }, [users, roleFilter, searchQuery, statusFilter, typeFilter, mfaFilter])
+  }, [users, roleFilter, searchQuery, statusFilter, mfaFilter])
 
   const steps = userType === "client" ? clientSteps : internalSteps
 
@@ -590,16 +602,15 @@ export default function GlobalUsersPage() {
     setInternalDrafts([createWizardUserDraft("Security Analyst")])
     setClientEmail("")
     setClientFullName("")
-    setClientPhoneCountryCode("+1")
+    setClientPhoneCountryCode(DEFAULT_PHONE_COUNTRY_CODE)
     setClientPhoneNumber("")
     setClientDesignation("")
     setInternalEmail("")
     setInternalName("")
-    setInternalPhoneCountryCode("+1")
+    setInternalPhoneCountryCode(DEFAULT_PHONE_COUNTRY_CODE)
     setInternalPhoneNumber("")
     setInternalPosition("")
     setInternalRole("Security Analyst")
-    setInternalSsoOnly(false)
     setIsBulkCreating(false)
   }
 
@@ -857,7 +868,6 @@ export default function GlobalUsersPage() {
           setInternalPosition((user.position as string) ?? '')
           const rInternal = (user.roleInternal ?? user.role) as string
           setInternalRole(roleInternalToDisplay[rInternal] ?? (rInternal ? roleInternalToDisplay[rInternal.toLowerCase?.()] : 'Security Analyst') ?? 'Security Analyst')
-          setInternalSsoOnly(Boolean(user.ssoOnly))
           const subBinding = bindings.find((b) => b.scopeType === 'subscription')
           if (subBinding) {
             const subId = subBinding.scopeId
@@ -1154,48 +1164,64 @@ export default function GlobalUsersPage() {
     [],
   )
 
-  const resendInvitation = useCallback(
-    async (user: User) => {
-      const rawId = user.id
-      if (rawId == null) {
-        toast.error("Invalid user")
-        return
+  const openResendInviteModal = useCallback((user: User) => {
+    setUserToResendInvite(user)
+    setResendInviteModalOpen(true)
+    setResendInviteError(null)
+  }, [])
+
+  const confirmResendInvitation = useCallback(async () => {
+    const user = userToResendInvite
+    if (!user) return
+    const rawId = user.id
+    if (rawId == null) {
+      setResendInviteError("Invalid user")
+      return
+    }
+    const userId = typeof rawId === "number" ? rawId : Number(rawId)
+    if (Number.isNaN(userId) || userId <= 0) {
+      setResendInviteError("Invalid user")
+      return
+    }
+    const targetEmail = user.email?.trim()
+    if (!targetEmail) {
+      setResendInviteError("User email is required to resend invitation")
+      return
+    }
+    setResendingUserId(userId)
+    setResendInviteError(null)
+    try {
+      const frontendBaseUrl = getFrontendBaseUrl()
+      let response = await apiClient.post(
+        `/users/${userId}/resend-invite`,
+        { ...(frontendBaseUrl && { frontendBaseUrl }) },
+        undefined,
+        true,
+      )
+      const isResendRouteMissing =
+        response.status === 404 ||
+        (response.error?.includes("Cannot POST") && response.error?.includes("resend-invite"))
+      if (isResendRouteMissing) {
+        response = await resendInvitationFallback(user, frontendBaseUrl)
       }
-      const userId = typeof rawId === "number" ? rawId : Number(rawId)
-      if (Number.isNaN(userId) || userId <= 0) {
-        toast.error("Invalid user")
-        return
+      if (response.error) {
+        setResendInviteError(response.error)
+        toast.error(response.error)
+      } else {
+        toast.success("Invitation email sent successfully")
+        setResendInviteModalOpen(false)
+        setUserToResendInvite(null)
+        invalidateUsersCache()
+        fetchUsers()
       }
-      setResendingUserId(userId)
-      try {
-        const frontendBaseUrl = getFrontendBaseUrl()
-        let response = await apiClient.post(
-          `/users/${userId}/resend-invite`,
-          { ...(frontendBaseUrl && { frontendBaseUrl }) },
-          undefined,
-          true,
-        )
-        const isResendRouteMissing =
-          response.status === 404 ||
-          (response.error?.includes("Cannot POST") && response.error?.includes("resend-invite"))
-        if (isResendRouteMissing) {
-          response = await resendInvitationFallback(user, frontendBaseUrl)
-        }
-        if (response.error) {
-          toast.error(response.error)
-        } else {
-          toast.success("Invitation resent successfully")
-          invalidateUsersCache()
-          fetchUsers()
-        }
-      } catch (err: unknown) {
-        toast.error(err instanceof Error ? err.message : "Failed to resend invitation")
-      } finally {
-        setResendingUserId(null)
-      }
-    },
-    [fetchUsers, invalidateUsersCache, resendInvitationFallback],
-  )
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : "Failed to resend invitation"
+      setResendInviteError(message)
+      toast.error(message)
+    } finally {
+      setResendingUserId(null)
+    }
+  }, [userToResendInvite, fetchUsers, invalidateUsersCache, resendInvitationFallback])
 
   const openEditUser = useCallback((user: User) => {
     setEditingUser(user)
@@ -1233,7 +1259,7 @@ export default function GlobalUsersPage() {
           onEdit={() => openEditUser(user)}
           onToggleDisable={() => openDisableUserModal(user)}
           showResendInvite={canManage && menu.showResendInvite}
-          onResendInvite={() => void resendInvitation(user)}
+          onResendInvite={() => openResendInviteModal(user)}
           resendInviteLoading={resendingUserId === userId}
         />
       )
@@ -1243,8 +1269,8 @@ export default function GlobalUsersPage() {
       isDeactivatedUser,
       openDisableUserModal,
       openEditUser,
+      openResendInviteModal,
       openViewUserModal,
-      resendInvitation,
       resendingUserId,
     ],
   )
@@ -1255,14 +1281,11 @@ export default function GlobalUsersPage() {
         <TableCell>
           <UserIdentityCell user={user} />
         </TableCell>
-        <TableCell>
-          <UserTypeBadge type={user.type ?? user.userType} />
-        </TableCell>
-        <TableCell>
+        <TableCell className="text-center">
           <UserRoleBadge role={user.role} />
         </TableCell>
-        <TableCell className="text-muted-foreground">
-          <div className="space-y-1">
+        <TableCell className="text-center text-muted-foreground">
+          <div className="mx-auto inline-flex max-w-full flex-col items-center space-y-1">
             <p>{getSubscriptionDisplayName(user)}</p>
             {user.scopeSummary && user.scopeSummary.trim() && user.scopeSummary !== "N/A" && (
               <p className="text-xs text-muted-foreground">{user.scopeSummary}</p>
@@ -1288,7 +1311,7 @@ export default function GlobalUsersPage() {
             )}
           </div>
         </TableCell>
-        <TableCell>
+        <TableCell className="text-center">
           <UserStatusBadge
             status={
               user.status?.trim() ||
@@ -1297,19 +1320,21 @@ export default function GlobalUsersPage() {
           />
         </TableCell>
         {!isClientByRole && (
-          <TableCell className="text-xs text-muted-foreground">
+          <TableCell className="text-center text-xs text-muted-foreground">
             {user.lastLoginAt
               ? new Date(user.lastLoginAt).toLocaleString(undefined, { dateStyle: "short", timeStyle: "short" })
               : "—"}
           </TableCell>
         )}
-        <TableCell>
-          <div className="flex items-center gap-2 text-xs text-muted-foreground">
+        <TableCell className="text-center">
+          <div className="flex items-center justify-center gap-2 text-xs text-muted-foreground">
             <ShieldCheck className="h-4 w-4 text-emerald-500" />
             {user.mfa ? "Enforced" : "Optional"}
           </div>
         </TableCell>
-        <TableCell>{renderUserTableActions(user)}</TableCell>
+        <TableCell className="text-center">
+          {renderUserTableActions(user)}
+        </TableCell>
       </TableRow>
     ),
     [getSubscriptionDisplayName, isClientByRole, renderUserTableActions],
@@ -1530,7 +1555,7 @@ export default function GlobalUsersPage() {
         email: internalEmail.trim(),
         ...buildPhoneUpdateFields(internalPhoneCountryCode, internalPhoneNumber),
         position: internalPosition.trim() || null,
-        ssoOnly: internalSsoOnly,
+        ssoOnly: false,
       })
       if (patchRes.error) {
         toast.error(patchRes.error)
@@ -1561,7 +1586,6 @@ export default function GlobalUsersPage() {
     internalPhoneCountryCode,
     internalPhoneNumber,
     internalPosition,
-    internalSsoOnly,
     invalidateUsersCache,
     fetchUsers,
     refetchGlobalData,
@@ -1665,7 +1689,7 @@ export default function GlobalUsersPage() {
         } = {
           email: row.email.trim(),
           roleInternal,
-          ssoOnly: internalSsoOnly,
+          ssoOnly: false,
           firstname: firstname || row.fullName.trim() || undefined,
           lastname: lastname || undefined,
           position: row.position.trim() || undefined,
@@ -1701,7 +1725,6 @@ export default function GlobalUsersPage() {
     }
   }, [
     internalDrafts,
-    internalSsoOnly,
     validateDraftRows,
     invalidateUsersCache,
     fetchUsers,
@@ -1755,15 +1778,13 @@ export default function GlobalUsersPage() {
           <UserFiltersBar
             searchQuery={searchQuery}
             onSearchQueryChange={setSearchQuery}
-            typeFilter={typeFilter}
-            onTypeFilterChange={setTypeFilter}
+            audience={filtersAudience}
             roleFilter={roleFilter}
             onRoleFilterChange={setRoleFilter}
             statusFilter={statusFilter}
             onStatusFilterChange={setStatusFilter}
             mfaFilter={mfaFilter}
             onMfaFilterChange={setMfaFilter}
-            showUserTypeFilter={!isClientByRole}
           />
         </CardContent>
       </Card>
@@ -1785,25 +1806,24 @@ export default function GlobalUsersPage() {
                   <TableHeader>
                     <TableRow>
                       <TableHead>User</TableHead>
-                      <TableHead>User Type</TableHead>
-                      <TableHead>Role</TableHead>
-                      <TableHead>Subscription / Scope</TableHead>
-                      <TableHead>Status</TableHead>
-                      {!isClientByRole && <TableHead>Last login</TableHead>}
-                      <TableHead>MFA</TableHead>
-                      <TableHead>Actions</TableHead>
+                      <TableHead className="text-center">Role</TableHead>
+                      <TableHead className="text-center">Subscription / Scope</TableHead>
+                      <TableHead className="text-center">Status</TableHead>
+                      {!isClientByRole && <TableHead className="text-center">Last login</TableHead>}
+                      <TableHead className="text-center">MFA</TableHead>
+                      <TableHead className="min-w-[72px] text-center">Actions</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
                     {isLoading ? (
                       <TableRow>
-                        <TableCell colSpan={!isClientByRole ? 8 : 7} className="text-center p-8">
+                        <TableCell colSpan={!isClientByRole ? 7 : 6} className="text-center p-8">
                           <Loader2 className="h-6 w-6 animate-spin text-muted-foreground mx-auto" />
                         </TableCell>
                       </TableRow>
                     ) : filteredUsers.length === 0 ? (
                       <TableRow>
-                        <TableCell colSpan={!isClientByRole ? 8 : 7} className="text-center p-8 text-muted-foreground">
+                        <TableCell colSpan={!isClientByRole ? 7 : 6} className="text-center p-8 text-muted-foreground">
                           {allUsers.length === 0 ? 'No users found' : 'No users match your filters'}
                         </TableCell>
                       </TableRow>
@@ -1852,25 +1872,24 @@ export default function GlobalUsersPage() {
                   <TableHeader>
                     <TableRow>
                       <TableHead>User</TableHead>
-                      <TableHead>User Type</TableHead>
-                      <TableHead>Role</TableHead>
-                      <TableHead>Subscription / Scope</TableHead>
-                      <TableHead>Status</TableHead>
-                      {!isClientByRole && <TableHead>Last login</TableHead>}
-                      <TableHead>MFA</TableHead>
-                      <TableHead>Actions</TableHead>
+                      <TableHead className="text-center">Role</TableHead>
+                      <TableHead className="text-center">Subscription / Scope</TableHead>
+                      <TableHead className="text-center">Status</TableHead>
+                      {!isClientByRole && <TableHead className="text-center">Last login</TableHead>}
+                      <TableHead className="text-center">MFA</TableHead>
+                      <TableHead className="min-w-[72px] text-center">Actions</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
                     {isLoading ? (
                       <TableRow>
-                        <TableCell colSpan={!isClientByRole ? 8 : 7} className="text-center p-8">
+                        <TableCell colSpan={!isClientByRole ? 7 : 6} className="text-center p-8">
                           <Loader2 className="h-6 w-6 animate-spin text-muted-foreground mx-auto" />
                         </TableCell>
                       </TableRow>
                     ) : filteredUsers.length === 0 ? (
                       <TableRow>
-                        <TableCell colSpan={!isClientByRole ? 8 : 7} className="text-center p-8 text-muted-foreground">
+                        <TableCell colSpan={!isClientByRole ? 7 : 6} className="text-center p-8 text-muted-foreground">
                           {allUsers.length === 0 ? 'No users found' : 'No users match your filters'}
                         </TableCell>
                       </TableRow>
@@ -1880,25 +1899,6 @@ export default function GlobalUsersPage() {
                   </TableBody>
                 </Table>
               </div>
-              <AuditLogTimeline
-                title="Recent Client Actions"
-                entries={[
-                  {
-                    id: "audit-client-1",
-                    actor: "Account Admin",
-                    action: "client.user.role.updated",
-                    time: "2025-10-01 11:05",
-                    requiresReason: true,
-                  },
-                  {
-                    id: "audit-client-2",
-                    actor: "Account Admin",
-                    action: "client.user.suspended",
-                    time: "2025-10-02 16:40",
-                    requiresReason: true,
-                  },
-                ]}
-              />
             </CardContent>
           </Card>
         </TabsContent>
@@ -1931,26 +1931,48 @@ export default function GlobalUsersPage() {
             ) : null}
             {!(isEditMode && isLoadingEditPrefill) ? (
               <>
-            <div className="grid shrink-0 gap-2 md:grid-cols-4">
-              {steps.map((step, index) => (
-                <button
-                  key={step}
-                  type="button"
-                  onClick={() => userType !== "" && setStepIndex(index)}
-                  className={cn(
-                    "space-y-2 text-left transition-opacity",
-                    userType !== "" ? "cursor-pointer hover:opacity-90" : "cursor-default",
-                  )}
-                  disabled={userType === ""}
-                  aria-current={index === stepIndex ? "step" : undefined}
-                >
-                  <div className={cn("h-1 rounded-full", index <= stepIndex ? "bg-foreground" : "bg-muted")} />
-                  <p className={cn("text-xs font-semibold", index === stepIndex ? "text-foreground" : "text-muted-foreground")}>
-                    {index + 1}. {step}
-                  </p>
-                </button>
-              ))}
-            </div>
+            <nav aria-label="Add users progress" className="shrink-0 space-y-2">
+              <div className="flex gap-1.5" role="presentation" aria-hidden>
+                {steps.map((_, index) => (
+                  <div
+                    key={`progress-${index}`}
+                    className={cn(
+                      "h-1 min-w-0 flex-1 rounded-full transition-colors",
+                      index <= stepIndex ? "bg-foreground" : "bg-muted",
+                    )}
+                  />
+                ))}
+              </div>
+              <div
+                className="grid gap-2"
+                style={{ gridTemplateColumns: `repeat(${steps.length}, minmax(0, 1fr))` }}
+              >
+                {steps.map((step, index) => (
+                  <button
+                    key={step}
+                    type="button"
+                    onClick={() => userType !== "" && setStepIndex(index)}
+                    className={cn(
+                      "min-w-0 text-left transition-opacity",
+                      userType !== "" ? "cursor-pointer hover:opacity-90" : "cursor-default",
+                    )}
+                    disabled={userType === ""}
+                    aria-current={index === stepIndex ? "step" : undefined}
+                  >
+                    <p
+                      className={cn(
+                        "text-xs leading-snug",
+                        index === stepIndex
+                          ? "font-semibold text-foreground"
+                          : "font-medium text-muted-foreground",
+                      )}
+                    >
+                      {index + 1}. {step}
+                    </p>
+                  </button>
+                ))}
+              </div>
+            </nav>
 
             {userType === "" ? (
               <div className="grid gap-4 md:grid-cols-2">
@@ -2086,26 +2108,6 @@ export default function GlobalUsersPage() {
             {userType === "internal" && stepIndex === 2 ? (
               <Card>
                 <CardHeader>
-                  <CardTitle>Security Settings</CardTitle>
-                </CardHeader>
-                <CardContent className="space-y-4">
-                  <div className="flex items-center justify-between rounded-lg border border-border bg-muted/20 p-3">
-                    <div>
-                      <p className="text-sm font-semibold">SSO-only</p>
-                      <p className="text-xs text-muted-foreground">Restrict to SSO authentication.</p>
-                    </div>
-                    <Switch checked={internalSsoOnly} onCheckedChange={setInternalSsoOnly} />
-                  </div>
-                  <div className="rounded-lg border border-border bg-muted/20 p-3 text-sm text-muted-foreground">
-                    MFA enforced: <span className="text-foreground">Always required</span>
-                  </div>
-                </CardContent>
-              </Card>
-            ) : null}
-
-            {userType === "internal" && stepIndex === 3 ? (
-              <Card>
-                <CardHeader>
                   <CardTitle>Review & Invite</CardTitle>
                   <p className="text-sm text-muted-foreground">Review the summary below, then click Create to send invitations.</p>
                 </CardHeader>
@@ -2122,7 +2124,6 @@ export default function GlobalUsersPage() {
                       </p>
                       <p>Position: <span className="text-foreground">{internalPosition.trim() || "—"}</span></p>
                       <p>Role: <span className="text-foreground">{internalRole}</span></p>
-                      <p>SSO-only: <span className="text-foreground">{internalSsoOnly ? "Yes" : "No"}</span></p>
                       <p>Subscription: <span className="text-foreground">{internalSubscription || "None"}</span></p>
                       <p>Seats: <span className="text-foreground">—</span></p>
                     </div>
@@ -2800,6 +2801,31 @@ export default function GlobalUsersPage() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      <DeleteConfirmationModal
+        isOpen={resendInviteModalOpen}
+        onClose={() => {
+          if (resendingUserId != null) return
+          setResendInviteModalOpen(false)
+          setUserToResendInvite(null)
+          setResendInviteError(null)
+        }}
+        onConfirm={confirmResendInvitation}
+        confirmVariant="default"
+        title="Resend invitation"
+        description={
+          userToResendInvite?.email
+            ? `An invitation email will be sent to ${userToResendInvite.email}. The user can use it to complete registration and access the platform. Do you want to continue?`
+            : userToResendInvite
+              ? `An invitation email will be sent to ${userToResendInvite.name || userToResendInvite.username || "this user"}. Do you want to continue?`
+              : ""
+        }
+        itemName={userToResendInvite?.email || userToResendInvite?.name || userToResendInvite?.username}
+        isLoading={resendingUserId != null}
+        error={resendInviteError}
+        confirmLabel="Send invitation"
+        loadingLabel="Sending..."
+      />
 
       <DeleteConfirmationModal
         isOpen={disableUserModalOpen}
