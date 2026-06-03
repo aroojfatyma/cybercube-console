@@ -11,10 +11,12 @@ import {
   CommandList,
 } from "@/components/ui/command"
 import { Popover, PopoverAnchor, PopoverContent } from "@/components/ui/popover"
+import { CountryFlag } from "@/components/organization/country-flag"
 import { cn } from "@/lib/utils"
 import {
   getPhoneCountryOptions,
   normalizePhoneCountryCode,
+  resolvePhoneCountryOption,
   type PhoneCountryOption,
 } from "@/lib/phone-utils"
 
@@ -41,6 +43,11 @@ export function PhoneNumberField({
   const closeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const countryOptions = useMemo(() => options ?? getPhoneCountryOptions(), [options])
 
+  const selectedCountry = useMemo(
+    () => resolvePhoneCountryOption(countryCode, countryOptions),
+    [countryCode, countryOptions],
+  )
+
   const scheduleClose = () => {
     if (closeTimerRef.current) clearTimeout(closeTimerRef.current)
     closeTimerRef.current = setTimeout(() => setOpen(false), 180)
@@ -60,7 +67,15 @@ export function PhoneNumberField({
         )}
       >
         <PopoverAnchor asChild>
-          <div className="relative flex shrink-0 items-center border-r border-input">
+          <div className="flex h-9 shrink-0 items-center gap-1.5 border-r border-input px-2.5 min-w-[8.75rem]">
+            {selectedCountry ? (
+              <CountryFlag
+                country={selectedCountry.countryName}
+                code={selectedCountry.countryCode}
+                size="sm"
+                className="shrink-0"
+              />
+            ) : null}
             <input
               value={countryCode}
               onChange={(event) => onCountryCodeChange(normalizePhoneCountryCode(event.target.value, true))}
@@ -70,16 +85,18 @@ export function PhoneNumberField({
               }}
               onBlur={() => {
                 scheduleClose()
-                onCountryCodeChange(normalizePhoneCountryCode(countryCode))
+                const normalized = normalizePhoneCountryCode(countryCode)
+                const match = resolvePhoneCountryOption(normalized, countryOptions)
+                onCountryCodeChange(match?.value ?? normalized)
               }}
-              placeholder="+1"
+              placeholder="+966"
               inputMode="tel"
               aria-label="Phone country code"
-              className="h-full w-[4.25rem] bg-transparent px-3 text-sm outline-none md:text-sm"
+              className="h-full min-w-[4.25rem] w-[5rem] shrink-0 bg-transparent text-sm tabular-nums outline-none md:text-sm"
             />
             <button
               type="button"
-              className="absolute inset-y-0 right-0 flex w-7 items-center justify-center text-muted-foreground transition-colors hover:text-foreground"
+              className="flex h-7 w-7 shrink-0 items-center justify-center rounded-sm text-muted-foreground transition-colors hover:bg-muted/50 hover:text-foreground"
               aria-label="Browse country codes"
               onMouseDown={(event) => event.preventDefault()}
               onClick={() => setOpen((prev) => !prev)}
@@ -94,24 +111,24 @@ export function PhoneNumberField({
           placeholder={phonePlaceholder}
           inputMode="tel"
           aria-label="Phone number"
-          className="min-w-0 flex-1 bg-transparent px-3 text-sm outline-none md:text-sm"
+          className="min-w-0 flex-1 bg-transparent px-3.5 text-sm outline-none md:text-sm"
         />
       </div>
       <PopoverContent
-        className="w-[220px] p-0"
+        className="w-[min(100vw-2rem,280px)] p-0"
         align="start"
         onOpenAutoFocus={(event) => event.preventDefault()}
         onInteractOutside={() => setOpen(false)}
       >
         <Command>
-          <CommandInput placeholder="Search code..." />
+          <CommandInput placeholder="Search country or code..." />
           <CommandList className="max-h-[280px]">
-            <CommandEmpty>No code found.</CommandEmpty>
+            <CommandEmpty>No country found.</CommandEmpty>
             <CommandGroup>
               {countryOptions.map((opt) => (
                 <CommandItem
                   key={`${opt.countryCode}-${opt.value}`}
-                  value={`${opt.value} ${opt.countryCode}`}
+                  value={`${opt.value} ${opt.countryCode} ${opt.countryName}`}
                   onMouseDown={(event) => event.preventDefault()}
                   onSelect={() => {
                     onCountryCodeChange(opt.value)
@@ -124,7 +141,14 @@ export function PhoneNumberField({
                       countryCode === opt.value ? "opacity-100" : "opacity-0",
                     )}
                   />
-                  {opt.label}
+                  <CountryFlag
+                    country={opt.countryName}
+                    code={opt.countryCode}
+                    size="md"
+                    className="mr-2"
+                  />
+                  <span className="font-medium tabular-nums">{opt.value}</span>
+                  <span className="ml-2 truncate text-muted-foreground">{opt.countryName}</span>
                 </CommandItem>
               ))}
             </CommandGroup>

@@ -41,6 +41,7 @@ import {
   type SubscriptionCubeVisionCollectionAssignment,
 } from "@/lib/cubevision/subscription-collections-api"
 import { toast } from "sonner"
+import { getEffectiveSubscriptionStatus } from "@/lib/subscription-status"
 
 interface Subscription {
   id?: string | number
@@ -86,26 +87,6 @@ interface Subscription {
     subModules?: string[]
   }>
   platformAccess?: string[]
-}
-
-const formatSubscriptionStatus = (status?: string) => {
-  const normalized = String(status || "").toLowerCase()
-  if (normalized === "poc") return "PoC"
-  if (!normalized) return "Active"
-  return normalized.charAt(0).toUpperCase() + normalized.slice(1)
-}
-
-const getEffectiveSubscriptionStatus = (sub: Subscription) => {
-  const rawStatus = formatSubscriptionStatus(sub.status)
-  const endValue = sub.endDate || sub.termEnd
-  if (!endValue || rawStatus === "Draft") return rawStatus
-
-  const today = new Date()
-  today.setHours(0, 0, 0, 0)
-  const endDate = new Date(endValue)
-  endDate.setHours(23, 59, 59, 999)
-
-  return today > endDate ? "Expired" : rawStatus
 }
 
 const auditEntries = [

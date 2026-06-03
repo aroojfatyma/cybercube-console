@@ -1,5 +1,9 @@
+import { isSubscriptionActive as isSubscriptionActiveByStatus } from "@/lib/subscription-status"
+
 type SubscriptionLike = {
   status?: string
+  startDate?: string
+  termStart?: string
   endDate?: string
   termEnd?: string
   organizations?: Array<{
@@ -31,19 +35,7 @@ type OrgLike = {
 }
 
 export function isSubscriptionActive(sub: SubscriptionLike): boolean {
-  const raw = String(sub.status || "").toLowerCase()
-  if (raw === "draft" || raw === "suspended" || raw === "closed" || raw === "expired") {
-    return false
-  }
-  const endValue = sub.endDate || sub.termEnd
-  if (endValue) {
-    const today = new Date()
-    today.setHours(0, 0, 0, 0)
-    const end = new Date(endValue)
-    end.setHours(23, 59, 59, 999)
-    if (today > end) return false
-  }
-  return raw === "active" || raw === "poc" || !raw
+  return isSubscriptionActiveByStatus(sub)
 }
 
 function orgKey(org: OrgLike): string | null {

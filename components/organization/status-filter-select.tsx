@@ -45,7 +45,10 @@ export function StatusFilterSelect({
           compact={compact}
         />
       </PopoverTrigger>
-      <PopoverContent className="w-[var(--radix-popover-trigger-width)] p-0" align="start">
+      <PopoverContent
+        className="min-w-[var(--radix-popover-trigger-width)] w-max p-0"
+        align="start"
+      >
         <Command>
           <CommandList>
             <CommandGroup>
@@ -53,6 +56,7 @@ export function StatusFilterSelect({
                 <CommandItem
                   key={option}
                   value={option}
+                  className="whitespace-nowrap"
                   onSelect={() => {
                     onChange(option)
                     setOpen(false)

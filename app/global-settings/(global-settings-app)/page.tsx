@@ -15,8 +15,10 @@ import {
   AlertCircle,
   User,
   Clock,
+  Briefcase,
 } from "lucide-react"
 import { fetchWithAuth } from "@/lib/utils"
+import { getUserPhoneDisplay, getUserPositionDisplay } from "@/components/user/user-professional-info"
 
 interface ProfileData {
   id: number
@@ -27,6 +29,9 @@ interface ProfileData {
   userType: string
   status?: string
   phone?: string | null
+  phoneCountryCode?: string | null
+  phoneNumber?: string | null
+  position?: string | null
   linkedin?: string | null
   mfaEnforced?: boolean
   isTotpEnabled?: boolean
@@ -171,6 +176,7 @@ function ProfileSummaryCard({
   fullName,
   initials,
   roleLine,
+  positionLine,
   status,
   isActiveStatus,
   isTotpEnabled,
@@ -179,6 +185,7 @@ function ProfileSummaryCard({
   fullName: string
   initials: string
   roleLine: string
+  positionLine?: string
   status?: string
   isActiveStatus: boolean
   isTotpEnabled?: boolean
@@ -207,6 +214,9 @@ function ProfileSummaryCard({
             <h2 className="text-lg font-semibold text-foreground truncate sm:text-xl">
               {fullName}
             </h2>
+            {positionLine ? (
+              <p className="text-sm text-foreground/90 truncate">{positionLine}</p>
+            ) : null}
             <p className="text-sm text-muted-foreground truncate">{roleLine}</p>
           </div>
         </div>
@@ -354,6 +364,9 @@ export default function GlobalSettingsProfilePage() {
   const roleParts = [formatUserType(profile.userType)]
   if (profile.roleInternal) roleParts.push(formatUserType(profile.roleInternal))
   const roleLine = roleParts.join(" · ")
+  const positionLine = profile.position?.trim() || undefined
+  const phoneDisplay = getUserPhoneDisplay(profile)
+  const positionDisplay = getUserPositionDisplay(profile)
 
   return (
     <div className="space-y-6 min-w-0 w-full">
@@ -363,6 +376,7 @@ export default function GlobalSettingsProfilePage() {
         fullName={fullName}
         initials={initials}
         roleLine={roleLine}
+        positionLine={positionLine}
         status={profile.status}
         isActiveStatus={isActiveStatus}
         isTotpEnabled={profile.isTotpEnabled}
@@ -373,9 +387,6 @@ export default function GlobalSettingsProfilePage() {
         <ProfileSection title="Personal information">
           <ProfileField icon={Mail} label="Email" value={profile.email || "—"} />
           <ProfileField icon={AtSign} label="Username" value={profile.username || "—"} />
-          {(profile.phone != null && profile.phone !== "") && (
-            <ProfileField icon={Phone} label="Phone" value={profile.phone} />
-          )}
           {linkedinUrl && (
             <ProfileField
               icon={Linkedin}
@@ -384,6 +395,11 @@ export default function GlobalSettingsProfilePage() {
               href={linkedinUrl}
             />
           )}
+        </ProfileSection>
+
+        <ProfileSection title="Professional information">
+          <ProfileField icon={Briefcase} label="Position / job title" value={positionDisplay} />
+          <ProfileField icon={Phone} label="Phone number" value={phoneDisplay} />
         </ProfileSection>
 
         <ProfileSection title="Security">

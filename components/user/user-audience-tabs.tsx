@@ -18,13 +18,13 @@ export function UserAudienceTabsList({ className }: { className?: string }) {
         className,
       )}
     >
-      <TabsTrigger value="internal" className={tabTriggerClass}>
-        <Users className="h-4 w-4 shrink-0" strokeWidth={1.75} />
-        Internal Users
-      </TabsTrigger>
       <TabsTrigger value="client" className={tabTriggerClass}>
         <User className="h-4 w-4 shrink-0" strokeWidth={1.75} />
         Client Users
+      </TabsTrigger>
+      <TabsTrigger value="internal" className={tabTriggerClass}>
+        <Users className="h-4 w-4 shrink-0" strokeWidth={1.75} />
+        Internal Users
       </TabsTrigger>
     </TabsList>
   )

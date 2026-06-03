@@ -20,7 +20,7 @@ export function UserIdentityCell({ user, className }: UserIdentityCellProps) {
           {initials}
         </AvatarFallback>
       </Avatar>
-      <div className="min-w-0">
+      <div className="min-w-0 space-y-0.5">
         <p className="truncate text-sm font-semibold text-foreground">{userName}</p>
         <p className="truncate text-xs text-muted-foreground">{user.email?.trim() || "N/A"}</p>
       </div>

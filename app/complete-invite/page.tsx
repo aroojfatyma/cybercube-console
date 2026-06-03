@@ -12,6 +12,28 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
 import { Loader2, ShieldCheck, Copy, Check, QrCode, ChevronDown, Smartphone } from 'lucide-react'
 import { toast } from 'sonner'
+import { getFrontendBaseUrl } from '@/lib/app-url'
+
+function buildCompleteInvitePayload(
+  token: string,
+  userInfo: {
+    firstname: string
+    lastname: string
+    phone: string
+    position: string
+  },
+): Record<string, string> {
+  const payload: Record<string, string> = {
+    token,
+    firstname: userInfo.firstname.trim(),
+    lastname: userInfo.lastname.trim(),
+    phone: userInfo.phone.trim(),
+  }
+  if (userInfo.position.trim()) payload.position = userInfo.position.trim()
+  const frontendBaseUrl = getFrontendBaseUrl()
+  if (frontendBaseUrl) payload.frontendBaseUrl = frontendBaseUrl
+  return payload
+}
 
 function CompleteInviteContent() {
   const router = useRouter()
@@ -23,7 +45,6 @@ function CompleteInviteContent() {
     lastname: '',
     phone: '',
     position: '',
-    linkedin: ''
   })
   const [totpCode, setTotpCode] = useState('')
   const [step, setStep] = useState<'loading' | 'email-username' | 'user-info' | 'totp' | 'verify-totp'>('loading')
@@ -102,34 +123,23 @@ function CompleteInviteContent() {
         return
       }
 
-        // Store user data
+        // Store user data and prefill profile fields when available
         if (response.data) {
           setUserData(response.data)
-          // Show message from response if available (check both response.data.message and response.message)
+          const user = response.data
+          setUserInfo((prev) => ({
+            ...prev,
+            firstname: user.firstname?.trim() || prev.firstname,
+            lastname: user.lastname?.trim() || prev.lastname,
+          }))
           const userMessage = response.data.message || response.message
           if (userMessage) {
             toast.success(userMessage)
           }
         }
 
-      // Skip user-info form and proceed directly to TOTP setup
       setIsLoading(false)
-      
-      // Always verify again to get the latest userId from the verify response
-      const verifyResultNew = await verifyInviteToken()
-      if (verifyResultNew === null) {
-        setIsLoading(false)
-        return
-      }
-      
-      // Use userId and verifyData from the latest verify response
-      const verifyResult = { 
-        userId: verifyResultNew.userId, 
-        verifyData: verifyResultNew.verifyData 
-      }
-      
-      // Setup TOTP directly without user-info (pass verifyData with latest userId)
-      await setupTOTPOnly(verifyResult.verifyData)
+      setStep('user-info')
     } catch (error: any) {
       toast.error(getErrorMessage(error, 'An error occurred. Please try again.'))
       setIsLoading(false)
@@ -142,7 +152,6 @@ function CompleteInviteContent() {
     const firstname = userInfo.firstname.trim()
     const lastname = userInfo.lastname.trim()
     const phone = userInfo.phone.trim()
-    const linkedin = userInfo.linkedin.trim()
 
     // Validate firstname
     if (!firstname) {
@@ -179,20 +188,6 @@ function CompleteInviteContent() {
     if (phone.length > 20) {
       toast.error('Phone number must be 20 characters or less')
       return
-    }
-
-    // Validate linkedin URL if provided
-    if (linkedin) {
-      if (linkedin.length > 255) {
-        toast.error('LinkedIn URL must be 255 characters or less')
-        return
-      }
-      try {
-        new URL(linkedin)
-      } catch {
-        toast.error('Please enter a valid LinkedIn URL (e.g., https://linkedin.com/in/your-profile)')
-        return
-      }
     }
 
     setIsLoading(true)
@@ -414,22 +409,9 @@ function CompleteInviteContent() {
     const verifyResponseDataToUse = verifyData || verifyResponseData
 
     try {
-      // Prepare payload - only include optional fields if they have values
-      const payload: Record<string, string> = {
-        token: token,
-        firstname: userInfo.firstname.trim(),
-        lastname: userInfo.lastname.trim(),
-        phone: userInfo.phone.trim(),
-      }
-      
-      if (userInfo.position.trim()) {
-        payload.position = userInfo.position.trim()
-      }
-      if (userInfo.linkedin.trim()) {
-        payload.linkedin = userInfo.linkedin.trim()
-      }
+      const payload = buildCompleteInvitePayload(token, userInfo)
 
-      // First, complete/verify the invite with the token and user info
+      // Complete registration (activates account + triggers confirmation email on backend)
       const inviteResponse = await apiClient.post<{
         accessToken?: string
         user?: any
@@ -476,45 +458,16 @@ function CompleteInviteContent() {
                 const accessToken = retryResponse.data?.accessToken
 
                 if (accessToken) {
-                  // Store the bearer token
                   apiClient.setAuthToken(accessToken)
-                  
-                  // Store user data if available
                   if (retryResponse.data?.user) {
-                    const userData = retryResponse.data.user
-                    localStorage.setItem('cybercube_user', JSON.stringify(userData))
+                    localStorage.setItem('cybercube_user', JSON.stringify(retryResponse.data.user))
                   }
                 }
 
-                // Call /invites/complete API again to ensure invite is marked as complete
-                if (token) {
-                  try {
-                    // Only token is required, other fields are optional
-                    const completePayload: any = {
-                      token: token,
-                    }
-
-                    const completeResponse = await apiClient.post('/invites/complete', completePayload)
-                    
-                    // Show message from complete response if available
-                    if (completeResponse.data?.message || completeResponse.message) {
-                      const completeMessage = completeResponse.data?.message || completeResponse.message
-                      toast.success(completeMessage)
-                    }
-                  } catch (completeError: any) {
-                    // Don't block redirect if complete API fails, just log it
-                    console.error('Error calling /invites/complete:', completeError)
-                  }
-                }
-
-                // Success - redirect to login page immediately
-                // Show message from response if available, otherwise use default
                 const retrySuccessMessage = retryResponse.data?.message || retryResponse.message
-                toast.success(retrySuccessMessage || 'Invite completed successfully!')
+                toast.success(retrySuccessMessage || 'Registration complete! Set up two-factor authentication next.')
                 setIsLoading(false)
-                setTimeout(() => {
-                  router.push('/login')
-                }, 1500)
+                await setupTOTPOnly(verifyResponseDataToUse)
                 return
               } else {
                 // Show error message from retry response if available
@@ -678,50 +631,11 @@ function CompleteInviteContent() {
         return
       }
 
-      // On success, redirect to login immediately without any further API calls
-      // Extract tokens and user data
-      const accessToken = inviteResponse.data?.accessToken
-
-      if (accessToken) {
-        // Store the bearer token
-        apiClient.setAuthToken(accessToken)
-        
-        // Store user data if available
-        if (inviteResponse.data?.user) {
-          const userData = inviteResponse.data.user
-          localStorage.setItem('cybercube_user', JSON.stringify(userData))
-        }
-      }
-
-      // Call /invites/complete API again to ensure invite is marked as complete
-      if (token) {
-        try {
-          // Only token is required, other fields are optional
-          const completePayload: any = {
-            token: token,
-          }
-
-          const completeResponse = await apiClient.post('/invites/complete', completePayload)
-          
-          // Show message from complete response if available
-          if (completeResponse.data?.message || completeResponse.message) {
-            const completeMessage = completeResponse.data?.message || completeResponse.message
-            toast.success(completeMessage)
-          }
-        } catch (completeError: any) {
-          // Don't block redirect if complete API fails, just log it
-          console.error('Error calling /invites/complete:', completeError)
-        }
-      }
-
-      // Success - redirect to login page immediately
-      // Show message from response if available, otherwise use default
+      // Registration complete — continue to MFA setup (confirmation email sent by backend)
       const inviteSuccessMessage = inviteResponse.data?.message || inviteResponse.message
-      toast.success(inviteSuccessMessage || 'Invite completed successfully!')
+      toast.success(inviteSuccessMessage || 'Registration complete! Set up two-factor authentication next.')
       setIsLoading(false)
-      setTimeout(() => {
-        router.push('/login')
-      }, 1500)
+      await setupTOTPOnly(verifyResponseDataToUse)
       return
     } catch (error: any) {
       toast.error(getErrorMessage(error, 'An error occurred. Please try again.'))
@@ -772,6 +686,15 @@ function CompleteInviteContent() {
         enablePayload.userId = userIdValue
       }
       
+      // Ensure registration is completed (sends confirmation email if not already done)
+      if (token && userInfo.phone.trim()) {
+        try {
+          await apiClient.post('/invites/complete', buildCompleteInvitePayload(token, userInfo))
+        } catch (completeError: unknown) {
+          console.error('Error completing invite before TOTP verify:', completeError)
+        }
+      }
+
       // Enable TOTP with the code
       const enableResponse = await apiClient.post<{
         message?: string
@@ -798,32 +721,11 @@ function CompleteInviteContent() {
         window.dispatchEvent(new Event('cybercube-auth-sync'))
       }
 
-      // Call /invites/complete API before redirecting to ensure invite is marked as complete
-      if (token) {
-        try {
-          // Only token is required, other fields are optional
-          const completePayload: any = {
-            token: token,
-          }
-
-          const completeResponse = await apiClient.post('/invites/complete', completePayload)
-          
-          // Show message from complete response if available
-          if (completeResponse.data?.message || completeResponse.message) {
-            const completeMessage = completeResponse.data?.message || completeResponse.message
-            toast.success(completeMessage)
-          }
-        } catch (completeError: any) {
-          // Don't block redirect if complete API fails, just log it
-          console.error('Error calling /invites/complete:', completeError)
-        }
-      }
-
-      // Success - clear data and redirect to login page
+      // Success — redirect to login
       const enableSuccessMessage = enableResponse.data?.message || enableResponse.message
       toast.success(enableSuccessMessage || 'TOTP enabled successfully! Please log in to continue.')
       setIsLoading(false)
-      
+
       setTimeout(() => {
         router.push('/login')
       }, 1500)
@@ -1002,18 +904,6 @@ function CompleteInviteContent() {
                         placeholder="e.g. Security Analyst"
                         value={userInfo.position}
                         onChange={(e) => setUserInfo({ ...userInfo, position: e.target.value })}
-                        disabled={isLoading}
-                        className="h-11 bg-background/50 border-border/50"
-                      />
-                    </div>
-                    <div className="space-y-2">
-                      <Label htmlFor="linkedin">LinkedIn Profile URL</Label>
-                      <Input
-                        id="linkedin"
-                        type="url"
-                        placeholder="https://linkedin.com/in/your-profile"
-                        value={userInfo.linkedin}
-                        onChange={(e) => setUserInfo({ ...userInfo, linkedin: e.target.value })}
                         disabled={isLoading}
                         className="h-11 bg-background/50 border-border/50"
                       />

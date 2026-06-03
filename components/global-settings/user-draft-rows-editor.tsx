@@ -2,14 +2,16 @@
 
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
-import type { WizardUserDraft } from "@/lib/user-management-utils"
-import { Plus, Trash2 } from "lucide-react"
+import { PhoneNumberField } from "@/components/phone-country-code-input"
+import { DEFAULT_PHONE_COUNTRY_CODE, type WizardUserDraft } from "@/lib/user-management-utils"
+import type { PhoneCountryOption } from "@/lib/phone-utils"
+import { cn } from "@/lib/utils"
+import { Trash2, UserPlus } from "lucide-react"
 
 interface UserDraftRowsEditorProps {
   rows: WizardUserDraft[]
   onChange: (rows: WizardUserDraft[]) => void
-  phoneCountryOptions: { countryCode: string; value: string; label: string }[]
+  phoneCountryOptions: PhoneCountryOption[]
   /** When true, phone fields are optional (admin invite). */
   phoneOptional?: boolean
   minRows?: number
@@ -39,7 +41,7 @@ export function UserDraftRowsEditor({
         id: typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : `row-${Date.now()}`,
         fullName: '',
         email: '',
-        phoneCountryCode: template?.phoneCountryCode ?? '+1',
+        phoneCountryCode: template?.phoneCountryCode ?? DEFAULT_PHONE_COUNTRY_CODE,
         phoneNumber: '',
         position: '',
         role: template?.role ?? 'View-Only',
@@ -89,29 +91,15 @@ export function UserDraftRowsEditor({
               <p className="text-xs text-muted-foreground">
                 Phone {phoneOptional ? '(optional)' : <span className="text-destructive">*</span>}
               </p>
-              <div className="flex gap-2">
-                <Select
-                  value={row.phoneCountryCode}
-                  onValueChange={(value) => updateRow(row.id, { phoneCountryCode: value })}
-                >
-                  <SelectTrigger className="w-[140px]">
-                    <SelectValue placeholder="Code" />
-                  </SelectTrigger>
-                  <SelectContent className="max-h-[280px]">
-                    {phoneCountryOptions.map((opt) => (
-                      <SelectItem key={opt.countryCode} value={opt.value}>
-                        {opt.label}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-                <Input
-                  className="flex-1"
-                  value={row.phoneNumber}
-                  onChange={(e) => updateRow(row.id, { phoneNumber: e.target.value })}
-                  placeholder="555 012 1000"
-                />
-              </div>
+              <PhoneNumberField
+                className="max-w-none"
+                countryCode={row.phoneCountryCode}
+                phoneNumber={row.phoneNumber}
+                onCountryCodeChange={(value) => updateRow(row.id, { phoneCountryCode: value })}
+                onPhoneNumberChange={(value) => updateRow(row.id, { phoneNumber: value })}
+                options={phoneCountryOptions}
+                phonePlaceholder="555 012 1000"
+              />
             </div>
             <Input
               value={row.position}
@@ -122,16 +110,34 @@ export function UserDraftRowsEditor({
           </div>
         </div>
       ))}
-      <Button
+      <button
         type="button"
-        variant="outline"
-        size="icon"
-        className="h-9 w-9 bg-transparent"
         onClick={addRow}
-        aria-label="Add row"
+        className={cn(
+          "group flex w-full items-center gap-3 rounded-lg border border-dashed border-border",
+          "bg-muted/15 px-4 py-3 text-left transition-colors",
+          "hover:border-primary/50 hover:bg-primary/5",
+          "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background",
+        )}
       >
-        <Plus className="h-4 w-4" />
-      </Button>
+        <span
+          className={cn(
+            "flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-border",
+            "bg-background text-muted-foreground transition-colors",
+            "group-hover:border-primary/40 group-hover:bg-primary/10 group-hover:text-primary",
+          )}
+        >
+          <UserPlus className="h-4 w-4" strokeWidth={2} />
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="block text-sm font-medium text-foreground">Add another user</span>
+          <span className="block text-xs text-muted-foreground">
+            {rows.length === 1
+              ? "Invite more than one user at a time"
+              : `${rows.length} users added — tap to add another`}
+          </span>
+        </span>
+      </button>
     </div>
   )
 }

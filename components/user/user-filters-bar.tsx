@@ -1,35 +1,25 @@
 "use client"
 
 import { useEffect, useMemo, useRef } from "react"
-import { Package, RotateCcw, Search, Shield, ShieldCheck, UserCircle } from "lucide-react"
+import { Package, RotateCcw, Search, Shield, ShieldCheck } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { StatusFilterSelect } from "@/components/organization/status-filter-select"
 import { cn } from "@/lib/utils"
 
-const USER_TYPE_OPTIONS = ["All", "Internal", "Client"] as const
+const INTERNAL_ROLE_OPTIONS = ["All", "Trainee", "Security Analyst", "Super Admin"] as const
 
-const userTypeDisplayLabel: Record<string, string> = {
-  All: "All",
-  Internal: "Internal",
-  Client: "Client",
-}
-
-const ROLE_OPTIONS = [
-  "All",
-  "Trainee",
-  "Security Analyst",
-  "Super Admin",
-  "View-Only",
-  "Custom",
-  "Admin",
-] as const
-
-const roleDisplayLabel: Record<string, string> = {
+const internalRoleDisplayLabel: Record<string, string> = {
   All: "All",
   Trainee: "Trainee",
   "Security Analyst": "Security Analyst",
   "Super Admin": "Super Admin",
+}
+
+const CLIENT_ROLE_OPTIONS = ["All", "View-Only", "Custom", "Admin"] as const
+
+const clientRoleDisplayLabel: Record<string, string> = {
+  All: "All",
   "View-Only": "View-Only",
   Custom: "Custom",
   Admin: "Admin",
@@ -53,50 +43,49 @@ const mfaDisplayLabel: Record<string, string> = {
   Optional: "Optional",
 }
 
+export type UserFiltersAudience = "internal" | "client"
+
 export type UserFiltersBarProps = {
   searchQuery: string
   onSearchQueryChange: (value: string) => void
-  typeFilter: string
-  onTypeFilterChange: (value: string) => void
+  /** Which tab is active — drives role filter options. */
+  audience: UserFiltersAudience
   roleFilter: string
   onRoleFilterChange: (value: string) => void
   statusFilter: string
   onStatusFilterChange: (value: string) => void
   mfaFilter: string
   onMfaFilterChange: (value: string) => void
-  /** Hidden for client-role viewers (scoped to their subscription). */
-  showUserTypeFilter?: boolean
 }
 
 export function UserFiltersBar({
   searchQuery,
   onSearchQueryChange,
-  typeFilter,
-  onTypeFilterChange,
+  audience,
   roleFilter,
   onRoleFilterChange,
   statusFilter,
   onStatusFilterChange,
   mfaFilter,
   onMfaFilterChange,
-  showUserTypeFilter = true,
 }: UserFiltersBarProps) {
   const searchRef = useRef<HTMLInputElement>(null)
 
+  const roleOptions = audience === "internal" ? INTERNAL_ROLE_OPTIONS : CLIENT_ROLE_OPTIONS
+  const roleDisplayLabels = audience === "internal" ? internalRoleDisplayLabel : clientRoleDisplayLabel
+
   const activeFilterCount = useMemo(() => {
     let count = 0
-    if (showUserTypeFilter && typeFilter !== "All") count += 1
     if (roleFilter !== "All") count += 1
     if (statusFilter !== "All") count += 1
     if (mfaFilter !== "All") count += 1
     return count
-  }, [showUserTypeFilter, typeFilter, roleFilter, statusFilter, mfaFilter])
+  }, [roleFilter, statusFilter, mfaFilter])
 
   const hasActiveFilters = activeFilterCount > 0 || searchQuery.trim().length > 0
 
   const clearAll = () => {
     onSearchQueryChange("")
-    onTypeFilterChange("All")
     onRoleFilterChange("All")
     onStatusFilterChange("All")
     onMfaFilterChange("All")
@@ -116,18 +105,12 @@ export function UserFiltersBar({
   const filtersRowClass = cn(
     "flex items-stretch gap-1.5 lg:gap-2",
     "max-lg:overflow-x-auto max-lg:flex-nowrap max-lg:pb-1 max-lg:scrollbar-no-arrows",
-    showUserTypeFilter
-      ? "lg:grid lg:grid-cols-[minmax(0,2.35fr)_repeat(4,minmax(0,1fr))] lg:overflow-visible"
-      : "lg:grid lg:grid-cols-[minmax(0,2.5fr)_repeat(3,minmax(0,1fr))] lg:overflow-visible",
+    "lg:grid lg:grid-cols-[minmax(0,2.5fr)_repeat(3,minmax(0,1fr))] lg:overflow-visible",
   )
 
-  const searchCellClass = cn(
-    "min-w-0 max-lg:w-[13rem] max-lg:shrink-0 lg:min-w-0",
-  )
+  const searchCellClass = cn("min-w-0 max-lg:w-[13rem] max-lg:shrink-0 lg:min-w-0")
 
-  const dropdownCellClass = cn(
-    "min-w-0 max-lg:w-[7.5rem] max-lg:shrink-0 lg:min-w-0",
-  )
+  const dropdownCellClass = cn("min-w-0 max-lg:w-[7.5rem] max-lg:shrink-0 lg:min-w-0")
 
   return (
     <div className="space-y-1">
@@ -167,25 +150,12 @@ export function UserFiltersBar({
           </div>
         </div>
 
-        {showUserTypeFilter ? (
-          <div className={dropdownCellClass}>
-            <StatusFilterSelect
-              value={typeFilter}
-              onChange={onTypeFilterChange}
-              options={USER_TYPE_OPTIONS}
-              displayLabels={userTypeDisplayLabel}
-              label="User Type"
-              icon={UserCircle}
-            />
-          </div>
-        ) : null}
-
         <div className={dropdownCellClass}>
           <StatusFilterSelect
             value={roleFilter}
             onChange={onRoleFilterChange}
-            options={ROLE_OPTIONS}
-            displayLabels={roleDisplayLabel}
+            options={roleOptions}
+            displayLabels={roleDisplayLabels}
             label="Role"
             icon={Shield}
           />
