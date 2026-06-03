@@ -70,7 +70,6 @@ type BulkSearchFoundIncident = {
   organizationName: string
   organizationId: string
   timeCreated: string
-  addedToWorkspace: "Yes" | "No" | string
   type?: string
   id?: string | number | null
 }
@@ -605,23 +604,23 @@ export default function ThreatHubBulkSearchPage() {
         </CardContent>
       </Card>
 
-      <div className="grid gap-3 md:grid-cols-3">
-        <Card>
-          <CardContent className="p-4">
+      <div className="grid gap-2 md:grid-cols-3">
+        <Card className="py-1">
+          <CardContent className="px-3 py-1.5">
             <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Total Submitted</p>
-            <p className="mt-2 text-2xl font-bold">{(result?.totalSubmitted ?? submittedLinks.length).toLocaleString()}</p>
+            <p className="mt-0.5 text-2xl font-bold">{(result?.totalSubmitted ?? submittedLinks.length).toLocaleString()}</p>
           </CardContent>
         </Card>
-        <Card>
-          <CardContent className="p-4">
+        <Card className="py-1">
+          <CardContent className="px-3 py-1.5">
             <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Found</p>
-            <p className="mt-2 text-2xl font-bold text-emerald-500">{(result?.foundCount ?? 0).toLocaleString()}</p>
+            <p className="mt-0.5 text-2xl font-bold text-emerald-500">{(result?.foundCount ?? 0).toLocaleString()}</p>
           </CardContent>
         </Card>
-        <Card>
-          <CardContent className="p-4">
+        <Card className="py-1">
+          <CardContent className="px-3 py-1.5">
             <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Not Found</p>
-            <p className="mt-2 text-2xl font-bold text-amber-500">{(result?.notFoundCount ?? 0).toLocaleString()}</p>
+            <p className="mt-0.5 text-2xl font-bold text-amber-500">{(result?.notFoundCount ?? 0).toLocaleString()}</p>
           </CardContent>
         </Card>
       </div>
@@ -706,11 +705,11 @@ export default function ThreatHubBulkSearchPage() {
                     <TableHead>Input Link</TableHead>
                     <TableHead>Incident ID</TableHead>
                     <TableHead>Subject</TableHead>
+                    <TableHead>Type</TableHead>
                     <TableHead>Severity</TableHead>
                     <TableHead>Status</TableHead>
                     <TableHead>Organization Name</TableHead>
                     <TableHead>Time Created</TableHead>
-                    <TableHead>Added to Workspace</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -741,6 +740,7 @@ export default function ThreatHubBulkSearchPage() {
                         <TableCell className="max-w-[260px] truncate" title={row.subject}>
                           {row.subject || "-"}
                         </TableCell>
+                        <TableCell className="whitespace-nowrap">{row.type || "-"}</TableCell>
                         <TableCell>
                           <ResultChip value={row.severity || "-"} kind="severity" />
                         </TableCell>
@@ -749,9 +749,6 @@ export default function ThreatHubBulkSearchPage() {
                         </TableCell>
                         <TableCell>{row.organizationName || "-"}</TableCell>
                         <TableCell>{formatLocalDateTime(row.timeCreated)}</TableCell>
-                        <TableCell>
-                          <ResultChip value={row.addedToWorkspace || "No"} kind="workspace" />
-                        </TableCell>
                       </TableRow>
                     )
                   })}
