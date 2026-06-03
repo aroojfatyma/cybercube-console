@@ -24,6 +24,7 @@ import { UserAudienceTabsList } from "@/components/user/user-audience-tabs"
 import { UserIdentityCell } from "@/components/user/user-identity-cell"
 import { UserTableActions } from "@/components/user/user-table-actions"
 import { UserRoleBadge, UserStatusBadge, UserTypeBadge } from "@/components/user/user-table-badges"
+import { UserProfessionalInfoGrid } from "@/components/user/user-professional-info"
 import { UserDraftRowsEditor } from "@/components/global-settings/user-draft-rows-editor"
 import {
   CLIENT_ROLE_MAP,
@@ -56,6 +57,7 @@ import { useAppDispatch } from "@/store/hooks"
 import { clearDashboardCache } from "@/store/slices/dashboardSlice"
 import { clearCacheByPattern } from "@/store/slices/apiCacheSlice"
 import { DeleteConfirmationModal } from "@/components/shared/delete-confirmation-modal"
+import { resolveSubscriptionListStatus } from "@/lib/subscription-status"
 
 export type SocialProfile = { type: string; url: string }
 
@@ -380,33 +382,12 @@ export default function GlobalUsersPage() {
         setSubscriptions([])
       } else {
         let subList = extractArrayData(response)
-        // Map API fields to display format and calculate status based on dates
-        const today = new Date()
-        today.setHours(0, 0, 0, 0) // Set to start of day for comparison
-        
         subList = subList.map(sub => {
-          let calculatedStatus = 'Active' // Default
-          
-          if (sub.startDate && sub.endDate) {
-            const startDate = new Date(sub.startDate)
-            startDate.setHours(0, 0, 0, 0)
-            const endDate = new Date(sub.endDate)
-            endDate.setHours(23, 59, 59, 999) // Set to end of day
-            
-            if (today < startDate) {
-              calculatedStatus = 'Pending'
-            } else if (today > endDate) {
-              calculatedStatus = 'Expired'
-            } else {
-              calculatedStatus = 'Active'
-            }
-          }
-          
           return {
             ...sub,
             id: sub.id?.toString() || 'N/A',
             name: sub.subscriptionName || sub.name || 'Unnamed Subscription',
-            status: sub.status || calculatedStatus,
+            status: resolveSubscriptionListStatus(sub),
             seatsUsed: sub.seatUsed ?? sub.seatsUsed ?? 0,
             seatsTotal: sub.seatTotal ?? sub.seatsTotal ?? sub.numberOfUsers ?? 0,
           }
@@ -993,6 +974,10 @@ export default function GlobalUsersPage() {
             ? {
                 ...prev,
                 ...full,
+                name:
+                  full.firstname && full.lastname
+                    ? `${full.firstname} ${full.lastname}`
+                    : full.firstname || full.lastname || prev.name,
                 socialProfiles: full.socialProfiles ?? prev.socialProfiles,
                 phone: full.phone ?? prev.phone,
                 phoneCountryCode: full.phoneCountryCode ?? prev.phoneCountryCode,
@@ -1106,6 +1091,69 @@ export default function GlobalUsersPage() {
     [canDeleteUsers],
   )
 
+  const resendInvitationFallback = useCallback(
+    async (user: User, frontendBaseUrl?: string) => {
+      const email = user.email?.trim()
+      if (!email) {
+        return { error: "User email is required to resend invitation" }
+      }
+      const ut = String(user.userType ?? user.type ?? "").toLowerCase()
+      const isInternal = ut.includes("internal")
+
+      if (isInternal) {
+        const roleInternal =
+          INTERNAL_ROLE_MAP[user.role ?? ""] ??
+          (user.role === "Trainee"
+            ? "internal_trainee"
+            : user.role === "Super Admin"
+              ? "internal_super_admin"
+              : "internal_security_analyst")
+        return apiClient.post(
+          "/invites/send",
+          {
+            email,
+            userType: "internal",
+            userRole: roleInternal,
+            firstname: user.firstname,
+            lastname: user.lastname,
+            position: user.position,
+            phoneCountryCode: user.phoneCountryCode,
+            phoneNumber: user.phoneNumber,
+            phone: user.phone,
+          },
+          undefined,
+          true,
+        )
+      }
+
+      const subscriptionId = user.scopeId
+      if (subscriptionId == null) {
+        return {
+          error:
+            "Cannot resend invitation: subscription is unknown. Deploy the latest backend or re-invite from the subscription.",
+        }
+      }
+      const roleKey = (["View-Only", "Custom", "Admin"] as const).find((r) => r === user.role) ?? "View-Only"
+      return apiClient.post(
+        `/subscriptions/${subscriptionId}/users/invite`,
+        {
+          email,
+          role: CLIENT_ROLE_MAP[roleKey] || "client_view_only",
+          firstname: user.firstname,
+          lastname: user.lastname,
+          position: user.position,
+          phoneCountryCode: user.phoneCountryCode,
+          phoneNumber: user.phoneNumber,
+          phone: user.phone,
+          ...(frontendBaseUrl && { frontendBaseUrl }),
+        },
+        undefined,
+        true,
+      )
+    },
+    [],
+  )
+
   const resendInvitation = useCallback(
     async (user: User) => {
       const rawId = user.id
@@ -1121,12 +1169,18 @@ export default function GlobalUsersPage() {
       setResendingUserId(userId)
       try {
         const frontendBaseUrl = getFrontendBaseUrl()
-        const response = await apiClient.post(
+        let response = await apiClient.post(
           `/users/${userId}/resend-invite`,
           { ...(frontendBaseUrl && { frontendBaseUrl }) },
           undefined,
           true,
         )
+        const isResendRouteMissing =
+          response.status === 404 ||
+          (response.error?.includes("Cannot POST") && response.error?.includes("resend-invite"))
+        if (isResendRouteMissing) {
+          response = await resendInvitationFallback(user, frontendBaseUrl)
+        }
         if (response.error) {
           toast.error(response.error)
         } else {
@@ -1140,7 +1194,7 @@ export default function GlobalUsersPage() {
         setResendingUserId(null)
       }
     },
-    [fetchUsers, invalidateUsersCache],
+    [fetchUsers, invalidateUsersCache, resendInvitationFallback],
   )
 
   const openEditUser = useCallback((user: User) => {
@@ -2652,29 +2706,15 @@ export default function GlobalUsersPage() {
             </DialogDescription>
           </DialogHeader>
           {viewingUser && (
-            <div className="space-y-4 py-4">
+            <div className="space-y-6 py-4">
               <div className="grid gap-4 md:grid-cols-2">
                 <div className="space-y-2">
                   <Label>Name</Label>
                   <p className="text-sm font-medium">{viewingUser.name || 'N/A'}</p>
                 </div>
                 <div className="space-y-2">
-                  <Label>Position</Label>
-                  <p className="text-sm font-medium">{viewingUser.position?.trim() || '—'}</p>
-                </div>
-                <div className="space-y-2">
                   <Label>Email</Label>
                   <p className="text-sm font-medium">{viewingUser.email || 'N/A'}</p>
-                </div>
-                <div className="space-y-2">
-                  <Label>Phone</Label>
-                  <p className="text-sm font-medium">
-                    {formatPhoneDisplay(
-                      viewingUser.phoneCountryCode ?? '',
-                      viewingUser.phoneNumber ?? '',
-                      viewingUser.phone,
-                    )}
-                  </p>
                 </div>
                 <div className="space-y-2">
                   <Label>Username</Label>
@@ -2711,6 +2751,15 @@ export default function GlobalUsersPage() {
                 <div className="space-y-2">
                   <Label>Subscription</Label>
                   <p className="text-sm font-medium">{getSubscriptionDisplayName(viewingUser)}</p>
+                </div>
+              </div>
+
+              <div className="rounded-lg border border-border/80 bg-muted/10 p-4">
+                <p className="mb-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                  Professional information
+                </p>
+                <div className="grid gap-4 md:grid-cols-2">
+                  <UserProfessionalInfoGrid user={viewingUser} />
                 </div>
               </div>
               {viewingUser.scopes && viewingUser.scopes.length > 0 && (

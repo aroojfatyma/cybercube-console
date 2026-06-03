@@ -1,3 +1,10 @@
+import {
+  SUBSCRIPTION_EXPIRY_TIME_LABEL,
+  extractSubscriptionDatePart,
+  getRiyadhCalendarDateParts,
+  isPastSubscriptionExpiry,
+} from "@/lib/subscription-status"
+
 export type SubscriptionExpiryDisplay = {
   primary: string
   secondary: string
@@ -6,6 +13,19 @@ export type SubscriptionExpiryDisplay = {
 
 export function formatSubscriptionShortDate(value?: string): string {
   if (!value) return "Not set"
+  const datePart = extractSubscriptionDatePart(value)
+  if (datePart) {
+    const [y, m, d] = datePart.split("-").map(Number)
+    const date = new Date(Date.UTC(y, m - 1, d))
+    if (!Number.isNaN(date.getTime())) {
+      return new Intl.DateTimeFormat("en-GB", {
+        day: "numeric",
+        month: "short",
+        year: "numeric",
+        timeZone: "UTC",
+      }).format(date)
+    }
+  }
   const date = new Date(value)
   if (Number.isNaN(date.getTime())) return value
   return new Intl.DateTimeFormat("en-GB", {
@@ -23,16 +43,19 @@ export function getSubscriptionStartDate(sub?: {
   return formatSubscriptionShortDate(sub?.createdAt || sub?.startDate || sub?.termStart)
 }
 
-export function daysUntilSubscriptionEnd(end?: string): number | null {
-  if (!end) return null
-  const endDate = new Date(end)
-  if (Number.isNaN(endDate.getTime())) return null
+export function daysUntilSubscriptionEnd(end?: string, now: Date = new Date()): number | null {
+  const datePart = extractSubscriptionDatePart(end)
+  if (!datePart) return null
 
-  const today = new Date()
-  today.setHours(0, 0, 0, 0)
-  endDate.setHours(0, 0, 0, 0)
+  const [ey, em, ed] = datePart.split("-").map(Number)
+  const today = getRiyadhCalendarDateParts(now)
+  const todayUtc = Date.UTC(today.year, today.month - 1, today.day)
+  const endDayUtc = Date.UTC(ey, em - 1, ed)
+  const calendarDiff = Math.round((endDayUtc - todayUtc) / (1000 * 60 * 60 * 24))
 
-  return Math.ceil((endDate.getTime() - today.getTime()) / (1000 * 60 * 60 * 24))
+  if (calendarDiff > 0) return calendarDiff
+  if (calendarDiff < 0) return calendarDiff
+  return isPastSubscriptionExpiry(end, now) ? -1 : 0
 }
 
 export function getSubscriptionExpiryDisplay(end?: string): SubscriptionExpiryDisplay {
@@ -56,7 +79,7 @@ export function getSubscriptionExpiryDisplay(end?: string): SubscriptionExpiryDi
   if (days > 0) {
     return {
       primary: `Expires in ${days} day${days === 1 ? "" : "s"}`,
-      secondary: `Ends ${formattedEnd}`,
+      secondary: `Ends ${formattedEnd} at ${SUBSCRIPTION_EXPIRY_TIME_LABEL}`,
       primaryClassName: days <= 30 ? "text-amber-400" : undefined,
     }
   }
@@ -64,7 +87,7 @@ export function getSubscriptionExpiryDisplay(end?: string): SubscriptionExpiryDi
   if (days === 0) {
     return {
       primary: "Expires today",
-      secondary: `Ends ${formattedEnd}`,
+      secondary: `Ends at ${SUBSCRIPTION_EXPIRY_TIME_LABEL}`,
       primaryClassName: "text-amber-400",
     }
   }
