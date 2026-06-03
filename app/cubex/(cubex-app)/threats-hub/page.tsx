@@ -3220,6 +3220,16 @@ export default function ThreatsHubPage() {
               />
             </div>
             <div className="flex shrink-0 items-center gap-2">
+              {isInternalUser && (
+                <Button
+                  variant="outline"
+                  className="h-10 bg-background/80 shadow-sm backdrop-blur-sm"
+                  onClick={() => router.push("/cubex/threats-hub/bulk-search")}
+                >
+                  <Search className="mr-2 h-4 w-4" />
+                  Bulk Search
+                </Button>
+              )}
               <SubmitThreatDialog organizationOptions={organizationOptions} />
               <Tooltip>
                 <TooltipTrigger asChild>
