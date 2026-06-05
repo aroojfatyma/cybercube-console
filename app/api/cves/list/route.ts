@@ -1,46 +1,90 @@
-export const runtime = 'nodejs';
+export const runtime = "nodejs"
 
 import { NextRequest, NextResponse } from "next/server"
-import pool from "@/lib/db/connection"
-import { isAuthenticated } from "@/lib/auth-utils"
+import { API_CONFIG } from "@/lib/api-config"
+import { safeFetch } from "@/lib/api-utils"
+import { isAuthenticated, isInternalUserRequest } from "@/lib/auth-utils"
 
-/**
- * Transform database CVE format to frontend format
- */
-function transformDBToFrontend(dbCVE: any): any {
-  // Parse references JSONB field
-  let references: string[] = []
-  if (dbCVE.references) {
-    try {
-      references = typeof dbCVE.references === 'string' ? JSON.parse(dbCVE.references) : dbCVE.references
-      if (!Array.isArray(references)) references = []
-    } catch {
-      references = []
-    }
+const MAX_PAGE_SIZE = 200
+const TEMPLATE_KEYS = ["Template", "Template Source", "Template Name", "Template File"] as const
+
+function parsePositiveInteger(value: string | null, fallback: number, max?: number): number {
+  const parsed = Number(value)
+  if (!Number.isInteger(parsed) || parsed <= 0) return fallback
+  return typeof max === "number" ? Math.min(parsed, max) : parsed
+}
+
+function appendIfPresent(params: URLSearchParams, key: string, value: string | null) {
+  if (value && value.trim() && value !== "all" && value !== "select-date") {
+    params.set(key, value.trim())
+  }
+}
+
+function toIsoDateBoundary(value: string | null, boundary: "start" | "end"): string | null {
+  if (!value || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return null
+  return boundary === "start" ? `${value}T00:00:00.000Z` : `${value}T23:59:59.999Z`
+}
+
+function buildBackendParams(searchParams: URLSearchParams): URLSearchParams {
+  const page = parsePositiveInteger(searchParams.get("page"), 1)
+  const pageSize = parsePositiveInteger(
+    searchParams.get("page_size") ?? searchParams.get("limit"),
+    15,
+    MAX_PAGE_SIZE
+  )
+  const backendParams = new URLSearchParams({
+    page: String(page),
+    page_size: String(pageSize),
+  })
+
+  appendIfPresent(backendParams, "severity", searchParams.get("severity"))
+  appendIfPresent(backendParams, "vendor", searchParams.get("vendor"))
+  appendIfPresent(backendParams, "product", searchParams.get("product"))
+  appendIfPresent(backendParams, "cpe", searchParams.get("cpe"))
+  appendIfPresent(backendParams, "q", searchParams.get("q") ?? searchParams.get("keyword"))
+  appendIfPresent(backendParams, "modified_from", searchParams.get("modified_from"))
+  appendIfPresent(backendParams, "modified_to", searchParams.get("modified_to"))
+
+  const explicitPublishedFrom = searchParams.get("published_from")
+  const explicitPublishedTo = searchParams.get("published_to")
+  if (explicitPublishedFrom || explicitPublishedTo) {
+    appendIfPresent(backendParams, "published_from", explicitPublishedFrom)
+    appendIfPresent(backendParams, "published_to", explicitPublishedTo)
+    return backendParams
   }
 
-  // Convert cvss_score to number or null
-  let cvssScore: number | null = null
-  if (dbCVE.cvss_score !== null && dbCVE.cvss_score !== undefined) {
-    const score = typeof dbCVE.cvss_score === 'string' ? parseFloat(dbCVE.cvss_score) : dbCVE.cvss_score
-    cvssScore = !isNaN(score) ? score : null
+  const startDate = toIsoDateBoundary(searchParams.get("startDate"), "start")
+  const endDate = toIsoDateBoundary(searchParams.get("endDate"), "end")
+  if (startDate) backendParams.set("published_from", startDate)
+  if (endDate) backendParams.set("published_to", endDate)
+
+  const year = searchParams.get("year")
+  if (!startDate && !endDate && year && /^\d{4}$/.test(year)) {
+    backendParams.set("published_from", `${year}-01-01T00:00:00.000Z`)
+    backendParams.set("published_to", `${year}-12-31T23:59:59.999Z`)
+  }
+
+  return backendParams
+}
+
+function stripTemplateFields(data: unknown): unknown {
+  if (!data || typeof data !== "object" || !("items" in data) || !Array.isArray((data as { items?: unknown }).items)) {
+    return data
   }
 
   return {
-    cveId: dbCVE.cve_id || "",
-    description: dbCVE.description || "",
-    cvssScore,
-    severity: dbCVE.severity,
-    vendor: dbCVE.vendor || null,
-    product: dbCVE.product || null,
-    publishedDate: dbCVE.published_date ? new Date(dbCVE.published_date).toISOString() : "",
-    lastModified: dbCVE.last_modified ? new Date(dbCVE.last_modified).toISOString() : "",
-    references,
+    ...(data as Record<string, unknown>),
+    items: (data as { items: Array<Record<string, unknown>> }).items.map((item) => {
+      const next = { ...item }
+      TEMPLATE_KEYS.forEach((key) => {
+        delete next[key]
+      })
+      return next
+    }),
   }
 }
 
 export async function GET(request: NextRequest) {
-  // Check authentication
   if (!isAuthenticated(request)) {
     return NextResponse.json(
       { error: "Unauthorized. Please authenticate first." },
@@ -48,210 +92,27 @@ export async function GET(request: NextRequest) {
     )
   }
 
-  // Check for required database environment variables
-  if (!process.env.DB_HOST || !process.env.DB_NAME || !process.env.DB_USER || !process.env.DB_PASSWORD) {
-    console.error("[CVE List] Database configuration missing:", {
-      hasHost: !!process.env.DB_HOST,
-      hasName: !!process.env.DB_NAME,
-      hasUser: !!process.env.DB_USER,
-      hasPassword: !!process.env.DB_PASSWORD,
-    })
-    return NextResponse.json(
-      {
-        items: [],
-        totalResults: 0,
-        currentPage: 1,
-        totalPages: 0,
-        itemsPerPage: 0,
-        startIndex: 0,
-        error: "Database configuration missing: DB_HOST, DB_NAME, DB_USER, DB_PASSWORD. Please configure environment variables.",
-      },
-      { status: 500 }
-    )
-  }
-
   try {
-    const searchParams = request.nextUrl.searchParams
-    
-    // Pagination parameters
-    const page = parseInt(searchParams.get("page") || "1", 10)
-    const limit = parseInt(searchParams.get("limit") || "15", 10)
-    const offset = (page - 1) * limit
-
-    // Filter parameters
-    const severityParam = searchParams.get("severity")
-    const validSeverities: Array<'LOW' | 'MEDIUM' | 'HIGH' | 'CRITICAL'> = ['LOW', 'MEDIUM', 'HIGH', 'CRITICAL']
-    const severity = severityParam && validSeverities.includes(severityParam as any) 
-      ? (severityParam as 'LOW' | 'MEDIUM' | 'HIGH' | 'CRITICAL')
-      : undefined
-
-    const vendor = searchParams.get("vendor") || undefined
-    const product = searchParams.get("product") || undefined
-    const keyword = searchParams.get("keyword") || undefined
-    const startDate = searchParams.get("startDate") || undefined
-    const endDate = searchParams.get("endDate") || undefined
-    const year = searchParams.get("year") || undefined
-
-    // Sort parameters
-    const sortField = searchParams.get("sortField") || "published_date"
-    const sortDirection = (searchParams.get("sortDirection") as "asc" | "desc") || "desc"
-
-    // Check if we need to return filter options
-    const includeFilterOptions = searchParams.get("includeFilterOptions") === "true"
-
-    // Build WHERE clause with filters
-    const whereConditions: string[] = ["is_active = TRUE"]
-    const queryParams: any[] = []
-    let paramIndex = 1
-
-    if (severity) {
-      whereConditions.push(`severity = $${paramIndex}`)
-      queryParams.push(severity)
-      paramIndex++
-    }
-
-    if (vendor && vendor !== "all") {
-      whereConditions.push(`vendor = $${paramIndex}`)
-      queryParams.push(vendor)
-      paramIndex++
-    }
-
-    if (product && product !== "all") {
-      whereConditions.push(`product = $${paramIndex}`)
-      queryParams.push(product)
-      paramIndex++
-    }
-
-    if (keyword) {
-      const searchTerm = `%${keyword}%`
-      whereConditions.push(
-        `(
-          cve_id ILIKE $${paramIndex} 
-          OR description ILIKE $${paramIndex} 
-          OR vendor ILIKE $${paramIndex} 
-          OR product ILIKE $${paramIndex}
-        )`
-      )
-      queryParams.push(searchTerm)
-      paramIndex++
-    }
-
-    if (startDate && /^\d{4}-\d{2}-\d{2}$/.test(startDate)) {
-      whereConditions.push(`DATE(published_date) >= DATE($${paramIndex})`)
-      queryParams.push(startDate)
-      paramIndex++
-    }
-
-    if (endDate && /^\d{4}-\d{2}-\d{2}$/.test(endDate)) {
-      whereConditions.push(`DATE(published_date) <= DATE($${paramIndex})`)
-      queryParams.push(endDate)
-      paramIndex++
-    }
-
-    if (year && year !== "all" && year !== "select-date" && !startDate && !endDate) {
-      whereConditions.push(`EXTRACT(YEAR FROM published_date) = $${paramIndex}`)
-      queryParams.push(parseInt(year, 10))
-      paramIndex++
-    }
-
-    const whereClause = whereConditions.length > 0 ? `WHERE ${whereConditions.join(' AND ')}` : "WHERE is_active = TRUE"
-
-    // Build ORDER BY clause
-    let orderByClause = "ORDER BY "
-    switch (sortField) {
-      case "cveId":
-        orderByClause += `cve_id ${sortDirection.toUpperCase()}`
-        break
-      case "severity":
-        orderByClause += `severity ${sortDirection.toUpperCase()}`
-        break
-      case "cvssScore":
-        orderByClause += `cvss_score ${sortDirection.toUpperCase()} NULLS LAST`
-        break
-      case "vendor":
-        orderByClause += `vendor ${sortDirection.toUpperCase()} NULLS LAST`
-        break
-      case "product":
-        orderByClause += `product ${sortDirection.toUpperCase()} NULLS LAST`
-        break
-      case "lastModified":
-        orderByClause += `last_modified ${sortDirection.toUpperCase()}`
-        break
-      case "publishedDate":
-      default:
-        orderByClause += `published_date ${sortDirection.toUpperCase()}`
-        break
-    }
-
-    // Query database with filters
-    const [result, countResult] = await Promise.all([
-      pool.query(
-        `SELECT cve_id, description, cvss_score, severity, vendor, product,
-                published_date, last_modified, "references"
-         FROM tip_cves
-         ${whereClause}
-         ${orderByClause}
-         LIMIT $${paramIndex} OFFSET $${paramIndex + 1}`,
-        [...queryParams, limit, offset]
-      ),
-      pool.query(
-        `SELECT COUNT(*) as total FROM tip_cves ${whereClause}`,
-        queryParams
-      ),
-    ])
-
-    const items = result.rows.map(transformDBToFrontend)
-    const totalResults = parseInt(countResult.rows[0].total) || 0
-    const totalPages = Math.ceil(totalResults / limit)
-
-    const response: any = {
-      items,
-      totalResults,
-      currentPage: page,
-      totalPages,
-      itemsPerPage: limit,
-      startIndex: offset,
-    }
-
-    // Include filter options if requested
-    if (includeFilterOptions) {
-      try {
-        const [vendorsResult, productsResult, yearsResult] = await Promise.all([
-          pool.query(`SELECT DISTINCT vendor FROM tip_cves WHERE is_active = TRUE AND vendor IS NOT NULL ORDER BY vendor LIMIT 100`),
-          pool.query(`SELECT DISTINCT product FROM tip_cves WHERE is_active = TRUE AND product IS NOT NULL ORDER BY product LIMIT 100`),
-          pool.query(`SELECT DISTINCT EXTRACT(YEAR FROM published_date)::INTEGER as year FROM tip_cves WHERE is_active = TRUE AND published_date IS NOT NULL ORDER BY year DESC`),
-        ])
-        
-        response.filterOptions = {
-          vendors: vendorsResult.rows.map(r => r.vendor).filter(Boolean),
-          products: productsResult.rows.map(r => r.product).filter(Boolean),
-          years: yearsResult.rows.map(r => r.year?.toString()).filter(Boolean),
-        }
-      } catch (error: any) {
-        console.error("[CVE List] Failed to fetch filter options:", error)
-        response.filterOptions = {
-          vendors: [],
-          products: [],
-          years: [],
-        }
-      }
-    }
-
-    return NextResponse.json(response)
-  } catch (error: any) {
-    console.error("[CVE List] Error:", error)
-    return NextResponse.json(
-      {
-        items: [],
-        totalResults: 0,
-        currentPage: 1,
-        totalPages: 0,
-        itemsPerPage: 0,
-        startIndex: 0,
-        error: error.message || "Failed to load CVEs",
+    const authHeader = request.headers.get("authorization")
+    const backendParams = buildBackendParams(request.nextUrl.searchParams)
+    const isInternal = await isInternalUserRequest(request)
+    const { data, status } = await safeFetch(`${API_CONFIG.baseURL}/cves?${backendParams.toString()}`, {
+      method: "GET",
+      headers: {
+        Accept: "application/json",
+        Authorization: authHeader ?? "",
       },
-      { status: 500 }
-    )
+    })
+
+    const responseData = isInternal ? data : stripTemplateFields(data)
+    return NextResponse.json(responseData, { status })
+  } catch (error: unknown) {
+    const message = error instanceof Error ? error.message : "Failed to load CVEs"
+    console.error("[CVE List] Proxy error:", {
+      message,
+      apiUrl: API_CONFIG.baseURL,
+    })
+    return NextResponse.json({ error: message }, { status: 500 })
   }
 }
 
