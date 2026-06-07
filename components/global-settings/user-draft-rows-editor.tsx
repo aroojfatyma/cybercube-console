@@ -3,7 +3,11 @@
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { PhoneNumberField } from "@/components/phone-country-code-input"
-import { DEFAULT_PHONE_COUNTRY_CODE, type WizardUserDraft } from "@/lib/user-management-utils"
+import {
+  DEFAULT_PHONE_COUNTRY_CODE,
+  createWizardUserDraft,
+  type WizardUserDraft,
+} from "@/lib/user-management-utils"
 import type { PhoneCountryOption } from "@/lib/phone-utils"
 import { cn } from "@/lib/utils"
 import { Trash2, UserPlus } from "lucide-react"
@@ -15,6 +19,7 @@ interface UserDraftRowsEditorProps {
   /** When true, phone fields are optional (admin invite). */
   phoneOptional?: boolean
   minRows?: number
+  audience?: "internal" | "client"
 }
 
 export function UserDraftRowsEditor({
@@ -23,6 +28,7 @@ export function UserDraftRowsEditor({
   phoneCountryOptions,
   phoneOptional = true,
   minRows = 1,
+  audience = "internal",
 }: UserDraftRowsEditorProps) {
   const updateRow = (id: string, patch: Partial<WizardUserDraft>) => {
     onChange(rows.map((row) => (row.id === id ? { ...row, ...patch } : row)))
@@ -35,18 +41,8 @@ export function UserDraftRowsEditor({
 
   const addRow = () => {
     const template = rows[rows.length - 1]
-    onChange([
-      ...rows,
-      {
-        id: typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : `row-${Date.now()}`,
-        fullName: '',
-        email: '',
-        phoneCountryCode: template?.phoneCountryCode ?? DEFAULT_PHONE_COUNTRY_CODE,
-        phoneNumber: '',
-        position: '',
-        role: template?.role ?? 'View-Only',
-      },
-    ])
+    const defaultRole = template?.role ?? (audience === "client" ? "View-Only" : "Security Analyst")
+    onChange([...rows, createWizardUserDraft(defaultRole, audience)])
   }
 
   return (

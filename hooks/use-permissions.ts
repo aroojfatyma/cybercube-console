@@ -5,15 +5,8 @@ import { useAuth } from "@/contexts/auth-context"
 import {
   isClientAllowed,
   isCreditRequired,
-  mayClientSeeTagInventory,
-  mayClientSeeAuditLogs,
-  mayClientCreateOrganization,
-  mayClientEditOrganization,
-  mayClientDeleteOrganization,
-  mayClientEditSubscription,
-  mayClientDeleteSubscription,
-  mayClientCreateSubscription,
 } from "@/lib/permissions"
+import { useSettingsRbac } from "@/hooks/use-settings-rbac"
 
 /**
  * Determines if the current user is a client user (vs internal/admin).
@@ -51,21 +44,25 @@ export interface UsePermissionsReturn {
 export function usePermissions(): UsePermissionsReturn {
   const isClient = useIsClientUser()
   const isInternal = !isClient
+  const settings = useSettingsRbac()
 
-  return useMemo(() => ({
-    isClient,
-    isInternal,
-    can: (platform: string, module: string, action: string) =>
-      isInternal || isClientAllowed(platform, module, action),
-    requiresCredit: (platform: string, module: string, action: string) =>
-      isCreditRequired(platform, module, action),
-    canSeeTagInventory: isInternal || mayClientSeeTagInventory(),
-    canSeeAuditLogs: isInternal || mayClientSeeAuditLogs(),
-    canCreateOrganization: isInternal || mayClientCreateOrganization(),
-    canEditOrganization: isInternal || mayClientEditOrganization(),
-    canDeleteOrganization: isInternal || mayClientDeleteOrganization(),
-    canEditSubscription: isInternal || mayClientEditSubscription(),
-    canDeleteSubscription: isInternal || mayClientDeleteSubscription(),
-    canCreateSubscription: isInternal || mayClientCreateSubscription(),
-  }), [isClient, isInternal])
+  return useMemo(
+    () => ({
+      isClient,
+      isInternal,
+      can: (platform: string, module: string, action: string) =>
+        isInternal || isClientAllowed(platform, module, action),
+      requiresCredit: (platform: string, module: string, action: string) =>
+        isCreditRequired(platform, module, action),
+      canSeeTagInventory: settings.canSeeTagInventory,
+      canSeeAuditLogs: settings.canSeeAuditLogs,
+      canCreateOrganization: settings.canCreateOrganization,
+      canEditOrganization: settings.canEditOrganization,
+      canDeleteOrganization: settings.canDeleteOrganization,
+      canEditSubscription: settings.canEditSubscription,
+      canDeleteSubscription: settings.canDeleteSubscription,
+      canCreateSubscription: settings.canCreateSubscription,
+    }),
+    [isClient, isInternal, settings],
+  )
 }

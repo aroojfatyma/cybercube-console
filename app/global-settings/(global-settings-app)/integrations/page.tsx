@@ -27,6 +27,8 @@ import { Textarea } from "@/components/ui/textarea"
 import { CubeXWebhookUsageGuide } from "@/components/cubex-webhook-usage-guide"
 import { useOrganizations } from "@/hooks/use-organizations"
 import { usePermissions } from "@/hooks/use-permissions"
+import { useSettingsRbac } from "@/hooks/use-settings-rbac"
+import { SettingsAccessGuard } from "@/components/global-settings/settings-access-guard"
 import { getResolvedNumericOrgId } from "@/lib/cubex-org-ids"
 import {
   organizationWebhooksApi,
@@ -271,6 +273,7 @@ function getAuthHelperText(authType: WebhookAuthType, hasExistingToken: boolean)
 export default function GlobalIntegrationsPage() {
   const { organizations, selectedOrganizationId } = useOrganizations()
   const { isInternal } = usePermissions()
+  const { canSeeIntegrations, isLoading: settingsRbacLoading } = useSettingsRbac()
   const [selectedIntegration, setSelectedIntegration] = useState<IntegrationCardId>("google-soar")
   const [integrationFilter, setIntegrationFilter] = useState<IntegrationFilterId>("all")
   const [selectedOrgId, setSelectedOrgId] = useState<number | null>(null)
@@ -743,6 +746,7 @@ export default function GlobalIntegrationsPage() {
   }
 
   return (
+    <SettingsAccessGuard allowed={canSeeIntegrations} isLoading={settingsRbacLoading}>
     <div className="space-y-6">
       <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
         <div className="space-y-1">
@@ -1414,5 +1418,6 @@ export default function GlobalIntegrationsPage() {
         </AlertDialogContent>
       </AlertDialog>
     </div>
+    </SettingsAccessGuard>
   )
 }
