@@ -177,18 +177,8 @@ export default function TakedownMonitorSettingsPage() {
     }
   }
 
-  if (settingsRbacLoading || !canSeeTakedownMonitor) {
-    return (
-      <div className="flex min-h-[320px] items-center justify-center">
-        <div className="flex items-center text-sm text-muted-foreground">
-          <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-          Loading...
-        </div>
-      </div>
-    )
-  }
-
   return (
+    <SettingsAccessGuard allowed={canSeeTakedownMonitor} isLoading={settingsRbacLoading}>
     <div className="space-y-6">
       <section className="rounded-2xl border border-border/70 bg-gradient-to-br from-primary/[0.08] via-card to-violet-500/[0.07] px-4 py-5 shadow-sm sm:px-5">
         <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
