@@ -12,7 +12,7 @@ import {
   type NewsArticleTags,
 } from "@/lib/cubeintel/news-articles"
 
-const NEWS_TAGGING_MODEL = "gpt-5"
+const NEWS_TAGGING_MODEL = "gpt-4o"
 
 const ALLOWED_CATEGORIES = new Set([
   "Ransomware",
