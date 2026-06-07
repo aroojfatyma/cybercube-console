@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { API_CONFIG } from '@/lib/api-config'
+import { requireScanRoutePermission, resolveIncludeInternalScanFields } from '@/lib/server/scans-route-rbac'
 
 const getScansBaseUrl = () =>
   (API_CONFIG as { scansApiBaseURL?: string }).scansApiBaseURL ?? 'http://13.49.137.39:3000'
@@ -45,14 +46,6 @@ function normalizeSortOrderQueryParam(raw: string | null): 'asc' | 'desc' | null
   return null
 }
 
-/** True when request is from an internal user (analyst); then we include source etc. */
-function isInternalRequest(request: NextRequest): boolean {
-  return (
-    request.headers.get('X-Internal-User') === 'true' ||
-    request.nextUrl.searchParams.get('internal') === '1'
-  )
-}
-
 /**
  * Proxy GET /api/scans to the jobs-server scans API.
  * Query params: org_id (optional, single ID or comma-separated like assets), page (1-based), limit.
@@ -69,7 +62,7 @@ export async function GET(request: NextRequest) {
   const hasFindings =
     searchParams.get('has_findings') === 'true' || searchParams.get('has_findings') === '1'
 
-  const includeInternalFields = isInternalRequest(request)
+  const includeInternalFields = await resolveIncludeInternalScanFields(request)
 
   const pageRaw = searchParams.get('page') ?? '1'
   const limitRaw = searchParams.get('limit') ?? (hasFindings ? '100' : '20')
@@ -137,6 +130,9 @@ export async function GET(request: NextRequest) {
  * Request body: { ids: number[] }. Response: 200 with deletion result (deleted count, failed count).
  */
 export async function DELETE(request: NextRequest) {
+  const denied = await requireScanRoutePermission(request, 'CubeSight', 'Issues', 'Edit issue')
+  if (denied) return denied
+
   const base = getScansBaseUrl()
   const url = base.replace(/\/$/, '') + '/scans'
 

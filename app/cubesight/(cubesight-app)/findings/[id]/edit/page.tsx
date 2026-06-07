@@ -10,7 +10,7 @@ import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
-import { InternalOnlyGuard } from "@/components/internal-only-guard"
+import { CubeSightEditIssueGuard } from "@/components/cubesight/cubesight-permission-guard"
 import { NavSidebar } from "@/components/nav-sidebar"
 import { TopHeader } from "@/components/top-header"
 import { Alert, AlertDescription } from "@/components/ui/alert"
@@ -231,8 +231,8 @@ export default function EditIssuePage() {
   const id = params?.id as string
 
   return (
-    <InternalOnlyGuard redirectTo={id ? `/cubesight/findings/${id}` : "/cubesight/findings"}>
+    <CubeSightEditIssueGuard redirectTo={id ? `/cubesight/findings/${id}` : "/cubesight/findings"}>
       <EditIssueForm id={id} />
-    </InternalOnlyGuard>
+    </CubeSightEditIssueGuard>
   )
 }

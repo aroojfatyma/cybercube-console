@@ -3,6 +3,8 @@
 import Link from "next/link"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { usePermissions } from "@/hooks/use-permissions"
+import { useSettingsRbac } from "@/hooks/use-settings-rbac"
+import { SettingsAccessGuard } from "@/components/global-settings/settings-access-guard"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
 import { Progress } from "@/components/ui/progress"
@@ -142,6 +144,7 @@ function SubscriptionIdentityBlock({
 
 export default function GlobalSubscriptionsPage() {
   const { canCreateSubscription, canDeleteSubscription, canEditSubscription, isClient: isClientByRole } = usePermissions()
+  const { canSeeSubscriptions, isLoading: settingsRbacLoading } = useSettingsRbac()
   const { isLoading: profileLoading, isClientUser, profile } = useCurrentUserProfile()
   const isClientView = profile?.userType ? isClientUser : isClientByRole
   const { organizations: orgCatalog, refetchOrganizations } = useOrganizations()
@@ -368,6 +371,7 @@ export default function GlobalSubscriptionsPage() {
   }
 
   return (
+    <SettingsAccessGuard allowed={canSeeSubscriptions} isLoading={settingsRbacLoading}>
     <div className="space-y-4 sm:space-y-6 min-w-0">
       <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between sm:gap-6">
         <div className="min-w-0 flex-1 space-y-1">
@@ -617,5 +621,6 @@ export default function GlobalSubscriptionsPage() {
         error={deleteError}
       />
     </div>
+    </SettingsAccessGuard>
   )
 }

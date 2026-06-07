@@ -26,6 +26,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { useOrganizations } from "@/hooks/use-organizations"
+import { usePermissions } from "@/hooks/use-permissions"
 import { useCubeSightUI } from "@/hooks/use-cubesight-ui"
 import { useAssets } from "@/hooks/use-assets"
 import { toast } from "sonner"
@@ -797,6 +798,11 @@ export default function AssetsPage() {
 
   const isClientUser = profileUserType !== null && String(profileUserType).toLowerCase() === "client"
   const isInternalUser = profileUserType !== null && String(profileUserType).toLowerCase() === "internal"
+  const { can } = usePermissions()
+  const canAddAsset = can("CubeSight", "Assets", "Add asset")
+  const canRequestAssetAddition = can("CubeSight", "Assets", "Request asset addition")
+  const canEditAsset = can("CubeSight", "Assets", "Edit asset")
+  const canRemoveAsset = can("CubeSight", "Assets", "Remove asset")
 
   // Sync active tab from URL ?tab= on load (e.g. /assets?tab=domains or /assets?tab=hosts)
   useEffect(() => {
@@ -1311,7 +1317,7 @@ export default function AssetsPage() {
 
   const activeRows = assetsByType[activeType]
   const activeColumns = columnsByType[activeType]
-  const canManageAssetTags = isInternalUser
+  const canManageAssetTags = canAddAsset
 
   const fetchCubeSightTagInventory = useCallback(async () => {
     setIsLoadingTagInventory(true)
@@ -1857,33 +1863,18 @@ export default function AssetsPage() {
                 <Download className="mr-2 h-4 w-4" />
                 Export
               </Button>
-              {isClientUser && (
+              {canRequestAssetAddition && (
                 <Button variant="outline" onClick={handleRequestAdditionOpen}>
                   Request asset addition
                 </Button>
               )}
-              {isInternalUser && (
-                <>
-                  <Link href="/cubesight/assets/new">
-                    <Button>
-                      <Plus className="mr-2 h-4 w-4" />
-                      Add Asset
-                    </Button>
-                  </Link>
-                </>
-              )}
-              {profileUserType === null && (
-                <>
-                  <Button variant="outline" onClick={handleRequestAdditionOpen}>
-                    Request asset addition
+              {canAddAsset && (
+                <Link href="/cubesight/assets/new">
+                  <Button>
+                    <Plus className="mr-2 h-4 w-4" />
+                    Add Asset
                   </Button>
-                  <Link href="/cubesight/assets/new">
-                    <Button>
-                      <Plus className="mr-2 h-4 w-4" />
-                      Add Asset
-                    </Button>
-                  </Link>
-                </>
+                </Link>
               )}
             </div>
           </div>
@@ -2169,9 +2160,9 @@ export default function AssetsPage() {
                               onDeleteClick={handleDeleteClick}
                               onRequestRemovalClick={handleRequestRemovalClick}
                               onQuickFilterNavigate={handleQuickFilterNavigate}
-                              canEdit={isInternalUser || profileUserType === null}
-                              canDelete={isInternalUser || profileUserType === null}
-                              canRequestRemoval={isClientUser || profileUserType === null}
+                              canEdit={canEditAsset}
+                              canDelete={canRemoveAsset}
+                              canRequestRemoval={canRequestAssetAddition}
                               canSelect={canManageAssetTags}
                               isSelected={selectedAssetIds.includes(row.id)}
                               onToggleSelection={toggleAssetSelection}

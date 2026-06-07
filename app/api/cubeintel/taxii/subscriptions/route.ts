@@ -1,11 +1,11 @@
 export const runtime = "nodejs"
 
 import { NextRequest, NextResponse } from "next/server"
-import { requireInternalUser } from "@/lib/auth-utils"
+import { requireInternalPermission } from "@/lib/server/internal-rbac-check"
 import { listTaxiiEnabledSubscriptions } from "@/lib/cubeintel/taxii-key-management"
 
 export async function GET(request: NextRequest) {
-  const authResponse = await requireInternalUser(request)
+  const authResponse = await requireInternalPermission(request, ["configure_integrations"])
   if (authResponse) return authResponse
 
   try {

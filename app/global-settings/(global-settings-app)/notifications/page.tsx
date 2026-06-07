@@ -61,6 +61,8 @@ import {
   snapshotFromNotificationRule,
 } from "@/lib/notification-rule-builder"
 import type { NotificationRuleOrgRef } from "@/lib/notification-rule-orgs"
+import { useSettingsRbac } from "@/hooks/use-settings-rbac"
+import { SettingsAccessGuard } from "@/components/global-settings/settings-access-guard"
 import { useNotificationRules } from "@/hooks/use-notification-rules"
 import { useNotificationCatalog } from "@/hooks/use-notification-catalog"
 import { useNotificationMeOrganizations } from "@/hooks/use-notification-me-organizations"
@@ -111,6 +113,7 @@ function ruleDisplayName(rule: { platform: string; events: string[] }, eventLabe
 
 export default function GlobalNotificationsPage() {
   const { isInternal } = usePermissions()
+  const { canSeeNotifications, isLoading: settingsRbacLoading } = useSettingsRbac()
   const {
     rules,
     total,
@@ -532,32 +535,35 @@ export default function GlobalNotificationsPage() {
   }
 
   return (
-    <div className="space-y-4 sm:space-y-6 min-w-0">
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between sm:gap-6">
-        <div className="min-w-0 flex-1 space-y-1">
-          <div className="flex items-start gap-2.5 sm:gap-3">
-            <Bell
-              className="mt-0.5 h-5 w-5 shrink-0 text-primary sm:mt-1 sm:h-6 sm:w-6"
-              strokeWidth={1.75}
-              aria-hidden
-            />
-            <h1 className="min-w-0 text-xl font-bold tracking-tight text-foreground sm:text-2xl md:text-3xl">
-              Notification Center
-            </h1>
+    <SettingsAccessGuard allowed={canSeeNotifications} isLoading={settingsRbacLoading}>
+      <div className="mx-auto w-full max-w-[1400px] space-y-4 sm:space-y-6 min-w-0">
+        <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between sm:gap-6">
+          <div className="min-w-0 flex-1 space-y-1">
+            <div className="flex items-start gap-2.5 sm:gap-3">
+              <Bell
+                className="mt-0.5 h-5 w-5 shrink-0 text-primary sm:mt-1 sm:h-6 sm:w-6"
+                strokeWidth={1.75}
+                aria-hidden
+              />
+              <div className="min-w-0">
+                <h1 className="min-w-0 text-xl font-bold tracking-tight text-foreground sm:text-2xl md:text-3xl">
+                  Notification Center
+                </h1>
+                <p className="mt-0.5 text-sm text-muted-foreground sm:text-base">
+                  Subscribe to CubeX, CubeSight, and CubeIntel events. Get notified in-app or by email.
+                </p>
+              </div>
+            </div>
           </div>
-          <p className="text-sm text-muted-foreground sm:text-base">
-            Subscribe to CubeX, CubeSight, and CubeIntel events. Get notified in-app or by email.
-          </p>
+          <Button
+            size="default"
+            className="h-9 shrink-0 px-4 sm:h-10 sm:px-5"
+            onClick={openRuleBuilder}
+          >
+            <Plus className="mr-2 h-4 w-4" />
+            Create rule
+          </Button>
         </div>
-        <Button
-          size="default"
-          className="h-9 shrink-0 px-4 sm:h-10 sm:px-5"
-          onClick={openRuleBuilder}
-        >
-          <Plus className="mr-2 h-4 w-4" />
-          Create rule
-        </Button>
-      </div>
 
       <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-4 sm:space-y-6">
         <TabsList className="h-11 rounded-lg border bg-muted/30 p-1 gap-1 w-full sm:w-auto flex flex-wrap">
@@ -1386,5 +1392,6 @@ export default function GlobalNotificationsPage() {
         </AlertDialogContent>
       </AlertDialog>
     </div>
+    </SettingsAccessGuard>
   )
 }

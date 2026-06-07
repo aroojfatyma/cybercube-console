@@ -3,7 +3,8 @@ export const runtime = "nodejs"
 import { NextRequest, NextResponse } from "next/server"
 import { randomUUID } from "crypto"
 import pool from "@/lib/db/connection"
-import { isAuthenticated, requireInternalUser } from "@/lib/auth-utils"
+import { isAuthenticated } from "@/lib/auth-utils"
+import { requireInternalPermission } from "@/lib/server/internal-rbac-check"
 
 /**
  * Extract base64 data from data URI
@@ -168,7 +169,7 @@ export async function DELETE(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
-  const internalAuthResponse = await requireInternalUser(request)
+  const internalAuthResponse = await requireInternalPermission(request, ["create_edit_incidents"])
   if (internalAuthResponse) {
     return internalAuthResponse
   }
@@ -223,7 +224,7 @@ export async function PUT(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
-  const internalAuthResponse = await requireInternalUser(request)
+  const internalAuthResponse = await requireInternalPermission(request, ["create_edit_incidents"])
   if (internalAuthResponse) {
     return internalAuthResponse
   }

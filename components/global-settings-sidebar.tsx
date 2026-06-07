@@ -25,17 +25,24 @@ import { Button } from "@/components/ui/button"
 import { useSidebarState } from "@/hooks/use-sidebar-state"
 import { useIsMobile } from "@/components/ui/use-mobile"
 import { Sheet, SheetContent, SheetTrigger } from "@/components/ui/sheet"
-import { usePermissions } from "@/hooks/use-permissions"
-import { useCurrentUserProfile } from "@/hooks/use-current-user-profile"
+import { useSettingsRbac } from "@/hooks/use-settings-rbac"
 
-type NavPermissionKey = "tag-inventory" | "audit-logs"
+type NavAccessKey =
+  | "profile"
+  | "organizations"
+  | "subscriptions"
+  | "users"
+  | "notifications"
+  | "takedown-monitor"
+  | "tag-inventory"
+  | "integrations"
+  | "audit-logs"
 
 interface GlobalSettingsNavItem {
   label: string
   href: string
   icon: LucideIcon
-  permissionKey?: NavPermissionKey
-  internalOnly?: boolean
+  accessKey: NavAccessKey
 }
 
 interface GlobalSettingsNavGroup {
@@ -47,26 +54,51 @@ const ALL_NAV_GROUPS: GlobalSettingsNavGroup[] = [
   {
     label: "General",
     items: [
-      { label: "Profile", href: "/global-settings", icon: User },
-      { label: "Organizations", href: "/global-settings/organizations", icon: Building2 },
-      { label: "Subscriptions", href: "/global-settings/subscriptions", icon: ShieldCheck },
+      { label: "Profile", href: "/global-settings", icon: User, accessKey: "profile" },
+      { label: "Organizations", href: "/global-settings/organizations", icon: Building2, accessKey: "organizations" },
+      { label: "Subscriptions", href: "/global-settings/subscriptions", icon: ShieldCheck, accessKey: "subscriptions" },
     ],
   },
   {
     label: "Access Management",
-    items: [{ label: "Users", href: "/global-settings/users", icon: Users }],
+    items: [{ label: "Users", href: "/global-settings/users", icon: Users, accessKey: "users" }],
   },
   {
     label: "Platform",
     items: [
-      { label: "Notification Center", href: "/global-settings/notifications", icon: Bell },
-      { label: "Takedown Monitor", href: "/global-settings/takedown-monitor", icon: ShieldHalf, internalOnly: true },
-      { label: "Tag Inventory", href: "/global-settings/tags", icon: Tag, permissionKey: "tag-inventory" },
-      { label: "Integrations", href: "/global-settings/integrations", icon: Plug },
-      { label: "Audit Logs", href: "/global-settings/audit", icon: ClipboardList, permissionKey: "audit-logs" },
+      { label: "Notification Center", href: "/global-settings/notifications", icon: Bell, accessKey: "notifications" },
+      { label: "Takedown Monitor", href: "/global-settings/takedown-monitor", icon: ShieldHalf, accessKey: "takedown-monitor" },
+      { label: "Tag Inventory", href: "/global-settings/tags", icon: Tag, accessKey: "tag-inventory" },
+      { label: "Integrations", href: "/global-settings/integrations", icon: Plug, accessKey: "integrations" },
+      { label: "Audit Logs", href: "/global-settings/audit", icon: ClipboardList, accessKey: "audit-logs" },
     ],
   },
 ]
+
+function canAccessNavItem(accessKey: NavAccessKey, settings: ReturnType<typeof useSettingsRbac>) {
+  switch (accessKey) {
+    case "profile":
+      return settings.canSeeProfile
+    case "organizations":
+      return settings.canSeeOrganizations
+    case "subscriptions":
+      return settings.canSeeSubscriptions
+    case "users":
+      return settings.canSeeUsers
+    case "notifications":
+      return settings.canSeeNotifications
+    case "takedown-monitor":
+      return settings.canSeeTakedownMonitor
+    case "tag-inventory":
+      return settings.canSeeTagInventory
+    case "integrations":
+      return settings.canSeeIntegrations
+    case "audit-logs":
+      return settings.canSeeAuditLogs
+    default:
+      return true
+  }
+}
 
 function isNavItemActive(pathname: string, href: string) {
   const normalizedPath =
@@ -193,20 +225,17 @@ export function GlobalSettingsSidebar() {
   const isMobile = useIsMobile()
   const [mobileOpen, setMobileOpen] = useState(false)
   const { theme } = useTheme()
-  const { canSeeTagInventory, canSeeAuditLogs } = usePermissions()
-  const { isInternalUser } = useCurrentUserProfile()
+  const settingsRbac = useSettingsRbac()
 
   const navGroups = useMemo(() => {
+    if (settingsRbac.isLoading) {
+      return ALL_NAV_GROUPS.map((group) => ({ ...group, items: group.items.filter((i) => i.accessKey === "profile") }))
+    }
     return ALL_NAV_GROUPS.map((group) => ({
       ...group,
-      items: group.items.filter((item) => {
-        if (item.internalOnly) return isInternalUser
-        if (item.permissionKey === "tag-inventory") return canSeeTagInventory
-        if (item.permissionKey === "audit-logs") return canSeeAuditLogs
-        return true
-      }),
+      items: group.items.filter((item) => canAccessNavItem(item.accessKey, settingsRbac)),
     })).filter((group) => group.items.length > 0)
-  }, [canSeeTagInventory, canSeeAuditLogs, isInternalUser])
+  }, [settingsRbac])
 
   useEffect(() => {
     if (isMobile) {
