@@ -65,18 +65,6 @@ function getUserInitials(user: any | null): string {
 
 const EASM_PRODUCT = "EASM" as const
 
-/** Module keys that show "Soon" for client users only (TPRM uses subscription module `vendor_risk` instead) */
-const SOON_MODULE_KEYS = new Set([
-  "technologies",
-  "remediation",
-  "uptime_monitoring",
-  "dns_monitoring",
-  "defacement_monitoring",
-  "emerging_risks",
-  "compliance",
-  "risk_reports",
-])
-
 type NavItem = {
   icon: ComponentType<{ className?: string }>
   label: string
@@ -216,19 +204,11 @@ const SidebarContent = memo(function SidebarContent({
       <nav className="flex-1 space-y-6 overflow-y-auto p-4 scrollbar-no-arrows">
         {navGroups
           .filter((group) =>
-            group.items.some(
-              (item) =>
-                isInternal ||
-                SOON_MODULE_KEYS.has(item.moduleKey) ||
-                isModuleAllowed(allowedByProduct, EASM_PRODUCT, item.moduleKey ?? ""),
-            ),
+            group.items.some((item) => isInternal || isModuleAllowed(allowedByProduct, EASM_PRODUCT, item.moduleKey ?? "")),
           )
           .map((group) => {
             const allowedItems = group.items.filter(
-              (item) =>
-                isInternal ||
-                SOON_MODULE_KEYS.has(item.moduleKey) ||
-                isModuleAllowed(allowedByProduct, EASM_PRODUCT, item.moduleKey ?? ""),
+              (item) => isInternal || isModuleAllowed(allowedByProduct, EASM_PRODUCT, item.moduleKey ?? ""),
             )
             return (
           <div key={group.title} className="space-y-2">
@@ -247,10 +227,7 @@ const SidebarContent = memo(function SidebarContent({
                 // Active = this item is the most specific match (longest href that matches pathname).
                 // Prevents e.g. /monitoring and /monitoring/emerging-risks both being active under Exposure Monitoring.
                 const visibleItems = navGroups.flatMap((g) => g.items).filter(
-                  (i) =>
-                    isInternal ||
-                    SOON_MODULE_KEYS.has(i.moduleKey) ||
-                    isModuleAllowed(allowedByProduct, EASM_PRODUCT, i.moduleKey ?? ""),
+                  (i) => isInternal || isModuleAllowed(allowedByProduct, EASM_PRODUCT, i.moduleKey ?? ""),
                 )
                 const matchingItem = pathname
                   ? visibleItems
@@ -260,45 +237,25 @@ const SidebarContent = memo(function SidebarContent({
                       .sort((a, b) => b.href.length - a.href.length)[0]
                   : undefined
                 const isActive = matchingItem != null && item.href === matchingItem.href
-                const isLocked = !isInternal && SOON_MODULE_KEYS.has(item.moduleKey)
-                const buttonContent = (
-                  <>
-                    <Icon className="h-4 w-4 shrink-0" />
-                    <span className={cn("min-w-0 flex-1 truncate text-left transition-opacity", open ? "opacity-100" : "sr-only")}>
-                      {item.label}
-                    </span>
-                    {isLocked && open && (
-                      <span className="shrink-0 rounded-full border border-border/60 bg-muted/40 px-1.5 py-0 text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
-                        Soon
-                      </span>
-                    )}
-                    {item.badge && open && (
-                      <Badge variant="destructive" className="ml-auto h-5 min-w-5 rounded-full px-1 text-xs">
-                        {item.badge}
-                      </Badge>
-                    )}
-                  </>
-                )
-                const buttonClass = cn(
-                  "w-full gap-3 text-left text-sidebar-foreground",
-                  open ? "justify-start" : "justify-center",
-                  isActive && "bg-sidebar-accent text-sidebar-accent-foreground",
-                  isLocked && "opacity-70 hover:opacity-70 hover:bg-transparent",
-                  !isLocked && "hover:bg-sidebar-accent hover:text-sidebar-accent-foreground",
-                )
-                if (isLocked) {
-                  return (
-                    <div key={item.href} title="Coming soon">
-                      <Button variant={isActive ? "secondary" : "ghost"} className={buttonClass} disabled asChild={false}>
-                        {buttonContent}
-                      </Button>
-                    </div>
-                  )
-                }
                 return (
                   <Link key={item.href} href={item.href} onClick={onItemClick} prefetch={true}>
-                    <Button variant={isActive ? "secondary" : "ghost"} className={buttonClass}>
-                      {buttonContent}
+                    <Button
+                      variant={isActive ? "secondary" : "ghost"}
+                      className={cn(
+                        "w-full gap-3 text-left text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground",
+                        open ? "justify-start" : "justify-center",
+                        isActive && "bg-sidebar-accent text-sidebar-accent-foreground",
+                      )}
+                    >
+                      <Icon className="h-4 w-4 shrink-0" />
+                      <span className={cn("min-w-0 flex-1 truncate text-left transition-opacity", open ? "opacity-100" : "sr-only")}>
+                        {item.label}
+                      </span>
+                      {item.badge && open && (
+                        <Badge variant="destructive" className="ml-auto h-5 min-w-5 rounded-full px-1 text-xs">
+                          {item.badge}
+                        </Badge>
+                      )}
                     </Button>
                   </Link>
                 )
