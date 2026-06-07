@@ -13,10 +13,8 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { useAssets } from "@/hooks/use-assets"
 import { useCubeSightUI } from "@/hooks/use-cubesight-ui"
 import { useOrganizations } from "@/hooks/use-organizations"
-import { usePermissions } from "@/hooks/use-permissions"
 import { transformAssets, type AssetRow } from "@/lib/asset-transform"
 import { cn } from "@/lib/utils"
-import { ComingSoonCard } from "@/components/coming-soon-card"
 import {
   Building2,
   CheckCircle2,
@@ -195,7 +193,6 @@ function isNewTag(tag: string): boolean {
 export default function TechnologiesPage() {
   const { selectedOrganizations } = useCubeSightUI()
   const { organizations, selectedOrganization } = useOrganizations()
-  const { isInternal } = usePermissions()
   const [searchQuery, setSearchQuery] = useState("")
   const [typeFilter, setTypeFilter] = useState("all")
   const [tagFilter, setTagFilter] = useState("all")
@@ -213,7 +210,6 @@ export default function TechnologiesPage() {
   const { data, loading, error, refetch } = useAssets({
     assetType: "technologies",
     orgIds: scopedOrgIds,
-    enabled: isInternal,
   })
 
   useEffect(() => {
@@ -445,24 +441,6 @@ export default function TechnologiesPage() {
   const versionCoveragePercent = summary.total > 0 ? Math.round((summary.withVersion / summary.total) * 100) : 0
   const topType = overview.types[0]
   const topTag = overview.tags[0]
-
-  if (!isInternal) {
-    return (
-      <div className="flex min-h-screen w-full min-w-0 bg-background text-foreground">
-        <NavSidebar />
-        <div className="flex-1 w-full min-w-0 md:ml-[var(--sidebar-offset,16rem)] transition-[margin] duration-200 ease-out">
-          <TopHeader />
-          <main className="flex min-h-[calc(100vh-4rem)] flex-col p-4 pl-10 sm:p-6 sm:pl-5">
-            <ComingSoonCard
-              title="Technologies"
-              icon={Cpu}
-              description="Technology Watch is currently available for internal users only."
-            />
-          </main>
-        </div>
-      </div>
-    )
-  }
 
   return (
     <div className="flex min-h-screen w-full min-w-0 bg-background text-foreground">
