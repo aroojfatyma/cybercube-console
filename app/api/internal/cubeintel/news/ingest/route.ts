@@ -2,7 +2,7 @@ export const runtime = "nodejs"
 export const maxDuration = 120
 
 import { NextRequest, NextResponse } from "next/server"
-import { requireInternalUser } from "@/lib/auth-utils"
+import { requireInternalPermission } from "@/lib/server/internal-rbac-check"
 import { ingestCubeIntelNews } from "@/lib/cubeintel/news-ingestion-service"
 
 type IngestNewsRequestBody = {
@@ -24,7 +24,7 @@ async function isAuthorized(request: NextRequest): Promise<NextResponse | null> 
     return null
   }
 
-  return requireInternalUser(request)
+  return requireInternalPermission(request, ["create_edit_incidents"])
 }
 
 function normalizeTagLimit(value: unknown): number {

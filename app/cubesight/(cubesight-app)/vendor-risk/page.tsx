@@ -38,6 +38,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Skeleton } from "@/components/ui/skeleton"
 import { useCubeSightUI } from "@/hooks/use-cubesight-ui"
 import { useCurrentUserProfile } from "@/hooks/use-current-user-profile"
+import { useCubeSightRbac } from "@/hooks/use-cubesight-rbac"
 import { useOrganizations } from "@/hooks/use-organizations"
 import { apiClient } from "@/lib/api-client"
 import { useOrgScopedCredits } from "@/hooks/use-org-scoped-credits"
@@ -103,6 +104,7 @@ export default function VendorRiskPage() {
   const { selectedOrganizations: selectedOrgIds, hasHydratedSelectedOrganizations } = useCubeSightUI()
   const { organizations, selectedOrganization } = useOrganizations()
   const { isInternalUser, isClientUser } = useCurrentUserProfile()
+  const { can } = usePermissions()
 
   const { numericIds, isAllOrganizations, selectionUnresolved } = useMemo(
     () => buildCubeSightNumericOrgScope(selectedOrgIds, organizations),
@@ -350,7 +352,7 @@ export default function VendorRiskPage() {
       ]
     : undefined
 
-  const showAddVendor = isClientUser || isInternalUser
+  const showAddVendor = canAddVendor
   const canOpenAddVendor =
     showAddVendor && !selectionUnresolved && addVendorInitialOrgNumericId != null
   const scopeBadgeLabel = selectionUnresolved
@@ -834,6 +836,7 @@ export default function VendorRiskPage() {
               onOpenChange={handleVendorRequestsOpenChange}
               clientOrganizationIds={scopeIdsForApi}
               isInternalUser={isInternalUser}
+              canApproveVendorRequests={canApproveVendorRequests}
               onChanged={refreshAfterTprmMutation}
             />
             {tprmCredits.creditBillingOrgDialog}

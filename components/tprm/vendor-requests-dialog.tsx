@@ -26,6 +26,7 @@ export interface TprmVendorRequestsDialogProps {
    */
   clientOrganizationIds?: number[]
   isInternalUser: boolean
+  canApproveVendorRequests?: boolean
   /** Called after approve/reject succeeds — refetch parent (dashboard / vendors) here. May be async. */
   onChanged?: () => void | Promise<void>
 }
@@ -42,8 +43,10 @@ export function TprmVendorRequestsDialog({
   onOpenChange,
   clientOrganizationIds,
   isInternalUser,
+  canApproveVendorRequests = false,
   onChanged,
 }: TprmVendorRequestsDialogProps) {
+  const canReviewRequests = isInternalUser && canApproveVendorRequests
   const [rows, setRows] = useState<TprmVendorRequest[]>([])
   const [loading, setLoading] = useState(false)
   const [listLoadFailed, setListLoadFailed] = useState(false)
@@ -150,7 +153,7 @@ export function TprmVendorRequestsDialog({
                       <th className="px-3 py-2 text-left font-medium text-muted-foreground">Requested</th>
                       <th className="px-3 py-2 text-left font-medium text-muted-foreground">Status</th>
                       <th className="px-3 py-2 text-left font-medium text-muted-foreground">Rejection reason</th>
-                      {isInternalUser && (
+                      {canReviewRequests && (
                         <th className="sticky right-0 z-10 whitespace-nowrap bg-muted/95 px-3 py-2 text-left font-medium text-muted-foreground backdrop-blur-sm">
                           Actions
                         </th>
@@ -173,7 +176,7 @@ export function TprmVendorRequestsDialog({
                         <td className="max-w-xs min-w-[12rem] px-3 py-2 text-muted-foreground sm:max-w-md">
                           {r.status === 'rejected' && r.rejectionReason ? r.rejectionReason : '—'}
                         </td>
-                        {isInternalUser && (
+                        {canReviewRequests && (
                           <td className="sticky right-0 z-10 whitespace-nowrap bg-background px-3 py-2 shadow-[-8px_0_12px_-8px_rgba(0,0,0,0.25)]">
                             {r.status === 'pending' ? (
                               <div className="flex flex-nowrap gap-2">

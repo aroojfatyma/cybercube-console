@@ -21,7 +21,7 @@ import { CubeIntelPageHeader } from "@/components/cubeintel-page-header"
 import { ActiveFilters } from "@/components/ui/active-filters"
 import { Pagination } from "@/components/ui/pagination-simple"
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible"
-import { usePermissions } from "@/hooks/use-permissions"
+import { useCubeIntelRbac } from "@/hooks/use-cubeintel-rbac"
 import { cn, fetchWithAuth, getAuthToken } from "@/lib/utils"
 
 interface Claim {
@@ -334,7 +334,7 @@ function SearchableFilterSelect({
 }
 
 export default function AdversaryClaimsPage() {
-  const { isInternal } = usePermissions()
+  const { canManageAdversaryClaims } = useCubeIntelRbac()
   const [claims, setClaims] = useState<Claim[]>([])
   const [page, setPage] = useState(1)
   const [totalPages, setTotalPages] = useState(1)
@@ -708,7 +708,7 @@ export default function AdversaryClaimsPage() {
   }
 
   const handleCreateClaim = async () => {
-    if (!isInternal) return
+    if (!canManageAdversaryClaims) return
 
     if (!newClaimForm.title || !newClaimForm.category || !newClaimForm.threatActor || !newClaimForm.content) {
       alert("Please fill in all required fields")
@@ -776,7 +776,7 @@ export default function AdversaryClaimsPage() {
   }
 
   const handleEditClick = async (claim: Claim) => {
-    if (!isInternal) return
+    if (!canManageAdversaryClaims) return
 
     if (!claim.isManual) {
       alert("API claims cannot be edited. Only manually added claims can be modified.")
@@ -863,7 +863,7 @@ export default function AdversaryClaimsPage() {
   }
 
   const handleSaveEdit = async () => {
-    if (!isInternal) return
+    if (!canManageAdversaryClaims) return
     if (!editingClaim) return
 
     if (!editingClaim.title || !editingClaim.category || !editingClaim.threatActor || !editingClaim.content) {
@@ -935,7 +935,7 @@ export default function AdversaryClaimsPage() {
   }
 
   const handleDeleteClick = (claim: Claim) => {
-    if (!isInternal) return
+    if (!canManageAdversaryClaims) return
 
     setClaimToDelete(claim)
     setShowDeleteConfirm(true)
@@ -943,7 +943,7 @@ export default function AdversaryClaimsPage() {
   }
 
   const confirmDelete = async () => {
-    if (!isInternal) return
+    if (!canManageAdversaryClaims) return
     if (!claimToDelete) return
 
     if (!claimToDelete.isManual) {
@@ -986,7 +986,7 @@ export default function AdversaryClaimsPage() {
   }
 
   const toggleClaimSelection = (claimId: string, isManual: boolean) => {
-    if (!isInternal) return
+    if (!canManageAdversaryClaims) return
     if (!isManual) return
 
     setSelectedClaimIds((prev) => {
@@ -1001,7 +1001,7 @@ export default function AdversaryClaimsPage() {
   }
 
   const selectAllManualClaims = () => {
-    if (!isInternal) return
+    if (!canManageAdversaryClaims) return
     const manualClaimIds = claims.filter((claim) => claim.isManual).map((claim) => claim.id)
     setSelectedClaimIds(new Set(manualClaimIds))
   }
@@ -1011,7 +1011,7 @@ export default function AdversaryClaimsPage() {
   }
 
   const handleBulkDelete = async () => {
-    if (!isInternal) return
+    if (!canManageAdversaryClaims) return
     if (selectedClaimIds.size === 0) return
 
     setSaving(true)
@@ -1053,7 +1053,7 @@ export default function AdversaryClaimsPage() {
   }
 
   const handleFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
-    if (!isInternal) return
+    if (!canManageAdversaryClaims) return
     const file = e.target.files?.[0]
     if (file) {
       const fileName = file.name.toLowerCase()
@@ -1079,7 +1079,7 @@ export default function AdversaryClaimsPage() {
   }
 
   const handleImportClaims = async () => {
-    if (!isInternal) return
+    if (!canManageAdversaryClaims) return
     if (!importFile) {
       alert("Please select a file to import")
       return
@@ -1380,7 +1380,7 @@ export default function AdversaryClaimsPage() {
       <CubeIntelPageHeader
         title="Adversary Claims"
         description="Threat intelligence feed of actor breach claims."
-        actions={isInternal ? (
+        actions={canManageAdversaryClaims ? (
           <div className="flex flex-wrap gap-2">
             <Button variant="outline" onClick={() => setShowImportModal(true)}>
               <Upload className="w-4 h-4 mr-2" />
@@ -1409,7 +1409,7 @@ export default function AdversaryClaimsPage() {
             </div>
           </div>
           <Collapsible open={showAdditionalFilters} onOpenChange={setShowAdditionalFilters} className="space-y-4">
-            <div className={`grid grid-cols-1 md:grid-cols-2 ${isInternal ? "xl:grid-cols-5" : "xl:grid-cols-4"} gap-4 w-full`}>
+            <div className={`grid grid-cols-1 md:grid-cols-2 ${canManageAdversaryClaims ? "xl:grid-cols-5" : "xl:grid-cols-4"} gap-4 w-full`}>
               <DeferredFilterSelect
                 label="Category"
                 value={filters.category}
@@ -1426,7 +1426,7 @@ export default function AdversaryClaimsPage() {
                 options={uniqueThreatActors}
                 onValueChange={(value) => setFilters({ ...filters, threatActor: value })}
               />
-              {isInternal ? (
+              {canManageAdversaryClaims ? (
                 <DeferredFilterSelect
                   label="Claim Type"
                   value={filters.claimType}
@@ -1651,7 +1651,7 @@ export default function AdversaryClaimsPage() {
                 <div className="overflow-x-auto">
                   <table className="w-full">
                     <thead>
-                      {isInternal && selectedManualCount > 0 && (
+                      {canManageAdversaryClaims && selectedManualCount > 0 && (
                         <tr className="border-b border-border bg-muted/30">
                           <th colSpan={8} className="p-3">
                             <div className="flex items-center justify-between gap-3">
@@ -1676,7 +1676,7 @@ export default function AdversaryClaimsPage() {
                         </tr>
                       )}
                       <tr className="border-b border-border">
-                        {isInternal && (
+                        {canManageAdversaryClaims && (
                           <th className="text-left py-3 px-4 text-xs font-medium text-muted-foreground tracking-wider w-12">
                             <Checkbox
                               checked={allManualSelected}
@@ -1707,7 +1707,7 @@ export default function AdversaryClaimsPage() {
                           className="border-b border-border hover:bg-muted/50 transition-colors cursor-pointer"
                           onClick={() => setSelectedClaim(claim)}
                         >
-                          {isInternal && (
+                          {canManageAdversaryClaims && (
                             <td className="py-3 px-4" onClick={(e) => e.stopPropagation()}>
                               <Checkbox
                                 checked={selectedClaimIds.has(claim.id)}
@@ -1755,7 +1755,7 @@ export default function AdversaryClaimsPage() {
                           </td>
                           <td className="py-3 px-4">
                             <div className="flex items-center gap-2" onClick={(e) => e.stopPropagation()}>
-                              {isInternal && (
+                              {canManageAdversaryClaims && (
                                 <>
                                   <Button
                                     variant="ghost"
@@ -2004,7 +2004,7 @@ export default function AdversaryClaimsPage() {
 
               {/* Action Buttons */}
               <div className="flex gap-2 pt-4 border-t border-border">
-                {isInternal && (
+                {canManageAdversaryClaims && (
                   <>
                     <Button
                       variant="outline"
@@ -2116,7 +2116,7 @@ export default function AdversaryClaimsPage() {
       )}
 
       {/* Delete Confirmation Modal */}
-      {isInternal && showDeleteConfirm && claimToDelete && (
+      {canManageAdversaryClaims && showDeleteConfirm && claimToDelete && (
         <div className="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50">
           <Card className="w-full max-w-md">
             <CardHeader>
@@ -2151,7 +2151,7 @@ export default function AdversaryClaimsPage() {
         </div>
       )}
 
-      {isInternal && showNewClaimModal && (
+      {canManageAdversaryClaims && showNewClaimModal && (
         <div className="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50">
           <Card className="w-full max-w-2xl max-h-[90vh] overflow-y-auto" onClick={(e) => e.stopPropagation()}>
             <CardHeader className="flex flex-row items-center justify-between">
@@ -2394,7 +2394,7 @@ export default function AdversaryClaimsPage() {
         </div>
       )}
 
-      {isInternal && showEditModal && editingClaim && (
+      {canManageAdversaryClaims && showEditModal && editingClaim && (
         <div className="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50">
           <Card className="w-full max-w-2xl max-h-[90vh] overflow-y-auto" onClick={(e) => e.stopPropagation()}>
             <CardHeader className="flex flex-row items-center justify-between">
@@ -2636,7 +2636,7 @@ export default function AdversaryClaimsPage() {
         </div>
       )}
 
-      {isInternal && showBulkDeleteConfirm && (
+      {canManageAdversaryClaims && showBulkDeleteConfirm && (
         <div className="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50">
           <Card className="w-full max-w-md">
             <CardHeader>
@@ -2668,7 +2668,7 @@ export default function AdversaryClaimsPage() {
         </div>
       )}
 
-      {isInternal && showDeleteSuccess && (
+      {canManageAdversaryClaims && showDeleteSuccess && (
         <div className="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50">
           <Card className="w-full max-w-md">
             <CardHeader>
@@ -2696,7 +2696,7 @@ export default function AdversaryClaimsPage() {
         </div>
       )}
 
-      {isInternal && showImportModal && (
+      {canManageAdversaryClaims && showImportModal && (
         <div className="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50">
           <Card className="w-full max-w-2xl max-h-[90vh] overflow-y-auto" onClick={(e) => e.stopPropagation()}>
             <CardHeader className="flex flex-row items-center justify-between">

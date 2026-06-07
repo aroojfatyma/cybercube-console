@@ -9,7 +9,8 @@ import { Input } from "@/components/ui/input"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Switch } from "@/components/ui/switch"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
-import { useCurrentUserProfile } from "@/hooks/use-current-user-profile"
+import { useSettingsRbac } from "@/hooks/use-settings-rbac"
+import { SettingsAccessGuard } from "@/components/global-settings/settings-access-guard"
 import { apiClient } from "@/lib/api-client"
 import { extractArrayData } from "@/lib/api-utils"
 import { AlertCircle, ChevronLeft, ChevronRight, Loader2, RefreshCw, Search, ShieldCheck } from "lucide-react"
@@ -39,7 +40,7 @@ function normalizeOrganization(value: Partial<TakedownMonitorOrganization>): Tak
 
 export default function TakedownMonitorSettingsPage() {
   const router = useRouter()
-  const { isLoading: isProfileLoading, isInternalUser } = useCurrentUserProfile()
+  const { canSeeTakedownMonitor, isLoading: settingsRbacLoading } = useSettingsRbac()
   const [organizations, setOrganizations] = useState<TakedownMonitorOrganization[]>([])
   const [search, setSearch] = useState("")
   const [debouncedSearch, setDebouncedSearch] = useState("")
@@ -79,7 +80,7 @@ export default function TakedownMonitorSettingsPage() {
   const paginatedOrganizations = filteredOrganizations.slice(startIndex, endIndex)
 
   const fetchOrganizations = useCallback(async (options?: { minimumLoadingMs?: number }) => {
-    if (!isInternalUser) return
+    if (!canSeeTakedownMonitor) return
 
     setIsLoading(true)
     setError(null)
@@ -122,23 +123,17 @@ export default function TakedownMonitorSettingsPage() {
       }
       setIsLoading(false)
     }
-  }, [debouncedSearch, isInternalUser])
+  }, [debouncedSearch, canSeeTakedownMonitor])
 
   useEffect(() => {
-    if (!isProfileLoading && !isInternalUser) {
-      router.replace("/global-settings")
-    }
-  }, [isInternalUser, isProfileLoading, router])
-
-  useEffect(() => {
-    if (isProfileLoading || !isInternalUser) return
+    if (settingsRbacLoading || !canSeeTakedownMonitor) return
 
     const timer = window.setTimeout(() => {
       void fetchOrganizations()
     }, 0)
 
     return () => window.clearTimeout(timer)
-  }, [fetchOrganizations, isInternalUser, isProfileLoading])
+  }, [fetchOrganizations, canSeeTakedownMonitor, settingsRbacLoading])
 
   const handleToggle = async (organizationNumericId: number, enabled: boolean) => {
     setUpdatingOrgIds((prev) => new Set(prev).add(organizationNumericId))
@@ -182,7 +177,7 @@ export default function TakedownMonitorSettingsPage() {
     }
   }
 
-  if (isProfileLoading || !isInternalUser) {
+  if (settingsRbacLoading || !canSeeTakedownMonitor) {
     return (
       <div className="flex min-h-[320px] items-center justify-center">
         <div className="flex items-center text-sm text-muted-foreground">
@@ -386,5 +381,6 @@ export default function TakedownMonitorSettingsPage() {
         </CardContent>
       </Card>
     </div>
+    </SettingsAccessGuard>
   )
 }

@@ -16,6 +16,7 @@ import { useAssetOrganization } from "@/hooks/use-asset-organization"
 import { toast } from "@/hooks/use-toast"
 import { NavSidebar } from "@/components/nav-sidebar"
 import { TopHeader } from "@/components/top-header"
+import { CubeSightEditAssetGuard } from "@/components/cubesight/cubesight-permission-guard"
 import {
   type AssetType,
   arrayToString,
@@ -40,7 +41,7 @@ const assetTypes: { id: AssetType; label: string }[] = [
   { id: "social", label: "Social Media" },
 ]
 
-export default function EditAssetPage() {
+function EditAssetForm() {
   const router = useRouter()
   const searchParams = useSearchParams()
   const params = useParams()
@@ -1148,5 +1149,13 @@ export default function EditAssetPage() {
         </form>
       </div>
     </div>
+  )
+}
+
+export default function EditAssetPage() {
+  return (
+    <CubeSightEditAssetGuard>
+      <EditAssetForm />
+    </CubeSightEditAssetGuard>
   )
 }

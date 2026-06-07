@@ -1,4 +1,14 @@
 import { parsePhoneNumberFromString } from 'libphonenumber-js'
+import {
+  createDefaultClientPermissionOverrides,
+  type ClientPermissionOverrides,
+} from '@/lib/client-rbac-matrix'
+import {
+  createDefaultPermissionOverrides,
+  type InternalPermissionOverrides,
+} from '@/lib/internal-rbac-matrix'
+
+export type PermissionOverrides = Record<string, boolean>
 
 /** Default country code for new user phone fields (Saudi Arabia). */
 export const DEFAULT_PHONE_COUNTRY_CODE = '+966'
@@ -11,9 +21,18 @@ export type WizardUserDraft = {
   phoneNumber: string
   position: string
   role: string
+  permissionOverrides: PermissionOverrides
 }
 
-export function createWizardUserDraft(defaultRole: string): WizardUserDraft {
+export function createWizardUserDraft(
+  defaultRole: string,
+  audience: 'internal' | 'client' = 'internal',
+): WizardUserDraft {
+  const permissionOverrides: PermissionOverrides =
+    audience === 'client'
+      ? createDefaultClientPermissionOverrides(defaultRole)
+      : createDefaultPermissionOverrides(defaultRole)
+
   return {
     id: typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : `row-${Date.now()}-${Math.random()}`,
     fullName: '',
@@ -22,7 +41,17 @@ export function createWizardUserDraft(defaultRole: string): WizardUserDraft {
     phoneNumber: '',
     position: '',
     role: defaultRole,
+    permissionOverrides,
   }
+}
+
+export function defaultPermissionOverridesForRole(
+  displayRole: string,
+  audience: 'internal' | 'client',
+): InternalPermissionOverrides | ClientPermissionOverrides {
+  return audience === 'client'
+    ? createDefaultClientPermissionOverrides(displayRole)
+    : createDefaultPermissionOverrides(displayRole)
 }
 
 export function parseFullName(fullName: string): { firstname: string; lastname: string } {

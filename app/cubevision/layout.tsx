@@ -7,23 +7,28 @@ import { CubeVisionSidebar } from "@/components/cubevision-sidebar"
 import { CubeVisionTopHeader } from "@/components/cubevision-top-header"
 import { useAuth } from "@/contexts/auth-context"
 import { CubeVisionUIProvider } from "@/hooks/use-cubevision-ui"
-import { usePermissions } from "@/hooks/use-permissions"
+import { usePlatformRbac } from "@/hooks/use-platform-rbac"
+import { useActorRbac } from "@/hooks/use-actor-rbac"
 import { useSubscriptionModuleAccess, hasPlatformAccess } from "@/hooks/use-subscription-module-access"
 
 export default function CubeVisionLayout({ children }: { children: React.ReactNode }) {
   const router = useRouter()
   const { isAuthenticated, isLoading: authLoading } = useAuth()
-  const { isInternal } = usePermissions()
+  const { isLoading: rbacLoading } = useActorRbac()
+  const { canViewCubeVision } = usePlatformRbac()
   const { allowedByProduct, isLoading: accessLoading } = useSubscriptionModuleAccess()
 
+  const hasCubeVisionAccess =
+    canViewCubeVision && hasPlatformAccess(allowedByProduct, "CUBEVISION")
+
   useEffect(() => {
-    if (authLoading || accessLoading || !isAuthenticated || isInternal) return
-    if (!hasPlatformAccess(allowedByProduct, "CUBEVISION")) {
+    if (authLoading || accessLoading || rbacLoading || !isAuthenticated) return
+    if (!hasCubeVisionAccess) {
       router.replace("/")
     }
-  }, [isAuthenticated, authLoading, accessLoading, isInternal, allowedByProduct, router])
+  }, [isAuthenticated, authLoading, accessLoading, rbacLoading, hasCubeVisionAccess, router])
 
-  if (!isInternal && (accessLoading || (isAuthenticated && !hasPlatformAccess(allowedByProduct, "CUBEVISION")))) {
+  if (accessLoading || rbacLoading || (isAuthenticated && !hasCubeVisionAccess)) {
     return null
   }
 

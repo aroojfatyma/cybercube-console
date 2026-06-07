@@ -3,7 +3,7 @@ export const runtime = "nodejs"
 import { NextRequest, NextResponse } from "next/server"
 import { randomUUID } from "crypto"
 import pool from "@/lib/db/connection"
-import { requireInternalUser } from "@/lib/auth-utils"
+import { requireInternalPermission } from "@/lib/server/internal-rbac-check"
 
 /**
  * Extract base64 data from data URI
@@ -40,7 +40,7 @@ function stringToArray(value: string | string[] | null | undefined): string[] | 
  * Create a manual or API claim
  */
 export async function POST(request: NextRequest) {
-  const internalAuthResponse = await requireInternalUser(request)
+  const internalAuthResponse = await requireInternalPermission(request, ["create_edit_incidents"])
   if (internalAuthResponse) {
     return internalAuthResponse
   }

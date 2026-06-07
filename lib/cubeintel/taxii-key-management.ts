@@ -2,7 +2,8 @@ import crypto from "crypto"
 import { NextRequest, NextResponse } from "next/server"
 import type { PoolClient } from "pg"
 import pool from "@/lib/db/connection"
-import { getCurrentUserProfile, isAuthenticated, isInternalUserRequest } from "@/lib/auth-utils"
+import { getCurrentUserProfile, isAuthenticated } from "@/lib/auth-utils"
+import { fetchActorProfileFromRequest } from "@/lib/server/actor-profile"
 import { hashTaxiiApiKey } from "@/lib/cubeintel/taxii-auth"
 
 type TaxiiKeyRow = {
@@ -130,7 +131,11 @@ export async function requireTaxiiKeyManager(
     return NextResponse.json({ error: "Unauthorized. Please authenticate first." }, { status: 401 })
   }
 
-  if (await isInternalUserRequest(request)) {
+  const actorProfile = await fetchActorProfileFromRequest(request)
+  if (actorProfile?.userType === "internal") {
+    if (!actorProfile.internalPermissions.includes("configure_integrations")) {
+      return NextResponse.json({ error: "Forbidden" }, { status: 403 })
+    }
     return null
   }
 

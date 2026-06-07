@@ -5,7 +5,7 @@ import { randomUUID } from "crypto"
 import * as XLSX from "xlsx"
 import { parse, format, isValid } from "date-fns"
 import pool from "@/lib/db/connection"
-import { requireInternalUser } from "@/lib/auth-utils"
+import { requireInternalPermission } from "@/lib/server/internal-rbac-check"
 
 // Column mapping (case-insensitive)
 const ALLOWED_COLUMNS: { [key: string]: string } = {
@@ -335,7 +335,7 @@ async function createClaim(claimData: any, client?: any): Promise<string> {
  * POST /api/threat/claim/import - Import claims from Excel/CSV file
  */
 export async function POST(request: NextRequest) {
-  const internalAuthResponse = await requireInternalUser(request)
+  const internalAuthResponse = await requireInternalPermission(request, ["create_edit_incidents"])
   if (internalAuthResponse) {
     return internalAuthResponse
   }

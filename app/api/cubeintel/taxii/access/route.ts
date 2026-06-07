@@ -1,7 +1,8 @@
 export const runtime = "nodejs"
 
 import { NextRequest, NextResponse } from "next/server"
-import { getCurrentUserProfile, isAuthenticated, isInternalUserRequest } from "@/lib/auth-utils"
+import { getCurrentUserProfile, isAuthenticated } from "@/lib/auth-utils"
+import { fetchActorProfileFromRequest } from "@/lib/server/actor-profile"
 import pool from "@/lib/db/connection"
 import {
   listEnabledTaxiiCollections,
@@ -16,7 +17,8 @@ export async function GET(request: NextRequest) {
 
   const { searchParams } = new URL(request.url)
   const profile = await getCurrentUserProfile(request)
-  const isInternal = await isInternalUserRequest(request)
+  const actorProfile = await fetchActorProfileFromRequest(request)
+  const isInternal = actorProfile?.userType === "internal"
   const requestedSubscriptionId = parseSubscriptionId(searchParams.get("subscriptionId"))
   const profileSubscriptionId = parseSubscriptionId(profile?.subscriptionId)
   const subscriptionId = requestedSubscriptionId ?? profileSubscriptionId
@@ -25,7 +27,12 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ error: "Valid subscriptionId is required." }, { status: 400 })
   }
 
-  if (!isInternal && profileSubscriptionId !== subscriptionId) {
+  if (isInternal) {
+    const granted = new Set(actorProfile?.internalPermissions ?? [])
+    if (!granted.has("configure_integrations")) {
+      return NextResponse.json({ error: "Forbidden" }, { status: 403 })
+    }
+  } else if (profileSubscriptionId !== subscriptionId) {
     return NextResponse.json({ error: "Forbidden. You can only view your own subscription access." }, { status: 403 })
   }
 

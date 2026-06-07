@@ -26,6 +26,22 @@ import { UserTableActions } from "@/components/user/user-table-actions"
 import { UserRoleBadge, UserStatusBadge } from "@/components/user/user-table-badges"
 import { UserProfessionalInfoGrid } from "@/components/user/user-professional-info"
 import { UserDraftRowsEditor } from "@/components/global-settings/user-draft-rows-editor"
+import { ClientPermissionsEditor } from "@/components/global-settings/client-permissions-editor"
+import { ClientPermissionsSummary } from "@/components/global-settings/client-permissions-summary"
+import { InternalPermissionsEditor } from "@/components/global-settings/internal-permissions-editor"
+import { InternalPermissionsSummary } from "@/components/global-settings/internal-permissions-summary"
+import {
+  createDefaultClientPermissionOverrides,
+  getClientPermissionsStepDescription,
+  sanitizeClientPermissionOverrides,
+  type ClientPermissionOverrides,
+} from "@/lib/client-rbac-matrix"
+import {
+  createDefaultPermissionOverrides,
+  getPermissionsStepDescription,
+  sanitizePermissionOverrides,
+  type InternalPermissionOverrides,
+} from "@/lib/internal-rbac-matrix"
 import {
   CLIENT_ROLE_MAP,
   DEFAULT_PHONE_COUNTRY_CODE,
@@ -54,6 +70,9 @@ import { toast } from "sonner"
 import { useAuth } from "@/contexts/auth-context"
 import { usePermissions } from "@/hooks/use-permissions"
 import { useCurrentUserProfile } from "@/hooks/use-current-user-profile"
+import { useActorRbac } from "@/hooks/use-actor-rbac"
+import { useSettingsRbac } from "@/hooks/use-settings-rbac"
+import { SettingsAccessGuard } from "@/components/global-settings/settings-access-guard"
 import { useOrganizations } from "@/hooks/use-organizations"
 import { useAppDispatch } from "@/store/hooks"
 import { clearDashboardCache } from "@/store/slices/dashboardSlice"
@@ -231,8 +250,14 @@ const roleSummary = {
   Admin: "Manage users in subscription and view credit usage.",
 }
 
-const internalSteps = ["User Information", "Role Assignment", "Review"]
-const clientSteps = ["User Information", "Access & Subscription", "Role Assignment", "Review"]
+const internalRoleSummary = {
+  Trainee: "Focused analyst access with a limited action set.",
+  "Security Analyst": "Operational access across incidents, clients, and settings.",
+  "Super Admin": "Unrestricted access to all platform capabilities.",
+} as const
+
+const internalSteps = ["User Information", "Role Assignment", "Permissions", "Review"]
+const clientSteps = ["User Information", "Access & Subscription", "Role Assignment", "Permissions", "Review"]
 
 export default function GlobalUsersPage() {
   const [activeTab, setActiveTab] = useState("client")
@@ -265,6 +290,13 @@ export default function GlobalUsersPage() {
   const { user: currentUser } = useAuth()
   const { isClient: isClientByRole } = usePermissions()
   const { profile: currentUserProfile, isLoading: profileLoading, refetch: refetchProfile } = useCurrentUserProfile()
+  const {
+    hasInternalPermission,
+    hasClientPermission,
+    isInternalUser: isInternalActor,
+    isLoading: actorRbacLoading,
+  } = useActorRbac()
+  const { canSeeUsers, isLoading: settingsRbacLoading } = useSettingsRbac()
   const { refetchOrganizations } = useOrganizations()
   const dispatch = useAppDispatch()
 
@@ -281,10 +313,20 @@ export default function GlobalUsersPage() {
     refetchProfile()
     dispatch(clearDashboardCache())
   }, [invalidateUsersCache, refetchOrganizations, refetchProfile, dispatch])
-  const canDeleteUsers = Boolean(
-    currentUser?.role &&
-      (String(currentUser.role).toLowerCase().includes("internal") || String(currentUser.role).toLowerCase().includes("admin"))
-  )
+  const canDeleteUsers = isInternalActor && hasInternalPermission("delete_users")
+  const canCreateUser = useMemo(() => {
+    if (profileLoading || actorRbacLoading) return false
+    if (isClientByRole) return hasClientPermission("invite_users")
+    if (activeTab === "internal") return hasInternalPermission("invite_users")
+    return hasInternalPermission("manage_client_users")
+  }, [
+    activeTab,
+    actorRbacLoading,
+    hasClientPermission,
+    hasInternalPermission,
+    isClientByRole,
+    profileLoading,
+  ])
   const [userToDelete, setUserToDelete] = useState<User | null>(null)
   const [deleteUserModalOpen, setDeleteUserModalOpen] = useState(false)
   const [isDeletingUser, setIsDeletingUser] = useState(false)
@@ -449,6 +491,9 @@ export default function GlobalUsersPage() {
   const [internalEmail, setInternalEmail] = useState("")
   const [internalName, setInternalName] = useState("")
   const [internalRole, setInternalRole] = useState("Security Analyst")
+  const [internalPermissionOverrides, setInternalPermissionOverrides] = useState<InternalPermissionOverrides>(
+    () => createDefaultPermissionOverrides("Security Analyst"),
+  )
   const [internalSubscription, setInternalSubscription] = useState("")
   const [internalSubscriptionId, setInternalSubscriptionId] = useState<string | number>("")
 
@@ -461,8 +506,13 @@ export default function GlobalUsersPage() {
   const phoneCountryOptions = useMemo(() => getPhoneCountryOptions(), [])
   const [clientFullName, setClientFullName] = useState("")
   const [clientRole, setClientRole] = useState("View-Only")
+  const [clientPermissionOverrides, setClientPermissionOverrides] = useState<ClientPermissionOverrides>(
+    () => createDefaultClientPermissionOverrides("View-Only"),
+  )
   const [clientDesignation, setClientDesignation] = useState("")
-  const [clientDrafts, setClientDrafts] = useState<WizardUserDraft[]>(() => [createWizardUserDraft("View-Only")])
+  const [clientDrafts, setClientDrafts] = useState<WizardUserDraft[]>(() => [
+    createWizardUserDraft("View-Only", "client"),
+  ])
   const [internalDrafts, setInternalDrafts] = useState<WizardUserDraft[]>(() => [createWizardUserDraft("Security Analyst")])
   const [clientSocials, setClientSocials] = useState([
     { id: "linkedin", label: "LinkedIn", value: "" },
@@ -577,6 +627,18 @@ export default function GlobalUsersPage() {
 
   const steps = userType === "client" ? clientSteps : internalSteps
 
+  const internalPermissionsStepDescription = useMemo(() => {
+    if (isEditMode) return getPermissionsStepDescription([internalRole])
+    if (internalDrafts.length === 0) return getPermissionsStepDescription(["Security Analyst"])
+    return getPermissionsStepDescription(internalDrafts.map((d) => d.role))
+  }, [isEditMode, internalRole, internalDrafts])
+
+  const clientPermissionsStepDescription = useMemo(() => {
+    if (isEditMode) return getClientPermissionsStepDescription([clientRole])
+    if (clientDrafts.length === 0) return getClientPermissionsStepDescription(["View-Only"])
+    return getClientPermissionsStepDescription(clientDrafts.map((d) => d.role))
+  }, [isEditMode, clientRole, clientDrafts])
+
   const resetWizard = () => {
     setUserType("")
     setStepIndex(0)
@@ -598,7 +660,9 @@ export default function GlobalUsersPage() {
     setSubscriptionOrgs([])
     setSubscriptionDomains([])
     setModuleBindings({})
-    setClientDrafts([createWizardUserDraft("View-Only")])
+    setClientDrafts([createWizardUserDraft("View-Only", "client")])
+    setClientRole("View-Only")
+    setClientPermissionOverrides(createDefaultClientPermissionOverrides("View-Only"))
     setInternalDrafts([createWizardUserDraft("Security Analyst")])
     setClientEmail("")
     setClientFullName("")
@@ -611,8 +675,39 @@ export default function GlobalUsersPage() {
     setInternalPhoneNumber("")
     setInternalPosition("")
     setInternalRole("Security Analyst")
+    setInternalPermissionOverrides(createDefaultPermissionOverrides("Security Analyst"))
     setIsBulkCreating(false)
   }
+
+  const handleInternalRoleChange = useCallback((role: string) => {
+    setInternalRole(role)
+    setInternalPermissionOverrides(createDefaultPermissionOverrides(role))
+  }, [])
+
+  const handleInternalDraftRoleChange = useCallback((draftId: string, role: string) => {
+    setInternalDrafts((prev) =>
+      prev.map((d) =>
+        d.id === draftId
+          ? { ...d, role, permissionOverrides: createDefaultPermissionOverrides(role) }
+          : d,
+      ),
+    )
+  }, [])
+
+  const handleClientRoleChange = useCallback((role: string) => {
+    setClientRole(role)
+    setClientPermissionOverrides(createDefaultClientPermissionOverrides(role))
+  }, [])
+
+  const handleClientDraftRoleChange = useCallback((draftId: string, role: string) => {
+    setClientDrafts((prev) =>
+      prev.map((d) =>
+        d.id === draftId
+          ? { ...d, role, permissionOverrides: createDefaultClientPermissionOverrides(role) }
+          : d,
+      ),
+    )
+  }, [])
 
   const buildClientSocialProfilesPayload = useCallback((): SocialProfile[] | undefined => {
     const profiles = clientSocials
@@ -867,7 +962,13 @@ export default function GlobalUsersPage() {
           setInternalPhoneNumber(internalPhone.phoneNumber)
           setInternalPosition((user.position as string) ?? '')
           const rInternal = (user.roleInternal ?? user.role) as string
-          setInternalRole(roleInternalToDisplay[rInternal] ?? (rInternal ? roleInternalToDisplay[rInternal.toLowerCase?.()] : 'Security Analyst') ?? 'Security Analyst')
+          const resolvedInternalRole =
+            roleInternalToDisplay[rInternal] ??
+            (rInternal ? roleInternalToDisplay[rInternal.toLowerCase?.()] : 'Security Analyst') ??
+            'Security Analyst'
+          setInternalRole(resolvedInternalRole)
+          const rawOverrides = user.internalPermissionOverrides as InternalPermissionOverrides | null | undefined
+          setInternalPermissionOverrides(sanitizePermissionOverrides(resolvedInternalRole, rawOverrides))
           const subBinding = bindings.find((b) => b.scopeType === 'subscription')
           if (subBinding) {
             const subId = subBinding.scopeId
@@ -896,7 +997,10 @@ export default function GlobalUsersPage() {
           setClientDesignation((user.position as string) ?? '')
           const subBinding = bindings.find((b) => b.scopeType === 'subscription')
           const roleClient = subBinding?.roleClient as string | undefined
-          setClientRole(roleClientToDisplay[roleClient ?? ''] ?? 'View-Only')
+          const resolvedClientRole = roleClientToDisplay[roleClient ?? ''] ?? 'View-Only'
+          setClientRole(resolvedClientRole)
+          const rawClientOverrides = user.clientPermissionOverrides as ClientPermissionOverrides | null | undefined
+          setClientPermissionOverrides(sanitizeClientPermissionOverrides(resolvedClientRole, rawClientOverrides))
           if (subBinding) {
             const subId = subBinding.scopeId
             const sub = subscriptions.find((s) => String(s.id) === String(subId))
@@ -1093,12 +1197,30 @@ export default function GlobalUsersPage() {
   const isDeactivatedUser = (user?: User | null) => ["deactivated", "disabled", "inactive"].includes(getUserStatusLower(user))
 
   const canManageUserRow = useCallback(
-    (user: User) =>
-      canDeleteUsers &&
-      user.id != null &&
-      !Number.isNaN(Number(user.id)) &&
-      Number(user.id) > 0,
-    [canDeleteUsers],
+    (user: User) => {
+      if (user.id == null || Number.isNaN(Number(user.id)) || Number(user.id) <= 0) {
+        return false
+      }
+      const userTypeLower = String(user.userType ?? user.type ?? "").toLowerCase()
+      const isInternalTarget = userTypeLower.includes("internal")
+      if (isInternalActor) {
+        if (isInternalTarget) {
+          return (
+            hasInternalPermission("assign_modify_roles") ||
+            hasInternalPermission("disable_deactivate_users") ||
+            hasInternalPermission("delete_users") ||
+            hasInternalPermission("invite_users")
+          )
+        }
+        return hasInternalPermission("manage_client_users")
+      }
+      return (
+        hasClientPermission("assign_modify_roles") ||
+        hasClientPermission("disable_deactivate_users") ||
+        hasClientPermission("invite_users")
+      )
+    },
+    [hasClientPermission, hasInternalPermission, isInternalActor],
   )
 
   const resendInvitationFallback = useCallback(
@@ -1477,7 +1599,11 @@ export default function GlobalUsersPage() {
           return
         }
       }
-      const roleRes = await apiClient.put(`/subscriptions/${clientSubscriptionId}/users/${editUserId}/role`, { role })
+      const permissionOverrides = sanitizeClientPermissionOverrides(clientRole, clientPermissionOverrides)
+      const roleRes = await apiClient.put(`/subscriptions/${clientSubscriptionId}/users/${editUserId}/role`, {
+        role,
+        ...(role !== "client_admin" ? { permissionOverrides } : {}),
+      })
       if (roleRes.error) {
         toast.error(roleRes.error)
         return
@@ -1514,6 +1640,7 @@ export default function GlobalUsersPage() {
     editingUser,
     clientSubscriptionId,
     clientRole,
+    clientPermissionOverrides,
     clientFullName,
     clientEmail,
     clientPhoneCountryCode,
@@ -1561,7 +1688,11 @@ export default function GlobalUsersPage() {
         toast.error(patchRes.error)
         return
       }
-      const roleRes = await apiClient.put(`/internal/users/${editUserId}/role`, { roleInternal })
+      const permissionOverrides = sanitizePermissionOverrides(internalRole, internalPermissionOverrides)
+      const roleRes = await apiClient.put(`/internal/users/${editUserId}/role`, {
+        roleInternal,
+        ...(roleInternal !== "internal_super_admin" ? { permissionOverrides } : {}),
+      })
       if (roleRes.error) {
         toast.error(roleRes.error)
         return
@@ -1583,6 +1714,7 @@ export default function GlobalUsersPage() {
     internalEmail,
     internalName,
     internalRole,
+    internalPermissionOverrides,
     internalPhoneCountryCode,
     internalPhoneNumber,
     internalPosition,
@@ -1615,6 +1747,7 @@ export default function GlobalUsersPage() {
         const { firstname, lastname } = parseFullName(row.fullName)
         const role = CLIENT_ROLE_MAP[row.role] || "client_view_only"
         const hasPhone = row.phoneCountryCode && row.phoneNumber
+        const permissionOverrides = sanitizeClientPermissionOverrides(row.role, row.permissionOverrides)
         const response = await apiClient.post(`/subscriptions/${clientSubscriptionId}/users/invite`, {
           email: row.email.trim(),
           phone: hasPhone ? `${row.phoneCountryCode} ${row.phoneNumber}`.trim() : undefined,
@@ -1625,6 +1758,7 @@ export default function GlobalUsersPage() {
           position: row.position.trim() || undefined,
           role,
           scopeBindings,
+          ...(role !== "client_admin" ? { permissionOverrides } : {}),
           ...(requestedModules.length > 0 ? { requestedModules } : {}),
           ...(frontendBaseUrl && { frontendBaseUrl }),
         })
@@ -1675,10 +1809,12 @@ export default function GlobalUsersPage() {
         const { firstname, lastname } = parseFullName(row.fullName)
         const roleInternal = INTERNAL_ROLE_MAP[row.role] || "internal_security_analyst"
         const hasPhone = row.phoneCountryCode && row.phoneNumber
+        const permissionOverrides = sanitizePermissionOverrides(row.role, row.permissionOverrides)
         const payload: {
           email: string
           roleInternal: string
           ssoOnly: boolean
+          permissionOverrides?: InternalPermissionOverrides
           firstname?: string
           lastname?: string
           position?: string
@@ -1690,6 +1826,7 @@ export default function GlobalUsersPage() {
           email: row.email.trim(),
           roleInternal,
           ssoOnly: false,
+          ...(roleInternal !== "internal_super_admin" ? { permissionOverrides } : {}),
           firstname: firstname || row.fullName.trim() || undefined,
           lastname: lastname || undefined,
           position: row.position.trim() || undefined,
@@ -1744,6 +1881,7 @@ export default function GlobalUsersPage() {
     : "Next"
 
   return (
+    <SettingsAccessGuard allowed={canSeeUsers} isLoading={settingsRbacLoading || actorRbacLoading}>
     <div className="space-y-4 sm:space-y-6 min-w-0">
       <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between sm:gap-6">
         <div className="min-w-0 flex-1 space-y-1">
@@ -1763,10 +1901,12 @@ export default function GlobalUsersPage() {
               : "Manage internal and client users, roles, and access."}
           </p>
         </div>
-        <Button size="default" className="h-9 shrink-0 px-4 sm:h-10 sm:px-5" onClick={openCreateUser}>
-          <Plus className="mr-2 h-4 w-4" />
-          Create User
-        </Button>
+        {canCreateUser ? (
+          <Button size="default" className="h-9 shrink-0 px-4 sm:h-10 sm:px-5" onClick={openCreateUser}>
+            <Plus className="mr-2 h-4 w-4" />
+            Create User
+          </Button>
+        ) : null}
       </div>
 
       {!isClientByRole && (
@@ -2051,44 +2191,62 @@ export default function GlobalUsersPage() {
 
             {userType === "internal" && stepIndex === 1 ? (
               <Card>
-                <CardHeader>
+                <CardHeader className="pb-2">
                   <CardTitle>Role Assignment</CardTitle>
-                  <p className="text-sm text-muted-foreground">Assign an internal role to each user before sending invitations.</p>
+                  <p className="text-sm text-muted-foreground">Assign an internal role to each user.</p>
                 </CardHeader>
                 <CardContent className="space-y-4">
-                  {isEditMode ? (
-                    <Select value={internalRole} onValueChange={setInternalRole}>
-                      <SelectTrigger>
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {["Trainee", "Security Analyst", "Super Admin"].map((role) => (
-                          <SelectItem key={role} value={role}>
-                            {role}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
+                  {isEditMode || internalDrafts.length === 1 ? (
+                    <div className="grid gap-3 md:grid-cols-3">
+                      {(["Trainee", "Security Analyst", "Super Admin"] as const).map((role) => {
+                        const selected = isEditMode
+                          ? internalRole === role
+                          : internalDrafts[0]?.role === role
+                        return (
+                          <button
+                            key={role}
+                            type="button"
+                            className={cn(
+                              "rounded-lg border border-border/80 p-4 text-left transition",
+                              selected ? "border-foreground bg-muted/40" : "hover:border-foreground/60",
+                            )}
+                            onClick={() => {
+                              if (isEditMode) {
+                                handleInternalRoleChange(role)
+                                return
+                              }
+                              if (internalDrafts[0]) {
+                                handleInternalDraftRoleChange(internalDrafts[0].id, role)
+                              }
+                            }}
+                          >
+                            <p className="text-sm font-semibold text-foreground">{role}</p>
+                            <p className="mt-2 text-xs text-muted-foreground">{internalRoleSummary[role]}</p>
+                          </button>
+                        )
+                      })}
+                    </div>
                   ) : (
                     internalDrafts.map((row, index) => (
-                      <div key={row.id} className="flex flex-col gap-2 rounded-lg border border-border/70 p-3 sm:flex-row sm:items-center sm:justify-between">
+                      <div
+                        key={row.id}
+                        className="flex flex-col gap-2 rounded-lg border border-border/70 p-3 sm:flex-row sm:items-center sm:justify-between"
+                      >
                         <div className="min-w-0">
-                          <p className="text-sm font-medium text-foreground">{row.fullName || `User ${index + 1}`}</p>
-                          <p className="truncate text-xs text-muted-foreground">{row.email || 'No email'}</p>
+                          <p className="text-sm font-medium text-foreground">
+                            {row.fullName || `User ${index + 1}`}
+                          </p>
+                          <p className="truncate text-xs text-muted-foreground">{row.email || "No email"}</p>
                         </div>
                         <Select
                           value={row.role}
-                          onValueChange={(value) =>
-                            setInternalDrafts((prev) =>
-                              prev.map((d) => (d.id === row.id ? { ...d, role: value } : d)),
-                            )
-                          }
+                          onValueChange={(value) => handleInternalDraftRoleChange(row.id, value)}
                         >
                           <SelectTrigger className="w-full sm:w-[220px]">
                             <SelectValue />
                           </SelectTrigger>
                           <SelectContent>
-                            {["Trainee", "Security Analyst", "Super Admin"].map((role) => (
+                            {(["Trainee", "Security Analyst", "Super Admin"] as const).map((role) => (
                               <SelectItem key={role} value={role}>
                                 {role}
                               </SelectItem>
@@ -2098,14 +2256,63 @@ export default function GlobalUsersPage() {
                       </div>
                     ))
                   )}
-                  <p className="text-xs text-muted-foreground">
-                    Roles determine access across subscriptions and products.
-                  </p>
                 </CardContent>
               </Card>
             ) : null}
 
             {userType === "internal" && stepIndex === 2 ? (
+              <Card>
+                <CardHeader className="pb-2">
+                  <CardTitle>Permissions</CardTitle>
+                  <p className="text-sm text-muted-foreground">{internalPermissionsStepDescription}</p>
+                </CardHeader>
+                <CardContent className="space-y-4">
+                  {isEditMode ? (
+                    <InternalPermissionsEditor
+                      displayRole={internalRole}
+                      overrides={internalPermissionOverrides}
+                      onChange={setInternalPermissionOverrides}
+                    />
+                  ) : internalDrafts.length === 1 ? (
+                    <InternalPermissionsEditor
+                      displayRole={internalDrafts[0].role}
+                      overrides={internalDrafts[0].permissionOverrides}
+                      onChange={(overrides) =>
+                        setInternalDrafts((prev) =>
+                          prev.map((d) =>
+                            d.id === internalDrafts[0].id ? { ...d, permissionOverrides: overrides } : d,
+                          ),
+                        )
+                      }
+                    />
+                  ) : (
+                    internalDrafts.map((row, index) => (
+                      <div key={row.id} className="space-y-3 rounded-lg border border-border/70 p-4">
+                        <div className="min-w-0 border-b border-border/60 pb-3">
+                          <p className="text-sm font-medium text-foreground">
+                            {row.fullName || `User ${index + 1}`}
+                          </p>
+                          <p className="text-xs text-muted-foreground">
+                            {row.email || "No email"} · {row.role}
+                          </p>
+                        </div>
+                        <InternalPermissionsEditor
+                          displayRole={row.role}
+                          overrides={row.permissionOverrides}
+                          onChange={(overrides) =>
+                            setInternalDrafts((prev) =>
+                              prev.map((d) => (d.id === row.id ? { ...d, permissionOverrides: overrides } : d)),
+                            )
+                          }
+                        />
+                      </div>
+                    ))
+                  )}
+                </CardContent>
+              </Card>
+            ) : null}
+
+            {userType === "internal" && stepIndex === 3 ? (
               <Card>
                 <CardHeader>
                   <CardTitle>Review & Invite</CardTitle>
@@ -2113,7 +2320,7 @@ export default function GlobalUsersPage() {
                 </CardHeader>
                 <CardContent className="space-y-3 text-sm">
                   {isEditMode ? (
-                    <div className="space-y-2 text-muted-foreground">
+                    <div className="space-y-3 text-muted-foreground">
                       <p>Name: <span className="text-foreground">{internalName || "—"}</span></p>
                       <p>Email: <span className="text-foreground">{internalEmail || "—"}</span></p>
                       <p>
@@ -2124,8 +2331,11 @@ export default function GlobalUsersPage() {
                       </p>
                       <p>Position: <span className="text-foreground">{internalPosition.trim() || "—"}</span></p>
                       <p>Role: <span className="text-foreground">{internalRole}</span></p>
-                      <p>Subscription: <span className="text-foreground">{internalSubscription || "None"}</span></p>
-                      <p>Seats: <span className="text-foreground">—</span></p>
+                      <InternalPermissionsSummary
+                        displayRole={internalRole}
+                        overrides={internalPermissionOverrides}
+                        variant="card"
+                      />
                     </div>
                   ) : (
                     <div className="overflow-x-auto rounded-lg border border-border">
@@ -2134,9 +2344,8 @@ export default function GlobalUsersPage() {
                           <TableRow>
                             <TableHead>User Name</TableHead>
                             <TableHead>Email</TableHead>
-                            <TableHead>Assigned Role</TableHead>
-                            <TableHead>Subscription Name</TableHead>
-                            <TableHead>Seats</TableHead>
+                            <TableHead>Role</TableHead>
+                            <TableHead>Access</TableHead>
                           </TableRow>
                         </TableHeader>
                         <TableBody>
@@ -2145,8 +2354,12 @@ export default function GlobalUsersPage() {
                               <TableCell className="font-medium">{row.fullName || "—"}</TableCell>
                               <TableCell>{row.email || "—"}</TableCell>
                               <TableCell>{row.role}</TableCell>
-                              <TableCell>—</TableCell>
-                              <TableCell>—</TableCell>
+                              <TableCell>
+                                <InternalPermissionsSummary
+                                  displayRole={row.role}
+                                  overrides={row.permissionOverrides}
+                                />
+                              </TableCell>
                             </TableRow>
                           ))}
                         </TableBody>
@@ -2211,6 +2424,7 @@ export default function GlobalUsersPage() {
                       onChange={setClientDrafts}
                       phoneCountryOptions={phoneCountryOptions}
                       phoneOptional
+                      audience="client"
                     />
                   )}
                   {isEditMode ? (
@@ -2491,22 +2705,33 @@ export default function GlobalUsersPage() {
                   <p className="text-sm text-muted-foreground">Assign a client role to each user.</p>
                 </CardHeader>
                 <CardContent className="space-y-4 pb-4">
-                  {isEditMode ? (
+                  {isEditMode || clientDrafts.length === 1 ? (
                     <div className="grid gap-3 md:grid-cols-3">
-                      {(["View-Only", "Custom", "Admin"] as const).map((role) => (
-                        <button
-                          key={role}
-                          type="button"
-                          className={cn(
-                            "rounded-lg border border-border/80 p-4 text-left transition",
-                            clientRole === role ? "border-foreground bg-muted/40" : "hover:border-foreground/60",
-                          )}
-                          onClick={() => setClientRole(role)}
-                        >
-                          <p className="text-sm font-semibold text-foreground">{role}</p>
-                          <p className="mt-2 text-xs text-muted-foreground">{roleSummary[role]}</p>
-                        </button>
-                      ))}
+                      {(["View-Only", "Custom", "Admin"] as const).map((role) => {
+                        const selected = isEditMode ? clientRole === role : clientDrafts[0]?.role === role
+                        return (
+                          <button
+                            key={role}
+                            type="button"
+                            className={cn(
+                              "rounded-lg border border-border/80 p-4 text-left transition",
+                              selected ? "border-foreground bg-muted/40" : "hover:border-foreground/60",
+                            )}
+                            onClick={() => {
+                              if (isEditMode) {
+                                handleClientRoleChange(role)
+                                return
+                              }
+                              if (clientDrafts[0]) {
+                                handleClientDraftRoleChange(clientDrafts[0].id, role)
+                              }
+                            }}
+                          >
+                            <p className="text-sm font-semibold text-foreground">{role}</p>
+                            <p className="mt-2 text-xs text-muted-foreground">{roleSummary[role]}</p>
+                          </button>
+                        )
+                      })}
                     </div>
                   ) : (
                     clientDrafts.map((row, index) => (
@@ -2517,11 +2742,7 @@ export default function GlobalUsersPage() {
                         </div>
                         <Select
                           value={row.role}
-                          onValueChange={(value) =>
-                            setClientDrafts((prev) =>
-                              prev.map((d) => (d.id === row.id ? { ...d, role: value } : d)),
-                            )
-                          }
+                          onValueChange={(value) => handleClientDraftRoleChange(row.id, value)}
                         >
                           <SelectTrigger className="w-full sm:w-[200px]">
                             <SelectValue />
@@ -2542,6 +2763,58 @@ export default function GlobalUsersPage() {
             ) : null}
 
             {userType === "client" && stepIndex === 3 ? (
+              <Card className="shrink-0">
+                <CardHeader className="pb-2">
+                  <CardTitle>Permissions</CardTitle>
+                  <p className="text-sm text-muted-foreground">{clientPermissionsStepDescription}</p>
+                </CardHeader>
+                <CardContent className="space-y-4 pb-4">
+                  {isEditMode ? (
+                    <ClientPermissionsEditor
+                      displayRole={clientRole}
+                      overrides={clientPermissionOverrides}
+                      onChange={setClientPermissionOverrides}
+                    />
+                  ) : clientDrafts.length === 1 ? (
+                    <ClientPermissionsEditor
+                      displayRole={clientDrafts[0].role}
+                      overrides={clientDrafts[0].permissionOverrides}
+                      onChange={(overrides) =>
+                        setClientDrafts((prev) =>
+                          prev.map((d) =>
+                            d.id === clientDrafts[0].id ? { ...d, permissionOverrides: overrides } : d,
+                          ),
+                        )
+                      }
+                    />
+                  ) : (
+                    clientDrafts.map((row, index) => (
+                      <div key={row.id} className="space-y-3 rounded-lg border border-border/70 p-4">
+                        <div className="min-w-0 border-b border-border/60 pb-3">
+                          <p className="text-sm font-medium text-foreground">
+                            {row.fullName || `User ${index + 1}`}
+                          </p>
+                          <p className="text-xs text-muted-foreground">
+                            {row.email || "No email"} · {row.role}
+                          </p>
+                        </div>
+                        <ClientPermissionsEditor
+                          displayRole={row.role}
+                          overrides={row.permissionOverrides}
+                          onChange={(overrides) =>
+                            setClientDrafts((prev) =>
+                              prev.map((d) => (d.id === row.id ? { ...d, permissionOverrides: overrides } : d)),
+                            )
+                          }
+                        />
+                      </div>
+                    ))
+                  )}
+                </CardContent>
+              </Card>
+            ) : null}
+
+            {userType === "client" && stepIndex === 4 ? (
               <Card className="min-h-0">
                 <CardHeader className="pb-2">
                   <CardTitle>Review & Invite</CardTitle>
@@ -2569,6 +2842,11 @@ export default function GlobalUsersPage() {
                             : "—"}
                         </span>
                       </p>
+                      <ClientPermissionsSummary
+                        displayRole={clientRole}
+                        overrides={clientPermissionOverrides}
+                        variant="card"
+                      />
                     </div>
                   ) : (
                     <div className="overflow-x-auto rounded-lg border border-border">
@@ -2577,9 +2855,9 @@ export default function GlobalUsersPage() {
                           <TableRow>
                             <TableHead>User Name</TableHead>
                             <TableHead>Email</TableHead>
-                            <TableHead>Assigned Role</TableHead>
-                            <TableHead>Subscription Name</TableHead>
-                            <TableHead>Seats</TableHead>
+                            <TableHead>Role</TableHead>
+                            <TableHead>Access</TableHead>
+                            <TableHead>Subscription</TableHead>
                           </TableRow>
                         </TableHeader>
                         <TableBody>
@@ -2588,12 +2866,13 @@ export default function GlobalUsersPage() {
                               <TableCell className="font-medium">{row.fullName || "—"}</TableCell>
                               <TableCell>{row.email || "—"}</TableCell>
                               <TableCell>{row.role}</TableCell>
-                              <TableCell>{clientSubscription || "—"}</TableCell>
                               <TableCell>
-                                {clientSubscriptionSeatCounts
-                                  ? `${clientSubscriptionSeatCounts.used} / ${clientSubscriptionSeatCounts.total}`
-                                  : "—"}
+                                <ClientPermissionsSummary
+                                  displayRole={row.role}
+                                  overrides={row.permissionOverrides}
+                                />
                               </TableCell>
+                              <TableCell>{clientSubscription || "—"}</TableCell>
                             </TableRow>
                           ))}
                         </TableBody>
@@ -2869,5 +3148,6 @@ export default function GlobalUsersPage() {
         error={deleteUserError}
       />
     </div>
+    </SettingsAccessGuard>
   )
 }

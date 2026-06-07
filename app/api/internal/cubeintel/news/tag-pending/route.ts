@@ -2,7 +2,7 @@ export const runtime = "nodejs"
 export const maxDuration = 60
 
 import { NextRequest, NextResponse } from "next/server"
-import { requireInternalUser } from "@/lib/auth-utils"
+import { requireInternalPermission } from "@/lib/server/internal-rbac-check"
 import {
   processNewsTaggingBatchByIds,
   processPendingNewsTaggingBatch,
@@ -24,7 +24,7 @@ async function isAuthorized(request: NextRequest): Promise<NextResponse | null> 
     return null
   }
 
-  return requireInternalUser(request)
+  return requireInternalPermission(request, ["create_edit_incidents"])
 }
 
 export async function POST(request: NextRequest) {

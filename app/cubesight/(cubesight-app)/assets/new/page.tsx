@@ -17,6 +17,7 @@ import { useOrganizations } from "@/hooks/use-organizations"
 import { useCubeSightUI } from "@/hooks/use-cubesight-ui"
 import { toast } from "sonner"
 import { apiClient } from "@/lib/api-client"
+import { CubeSightAddAssetGuard } from "@/components/cubesight/cubesight-permission-guard"
 
 type AssetType =
   | "domains"
@@ -47,7 +48,7 @@ const assetTypes: { id: AssetType; label: string }[] = [
   { id: "social", label: "Social Media" },
 ]
 
-export default function NewAssetPage() {
+function NewAssetForm() {
   const router = useRouter()
   const { selectedOrganization, selectedOrganizationId, organizations } = useOrganizations()
   const { selectedOrganizations: selectedOrgIds } = useCubeSightUI()
@@ -1213,5 +1214,13 @@ export default function NewAssetPage() {
         </div>
       </form>
     </div>
+  )
+}
+
+export default function NewAssetPage() {
+  return (
+    <CubeSightAddAssetGuard>
+      <NewAssetForm />
+    </CubeSightAddAssetGuard>
   )
 }

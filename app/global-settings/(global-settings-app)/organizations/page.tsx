@@ -21,6 +21,8 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Textarea } from "@/components/ui/textarea"
 import { useAuth } from "@/contexts/auth-context"
 import { usePermissions } from "@/hooks/use-permissions"
+import { useSettingsRbac } from "@/hooks/use-settings-rbac"
+import { SettingsAccessGuard } from "@/components/global-settings/settings-access-guard"
 import { useCurrentUserProfile } from "@/hooks/use-current-user-profile"
 import { useOrganizations } from "@/hooks/use-organizations"
 import { useAppDispatch } from "@/store/hooks"
@@ -76,6 +78,7 @@ export default function GlobalOrganizationsPage() {
   const router = useRouter()
   const { user: authUser } = useAuth()
   const { canCreateOrganization, canDeleteOrganization, isClient: isClientByRole } = usePermissions()
+  const { canSeeOrganizations, isLoading: settingsRbacLoading } = useSettingsRbac()
   const { profile: currentUserProfile, isLoading: profileLoading } = useCurrentUserProfile()
   const { refetchOrganizations } = useOrganizations()
   const dispatch = useAppDispatch()
@@ -375,6 +378,7 @@ export default function GlobalOrganizationsPage() {
   }
 
   return (
+    <SettingsAccessGuard allowed={canSeeOrganizations} isLoading={settingsRbacLoading}>
     <div className="space-y-4 sm:space-y-6 min-w-0">
       <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between sm:gap-6">
         <div className="min-w-0 flex-1 space-y-1">
@@ -713,5 +717,6 @@ export default function GlobalOrganizationsPage() {
         error={deleteError}
       />
     </div>
+    </SettingsAccessGuard>
   )
 }

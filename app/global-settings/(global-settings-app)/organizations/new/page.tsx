@@ -11,6 +11,8 @@ import { apiClient } from "@/lib/api-client"
 import { toast } from "sonner"
 import { useAuth } from "@/contexts/auth-context"
 import { usePermissions } from "@/hooks/use-permissions"
+import { useSettingsRbac } from "@/hooks/use-settings-rbac"
+import { SettingsAccessGuard } from "@/components/global-settings/settings-access-guard"
 import { useOrganizations } from "@/hooks/use-organizations"
 import { useAppDispatch } from "@/store/hooks"
 import { clearDashboardCache } from "@/store/slices/dashboardSlice"
@@ -26,15 +28,11 @@ export default function NewOrganizationPage() {
   const router = useRouter()
   const { user } = useAuth()
   const { canCreateOrganization } = usePermissions()
+  const { canSeeOrganizations, isLoading: settingsRbacLoading } = useSettingsRbac()
   const { refetchOrganizations } = useOrganizations()
   const dispatch = useAppDispatch()
   const [isLoading, setIsLoading] = useState(false)
 
-  useEffect(() => {
-    if (!canCreateOrganization) {
-      router.replace("/global-settings/organizations")
-    }
-  }, [canCreateOrganization, router])
   const [logoUrl, setLogoUrl] = useState<string | null>(null)
   const [formData, setFormData] = useState({
     brandName: "",
@@ -44,10 +42,6 @@ export default function NewOrganizationPage() {
     regions: [] as string[],
     subRegions: [] as string[],
   })
-
-  if (!canCreateOrganization) {
-    return null
-  }
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -101,6 +95,11 @@ export default function NewOrganizationPage() {
   }
 
   return (
+    <SettingsAccessGuard
+      allowed={canSeeOrganizations && canCreateOrganization}
+      isLoading={settingsRbacLoading}
+      redirectTo="/global-settings/organizations"
+    >
     <div className="space-y-6">
       <div className="min-w-0 space-y-1">
         <div className="flex items-start gap-2.5 sm:gap-3">
@@ -240,5 +239,6 @@ export default function NewOrganizationPage() {
         </div>
       </form>
     </div>
+    </SettingsAccessGuard>
   )
 }

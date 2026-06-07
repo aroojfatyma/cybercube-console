@@ -65,6 +65,7 @@ import {
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { useCubeVisionUI } from "@/hooks/use-cubevision-ui"
+import { useCubeVisionRbac } from "@/hooks/use-cubevision-rbac"
 import {
   type BrandIncident,
   type BrandIncidentSeverity as IncidentSeverity,
@@ -345,7 +346,6 @@ export default function CubeVisionBrandPage() {
   const [page, setPage] = useState(1)
   const [selectedIncidentIds, setSelectedIncidentIds] = useState<string[]>([])
   const [selectedIncident, setSelectedIncident] = useState<BrandIncident | null>(null)
-  const [profileUserType, setProfileUserType] = useState<string | null>(null)
   const [isDescriptionExpanded, setIsDescriptionExpanded] = useState(false)
   const [isTagsExpanded, setIsTagsExpanded] = useState(false)
   const [activeScreenshot, setActiveScreenshot] = useState("")
@@ -438,18 +438,7 @@ export default function CubeVisionBrandPage() {
     }
   }, [syncIncidentsTableThumb])
 
-  useEffect(() => {
-    let cancelled = false
-
-    apiClient.get<{ userType?: string }>("/auth/profile").then((response) => {
-      if (cancelled || response.error) return
-      setProfileUserType((response.data as { userType?: string })?.userType ?? null)
-    })
-
-    return () => {
-      cancelled = true
-    }
-  }, [])
+  const { canChangeBrandIncidentStatus } = useCubeVisionRbac()
 
   useEffect(() => {
     let cancelled = false
@@ -471,7 +460,6 @@ export default function CubeVisionBrandPage() {
     }
   }, [])
 
-  const isInternalUser = profileUserType != null && String(profileUserType).toLowerCase() === "internal"
   const tagDescriptionByName = useMemo(() => {
     const map = new Map<string, string>()
     tagInventory.forEach((tag) => {
@@ -2343,7 +2331,7 @@ export default function CubeVisionBrandPage() {
                         ? "Takedown Requested"
                         : "Request Takedown"}
                   </Button>
-                  {isInternalUser && !isClosedStatus(selectedIncident.rawStatus) ? (
+                  {canChangeBrandIncidentStatus && !isClosedStatus(selectedIncident.rawStatus) ? (
                     <Button
                       variant="outline"
                       className="border-red-500/60 bg-red-500/10 text-red-700 hover:bg-red-500/20 hover:text-red-800 dark:text-red-300 dark:hover:bg-red-500/20 dark:hover:text-red-200"
@@ -2386,7 +2374,7 @@ export default function CubeVisionBrandPage() {
                       </a>
                     </Button>
                   ) : null}
-                  {isInternalUser && isClosedStatus(selectedIncident.rawStatus) ? (
+                  {canChangeBrandIncidentStatus && isClosedStatus(selectedIncident.rawStatus) ? (
                     <Button
                       variant="outline"
                       className="border-emerald-500/60 bg-emerald-500/10 text-emerald-700 hover:bg-emerald-500/20 hover:text-emerald-800 dark:text-emerald-300 dark:hover:bg-emerald-500/20 dark:hover:text-emerald-200"

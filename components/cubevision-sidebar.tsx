@@ -21,7 +21,7 @@ import { Button } from "@/components/ui/button"
 import { cn } from "@/lib/utils"
 import { useSidebarState } from "@/hooks/use-sidebar-state"
 import { useAuth } from "@/contexts/auth-context"
-import { usePermissions } from "@/hooks/use-permissions"
+import { usePlatformRbac } from "@/hooks/use-platform-rbac"
 
 function getUserInitials(user: any | null): string {
   if (!user) return "U"
@@ -74,7 +74,7 @@ export function CubeVisionSidebar() {
   const { open, toggle } = useSidebarState()
   const { user } = useAuth()
   const { theme } = useTheme()
-  const { isInternal } = usePermissions()
+  const { canViewCubeVision, isInternalUser } = usePlatformRbac()
 
   const userInitials = useMemo(() => getUserInitials(user), [user])
   const userDisplayName = useMemo(() => {
@@ -135,7 +135,11 @@ export function CubeVisionSidebar() {
 
       <nav className="flex-1 space-y-6 overflow-y-auto p-4 scrollbar-no-arrows">
         {navGroups.map((group) => {
-          const visibleItems = group.items.filter((item) => !("internalOnly" in item) || !item.internalOnly || isInternal)
+          const visibleItems = group.items.filter(
+            (item) =>
+              canViewCubeVision &&
+              (!("internalOnly" in item) || !item.internalOnly || isInternalUser),
+          )
           if (visibleItems.length === 0) return null
 
           return (

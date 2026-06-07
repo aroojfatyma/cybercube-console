@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server"
 import { API_CONFIG } from "@/lib/api-config"
 import { getAuthTokenFromRequest } from "@/lib/auth-utils"
 import { safeFetch } from "@/lib/api-utils"
+import { requireScanRoutePermission } from "@/lib/server/scans-route-rbac"
 
 /**
  * Proxy POST /api/scans/run-by-targets to the external scans API.
@@ -10,6 +11,9 @@ import { safeFetch } from "@/lib/api-utils"
  * With Bearer auth, consumes one issues_rescan credit for the organization’s EASM subscription (drp-be).
  */
 export async function POST(request: NextRequest) {
+  const denied = await requireScanRoutePermission(request, "CubeSight", "Issues", "Re-scan issues")
+  if (denied) return denied
+
   const base = (API_CONFIG as { scansApiBaseURL?: string }).scansApiBaseURL
   const url = `${base?.replace(/\/$/, "")}/scans/run-by-targets`
   if (!url) {

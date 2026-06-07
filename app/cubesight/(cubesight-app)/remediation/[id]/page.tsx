@@ -16,7 +16,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Separator } from "@/components/ui/separator"
 import { Textarea } from "@/components/ui/textarea"
 import { DeleteConfirmationModal } from "@/components/shared/delete-confirmation-modal"
-import { usePermissions } from "@/hooks/use-permissions"
+import { useCubeSightRbac } from "@/hooks/use-cubesight-rbac"
 import { apiClient } from "@/lib/api-client"
 import { extractCveLabelsFromFinding } from "@/lib/cubesight-finding-cve"
 
@@ -335,7 +335,11 @@ function normalizeComment(raw: Record<string, unknown>): WorkflowComment | null 
 export default function RemediationDetailPage() {
   const params = useParams<{ id: string }>()
   const router = useRouter()
-  const { isInternal } = usePermissions()
+  const {
+    isInternalActor,
+    canEditRemediation,
+    canUpdateRemediationStatus,
+  } = useCubeSightRbac()
   const workflowId = Number(params?.id)
   const [details, setDetails] = useState<WorkflowDetails | null>(null)
   const [loading, setLoading] = useState(false)
@@ -368,7 +372,7 @@ export default function RemediationDetailPage() {
       let normalized = normalizeDetails(payload)
 
       if (normalized.organization_numeric_id && needsLinkedIssueHydration(normalized)) {
-        const findings = await loadScanFindings(normalized.organization_numeric_id, isInternal)
+        const findings = await loadScanFindings(normalized.organization_numeric_id, isInternalActor)
         normalized = mergeLinkedIssueDetails(normalized, findings)
       }
 
@@ -379,13 +383,14 @@ export default function RemediationDetailPage() {
     } finally {
       setLoading(false)
     }
-  }, [workflowId, isInternal])
+  }, [workflowId, isInternalActor])
 
   useEffect(() => {
     loadDetails()
   }, [loadDetails])
 
   const updateStatus = async (status: WorkflowStatus) => {
+    if (!canUpdateRemediationStatus) return
     if (!details || status === details.status) return
     const previous = details.status
     setDetails({ ...details, status })
@@ -404,7 +409,7 @@ export default function RemediationDetailPage() {
   }
 
   const toggleTask = async (task: WorkflowTask) => {
-    if (!details) return
+    if (!canEditRemediation || !details) return
     const optimisticTasks = details.tasks.map((item) =>
       item.id === task.id ? { ...item, is_completed: !task.is_completed } : item
     )
@@ -439,7 +444,7 @@ export default function RemediationDetailPage() {
   }
 
   const addComment = async () => {
-    if (!comment.trim()) return
+    if (!canEditRemediation || !comment.trim()) return
     const nextCommentText = comment.trim()
     setPostingComment(true)
     try {
@@ -613,7 +618,8 @@ export default function RemediationDetailPage() {
                             key={task.id}
                             type="button"
                             onClick={() => toggleTask(task)}
-                            className="flex w-full items-center gap-3 rounded-lg border border-border p-3 text-left transition-colors hover:bg-accent"
+                            disabled={!canEditRemediation}
+                            className="flex w-full items-center gap-3 rounded-lg border border-border p-3 text-left transition-colors hover:bg-accent disabled:cursor-not-allowed disabled:opacity-60"
                           >
                             <CheckCircle2
                               className={`h-5 w-5 ${
@@ -667,24 +673,28 @@ export default function RemediationDetailPage() {
                     {details.comments.length === 0 && (
                       <p className="text-sm text-muted-foreground">No comments yet.</p>
                     )}
-                    <Separator />
-                    <div className="space-y-2">
-                      <Textarea
-                        placeholder="Add a comment..."
-                        rows={3}
-                        maxLength={4000}
-                        value={comment}
-                        onChange={(event) => setComment(event.target.value)}
-                      />
-                      <Button className="w-full" onClick={addComment} disabled={postingComment}>
-                        {postingComment ? (
-                          <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                        ) : (
-                          <Send className="mr-2 h-4 w-4" />
-                        )}
-                        Post Comment
-                      </Button>
-                    </div>
+                    {canEditRemediation && (
+                      <>
+                        <Separator />
+                        <div className="space-y-2">
+                          <Textarea
+                            placeholder="Add a comment..."
+                            rows={3}
+                            maxLength={4000}
+                            value={comment}
+                            onChange={(event) => setComment(event.target.value)}
+                          />
+                          <Button className="w-full" onClick={addComment} disabled={postingComment}>
+                            {postingComment ? (
+                              <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                            ) : (
+                              <Send className="mr-2 h-4 w-4" />
+                            )}
+                            Post Comment
+                          </Button>
+                        </div>
+                      </>
+                    )}
                   </CardContent>
                 </Card>
               </div>
@@ -694,16 +704,18 @@ export default function RemediationDetailPage() {
                   <CardHeader>
                     <div className="flex items-center justify-between">
                       <CardTitle className="text-base">Details</CardTitle>
-                      <Button
-                        variant="outline"
-                        size="icon"
-                        className="border-destructive/40 text-destructive hover:bg-destructive/10 hover:text-destructive"
-                        onClick={() => setIsDeleteOpen(true)}
-                        disabled={deleting || loading}
-                        aria-label="Delete workflow"
-                      >
-                        {deleting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Trash2 className="h-4 w-4" />}
-                      </Button>
+                      {canEditRemediation && (
+                        <Button
+                          variant="outline"
+                          size="icon"
+                          className="border-destructive/40 text-destructive hover:bg-destructive/10 hover:text-destructive"
+                          onClick={() => setIsDeleteOpen(true)}
+                          disabled={deleting || loading}
+                          aria-label="Delete workflow"
+                        >
+                          {deleting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Trash2 className="h-4 w-4" />}
+                        </Button>
+                      )}
                     </div>
                   </CardHeader>
                   <CardContent className="space-y-3">
@@ -751,7 +763,7 @@ export default function RemediationDetailPage() {
                       <Select
                         value={details.status}
                         onValueChange={(value) => updateStatus(value as WorkflowStatus)}
-                        disabled={updatingStatus}
+                        disabled={updatingStatus || !canUpdateRemediationStatus}
                       >
                         <SelectTrigger>
                           <SelectValue />

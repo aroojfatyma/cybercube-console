@@ -9,7 +9,7 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
-import { InternalOnlyGuard } from "@/components/internal-only-guard"
+import { CubeSightCreateIssueGuard } from "@/components/cubesight/cubesight-permission-guard"
 import { useOrganizations } from "@/hooks/use-organizations"
 import { useCubeSightUI } from "@/hooks/use-cubesight-ui"
 import { useAssets, type AssetType } from "@/hooks/use-assets"
@@ -832,8 +832,8 @@ function NewIssueForm() {
 
 export default function NewIssuePage() {
   return (
-    <InternalOnlyGuard redirectTo="/cubesight/findings">
+    <CubeSightCreateIssueGuard redirectTo="/cubesight/findings">
       <NewIssueForm />
-    </InternalOnlyGuard>
+    </CubeSightCreateIssueGuard>
   )
 }

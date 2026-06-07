@@ -7,6 +7,19 @@ export interface CurrentUserProfile {
   id: number
   userType?: string
   subscriptionId?: number
+  role?: string | null
+  roleInternal?: string | null
+  roleClient?: string | null
+  isInternal?: boolean
+  isClient?: boolean
+  isSuperAdmin?: boolean
+  isAdmin?: boolean
+  isViewOnly?: boolean
+  isCustom?: boolean
+  internalPermissionOverrides?: Record<string, boolean> | null
+  clientPermissionOverrides?: Record<string, boolean> | null
+  internalPermissions?: string[]
+  clientPermissions?: string[]
   firstname?: string
   lastname?: string
   username?: string

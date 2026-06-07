@@ -7,31 +7,33 @@ import { CubeIntelSidebar } from "@/components/cubeintel-sidebar"
 import { CubeIntelTopHeader } from "@/components/cubeintel-top-header"
 import { useAuth } from "@/contexts/auth-context"
 import { useSubscriptionModuleAccess, hasPlatformAccess } from "@/hooks/use-subscription-module-access"
-import { usePermissions } from "@/hooks/use-permissions"
+import { usePlatformRbac } from "@/hooks/use-platform-rbac"
+import { useActorRbac } from "@/hooks/use-actor-rbac"
 
 export default function CubeIntelClientLayout({ children }: { children: React.ReactNode }) {
   const router = useRouter()
   const pathname = usePathname()
   const { isAuthenticated, isLoading: authLoading } = useAuth()
-  const { isInternal } = usePermissions()
+  const { isLoading: rbacLoading } = useActorRbac()
+  const { canViewCubeIntel } = usePlatformRbac()
   const { allowedByProduct, isLoading: accessLoading } = useSubscriptionModuleAccess()
 
   const isNewsRoute = typeof pathname === "string" && pathname.startsWith("/cubeintel/news")
 
-  // Redirect only for client users without CubeIntel access; internal users can access all.
+  const hasCubeIntelAccess =
+    canViewCubeIntel && hasPlatformAccess(allowedByProduct, "CUBEINTEL")
+
   // Skip redirect for news routes so feed and article pages can load without subscription gate.
   useEffect(() => {
-    if (isNewsRoute || authLoading || accessLoading || !isAuthenticated || isInternal) return
-    if (!hasPlatformAccess(allowedByProduct, "CUBEINTEL")) {
+    if (isNewsRoute || authLoading || accessLoading || rbacLoading || !isAuthenticated) return
+    if (!hasCubeIntelAccess) {
       router.replace("/")
     }
-  }, [isNewsRoute, isAuthenticated, authLoading, accessLoading, isInternal, allowedByProduct, router])
+  }, [isNewsRoute, isAuthenticated, authLoading, accessLoading, rbacLoading, hasCubeIntelAccess, router])
 
-  // Don't block rendering on subscription/access for news (list or [id]) so they load immediately.
   const blockRender =
     !isNewsRoute &&
-    !isInternal &&
-    (accessLoading || (isAuthenticated && !hasPlatformAccess(allowedByProduct, "CUBEINTEL")))
+    (accessLoading || rbacLoading || (isAuthenticated && !hasCubeIntelAccess))
 
   if (blockRender) {
     return null
