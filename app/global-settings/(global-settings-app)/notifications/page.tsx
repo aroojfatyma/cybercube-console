@@ -4,6 +4,16 @@ import Link from "next/link"
 import { useMemo, useState, useEffect, useCallback, useRef } from "react"
 import { useSearchParams } from "next/navigation"
 import { toast } from "sonner"
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
@@ -21,8 +31,36 @@ import {
 } from "@/components/ui/table"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { cn, fetchWithAuth } from "@/lib/utils"
-import { Bell, BellRing, Mail, Shield, Database, User, ListChecks, Loader2, Trash2, CheckCheck, Newspaper } from "lucide-react"
+import {
+  Bell,
+  BellRing,
+  Check,
+  Globe,
+  Mail,
+  Shield,
+  Database,
+  ListChecks,
+  Loader2,
+  Trash2,
+  CheckCheck,
+  Newspaper,
+  Plus,
+} from "lucide-react"
+import { OrganizationAvatar } from "@/components/organization/organization-avatar"
+import { NotificationRuleActions } from "@/components/notification/notification-rule-actions"
+import { NotificationRuleDeliveryCell } from "@/components/notification/notification-rule-delivery-cell"
+import { NotificationPlatformBadge } from "@/components/notification/notification-platform-badge"
+import { NotificationRuleCubeIntelConditions } from "@/components/notification/notification-rule-cubeintel-conditions"
+import { formatCubeIntelConditions } from "@/lib/notification-cubeintel-conditions"
+import { NotificationRuleEventsCell } from "@/components/notification/notification-rule-events-cell"
+import { NotificationRuleOrgsCell } from "@/components/notification/notification-rule-orgs-cell"
 import { usePermissions } from "@/hooks/use-permissions"
+import { useOrganizations } from "@/hooks/use-organizations"
+import {
+  buildNotificationRulePayload,
+  snapshotFromNotificationRule,
+} from "@/lib/notification-rule-builder"
+import type { NotificationRuleOrgRef } from "@/lib/notification-rule-orgs"
 import { useNotificationRules } from "@/hooks/use-notification-rules"
 import { useNotificationCatalog } from "@/hooks/use-notification-catalog"
 import { useNotificationMeOrganizations } from "@/hooks/use-notification-me-organizations"
@@ -32,15 +70,15 @@ import {
   DELIVERY_METHODS,
   ALL_ORGANIZATIONS_VALUE,
   PLATFORM_TO_LABEL,
-  LABEL_TO_PLATFORM,
-  CHANNEL_TO_BACKEND,
   BACKEND_TO_CHANNEL,
   type CubeIntelNotificationConditions,
   type NotificationPlatform,
   type DeliveryMethod,
   type NotificationEventOption,
+  type NotificationRuleApi,
 } from "@/types/notification-center"
 import { getMessageForNotification, getNotificationSubjectTitle } from "@/lib/notification-message"
+import { groupNotificationsByDate } from "@/lib/notification-inbox-groups"
 import { resolveNotificationHref } from "@/lib/notification-link"
 
 const STEPS = [
@@ -65,23 +103,6 @@ function parseCubeIntelTerms(value: string): string[] {
   )
 }
 
-function formatCubeIntelConditions(conditions?: CubeIntelNotificationConditions): string | null {
-  if (!conditions) return null
-  const parts: string[] = []
-  const adversaryCountries = conditions.adversaryClaim?.countries ?? conditions.countries ?? conditions.country
-  const adversaryIndustries = conditions.adversaryClaim?.industries ?? conditions.industries ?? conditions.industry
-  const adversaryRegions = conditions.adversaryClaim?.regions ?? conditions.regions ?? conditions.region
-  const adversaryTextTerms = conditions.adversaryClaim?.textTerms ?? conditions.textTerms ?? conditions.terms
-  const newsTextTerms = conditions.news?.textTerms
-
-  if (adversaryCountries?.length) parts.push(`Adversary countries: ${adversaryCountries.join(", ")}`)
-  if (adversaryIndustries?.length) parts.push(`Adversary industries: ${adversaryIndustries.join(", ")}`)
-  if (adversaryRegions?.length) parts.push(`Adversary regions: ${adversaryRegions.join(", ")}`)
-  if (adversaryTextTerms?.length) parts.push(`Adversary text terms: ${adversaryTextTerms.join(", ")}`)
-  if (newsTextTerms?.length) parts.push(`News text terms: ${newsTextTerms.join(", ")}`)
-  return parts.length ? parts.join(" | ") : null
-}
-
 function ruleDisplayName(rule: { platform: string; events: string[] }, eventLabels: Map<string, string>): string {
   const platformLabel = PLATFORM_TO_LABEL[rule.platform] ?? rule.platform
   const firstLabel = rule.events[0] ? (eventLabels.get(rule.events[0]) ?? rule.events[0]) : "Events"
@@ -96,10 +117,12 @@ export default function GlobalNotificationsPage() {
     loading: rulesLoading,
     error: rulesError,
     createRule,
+    updateRule,
     deleteRule,
     toggleRule,
   } = useNotificationRules()
   const { organizations: meOrgs, loading: orgsLoading } = useNotificationMeOrganizations()
+  const { organizations: orgCatalogList } = useOrganizations()
   const { events: eventsForPlatform, loading: catalogLoadingCubeX } = useNotificationCatalog("CubeX", isInternal)
   const { events: eventsCubeSight, loading: catalogLoadingCubeSight } = useNotificationCatalog("CubeSight", isInternal)
   const { events: eventsCubeIntel, loading: catalogLoadingCubeIntel } = useNotificationCatalog("CubeIntel", isInternal)
@@ -112,10 +135,15 @@ export default function GlobalNotificationsPage() {
   const [stepIndex, setStepIndex] = useState(0)
   const [platform, setPlatform] = useState<NotificationPlatform>("CubeX")
   const showOrganizationScopeStep = platform !== "CubeIntel"
-  const visibleStepIndexes = useMemo(
-    () => (showOrganizationScopeStep ? [0, 1, 2, 3, 4] : [0, 2, 3, 4]),
-    [showOrganizationScopeStep]
-  )
+  const [editingRuleId, setEditingRuleId] = useState<string | null>(null)
+  const [editingRuleEnabled, setEditingRuleEnabled] = useState(true)
+  const [rulePendingDelete, setRulePendingDelete] = useState<NotificationRuleApi | null>(null)
+  const isEditingRule = editingRuleId != null
+  const visibleStepIndexes = useMemo(() => {
+    const createSteps = showOrganizationScopeStep ? [0, 1, 2, 3, 4] : [0, 2, 3, 4]
+    if (!isEditingRule) return createSteps
+    return createSteps.filter((step) => step !== 0)
+  }, [showOrganizationScopeStep, isEditingRule])
 
   const eventsByPlatform = useMemo(
     () => ({ CubeX: eventsForPlatform, CubeSight: eventsCubeSight, CubeIntel: eventsCubeIntel }),
@@ -159,6 +187,7 @@ export default function GlobalNotificationsPage() {
   const [togglingId, setTogglingId] = useState<string | null>(null)
   const [deletingId, setDeletingId] = useState<string | null>(null)
   const cubeIntelFiltersFetchingRef = useRef(false)
+  const ruleBuilderRef = useRef<HTMLDivElement>(null)
 
   const {
     total: inboxTotal,
@@ -170,6 +199,7 @@ export default function GlobalNotificationsPage() {
   } = useNotificationInbox({ limit: 50 })
   const inboxItems = useAppSelector((s) => s.notifications?.items ?? [])
   const inboxUnread = useAppSelector((s) => s.notifications?.unreadCount ?? 0)
+  const inboxGroups = useMemo(() => groupNotificationsByDate(inboxItems), [inboxItems])
 
   const eventsForCurrentPlatform = eventsByPlatform[platform] ?? []
   const cubeIntelAdversaryTerms = useMemo(
@@ -316,14 +346,52 @@ export default function GlobalNotificationsPage() {
     for (const o of meOrgs) m.set(o.id, o.brandName)
     return m
   }, [meOrgs])
+
+  const notificationOrgCatalog = useMemo((): NotificationRuleOrgRef[] => {
+    const byId = new Map<number, NotificationRuleOrgRef>()
+    for (const org of orgCatalogList) {
+      const numericId = org.numericId ?? Number(org.id)
+      if (!Number.isFinite(numericId)) continue
+      byId.set(numericId, {
+        id: numericId,
+        brandName: org.name,
+        name: org.name,
+        logoUrl: org.logoUrl,
+      })
+    }
+    for (const org of meOrgs) {
+      if (byId.has(org.id)) continue
+      byId.set(org.id, { id: org.id, brandName: org.brandName, name: org.brandName })
+    }
+    return Array.from(byId.values())
+  }, [orgCatalogList, meOrgs])
+
   const orgOptions = useMemo(() => {
-    const list = meOrgs.map((o) => ({ id: String(o.id), name: o.brandName }))
-    if (isInternal) return [{ id: ALL_ORGANIZATIONS_VALUE, name: "All Organizations" }, ...list]
+    const catalogById = new Map(notificationOrgCatalog.map((org) => [String(org.id), org]))
+    const list = meOrgs.map((o) => {
+      const catalog = catalogById.get(String(o.id))
+      return {
+        id: String(o.id),
+        name: o.brandName,
+        organization: catalog ?? { id: o.id, brandName: o.brandName, name: o.brandName },
+      }
+    })
+    if (isInternal) {
+      return [{ id: ALL_ORGANIZATIONS_VALUE, name: "All Organizations", isAll: true as const }, ...list]
+    }
     return list
-  }, [isInternal, meOrgs])
+  }, [isInternal, meOrgs, notificationOrgCatalog])
 
   const effectiveOrgScope =
     isInternal && organizationScope.length === 0 ? [ALL_ORGANIZATIONS_VALUE] : organizationScope
+
+  const selectedOrgScopeCount = useMemo(() => {
+    if (effectiveOrgScope.includes(ALL_ORGANIZATIONS_VALUE)) {
+      return meOrgs.length
+    }
+    return effectiveOrgScope.length
+  }, [effectiveOrgScope, meOrgs.length])
+
   const currentVisibleStepNumber = Math.max(visibleStepIndexes.indexOf(stepIndex), 0) + 1
   const lastVisibleStepIndex = visibleStepIndexes[visibleStepIndexes.length - 1] ?? 4
 
@@ -341,6 +409,8 @@ export default function GlobalNotificationsPage() {
     return m
   }, [eventsByPlatform])
 
+  const accessibleOrgIds = useMemo(() => meOrgs.map((o) => o.id), [meOrgs])
+
   const scopeLabel = useMemo(() => {
     if (effectiveOrgScope.includes(ALL_ORGANIZATIONS_VALUE)) return "All Organizations"
     const names = effectiveOrgScope
@@ -356,7 +426,10 @@ export default function GlobalNotificationsPage() {
   )
 
   const resetRuleBuilder = () => {
+    setEditingRuleId(null)
+    setEditingRuleEnabled(true)
     setStepIndex(0)
+    setPlatform("CubeX")
     setSelectedEventIds({})
     setOrganizationScope(isInternal ? [ALL_ORGANIZATIONS_VALUE] : [])
     setDeliveryMethods({ "In-App": true, Email: true })
@@ -364,6 +437,19 @@ export default function GlobalNotificationsPage() {
     setCubeIntelAdversaryTermsInput("")
     setCubeIntelNewsTermsInput("")
   }
+
+  const applyRuleToBuilder = useCallback((rule: NotificationRuleApi) => {
+    const snapshot = snapshotFromNotificationRule(rule)
+    setPlatform(snapshot.platform)
+    setSelectedEventIds(snapshot.selectedEventIds)
+    setOrganizationScope(snapshot.organizationScope)
+    setDeliveryMethods(snapshot.deliveryMethods)
+    setCubeIntelAdversaryConditions(snapshot.cubeIntelAdversaryConditions)
+    setCubeIntelAdversaryTermsInput(snapshot.cubeIntelAdversaryTermsInput)
+    setCubeIntelNewsTermsInput(snapshot.cubeIntelNewsTermsInput)
+    setEditingRuleEnabled(snapshot.isEnabled)
+    setEditingRuleId(rule.id)
+  }, [])
 
   useEffect(() => {
     if (!showOrganizationScopeStep && stepIndex === 1) {
@@ -382,25 +468,23 @@ export default function GlobalNotificationsPage() {
       return
     }
     setSaving(true)
-    const isAllOrgs = requiresOrgScope && effectiveOrgScope.includes(ALL_ORGANIZATIONS_VALUE)
-    const orgIds =
-      requiresOrgScope && !isAllOrgs
-        ? effectiveOrgScope.map((id) => Number(id)).filter((n) => !Number.isNaN(n))
-        : undefined
-    const err = await createRule({
-      platform: LABEL_TO_PLATFORM[platform],
-      ...(requiresOrgScope ? { orgScopeType: isAllOrgs ? "ALL" : "SELECTED", orgIds } : {}),
-      events: eventKeys,
-      channels: DELIVERY_METHODS.filter((d) => deliveryMethods[d.id]).map((d) => CHANNEL_TO_BACKEND[d.id]),
+    const payload = buildNotificationRulePayload({
+      platform,
+      eventKeys,
+      organizationScope: effectiveOrgScope,
+      deliveryMethods,
       cubeIntelConditions: platform === "CubeIntel" ? normalizedCubeIntelConditions : undefined,
-      isEnabled: true,
+      isEnabled: isEditingRule ? editingRuleEnabled : true,
     })
+    const err = isEditingRule && editingRuleId
+      ? await updateRule(editingRuleId, payload)
+      : await createRule(payload)
     setSaving(false)
     if (err.error) {
       toast.error(err.error)
       return
     }
-    toast.success("Rule created")
+    toast.success(isEditingRule ? "Rule updated" : "Rule created")
     resetRuleBuilder()
   }
 
@@ -415,27 +499,67 @@ export default function GlobalNotificationsPage() {
     setDeletingId(id)
     const err = await deleteRule(id)
     setDeletingId(null)
-    if (err.error) toast.error(err.error)
-    else toast.success("Rule deleted")
+    if (err.error) {
+      toast.error(err.error)
+      return
+    }
+    if (editingRuleId === id) resetRuleBuilder()
+    toast.success("Rule deleted")
+  }
+
+  const confirmDeleteRule = async () => {
+    if (!rulePendingDelete) return
+    await handleDelete(rulePendingDelete.id)
+    setRulePendingDelete(null)
+  }
+
+  const scrollToRuleBuilder = useCallback(() => {
+    ruleBuilderRef.current?.scrollIntoView({ behavior: "smooth", block: "start" })
+  }, [])
+
+  const openRuleBuilder = () => {
+    resetRuleBuilder()
+    setStepIndex(0)
+    setActiveTab("settings")
+    window.setTimeout(scrollToRuleBuilder, 50)
+  }
+
+  const openRuleEditor = (rule: NotificationRuleApi) => {
+    applyRuleToBuilder(rule)
+    setActiveTab("settings")
+    setStepIndex(rule.platform === "CUBEINTEL" ? 2 : 1)
+    window.setTimeout(scrollToRuleBuilder, 50)
   }
 
   return (
-    <div className="mx-auto w-full max-w-[1400px] space-y-8">
-      <header className="space-y-1">
-        <div className="flex items-center gap-3">
-          <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-primary/10 text-primary">
-            <Bell className="h-6 w-6" />
+    <div className="space-y-4 sm:space-y-6 min-w-0">
+      <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between sm:gap-6">
+        <div className="min-w-0 flex-1 space-y-1">
+          <div className="flex items-start gap-2.5 sm:gap-3">
+            <Bell
+              className="mt-0.5 h-5 w-5 shrink-0 text-primary sm:mt-1 sm:h-6 sm:w-6"
+              strokeWidth={1.75}
+              aria-hidden
+            />
+            <h1 className="min-w-0 text-xl font-bold tracking-tight text-foreground sm:text-2xl md:text-3xl">
+              Notification Center
+            </h1>
           </div>
-          <div>
-            <h1 className="text-2xl font-semibold tracking-tight md:text-3xl">Notification Center</h1>
-            <p className="text-sm text-muted-foreground mt-0.5">
-              Subscribe to CubeX, CubeSight, and CubeIntel events. Get notified in-app or by email.
-            </p>
-          </div>
+          <p className="text-sm text-muted-foreground sm:text-base">
+            Subscribe to CubeX, CubeSight, and CubeIntel events. Get notified in-app or by email.
+          </p>
         </div>
-      </header>
+        <Button
+          size="default"
+          className="h-9 shrink-0 px-4 sm:h-10 sm:px-5"
+          onClick={openRuleBuilder}
+        >
+          <Plus className="mr-2 h-4 w-4" />
+          Create rule
+        </Button>
+      </div>
 
-      <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-6">
+      <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-4 sm:space-y-6">
         <TabsList className="h-11 rounded-lg border bg-muted/30 p-1 gap-1 w-full sm:w-auto flex flex-wrap">
           <TabsTrigger
             value="settings"
@@ -451,31 +575,19 @@ export default function GlobalNotificationsPage() {
           </TabsTrigger>
         </TabsList>
 
-        <TabsContent value="settings" className="mt-0 space-y-6">
-          <Card className="overflow-hidden border shadow-sm">
-            <CardHeader className="border-b bg-muted/20 px-6 py-4">
-              <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                <div className="flex items-start gap-3">
-                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
-                    <ListChecks className="h-5 w-5" />
-                  </div>
-                  <div>
-                    <CardTitle className="text-lg">Your rules</CardTitle>
-                    <p className="text-sm text-muted-foreground mt-0.5">
-                      Notification rules that trigger In-App or Email. Edit or add more below.
-                    </p>
-                  </div>
+        <TabsContent value="settings" className="mt-0 space-y-4 sm:space-y-6">
+          <Card className="min-w-0 overflow-hidden border shadow-sm">
+            <CardHeader className="border-b bg-muted/20 px-4 py-4 sm:px-6">
+              <div className="flex items-start gap-3">
+                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
+                  <ListChecks className="h-5 w-5" aria-hidden />
                 </div>
-                <Button
-                  size="sm"
-                  className="shrink-0"
-                  onClick={() => {
-                    resetRuleBuilder()
-                    setStepIndex(0)
-                  }}
-                >
-                  Create rule
-                </Button>
+                <div className="min-w-0">
+                  <CardTitle className="text-base sm:text-lg">Your rules</CardTitle>
+                  <p className="mt-0.5 text-xs text-muted-foreground sm:text-sm">
+                    Notification rules that trigger In-App or Email.
+                  </p>
+                </div>
               </div>
             </CardHeader>
             <CardContent className="p-0">
@@ -497,108 +609,122 @@ export default function GlobalNotificationsPage() {
                   <p className="text-sm text-muted-foreground mt-1 max-w-sm">
                     Create a rule to get notified when specific events happen in CubeX, CubeSight, or CubeIntel.
                   </p>
-                  <Button
-                    size="sm"
-                    className="mt-4"
-                    onClick={() => {
-                      resetRuleBuilder()
-                      setStepIndex(0)
-                    }}
-                  >
+                  <Button size="sm" className="mt-4" onClick={openRuleBuilder}>
                     Create rule
                   </Button>
                 </div>
               ) : (
-                <div className="overflow-x-auto px-6">
-                  <Table>
+                <div className="min-w-0 overflow-hidden px-3 sm:px-4 md:px-6 [&_[data-slot=table-container]]:overflow-x-hidden">
+                  <Table className="w-full table-fixed">
+                    <colgroup>
+                      <col style={{ width: "32%" }} />
+                      <col style={{ width: "8%" }} />
+                      <col style={{ width: "28%" }} />
+                      <col style={{ width: "12%" }} />
+                      <col style={{ width: "8%" }} />
+                      <col style={{ width: "6%" }} />
+                      <col style={{ width: "6%" }} />
+                    </colgroup>
                     <TableHeader>
                       <TableRow className="hover:bg-transparent border-b bg-muted/10">
-                        <TableHead className="font-medium py-3.5">Rule</TableHead>
-                        <TableHead className="font-medium w-[100px] py-3.5">Platform</TableHead>
-                        <TableHead className="font-medium min-w-[200px] py-3.5">Events</TableHead>
-                        <TableHead className="font-medium min-w-[140px] py-3.5">Organizations</TableHead>
-                        <TableHead className="font-medium w-[120px] py-3.5">Delivery</TableHead>
-                        <TableHead className="font-medium w-[110px] py-3.5 text-right">Status</TableHead>
-                        <TableHead className="w-[80px] py-3.5" />
+                        <TableHead className="px-2 py-3 text-xs font-medium sm:text-sm sm:py-3.5 whitespace-normal">
+                          Rule
+                        </TableHead>
+                        <TableHead className="px-2 py-3 text-xs font-medium sm:text-sm sm:py-3.5 whitespace-normal">
+                          Platform
+                        </TableHead>
+                        <TableHead className="px-2 py-3 text-xs font-medium sm:text-sm sm:py-3.5 whitespace-normal">
+                          Events
+                        </TableHead>
+                        <TableHead className="px-2 py-3 pr-3 text-xs font-medium sm:pr-4 sm:text-sm sm:py-3.5 whitespace-normal">
+                          Organizations
+                        </TableHead>
+                        <TableHead className="px-2 py-3 pl-3 pr-1.5 text-xs font-medium sm:pl-3 sm:text-sm sm:py-3.5 whitespace-normal">
+                          Delivery
+                        </TableHead>
+                        <TableHead className="px-1 py-3 text-center text-xs font-medium sm:text-sm sm:py-3.5 whitespace-normal">
+                          Status
+                        </TableHead>
+                        <TableHead className="px-1 py-3 text-center text-xs font-medium sm:text-sm sm:py-3.5 whitespace-normal">
+                          Actions
+                        </TableHead>
                       </TableRow>
                     </TableHeader>
                     <TableBody>
                       {rules.map((rule) => {
-                        const platformLabel = PLATFORM_TO_LABEL[rule.platform] ?? rule.platform
-                        const orgLabel =
-                          rule.platform === "CUBEINTEL"
-                            ? "Not org-scoped"
-                            : rule.orgScopeType === "ALL"
-                            ? "All Organizations"
-                            : rule.orgIds?.length
-                              ? rule.orgIds
-                                  .map((id) => meOrgs.find((o) => o.id === id)?.brandName ?? id)
-                                  .join(", ")
-                              : "—"
                         const channels = (rule.channels ?? []).map((c) => BACKEND_TO_CHANNEL[c] ?? c)
                         const isToggling = togglingId === rule.id
                         const isDeleting = deletingId === rule.id
                         return (
                           <TableRow key={rule.id} className="group border-b transition-colors hover:bg-muted/20">
-                            <TableCell className="py-4 align-top">
-                              <p className="font-medium text-foreground">{ruleDisplayName(rule, eventKeyToLabel)}</p>
-                              <p className="text-xs text-muted-foreground mt-0.5 font-mono">{rule.id.slice(0, 8)}</p>
-                              {rule.platform === "CUBEINTEL" && formatCubeIntelConditions(rule.cubeIntelConditions) && (
-                                <p className="text-xs text-muted-foreground mt-1">
-                                  {formatCubeIntelConditions(rule.cubeIntelConditions)}
-                                </p>
-                              )}
-                            </TableCell>
-                            <TableCell className="py-4 align-top">
-                              <Badge variant={rule.platform === "CUBEX" ? "default" : "secondary"} className="font-normal">
-                                {platformLabel}
-                              </Badge>
-                            </TableCell>
-                            <TableCell className="py-4 align-top">
-                              <div className="flex flex-wrap gap-1.5">
-                                {(rule.events ?? []).map((eid) => (
-                                  <Badge key={eid} variant="outline" className="font-normal text-xs">
-                                    {eventKeyToLabel.get(eid) ?? eid}
-                                  </Badge>
-                                ))}
+                            <TableCell className="min-w-0 whitespace-normal px-2 py-3 align-top sm:py-4">
+                              <div className="flex min-w-0 items-start gap-2">
+                                <span
+                                  className={cn(
+                                    "mt-1.5 h-2.5 w-2.5 shrink-0 rounded-full",
+                                    rule.isEnabled ? "bg-emerald-500" : "bg-muted-foreground/70",
+                                  )}
+                                  title={rule.isEnabled ? "Active" : "Disabled"}
+                                  aria-label={rule.isEnabled ? "Active" : "Disabled"}
+                                />
+                                <div className="min-w-0 flex-1">
+                                  <p
+                                    className="line-clamp-2 text-sm font-medium leading-snug text-foreground sm:text-base"
+                                    title={ruleDisplayName(rule, eventKeyToLabel)}
+                                  >
+                                    {ruleDisplayName(rule, eventKeyToLabel)}
+                                  </p>
+                                  <p className="mt-0.5 hidden font-mono text-[10px] text-muted-foreground lg:block">
+                                    {rule.id.slice(0, 8)}
+                                  </p>
+                                  {rule.platform === "CUBEINTEL" ? (
+                                    <NotificationRuleCubeIntelConditions
+                                      conditions={rule.cubeIntelConditions}
+                                    />
+                                  ) : null}
+                                </div>
                               </div>
                             </TableCell>
-                            <TableCell className="py-4 align-top text-muted-foreground text-sm max-w-[200px]">
-                              <span className="truncate block" title={orgLabel}>{orgLabel}</span>
+                            <TableCell className="min-w-0 whitespace-normal px-2 py-3 align-top sm:py-4">
+                              <NotificationPlatformBadge platform={rule.platform} className="px-2" />
                             </TableCell>
-                            <TableCell className="py-4 align-top">
-                              <div className="flex flex-wrap gap-1">
-                                {channels.map((ch) => (
-                                  <Badge key={ch} variant="outline" className="font-normal text-xs">
-                                    {ch}
-                                  </Badge>
-                                ))}
-                              </div>
+                            <TableCell className="min-w-0 whitespace-normal px-2 py-3 align-top sm:py-4">
+                              <NotificationRuleEventsCell
+                                eventIds={rule.events ?? []}
+                                eventLabels={eventKeyToLabel}
+                                compact
+                              />
                             </TableCell>
-                            <TableCell className="py-4 align-top text-right">
-                              <div className="flex items-center justify-end gap-2">
+                            <TableCell className="min-w-0 whitespace-normal px-2 py-3 pr-3 align-top sm:pr-4 sm:py-4">
+                              <NotificationRuleOrgsCell
+                                rule={rule}
+                                orgCatalog={notificationOrgCatalog}
+                                accessibleOrgIds={accessibleOrgIds}
+                              />
+                            </TableCell>
+                            <TableCell className="min-w-0 whitespace-normal px-2 py-3 pl-3 pr-1.5 align-top sm:pl-3 sm:py-4">
+                              <NotificationRuleDeliveryCell channels={channels} />
+                            </TableCell>
+                            <TableCell className="min-w-0 whitespace-normal px-1 py-3 align-top sm:py-4">
+                              <div className="flex items-center justify-center">
                                 {isToggling ? (
                                   <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />
                                 ) : (
                                   <Switch
                                     checked={rule.isEnabled}
                                     onCheckedChange={() => handleToggle(rule.id, rule.isEnabled)}
+                                    aria-label={rule.isEnabled ? "Active" : "Disabled"}
                                   />
                                 )}
-                                <span className="text-xs text-muted-foreground tabular-nums">{rule.isEnabled ? "On" : "Off"}</span>
                               </div>
                             </TableCell>
-                            <TableCell className="py-4 align-top">
-                              <Button
-                                variant="ghost"
-                                size="icon"
-                                className="h-8 w-8 text-destructive hover:text-destructive hover:bg-destructive/10"
-                                onClick={() => handleDelete(rule.id)}
-                                disabled={isDeleting}
-                                aria-label="Delete rule"
-                              >
-                                {isDeleting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Trash2 className="h-4 w-4" />}
-                              </Button>
+                            <TableCell className="min-w-0 whitespace-normal px-1 py-3 align-top text-center sm:py-4">
+                              <NotificationRuleActions
+                                ruleLabel={ruleDisplayName(rule, eventKeyToLabel)}
+                                isDeleting={isDeleting}
+                                onEdit={() => openRuleEditor(rule)}
+                                onDelete={() => setRulePendingDelete(rule)}
+                              />
                             </TableCell>
                           </TableRow>
                         )
@@ -610,11 +736,17 @@ export default function GlobalNotificationsPage() {
             </CardContent>
           </Card>
 
-          <Card className="overflow-hidden border shadow-sm">
+          <Card
+            ref={ruleBuilderRef}
+            id="rule-builder"
+            className="scroll-mt-6 overflow-hidden border shadow-sm"
+          >
             <CardHeader className="border-b bg-muted/10 px-6 py-4">
-              <CardTitle className="text-lg">Rule builder</CardTitle>
+              <CardTitle className="text-lg">{isEditingRule ? "Edit rule" : "Rule builder"}</CardTitle>
               <p className="text-sm text-muted-foreground mt-0.5">
-                Step {currentVisibleStepNumber} of {visibleStepIndexes.length} — {STEPS[stepIndex]?.label}
+                {isEditingRule
+                  ? `Update events, delivery, and organization scope for this ${platform} rule.`
+                  : `Step ${currentVisibleStepNumber} of ${visibleStepIndexes.length} — ${STEPS[stepIndex]?.label}`}
               </p>
             </CardHeader>
             <CardContent className="p-6">
@@ -692,12 +824,14 @@ export default function GlobalNotificationsPage() {
               {/* Step 2 — Organization Scope */}
               {showOrganizationScopeStep && stepIndex === 1 && (
                 <div className="rounded-lg border bg-muted/5 p-5 space-y-3">
-                  <p className="text-sm font-medium text-foreground">Organization scope</p>
-                  <p className="text-sm text-muted-foreground">
-                    {isInternal
-                      ? "Choose All Organizations or one or more specific organizations."
-                      : "Select organizations you belong to."}
-                  </p>
+                  <div className="space-y-1">
+                    <p className="text-sm font-medium text-foreground">Organization scope</p>
+                    <p className="text-sm text-muted-foreground">
+                      {isInternal
+                        ? "Choose All Organizations or one or more specific organizations."
+                        : "Select organizations you belong to."}
+                    </p>
+                  </div>
                   {orgsLoading ? (
                     <div className="flex items-center justify-center py-8">
                       <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
@@ -734,11 +868,31 @@ export default function GlobalNotificationsPage() {
                               }
                             }}
                           />
-                          <span className="text-sm">{org.name}</span>
+                          {"isAll" in org && org.isAll ? (
+                            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-border/60 bg-muted">
+                              <Globe className="h-4 w-4 text-muted-foreground" />
+                            </div>
+                          ) : (
+                            <OrganizationAvatar
+                              organization={"organization" in org ? org.organization! : { name: org.name }}
+                              size="sm"
+                            />
+                          )}
+                          <span className="min-w-0 flex-1 text-sm font-medium text-foreground">{org.name}</span>
                         </label>
                       ))}
                     </div>
                   )}
+                  {selectedOrgScopeCount > 0 ? (
+                    <div className="flex items-center gap-2 border-t border-border/60 pt-3 text-sm text-muted-foreground">
+                      <div className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-emerald-500/15">
+                        <Check className="h-3 w-3 text-emerald-600 dark:text-emerald-400" />
+                      </div>
+                      <span className="text-foreground">
+                        {selectedOrgScopeCount} organization{selectedOrgScopeCount === 1 ? "" : "s"} selected
+                      </span>
+                    </div>
+                  ) : null}
                 </div>
               )}
 
@@ -971,6 +1125,21 @@ export default function GlobalNotificationsPage() {
                         </span>
                       </div>
                     )}
+                    {isEditingRule ? (
+                      <div className="flex items-center justify-between gap-4">
+                        <span className="text-muted-foreground">Status</span>
+                        <div className="flex items-center gap-2">
+                          <Switch
+                            checked={editingRuleEnabled}
+                            onCheckedChange={setEditingRuleEnabled}
+                            aria-label={editingRuleEnabled ? "Active" : "Disabled"}
+                          />
+                          <span className="text-sm font-medium">
+                            {editingRuleEnabled ? "Active" : "Disabled"}
+                          </span>
+                        </div>
+                      </div>
+                    ) : null}
                   </div>
                   <div className="flex flex-wrap gap-2 pt-1">
                     <Button
@@ -984,7 +1153,7 @@ export default function GlobalNotificationsPage() {
                       }
                     >
                       {saving ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : null}
-                      Save rule
+                      {isEditingRule ? "Save changes" : "Save rule"}
                     </Button>
                     <Button variant="outline" onClick={resetRuleBuilder} disabled={saving}>
                       Cancel
@@ -1030,28 +1199,26 @@ export default function GlobalNotificationsPage() {
           </Card>
         </TabsContent>
 
-        <TabsContent value="inbox" className="mt-0 space-y-6">
+        <TabsContent value="inbox" className="mt-0 space-y-4 sm:space-y-6">
           <Card className="overflow-hidden border shadow-sm">
-            <CardHeader className="border-b bg-muted/20 px-6 py-4">
-              <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                <div className="flex items-start gap-3">
-                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
-                    <User className="h-5 w-5" />
-                  </div>
-                  <div>
-                    <CardTitle className="text-lg">My Notifications</CardTitle>
-                    <p className="text-sm text-muted-foreground mt-0.5">
-                      All in-app notifications. Open a notification below for details, or manage rules in Notification Settings.
-                    </p>
-                  </div>
+            <CardHeader className="flex flex-col gap-3 border-b bg-muted/20 px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-6">
+              <div className="flex min-w-0 items-start gap-3">
+                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
+                  <BellRing className="h-5 w-5" aria-hidden />
                 </div>
-                {inboxUnread > 0 && (
-                  <Button variant="outline" size="sm" onClick={() => markAllInboxRead()}>
-                    <CheckCheck className="mr-1.5 h-3.5 w-3.5" />
-                    Mark all read
-                  </Button>
-                )}
+                <div className="min-w-0">
+                  <CardTitle className="text-base sm:text-lg">My Notifications</CardTitle>
+                  <p className="mt-0.5 text-xs text-muted-foreground sm:text-sm">
+                    All in-app notifications. Open a notification below for details, or manage rules in Notification Settings.
+                  </p>
+                </div>
               </div>
+              {inboxUnread > 0 && (
+                <Button variant="outline" size="sm" className="shrink-0" onClick={() => markAllInboxRead()}>
+                  <CheckCheck className="mr-1.5 h-3.5 w-3.5" />
+                  Mark all read
+                </Button>
+              )}
             </CardHeader>
             <CardContent className="p-6">
               {inboxError && (
@@ -1068,95 +1235,156 @@ export default function GlobalNotificationsPage() {
                   No notifications yet. Create rules in Notification Settings to receive in-app and email alerts.
                 </div>
               ) : (
-                <ul className="space-y-2">
-                  {inboxItems.map((item) => {
-                    const resolvedOrg =
-                      item.organizationName ||
-                      (item.orgId != null ? orgIdToName.get(item.orgId) : undefined)
-                    const message = getMessageForNotification(item, {
-                      organizationName: resolvedOrg ?? undefined,
-                    })
-                    const subjectTitle = getNotificationSubjectTitle(item)
-                    const href = resolveNotificationHref(item)
-                    return (
-                      <li
-                        key={item.id}
-                        className={cn(
-                          "flex items-start justify-between gap-3 rounded-lg border px-4 py-3 transition-colors hover:bg-muted/30",
-                          !item.read && "bg-primary/5 border-primary/20"
-                        )}
-                      >
-                        <div className="min-w-0 flex-1">
-                          <div className="flex items-center gap-2 flex-wrap">
-                            {item.platform && (
-                              <Badge variant={item.platform === "CubeX" ? "default" : "secondary"} className="text-[10px] font-normal">
-                                {item.platform}
-                              </Badge>
-                            )}
-                            <span className={cn("text-sm font-medium", !item.read && "text-foreground")}>
-                              {item.eventName ?? item.subjectType ?? "Notification"}
-                            </span>
-                          </div>
-                          {subjectTitle && (
-                            <p className="text-sm font-medium text-foreground/90 mt-1">
-                              {subjectTitle}
-                            </p>
-                          )}
-                          {message && (
-                            <p className="text-sm text-muted-foreground mt-1">
-                              {message}
-                            </p>
-                          )}
-                          {resolvedOrg && (
-                            <p className="text-xs text-muted-foreground mt-0.5 truncate">
-                              {resolvedOrg}
-                            </p>
-                          )}
-                          <p className="text-xs text-muted-foreground mt-0.5">
-                            {item.receivedAt
-                              ? new Date(item.receivedAt).toLocaleString(undefined, { dateStyle: "short", timeStyle: "short" })
-                              : ""}
-                          </p>
-                          {href && (
-                            <Button variant="link" size="sm" className="mt-1 h-auto px-0 text-xs" asChild>
-                              <Link
-                                href={href}
-                                onClick={() => {
-                                  if (!item.read) {
-                                    void markInboxRead(item.id)
-                                  }
+                <div className="space-y-6">
+                  {inboxGroups.map(({ label, items }) => (
+                    <section key={label} className="space-y-2">
+                      <h3 className="text-sm font-semibold text-foreground">{label}</h3>
+                      <ul className="space-y-2">
+                        {items.map((item) => {
+                          const resolvedOrg =
+                            item.organizationName ||
+                            (item.orgId != null ? orgIdToName.get(item.orgId) : undefined)
+                          const message = getMessageForNotification(item, {
+                            organizationName: resolvedOrg ?? undefined,
+                          })
+                          const subjectTitle = getNotificationSubjectTitle(item)
+                          const href = resolveNotificationHref(item)
+                          const receivedAtLabel = item.receivedAt
+                            ? new Date(item.receivedAt).toLocaleString(undefined, {
+                                dateStyle: "short",
+                                timeStyle: "short",
+                              })
+                            : ""
+                          const metaLine = [resolvedOrg, receivedAtLabel].filter(Boolean).join(" • ")
+                          return (
+                            <li
+                              key={item.id}
+                              role="button"
+                              tabIndex={0}
+                              onClick={() => {
+                                if (!item.read) void markInboxRead(item.id)
+                              }}
+                              onKeyDown={(event) => {
+                                if (event.key === "Enter" || event.key === " ") {
+                                  event.preventDefault()
+                                  if (!item.read) void markInboxRead(item.id)
+                                }
+                              }}
+                              aria-label={!item.read ? "Unread notification" : undefined}
+                              className={cn(
+                                "flex cursor-pointer items-start gap-2.5 rounded-lg border px-3 py-3 transition-colors hover:bg-muted/30",
+                                !item.read && "border-primary/20 bg-primary/5",
+                              )}
+                            >
+                              <div className="flex w-2 shrink-0 justify-center pt-2">
+                                <span
+                                  className={cn(
+                                    "h-2 w-2 rounded-full",
+                                    item.read ? "bg-muted-foreground/30" : "bg-primary",
+                                  )}
+                                  aria-hidden
+                                />
+                              </div>
+                              <div className="min-w-0 flex-1">
+                                <div className="flex items-center gap-2 flex-wrap">
+                                  {!item.read ? (
+                                    <span className="inline-flex shrink-0 items-center rounded-full border border-primary/25 bg-primary/10 px-2 py-0.5 text-[10px] font-medium leading-none text-primary">
+                                      ● New
+                                    </span>
+                                  ) : null}
+                                  {item.platform && (
+                                    <Badge variant={item.platform === "CubeX" ? "default" : "secondary"} className="text-[10px] font-normal">
+                                      {item.platform}
+                                    </Badge>
+                                  )}
+                                  <span className={cn("min-w-0 text-sm font-medium", !item.read && "text-foreground")}>
+                                    {item.eventName ?? item.subjectType ?? "Notification"}
+                                  </span>
+                                </div>
+                                {subjectTitle && (
+                                  <p className="text-sm font-medium text-foreground/90 mt-1">
+                                    {subjectTitle}
+                                  </p>
+                                )}
+                                {message && (
+                                  <p className="text-sm text-muted-foreground mt-1">
+                                    {message}
+                                  </p>
+                                )}
+                                {metaLine ? (
+                                  <p className="mt-2 truncate text-[11px] text-muted-foreground/75">
+                                    {metaLine}
+                                  </p>
+                                ) : null}
+                                {href && (
+                                  <Button variant="link" size="sm" className="mt-1 h-auto px-0 text-xs" asChild>
+                                    <Link
+                                      href={href}
+                                      onClick={(event) => {
+                                        event.stopPropagation()
+                                        if (!item.read) void markInboxRead(item.id)
+                                      }}
+                                    >
+                                      Open item
+                                    </Link>
+                                  </Button>
+                                )}
+                              </div>
+                              <Button
+                                variant="ghost"
+                                size="icon"
+                                className="h-8 w-8 shrink-0 text-destructive hover:bg-destructive/10 hover:text-destructive"
+                                onClick={(event) => {
+                                  event.stopPropagation()
+                                  deleteInboxNotification(item.id)
                                 }}
+                                aria-label="Delete notification"
                               >
-                                Open item
-                              </Link>
-                            </Button>
-                          )}
-                        </div>
-                        <div className="flex shrink-0 items-center gap-1">
-                          {!item.read && (
-                            <Button variant="ghost" size="sm" className="h-8 text-xs" onClick={() => markInboxRead(item.id)}>
-                              Mark read
-                            </Button>
-                          )}
-                          <Button
-                            variant="ghost"
-                            size="icon"
-                            className="h-8 w-8 text-destructive hover:text-destructive hover:bg-destructive/10"
-                            onClick={() => deleteInboxNotification(item.id)}
-                            aria-label="Delete notification"
-                          >
-                            <Trash2 className="h-4 w-4" />
-                          </Button>
-                        </div>
-                      </li>
-                    )
-                  })}
-                </ul>
+                                <Trash2 className="h-4 w-4" />
+                              </Button>
+                            </li>
+                          )
+                        })}
+                      </ul>
+                    </section>
+                  ))}
+                </div>
               )}
             </CardContent>
           </Card>
         </TabsContent>
       </Tabs>
+
+      <AlertDialog
+        open={rulePendingDelete != null}
+        onOpenChange={(open) => {
+          if (!open) setRulePendingDelete(null)
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Delete notification rule?</AlertDialogTitle>
+            <AlertDialogDescription>
+              {rulePendingDelete
+                ? `This will permanently remove "${ruleDisplayName(rulePendingDelete, eventKeyToLabel)}". This action cannot be undone.`
+                : "This action cannot be undone."}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={deletingId != null}>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+              disabled={deletingId != null}
+              onClick={(event) => {
+                event.preventDefault()
+                void confirmDeleteRule()
+              }}
+            >
+              {deletingId != null ? <Loader2 className="h-4 w-4 animate-spin" /> : "Delete"}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   )
 }
