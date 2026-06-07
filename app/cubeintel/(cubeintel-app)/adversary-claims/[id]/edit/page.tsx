@@ -8,6 +8,7 @@ import { CubeIntelPageHeader } from "@/components/cubeintel-page-header"
 import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
 import { useToast } from "@/components/ui/use-toast"
+import { CubeIntelManageClaimsGuard } from "@/components/cubeintel/cubeintel-permission-guard"
 
 export default function EditClaimPage({ params }: { params: { id: string } }) {
   const { toast } = useToast()
@@ -24,6 +25,7 @@ export default function EditClaimPage({ params }: { params: { id: string } }) {
   }
 
   return (
+    <CubeIntelManageClaimsGuard>
     <div className="space-y-6">
       <CubeIntelPageHeader
         title="Edit Claim"
@@ -67,5 +69,6 @@ export default function EditClaimPage({ params }: { params: { id: string } }) {
         </CardContent>
       </Card>
     </div>
+    </CubeIntelManageClaimsGuard>
   )
 }

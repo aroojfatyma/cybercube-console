@@ -3,7 +3,8 @@
 import { useState, useEffect, useMemo } from "react"
 import { apiClient } from "@/lib/api-client"
 import { useAuth } from "@/contexts/auth-context"
-import { usePermissions } from "@/hooks/use-permissions"
+import { useActorRbac } from "@/hooks/use-actor-rbac"
+import { clientHasFullProductAccess, internalHasFullProductAccess } from "@/lib/platform-rbac"
 
 export type AllowedByProduct = Map<string, Set<string>>
 
@@ -17,7 +18,7 @@ interface ModuleAccessResponse {
 
 /**
  * Returns the current user's subscription-based module access for sidebar visibility.
- * - Internal users: always get allowedByProduct = null (no restriction; access all platforms and modules).
+ * - Internal users with access_all_products (or clients with access_all_products_subscription): no module restriction.
  * - When allowedByProduct is null: user has no subscription binding or is internal → show all.
  * - When allowedByProduct is a Map: only show items whose (product, moduleKey) is in the map.
  */
@@ -27,7 +28,7 @@ export function useSubscriptionModuleAccess(): {
   error: Error | null
 } {
   const { isAuthenticated } = useAuth()
-  const { isInternal } = usePermissions()
+  const { isInternalUser, isClientUser, internalPermissions, clientPermissions } = useActorRbac()
   const [raw, setRaw] = useState<ModuleAccessResponse | null>(null)
   const [loading, setLoading] = useState(true)
   const [err, setErr] = useState<Error | null>(null)
@@ -69,8 +70,8 @@ export function useSubscriptionModuleAccess(): {
   }, [isAuthenticated])
 
   const allowedByProduct = useMemo((): AllowedByProduct | null => {
-    // Internal users have no restriction: treat as full access to all platforms and modules
-    if (isInternal) return null
+    if (isInternalUser && internalHasFullProductAccess(internalPermissions)) return null
+    if (isClientUser && clientHasFullProductAccess(clientPermissions)) return null
     const list = raw?.allowedModules
     if (list == null) return null
     const map = new Map<string, Set<string>>()
@@ -78,7 +79,7 @@ export function useSubscriptionModuleAccess(): {
       map.set(product, new Set(subModules ?? []))
     }
     return map
-  }, [isInternal, raw?.allowedModules])
+  }, [clientPermissions, internalPermissions, isClientUser, isInternalUser, raw?.allowedModules])
 
   return {
     allowedByProduct: allowedByProduct ?? null,

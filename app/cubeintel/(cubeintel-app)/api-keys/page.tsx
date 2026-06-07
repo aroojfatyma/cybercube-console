@@ -47,6 +47,8 @@ import {
 import { CubeIntelTaxiiUsageGuide } from "@/components/cubeintel-taxii-usage-guide"
 import { fetchWithAuth } from "@/lib/utils"
 import { useCurrentUserProfile } from "@/hooks/use-current-user-profile"
+import { useCubeIntelRbac } from "@/hooks/use-cubeintel-rbac"
+import { CubeIntelManageIntegrationsGuard } from "@/components/cubeintel/cubeintel-permission-guard"
 
 type TaxiiCollectionOption = {
   id: string
@@ -122,7 +124,8 @@ const CODE_FONT_STACK = `"JetBrains Mono", "Fira Code", "SFMono-Regular", Consol
 
 export default function ApiKeysPage() {
   const searchParams = useSearchParams()
-  const { profile, isLoading: profileLoading, isInternalUser } = useCurrentUserProfile()
+  const { profile, isLoading: profileLoading } = useCurrentUserProfile()
+  const { canManageIntegrations, isInternalActor } = useCubeIntelRbac()
   const subscriptionIdFromQuery = searchParams.get("subscriptionId")
   const defaultSubscriptionId = useMemo(() => {
     if (profile?.subscriptionId) return String(profile.subscriptionId)
@@ -147,13 +150,13 @@ export default function ApiKeysPage() {
   const [copied, setCopied] = useState(false)
 
   useEffect(() => {
-    if (!isInternalUser && defaultSubscriptionId) {
+    if (!isInternalActor && defaultSubscriptionId) {
       setSubscriptionIdInput(defaultSubscriptionId)
     }
-  }, [defaultSubscriptionId, isInternalUser])
+  }, [defaultSubscriptionId, isInternalActor])
 
   const loadEligibleSubscriptions = useCallback(async () => {
-    if (!isInternalUser) return
+    if (!isInternalActor || !canManageIntegrations) return
 
     setIsLoadingSubscriptions(true)
     setError(null)
@@ -192,7 +195,7 @@ export default function ApiKeysPage() {
     } finally {
       setIsLoadingSubscriptions(false)
     }
-  }, [isInternalUser, subscriptionIdFromQuery, subscriptionIdInput])
+  }, [canManageIntegrations, isInternalActor, subscriptionIdFromQuery, subscriptionIdInput])
 
   const subscriptionId = Number(subscriptionIdInput)
   const hasValidSubscriptionId = Number.isInteger(subscriptionId) && subscriptionId > 0
@@ -213,7 +216,7 @@ export default function ApiKeysPage() {
   }, [hasValidSubscriptionId, subscriptionId])
 
   const loadTaxiiAccess = useCallback(async () => {
-    if (isInternalUser || !hasValidSubscriptionId) {
+    if (isInternalActor || !hasValidSubscriptionId) {
       setAccess(null)
       return
     }
@@ -234,7 +237,7 @@ export default function ApiKeysPage() {
     } finally {
       setIsLoadingAccess(false)
     }
-  }, [hasValidSubscriptionId, isInternalUser, subscriptionId])
+  }, [hasValidSubscriptionId, isInternalActor, subscriptionId])
 
   useEffect(() => {
     if (!profileLoading) {
@@ -247,7 +250,7 @@ export default function ApiKeysPage() {
       setData(null)
       return
     }
-    if (!isInternalUser && access?.subscriptionHasAccess !== true) {
+    if (!isInternalActor && access?.subscriptionHasAccess !== true) {
       setData(null)
       return
     }
@@ -269,13 +272,13 @@ export default function ApiKeysPage() {
     } finally {
       setIsLoading(false)
     }
-  }, [access?.subscriptionHasAccess, hasValidSubscriptionId, isInternalUser, subscriptionId])
+  }, [access?.subscriptionHasAccess, hasValidSubscriptionId, isInternalActor, subscriptionId])
 
   useEffect(() => {
-    if (!profileLoading && (!isInternalUser || eligibleSubscriptions.length > 0)) {
+    if (!profileLoading && (!isInternalActor || eligibleSubscriptions.length > 0)) {
       void loadKeys()
     }
-  }, [profileLoading, isInternalUser, eligibleSubscriptions.length, access?.subscriptionHasAccess, loadKeys])
+  }, [profileLoading, isInternalActor, eligibleSubscriptions.length, access?.subscriptionHasAccess, loadKeys])
 
   const toggleCollection = (collectionId: string, checked: boolean) => {
     setSelectedCollections((current) => {
@@ -358,6 +361,7 @@ export default function ApiKeysPage() {
   }
 
   return (
+    <CubeIntelManageIntegrationsGuard redirectTo="/cubeintel/dashboard">
     <div className="space-y-6">
       <CubeIntelPageHeader
         title="TAXII API Keys"
@@ -375,7 +379,10 @@ export default function ApiKeysPage() {
             </Button>
             <Dialog open={open} onOpenChange={handleCreateDialogOpenChange}>
             <DialogTrigger asChild>
-              <Button size="sm" disabled={!subscriptionHasAccess || availableCollections.length === 0}>
+              <Button
+                size="sm"
+                disabled={!canManageIntegrations || !subscriptionHasAccess || availableCollections.length === 0}
+              >
                 <KeyRound className="mr-2 h-4 w-4" />
                 Create TAXII Key
               </Button>
@@ -468,7 +475,7 @@ export default function ApiKeysPage() {
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
-          {isInternalUser ? (
+          {isInternalActor ? (
             <div className="max-w-md space-y-2">
               <label className="text-sm font-medium">TAXII-enabled subscription</label>
               <Select
@@ -601,7 +608,7 @@ export default function ApiKeysPage() {
                       <TableCell className="text-xs text-muted-foreground">{formatDate(key.lastUsedAt)}</TableCell>
                       <TableCell className="text-xs text-muted-foreground">{formatDate(key.revokedAt)}</TableCell>
                       <TableCell className="text-right">
-                        {key.status === "active" ? (
+                        {key.status === "active" && canManageIntegrations ? (
                           <Button
                             size="sm"
                             variant="destructive"
@@ -659,5 +666,6 @@ export default function ApiKeysPage() {
         </AlertDialogContent>
       </AlertDialog>
     </div>
+    </CubeIntelManageIntegrationsGuard>
   )
 }

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
 import { API_CONFIG } from "@/lib/api-config"
 import { safeFetch } from "@/lib/api-utils"
+import { requireActorPermission } from "@/lib/server/internal-rbac-check"
 
 export async function GET(
   request: NextRequest,
@@ -53,6 +54,12 @@ export async function PATCH(
     if (!authHeader) {
       return NextResponse.json({ error: "Authorization header is required" }, { status: 401 })
     }
+
+    const authError = await requireActorPermission(request, {
+      internal: ["modify_pre_auth"],
+      client: ["adjust_pre_auth_rules"],
+    })
+    if (authError) return authError
 
     let body: unknown
     try {

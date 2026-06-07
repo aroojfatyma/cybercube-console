@@ -77,6 +77,8 @@ export function useSettingsRbac() {
         client("view_users_entities_subscription"),
       canInviteUsers: internal("invite_users") || client("invite_users"),
       canManageClientUsers: internal("manage_client_users"),
+      canManageEasmInitialScan: internal("manage_easm_initial_scan"),
+      canModifyPreAuth: internal("modify_pre_auth"),
     }
   }, [clientPermissions, internalPermissions, isClientUser, isInternalUser, isLoading])
 }

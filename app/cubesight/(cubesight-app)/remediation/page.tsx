@@ -13,7 +13,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { useCubeSightUI } from "@/hooks/use-cubesight-ui"
 import { useOrganizations } from "@/hooks/use-organizations"
-import { usePermissions } from "@/hooks/use-permissions"
+import { useCubeSightRbac } from "@/hooks/use-cubesight-rbac"
 import { apiClient } from "@/lib/api-client"
 import { extractCveLabelsFromFinding } from "@/lib/cubesight-finding-cve"
 
@@ -241,7 +241,7 @@ async function loadScanFindings(orgNumericId: string, isInternal: boolean): Prom
 export default function RemediationPage() {
   const { selectedOrganizations } = useCubeSightUI()
   const { organizations } = useOrganizations()
-  const { isInternal } = usePermissions()
+  const { isInternalActor, canCreateRemediation } = useCubeSightRbac()
   const [selectedOrgId, setSelectedOrgId] = useState("")
   const [loading, setLoading] = useState(false)
   const [workflows, setWorkflows] = useState<WorkflowCard[]>([])
@@ -324,7 +324,7 @@ export default function RemediationPage() {
 
       const shouldHydrate = normalized.some(needsWorkflowHydration)
       if (shouldHydrate && selectedOrgNumericId) {
-        const findings = await loadScanFindings(selectedOrgNumericId, isInternal)
+        const findings = await loadScanFindings(selectedOrgNumericId, isInternalActor)
         if (seq !== loadSeqRef.current) return
         setWorkflows(hydrateWorkflowsFromFindings(normalized, findings))
         return
@@ -338,7 +338,7 @@ export default function RemediationPage() {
     } finally {
       if (seq === loadSeqRef.current) setLoading(false)
     }
-  }, [selectedOrgId, selectedOrgNumericId, isInternal])
+  }, [selectedOrgId, selectedOrgNumericId, isInternalActor])
 
   useEffect(() => {
     loadWorkflows()
@@ -393,19 +393,20 @@ export default function RemediationPage() {
               <p className="mt-1 text-muted-foreground">Track issue remediation progress</p>
             </div>
             <div className="flex flex-wrap items-center gap-2">
-              {selectedOrgId ? (
-                <Link href={`/cubesight/remediation/new?org_id=${encodeURIComponent(selectedOrgId)}`}>
-                  <Button>
+              {canCreateRemediation &&
+                (selectedOrgId ? (
+                  <Link href={`/cubesight/remediation/new?org_id=${encodeURIComponent(selectedOrgId)}`}>
+                    <Button>
+                      <Plus className="mr-2 h-4 w-4" />
+                      Create Workflow
+                    </Button>
+                  </Link>
+                ) : (
+                  <Button disabled>
                     <Plus className="mr-2 h-4 w-4" />
                     Create Workflow
                   </Button>
-                </Link>
-              ) : (
-                <Button disabled>
-                  <Plus className="mr-2 h-4 w-4" />
-                  Create Workflow
-                </Button>
-              )}
+                ))}
             </div>
           </div>
 

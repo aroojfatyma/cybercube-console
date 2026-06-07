@@ -7,21 +7,25 @@ import { apiClient } from "@/lib/api-client"
 import { extractArrayData } from "@/lib/api-utils"
 import { useAuth } from "@/contexts/auth-context"
 import { useSubscriptionModuleAccess, hasPlatformAccess } from "@/hooks/use-subscription-module-access"
-import { usePermissions } from "@/hooks/use-permissions"
+import { usePlatformRbac } from "@/hooks/use-platform-rbac"
+import { useActorRbac } from "@/hooks/use-actor-rbac"
 
 export default function CubeSightClientLayout({ children }: { children: React.ReactNode }) {
   const router = useRouter()
   const { isAuthenticated, isLoading: authLoading } = useAuth()
-  const { isInternal } = usePermissions()
+  const { isLoading: rbacLoading } = useActorRbac()
+  const { canViewCubeSight } = usePlatformRbac()
   const { allowedByProduct, isLoading: accessLoading } = useSubscriptionModuleAccess()
 
-  // Redirect to home only for client users who do not have CubeSight (EASM) access; internal users can access all
+  const hasCubeSightAccess =
+    canViewCubeSight && hasPlatformAccess(allowedByProduct, "EASM")
+
   useEffect(() => {
-    if (authLoading || accessLoading || !isAuthenticated || isInternal) return
-    if (!hasPlatformAccess(allowedByProduct, "EASM")) {
+    if (authLoading || accessLoading || rbacLoading || !isAuthenticated) return
+    if (!hasCubeSightAccess) {
       router.replace("/")
     }
-  }, [isAuthenticated, authLoading, accessLoading, isInternal, allowedByProduct, router])
+  }, [isAuthenticated, authLoading, accessLoading, rbacLoading, hasCubeSightAccess, router])
 
   // Fetch organizations when navigating to cubesight route if not already present
   useEffect(() => {
@@ -67,7 +71,7 @@ export default function CubeSightClientLayout({ children }: { children: React.Re
     fetchOrganizationsIfNeeded()
   }, [isAuthenticated, authLoading])
 
-  if (!isInternal && (accessLoading || (isAuthenticated && !hasPlatformAccess(allowedByProduct, "EASM")))) {
+  if (accessLoading || rbacLoading || (isAuthenticated && !hasCubeSightAccess)) {
     return null
   }
 

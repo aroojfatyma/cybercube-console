@@ -10,6 +10,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Switch } from "@/components/ui/switch"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { useSettingsRbac } from "@/hooks/use-settings-rbac"
+import { SettingsAccessGuard } from "@/components/global-settings/settings-access-guard"
 import { apiClient } from "@/lib/api-client"
 import { extractArrayData } from "@/lib/api-utils"
 import { AlertCircle, ChevronLeft, ChevronRight, Loader2, RefreshCw, Search, ShieldCheck } from "lucide-react"
@@ -123,12 +124,6 @@ export default function TakedownMonitorSettingsPage() {
       setIsLoading(false)
     }
   }, [debouncedSearch, canSeeTakedownMonitor])
-
-  useEffect(() => {
-    if (!settingsRbacLoading && !canSeeTakedownMonitor) {
-      router.replace("/global-settings")
-    }
-  }, [canSeeTakedownMonitor, settingsRbacLoading, router])
 
   useEffect(() => {
     if (settingsRbacLoading || !canSeeTakedownMonitor) return
@@ -386,5 +381,6 @@ export default function TakedownMonitorSettingsPage() {
         </CardContent>
       </Card>
     </div>
+    </SettingsAccessGuard>
   )
 }

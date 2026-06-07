@@ -17,6 +17,8 @@ import { ChevronDown, Loader2, Scan } from "lucide-react"
 import { OrganizationAvatar } from "@/components/organization/organization-avatar"
 import { OrganizationCountryBadge } from "@/components/organization/organization-country-badge"
 import { usePermissions } from "@/hooks/use-permissions"
+import { useSettingsRbac } from "@/hooks/use-settings-rbac"
+import { SettingsAccessGuard } from "@/components/global-settings/settings-access-guard"
 import { useCurrentUserProfile } from "@/hooks/use-current-user-profile"
 import { useOrganizations } from "@/hooks/use-organizations"
 import { useAppDispatch } from "@/store/hooks"
@@ -78,7 +80,9 @@ export default function OrganizationDetailPage({ params }: { params: Promise<{ i
   const pathname = usePathname()
   const searchParams = useSearchParams()
   const urlParams = useParams()
-  const { canEditOrganization, isClient: isClientUser } = usePermissions()
+  const { canEditOrganization, canManageEasmInitialScan, isClient: isClientUser } = usePermissions()
+  const { canSeeOrganizations, isLoading: settingsRbacLoading } = useSettingsRbac()
+  const canConfigureInitialScan = canManageEasmInitialScan
   const { profile, isLoading: profileLoading } = useCurrentUserProfile()
   const { refetchOrganizations } = useOrganizations()
   const dispatch = useAppDispatch()
@@ -447,6 +451,7 @@ export default function OrganizationDetailPage({ params }: { params: Promise<{ i
   const subRegions = getOrgSubRegions(organization)
 
   return (
+    <SettingsAccessGuard allowed={canSeeOrganizations} isLoading={settingsRbacLoading}>
     <div className="space-y-6">
       <div className="flex flex-wrap items-center gap-3">
         <OrganizationAvatar organization={organization} size="xl" />
@@ -1538,5 +1543,6 @@ export default function OrganizationDetailPage({ params }: { params: Promise<{ i
         isLoading={isRemovingDomain}
       />
     </div>
+    </SettingsAccessGuard>
   )
 }

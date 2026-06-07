@@ -26,7 +26,7 @@ import { CountryMultiSelect } from "@/components/organization/country-multi-sele
 import { OrganizationMultiSelect } from "@/components/organization-multi-select"
 import { useOrganizations } from "@/hooks/use-organizations"
 import { useCubeVisionUI } from "@/hooks/use-cubevision-ui"
-import { usePermissions } from "@/hooks/use-permissions"
+import { useCubeVisionRbac } from "@/hooks/use-cubevision-rbac"
 import { apiClient } from "@/lib/api-client"
 import { COUNTRIES_SORTED } from "@/lib/organization-data"
 import { cn } from "@/lib/utils"
@@ -94,7 +94,7 @@ export default function CubeVisionCollectionDetailPage() {
   const params = useParams<{ id: string }>()
   const router = useRouter()
   const searchParams = useSearchParams()
-  const { isInternal } = usePermissions()
+  const { canManageCollections } = useCubeVisionRbac()
   const { organizations, refetchOrganizations } = useOrganizations()
   const { setActiveCollectionId } = useCubeVisionUI()
   const collectionId = typeof params.id === "string" ? params.id : ""
@@ -149,13 +149,13 @@ export default function CubeVisionCollectionDetailPage() {
   }, [loadCollection])
 
   useEffect(() => {
-    if (isInternal && searchParams.get("edit") === "1") {
+    if (canManageCollections && searchParams.get("edit") === "1") {
       setIsEditing(true)
     }
-  }, [isInternal, searchParams])
+  }, [canManageCollections, searchParams])
 
   const loadAvailableUsers = useCallback(async () => {
-    if (!isInternal) return
+    if (!canManageCollections) return
 
     setIsLoadingUsers(true)
     try {
@@ -203,7 +203,7 @@ export default function CubeVisionCollectionDetailPage() {
     } finally {
       setIsLoadingUsers(false)
     }
-  }, [isInternal])
+  }, [canManageCollections])
 
   useEffect(() => {
     void loadAvailableUsers()
@@ -558,7 +558,7 @@ export default function CubeVisionCollectionDetailPage() {
               Collection Detail
             </Badge>
             <Badge variant="outline">{collection.sector}</Badge>
-            <Badge variant="outline">{isInternal ? "Internal manage view" : "Client view only"}</Badge>
+            <Badge variant="outline">{canManageCollections ? "Internal manage view" : "Client view only"}</Badge>
           </div>
           <div>
             <h1 className="text-3xl font-semibold tracking-tight text-foreground">{collection.name}</h1>
@@ -575,13 +575,13 @@ export default function CubeVisionCollectionDetailPage() {
               Back to Collections
             </Link>
           </Button>
-          {isInternal && !isEditing && (
+          {canManageCollections && !isEditing && (
             <Button onClick={() => setIsEditing(true)}>
               <Pencil className="h-4 w-4" />
               Edit Collection
             </Button>
           )}
-          {isInternal && isEditing && (
+          {canManageCollections && isEditing && (
             <>
               <Button variant="outline" onClick={handleCancelEdit} disabled={isSaving}>
                 Cancel

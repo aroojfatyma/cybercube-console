@@ -16,7 +16,7 @@ import { Calendar, Globe, Loader2, RefreshCw, Search, X } from "lucide-react"
 import ArticlePanel from "@/components/news/article-panel"
 import { CubeIntelPageHeader } from "@/components/cubeintel-page-header"
 import { NEWS_PLACEHOLDER_IMAGE_ROUTE } from "@/lib/news-placeholder-image"
-import { usePermissions } from "@/hooks/use-permissions"
+import { useCubeIntelRbac } from "@/hooks/use-cubeintel-rbac"
 import {
   NewsAiTagBadges,
   formatTechnologyTags,
@@ -161,7 +161,7 @@ function getCategoryAccentClass(item: NewsItem): string {
 }
 
 export default function NewsIntelligencePage() {
-  const { isInternal } = usePermissions()
+  const { canSyncNews } = useCubeIntelRbac()
   const [newsItems, setNewsItems] = useState<NewsItem[]>([])
   const [selectedArticle, setSelectedArticle] = useState<NewsItem | null>(null)
   const [loading, setLoading] = useState(true)
@@ -480,7 +480,7 @@ export default function NewsIntelligencePage() {
             className="pl-10 w-full"
           />
         </div>
-        {isInternal ? (
+        {canSyncNews ? (
           <Button
             variant="outline"
             size="sm"
@@ -497,7 +497,7 @@ export default function NewsIntelligencePage() {
         ) : null}
       </div>
 
-      {isInternal && syncMessage ? (
+      {canSyncNews && syncMessage ? (
         <div className="flex flex-wrap items-center gap-2 rounded-md border border-border bg-card/60 px-3 py-2 text-xs text-muted-foreground">
           <span className="mr-auto">{syncMessage}</span>
           {pendingInsertedArticleIds.length > 0 ? (

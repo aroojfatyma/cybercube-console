@@ -2,7 +2,8 @@
 
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react"
 import { useRouter } from "next/navigation"
-import { usePermissions } from "@/hooks/use-permissions"
+import { useSettingsRbac } from "@/hooks/use-settings-rbac"
+import { SettingsAccessGuard } from "@/components/global-settings/settings-access-guard"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
@@ -118,7 +119,7 @@ const normalizeCategoryInput = (value: string) => value.trim().replace(/\s+/g, "
 
 export default function TagInventoryPage() {
   const router = useRouter()
-  const { canSeeTagInventory } = usePermissions()
+  const { canSeeTagInventory, isLoading: settingsRbacLoading } = useSettingsRbac()
 
   const [tags, setTags] = useState<TagInventoryItem[]>([])
   const [categories, setCategories] = useState<TagCategoryItem[]>([])
@@ -146,12 +147,6 @@ export default function TagInventoryPage() {
   const [hasLoadedCategories, setHasLoadedCategories] = useState(false)
   const [selectedColor, setSelectedColor] = useState(defaultColor)
   const [selectedPlatform, setSelectedPlatform] = useState<TagPlatform>("CUBEX")
-
-  useEffect(() => {
-    if (!canSeeTagInventory) {
-      router.replace("/global-settings")
-    }
-  }, [canSeeTagInventory, router])
 
   useEffect(() => {
     try {
@@ -636,11 +631,8 @@ export default function TagInventoryPage() {
     }
   }
 
-  if (!canSeeTagInventory) {
-    return null
-  }
-
   return (
+    <SettingsAccessGuard allowed={canSeeTagInventory} isLoading={settingsRbacLoading}>
     <div className="w-full max-w-none space-y-6">
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
@@ -1152,5 +1144,6 @@ export default function TagInventoryPage() {
         </CardContent>
       </Card>
     </div>
+    </SettingsAccessGuard>
   )
 }

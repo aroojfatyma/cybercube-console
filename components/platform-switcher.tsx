@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button"
 import { Eye, Shield, Database, Lock } from "lucide-react"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { usePermissions } from "@/hooks/use-permissions"
+import { usePlatformRbac } from "@/hooks/use-platform-rbac"
 import { useSubscriptionModuleAccess, hasPlatformAccess, type PlatformKey } from "@/hooks/use-subscription-module-access"
 
 const platforms: Array<{
@@ -25,18 +26,29 @@ const platforms: Array<{
 export const PlatformSwitcher = memo(function PlatformSwitcher() {
   const pathname = usePathname()
   const { isInternal } = usePermissions()
+  const { canAccessPlatform } = usePlatformRbac()
   const { allowedByProduct } = useSubscriptionModuleAccess()
 
   const platformItems = useMemo(() => {
     return platforms.map((platform) => {
-      const hasAccess = !platform.platformKey || isInternal || hasPlatformAccess(allowedByProduct, platform.platformKey)
+      let hasAccess = true
+      if (platform.platformKey) {
+        if (platform.platformKey === "DRP") {
+          // CubeX: subscription gate only until CubeX RBAC is wired in the UI
+          hasAccess = isInternal || hasPlatformAccess(allowedByProduct, platform.platformKey)
+        } else {
+          hasAccess =
+            canAccessPlatform(platform.platformKey) &&
+            hasPlatformAccess(allowedByProduct, platform.platformKey)
+        }
+      }
       return {
         ...platform,
         isActive: platform.match(pathname),
         isLocked: !platform.disabled && !hasAccess,
       }
     })
-  }, [pathname, isInternal, allowedByProduct])
+  }, [pathname, isInternal, canAccessPlatform, allowedByProduct])
 
   return (
     <nav className="hidden items-center rounded-full border border-border/70 bg-muted/30 p-1 md:flex">

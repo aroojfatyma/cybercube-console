@@ -33,7 +33,7 @@ import {
 } from "@/lib/dns-monitoring"
 import { useOrganizations } from "@/hooks/use-organizations"
 import { useCubeSightUI } from "@/hooks/use-cubesight-ui"
-import { useCurrentUserProfile } from "@/hooks/use-current-user-profile"
+import { useCubeSightRbac } from "@/hooks/use-cubesight-rbac"
 import { useOrgScopedCredits } from "@/hooks/use-org-scoped-credits"
 import { creditDisplayRemaining } from "@/lib/me-subscription-credits"
 import { notifyCreditError } from "@/lib/credit-error-toast"
@@ -45,7 +45,7 @@ import { AlertTriangle, ShieldAlert } from "lucide-react"
 export default function DNSMonitoringPage() {
   const { organizations } = useOrganizations()
   const { selectedOrganizations } = useCubeSightUI()
-  const { isInternalUser, isClientUser } = useCurrentUserProfile()
+  const { isInternalActor, isClientActor, canManageDnsMonitors } = useCubeSightRbac()
   const [monitorName, setMonitorName] = useState("")
   const [domain, setDomain] = useState("")
   const [resolversText, setResolversText] = useState("")
@@ -98,7 +98,7 @@ export default function DNSMonitoringPage() {
     : "Select one organization"
 
   const dnsCredits = useOrgScopedCredits({
-    isInternalUser,
+    isInternalUser: isInternalActor,
     enabled: hasSingleOrganizationSelection,
     selectedOrganizations,
     organizations,
@@ -390,11 +390,12 @@ export default function DNSMonitoringPage() {
   }, [selectedMonitor, stateMap])
 
   const onCreateOrUpdate = async () => {
+    if (!canManageDnsMonitors) return
     if (!hasSingleOrganizationSelection || !selectedOrgNumericId) {
       return setError("Select exactly one organization to manage DNS monitors")
     }
     if (!editingMonitorId) {
-      if (isInternalUser) {
+      if (isInternalActor) {
         const billingOrg = await dnsCredits.ensureBillingOrg()
         if (billingOrg == null) return
         const billingSub = await dnsCredits.ensureBillingSubscription()
@@ -471,7 +472,7 @@ export default function DNSMonitoringPage() {
   }
 
   const onEdit = async (id: number) => {
-    if (!hasSingleOrganizationSelection) return
+    if (!canManageDnsMonitors || !hasSingleOrganizationSelection) return
     setActiveActionByMonitor((prev) => ({ ...prev, [id]: "edit" }))
     try {
       const response = await apiClient.getDnsMonitor(id)
@@ -494,7 +495,7 @@ export default function DNSMonitoringPage() {
   }
 
   const onTogglePause = async (id: number, isPaused: boolean) => {
-    if (!hasSingleOrganizationSelection) return
+    if (!canManageDnsMonitors || !hasSingleOrganizationSelection) return
     const action = isPaused ? "resume" : "pause"
     setActiveActionByMonitor((prev) => ({ ...prev, [id]: action }))
     try {
@@ -507,7 +508,7 @@ export default function DNSMonitoringPage() {
   }
 
   const onDelete = async (id: number) => {
-    if (!hasSingleOrganizationSelection) return
+    if (!canManageDnsMonitors || !hasSingleOrganizationSelection) return
     setActiveActionByMonitor((prev) => ({ ...prev, [id]: "delete" }))
     try {
       const res = await apiClient.deleteDnsMonitor(id)
@@ -555,7 +556,8 @@ export default function DNSMonitoringPage() {
   }
 
   const onOpenCreateMonitorDialog = async () => {
-    if (isInternalUser) {
+    if (!canManageDnsMonitors) return
+    if (isInternalActor) {
       const billingOrg = await dnsCredits.ensureBillingOrg()
       if (billingOrg == null) return
       const billingSub = await dnsCredits.ensureBillingSubscription()
@@ -593,10 +595,10 @@ export default function DNSMonitoringPage() {
                 organizationLabel={organizationLabel}
                 monitorCount={monitors.length}
                 runningCount={overview.runningCount}
-                canManage={hasSingleOrganizationSelection && canAddDnsMonitor}
+                canManage={hasSingleOrganizationSelection && canManageDnsMonitors && canAddDnsMonitor}
                 onCreateMonitor={() => void onOpenCreateMonitorDialog()}
                 showCredits={
-                  (isInternalUser || isClientUser) &&
+                  (isInternalActor || isClientActor) &&
                   (dnsCredits.creditLoading ||
                     dnsCredits.creditSummary != null ||
                     dnsCredits.needsHeaderOrgPick)
@@ -642,7 +644,7 @@ export default function DNSMonitoringPage() {
 
             {hasSingleOrganizationSelection && !loading && monitors.length === 0 ? (
               <DnsEmptyState
-                canManage={hasSingleOrganizationSelection && canAddDnsMonitor}
+                canManage={hasSingleOrganizationSelection && canManageDnsMonitors && canAddDnsMonitor}
                 onCreate={() => void onOpenCreateMonitorDialog()}
               />
             ) : null}
@@ -687,7 +689,11 @@ export default function DNSMonitoringPage() {
               open={isMonitorDialogOpen}
               onOpenChange={setIsMonitorDialogOpen}
               editingId={editingMonitorId}
-              canManage={hasSingleOrganizationSelection && (editingMonitorId != null || canAddDnsMonitor)}
+              canManage={
+                hasSingleOrganizationSelection &&
+                canManageDnsMonitors &&
+                (editingMonitorId != null || canAddDnsMonitor)
+              }
               creditsLoading={dnsCredits.creditLoading}
               creditsRemaining={
                 editingMonitorId == null &&
