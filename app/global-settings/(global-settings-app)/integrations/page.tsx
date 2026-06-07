@@ -125,12 +125,6 @@ function readStoredNumber(key: string): number | null {
   return Number.isFinite(value) && value > 0 ? value : null
 }
 
-function getStoredDestinationId(organizationId: number): string | null {
-  if (typeof window === "undefined") return null
-  const value = window.localStorage.getItem(`${SELECTED_DESTINATION_STORAGE_PREFIX}.${organizationId}`)
-  return value?.trim() || null
-}
-
 function storeSelectedDestinationId(organizationId: number, destinationId: string) {
   if (typeof window === "undefined") return
   const key = `${SELECTED_DESTINATION_STORAGE_PREFIX}.${organizationId}`
@@ -337,6 +331,11 @@ export default function GlobalIntegrationsPage() {
     () => new Map(organizationOptions.map((organization) => [organization.id, organization.name])),
     [organizationOptions],
   )
+  const organizationIdsKey = useMemo(
+    () => organizationOptions.map((organization) => organization.id).join(","),
+    [organizationOptions],
+  )
+  const organizationIds = useMemo(() => organizationOptions.map((organization) => organization.id), [organizationOptions])
 
   const selectedDestination = useMemo(
     () => destinations.find((destination) => destination.id === selectedDestinationId) ?? null,
@@ -522,41 +521,21 @@ export default function GlobalIntegrationsPage() {
 
       setEventCatalog(events)
       setDestinations(destinationList)
-      if (isInternal && organizationOptions.length > 0) {
-        const destinationResults = await Promise.allSettled(
-          organizationOptions.map((organization) => organizationWebhooksApi.listDestinations(organization.id)),
-        )
-        const mergedDestinations = destinationResults
-          .flatMap((result) => (result.status === "fulfilled" ? result.value : []))
-          .filter(
+      setSavedDestinations((current) => {
+        if (isInternal) {
+          const otherOrganizationDestinations = current.filter((destination) => destination.organizationId !== selectedOrgId)
+          return [...destinationList, ...otherOrganizationDestinations].filter(
             (destination, index, list) => list.findIndex((candidate) => candidate.id === destination.id) === index,
           )
-        setSavedDestinations(mergedDestinations)
-      } else {
-        setSavedDestinations(destinationList)
-      }
-
-      if (selectedDestinationId === "new") {
-        resetForm(events)
-      } else {
-        const currentDestination = destinationList.find((destination) => destination.id === selectedDestinationId)
-        const storedDestinationId = getStoredDestinationId(selectedOrgId)
-        const storedDestination = storedDestinationId
-          ? destinationList.find((destination) => destination.id === storedDestinationId)
-          : null
-        const nextDestination = currentDestination ?? storedDestination ?? destinationList[0] ?? null
-        if (nextDestination) {
-          hydrateFormFromDestination(nextDestination, events)
-        } else {
-          resetForm(events)
         }
-      }
+        return destinationList
+      })
     } catch (error: unknown) {
       toast.error(getErrorMessage(error, "Failed to load webhook integration data."))
     } finally {
       setIsLoading(false)
     }
-  }, [hydrateFormFromDestination, isInternal, organizationOptions, resetForm, selectedDestinationId, selectedOrgId])
+  }, [isInternal, selectedOrgId])
 
   const handleManualRefresh = async () => {
     setIsManualRefreshing(true)
@@ -624,6 +603,31 @@ export default function GlobalIntegrationsPage() {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     void loadWebhookData()
   }, [loadWebhookData])
+
+  useEffect(() => {
+    if (!isInternal || organizationIds.length === 0) return
+
+    let isCancelled = false
+
+    async function loadAllDestinations() {
+      const destinationResults = await Promise.allSettled(
+        organizationIds.map((organizationId) => organizationWebhooksApi.listDestinations(organizationId)),
+      )
+      if (isCancelled) return
+
+      const mergedDestinations = destinationResults
+        .flatMap((result) => (result.status === "fulfilled" ? result.value : []))
+        .filter((destination, index, list) => list.findIndex((candidate) => candidate.id === destination.id) === index)
+      setSavedDestinations(mergedDestinations)
+    }
+
+    void loadAllDestinations()
+
+    return () => {
+      isCancelled = true
+    }
+    // Use a stable ID key so this does not rerun only because the array reference changed.
+  }, [isInternal, organizationIds, organizationIdsKey])
 
   const loadDeliveries = useCallback(async () => {
     if (selectedOrgId == null || selectedDestinationId === "new") {
