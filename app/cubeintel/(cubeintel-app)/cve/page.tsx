@@ -38,6 +38,7 @@ interface CVE {
   primary_vendor: string | null
   primary_product: string | null
   primary_inferred: boolean
+  cpes?: CPE[]
   description: string
   cvss_score: number | null
   cvss_version: string | null
@@ -50,6 +51,15 @@ interface CVE {
   "Template Source"?: string | null
   "Template Name"?: string | null
   "Template File"?: string | null
+}
+
+interface CPE {
+  criteria: string
+  vendor: string | null
+  product: string | null
+  source_type: string | null
+  inferred?: boolean
+  match_criteria_id: string | null
 }
 
 interface CVEListResponse {
@@ -472,17 +482,6 @@ export default function CVEIntelligencePage() {
                         Score
                       </TableHead>
                       <TableHead>
-                        CWE
-                      </TableHead>
-                      <TableHead>
-                        References
-                      </TableHead>
-                      {isInternalUser && (
-                        <TableHead>
-                          Template
-                        </TableHead>
-                      )}
-                      <TableHead>
                         Published
                       </TableHead>
                       <TableHead>
@@ -505,17 +504,11 @@ export default function CVEIntelligencePage() {
                         <TableCell>
                           <span className="text-sm">
                             {cve.primary_product || "N/A"}
-                            {cve.primary_inferred && cve.primary_product && (
-                              <span className="ml-1 text-xs text-muted-foreground">(inferred)</span>
-                            )}
                           </span>
                         </TableCell>
                         <TableCell>
                           <span className="text-sm">
                             {cve.primary_vendor || "N/A"}
-                            {cve.primary_inferred && cve.primary_vendor && (
-                              <span className="ml-1 text-xs text-muted-foreground">(inferred)</span>
-                            )}
                           </span>
                         </TableCell>
                         <TableCell>
@@ -532,23 +525,6 @@ export default function CVEIntelligencePage() {
                             {cve.cvss_score !== null && typeof cve.cvss_score === 'number' ? cve.cvss_score.toFixed(1) : "N/A"}
                           </span>
                         </TableCell>
-                        <TableCell>
-                          <span className="text-sm text-muted-foreground">
-                            {Array.isArray(cve.cwe_ids) && cve.cwe_ids.length > 0 ? cve.cwe_ids.slice(0, 2).join(", ") : "N/A"}
-                          </span>
-                        </TableCell>
-                        <TableCell>
-                          <span className="text-sm text-muted-foreground">
-                            {Array.isArray(cve.references) ? cve.references.length : 0}
-                          </span>
-                        </TableCell>
-                        {isInternalUser && (
-                          <TableCell>
-                            <Badge variant={cve.Template ? "default" : "outline"}>
-                              {cve.Template ? "Yes" : "No"}
-                            </Badge>
-                          </TableCell>
-                        )}
                         <TableCell>
                           <span className="text-sm text-muted-foreground">
                             {formatDate(cve.published_at)}
