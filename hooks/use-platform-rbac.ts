@@ -3,6 +3,10 @@
 import { useMemo } from "react"
 import { useActorRbac } from "@/hooks/use-actor-rbac"
 import {
+  clientCanAccessCubeIntelModule,
+  internalCanAccessCubeIntelModule,
+} from "@/lib/cubeintel-rbac"
+import {
   clientCanAccessPlatform,
   clientHasFullProductAccess,
   internalCanAccessEasmModule,
@@ -46,9 +50,23 @@ export function usePlatformRbac() {
         if (platform === "EASM" && !internalCanAccessEasmModule(internalPermissions, moduleKey)) {
           return false
         }
+        if (
+          platform === "CUBEINTEL" &&
+          !internalCanAccessCubeIntelModule(internalPermissions, moduleKey)
+        ) {
+          return false
+        }
       }
-      if (isClientUser && !clientHasFullProductAccess(clientPermissions)) {
-        if (!clientPermissions.has("access_specific_modules")) return false
+      if (isClientUser) {
+        if (
+          platform === "CUBEINTEL" &&
+          !clientCanAccessCubeIntelModule(clientPermissions, moduleKey)
+        ) {
+          return false
+        }
+        if (!clientHasFullProductAccess(clientPermissions)) {
+          if (!clientPermissions.has("access_specific_modules")) return false
+        }
       }
       return isModuleAllowed(allowedByProduct, platform, moduleKey)
     }
@@ -71,6 +89,7 @@ export function usePlatformRbac() {
       canAccessModule,
       can,
       canViewCubeSight: canAccessPlatform("EASM"),
+      canViewCubeX: canAccessPlatform("DRP"),
       canViewCubeIntel: canAccessPlatform("CUBEINTEL"),
       canViewCubeVision: canAccessPlatform("CUBEVISION"),
       canManageAssets: can("CubeSight", "Assets", "Add asset"),

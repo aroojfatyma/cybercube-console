@@ -44,6 +44,8 @@ import { matchesSelectedOrganization } from "@/lib/cubex-org-ids"
 import { formatCreditErrorMessage, isCreditLimitError, isOrgSubscriptionCreditError } from "@/lib/credit-constants"
 import { notifyCreditError, showCreditErrorToast } from "@/lib/credit-error-toast"
 import { isInternalStaffUserType } from "@/lib/internal-credit-billing"
+import { useActorRbac } from "@/hooks/use-actor-rbac"
+import { useCubeXRbac } from "@/hooks/use-cubex-rbac"
 import { useOrgScopedCredits } from "@/hooks/use-org-scoped-credits"
 import { creditDisplayRemaining } from "@/lib/me-subscription-credits"
 import {
@@ -859,11 +861,20 @@ export default function ThreatsHubPage() {
     return () => { cancelled = true }
   }, [])
   const isInternalUser = isInternalStaffUserType(profileUserType)
-  const canEditPreAuthRules = true
-  const canEditIncident = isInternalUser
-  const canChangeStatusOrSeverity = isInternalUser
-  const canDeleteIncident = isInternalUser
-  const canShowActionButton = isInternalUser
+  const {
+    canEditIncident,
+    canChangeIncidentStatus,
+    canChangeIncidentSeverity,
+    canDeleteIncident,
+    canShowIncidentActionButton,
+    canBulkSearchIncidents,
+  } = useCubeXRbac()
+  const { hasInternalPermission, hasClientPermission, isClientUser } = useActorRbac()
+  const canEditPreAuthRules =
+    (isInternalUser && hasInternalPermission("modify_pre_auth")) ||
+    (isClientUser && hasClientPermission("adjust_pre_auth_rules"))
+  const canChangeStatusOrSeverity = canChangeIncidentStatus || canChangeIncidentSeverity
+  const canShowActionButton = canShowIncidentActionButton
   const preAuthRules = useMemo(
     () => buildPreAuthorizationRulesMap(preAuthRuleItems),
     [preAuthRuleItems],
@@ -3220,7 +3231,7 @@ export default function ThreatsHubPage() {
               />
             </div>
             <div className="flex shrink-0 items-center gap-2">
-              {isInternalUser && (
+              {canBulkSearchIncidents && (
                 <Button
                   variant="outline"
                   className="h-10 bg-background/80 shadow-sm backdrop-blur-sm"

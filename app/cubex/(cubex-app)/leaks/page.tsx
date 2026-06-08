@@ -15,6 +15,7 @@ import { CubeXLeaksTabs } from "@/components/cubex-leaks-tabs"
 import { Progress } from "@/components/ui/progress"
 import { LeaksExportDialog, type LeakExportScope } from "@/components/leaks-export-dialog"
 import { useCurrentUserProfile } from "@/hooks/use-current-user-profile"
+import { useCubeXRbac } from "@/hooks/use-cubex-rbac"
 import { useThreatHubUI } from "@/hooks/use-threat-hub-ui"
 import { useOrganizations } from "@/hooks/use-organizations"
 import { getOrgIdsToFetch } from "@/lib/cubex-org-ids"
@@ -149,7 +150,7 @@ export default function LeaksPage() {
   const { selectedOrganizations } = useThreatHubUI()
   const { organizations } = useOrganizations()
   const { isInternalUser, isLoading: isProfileLoading } = useCurrentUserProfile()
-  const canRescanLeaks = isInternalUser
+  const { canRescanLeaks } = useCubeXRbac()
   const useAllOrgReadMode = selectedOrganizations.length === 0 && isInternalUser
 
   // When none selected (header "All organizations"): fetch all orgs. Otherwise use selected.

@@ -220,6 +220,63 @@ export function displayRoleToClientRbacKey(displayRole: string): ClientRbacRoleK
   return DISPLAY_ROLE_TO_CLIENT_RBAC_KEY[displayRole] ?? 'view_only'
 }
 
+export function apiRoleToClientRbacKey(roleClient: string | null | undefined): ClientRbacRoleKey | null {
+  if (!roleClient) return null
+  const normalized = roleClient.toLowerCase()
+  if (normalized === 'client_admin') return 'admin'
+  if (normalized === 'client_custom') return 'custom'
+  if (normalized === 'client_view_only') return 'view_only'
+  return null
+}
+
+/** When subscription binding has no roleClient, infer from stored overrides. */
+export function inferClientRoleFromOverrides(
+  overrides: ClientPermissionOverrides | null | undefined,
+): ClientRbacRoleKey | null {
+  if (!overrides || typeof overrides !== 'object') return null
+  for (const perm of CLIENT_RBAC_PERMISSIONS) {
+    if (!Object.prototype.hasOwnProperty.call(overrides, perm.key)) continue
+    if (perm.viewOnly === 'no' && perm.custom === 'optional') {
+      return 'custom'
+    }
+  }
+  if (Object.keys(overrides).length > 0) return 'view_only'
+  return null
+}
+
+export function resolveEffectiveClientRoleKey(
+  roleClient: string | null | undefined,
+  overrides: ClientPermissionOverrides | null | undefined,
+): ClientRbacRoleKey | null {
+  return apiRoleToClientRbacKey(roleClient) ?? inferClientRoleFromOverrides(overrides)
+}
+
+export function isClientPermissionGranted(
+  roleClient: string | null | undefined,
+  permissionKey: string,
+  overrides: ClientPermissionOverrides | null | undefined,
+): boolean {
+  const roleKey = resolveEffectiveClientRoleKey(roleClient, overrides)
+  if (!roleKey) return false
+
+  const defaultForRole = getClientPermissionDefault(permissionKey, roleKey)
+  if (!defaultForRole) return false
+  if (defaultForRole === 'yes') return true
+  if (defaultForRole === 'no') return false
+  return Boolean(overrides?.[permissionKey])
+}
+
+export function resolveClientGrantedPermissionKeys(
+  roleClient: string | null | undefined,
+  overrides: ClientPermissionOverrides | null | undefined,
+): string[] {
+  const roleKey = resolveEffectiveClientRoleKey(roleClient, overrides)
+  if (!roleKey) return []
+  return CLIENT_RBAC_PERMISSIONS.filter((p) =>
+    isClientPermissionGranted(roleClient, p.key, overrides),
+  ).map((p) => p.key)
+}
+
 function roleColumn(roleKey: ClientRbacRoleKey): keyof Pick<ClientPermissionDefinition, 'admin' | 'custom' | 'viewOnly'> {
   if (roleKey === 'admin') return 'admin'
   if (roleKey === 'custom') return 'custom'

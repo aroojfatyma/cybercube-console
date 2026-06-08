@@ -1217,7 +1217,8 @@ export default function GlobalUsersPage() {
       return (
         hasClientPermission("assign_modify_roles") ||
         hasClientPermission("disable_deactivate_users") ||
-        hasClientPermission("invite_users")
+        hasClientPermission("invite_users") ||
+        hasClientPermission("configure_custom_view_only_access")
       )
     },
     [hasClientPermission, hasInternalPermission, isInternalActor],

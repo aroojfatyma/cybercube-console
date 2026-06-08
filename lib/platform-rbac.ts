@@ -13,7 +13,7 @@ const INTERNAL_ACTION_KEYS: Record<string, string[]> = {
   "CubeSight.Issues.Create issue": ["create_edit_incidents"],
   "CubeSight.Issues.Edit issue": ["create_edit_incidents"],
   "CubeSight.Issues.Change severity/status": ["create_edit_incidents"],
-  "CubeSight.Issues.Re-scan issues": ["manage_easm_initial_scan", "request_rescan"],
+  "CubeSight.Issues.Re-scan issues": ["manage_easm_initial_scan"],
   "CubeSight.Remediation.View workflows": ["view_incidents_findings"],
   "CubeSight.Remediation.Create workflow": ["create_edit_incidents"],
   "CubeSight.Remediation.Assign workflow": ["create_edit_incidents"],
@@ -29,7 +29,45 @@ const INTERNAL_ACTION_KEYS: Record<string, string[]> = {
   "Vendor Risk.Vendor Risk.Approve vendor requests": ["approve_tprm_vendor_requests"],
   "Vendor Risk.Vendor Risk.Add company / vendor": ["approve_tprm_vendor_requests"],
   "Vendor Risk.Vendor Risk.Rescan vendor": ["approve_tprm_vendor_requests"],
+  "CubeX.Threats Hub.View incidents": ["view_incidents_findings"],
+  "CubeX.Threats Hub.Request takedown": ["process_takedown_requests"],
+  "CubeX.Threats Hub.Mark incident as closed": ["change_incident_status"],
+  "CubeX.Threats Hub.Change incident status": ["change_incident_status"],
+  "CubeX.Threats Hub.Change severity": ["change_incident_status"],
+  "CubeX.Threats Hub.Edit incident details": ["create_edit_incidents"],
+  "CubeX.Threats Hub.Action button": ["create_edit_incidents"],
+  "CubeX.Threats Hub.Delete incident": ["create_edit_incidents"],
+  "CubeX.Threats Hub.Bulk search": ["create_edit_incidents"],
+  "CubeX.Sentiment Analysis.Manage sentiment": ["add_approve_identifiers", "create_edit_incidents"],
+  "CubeX.Workspace.View findings": ["view_incidents_findings"],
+  "CubeX.Workspace.Filter/search findings": ["view_incidents_findings"],
+  "CubeX.Workspace.Add finding": ["add_findings_manually"],
+  "CubeX.Workspace.Edit finding": ["approve_reject_workspace_findings", "create_edit_incidents"],
+  "CubeX.Workspace.Change status/severity": ["change_incident_status"],
+  "CubeX.Workspace.Delete finding": ["create_edit_incidents"],
+  "CubeX.Leaks.View leaks": ["view_incidents_findings"],
+  "CubeX.Leaks.View leak details": ["view_incidents_findings"],
+  "CubeX.Leaks.Filter/search leaks": ["view_incidents_findings"],
+  "CubeX.Leaks.Change leak status": ["change_leak_status"],
+  "CubeX.Leaks.Refresh / re-scan leaks": ["change_leak_status"],
+  "CubeX.On-Demand Analysis.View analysis": ["view_incidents_findings"],
+  "CubeX.On-Demand Analysis.Request new analysis": ["request_on_demand_analysis"],
+  "CubeX.On-Demand Analysis.Edit analysis": ["respond_on_demand_analysis", "create_edit_incidents"],
+  "CubeX.On-Demand Analysis.Change status": ["respond_on_demand_analysis", "change_incident_status"],
+  "CubeX.On-Demand Analysis.Delete analysis": ["create_edit_incidents"],
+  "CubeX.Identifiers.View identifiers": ["view_incidents_findings"],
+  "CubeX.Identifiers.Add identifier": ["add_approve_identifiers"],
+  "CubeX.Identifiers.Approve identifier": ["add_approve_identifiers"],
+  "CubeX.Identifiers.Edit identifier": ["add_approve_identifiers"],
+  "CubeX.Identifiers.Change status": ["add_approve_identifiers"],
+  "CubeX.Identifiers.Change Configuration/frequency": ["add_approve_identifiers"],
+  "CubeX.Identifiers.Adding VVIP": ["add_approve_identifiers"],
+  "CubeX.Identifiers.Delete identifier": ["add_approve_identifiers"],
 }
+
+const CLIENT_PLATFORM_ACCESS = ["access_all_products_subscription", "access_specific_modules"] as const
+
+const INTERNAL_VIEW_FALLBACK = ["view_incidents_findings", "access_all_products"] as const
 
 const CLIENT_ACTION_KEYS: Record<string, string[]> = {
   "CubeSight.Assets.View assets": ["access_specific_modules"],
@@ -43,13 +81,32 @@ const CLIENT_ACTION_KEYS: Record<string, string[]> = {
   "CubeSight.Remediation.Edit workflow": ["access_specific_modules"],
   "CubeSight.Remediation.Update workflow status": ["access_specific_modules"],
   "CubeSight.DNS Monitoring.Manage monitors": ["access_specific_modules"],
-  "CubeSight.Issues.Create issue": ["access_specific_modules"],
-  "CubeSight.Issues.Edit issue": ["access_specific_modules"],
-  "CubeSight.Issues.Change severity/status": ["access_specific_modules"],
+  "CubeSight.Issues.Create issue": [],
+  "CubeSight.Issues.Edit issue": [],
+  "CubeSight.Issues.Change severity/status": [],
   "CubeIntel.Integrations.Manage integrations": ["manage_integrations_keys"],
   "Vendor Risk.Vendor Risk.View companies": ["access_specific_modules"],
   "Vendor Risk.Vendor Risk.Approve vendor requests": [],
   "Vendor Risk.Vendor Risk.Add company / vendor": ["request_add_vendors_tprm"],
+  "Vendor Risk.Vendor Risk.Rescan vendor": [],
+  "CubeX.Threats Hub.View incidents": [...CLIENT_PLATFORM_ACCESS],
+  "CubeX.Threats Hub.Request takedown": ["request_takedowns"],
+  "CubeX.Threats Hub.Mark incident as closed": ["comment_on_incidents"],
+  "CubeX.Threats Hub.Change incident status": [],
+  "CubeX.Threats Hub.Change severity": [],
+  "CubeX.Threats Hub.Edit incident details": [],
+  "CubeX.Threats Hub.Delete incident": [],
+  "CubeX.Workspace.View findings": [...CLIENT_PLATFORM_ACCESS],
+  "CubeX.Workspace.Filter/search findings": [...CLIENT_PLATFORM_ACCESS],
+  "CubeX.Leaks.View leaks": [...CLIENT_PLATFORM_ACCESS],
+  "CubeX.Leaks.View leak details": [...CLIENT_PLATFORM_ACCESS],
+  "CubeX.Leaks.Filter/search leaks": [...CLIENT_PLATFORM_ACCESS],
+  "CubeX.Leaks.Change leak status": ["change_leak_statuses"],
+  "CubeX.On-Demand Analysis.View analysis": [...CLIENT_PLATFORM_ACCESS],
+  "CubeX.On-Demand Analysis.Request new analysis": ["request_on_demand_analysis"],
+  "CubeX.Identifiers.View identifiers": [...CLIENT_PLATFORM_ACCESS],
+  "CubeX.Identifiers.Add identifier": ["request_add_keywords_identifiers"],
+  "CubeX.Identifiers.Adding VVIP": ["request_add_keywords_identifiers"],
 }
 
 const actionKey = (platform: string, module: string, action: string) =>
@@ -74,7 +131,16 @@ export function clientHasFullProductAccess(clientPermissions: Set<string>) {
 export function internalCanAccessPlatform(internalPermissions: Set<string>, platform: PlatformKey) {
   if (internalHasFullProductAccess(internalPermissions)) return true
   if (!internalPermissions.has("view_incidents_findings")) return false
-  return platform === "EASM" || platform === "CUBEINTEL" || platform === "CUBEVISION"
+  return (
+    platform === "EASM" ||
+    platform === "DRP" ||
+    platform === "CUBEINTEL" ||
+    platform === "CUBEVISION"
+  )
+}
+
+function internalHasViewFallback(internalPermissions: Set<string>) {
+  return INTERNAL_VIEW_FALLBACK.some((k) => internalPermissions.has(k))
 }
 
 export function clientCanAccessPlatform(clientPermissions: Set<string>) {
@@ -98,18 +164,15 @@ export function isInternalPlatformActionAllowed(
   action: string,
 ) {
   const keys = INTERNAL_ACTION_KEYS[actionKey(platform, module, action)]
-  if (keys) {
+  if (keys !== undefined) {
     if (keys.length === 0) return false
     return keys.some((k) => internalPermissions.has(k))
   }
-  if (platform === "CubeX") return true
-  if (platform === "CubeIntel" || platform === "CubeVision") {
-    return (
-      internalPermissions.has("view_incidents_findings") ||
-      internalHasFullProductAccess(internalPermissions)
-    )
-  }
-  return internalPermissions.has("view_incidents_findings") || internalHasFullProductAccess(internalPermissions)
+  return internalHasViewFallback(internalPermissions)
+}
+
+function clientHasPlatformAccess(clientPermissions: Set<string>) {
+  return CLIENT_PLATFORM_ACCESS.some((k) => clientPermissions.has(k))
 }
 
 export function isClientPlatformActionAllowed(
@@ -119,7 +182,10 @@ export function isClientPlatformActionAllowed(
   action: string,
 ) {
   if (!isClientAllowed(platform, module, action)) return false
-  const keys = CLIENT_ACTION_KEYS[actionKey(platform, module, action)]
-  if (!keys?.length) return true
-  return keys.some((k) => clientPermissions.has(k))
+  const mapped = CLIENT_ACTION_KEYS[actionKey(platform, module, action)]
+  if (mapped === undefined) {
+    return clientHasPlatformAccess(clientPermissions)
+  }
+  if (mapped.length === 0) return false
+  return mapped.some((k) => clientPermissions.has(k))
 }

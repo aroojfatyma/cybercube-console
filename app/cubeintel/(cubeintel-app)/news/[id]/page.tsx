@@ -17,6 +17,7 @@ import { fetchWithAuth } from "@/lib/utils"
 import { NEWS_PLACEHOLDER_IMAGE_ROUTE } from "@/lib/news-placeholder-image"
 import { NewsAiTagsPanel, type NewsAiTags } from "@/components/news/news-ai-tags"
 import { sanitizeArticleHtml } from "@/lib/news-html-sanitizer"
+import { CubeIntelEditorialGuard } from "@/components/cubeintel/cubeintel-permission-guard"
 
 interface NewsItem {
   id: string
@@ -54,7 +55,7 @@ function getTextDirection(language: string): { dir: "ltr" | "rtl"; align: string
   return { dir: "ltr", align: "text-left" }
 }
 
-export default function NewsArticlePage() {
+function NewsArticlePageContent() {
   const params = useParams()
   const router = useRouter()
   const [article, setArticle] = useState<NewsItem | null>(null)
@@ -378,5 +379,13 @@ export default function NewsArticlePage() {
         </a>
       </div>
     </div>
+  )
+}
+
+export default function NewsArticlePage() {
+  return (
+    <CubeIntelEditorialGuard>
+      <NewsArticlePageContent />
+    </CubeIntelEditorialGuard>
   )
 }

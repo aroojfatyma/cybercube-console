@@ -3,20 +3,29 @@
 import { useMemo } from "react"
 import { useAuth } from "@/contexts/auth-context"
 import { isCreditRequired } from "@/lib/permissions"
+import { useCurrentUserProfile } from "@/hooks/use-current-user-profile"
 import { useSettingsRbac } from "@/hooks/use-settings-rbac"
 import { usePlatformRbac } from "@/hooks/use-platform-rbac"
 
+/** Fallback when profile is not loaded yet. `client_admin` is a client role, not internal. */
+export function roleSlugIndicatesClient(role: string | null | undefined): boolean {
+  if (!role) return true
+  const r = String(role).toLowerCase()
+  if (r.startsWith("client_")) return true
+  if (r.startsWith("internal_")) return false
+  return !r.includes("internal")
+}
+
 /**
- * Determines if the current user is a client user (vs internal/admin).
- * Internal: role contains "internal" or "admin" (case-insensitive).
+ * Client vs internal from GET /auth/profile userType, with role-slug fallback.
  */
 export function useIsClientUser(): boolean {
+  const { isClientUser, profile } = useCurrentUserProfile()
   const { user } = useAuth()
   return useMemo(() => {
-    if (!user?.role) return true
-    const r = String(user.role).toLowerCase()
-    return !r.includes("internal") && !r.includes("admin")
-  }, [user?.role])
+    if (profile?.userType) return isClientUser
+    return roleSlugIndicatesClient(user?.role)
+  }, [profile?.userType, isClientUser, user?.role])
 }
 
 export interface UsePermissionsReturn {
@@ -42,10 +51,10 @@ export interface UsePermissionsReturn {
 }
 
 export function usePermissions(): UsePermissionsReturn {
-  const isClient = useIsClientUser()
-  const isInternal = !isClient
   const settings = useSettingsRbac()
   const platform = usePlatformRbac()
+  const isClient = settings.isClientUser
+  const isInternal = settings.isInternalUser
 
   return useMemo(
     () => ({

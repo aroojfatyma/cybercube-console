@@ -45,6 +45,7 @@ import { useToast } from "@/components/ui/use-toast"
 import { useOrganizations } from "@/hooks/use-organizations"
 import { useThreatHubUI } from "@/hooks/use-threat-hub-ui"
 import { useCurrentUserProfile } from "@/hooks/use-current-user-profile"
+import { useCubeXRbac } from "@/hooks/use-cubex-rbac"
 import { apiClient } from "@/lib/api-client"
 import { extractArrayData } from "@/lib/api-utils"
 import { matchesSelectedOrganization } from "@/lib/cubex-org-ids"
@@ -202,6 +203,7 @@ export default function SentimentAnalysisPage() {
   const { organizations, selectedOrganizationId } = useOrganizations()
   const { selectedOrganizations } = useThreatHubUI()
   const { isInternalUser } = useCurrentUserProfile()
+  const { canManageSentiment } = useCubeXRbac()
   const postsFetchIdRef = useRef(0)
   const analyticsFetchIdRef = useRef(0)
   const [posts, setPosts] = useState<SentimentPost[]>([])
@@ -721,10 +723,10 @@ export default function SentimentAnalysisPage() {
   }, [isCreateOpen, createOrgId, fetchKeywords])
 
   useEffect(() => {
-    if (!isInternalUser && isCreateOpen) {
+    if (!canManageSentiment && isCreateOpen) {
       setIsCreateOpen(false)
     }
-  }, [isInternalUser, isCreateOpen])
+  }, [canManageSentiment, isCreateOpen])
 
   useEffect(() => {
     setOrganizationFilter("all")
@@ -785,10 +787,10 @@ export default function SentimentAnalysisPage() {
   }
 
   const openEditDialog = (post: SentimentPost) => {
-    if (!isInternalUser) {
+    if (!canManageSentiment) {
       toast({
         title: "Access denied",
-        description: "Only internal users can edit sentiment posts.",
+        description: "You do not have permission to edit sentiment posts.",
         variant: "destructive",
       })
       return
@@ -808,10 +810,10 @@ export default function SentimentAnalysisPage() {
   }
 
   const handleCreatePost = async () => {
-    if (!isInternalUser) {
+    if (!canManageSentiment) {
       toast({
         title: "Access denied",
-        description: "Only internal users can create sentiment posts.",
+        description: "You do not have permission to create sentiment posts.",
         variant: "destructive",
       })
       return
@@ -880,10 +882,10 @@ export default function SentimentAnalysisPage() {
   }
 
   const handleEditPost = async () => {
-    if (!isInternalUser) {
+    if (!canManageSentiment) {
       toast({
         title: "Access denied",
-        description: "Only internal users can edit sentiment posts.",
+        description: "You do not have permission to edit sentiment posts.",
         variant: "destructive",
       })
       return
@@ -1009,10 +1011,10 @@ export default function SentimentAnalysisPage() {
   }
 
   const handleDeletePost = async () => {
-    if (!isInternalUser) {
+    if (!canManageSentiment) {
       toast({
         title: "Access restricted",
-        description: "Only internal users can delete sentiment posts.",
+        description: "You do not have permission to delete sentiment posts.",
         variant: "destructive",
       })
       return
@@ -1063,7 +1065,7 @@ export default function SentimentAnalysisPage() {
           </p>
         </div>
         <div className="flex items-center gap-2">
-          {isInternalUser ? (
+          {canManageSentiment ? (
             <Button size="sm" className="gap-2" onClick={() => setIsCreateOpen(true)} disabled={!createOrgId}>
               <Plus className="h-4 w-4" />
               Create Post
@@ -1608,7 +1610,7 @@ export default function SentimentAnalysisPage() {
                             <Eye className="mr-2 h-4 w-4" />
                             Details
                           </Button>
-                          {isInternalUser ? (
+                          {canManageSentiment ? (
                             <Button
                               size="sm"
                               variant="outline"
@@ -1619,7 +1621,7 @@ export default function SentimentAnalysisPage() {
                               <Pencil className="h-4 w-4" />
                             </Button>
                           ) : null}
-                          {isInternalUser ? (
+                          {canManageSentiment ? (
                             <Button
                               size="sm"
                               variant="outline"
@@ -1664,7 +1666,7 @@ export default function SentimentAnalysisPage() {
         </CardContent>
       </Card>
 
-      <Dialog open={isInternalUser && isCreateOpen} onOpenChange={setIsCreateOpen}>
+      <Dialog open={canManageSentiment && isCreateOpen} onOpenChange={setIsCreateOpen}>
         <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
           <DialogHeader>
             <DialogTitle>Create Sentiment Post</DialogTitle>
@@ -2004,7 +2006,7 @@ export default function SentimentAnalysisPage() {
       </Dialog>
 
       <AlertDialog
-        open={isInternalUser && postPendingDelete !== null}
+        open={canManageSentiment && postPendingDelete !== null}
         onOpenChange={(open) => {
           if (!open && !deletingPostId) {
             setPostPendingDelete(null)

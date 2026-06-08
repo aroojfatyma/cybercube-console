@@ -5,6 +5,7 @@ import { useOrganizations } from "@/hooks/use-organizations"
 import { useThreatHubUI } from "@/hooks/use-threat-hub-ui"
 import { apiClient } from "@/lib/api-client"
 import { isInternalStaffUserType } from "@/lib/internal-credit-billing"
+import { useCubeXRbac } from "@/hooks/use-cubex-rbac"
 import { useOrgScopedCredits } from "@/hooks/use-org-scoped-credits"
 import { creditDisplayRemaining } from "@/lib/me-subscription-credits"
 import { notifyCreditError } from "@/lib/credit-error-toast"
@@ -1098,9 +1099,10 @@ export default function IdentifiersPage() {
     return () => { cancelled = true }
   }, [fetchAllOrgs, isProfileResolved, orgIdsToFetch.join(",")])
 
-  const canEditIdentifiers = isInternalUser
+  const { canEditIdentifier, canAddVvip, canAddIdentifier } = useCubeXRbac()
+  const canEditIdentifiers = canEditIdentifier
   const canAddVvipProfile =
-    isInternalUser || isClientUser
+    (canAddVvip || (isClientUser && canAddIdentifier))
       ? vvipCredits.needsHeaderOrgPick && vvipCredits.billingOrgNumericId == null
         ? false
         : vvipCredits.hasCredits || vvipCredits.creditSummary?.unlimited === true

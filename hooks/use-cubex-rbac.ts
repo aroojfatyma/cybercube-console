@@ -1,0 +1,48 @@
+"use client"
+
+import { useMemo } from "react"
+import { usePlatformRbac } from "@/hooks/use-platform-rbac"
+
+/** CubeX (DRP) action flags from internal/client RBAC matrices + permission matrix. */
+export function useCubeXRbac() {
+  const { isLoading, isInternalUser, isClientUser, canAccessPlatform, can } = usePlatformRbac()
+
+  return useMemo(() => {
+    const canViewCubeX = canAccessPlatform("DRP")
+
+    return {
+      isLoading,
+      isInternalActor: isInternalUser,
+      isClientActor: isClientUser,
+      canViewCubeX,
+      canViewIncidents: can("CubeX", "Threats Hub", "View incidents"),
+      canRequestTakedown: can("CubeX", "Threats Hub", "Request takedown"),
+      canMarkIncidentClosed: can("CubeX", "Threats Hub", "Mark incident as closed"),
+      canChangeIncidentStatus: can("CubeX", "Threats Hub", "Change incident status"),
+      canChangeIncidentSeverity: can("CubeX", "Threats Hub", "Change severity"),
+      canEditIncident: can("CubeX", "Threats Hub", "Edit incident details"),
+      canDeleteIncident: can("CubeX", "Threats Hub", "Delete incident"),
+      canShowIncidentActionButton: can("CubeX", "Threats Hub", "Action button"),
+      canViewFindings: can("CubeX", "Workspace", "View findings"),
+      canAddFinding: can("CubeX", "Workspace", "Add finding"),
+      canEditFinding: can("CubeX", "Workspace", "Edit finding"),
+      canChangeFindingStatus: can("CubeX", "Workspace", "Change status/severity"),
+      canDeleteFinding: can("CubeX", "Workspace", "Delete finding"),
+      canViewLeaks: can("CubeX", "Leaks", "View leaks"),
+      canChangeLeakStatus: can("CubeX", "Leaks", "Change leak status"),
+      canRescanLeaks: can("CubeX", "Leaks", "Refresh / re-scan leaks"),
+      canViewOnDemandAnalysis: can("CubeX", "On-Demand Analysis", "View analysis"),
+      canRequestOnDemandAnalysis: can("CubeX", "On-Demand Analysis", "Request new analysis"),
+      canEditOnDemandAnalysis: can("CubeX", "On-Demand Analysis", "Edit analysis"),
+      canViewIdentifiers: can("CubeX", "Identifiers", "View identifiers"),
+      canAddIdentifier: can("CubeX", "Identifiers", "Add identifier"),
+      canApproveIdentifier: can("CubeX", "Identifiers", "Approve identifier"),
+      canEditIdentifier: can("CubeX", "Identifiers", "Edit identifier"),
+      canAddVvip: can("CubeX", "Identifiers", "Adding VVIP"),
+      canManageSentiment:
+        isInternalUser && can("CubeX", "Sentiment Analysis", "Manage sentiment"),
+      canBulkSearchIncidents:
+        isInternalUser && can("CubeX", "Threats Hub", "Bulk search"),
+    }
+  }, [can, canAccessPlatform, isClientUser, isInternalUser, isLoading])
+}

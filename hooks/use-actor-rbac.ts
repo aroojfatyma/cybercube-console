@@ -2,19 +2,41 @@
 
 import { useMemo } from "react"
 import { useCurrentUserProfile } from "@/hooks/use-current-user-profile"
+import { resolveClientGrantedPermissionKeys } from "@/lib/client-rbac-matrix"
+import { resolveInternalGrantedPermissionKeys } from "@/lib/internal-rbac-matrix"
 
 export function useActorRbac() {
   const { profile, isLoading, isInternalUser, isClientUser, refetch } = useCurrentUserProfile()
 
-  const internalPermissions = useMemo(
-    () => new Set(profile?.internalPermissions ?? []),
-    [profile?.internalPermissions],
-  )
+  const internalPermissions = useMemo(() => {
+    if (!isInternalUser) return new Set<string>()
+    return new Set(
+      resolveInternalGrantedPermissionKeys(
+        profile?.roleInternal ?? null,
+        profile?.internalPermissionOverrides,
+      ),
+    )
+  }, [
+    isInternalUser,
+    profile?.roleInternal,
+    profile?.internalPermissionOverrides,
+    profile?.internalPermissions,
+  ])
 
-  const clientPermissions = useMemo(
-    () => new Set(profile?.clientPermissions ?? []),
-    [profile?.clientPermissions],
-  )
+  const clientPermissions = useMemo(() => {
+    if (!isClientUser) return new Set<string>()
+    return new Set(
+      resolveClientGrantedPermissionKeys(
+        profile?.roleClient ?? null,
+        profile?.clientPermissionOverrides,
+      ),
+    )
+  }, [
+    isClientUser,
+    profile?.roleClient,
+    profile?.clientPermissionOverrides,
+    profile?.clientPermissions,
+  ])
 
   const hasInternalPermission = (key: string) =>
     isInternalUser && internalPermissions.has(key)

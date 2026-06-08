@@ -21,6 +21,7 @@ import { CubeIntelPageHeader } from "@/components/cubeintel-page-header"
 import { ActiveFilters } from "@/components/ui/active-filters"
 import { Pagination } from "@/components/ui/pagination-simple"
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible"
+import { CubeIntelEditorialGuard } from "@/components/cubeintel/cubeintel-permission-guard"
 import { useCubeIntelRbac } from "@/hooks/use-cubeintel-rbac"
 import { cn, fetchWithAuth, getAuthToken } from "@/lib/utils"
 
@@ -1376,6 +1377,7 @@ export default function AdversaryClaimsPage() {
   ).length
 
   return (
+    <CubeIntelEditorialGuard>
     <div className="space-y-6">
       <CubeIntelPageHeader
         title="Adversary Claims"
@@ -3118,5 +3120,6 @@ export default function AdversaryClaimsPage() {
         </div>
       )}
     </div>
+    </CubeIntelEditorialGuard>
   )
 }
