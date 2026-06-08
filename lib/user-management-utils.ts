@@ -174,6 +174,27 @@ export const INTERNAL_ROLE_MAP: Record<string, string> = {
   'Super Admin': 'internal_super_admin',
 }
 
+export const INTERNAL_ASSIGNABLE_ROLES = ['Trainee', 'Security Analyst', 'Super Admin'] as const
+
+export type InternalAssignableRole = (typeof INTERNAL_ASSIGNABLE_ROLES)[number]
+
+export function isInternalSuperAdminUser(user: {
+  role?: string | null
+  roleInternal?: string | null
+}): boolean {
+  const raw = String(user.roleInternal ?? user.role ?? '').trim()
+  if (!raw) return false
+  if (raw.toLowerCase() === 'internal_super_admin') return true
+  return getRoleDisplayLabel(raw) === 'Super Admin'
+}
+
+export function filterInternalAssignableRoles(
+  canManageSuperAdminAccounts: boolean,
+): readonly InternalAssignableRole[] {
+  if (canManageSuperAdminAccounts) return INTERNAL_ASSIGNABLE_ROLES
+  return INTERNAL_ASSIGNABLE_ROLES.filter((role) => role !== 'Super Admin')
+}
+
 export function isUserStatusActive(displayStatus: string): boolean {
   return displayStatus.toLowerCase() === 'active'
 }

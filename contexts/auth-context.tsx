@@ -129,6 +129,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       if (token) {
         // Store the bearer token
         apiClient.setAuthToken(token)
+        dispatch(clearCache())
 
         // Store user data (merge with token if needed)
         const userToStore: User = userData || {
@@ -145,6 +146,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         if (typeof window !== 'undefined') {
           localStorage.setItem('cybercube_user', JSON.stringify(userToStore))
           localStorage.setItem('cybercube_token', token)
+          window.dispatchEvent(new Event('cybercube-auth-sync'))
         }
         
         dispatch(setAuthLoading(false))

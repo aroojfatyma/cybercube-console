@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback } from 'react'
 import { apiClient } from '@/lib/api-client'
+import { useAppSelector } from '@/store/hooks'
 
 export interface CurrentUserProfile {
   id: number
@@ -36,12 +37,20 @@ export interface CurrentUserProfile {
  * Use for global settings scoping: client users see only their subscription's orgs/users/subscriptions.
  */
 export function useCurrentUserProfile() {
+  const token = useAppSelector((state) => state.auth.token)
   const [profile, setProfile] = useState<CurrentUserProfile | null>(null)
   const [isLoading, setIsLoading] = useState(true)
 
   const fetchProfile = useCallback(async () => {
+    if (!token) {
+      setProfile(null)
+      setIsLoading(false)
+      return
+    }
+
+    setIsLoading(true)
     try {
-      const res = await apiClient.get<CurrentUserProfile>('/auth/profile')
+      const res = await apiClient.get<CurrentUserProfile>('/auth/profile', undefined, true)
       if (!res.error && res.data) {
         const data = res.data as CurrentUserProfile & { subscriptionId?: number }
         setProfile({
@@ -58,10 +67,18 @@ export function useCurrentUserProfile() {
     } finally {
       setIsLoading(false)
     }
-  }, [])
+  }, [token])
 
   useEffect(() => {
-    fetchProfile()
+    void fetchProfile()
+  }, [fetchProfile])
+
+  useEffect(() => {
+    const onAuthSync = () => {
+      void fetchProfile()
+    }
+    window.addEventListener('cybercube-auth-sync', onAuthSync)
+    return () => window.removeEventListener('cybercube-auth-sync', onAuthSync)
   }, [fetchProfile])
 
   const isClientUser = Boolean(profile?.userType && String(profile.userType).toLowerCase() === 'client')

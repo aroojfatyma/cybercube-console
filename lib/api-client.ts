@@ -325,6 +325,7 @@ class ApiClient {
     try {
       // Clear Redux auth state
       store.dispatch(clearAuth())
+      store.dispatch(clearCacheByPattern({ pattern: 'auth/profile' }))
       
       this.removeAuthToken()
       localStorage.removeItem('cybercube_user')
@@ -659,6 +660,7 @@ class ApiClient {
       try {
         // Update Redux store (primary source of truth)
         store.dispatch(setToken(token))
+        store.dispatch(clearCacheByPattern({ pattern: 'auth/profile' }))
       } catch (error) {
         console.warn('[API] Failed to update token in Redux store:', error)
       }

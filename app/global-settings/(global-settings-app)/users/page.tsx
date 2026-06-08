@@ -46,6 +46,8 @@ import {
   CLIENT_ROLE_MAP,
   DEFAULT_PHONE_COUNTRY_CODE,
   INTERNAL_ROLE_MAP,
+  filterInternalAssignableRoles,
+  isInternalSuperAdminUser,
   createWizardUserDraft,
   getRoleDisplayLabel,
   formatUserStatusDisplay,
@@ -314,6 +316,11 @@ export default function GlobalUsersPage() {
     dispatch(clearDashboardCache())
   }, [invalidateUsersCache, refetchOrganizations, refetchProfile, dispatch])
   const canDeleteUsers = isInternalActor && hasInternalPermission("delete_users")
+  const canManageSuperAdminAccounts = hasInternalPermission("manage_super_admin_accounts")
+  const internalAssignableRoles = useMemo(
+    () => filterInternalAssignableRoles(canManageSuperAdminAccounts),
+    [canManageSuperAdminAccounts],
+  )
   const canCreateUser = useMemo(() => {
     if (profileLoading || actorRbacLoading) return false
     if (isClientByRole) return hasClientPermission("invite_users")
@@ -1121,6 +1128,10 @@ export default function GlobalUsersPage() {
   const confirmDeleteUser = async () => {
     const rawId = userToDelete?.id
     if (!userToDelete || rawId == null) return
+    if (isInternalSuperAdminUser(userToDelete) && !canManageSuperAdminAccounts) {
+      toast.error("You do not have permission to manage Super Admin accounts")
+      return
+    }
     const userId = typeof rawId === "number" ? rawId : Number(rawId)
     if (Number.isNaN(userId) || userId <= 0) {
       toast.error("Invalid user")
@@ -1160,6 +1171,10 @@ export default function GlobalUsersPage() {
   const confirmDisableUser = async () => {
     const rawId = userToDisable?.id
     if (!userToDisable || rawId == null) return
+    if (isInternalSuperAdminUser(userToDisable) && !canManageSuperAdminAccounts) {
+      toast.error("You do not have permission to manage Super Admin accounts")
+      return
+    }
     const userId = typeof rawId === "number" ? rawId : Number(rawId)
     if (Number.isNaN(userId) || userId <= 0) {
       setDisableUserError("Invalid user id")
@@ -1205,12 +1220,16 @@ export default function GlobalUsersPage() {
       const isInternalTarget = userTypeLower.includes("internal")
       if (isInternalActor) {
         if (isInternalTarget) {
-          return (
+          const canManageInternal =
             hasInternalPermission("assign_modify_roles") ||
             hasInternalPermission("disable_deactivate_users") ||
             hasInternalPermission("delete_users") ||
             hasInternalPermission("invite_users")
-          )
+          if (!canManageInternal) return false
+          if (isInternalSuperAdminUser(user) && !hasInternalPermission("manage_super_admin_accounts")) {
+            return false
+          }
+          return true
         }
         return hasInternalPermission("manage_client_users")
       }
@@ -1674,6 +1693,13 @@ export default function GlobalUsersPage() {
       return
     }
     const roleInternal = INTERNAL_ROLE_MAP[internalRole] || "internal_security_analyst"
+    if (
+      (isInternalSuperAdminUser(editingUser) || roleInternal === "internal_super_admin") &&
+      !canManageSuperAdminAccounts
+    ) {
+      toast.error("You do not have permission to manage Super Admin accounts")
+      return
+    }
     const { firstname, lastname } = parseFullName(internalName)
     setIsSavingEdit(true)
     try {
@@ -1719,6 +1745,7 @@ export default function GlobalUsersPage() {
     internalPhoneCountryCode,
     internalPhoneNumber,
     internalPosition,
+    canManageSuperAdminAccounts,
     invalidateUsersCache,
     fetchUsers,
     refetchGlobalData,
@@ -1809,6 +1836,10 @@ export default function GlobalUsersPage() {
       for (const row of internalDrafts) {
         const { firstname, lastname } = parseFullName(row.fullName)
         const roleInternal = INTERNAL_ROLE_MAP[row.role] || "internal_security_analyst"
+        if (roleInternal === "internal_super_admin" && !canManageSuperAdminAccounts) {
+          toast.error(`${row.email}: You do not have permission to create Super Admin accounts`)
+          continue
+        }
         const hasPhone = row.phoneCountryCode && row.phoneNumber
         const permissionOverrides = sanitizePermissionOverrides(row.role, row.permissionOverrides)
         const payload: {
@@ -1864,6 +1895,7 @@ export default function GlobalUsersPage() {
   }, [
     internalDrafts,
     validateDraftRows,
+    canManageSuperAdminAccounts,
     invalidateUsersCache,
     fetchUsers,
     fetchSubscriptions,
@@ -2199,7 +2231,7 @@ export default function GlobalUsersPage() {
                 <CardContent className="space-y-4">
                   {isEditMode || internalDrafts.length === 1 ? (
                     <div className="grid gap-3 md:grid-cols-3">
-                      {(["Trainee", "Security Analyst", "Super Admin"] as const).map((role) => {
+                      {internalAssignableRoles.map((role) => {
                         const selected = isEditMode
                           ? internalRole === role
                           : internalDrafts[0]?.role === role
@@ -2247,7 +2279,7 @@ export default function GlobalUsersPage() {
                             <SelectValue />
                           </SelectTrigger>
                           <SelectContent>
-                            {(["Trainee", "Security Analyst", "Super Admin"] as const).map((role) => (
+                            {internalAssignableRoles.map((role) => (
                               <SelectItem key={role} value={role}>
                                 {role}
                               </SelectItem>
