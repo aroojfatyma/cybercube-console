@@ -21,8 +21,8 @@ import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
 import { useSidebarState } from "@/hooks/use-sidebar-state"
 import { useAuth } from "@/contexts/auth-context"
-import { usePermissions } from "@/hooks/use-permissions"
-import { useSubscriptionModuleAccess, isModuleAllowed } from "@/hooks/use-subscription-module-access"
+import { usePlatformRbac } from "@/hooks/use-platform-rbac"
+import { useSubscriptionModuleAccess } from "@/hooks/use-subscription-module-access"
 
 // Utility function to calculate user initials
 function getUserInitials(user: any | null): string {
@@ -87,7 +87,7 @@ export function CubeXSidebar() {
   const { open, toggle } = useSidebarState()
   const { user } = useAuth()
   const { theme } = useTheme()
-  const { isInternal } = usePermissions()
+  const { canAccessPlatform, canAccessModule } = usePlatformRbac()
   const { allowedByProduct } = useSubscriptionModuleAccess()
 
   const userInitials = useMemo(() => getUserInitials(user), [user])
@@ -167,7 +167,10 @@ export function CubeXSidebar() {
             </p>
             <div className="space-y-1">
               {group.items
-                .filter((item) => isInternal || isModuleAllowed(allowedByProduct, DRP_PRODUCT, item.moduleKey ?? ""))
+                .filter((item) =>
+                  canAccessPlatform(DRP_PRODUCT) &&
+                  canAccessModule(DRP_PRODUCT, item.moduleKey ?? "", allowedByProduct),
+                )
                 .map((item) => {
                 const Icon = item.icon
                 // Normalize pathname (no trailing slash) so Dashboard and others match reliably

@@ -19,6 +19,7 @@ import { useOrganizations } from "@/hooks/use-organizations"
 import { useThreatHubUI } from "@/hooks/use-threat-hub-ui"
 import { apiClient } from "@/lib/api-client"
 import { isInternalStaffUserType } from "@/lib/internal-credit-billing"
+import { useCubeXRbac } from "@/hooks/use-cubex-rbac"
 import { useOrgScopedCredits } from "@/hooks/use-org-scoped-credits"
 import { creditDisplayRemaining } from "@/lib/me-subscription-credits"
 import { notifyCreditError } from "@/lib/credit-error-toast"
@@ -222,7 +223,8 @@ export default function OnDemandAnalysisPage() {
 
   const customAnalysisCredit = customAnalysisCredits.creditSummary
   const customAnalysisCreditLoading = customAnalysisCredits.creditLoading
-  const canEditAnalysis = isInternalUser
+  const { canEditOnDemandAnalysis, canRequestOnDemandAnalysis } = useCubeXRbac()
+  const canEditAnalysis = canEditOnDemandAnalysis
 
   const availableOrganizations = useMemo(() => {
     if (selectedOrganizations.length > 0) {
@@ -310,7 +312,7 @@ export default function OnDemandAnalysisPage() {
     customAnalysisCredit != null &&
     (customAnalysisCredit.unlimited === true || customAnalysisCredit.remaining > 0)
 
-  const canOpenOnDemandModal = isInternalUser
+  const canOpenOnDemandModal = canRequestOnDemandAnalysis || canEditOnDemandAnalysis
     ? orgOptionsForRequest.length > 0 &&
       !customAnalysisCreditLoading &&
       (!customAnalysisCredits.needsHeaderOrgPick || customAnalysisCredits.billingOrgNumericId != null) &&

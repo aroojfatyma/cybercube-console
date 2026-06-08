@@ -1,9 +1,13 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { API_CONFIG } from '@/lib/api-config'
 import { safeFetch } from '@/lib/api-utils'
+import { requireInternalPermission } from '@/lib/server/internal-rbac-check'
 
 export async function POST(request: NextRequest) {
   try {
+    const denied = await requireInternalPermission(request, ['invite_users'])
+    if (denied) return denied
+
     const authHeader = request.headers.get('authorization')
     const body = await request.json()
     

@@ -6,8 +6,13 @@ import { usePlatformRbac } from "@/hooks/use-platform-rbac"
 import { usePermissions } from "@/hooks/use-permissions"
 
 export function useCubeIntelRbac() {
-  const { isLoading, isInternalUser, isClientUser, internalPermissions, clientPermissions } =
-    useActorRbac()
+  const {
+    isLoading,
+    isInternalUser,
+    isClientUser,
+    internalPermissions,
+    clientPermissions,
+  } = useActorRbac()
   const { canAccessPlatform } = usePlatformRbac()
   const { can } = usePermissions()
 
@@ -17,12 +22,26 @@ export function useCubeIntelRbac() {
       isInternalActor: isInternalUser,
       isClientActor: isClientUser,
       canViewCubeIntel: canAccessPlatform("CUBEINTEL"),
-      canManageAdversaryClaims: can("CubeIntel", "Adversary Claims", "Manage claims"),
-      canSyncNews: can("CubeIntel", "News", "Sync news"),
+      /** Editorial modules (claims, news) — internal only. */
+      canViewEditorial: isInternalUser && canAccessPlatform("CUBEINTEL"),
+      canManageAdversaryClaims:
+        isInternalUser && can("CubeIntel", "Adversary Claims", "Manage claims"),
+      canSyncNews: isInternalUser && can("CubeIntel", "News", "Sync news"),
       canManageIntegrations:
-        can("CubeIntel", "Integrations", "Manage integrations") ||
+        (isInternalUser && can("CubeIntel", "Integrations", "Manage integrations")) ||
+        (isClientUser && clientPermissions.has("manage_integrations_keys")),
+      canManageApiKeys:
+        (isInternalUser && internalPermissions.has("configure_integrations")) ||
         (isClientUser && clientPermissions.has("manage_integrations_keys")),
     }),
-    [can, canAccessPlatform, clientPermissions, isClientUser, isInternalUser, isLoading],
+    [
+      can,
+      canAccessPlatform,
+      clientPermissions,
+      internalPermissions,
+      isClientUser,
+      isInternalUser,
+      isLoading,
+    ],
   )
 }

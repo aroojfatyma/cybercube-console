@@ -25,6 +25,7 @@ import { useFakeLocation } from "@/hooks/use-fake-location"
 import { useMalware } from "@/hooks/use-malware"
 import { WorkspaceApiOptionsProvider } from "@/contexts/workspace-api-options"
 import { apiClient } from "@/lib/api-client"
+import { useCubeXRbac } from "@/hooks/use-cubex-rbac"
 import { extractArrayData } from "@/lib/api-utils"
 import { matchesSelectedOrganization } from "@/lib/cubex-org-ids"
 import {
@@ -184,7 +185,8 @@ function WorkspacePageContent() {
     return () => { cancelled = true }
   }, [])
   const isClientUser = profileUserType != null && String(profileUserType).toLowerCase() === "client"
-  const canEditFindings = !isClientUser
+  const { canEditFinding, canAddFinding } = useCubeXRbac()
+  const canEditFindings = canEditFinding || canAddFinding
   const isAllOrganizationsMode = selectedOrganizations.length === 0
 
   const currentSection = useMemo(

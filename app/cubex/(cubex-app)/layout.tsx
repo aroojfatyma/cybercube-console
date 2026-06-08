@@ -8,7 +8,7 @@ import { CubeXTopHeader } from "@/components/cubex-top-header"
 import { ThreatHubUIProvider } from "@/hooks/use-threat-hub-ui"
 import { useSidebarState } from "@/hooks/use-sidebar-state"
 import { useSubscriptionModuleAccess, hasPlatformAccess } from "@/hooks/use-subscription-module-access"
-import { usePermissions } from "@/hooks/use-permissions"
+import { useCubeXRbac } from "@/hooks/use-cubex-rbac"
 import { apiClient } from "@/lib/api-client"
 import { extractArrayData } from "@/lib/api-utils"
 import { useAuth } from "@/contexts/auth-context"
@@ -17,16 +17,18 @@ export default function CubeXClientLayout({ children }: { children: React.ReactN
   const router = useRouter()
   const { open } = useSidebarState()
   const { isAuthenticated, isLoading: authLoading } = useAuth()
-  const { isInternal } = usePermissions()
+  const { canViewCubeX, isLoading: rbacLoading } = useCubeXRbac()
   const { allowedByProduct, isLoading: accessLoading } = useSubscriptionModuleAccess()
 
-  // Redirect to home only for client users who do not have CubeX (DRP) access; internal users can access all
+  const hasCubeXAccess =
+    canViewCubeX && hasPlatformAccess(allowedByProduct, "DRP")
+
   useEffect(() => {
-    if (authLoading || accessLoading || !isAuthenticated || isInternal) return
-    if (!hasPlatformAccess(allowedByProduct, "DRP")) {
+    if (authLoading || accessLoading || rbacLoading || !isAuthenticated) return
+    if (!hasCubeXAccess) {
       router.replace("/")
     }
-  }, [isAuthenticated, authLoading, accessLoading, isInternal, allowedByProduct, router])
+  }, [authLoading, accessLoading, rbacLoading, hasCubeXAccess, isAuthenticated, router])
 
   // Fetch organizations when navigating to cubex route if not already present
   useEffect(() => {
@@ -72,7 +74,7 @@ export default function CubeXClientLayout({ children }: { children: React.ReactN
     fetchOrganizationsIfNeeded()
   }, [isAuthenticated, authLoading])
 
-  if (!isInternal && (accessLoading || (isAuthenticated && !hasPlatformAccess(allowedByProduct, "DRP")))) {
+  if (accessLoading || rbacLoading || (isAuthenticated && !hasCubeXAccess)) {
     return null
   }
 

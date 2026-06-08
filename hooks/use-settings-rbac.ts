@@ -55,8 +55,9 @@ export function useSettingsRbac() {
           "invite_users",
           "assign_modify_roles",
           "disable_deactivate_users",
+          "configure_custom_view_only_access",
         ),
-      canSeeNotifications: isInternalUser,
+      canSeeNotifications: isInternalUser || client("turn_on_notifications"),
       canSeeTakedownMonitor: internal("process_takedown_requests"),
       canSeeTagInventory: internal("manage_tags_inventory"),
       canSeeIntegrations: internal("configure_integrations") || client("manage_integrations_keys"),
@@ -79,8 +80,12 @@ export function useSettingsRbac() {
         client("view_users_entities_subscription"),
       canInviteUsers: internal("invite_users") || client("invite_users"),
       canManageClientUsers: internal("manage_client_users"),
+      canDisableUsers: internal("disable_deactivate_users") || client("disable_deactivate_users"),
+      canAssignRoles: internal("assign_modify_roles") || client("assign_modify_roles"),
+      canConfigureClientPermissions:
+        internal("manage_client_users") || client("configure_custom_view_only_access"),
       canManageEasmInitialScan: internal("manage_easm_initial_scan"),
-      canModifyPreAuth: internal("modify_pre_auth"),
+      canModifyPreAuth: internal("modify_pre_auth") || client("adjust_pre_auth_rules"),
     }
   }, [clientPermissions, internalPermissions, isClientUser, isInternalUser, isLoading])
 }

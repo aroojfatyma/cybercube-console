@@ -22,6 +22,8 @@ import {
 import { Button } from "@/components/ui/button"
 import { useSidebarState } from "@/hooks/use-sidebar-state"
 import { useAuth } from "@/contexts/auth-context"
+import { isCubeIntelEditorialModule } from "@/lib/cubeintel-rbac"
+import { useCubeIntelRbac } from "@/hooks/use-cubeintel-rbac"
 import { usePlatformRbac } from "@/hooks/use-platform-rbac"
 import { useSubscriptionModuleAccess } from "@/hooks/use-subscription-module-access"
 
@@ -91,6 +93,7 @@ export function CubeIntelSidebar() {
   const { user } = useAuth()
   const { theme } = useTheme()
   const { canAccessPlatform, canAccessModule } = usePlatformRbac()
+  const { canViewEditorial, canManageApiKeys } = useCubeIntelRbac()
   const { allowedByProduct } = useSubscriptionModuleAccess()
   
   const userInitials = useMemo(() => getUserInitials(user), [user])
@@ -172,9 +175,14 @@ export function CubeIntelSidebar() {
               {group.items
                 .filter((item) => {
                   if (!canAccessPlatform(CUBEINTEL_PRODUCT)) return false
-                  return "productOnly" in item && item.productOnly
-                    ? true
-                    : canAccessModule(CUBEINTEL_PRODUCT, item.moduleKey ?? "", allowedByProduct)
+                  if ("productOnly" in item && item.productOnly) {
+                    return canManageApiKeys
+                  }
+                  const moduleKey = item.moduleKey ?? ""
+                  if (isCubeIntelEditorialModule(moduleKey) && !canViewEditorial) {
+                    return false
+                  }
+                  return canAccessModule(CUBEINTEL_PRODUCT, moduleKey, allowedByProduct)
                 })
                 .map((item) => {
                 const Icon = item.icon

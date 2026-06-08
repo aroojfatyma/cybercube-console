@@ -50,6 +50,46 @@ export function CubeIntelManageClaimsGuard({
   )
 }
 
+export function CubeIntelEditorialGuard({
+  children,
+  redirectTo = "/cubeintel/dashboard",
+}: {
+  children: React.ReactNode
+  redirectTo?: string
+}) {
+  const { isLoading } = useActorRbac()
+  const { canViewEditorial } = useCubeIntelRbac()
+  return (
+    <CubeIntelPermissionGuard
+      allowed={canViewEditorial}
+      isLoading={isLoading}
+      redirectTo={redirectTo}
+    >
+      {children}
+    </CubeIntelPermissionGuard>
+  )
+}
+
+export function CubeIntelSyncNewsGuard({
+  children,
+  redirectTo = "/cubeintel/news",
+}: {
+  children: React.ReactNode
+  redirectTo?: string
+}) {
+  const { isLoading } = useActorRbac()
+  const { canSyncNews } = useCubeIntelRbac()
+  return (
+    <CubeIntelPermissionGuard
+      allowed={canSyncNews}
+      isLoading={isLoading}
+      redirectTo={redirectTo}
+    >
+      {children}
+    </CubeIntelPermissionGuard>
+  )
+}
+
 export function CubeIntelManageIntegrationsGuard({
   children,
   redirectTo = "/cubeintel/integrations",

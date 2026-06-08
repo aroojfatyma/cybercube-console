@@ -18,22 +18,17 @@ export default function CubeIntelClientLayout({ children }: { children: React.Re
   const { canViewCubeIntel } = usePlatformRbac()
   const { allowedByProduct, isLoading: accessLoading } = useSubscriptionModuleAccess()
 
-  const isNewsRoute = typeof pathname === "string" && pathname.startsWith("/cubeintel/news")
-
   const hasCubeIntelAccess =
     canViewCubeIntel && hasPlatformAccess(allowedByProduct, "CUBEINTEL")
 
-  // Skip redirect for news routes so feed and article pages can load without subscription gate.
   useEffect(() => {
-    if (isNewsRoute || authLoading || accessLoading || rbacLoading || !isAuthenticated) return
+    if (authLoading || accessLoading || rbacLoading || !isAuthenticated) return
     if (!hasCubeIntelAccess) {
       router.replace("/")
     }
-  }, [isNewsRoute, isAuthenticated, authLoading, accessLoading, rbacLoading, hasCubeIntelAccess, router])
+  }, [isAuthenticated, authLoading, accessLoading, rbacLoading, hasCubeIntelAccess, router])
 
-  const blockRender =
-    !isNewsRoute &&
-    (accessLoading || rbacLoading || (isAuthenticated && !hasCubeIntelAccess))
+  const blockRender = accessLoading || rbacLoading || (isAuthenticated && !hasCubeIntelAccess)
 
   if (blockRender) {
     return null

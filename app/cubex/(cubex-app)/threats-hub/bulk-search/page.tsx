@@ -55,6 +55,7 @@ import {
 import { Textarea } from "@/components/ui/textarea"
 import { useToast } from "@/components/ui/use-toast"
 import { useCurrentUserProfile } from "@/hooks/use-current-user-profile"
+import { useCubeXRbac } from "@/hooks/use-cubex-rbac"
 import { useOrganizations } from "@/hooks/use-organizations"
 import { useOrgScopedCredits } from "@/hooks/use-org-scoped-credits"
 import { useThreatHubUI } from "@/hooks/use-threat-hub-ui"
@@ -185,6 +186,7 @@ export default function ThreatHubBulkSearchPage() {
   const { organizations } = useOrganizations()
   const { selectedOrganizations } = useThreatHubUI()
   const { isInternalUser, isLoading: isProfileLoading } = useCurrentUserProfile()
+  const { canBulkSearchIncidents, isLoading: rbacLoading } = useCubeXRbac()
 
   const [scopeOrgId, setScopeOrgId] = useState(ALL_ORGANIZATIONS_VALUE)
   const [inputValue, setInputValue] = useState("")
@@ -502,7 +504,7 @@ export default function ThreatHubBulkSearchPage() {
     }
   }
 
-  if (isProfileLoading) {
+  if (isProfileLoading || rbacLoading) {
     return (
       <div className="flex min-h-[420px] items-center justify-center">
         <Loader2 className="mr-2 h-5 w-5 animate-spin text-muted-foreground" />
@@ -511,7 +513,7 @@ export default function ThreatHubBulkSearchPage() {
     )
   }
 
-  if (!isInternalUser) {
+  if (!canBulkSearchIncidents) {
     return (
       <div className="space-y-4">
         <Button variant="ghost" asChild className="px-0">
@@ -523,8 +525,10 @@ export default function ThreatHubBulkSearchPage() {
         <Card>
           <CardContent className="py-10 text-center">
             <ShieldAlert className="mx-auto mb-3 h-10 w-10 text-muted-foreground" />
-            <h1 className="text-xl font-semibold">Internal tool only</h1>
-            <p className="mt-2 text-sm text-muted-foreground">Bulk Search is not available for client users.</p>
+            <h1 className="text-xl font-semibold">Access restricted</h1>
+            <p className="mt-2 text-sm text-muted-foreground">
+              Bulk Search requires incident edit permissions.
+            </p>
           </CardContent>
         </Card>
       </div>

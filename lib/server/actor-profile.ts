@@ -47,22 +47,14 @@ export async function fetchActorProfileFromRequest(
       roleInternal,
       internalPermissionOverrides,
     )
-    const apiInternalPermissions = Array.isArray(data.internalPermissions)
-      ? (data.internalPermissions as string[])
-      : []
     const resolvedClient = resolveClientGrantedPermissionKeys(
       roleClient,
       clientPermissionOverrides,
     )
-    const apiClientPermissions = Array.isArray(data.clientPermissions)
-      ? (data.clientPermissions as string[])
-      : []
     return {
       userType: String(data.userType ?? "").toLowerCase(),
-      internalPermissions:
-        resolvedInternal.length > 0 ? resolvedInternal : apiInternalPermissions,
-      clientPermissions:
-        resolvedClient.length > 0 ? resolvedClient : apiClientPermissions,
+      internalPermissions: resolvedInternal,
+      clientPermissions: resolvedClient,
     }
   } catch {
     return null

@@ -410,7 +410,6 @@ export function isInternalPermissionGranted(
 ): boolean {
   const roleKey = resolveEffectiveInternalRoleKey(roleInternal, overrides)
   if (!roleKey) return false
-  if (roleKey === 'super_admin') return true
 
   const defaultForRole = getPermissionDefault(permissionKey, roleKey)
   if (!defaultForRole) return false
