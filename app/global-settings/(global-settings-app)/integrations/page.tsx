@@ -38,6 +38,7 @@ import {
   type WebhookDestinationPayload,
   type WebhookEventCatalogItem,
   type WebhookPayloadFormat,
+  type WebhookTestResponse,
 } from "@/lib/organization-webhooks"
 import {
   Activity,
@@ -60,11 +61,19 @@ import {
 type IntegrationCardId = "google-soar" | "generic-webhook"
 type DestinationFormMode = "create" | "view" | "edit"
 type IntegrationFilterId = "all" | IntegrationCardId
+type WizardStep = "setup" | "events" | "test" | "review"
 
 const SHARED_SELECTED_ORGS_STORAGE_KEY = "shared.selectedOrganizations"
 const SELECTED_ORG_STORAGE_KEY = "global-settings.webhooks.selectedOrganization"
 const SELECTED_DESTINATION_STORAGE_PREFIX = "global-settings.webhooks.selectedDestination"
 const MIN_REFRESH_SPINNER_MS = 500
+
+const wizardSteps: Array<{ id: WizardStep; label: string }> = [
+  { id: "setup", label: "Setup" },
+  { id: "events", label: "Event Selection" },
+  { id: "test", label: "Testing" },
+  { id: "review", label: "Review & Activate" },
+]
 
 const integrationCards = [
   {
@@ -114,12 +123,6 @@ function readStoredNumber(key: string): number | null {
   if (typeof window === "undefined") return null
   const value = Number(window.localStorage.getItem(key))
   return Number.isFinite(value) && value > 0 ? value : null
-}
-
-function getStoredDestinationId(organizationId: number): string | null {
-  if (typeof window === "undefined") return null
-  const value = window.localStorage.getItem(`${SELECTED_DESTINATION_STORAGE_PREFIX}.${organizationId}`)
-  return value?.trim() || null
 }
 
 function storeSelectedDestinationId(organizationId: number, destinationId: string) {
@@ -185,6 +188,10 @@ function getDefaultDestinationName(integrationId: IntegrationCardId) {
 
 function getIntegrationIdFromPayloadFormat(payloadFormat: WebhookPayloadFormat): IntegrationCardId {
   return payloadFormat === "GOOGLE_SECOPS_SOAR_V1" ? "google-soar" : "generic-webhook"
+}
+
+function getDestinationTypeLabel(payloadFormat: WebhookPayloadFormat) {
+  return getDefaultDestinationName(getIntegrationIdFromPayloadFormat(payloadFormat))
 }
 
 function getAuditActionLabel(action: string) {
@@ -276,8 +283,11 @@ export default function GlobalIntegrationsPage() {
   const [selectedOrgId, setSelectedOrgId] = useState<number | null>(null)
   const [eventCatalog, setEventCatalog] = useState<WebhookEventCatalogItem[]>([])
   const [destinations, setDestinations] = useState<WebhookDestination[]>([])
+  const [savedDestinations, setSavedDestinations] = useState<WebhookDestination[]>([])
   const [selectedDestinationId, setSelectedDestinationId] = useState<string>("new")
   const [formMode, setFormMode] = useState<DestinationFormMode>("create")
+  const [wizardStep, setWizardStep] = useState<WizardStep>("setup")
+  const [lastTestResult, setLastTestResult] = useState<WebhookTestResponse | null>(null)
   const [deliveries, setDeliveries] = useState<WebhookDelivery[]>([])
   const [internalDeliveryLogs, setInternalDeliveryLogs] = useState<InternalWebhookDeliveryLog[]>([])
   const [internalDeliveryLogsTotal, setInternalDeliveryLogsTotal] = useState(0)
@@ -317,6 +327,15 @@ export default function GlobalIntegrationsPage() {
         .filter((option): option is { id: number; name: string } => option != null),
     [organizations],
   )
+  const organizationNameById = useMemo(
+    () => new Map(organizationOptions.map((organization) => [organization.id, organization.name])),
+    [organizationOptions],
+  )
+  const organizationIdsKey = useMemo(
+    () => organizationOptions.map((organization) => organization.id).join(","),
+    [organizationOptions],
+  )
+  const organizationIds = useMemo(() => organizationOptions.map((organization) => organization.id), [organizationOptions])
 
   const selectedDestination = useMemo(
     () => destinations.find((destination) => destination.id === selectedDestinationId) ?? null,
@@ -325,11 +344,11 @@ export default function GlobalIntegrationsPage() {
   const visibleDestinations = useMemo(
     () =>
       integrationFilter === "all"
-        ? destinations
-        : destinations.filter(
+        ? savedDestinations
+        : savedDestinations.filter(
             (destination) => getIntegrationIdFromPayloadFormat(destination.payloadFormat) === integrationFilter,
           ),
-    [destinations, integrationFilter],
+    [savedDestinations, integrationFilter],
   )
   const isExistingDestination = selectedDestinationId !== "new"
   const isFormEditable = formMode !== "view"
@@ -343,6 +362,7 @@ export default function GlobalIntegrationsPage() {
   const selectedOrganizationOption = organizationOptions.find((organization) => organization.id === selectedOrgId) ?? null
   const payloadFormat: WebhookPayloadFormat =
     selectedIntegration === "google-soar" ? "GOOGLE_SECOPS_SOAR_V1" : "GENERIC_V1"
+  const wizardStepIndex = wizardSteps.findIndex((step) => step.id === wizardStep)
 
   const handleIntegrationChange = (integrationId: IntegrationCardId) => {
     setSelectedIntegration(integrationId)
@@ -355,6 +375,58 @@ export default function GlobalIntegrationsPage() {
     setIntegrationFilter((current) => (current === integrationId ? "all" : integrationId))
     if (formMode === "create") {
       handleIntegrationChange(integrationId)
+      setWizardStep("setup")
+    }
+  }
+
+  const validateWizardStep = (step: WizardStep) => {
+    if (step === "setup") {
+      if (selectedOrgId == null) {
+        toast.error("Select an organization.")
+        return false
+      }
+      if (!destinationName.trim()) {
+        toast.error("Destination name is required.")
+        return false
+      }
+      try {
+        normalizeWebhookUrl(webhookUrl)
+      } catch (error: unknown) {
+        toast.error(getErrorMessage(error, "Enter a valid webhook URL."))
+        return false
+      }
+      if (authType === "BEARER" && !authToken.trim() && !selectedDestination?.hasAuthToken) {
+        toast.error("Bearer token is required for this authentication type.")
+        return false
+      }
+      try {
+        parseCustomHeaders(customHeadersInput)
+      } catch (error: unknown) {
+        toast.error(getErrorMessage(error, "Custom headers must be a valid JSON object."))
+        return false
+      }
+    }
+
+    if (step === "events" && selectedEventKeys.length === 0) {
+      toast.error("Select at least one event.")
+      return false
+    }
+
+    return true
+  }
+
+  const handleWizardNext = () => {
+    if (!validateWizardStep(wizardStep)) return
+    const nextStep = wizardSteps[wizardStepIndex + 1]
+    if (nextStep) {
+      setWizardStep(nextStep.id)
+    }
+  }
+
+  const handleWizardBack = () => {
+    const previousStep = wizardSteps[wizardStepIndex - 1]
+    if (previousStep) {
+      setWizardStep(previousStep.id)
     }
   }
 
@@ -403,6 +475,8 @@ export default function GlobalIntegrationsPage() {
 
   const resetForm = useCallback((events: WebhookEventCatalogItem[], integrationId = selectedIntegration) => {
     setFormMode("create")
+    setWizardStep("setup")
+    setLastTestResult(null)
     setSelectedDestinationId("new")
     setSelectedIntegration(integrationId)
     setEnabled(true)
@@ -418,6 +492,8 @@ export default function GlobalIntegrationsPage() {
   const hydrateFormFromDestination = useCallback(
     (destination: WebhookDestination, events: WebhookEventCatalogItem[]) => {
       setFormMode("view")
+      setWizardStep("review")
+      setLastTestResult(null)
       setSelectedDestinationId(destination.id)
       setSelectedIntegration(getIntegrationIdFromPayloadFormat(destination.payloadFormat))
       setEnabled(destination.enabled)
@@ -445,28 +521,21 @@ export default function GlobalIntegrationsPage() {
 
       setEventCatalog(events)
       setDestinations(destinationList)
-
-      if (selectedDestinationId === "new") {
-        resetForm(events)
-      } else {
-        const currentDestination = destinationList.find((destination) => destination.id === selectedDestinationId)
-        const storedDestinationId = getStoredDestinationId(selectedOrgId)
-        const storedDestination = storedDestinationId
-          ? destinationList.find((destination) => destination.id === storedDestinationId)
-          : null
-        const nextDestination = currentDestination ?? storedDestination ?? destinationList[0] ?? null
-        if (nextDestination) {
-          hydrateFormFromDestination(nextDestination, events)
-        } else {
-          resetForm(events)
+      setSavedDestinations((current) => {
+        if (isInternal) {
+          const otherOrganizationDestinations = current.filter((destination) => destination.organizationId !== selectedOrgId)
+          return [...destinationList, ...otherOrganizationDestinations].filter(
+            (destination, index, list) => list.findIndex((candidate) => candidate.id === destination.id) === index,
+          )
         }
-      }
+        return destinationList
+      })
     } catch (error: unknown) {
       toast.error(getErrorMessage(error, "Failed to load webhook integration data."))
     } finally {
       setIsLoading(false)
     }
-  }, [hydrateFormFromDestination, resetForm, selectedDestinationId, selectedOrgId])
+  }, [isInternal, selectedOrgId])
 
   const handleManualRefresh = async () => {
     setIsManualRefreshing(true)
@@ -521,6 +590,7 @@ export default function GlobalIntegrationsPage() {
   const handleStartEdit = () => {
     if (!selectedDestination) return
     setFormMode("edit")
+    setWizardStep("setup")
   }
 
   const handleCancelEdit = () => {
@@ -533,6 +603,31 @@ export default function GlobalIntegrationsPage() {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     void loadWebhookData()
   }, [loadWebhookData])
+
+  useEffect(() => {
+    if (!isInternal || organizationIds.length === 0) return
+
+    let isCancelled = false
+
+    async function loadAllDestinations() {
+      const destinationResults = await Promise.allSettled(
+        organizationIds.map((organizationId) => organizationWebhooksApi.listDestinations(organizationId)),
+      )
+      if (isCancelled) return
+
+      const mergedDestinations = destinationResults
+        .flatMap((result) => (result.status === "fulfilled" ? result.value : []))
+        .filter((destination, index, list) => list.findIndex((candidate) => candidate.id === destination.id) === index)
+      setSavedDestinations(mergedDestinations)
+    }
+
+    void loadAllDestinations()
+
+    return () => {
+      isCancelled = true
+    }
+    // Use a stable ID key so this does not rerun only because the array reference changed.
+  }, [isInternal, organizationIds, organizationIdsKey])
 
   const loadDeliveries = useCallback(async () => {
     if (selectedOrgId == null || selectedDestinationId === "new") {
@@ -668,6 +763,10 @@ export default function GlobalIntegrationsPage() {
           ? freshDestinations
           : [freshSavedDestination, ...freshDestinations],
       )
+      setSavedDestinations((current) => {
+        const withoutSaved = current.filter((destination) => destination.id !== freshSavedDestination.id)
+        return [freshSavedDestination, ...withoutSaved]
+      })
       hydrateFormFromDestination(freshSavedDestination, eventCatalog)
       void organizationWebhooksApi.listDeliveries(selectedOrgId, saved.id).then((response) => setDeliveries(response.data))
       void loadInternalDeliveryLogs()
@@ -693,6 +792,7 @@ export default function GlobalIntegrationsPage() {
       } else {
         toast.success(`Test event queued${result.jobId ? ` (${result.jobId})` : ""}.`)
       }
+      setLastTestResult(result)
       await loadDeliveries()
       void loadInternalDeliveryLogs()
       void loadAuditLogs()
@@ -717,6 +817,7 @@ export default function GlobalIntegrationsPage() {
       resetForm(eventCatalog)
       const freshDestinations = await organizationWebhooksApi.listDestinations(selectedOrgId)
       setDestinations(freshDestinations.filter((destination) => destination.id !== deletedDestinationId))
+      setSavedDestinations((current) => current.filter((destination) => destination.id !== deletedDestinationId))
       void loadInternalDeliveryLogs()
       void loadAuditLogs()
       setIsDeleteDialogOpen(false)
@@ -727,18 +828,56 @@ export default function GlobalIntegrationsPage() {
     }
   }
 
-  const handleDestinationChange = (destinationId: string) => {
-    if (selectedOrgId != null) {
-      storeSelectedDestinationId(selectedOrgId, destinationId)
-    }
-    if (destinationId === "new") {
-      resetForm(eventCatalog)
-      return
-    }
+  const handleSavedDestinationSelect = async (destination: WebhookDestination, mode: DestinationFormMode = "view") => {
+    try {
+      if (selectedOrgId !== destination.organizationId) {
+        setSelectedOrgId(destination.organizationId)
+        if (typeof window !== "undefined") {
+          window.localStorage.setItem(SELECTED_ORG_STORAGE_KEY, String(destination.organizationId))
+        }
+      }
+      storeSelectedDestinationId(destination.organizationId, destination.id)
 
-    const destination = destinations.find((item) => item.id === destinationId)
-    if (destination) {
-      hydrateFormFromDestination(destination, eventCatalog)
+      const events =
+        selectedOrgId === destination.organizationId && eventCatalog.length > 0
+          ? eventCatalog
+          : await organizationWebhooksApi.getEventCatalog(destination.organizationId)
+      setEventCatalog(events)
+
+      if (selectedOrgId !== destination.organizationId) {
+        const destinationList = await organizationWebhooksApi.listDestinations(destination.organizationId)
+        setDestinations(destinationList)
+      }
+
+      hydrateFormFromDestination(destination, events)
+      if (mode === "edit") {
+        setFormMode("edit")
+        setWizardStep("setup")
+      }
+    } catch (error: unknown) {
+      toast.error(getErrorMessage(error, "Failed to load webhook destination."))
+    }
+  }
+
+  const handleSavedDestinationTest = async (destination: WebhookDestination) => {
+    setIsTesting(true)
+    try {
+      const result = await organizationWebhooksApi.testDestination(destination.organizationId, destination.id)
+      if (result.status?.toLowerCase() === "skipped") {
+        toast.info("Test skipped because this destination is disabled.")
+      } else {
+        toast.success(`Test event queued${result.jobId ? ` (${result.jobId})` : ""}.`)
+      }
+      if (selectedDestinationId === destination.id) {
+        setLastTestResult(result)
+        await loadDeliveries()
+      }
+      void loadInternalDeliveryLogs()
+      void loadAuditLogs()
+    } catch (error: unknown) {
+      toast.error(getErrorMessage(error, "Failed to send test event."))
+    } finally {
+      setIsTesting(false)
     }
   }
 
@@ -786,7 +925,7 @@ export default function GlobalIntegrationsPage() {
           const isSelected = integrationFilter === integration.id
           const destinationCount =
             integration.enabled && (integration.id === "google-soar" || integration.id === "generic-webhook")
-              ? destinations.filter(
+              ? savedDestinations.filter(
                   (destination) =>
                     getIntegrationIdFromPayloadFormat(destination.payloadFormat) === (integration.id as IntegrationCardId),
                 ).length
@@ -828,38 +967,185 @@ export default function GlobalIntegrationsPage() {
         })}
       </div>
 
-      <div className="grid gap-4 xl:grid-cols-[minmax(0,1.15fr)_minmax(360px,0.85fr)]">
-        <Card className="border border-border bg-card/70">
-          <CardHeader>
-            <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-              <div>
-                <CardTitle className="text-base">Webhook Destination</CardTitle>
-                <CardDescription>
-                  {formMode === "view"
-                    ? "Review this saved destination, send test events, or click Edit to make changes."
-                    : "Configure a destination for one organization, then save it and review delivery logs."}
-                </CardDescription>
-                {selectedDestination ? (
-                  <p className="mt-2 text-xs text-muted-foreground">
-                    Created by user #{selectedDestination.createdByUserId ?? "-"} - Updated by user #
-                    {selectedDestination.updatedByUserId ?? "-"}
-                  </p>
-                ) : null}
-              </div>
-              <div className="flex items-center gap-2">
-                <Label htmlFor="destination-enabled" className="text-xs text-muted-foreground">
-                  Enabled
-                </Label>
-                <Switch
-                  id="destination-enabled"
-                  checked={enabled}
-                  onCheckedChange={setEnabled}
-                  disabled={!isFormEditable}
-                />
-              </div>
+      <Card className="border border-border bg-card/70">
+        <CardHeader>
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+            <div>
+              <CardTitle className="text-base">Saved Destinations</CardTitle>
+              <CardDescription>
+                Browse existing webhook destinations separately from the guided create/edit flow.
+              </CardDescription>
             </div>
-          </CardHeader>
-          <CardContent className="space-y-5">
+            <Badge variant="outline">
+              {visibleDestinations.length} destination{visibleDestinations.length === 1 ? "" : "s"}
+            </Badge>
+          </div>
+        </CardHeader>
+        <CardContent>
+          <div className="rounded-lg border border-border bg-card/60">
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Name</TableHead>
+                  <TableHead>Organization</TableHead>
+                  <TableHead>Type</TableHead>
+                  <TableHead>Status</TableHead>
+                  <TableHead>Events</TableHead>
+                  <TableHead>Last Success</TableHead>
+                  <TableHead>Last Failure</TableHead>
+                  <TableHead>Updated</TableHead>
+                  <TableHead className="text-right">Actions</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {visibleDestinations.length === 0 ? (
+                  <TableRow>
+                    <TableCell colSpan={9} className="py-6 text-center text-sm text-muted-foreground">
+                      No saved destinations found for this scope.
+                    </TableCell>
+                  </TableRow>
+                ) : (
+                  visibleDestinations.map((destination) => (
+                    <TableRow key={destination.id} className="text-sm">
+                      <TableCell className="max-w-[180px] truncate font-medium">{destination.name}</TableCell>
+                      <TableCell className="max-w-[180px] truncate text-muted-foreground">
+                        {organizationNameById.get(destination.organizationId) ?? `Org ${destination.organizationId}`}
+                      </TableCell>
+                      <TableCell>{getDestinationTypeLabel(destination.payloadFormat)}</TableCell>
+                      <TableCell>
+                        <Badge
+                          variant="outline"
+                          className={
+                            destination.enabled
+                              ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-400"
+                              : "border-muted-foreground/30 bg-muted/40 text-muted-foreground"
+                          }
+                        >
+                          {destination.enabled ? "Enabled" : "Disabled"}
+                        </Badge>
+                      </TableCell>
+                      <TableCell>{destination.subscribedEvents.length}</TableCell>
+                      <TableCell className="text-muted-foreground">{formatDateTime(destination.lastSuccessAt)}</TableCell>
+                      <TableCell className="text-muted-foreground">{formatDateTime(destination.lastFailureAt)}</TableCell>
+                      <TableCell className="text-muted-foreground">{formatDateTime(destination.updatedAt)}</TableCell>
+                      <TableCell>
+                        <div className="flex justify-end gap-2">
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            className="bg-transparent"
+                            onClick={() => void handleSavedDestinationSelect(destination)}
+                          >
+                            View
+                          </Button>
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            className="bg-transparent"
+                            onClick={() => void handleSavedDestinationSelect(destination, "edit")}
+                          >
+                            Edit
+                          </Button>
+                          <Button
+                            size="sm"
+                            onClick={() => void handleSavedDestinationTest(destination)}
+                            disabled={isTesting}
+                          >
+                            Test
+                          </Button>
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            className="bg-transparent text-destructive hover:text-destructive"
+                            disabled={isDeleting}
+                            onClick={async () => {
+                              await handleSavedDestinationSelect(destination)
+                              setIsDeleteDialogOpen(true)
+                            }}
+                          >
+                            Delete
+                          </Button>
+                        </div>
+                      </TableCell>
+                    </TableRow>
+                  ))
+                )}
+              </TableBody>
+            </Table>
+          </div>
+        </CardContent>
+      </Card>
+
+      <Card className="border border-border bg-card/70">
+        <CardHeader className="space-y-4">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+            <div>
+              <CardTitle className="text-base">Configure Webhook</CardTitle>
+              <CardDescription>
+                Follow the guided flow to configure, test, and activate a webhook destination.
+              </CardDescription>
+              {selectedDestination ? (
+                <p className="mt-2 text-xs text-muted-foreground">
+                  Created by user #{selectedDestination.createdByUserId ?? "-"} - Updated by user #
+                  {selectedDestination.updatedByUserId ?? "-"}
+                </p>
+              ) : null}
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              {isExistingDestination && formMode === "view" ? (
+                <Button variant="outline" className="bg-transparent" onClick={handleStartEdit} disabled={isSaving || isLoading}>
+                  Edit Destination
+                </Button>
+              ) : null}
+              {formMode === "edit" ? (
+                <Button variant="ghost" onClick={handleCancelEdit} disabled={isSaving}>
+                  Cancel
+                </Button>
+              ) : null}
+              {isExistingDestination ? (
+                <Button
+                  variant="outline"
+                  className="bg-transparent text-destructive hover:text-destructive"
+                  onClick={() => setIsDeleteDialogOpen(true)}
+                  disabled={isDeleting || isSaving || formMode === "edit"}
+                >
+                  {isDeleting ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Trash2 className="mr-2 h-4 w-4" />}
+                  Delete
+                </Button>
+              ) : null}
+            </div>
+          </div>
+
+          <div className="grid gap-2 md:grid-cols-4">
+            {wizardSteps.map((step, index) => {
+              const isActiveStep = step.id === wizardStep
+              const isCompletedStep = index < wizardStepIndex
+              return (
+                <button
+                  key={step.id}
+                  type="button"
+                  className={`rounded-lg border p-3 text-left transition ${
+                    isActiveStep
+                      ? "border-primary/60 bg-primary/10"
+                      : isCompletedStep
+                        ? "border-emerald-500/30 bg-emerald-500/10"
+                        : "border-border bg-background/40"
+                  }`}
+                  onClick={() => {
+                    if (index <= wizardStepIndex || validateWizardStep(wizardStep)) {
+                      setWizardStep(step.id)
+                    }
+                  }}
+                >
+                  <span className="text-xs text-muted-foreground">Step {index + 1}</span>
+                  <span className="block text-sm font-medium">{step.label}</span>
+                </button>
+              )
+            })}
+          </div>
+        </CardHeader>
+        <CardContent className="space-y-5">
+          {wizardStep === "setup" ? (
             <div className="grid gap-4 md:grid-cols-2">
               <div className="space-y-2">
                 <Label>Organization</Label>
@@ -908,27 +1194,6 @@ export default function GlobalIntegrationsPage() {
                     </Command>
                   </PopoverContent>
                 </Popover>
-              </div>
-              <div className="space-y-2">
-                <Label>Saved destination</Label>
-                <Select value={selectedDestinationId} onValueChange={handleDestinationChange} disabled={formMode === "edit"}>
-                  <SelectTrigger className="w-full">
-                    <SelectValue placeholder="New destination" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="new">New destination</SelectItem>
-                    {visibleDestinations.map((destination) => (
-                      <SelectItem key={destination.id} value={destination.id}>
-                        {destination.name}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-                <p className="text-xs text-muted-foreground">
-                  {integrationFilter === "all"
-                    ? "Showing all saved destinations."
-                    : `Filtered by ${getDefaultDestinationName(integrationFilter)}.`}
-                </p>
               </div>
               <div className="space-y-2">
                 <Label htmlFor="destination-name">Destination name</Label>
@@ -1027,94 +1292,194 @@ export default function GlobalIntegrationsPage() {
                 ) : null}
               </div>
             </div>
+          ) : null}
 
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-background/40 p-3">
+          {wizardStep === "events" ? (
+            <div className="space-y-4">
               <div>
-                <p className="text-sm font-medium">{activeIntegration?.name}</p>
-                <p className="text-xs text-muted-foreground">
-                  {selectedEventKeys.length} event{selectedEventKeys.length === 1 ? "" : "s"} selected. Payload format:{" "}
-                  <code>{payloadFormat}</code>
+                <h3 className="text-sm font-semibold">Select Events</h3>
+                <p className="text-sm text-muted-foreground">
+                  Choose which backend-provided CubeX events should be sent to this destination.
                 </p>
               </div>
-              <div className="flex flex-wrap gap-2">
-                {isExistingDestination ? (
-                  <Button
-                    variant="outline"
-                    className="bg-transparent text-destructive hover:text-destructive"
-                    onClick={() => setIsDeleteDialogOpen(true)}
-                    disabled={isDeleting || isSaving || formMode === "edit"}
-                  >
-                    {isDeleting ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Trash2 className="mr-2 h-4 w-4" />}
-                    Delete
-                  </Button>
-                ) : null}
-                {isExistingDestination && formMode === "view" ? (
-                  <Button variant="outline" className="bg-transparent" onClick={handleStartEdit} disabled={isSaving || isLoading}>
-                    Edit Destination
-                  </Button>
+              <div className="space-y-3">
+                {isLoading && eventCatalog.length === 0 ? (
+                  <div className="flex items-center gap-2 rounded-lg border border-border bg-background/40 p-3 text-sm text-muted-foreground">
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                    Loading event catalog...
+                  </div>
+                ) : eventCatalog.length === 0 ? (
+                  <div className="rounded-lg border border-border bg-background/40 p-3 text-sm text-muted-foreground">
+                    No webhook events are available for this organization yet.
+                  </div>
                 ) : (
-                  <Button variant="outline" className="bg-transparent" onClick={handleSave} disabled={isSaving || isLoading}>
-                    {isSaving ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
-                    {formMode === "create" ? "Create Destination" : "Save Changes"}
-                  </Button>
+                  eventCatalog.map((eventOption) => (
+                    <div key={eventOption.key} className="rounded-lg border border-border bg-background/40 p-3">
+                      <div className="flex items-start gap-3">
+                        <Checkbox
+                          id={eventOption.key}
+                          className="mt-0.5"
+                          checked={Boolean(selectedEvents[eventOption.key])}
+                          disabled={!isFormEditable}
+                          onCheckedChange={(checked) =>
+                            setSelectedEvents((current) => ({ ...current, [eventOption.key]: checked === true }))
+                          }
+                        />
+                        <div className="min-w-0 flex-1">
+                          <Label htmlFor={eventOption.key} className="text-sm font-medium">
+                            {eventOption.label}
+                          </Label>
+                          <code className="mt-2 inline-block rounded bg-muted px-2 py-1 text-[11px] text-muted-foreground">
+                            {eventOption.key}
+                          </code>
+                        </div>
+                      </div>
+                    </div>
+                  ))
                 )}
-                {formMode === "edit" ? (
-                  <Button variant="ghost" onClick={handleCancelEdit} disabled={isSaving}>
-                    Cancel
-                  </Button>
+              </div>
+            </div>
+          ) : null}
+
+          {wizardStep === "test" ? (
+            <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(280px,0.7fr)]">
+              <div className="space-y-4 rounded-xl border border-border p-4">
+                <div>
+                  <h3 className="text-sm font-semibold">Send Test Event</h3>
+                  <p className="text-sm text-muted-foreground">
+                    Send a <code>WEBHOOK_TEST</code> event to validate the currently saved destination URL and auth.
+                  </p>
+                </div>
+                {!isExistingDestination ? (
+                  <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-sm text-amber-300">
+                    Create this destination from the review step before sending a test event.
+                  </div>
+                ) : formMode === "edit" ? (
+                  <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-sm text-amber-300">
+                    Save your changes from the review step before testing the updated configuration.
+                  </div>
                 ) : null}
                 <Button onClick={handleTest} disabled={isTesting || !isExistingDestination || formMode === "edit"}>
                   {isTesting ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Send className="mr-2 h-4 w-4" />}
                   Send Test Event
                 </Button>
+                {lastTestResult ? (
+                  <div className="rounded-lg border border-border bg-background/40 p-3 text-sm">
+                    <p className="font-medium">Last test result</p>
+                    <p className="text-muted-foreground">
+                      Status: <code>{lastTestResult.status}</code>
+                      {lastTestResult.jobId ? (
+                        <>
+                          {" "}
+                          · Job: <code>{lastTestResult.jobId}</code>
+                        </>
+                      ) : null}
+                    </p>
+                  </div>
+                ) : null}
+              </div>
+              <div className="space-y-3 rounded-xl border border-border bg-background/40 p-4 text-sm text-muted-foreground">
+                <p className="font-medium text-foreground">What this checks</p>
+                <p>Destination URL is reachable, authentication is accepted, and backend can queue a delivery job.</p>
               </div>
             </div>
-          </CardContent>
-        </Card>
+          ) : null}
 
-        <Card className="border border-border bg-card/70">
-          <CardHeader>
-            <CardTitle className="text-base">Event Selection</CardTitle>
-            <CardDescription>Events are loaded from the backend catalog for the selected organization.</CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-3">
-            {isLoading && eventCatalog.length === 0 ? (
-              <div className="flex items-center gap-2 rounded-lg border border-border bg-background/40 p-3 text-sm text-muted-foreground">
-                <Loader2 className="h-4 w-4 animate-spin" />
-                Loading event catalog...
+          {wizardStep === "review" ? (
+            <div className="space-y-4">
+              <div>
+                <h3 className="text-sm font-semibold">Review Configuration</h3>
+                <p className="text-sm text-muted-foreground">
+                  Confirm the destination configuration before creating or saving changes.
+                </p>
               </div>
-            ) : eventCatalog.length === 0 ? (
-              <div className="rounded-lg border border-border bg-background/40 p-3 text-sm text-muted-foreground">
-                No webhook events are available for this organization yet.
-              </div>
-            ) : (
-              eventCatalog.map((eventOption) => (
-                <div key={eventOption.key} className="rounded-lg border border-border bg-background/40 p-3">
-                  <div className="flex items-start gap-3">
-                    <Checkbox
-                      id={eventOption.key}
-                      className="mt-0.5"
-                      checked={Boolean(selectedEvents[eventOption.key])}
+              <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+                <div className="rounded-lg border border-border bg-background/40 p-3">
+                  <p className="text-xs text-muted-foreground">Organization</p>
+                  <p className="text-sm font-medium">{selectedOrganizationOption?.name ?? "-"}</p>
+                </div>
+                <div className="rounded-lg border border-border bg-background/40 p-3">
+                  <p className="text-xs text-muted-foreground">Destination</p>
+                  <p className="text-sm font-medium">{destinationName || "-"}</p>
+                </div>
+                <div className="rounded-lg border border-border bg-background/40 p-3">
+                  <p className="text-xs text-muted-foreground">Type</p>
+                  <p className="text-sm font-medium">{activeIntegration?.name ?? "-"}</p>
+                </div>
+                <div className="rounded-lg border border-border bg-background/40 p-3">
+                  <p className="text-xs text-muted-foreground">Authentication</p>
+                  <p className="text-sm font-medium">{authType}</p>
+                </div>
+                <div className="rounded-lg border border-border bg-background/40 p-3">
+                  <p className="text-xs text-muted-foreground">Payload Format</p>
+                  <p className="text-sm font-medium">{payloadFormat}</p>
+                </div>
+                <div className="rounded-lg border border-border bg-background/40 p-3">
+                  <p className="text-xs text-muted-foreground">Status</p>
+                  <div className="mt-2 flex items-center gap-2">
+                    <Switch
+                      id="review-destination-enabled"
+                      checked={enabled}
+                      onCheckedChange={setEnabled}
                       disabled={!isFormEditable}
-                      onCheckedChange={(checked) =>
-                        setSelectedEvents((current) => ({ ...current, [eventOption.key]: checked === true }))
-                      }
                     />
-                    <div className="min-w-0 flex-1">
-                      <Label htmlFor={eventOption.key} className="text-sm font-medium">
-                        {eventOption.label}
-                      </Label>
-                      <code className="mt-2 inline-block rounded bg-muted px-2 py-1 text-[11px] text-muted-foreground">
-                        {eventOption.key}
-                      </code>
-                    </div>
+                    <Label htmlFor="review-destination-enabled" className="text-sm font-medium">
+                      {enabled ? "Enabled" : "Disabled"}
+                    </Label>
                   </div>
                 </div>
-              ))
-            )}
-          </CardContent>
-        </Card>
-      </div>
+              </div>
+              <div className="rounded-lg border border-border bg-background/40 p-3">
+                <p className="text-xs text-muted-foreground">Webhook URL</p>
+                <p className="break-all text-sm font-medium">{webhookUrl || "-"}</p>
+              </div>
+              <div className="rounded-lg border border-border bg-background/40 p-3">
+                <p className="text-xs text-muted-foreground">Selected Events</p>
+                <div className="mt-2 flex flex-wrap gap-2">
+                  {selectedEventKeys.length ? (
+                    selectedEventKeys.map((eventKey) => (
+                      <Badge key={eventKey} variant="outline">
+                        {eventKey}
+                      </Badge>
+                    ))
+                  ) : (
+                    <span className="text-sm text-muted-foreground">No events selected.</span>
+                  )}
+                </div>
+              </div>
+            </div>
+          ) : null}
+
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-background/40 p-3">
+            <div>
+              <p className="text-sm font-medium">{activeIntegration?.name}</p>
+              <p className="text-xs text-muted-foreground">
+                {selectedEventKeys.length} event{selectedEventKeys.length === 1 ? "" : "s"} selected. Payload format:{" "}
+                <code>{payloadFormat}</code>
+              </p>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {wizardStepIndex > 0 ? (
+                <Button variant="outline" className="bg-transparent" onClick={handleWizardBack}>
+                  Back
+                </Button>
+              ) : null}
+              {wizardStep !== "review" ? (
+                <Button onClick={handleWizardNext}>Next</Button>
+              ) : formMode === "view" ? (
+                <Button variant="outline" className="bg-transparent" onClick={handleStartEdit} disabled={isSaving || isLoading}>
+                  Edit Destination
+                </Button>
+              ) : (
+                <Button onClick={handleSave} disabled={isSaving || isLoading}>
+                  {isSaving ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
+                  {formMode === "create" ? "Create Destination" : "Save Changes"}
+                </Button>
+              )}
+            </div>
+          </div>
+        </CardContent>
+      </Card>
 
       <div className="grid gap-4 lg:grid-cols-3">
         <Card className="border border-border bg-card/70">
