@@ -10,6 +10,9 @@ export function useActorRbac() {
 
   const internalPermissions = useMemo(() => {
     if (!isInternalUser) return new Set<string>()
+    if (profile && Array.isArray(profile.internalPermissions)) {
+      return new Set(profile.internalPermissions)
+    }
     return new Set(
       resolveInternalGrantedPermissionKeys(
         profile?.roleInternal ?? null,
@@ -25,6 +28,9 @@ export function useActorRbac() {
 
   const clientPermissions = useMemo(() => {
     if (!isClientUser) return new Set<string>()
+    if (profile && Array.isArray(profile.clientPermissions)) {
+      return new Set(profile.clientPermissions)
+    }
     return new Set(
       resolveClientGrantedPermissionKeys(
         profile?.roleClient ?? null,

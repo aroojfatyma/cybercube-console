@@ -82,6 +82,7 @@ export function useSettingsRbac() {
       canManageClientUsers: internal("manage_client_users"),
       canDisableUsers: internal("disable_deactivate_users") || client("disable_deactivate_users"),
       canAssignRoles: internal("assign_modify_roles") || client("assign_modify_roles"),
+      canManageSuperAdminAccounts: internal("manage_super_admin_accounts"),
       canConfigureClientPermissions:
         internal("manage_client_users") || client("configure_custom_view_only_access"),
       canManageEasmInitialScan: internal("manage_easm_initial_scan"),

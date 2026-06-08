@@ -14,6 +14,25 @@ export async function PUT(
     const authHeader = request.headers.get('authorization')
     const { id } = await params
     const body = await request.json()
+
+    if (body?.roleInternal === 'internal_super_admin') {
+      const superAdminDenied = await requireInternalPermission(request, ['manage_super_admin_accounts'])
+      if (superAdminDenied) return superAdminDenied
+    }
+
+    if (authHeader) {
+      const { data: targetUser } = await safeFetch(`${API_CONFIG.baseURL}/users/${id}`, {
+        method: 'GET',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: authHeader,
+        },
+      })
+      if (targetUser?.roleInternal === 'internal_super_admin') {
+        const superAdminDenied = await requireInternalPermission(request, ['manage_super_admin_accounts'])
+        if (superAdminDenied) return superAdminDenied
+      }
+    }
     
     if (!authHeader) {
       return NextResponse.json(
