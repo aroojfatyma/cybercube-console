@@ -7,11 +7,11 @@
  * - jobs-server (scansApiBaseURL): scans API — list/delete scans, run-by-targets, job status.
  *
  * drp-be URL resolution:
- * - Browser: NEXT_PUBLIC_API_URL (trimmed), else default below.
- * - Server (Next API routes, etc.): DRP_BE_URL if set, else NEXT_PUBLIC_API_URL, else default.
+ * - Browser: DRP_BE_URL (trimmed), else default below.
+ * - Server (Next API routes, etc.): DRP_BE_URL if set, else DRP_BE_URL, else default.
  */
 
-const DEFAULT_DRP_BE_URL = 'http://13.60.45.212'
+const DEFAULT_DRP_BE_URL = 'http://13.48.56.36'
 
 function normalizeBaseUrl(url: string): string {
   return url.trim().replace(/\/+$/, '')
@@ -20,8 +20,8 @@ function normalizeBaseUrl(url: string): string {
 function resolveDrpBeBaseURL(): string {
   const raw =
     typeof window === 'undefined'
-      ? process.env.DRP_BE_URL || process.env.NEXT_PUBLIC_API_URL
-      : process.env.NEXT_PUBLIC_API_URL
+      ? process.env.DRP_BE_URL || process.env.DRP_BE_URL
+      : process.env.DRP_BE_URL
   return normalizeBaseUrl(raw || DEFAULT_DRP_BE_URL)
 }
 
@@ -29,7 +29,6 @@ const drpBeBaseURL = resolveDrpBeBaseURL()
 
 export const API_CONFIG = {
   baseURL: drpBeBaseURL,
-  portalBaseURL: 'https://portal.attackmetricx.com',
   /** Same as baseURL — used by getApiUrl() for non-portal paths */
   defaultBaseURL: drpBeBaseURL,
   /** jobs-server: scans API (GET/DELETE /scans, run-by-targets, jobs). Override with JOBS_SERVER_URL. */
@@ -47,21 +46,9 @@ export const API_CONFIG = {
 
 /**
  * Get the appropriate base URL based on the endpoint path
- * Login and organization-limitations endpoints use portal.attackmetricx.com
- * All other endpoints use the drp-be base URL (NEXT_PUBLIC_API_URL / DRP_BE_URL / default).
+ * All endpoints use the drp-be base URL (DRP_BE_URL / DRP_BE_URL / default).
  */
-const getBaseUrlForPath = (path: string): string => {
-  const lowerPath = path.toLowerCase()
-  
-  // Check if path contains login or organization-limitations/organization-limits
-  if (
-    lowerPath.includes('/login') ||
-    lowerPath.includes('organization-limitations') ||
-    lowerPath.includes('organization-limits')
-  ) {
-    return API_CONFIG.portalBaseURL
-  }
-  
+const getBaseUrlForPath = (path: string): string => {  
   return API_CONFIG.defaultBaseURL
 }
 

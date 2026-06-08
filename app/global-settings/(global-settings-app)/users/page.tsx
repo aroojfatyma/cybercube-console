@@ -2,7 +2,6 @@
 
 import { useMemo, useState, useEffect, useCallback, useRef } from "react"
 import { AuditLogTimeline } from "@/components/audit-log-timeline"
-import { Avatar, AvatarFallback } from "@/components/ui/avatar"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
@@ -14,14 +13,40 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion"
 import { SearchableSubscriptionSelect } from "@/components/searchable-subscription-select"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
-import { Separator } from "@/components/ui/separator"
 import { Switch } from "@/components/ui/switch"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import { Tabs, TabsContent } from "@/components/ui/tabs"
 import { cn } from "@/lib/utils"
-import { ShieldCheck, Users, Loader2, ExternalLink } from "lucide-react"
+import { ShieldCheck, Users, Loader2, ExternalLink, Plus } from "lucide-react"
+import { UserOverviewMetrics } from "@/components/user/user-overview-metrics"
+import { UserFiltersBar } from "@/components/user/user-filters-bar"
+import { UserAudienceTabsList } from "@/components/user/user-audience-tabs"
+import { UserIdentityCell } from "@/components/user/user-identity-cell"
+import { UserTableActions } from "@/components/user/user-table-actions"
+import { UserRoleBadge, UserStatusBadge } from "@/components/user/user-table-badges"
+import { UserProfessionalInfoGrid } from "@/components/user/user-professional-info"
+import { UserDraftRowsEditor } from "@/components/global-settings/user-draft-rows-editor"
+import {
+  CLIENT_ROLE_MAP,
+  DEFAULT_PHONE_COUNTRY_CODE,
+  INTERNAL_ROLE_MAP,
+  createWizardUserDraft,
+  getRoleDisplayLabel,
+  formatUserStatusDisplay,
+  getUserRowMenuState,
+  isUserStatusActive,
+  isUserStatusInvited,
+  matchesStatusFilter,
+  buildPhoneUpdateFields,
+  formatPhoneDisplay,
+  parseFullName,
+  phoneFieldsFromUser,
+  type WizardUserDraft,
+} from "@/lib/user-management-utils"
+import { PhoneNumberField } from "@/components/phone-country-code-input"
 import { apiClient } from "@/lib/api-client"
 import { extractArrayData, extractDomainsFromRawData } from "@/lib/api-utils"
+import { getOrganizationDomainEntries } from "@/lib/global-settings-organization-domains"
 import { subscriptionProductCatalog } from "@/lib/subscription-product-catalog"
 import { getPhoneCountryOptions } from "@/lib/phone-utils"
 import { getFrontendBaseUrl } from "@/lib/app-url"
@@ -34,6 +59,7 @@ import { useAppDispatch } from "@/store/hooks"
 import { clearDashboardCache } from "@/store/slices/dashboardSlice"
 import { clearCacheByPattern } from "@/store/slices/apiCacheSlice"
 import { DeleteConfirmationModal } from "@/components/shared/delete-confirmation-modal"
+import { resolveSubscriptionListStatus } from "@/lib/subscription-status"
 
 export type SocialProfile = { type: string; url: string }
 
@@ -42,6 +68,115 @@ function socialProfileLabel(type: string): string {
   if (t === 'linkedin') return 'LinkedIn'
   if (t === 'twitter') return 'X / Twitter'
   return type ? type.charAt(0).toUpperCase() + type.slice(1) : type
+}
+
+/** Stable numeric org id for scope bindings (uses DB `id`, not string `org_id` UUID). */
+function resolveOrganizationNumericId(org: Record<string, unknown> | null | undefined): number | null {
+  if (!org || typeof org !== 'object') return null
+  const candidates = [org.id, org.organizationId, org.organization_id, org.org_id]
+  for (const raw of candidates) {
+    if (raw === null || raw === undefined || raw === '') continue
+    const n = typeof raw === 'number' ? raw : Number(raw)
+    if (Number.isFinite(n) && n > 0) return Math.trunc(n)
+  }
+  return null
+}
+
+function resolveDomainNumericId(domain: Record<string, unknown> | null | undefined): number | null {
+  if (!domain || typeof domain !== 'object') return null
+  const raw = domain.id ?? domain.domain_id
+  if (raw === null || raw === undefined || raw === '') return null
+  const n = typeof raw === 'number' ? raw : Number(raw)
+  if (!Number.isFinite(n) || n <= 0) return null
+  return Math.trunc(n)
+}
+
+type ScopeDomainRow = {
+  id?: number
+  domain?: string
+  name?: string
+  org_id?: string | number
+}
+
+function resolveDomainOrgNumericId(domain: ScopeDomainRow): number | null {
+  const raw = domain.org_id
+  if (raw === null || raw === undefined || raw === '') return null
+  const n = typeof raw === 'number' ? raw : Number(raw)
+  if (!Number.isFinite(n) || n <= 0) return null
+  return Math.trunc(n)
+}
+
+function getDomainsForOrganization(domains: ScopeDomainRow[], orgId: number): ScopeDomainRow[] {
+  return domains.filter((d) => resolveDomainOrgNumericId(d) === orgId)
+}
+
+function domainSelectionKeys(domain: ScopeDomainRow): { id: number | null; hostname: string } {
+  const id = resolveDomainNumericId(domain as Record<string, unknown>)
+  const hostname = (domain.domain || domain.name || '').trim().toLowerCase()
+  return { id, hostname }
+}
+
+/** When an org is selected, select all of its domains (at least one when any exist). */
+function syncDomainSelectionForOrg(
+  domains: ScopeDomainRow[],
+  orgId: number,
+  orgSelected: boolean,
+  domainIds: number[],
+  domainHostnames: string[],
+): { domainIds: number[]; domainHostnames: string[] } {
+  const orgDomains = getDomainsForOrganization(domains, orgId)
+  if (!orgSelected) {
+    const removeIds = new Set<number>()
+    const removeHostnames = new Set<string>()
+    for (const d of orgDomains) {
+      const { id, hostname } = domainSelectionKeys(d)
+      if (id != null) removeIds.add(id)
+      if (hostname) removeHostnames.add(hostname)
+    }
+    return {
+      domainIds: domainIds.filter((id) => !removeIds.has(id)),
+      domainHostnames: domainHostnames.filter((h) => !removeHostnames.has(h)),
+    }
+  }
+
+  const ids = [...domainIds]
+  const hostnames = [...domainHostnames]
+  for (const d of orgDomains) {
+    const { id, hostname } = domainSelectionKeys(d)
+    if (id != null) {
+      if (!ids.includes(id)) ids.push(id)
+    } else if (hostname && !hostnames.includes(hostname)) {
+      hostnames.push(hostname)
+    }
+  }
+
+  const hasSelectedForOrg = orgDomains.some((d) => {
+    const { id, hostname } = domainSelectionKeys(d)
+    return (id != null && ids.includes(id)) || (hostname.length > 0 && hostnames.includes(hostname))
+  })
+  if (orgDomains.length > 0 && !hasSelectedForOrg) {
+    const first = orgDomains[0]
+    const { id, hostname } = domainSelectionKeys(first)
+    if (id != null) ids.push(id)
+    else if (hostname) hostnames.push(hostname)
+  }
+
+  return { domainIds: ids, domainHostnames: hostnames }
+}
+
+function normalizeOrganizationIdsList(values: Iterable<unknown>): number[] {
+  const seen = new Set<number>()
+  const out: number[] = []
+  for (const v of values) {
+    if (v === null || v === undefined || v === '') continue
+    const n = typeof v === 'number' ? v : Number(v)
+    if (!Number.isFinite(n) || n <= 0) continue
+    const id = Math.trunc(n)
+    if (seen.has(id)) continue
+    seen.add(id)
+    out.push(id)
+  }
+  return out
 }
 
 interface User {
@@ -55,6 +190,8 @@ interface User {
   type?: string
   role?: string
   status?: string
+  statusRaw?: string
+  inviteAccepted?: boolean
   isTotpEnabled?: boolean
   mfa?: boolean
   phone?: string
@@ -94,15 +231,16 @@ const roleSummary = {
   Admin: "Manage users in subscription and view credit usage.",
 }
 
-const internalSteps = ["Basic Info", "Role", "Security Settings", "Review & Invite"]
-const clientSteps = ["Identity", "Role", "Scope & Module Access", "Review & Invite"]
+const internalSteps = ["User Information", "Role Assignment", "Review"]
+const clientSteps = ["User Information", "Access & Subscription", "Role Assignment", "Review"]
 
 export default function GlobalUsersPage() {
-  const [activeTab, setActiveTab] = useState("internal")
+  const [activeTab, setActiveTab] = useState("client")
   const [searchQuery, setSearchQuery] = useState("")
   const [roleFilter, setRoleFilter] = useState("All")
   const [statusFilter, setStatusFilter] = useState("All")
-  const [typeFilter, setTypeFilter] = useState("All")
+  const [mfaFilter, setMfaFilter] = useState("All")
+  const [resendingUserId, setResendingUserId] = useState<number | null>(null)
   const [isCreateOpen, setIsCreateOpen] = useState(false)
   const [userType, setUserType] = useState<"internal" | "client" | "">("")
   const [stepIndex, setStepIndex] = useState(0)
@@ -115,6 +253,12 @@ export default function GlobalUsersPage() {
   const [isSavingEdit, setIsSavingEdit] = useState(false)
   const [isLoadingEditPrefill, setIsLoadingEditPrefill] = useState(false)
   const isEditMode = Boolean(editingUser?.id && isCreateOpen)
+  const [addUsersDialogContainer, setAddUsersDialogContainer] = useState<HTMLElement | null>(null)
+  const bindAddUsersDialogContainer = useCallback((node: HTMLDivElement | null) => {
+    setAddUsersDialogContainer(
+      (node?.closest('[data-slot="dialog-content"]') as HTMLElement | null) ?? node,
+    )
+  }, [])
   const [subscriptions, setSubscriptions] = useState<Subscription[]>([])
   const [isLoadingSubscriptions, setIsLoadingSubscriptions] = useState(false)
   const fetchingSubscriptionsRef = useRef(false)
@@ -144,9 +288,13 @@ export default function GlobalUsersPage() {
   const [userToDelete, setUserToDelete] = useState<User | null>(null)
   const [deleteUserModalOpen, setDeleteUserModalOpen] = useState(false)
   const [isDeletingUser, setIsDeletingUser] = useState(false)
+  const [isBulkCreating, setIsBulkCreating] = useState(false)
   const [deleteUserError, setDeleteUserError] = useState<string | null>(null)
   const [userToDisable, setUserToDisable] = useState<User | null>(null)
   const [disableUserModalOpen, setDisableUserModalOpen] = useState(false)
+  const [userToResendInvite, setUserToResendInvite] = useState<User | null>(null)
+  const [resendInviteModalOpen, setResendInviteModalOpen] = useState(false)
+  const [resendInviteError, setResendInviteError] = useState<string | null>(null)
   const [isDisablingUser, setIsDisablingUser] = useState(false)
   const [disableUserError, setDisableUserError] = useState<string | null>(null)
   const [clientSubscription, setClientSubscription] = useState("")
@@ -166,6 +314,17 @@ export default function GlobalUsersPage() {
       html.style.overflowY = previousOverflowY
     }
   }, [])
+
+  const filtersAudience: "internal" | "client" = isClientByRole
+    ? "client"
+    : activeTab === "internal"
+      ? "internal"
+      : "client"
+
+  useEffect(() => {
+    if (isClientByRole) return
+    setRoleFilter("All")
+  }, [activeTab, isClientByRole])
 
   const fetchUsers = useCallback(async () => {
     if (fetchingUsersRef.current) return
@@ -190,12 +349,19 @@ export default function GlobalUsersPage() {
         const userList = deduped.map((user: any) => ({
           ...user,
           id: user.id ?? user.userId,
+          inviteAccepted: user.inviteAccepted,
+          statusRaw: user.status,
+          phone: user.phone,
+          phoneCountryCode: user.phoneCountryCode,
+          phoneNumber: user.phoneNumber,
+          position: user.position,
           name: user.firstname && user.lastname
             ? `${user.firstname} ${user.lastname}`
             : user.firstname || user.lastname || user.username || user.email || 'Unknown',
+          role: getRoleDisplayLabel(user.roleInternal ?? user.roleClient ?? user.role) || user.role,
           type: user.userType ?? user.type ?? listType(user),
           userType: user.userType ?? user.type ?? listType(user),
-          status: user.status ?? (user.isTotpEnabled ? 'Active' : 'Inactive'),
+          status: formatUserStatusDisplay(user.status, user.inviteAccepted),
           mfa: user.isTotpEnabled ?? false,
           scopeId: user.scopeId != null ? Number(user.scopeId) : undefined,
           subscription: user.subscription ?? 'N/A',
@@ -232,33 +398,12 @@ export default function GlobalUsersPage() {
         setSubscriptions([])
       } else {
         let subList = extractArrayData(response)
-        // Map API fields to display format and calculate status based on dates
-        const today = new Date()
-        today.setHours(0, 0, 0, 0) // Set to start of day for comparison
-        
         subList = subList.map(sub => {
-          let calculatedStatus = 'Active' // Default
-          
-          if (sub.startDate && sub.endDate) {
-            const startDate = new Date(sub.startDate)
-            startDate.setHours(0, 0, 0, 0)
-            const endDate = new Date(sub.endDate)
-            endDate.setHours(23, 59, 59, 999) // Set to end of day
-            
-            if (today < startDate) {
-              calculatedStatus = 'Pending'
-            } else if (today > endDate) {
-              calculatedStatus = 'Expired'
-            } else {
-              calculatedStatus = 'Active'
-            }
-          }
-          
           return {
             ...sub,
             id: sub.id?.toString() || 'N/A',
             name: sub.subscriptionName || sub.name || 'Unnamed Subscription',
-            status: sub.status || calculatedStatus,
+            status: resolveSubscriptionListStatus(sub),
             seatsUsed: sub.seatUsed ?? sub.seatsUsed ?? 0,
             seatsTotal: sub.seatTotal ?? sub.seatsTotal ?? sub.numberOfUsers ?? 0,
           }
@@ -304,41 +449,34 @@ export default function GlobalUsersPage() {
   const [internalEmail, setInternalEmail] = useState("")
   const [internalName, setInternalName] = useState("")
   const [internalRole, setInternalRole] = useState("Security Analyst")
-  const [internalSsoOnly, setInternalSsoOnly] = useState(false)
   const [internalSubscription, setInternalSubscription] = useState("")
   const [internalSubscriptionId, setInternalSubscriptionId] = useState<string | number>("")
 
   const [clientEmail, setClientEmail] = useState("")
-  const [clientPhone, setClientPhone] = useState("")
-  const [clientPhoneCountryCode, setClientPhoneCountryCode] = useState("+1")
+  const [internalPhoneCountryCode, setInternalPhoneCountryCode] = useState(DEFAULT_PHONE_COUNTRY_CODE)
+  const [internalPhoneNumber, setInternalPhoneNumber] = useState("")
+  const [internalPosition, setInternalPosition] = useState("")
+  const [clientPhoneCountryCode, setClientPhoneCountryCode] = useState(DEFAULT_PHONE_COUNTRY_CODE)
   const [clientPhoneNumber, setClientPhoneNumber] = useState("")
   const phoneCountryOptions = useMemo(() => getPhoneCountryOptions(), [])
   const [clientFullName, setClientFullName] = useState("")
   const [clientRole, setClientRole] = useState("View-Only")
   const [clientDesignation, setClientDesignation] = useState("")
+  const [clientDrafts, setClientDrafts] = useState<WizardUserDraft[]>(() => [createWizardUserDraft("View-Only")])
+  const [internalDrafts, setInternalDrafts] = useState<WizardUserDraft[]>(() => [createWizardUserDraft("Security Analyst")])
   const [clientSocials, setClientSocials] = useState([
     { id: "linkedin", label: "LinkedIn", value: "" },
     { id: "twitter", label: "X / Twitter", value: "" },
   ])
-  const [customActions, setCustomActions] = useState({
-    easm_rescan: true,
-    easm_add_asset: true,
-    easm_remove_asset: true,
-    easm_comment: true,
-    drp_takedown: true,
-    drp_custom_analysis: false,
-    drp_comment: true,
-  })
   const [scopeOrgSearch, setScopeOrgSearch] = useState("")
   const [selectedOrgIds, setSelectedOrgIds] = useState<number[]>([])
   const [selectedDomainIds, setSelectedDomainIds] = useState<number[]>([])
+  const [selectedDomainHostnames, setSelectedDomainHostnames] = useState<string[]>([])
   const [subscriptionDetails, setSubscriptionDetails] = useState<any>(null)
   const [subscriptionOrgs, setSubscriptionOrgs] = useState<any[]>([])
   const [subscriptionDomains, setSubscriptionDomains] = useState<any[]>([])
   const [isLoadingSubscriptionDetails, setIsLoadingSubscriptionDetails] = useState(false)
   const fetchingSubscriptionDetailsRef = useRef(false)
-  const [isLoadingSubscriptionOrgs, setIsLoadingSubscriptionOrgs] = useState(false)
-  const fetchingSubscriptionOrgsRef = useRef(false)
   const [userSeatsBalance, setUserSeatsBalance] = useState<number | null>(null)
   const [isLoadingSeatsBalance, setIsLoadingSeatsBalance] = useState(false)
   const [moduleBindings, setModuleBindings] = useState<Record<string, boolean>>({})
@@ -347,7 +485,12 @@ export default function GlobalUsersPage() {
   const subscriptionModuleOptions = useMemo(() => {
     const details = subscriptionDetails as { moduleAccesses?: Array<{ product?: string; subModules?: string[] }> } | null
     if (!details?.moduleAccesses?.length) return []
-    const productNameMap: Record<string, string> = { EASM: "CubeSight", DRP: "CubeX", CUBEINTEL: "CubeIntel" }
+    const productNameMap: Record<string, string> = {
+      EASM: "CubeSight",
+      DRP: "CubeX",
+      CUBEINTEL: "CubeIntel",
+      CUBEVISION: "CubeVISION",
+    }
     const out: { key: string; label: string }[] = []
     details.moduleAccesses.forEach((ma: any) => {
       const productName = productNameMap[ma.product] || ma.product
@@ -364,6 +507,22 @@ export default function GlobalUsersPage() {
   }, [subscriptionDetails])
 
   const selectedSubscription = subscriptions.find((sub) => sub.name === clientSubscription)
+  /** Seat used/total from subscription detail (GET /subscriptions/:id), not list row / org context. */
+  const clientSubscriptionSeatCounts = useMemo(() => {
+    if (!clientSubscriptionId) return null
+    const d = subscriptionDetails as {
+      id?: string | number
+      seatUsed?: number
+      seatTotal?: number
+      seatsUsed?: number
+      seatsTotal?: number
+      numberOfUsers?: number
+    } | null
+    if (!d || String(d.id) !== String(clientSubscriptionId)) return null
+    const used = d.seatUsed ?? d.seatsUsed ?? 0
+    const total = d.seatTotal ?? d.seatsTotal ?? d.numberOfUsers ?? 0
+    return { used, total }
+  }, [clientSubscriptionId, subscriptionDetails])
   // Check seat availability from credit balance (user_seats) instead of subscription fields
   const seatAvailable = userSeatsBalance !== null && userSeatsBalance > 0
 
@@ -398,12 +557,23 @@ export default function GlobalUsersPage() {
       const email = user.email || ''
       const matchesQuery =
         !query || email.toLowerCase().includes(query) || name.toLowerCase().includes(query)
-      const matchesRole = roleFilter === "All" || (user.role || '').toLowerCase() === roleFilter.toLowerCase()
-      const matchesStatus = statusFilter === "All" || (user.status || '').toLowerCase() === statusFilter.toLowerCase()
-      const matchesType = typeFilter === "All" || (user.type || '').toLowerCase() === typeFilter.toLowerCase()
-      return matchesQuery && matchesRole && matchesStatus && matchesType
+      const roleLabel = getRoleDisplayLabel(user.role)
+      const matchesRole =
+        roleFilter === "All" || roleLabel.toLowerCase() === roleFilter.toLowerCase()
+      const matchesStatus = matchesStatusFilter(
+        user.status,
+        statusFilter,
+        user.statusRaw,
+        user.inviteAccepted,
+      )
+      const mfaEnforced = Boolean(user.mfa ?? user.isTotpEnabled)
+      const matchesMfa =
+        mfaFilter === "All" ||
+        (mfaFilter === "Enforced" && mfaEnforced) ||
+        (mfaFilter === "Optional" && !mfaEnforced)
+      return matchesQuery && matchesRole && matchesStatus && matchesMfa
     })
-  }, [users, roleFilter, searchQuery, statusFilter, typeFilter])
+  }, [users, roleFilter, searchQuery, statusFilter, mfaFilter])
 
   const steps = userType === "client" ? clientSteps : internalSteps
 
@@ -423,11 +593,36 @@ export default function GlobalUsersPage() {
     // Reset scope selections and module access
     setSelectedOrgIds([])
     setSelectedDomainIds([])
+    setSelectedDomainHostnames([])
     setSubscriptionDetails(null)
     setSubscriptionOrgs([])
     setSubscriptionDomains([])
     setModuleBindings({})
+    setClientDrafts([createWizardUserDraft("View-Only")])
+    setInternalDrafts([createWizardUserDraft("Security Analyst")])
+    setClientEmail("")
+    setClientFullName("")
+    setClientPhoneCountryCode(DEFAULT_PHONE_COUNTRY_CODE)
+    setClientPhoneNumber("")
+    setClientDesignation("")
+    setInternalEmail("")
+    setInternalName("")
+    setInternalPhoneCountryCode(DEFAULT_PHONE_COUNTRY_CODE)
+    setInternalPhoneNumber("")
+    setInternalPosition("")
+    setInternalRole("Security Analyst")
+    setIsBulkCreating(false)
   }
+
+  const buildClientSocialProfilesPayload = useCallback((): SocialProfile[] | undefined => {
+    const profiles = clientSocials
+      .filter((s) => s.value.trim())
+      .map((s) => ({
+        type: s.id.startsWith("other") ? s.label.trim().toLowerCase() || "other" : s.id,
+        url: s.value.trim(),
+      }))
+    return profiles.length > 0 ? profiles : undefined
+  }, [clientSocials])
 
   const fetchSubscriptionDetails = useCallback(async (subscriptionId: string | number) => {
     if (!subscriptionId || subscriptionId === 'N/A' || subscriptionId === '') {
@@ -454,77 +649,95 @@ export default function GlobalUsersPage() {
         const sub = response.data
         if (sub) {
           setSubscriptionDetails(sub)
-          
-          // Use only subscription-specific organizations (GET /subscriptions/:id/organizations), not from full subscription response
-          let orgs: any[] = []
-          try {
-            const orgsResponse = await apiClient.get(`/subscriptions/${subscriptionId}/organizations`)
-            if (!orgsResponse.error && orgsResponse.data) {
-              const raw = Array.isArray(orgsResponse.data) ? orgsResponse.data : []
-              orgs = raw.map((org: any) => ({
-                id: org.id,
-                org_id: org.org_id ?? org.organization_id ?? org.id,
-                name: org.brandName ?? org.brand_name ?? org.name ?? 'Unnamed Organization',
-                country: org.country,
-              }))
-              setSubscriptionOrgs(orgs)
-              setSelectedOrgIds(orgs.map((o: any) => Number(o.org_id ?? o.id)))
-            }
-          } catch (err) {
-            console.error('Failed to fetch subscription organizations:', err)
+
+          const rawLinked = Array.isArray((sub as any).organizations)
+            ? (sub as any).organizations
+            : Array.isArray(sub.orgs)
+              ? sub.orgs
+              : []
+          let orgs: any[] = rawLinked.map((org: any) => ({
+            id: org.id,
+            org_id: org.org_id,
+            organization_id: org.organization_id ?? org.organizationId,
+            name: org.brandName ?? org.brand_name ?? org.name ?? 'Unnamed Organization',
+            country: org.country,
+            domains: getOrganizationDomainEntries(org),
+            rawData: org.rawData,
+          }))
+          if (orgs.length === 0 && sub.organization) {
+            orgs = [
+              {
+                id: sub.organization.id,
+                org_id: (sub.organization as any).org_id,
+                organization_id:
+                  (sub.organization as any).organization_id ?? (sub.organization as any).organizationId,
+                name: sub.organization.brandName ?? (sub.organization as any).brand_name ?? sub.organization.name ?? 'Unnamed Organization',
+                country: sub.organization.country,
+                domains: getOrganizationDomainEntries(sub.organization),
+                rawData: sub.organization.rawData,
+              },
+            ]
           }
-          
-          // Extract domains from organization rawData or fetch from API (use sub.organization for rawData when single org)
-          const domainsFromRawData = sub.organization?.rawData 
-            ? extractDomainsFromRawData(sub.organization.rawData)
-            : []
-          
-          if (domainsFromRawData.length > 0) {
-            const domains = domainsFromRawData.map((domain: string, idx: number) => ({
-              id: idx,
-              domain: domain,
-              name: domain,
-            }))
-            setSubscriptionDomains(domains)
-            setSelectedDomainIds(domains.map((d, idx) => d.id || idx))
+          setSubscriptionOrgs(orgs)
+          setSelectedOrgIds(
+            normalizeOrganizationIdsList(
+              orgs.map((o) => resolveOrganizationNumericId(o as Record<string, unknown>)),
+            ),
+          )
+
+          const flatDomains: Array<{
+            id?: number
+            domain: string
+            name: string
+            org_id?: string | number
+          }> = []
+          for (const org of orgs) {
+            const oid = resolveOrganizationNumericId(org as Record<string, unknown>) ?? org.id
+            for (const e of getOrganizationDomainEntries(org)) {
+              flatDomains.push({
+                ...(e.id != null && e.id > 0 ? { id: e.id } : {}),
+                domain: e.domain,
+                name: e.domain,
+                org_id: oid,
+              })
+            }
+          }
+          let domainsHydratedFromSubscriptionOrgs = false
+          if (flatDomains.length > 0) {
+            setSubscriptionDomains(flatDomains)
+            setSelectedDomainIds(
+              flatDomains
+                .map((d) => resolveDomainNumericId(d as Record<string, unknown>))
+                .filter((n): n is number => n != null),
+            )
+            setSelectedDomainHostnames(
+              flatDomains
+                .filter((d) => resolveDomainNumericId(d as Record<string, unknown>) == null)
+                .map((d) => d.domain.trim().toLowerCase())
+                .filter(Boolean),
+            )
+            domainsHydratedFromSubscriptionOrgs = true
           } else {
-            // Fetch domains from API for all organizations using org_id
-            const orgIdsToFetch = orgs
-              .map((org: any) => org.org_id || org.organization_id || org.id)
-              .filter((id: any): id is string | number => Boolean(id))
-            
-            // Fetch domains for each organization
-            if (orgIdsToFetch.length > 0) {
-              try {
-                const domainPromises = orgIdsToFetch.map(async (orgId: string | number) => {
-                  try {
-                    const domainsResponse = await apiClient.get(`/organizations/${orgId}/domains`)
-                    if (!domainsResponse.error && domainsResponse.data) {
-                      const domains = Array.isArray(domainsResponse.data) ? domainsResponse.data : []
-                      return domains.map((d: any) => ({
-                        id: d.id || d.domain_id || Math.random(),
-                        domain: d.domain || d.name || d,
-                        name: d.domain || d.name || d,
-                        org_id: orgId,
-                      }))
-                    }
-                    return []
-                  } catch (err) {
-                    console.error(`Failed to fetch domains for org ${orgId}:`, err)
-                    return []
-                  }
-                })
-                
-                const domainResults = await Promise.all(domainPromises)
-                const flattenedDomains = domainResults.flat()
-                setSubscriptionDomains(flattenedDomains)
-                setSelectedDomainIds(flattenedDomains.map(d => Number(d.id)))
-              } catch (err) {
-                console.error('Failed to fetch domains:', err)
-              }
+            setSubscriptionDomains([])
+            setSelectedDomainIds([])
+            setSelectedDomainHostnames([])
+          }
+
+          if (!domainsHydratedFromSubscriptionOrgs && sub.organization?.rawData) {
+            const domainsFromRawData = extractDomainsFromRawData(sub.organization.rawData)
+            if (domainsFromRawData.length > 0) {
+              const domains = domainsFromRawData.map((domain: string) => ({
+                domain,
+                name: domain,
+              }))
+              setSubscriptionDomains(domains)
+              setSelectedDomainIds([])
+              setSelectedDomainHostnames(
+                domains.map((d) => d.domain.trim().toLowerCase()).filter(Boolean),
+              )
             }
           }
-          
+
           // Set module bindings to only the modules enabled on this subscription (replace, do not merge)
           if (sub.moduleAccesses && Array.isArray(sub.moduleAccesses) && sub.moduleAccesses.length > 0) {
             const newModuleBindings: Record<string, boolean> = {}
@@ -551,38 +764,6 @@ export default function GlobalUsersPage() {
     } finally {
       setIsLoadingSubscriptionDetails(false)
       fetchingSubscriptionDetailsRef.current = false
-    }
-  }, [])
-
-  const fetchSubscriptionOrganizations = useCallback(async (subscriptionId: string | number) => {
-    if (!subscriptionId || subscriptionId === 'N/A' || subscriptionId === '') {
-      setSubscriptionOrgs([])
-      return
-    }
-    if (fetchingSubscriptionOrgsRef.current) return
-    fetchingSubscriptionOrgsRef.current = true
-    setIsLoadingSubscriptionOrgs(true)
-    try {
-      const response = await apiClient.get(`/subscriptions/${subscriptionId}/organizations`)
-      if (response.error || !response.data) {
-        setSubscriptionOrgs([])
-      } else {
-        const raw = Array.isArray(response.data) ? response.data : []
-        const orgs = raw.map((org: any) => ({
-          id: org.id,
-          org_id: org.org_id ?? org.organization_id ?? org.id,
-          name: org.brandName ?? org.brand_name ?? org.name ?? 'Unnamed Organization',
-          country: org.country,
-        }))
-        setSubscriptionOrgs(orgs)
-        setSelectedOrgIds(orgs.map((o: any) => Number(o.org_id ?? o.id)))
-      }
-    } catch (err) {
-      console.error('Failed to fetch subscription organizations:', err)
-      setSubscriptionOrgs([])
-    } finally {
-      setIsLoadingSubscriptionOrgs(false)
-      fetchingSubscriptionOrgsRef.current = false
     }
   }, [])
 
@@ -615,22 +796,22 @@ export default function GlobalUsersPage() {
     }
   }, [])
 
-  // Fetch subscription organizations when subscription is selected (for step 0 org selection – client or internal)
+  // Load subscription payload (includes linked organizations); used for org/domain scope for client and internal invites
   useEffect(() => {
-    const subscriptionId = userType === "client" ? clientSubscriptionId : userType === "internal" ? internalSubscriptionId : null
+    const subscriptionId =
+      userType === "client" ? clientSubscriptionId : userType === "internal" ? internalSubscriptionId : null
     if (subscriptionId) {
-      fetchSubscriptionOrganizations(subscriptionId)
+      fetchSubscriptionDetails(subscriptionId)
     } else {
+      setSubscriptionDetails(null)
       setSubscriptionOrgs([])
+      setSubscriptionDomains([])
+      setSelectedOrgIds([])
+      setSelectedDomainIds([])
+      setSelectedDomainHostnames([])
+      setModuleBindings({})
     }
-  }, [userType, clientSubscriptionId, internalSubscriptionId, fetchSubscriptionOrganizations])
-
-  // Fetch subscription details when subscription is selected (so orgs, domains, and module access options are based on selected subscription)
-  useEffect(() => {
-    if (userType === "client" && clientSubscriptionId) {
-      fetchSubscriptionDetails(clientSubscriptionId)
-    }
-  }, [clientSubscriptionId, userType, fetchSubscriptionDetails])
+  }, [userType, clientSubscriptionId, internalSubscriptionId, fetchSubscriptionDetails])
 
   // Fetch user seats balance when subscription changes
   useEffect(() => {
@@ -677,16 +858,25 @@ export default function GlobalUsersPage() {
         if (isInternal) {
           setInternalEmail((user.email as string) ?? '')
           setInternalName(([user.firstname, user.lastname].filter(Boolean).join(' ') || (user.name as string) || (editingUser.name as string)) ?? '')
+          const internalPhone = phoneFieldsFromUser({
+            phone: user.phone as string | null | undefined,
+            phoneCountryCode: user.phoneCountryCode as string | null | undefined,
+            phoneNumber: user.phoneNumber as string | null | undefined,
+          })
+          setInternalPhoneCountryCode(internalPhone.phoneCountryCode)
+          setInternalPhoneNumber(internalPhone.phoneNumber)
+          setInternalPosition((user.position as string) ?? '')
           const rInternal = (user.roleInternal ?? user.role) as string
           setInternalRole(roleInternalToDisplay[rInternal] ?? (rInternal ? roleInternalToDisplay[rInternal.toLowerCase?.()] : 'Security Analyst') ?? 'Security Analyst')
-          setInternalSsoOnly(Boolean(user.ssoOnly))
           const subBinding = bindings.find((b) => b.scopeType === 'subscription')
           if (subBinding) {
             const subId = subBinding.scopeId
             const sub = subscriptions.find((s) => String(s.id) === String(subId))
             setInternalSubscriptionId(subId)
             setInternalSubscription(sub?.name ?? '')
-            const orgIds = bindings.filter((b) => b.scopeType === 'organization').map((b) => b.scopeId)
+            const orgIds = normalizeOrganizationIdsList(
+              bindings.filter((b) => b.scopeType === 'organization').map((b) => b.scopeId),
+            )
             setSelectedOrgIds(orgIds)
           } else {
             setInternalSubscriptionId('')
@@ -696,7 +886,14 @@ export default function GlobalUsersPage() {
         } else {
           setClientEmail((user.email as string) ?? '')
           setClientFullName(([user.firstname, user.lastname].filter(Boolean).join(' ') || (user.name as string) || (editingUser.name as string)) ?? '')
-          setClientPhone((user.phone as string) ?? '')
+          const clientPhone = phoneFieldsFromUser({
+            phone: user.phone as string | null | undefined,
+            phoneCountryCode: user.phoneCountryCode as string | null | undefined,
+            phoneNumber: user.phoneNumber as string | null | undefined,
+          })
+          setClientPhoneCountryCode(clientPhone.phoneCountryCode)
+          setClientPhoneNumber(clientPhone.phoneNumber)
+          setClientDesignation((user.position as string) ?? '')
           const subBinding = bindings.find((b) => b.scopeType === 'subscription')
           const roleClient = subBinding?.roleClient as string | undefined
           setClientRole(roleClientToDisplay[roleClient ?? ''] ?? 'View-Only')
@@ -705,7 +902,9 @@ export default function GlobalUsersPage() {
             const sub = subscriptions.find((s) => String(s.id) === String(subId))
             setClientSubscriptionId(subId)
             setClientSubscription(sub?.name ?? '')
-            setSelectedOrgIds(bindings.filter((b) => b.scopeType === 'organization').map((b) => b.scopeId))
+            setSelectedOrgIds(
+              normalizeOrganizationIdsList(bindings.filter((b) => b.scopeType === 'organization').map((b) => b.scopeId)),
+            )
             setSelectedDomainIds(bindings.filter((b) => b.scopeType === 'domain').map((b) => b.scopeId))
           } else {
             setClientSubscriptionId('')
@@ -713,11 +912,41 @@ export default function GlobalUsersPage() {
             setSelectedOrgIds([])
             setSelectedDomainIds([])
           }
-          const linkedinEntry = (editingUser as any).linkedin ?? user.linkedin
-          if (linkedinEntry && Array.isArray(clientSocials) && clientSocials.length > 0) {
-            setClientSocials((prev) =>
-              prev.map((item) => (item.id === 'linkedin' ? { ...item, value: String(linkedinEntry ?? '') } : item)),
-            )
+          const apiProfiles = Array.isArray(user.socialProfiles)
+            ? (user.socialProfiles as SocialProfile[])
+            : []
+          const linkedinLegacy = (editingUser as { linkedin?: string }).linkedin ?? (user.linkedin as string | undefined)
+          if (apiProfiles.length > 0 || linkedinLegacy) {
+            setClientSocials((prev) => {
+              const next = prev.map((item) => ({ ...item, value: '' }))
+              const extras: { id: string; label: string; value: string }[] = []
+              const applyProfile = (type: string, url: string) => {
+                const normalized = type.toLowerCase()
+                const known = next.find(
+                  (s) =>
+                    s.id === normalized ||
+                    (normalized === 'x' && s.id === 'twitter') ||
+                    (normalized === 'twitter' && s.id === 'twitter'),
+                )
+                if (known) {
+                  known.value = url
+                } else {
+                  extras.push({
+                    id: `other-${normalized}-${extras.length}`,
+                    label: type,
+                    value: url,
+                  })
+                }
+              }
+              for (const profile of apiProfiles) {
+                if (profile?.url?.trim()) applyProfile(profile.type || 'other', profile.url.trim())
+              }
+              if (linkedinLegacy?.trim()) {
+                const linkedin = next.find((s) => s.id === 'linkedin')
+                if (linkedin && !linkedin.value) linkedin.value = linkedinLegacy.trim()
+              }
+              return [...next, ...extras]
+            })
           }
         }
       } catch (e) {
@@ -755,6 +984,10 @@ export default function GlobalUsersPage() {
             ? {
                 ...prev,
                 ...full,
+                name:
+                  full.firstname && full.lastname
+                    ? `${full.firstname} ${full.lastname}`
+                    : full.firstname || full.lastname || prev.name,
                 socialProfiles: full.socialProfiles ?? prev.socialProfiles,
                 phone: full.phone ?? prev.phone,
                 phoneCountryCode: full.phoneCountryCode ?? prev.phoneCountryCode,
@@ -859,90 +1092,705 @@ export default function GlobalUsersPage() {
   const getUserStatusLower = (user?: User | null) => (user?.status || "").toLowerCase()
   const isDeactivatedUser = (user?: User | null) => ["deactivated", "disabled", "inactive"].includes(getUserStatusLower(user))
 
+  const canManageUserRow = useCallback(
+    (user: User) =>
+      canDeleteUsers &&
+      user.id != null &&
+      !Number.isNaN(Number(user.id)) &&
+      Number(user.id) > 0,
+    [canDeleteUsers],
+  )
+
+  const resendInvitationFallback = useCallback(
+    async (user: User, frontendBaseUrl?: string) => {
+      const email = user.email?.trim()
+      if (!email) {
+        return { error: "User email is required to resend invitation" }
+      }
+      const ut = String(user.userType ?? user.type ?? "").toLowerCase()
+      const isInternal = ut.includes("internal")
+
+      if (isInternal) {
+        const roleInternal =
+          INTERNAL_ROLE_MAP[user.role ?? ""] ??
+          (user.role === "Trainee"
+            ? "internal_trainee"
+            : user.role === "Super Admin"
+              ? "internal_super_admin"
+              : "internal_security_analyst")
+        return apiClient.post(
+          "/invites/send",
+          {
+            email,
+            userType: "internal",
+            userRole: roleInternal,
+            firstname: user.firstname,
+            lastname: user.lastname,
+            position: user.position,
+            phoneCountryCode: user.phoneCountryCode,
+            phoneNumber: user.phoneNumber,
+            phone: user.phone,
+          },
+          undefined,
+          true,
+        )
+      }
+
+      const subscriptionId = user.scopeId
+      if (subscriptionId == null) {
+        return {
+          error:
+            "Cannot resend invitation: subscription is unknown. Deploy the latest backend or re-invite from the subscription.",
+        }
+      }
+      const roleKey = (["View-Only", "Custom", "Admin"] as const).find((r) => r === user.role) ?? "View-Only"
+      return apiClient.post(
+        `/subscriptions/${subscriptionId}/users/invite`,
+        {
+          email,
+          role: CLIENT_ROLE_MAP[roleKey] || "client_view_only",
+          firstname: user.firstname,
+          lastname: user.lastname,
+          position: user.position,
+          phoneCountryCode: user.phoneCountryCode,
+          phoneNumber: user.phoneNumber,
+          phone: user.phone,
+          ...(frontendBaseUrl && { frontendBaseUrl }),
+        },
+        undefined,
+        true,
+      )
+    },
+    [],
+  )
+
+  const openResendInviteModal = useCallback((user: User) => {
+    setUserToResendInvite(user)
+    setResendInviteModalOpen(true)
+    setResendInviteError(null)
+  }, [])
+
+  const confirmResendInvitation = useCallback(async () => {
+    const user = userToResendInvite
+    if (!user) return
+    const rawId = user.id
+    if (rawId == null) {
+      setResendInviteError("Invalid user")
+      return
+    }
+    const userId = typeof rawId === "number" ? rawId : Number(rawId)
+    if (Number.isNaN(userId) || userId <= 0) {
+      setResendInviteError("Invalid user")
+      return
+    }
+    const targetEmail = user.email?.trim()
+    if (!targetEmail) {
+      setResendInviteError("User email is required to resend invitation")
+      return
+    }
+    setResendingUserId(userId)
+    setResendInviteError(null)
+    try {
+      const frontendBaseUrl = getFrontendBaseUrl()
+      let response = await apiClient.post(
+        `/users/${userId}/resend-invite`,
+        { ...(frontendBaseUrl && { frontendBaseUrl }) },
+        undefined,
+        true,
+      )
+      const isResendRouteMissing =
+        response.status === 404 ||
+        (response.error?.includes("Cannot POST") && response.error?.includes("resend-invite"))
+      if (isResendRouteMissing) {
+        response = await resendInvitationFallback(user, frontendBaseUrl)
+      }
+      if (response.error) {
+        setResendInviteError(response.error)
+        toast.error(response.error)
+      } else {
+        toast.success("Invitation email sent successfully")
+        setResendInviteModalOpen(false)
+        setUserToResendInvite(null)
+        invalidateUsersCache()
+        fetchUsers()
+      }
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : "Failed to resend invitation"
+      setResendInviteError(message)
+      toast.error(message)
+    } finally {
+      setResendingUserId(null)
+    }
+  }, [userToResendInvite, fetchUsers, invalidateUsersCache, resendInvitationFallback])
+
+  const openEditUser = useCallback((user: User) => {
+    setEditingUser(user)
+    setUserType((user.type ?? "").toString().toLowerCase().includes("internal") ? "internal" : "client")
+    setStepIndex(0)
+    setIsCreateOpen(true)
+  }, [])
+
+  const openCreateUser = useCallback(() => {
+    setIsCreateOpen(true)
+    setUserType(isClientByRole ? "client" : activeTab === "internal" ? "internal" : "client")
+    setStepIndex(0)
+    if (isClientByRole || activeTab === "client") {
+      const statusLower = (s: { status?: string }) => (s.status || "").toLowerCase()
+      const firstInviteableSub = subscriptions.find(
+        (sub) => statusLower(sub) === "active" || statusLower(sub) === "poc",
+      )
+      const firstSub = firstInviteableSub || subscriptions[0]
+      setClientSubscription(firstSub?.name || "")
+      setClientSubscriptionId(firstSub?.id || "")
+    }
+  }, [activeTab, isClientByRole, subscriptions])
+
+  const renderUserTableActions = useCallback(
+    (user: User) => {
+      const menu = getUserRowMenuState(user)
+      const canManage = canManageUserRow(user)
+      const userId = Number(user.id)
+      return (
+        <UserTableActions
+          user={user}
+          canManageUsers={canManage}
+          isDeactivated={isDeactivatedUser(user)}
+          onView={() => openViewUserModal(user)}
+          onEdit={() => openEditUser(user)}
+          onToggleDisable={() => openDisableUserModal(user)}
+          showResendInvite={canManage && menu.showResendInvite}
+          onResendInvite={() => openResendInviteModal(user)}
+          resendInviteLoading={resendingUserId === userId}
+        />
+      )
+    },
+    [
+      canManageUserRow,
+      isDeactivatedUser,
+      openDisableUserModal,
+      openEditUser,
+      openResendInviteModal,
+      openViewUserModal,
+      resendingUserId,
+    ],
+  )
+
+  const renderUserDataRow = useCallback(
+    (user: User) => (
+      <TableRow key={user.id || user.email} className="h-16 text-sm">
+        <TableCell>
+          <UserIdentityCell user={user} />
+        </TableCell>
+        <TableCell className="text-center">
+          <UserRoleBadge role={user.role} />
+        </TableCell>
+        <TableCell className="text-center text-muted-foreground">
+          <div className="mx-auto inline-flex max-w-full flex-col items-center space-y-1">
+            <p>{getSubscriptionDisplayName(user)}</p>
+            {user.scopeSummary && user.scopeSummary.trim() && user.scopeSummary !== "N/A" && (
+              <p className="text-xs text-muted-foreground">{user.scopeSummary}</p>
+            )}
+            {user.scopes && user.scopes.length > 0 && (
+              <Popover>
+                <PopoverTrigger asChild>
+                  <button type="button" className="text-xs text-muted-foreground underline-offset-4 hover:underline">
+                    View access
+                  </button>
+                </PopoverTrigger>
+                <PopoverContent className="w-64">
+                  <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Access Scope</p>
+                  <div className="mt-2 flex flex-wrap gap-2">
+                    {user.scopes.map((scope, idx) => (
+                      <Badge key={idx} variant="outline">
+                        {scope}
+                      </Badge>
+                    ))}
+                  </div>
+                </PopoverContent>
+              </Popover>
+            )}
+          </div>
+        </TableCell>
+        <TableCell className="text-center">
+          <UserStatusBadge
+            status={
+              user.status?.trim() ||
+              formatUserStatusDisplay(user.statusRaw, user.inviteAccepted)
+            }
+          />
+        </TableCell>
+        {!isClientByRole && (
+          <TableCell className="text-center text-xs text-muted-foreground">
+            {user.lastLoginAt
+              ? new Date(user.lastLoginAt).toLocaleString(undefined, { dateStyle: "short", timeStyle: "short" })
+              : "—"}
+          </TableCell>
+        )}
+        <TableCell className="text-center">
+          <div className="flex items-center justify-center gap-2 text-xs text-muted-foreground">
+            <ShieldCheck className="h-4 w-4 text-emerald-500" />
+            {user.mfa ? "Enforced" : "Optional"}
+          </div>
+        </TableCell>
+        <TableCell className="text-center">
+          {renderUserTableActions(user)}
+        </TableCell>
+      </TableRow>
+    ),
+    [getSubscriptionDisplayName, isClientByRole, renderUserTableActions],
+  )
+
+  const buildClientScopeBindings = useCallback((): Array<{ scopeType: string; scopeId: number }> => {
+    const subIdNum = Number(clientSubscriptionId)
+    if (!Number.isFinite(subIdNum) || subIdNum <= 0) return []
+    const scopeBindings: Array<{ scopeType: string; scopeId: number }> = [
+      { scopeType: "subscription", scopeId: subIdNum },
+    ]
+    const orgIdsResolved = normalizeOrganizationIdsList(
+      selectedOrgIds.length > 0
+        ? selectedOrgIds
+        : subscriptionOrgs.map((o: Record<string, unknown>) =>
+            resolveOrganizationNumericId(o),
+          ),
+    )
+    orgIdsResolved.forEach((orgId) => {
+      scopeBindings.push({ scopeType: "organization", scopeId: orgId })
+    })
+    let domainIdsForBindings = [...selectedDomainIds]
+    if (domainIdsForBindings.length === 0 && selectedOrgIds.length > 0) {
+      const seen = new Set<number>()
+      for (const orgId of selectedOrgIds) {
+        for (const d of getDomainsForOrganization(subscriptionDomains, orgId)) {
+          const id = resolveDomainNumericId(d as Record<string, unknown>)
+          if (id != null && !seen.has(id)) {
+            seen.add(id)
+            domainIdsForBindings.push(id)
+          }
+        }
+      }
+    }
+    if (domainIdsForBindings.length === 0) {
+      domainIdsForBindings = subscriptionDomains
+        .map((d: Record<string, unknown>) => resolveDomainNumericId(d))
+        .filter((n): n is number => n != null)
+    }
+    domainIdsForBindings.forEach((domainId) => {
+      const n = Number(domainId)
+      if (Number.isFinite(n) && n > 0) scopeBindings.push({ scopeType: "domain", scopeId: n })
+    })
+    return scopeBindings
+  }, [clientSubscriptionId, selectedOrgIds, selectedDomainIds, subscriptionOrgs, subscriptionDomains])
+
+  const handleOrganizationScopeToggle = useCallback(
+    (orgId: number, checked: boolean) => {
+      setSelectedOrgIds((prev) =>
+        checked ? (prev.includes(orgId) ? prev : [...prev, orgId]) : prev.filter((id) => id !== orgId),
+      )
+      setSelectedDomainIds((prevIds) => {
+        const next = syncDomainSelectionForOrg(
+          subscriptionDomains,
+          orgId,
+          checked,
+          prevIds,
+          selectedDomainHostnames,
+        )
+        setSelectedDomainHostnames(next.domainHostnames)
+        return next.domainIds
+      })
+    },
+    [subscriptionDomains, selectedDomainHostnames],
+  )
+
+  const buildRequestedModules = useCallback(() => {
+    return subscriptionModuleOptions
+      .filter((opt) => moduleBindings[opt.key])
+      .map((opt) => {
+        const slash = opt.key.indexOf('/')
+        if (slash <= 0) return null
+        return {
+          product: opt.key.slice(0, slash),
+          subModule: opt.key.slice(slash + 1),
+        }
+      })
+      .filter((m): m is { product: string; subModule: string } => m != null)
+  }, [moduleBindings, subscriptionModuleOptions])
+
+  const validateDraftRows = useCallback((rows: WizardUserDraft[]) => {
+    for (const row of rows) {
+      if (!row.fullName.trim() || !row.email.trim()) {
+        toast.error("Each user must have a full name and email")
+        return false
+      }
+    }
+    const emails = rows.map((r) => r.email.trim().toLowerCase())
+    if (new Set(emails).size !== emails.length) {
+      toast.error("Duplicate email addresses are not allowed")
+      return false
+    }
+    return true
+  }, [])
+
+  const saveClientUserEdit = useCallback(async () => {
+    if (!editingUser?.id || !clientSubscriptionId) {
+      toast.error("Subscription is required")
+      return
+    }
+    if (!clientFullName.trim() || !clientEmail.trim()) {
+      toast.error("Full name and email are required")
+      return
+    }
+    const editUserId = typeof editingUser.id === "number" ? editingUser.id : Number(editingUser.id)
+    if (Number.isNaN(editUserId) || editUserId <= 0) {
+      toast.error("Invalid user")
+      return
+    }
+    const role = CLIENT_ROLE_MAP[clientRole] || "client_view_only"
+    const { firstname, lastname } = parseFullName(clientFullName)
+    setIsSavingEdit(true)
+    try {
+      const patchRes = await apiClient.patch(`/users/${editUserId}`, {
+        firstname,
+        lastname,
+        email: clientEmail.trim(),
+        ...buildPhoneUpdateFields(clientPhoneCountryCode, clientPhoneNumber),
+        position: clientDesignation.trim() || null,
+        socialProfiles: buildClientSocialProfilesPayload() ?? null,
+      })
+      if (patchRes.error) {
+        toast.error(patchRes.error)
+        return
+      }
+      const targetSubId = Number(clientSubscriptionId)
+      const bindingsRes = await apiClient.get<Array<{ id: string; scopeType: string; scopeId: number }>>(
+        `/users/${editUserId}/bindings`,
+      )
+      const bindings = Array.isArray(bindingsRes.data) ? bindingsRes.data : []
+      const subBindings = bindings.filter((b) => b.scopeType === "subscription")
+      if (!subBindings.some((b) => b.scopeId === targetSubId)) {
+        const createRes = await apiClient.post(`/users/${editUserId}/bindings`, {
+          roleClient: role,
+          scopeType: "subscription",
+          scopeId: targetSubId,
+        })
+        if (createRes.error) {
+          toast.error(createRes.error || "Failed to add user to subscription")
+          return
+        }
+      }
+      const roleRes = await apiClient.put(`/subscriptions/${clientSubscriptionId}/users/${editUserId}/role`, { role })
+      if (roleRes.error) {
+        toast.error(roleRes.error)
+        return
+      }
+      for (const b of subBindings) {
+        if (b.scopeId === targetSubId) continue
+        await apiClient.delete(`/users/bindings/${b.id}`)
+      }
+      for (const b of bindings.filter((b) => b.scopeType === "organization" || b.scopeType === "domain")) {
+        await apiClient.delete(`/users/bindings/${b.id}`)
+      }
+      const scopeBindings = buildClientScopeBindings().filter((b) => b.scopeType !== "subscription")
+      for (const binding of scopeBindings) {
+        await apiClient.post(`/users/${editUserId}/bindings`, {
+          roleClient: role,
+          scopeType: binding.scopeType,
+          scopeId: binding.scopeId,
+        })
+      }
+      toast.success("User updated successfully")
+      setIsCreateOpen(false)
+      setEditingUser(null)
+      resetWizard()
+      invalidateUsersCache()
+      fetchUsers()
+      fetchSubscriptions()
+      refetchGlobalData()
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : "Failed to update user")
+    } finally {
+      setIsSavingEdit(false)
+    }
+  }, [
+    editingUser,
+    clientSubscriptionId,
+    clientRole,
+    clientFullName,
+    clientEmail,
+    clientPhoneCountryCode,
+    clientPhoneNumber,
+    clientDesignation,
+    buildClientSocialProfilesPayload,
+    buildClientScopeBindings,
+    invalidateUsersCache,
+    fetchUsers,
+    fetchSubscriptions,
+    refetchGlobalData,
+  ])
+
+  const saveInternalUserEdit = useCallback(async () => {
+    if (!editingUser?.id) {
+      toast.error("Invalid user")
+      return
+    }
+    if (!internalEmail.trim()) {
+      toast.error("Email is required")
+      return
+    }
+    if (!internalName.trim()) {
+      toast.error("Full name is required")
+      return
+    }
+    const editUserId = typeof editingUser.id === "number" ? editingUser.id : Number(editingUser.id)
+    if (Number.isNaN(editUserId) || editUserId <= 0) {
+      toast.error("Invalid user")
+      return
+    }
+    const roleInternal = INTERNAL_ROLE_MAP[internalRole] || "internal_security_analyst"
+    const { firstname, lastname } = parseFullName(internalName)
+    setIsSavingEdit(true)
+    try {
+      const patchRes = await apiClient.patch(`/users/${editUserId}`, {
+        firstname,
+        lastname,
+        email: internalEmail.trim(),
+        ...buildPhoneUpdateFields(internalPhoneCountryCode, internalPhoneNumber),
+        position: internalPosition.trim() || null,
+        ssoOnly: false,
+      })
+      if (patchRes.error) {
+        toast.error(patchRes.error)
+        return
+      }
+      const roleRes = await apiClient.put(`/internal/users/${editUserId}/role`, { roleInternal })
+      if (roleRes.error) {
+        toast.error(roleRes.error)
+        return
+      }
+      toast.success("User updated successfully")
+      setIsCreateOpen(false)
+      setEditingUser(null)
+      resetWizard()
+      invalidateUsersCache()
+      fetchUsers()
+      refetchGlobalData()
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : "Failed to update user")
+    } finally {
+      setIsSavingEdit(false)
+    }
+  }, [
+    editingUser,
+    internalEmail,
+    internalName,
+    internalRole,
+    internalPhoneCountryCode,
+    internalPhoneNumber,
+    internalPosition,
+    invalidateUsersCache,
+    fetchUsers,
+    refetchGlobalData,
+  ])
+
+  const inviteClientUsers = useCallback(async () => {
+    if (!validateDraftRows(clientDrafts)) return
+    if (!clientSubscriptionId) {
+      toast.error("Please select a subscription")
+      return
+    }
+    if (!seatAvailable) {
+      toast.error("No available seats for this subscription")
+      return
+    }
+    const scopeBindings = buildClientScopeBindings()
+    if (scopeBindings.length === 0) {
+      toast.error("Invalid subscription")
+      return
+    }
+    const frontendBaseUrl = getFrontendBaseUrl()
+    const requestedModules = buildRequestedModules()
+    setIsBulkCreating(true)
+    let successCount = 0
+    try {
+      for (const row of clientDrafts) {
+        const { firstname, lastname } = parseFullName(row.fullName)
+        const role = CLIENT_ROLE_MAP[row.role] || "client_view_only"
+        const hasPhone = row.phoneCountryCode && row.phoneNumber
+        const response = await apiClient.post(`/subscriptions/${clientSubscriptionId}/users/invite`, {
+          email: row.email.trim(),
+          phone: hasPhone ? `${row.phoneCountryCode} ${row.phoneNumber}`.trim() : undefined,
+          phoneCountryCode: row.phoneCountryCode || undefined,
+          phoneNumber: row.phoneNumber || undefined,
+          firstname: firstname || undefined,
+          lastname: lastname || undefined,
+          position: row.position.trim() || undefined,
+          role,
+          scopeBindings,
+          ...(requestedModules.length > 0 ? { requestedModules } : {}),
+          ...(frontendBaseUrl && { frontendBaseUrl }),
+        })
+        if (response.error) {
+          toast.error(`${row.email}: ${response.error}`)
+        } else {
+          successCount += 1
+        }
+      }
+      if (successCount > 0) {
+        toast.success(
+          successCount === 1
+            ? "Invitation sent successfully"
+            : `${successCount} invitations sent successfully`,
+        )
+        setIsCreateOpen(false)
+        resetWizard()
+        invalidateUsersCache()
+        fetchUsers()
+        fetchSubscriptions()
+        refetchGlobalData()
+      }
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : "Failed to send invitations")
+    } finally {
+      setIsBulkCreating(false)
+    }
+  }, [
+    clientDrafts,
+    clientSubscriptionId,
+    seatAvailable,
+    buildClientScopeBindings,
+    buildRequestedModules,
+    validateDraftRows,
+    invalidateUsersCache,
+    fetchUsers,
+    fetchSubscriptions,
+    refetchGlobalData,
+  ])
+
+  const inviteInternalUsers = useCallback(async () => {
+    if (!validateDraftRows(internalDrafts)) return
+    const frontendBaseUrl = getFrontendBaseUrl()
+    setIsBulkCreating(true)
+    let successCount = 0
+    try {
+      for (const row of internalDrafts) {
+        const { firstname, lastname } = parseFullName(row.fullName)
+        const roleInternal = INTERNAL_ROLE_MAP[row.role] || "internal_security_analyst"
+        const hasPhone = row.phoneCountryCode && row.phoneNumber
+        const payload: {
+          email: string
+          roleInternal: string
+          ssoOnly: boolean
+          firstname?: string
+          lastname?: string
+          position?: string
+          phone?: string
+          phoneCountryCode?: string
+          phoneNumber?: string
+          frontendBaseUrl?: string
+        } = {
+          email: row.email.trim(),
+          roleInternal,
+          ssoOnly: false,
+          firstname: firstname || row.fullName.trim() || undefined,
+          lastname: lastname || undefined,
+          position: row.position.trim() || undefined,
+          phone: hasPhone ? `${row.phoneCountryCode} ${row.phoneNumber}`.trim() : undefined,
+          phoneCountryCode: row.phoneCountryCode || undefined,
+          phoneNumber: row.phoneNumber || undefined,
+          ...(frontendBaseUrl && { frontendBaseUrl }),
+        }
+        const response = await apiClient.post("/internal/users", payload)
+        if (response.error) {
+          toast.error(`${row.email}: ${response.error}`)
+        } else {
+          successCount += 1
+        }
+      }
+      if (successCount > 0) {
+        toast.success(
+          successCount === 1
+            ? "Internal user invited successfully"
+            : `${successCount} internal users invited successfully`,
+        )
+        setIsCreateOpen(false)
+        resetWizard()
+        invalidateUsersCache()
+        fetchUsers()
+        fetchSubscriptions()
+        refetchGlobalData()
+      }
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : "Failed to create internal users")
+    } finally {
+      setIsBulkCreating(false)
+    }
+  }, [
+    internalDrafts,
+    validateDraftRows,
+    invalidateUsersCache,
+    fetchUsers,
+    fetchSubscriptions,
+    refetchGlobalData,
+  ])
+
+  const isLastWizardStep = userType !== "" && stepIndex === steps.length - 1
+  const primaryWizardLabel = isLastWizardStep
+    ? isEditMode
+      ? isSavingEdit
+        ? "Saving…"
+        : "Save Changes"
+      : isBulkCreating
+        ? "Creating…"
+        : "Create"
+    : "Next"
+
   return (
     <div className="space-y-4 sm:space-y-6 min-w-0">
-      <div className="flex items-center gap-2">
-        <Users className="h-4 w-4 sm:h-5 sm:w-5 flex-shrink-0" />
-        <h1 className="text-lg sm:text-xl md:text-2xl lg:text-3xl font-bold">Users</h1>
+      <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between sm:gap-6">
+        <div className="min-w-0 flex-1 space-y-1">
+          <div className="flex items-start gap-2.5 sm:gap-3">
+            <Users
+              className="mt-0.5 h-5 w-5 shrink-0 text-primary sm:mt-1 sm:h-6 sm:w-6"
+              strokeWidth={1.75}
+              aria-hidden
+            />
+            <h1 className="min-w-0 text-xl font-bold tracking-tight text-foreground sm:text-2xl md:text-3xl">
+              Users
+            </h1>
+          </div>
+          <p className="text-sm text-muted-foreground sm:text-base">
+            {isClientByRole
+              ? "Manage users in your subscription, roles, and access."
+              : "Manage internal and client users, roles, and access."}
+          </p>
+        </div>
+        <Button size="default" className="h-9 shrink-0 px-4 sm:h-10 sm:px-5" onClick={openCreateUser}>
+          <Plus className="mr-2 h-4 w-4" />
+          Create User
+        </Button>
       </div>
 
-      <Card>
-        <CardContent className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 sm:gap-4 p-3 sm:p-4">
-          <div className="flex flex-wrap items-center gap-2 sm:gap-3 w-full sm:w-auto">
-            <Input
-              value={searchQuery}
-              onChange={(event) => setSearchQuery(event.target.value)}
-              placeholder="Search by name or email..."
-              className="h-9 sm:h-10 w-full sm:w-[200px] md:w-[280px] text-sm"
-            />
-            <Select value={roleFilter} onValueChange={setRoleFilter}>
-              <SelectTrigger className="h-9 sm:h-10 w-full sm:w-[140px] md:w-[180px] text-sm">
-                <SelectValue placeholder="Role" />
-              </SelectTrigger>
-              <SelectContent>
-                {["All", "Trainee", "Security Analyst", "Super Admin", "View-Only", "Custom", "Admin"].map((role) => (
-                  <SelectItem key={role} value={role}>
-                    {role}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-            {!isClientByRole && (
-              <Select value={typeFilter} onValueChange={setTypeFilter}>
-                <SelectTrigger className="h-9 sm:h-10 w-full sm:w-[120px] md:w-[160px] text-sm">
-                  <SelectValue placeholder="User Type" />
-                </SelectTrigger>
-                <SelectContent>
-                  {["All", "Internal", "Client"].map((type) => (
-                    <SelectItem key={type} value={type}>
-                      {type}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            )}
-            <Select value={statusFilter} onValueChange={setStatusFilter}>
-              <SelectTrigger className="h-9 sm:h-10 w-full sm:w-[120px] md:w-[160px] text-sm">
-                <SelectValue placeholder="Status" />
-              </SelectTrigger>
-              <SelectContent>
-                {["All", "Invited", "Active", "Suspended", "Deactivated"].map((status) => (
-                  <SelectItem key={status} value={status}>
-                    {status}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-          <Button
-            onClick={() => {
-              setIsCreateOpen(true)
-              setUserType(isClientByRole ? "client" : (activeTab === "internal" ? "internal" : "client"))
-              setStepIndex(0)
-              // Set initial subscription for client users (active or POC both allow invite)
-              if (isClientByRole || activeTab === "client") {
-                const statusLower = (s: { status?: string }) => (s.status || '').toLowerCase()
-                const firstInviteableSub = subscriptions.find(sub =>
-                  statusLower(sub) === 'active' || statusLower(sub) === 'poc'
-                )
-                const firstSub = firstInviteableSub || subscriptions[0]
-                setClientSubscription(firstSub?.name || "")
-                setClientSubscriptionId(firstSub?.id || "")
-              }
-            }}
-          >
-            Create User
-          </Button>
+      {!isClientByRole && (
+        <UserOverviewMetrics users={allUsers} isLoading={isLoading && allUsers.length === 0} />
+      )}
+
+      <Card className="gap-0 py-2">
+        <CardContent className="px-3 py-2 sm:px-4 sm:py-2.5">
+          <UserFiltersBar
+            searchQuery={searchQuery}
+            onSearchQueryChange={setSearchQuery}
+            audience={filtersAudience}
+            roleFilter={roleFilter}
+            onRoleFilterChange={setRoleFilter}
+            statusFilter={statusFilter}
+            onStatusFilterChange={setStatusFilter}
+            mfaFilter={mfaFilter}
+            onMfaFilterChange={setMfaFilter}
+          />
         </CardContent>
       </Card>
 
       <Tabs value={isClientByRole ? "client" : activeTab} onValueChange={isClientByRole ? () => {} : setActiveTab}>
-        {!isClientByRole && (
-          <TabsList className="flex flex-wrap">
-            <TabsTrigger value="internal">Internal Users</TabsTrigger>
-            <TabsTrigger value="client">Client Users</TabsTrigger>
-          </TabsList>
-        )}
+        {!isClientByRole && <UserAudienceTabsList />}
 
         <TabsContent value="internal" className="mt-4 space-y-4">
           <Card>
@@ -958,138 +1806,29 @@ export default function GlobalUsersPage() {
                   <TableHeader>
                     <TableRow>
                       <TableHead>User</TableHead>
-                      <TableHead>User Type</TableHead>
-                      <TableHead>Role</TableHead>
-                      <TableHead>Subscription / Scope</TableHead>
-                      <TableHead>Status</TableHead>
-                      {!isClientByRole && <TableHead>Last login</TableHead>}
-                      <TableHead>MFA</TableHead>
-                      <TableHead>Actions</TableHead>
+                      <TableHead className="text-center">Role</TableHead>
+                      <TableHead className="text-center">Subscription / Scope</TableHead>
+                      <TableHead className="text-center">Status</TableHead>
+                      {!isClientByRole && <TableHead className="text-center">Last login</TableHead>}
+                      <TableHead className="text-center">MFA</TableHead>
+                      <TableHead className="min-w-[72px] text-center">Actions</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
                     {isLoading ? (
                       <TableRow>
-                        <TableCell colSpan={!isClientByRole ? 8 : 7} className="text-center p-8">
+                        <TableCell colSpan={!isClientByRole ? 7 : 6} className="text-center p-8">
                           <Loader2 className="h-6 w-6 animate-spin text-muted-foreground mx-auto" />
                         </TableCell>
                       </TableRow>
                     ) : filteredUsers.length === 0 ? (
                       <TableRow>
-                        <TableCell colSpan={!isClientByRole ? 8 : 7} className="text-center p-8 text-muted-foreground">
+                        <TableCell colSpan={!isClientByRole ? 7 : 6} className="text-center p-8 text-muted-foreground">
                           {allUsers.length === 0 ? 'No users found' : 'No users match your filters'}
                         </TableCell>
                       </TableRow>
                     ) : (
-                      filteredUsers.map((user) => {
-                        const userName = user.name || user.email || 'Unknown'
-                        const initials = userName.split(" ").map((part) => part[0]).join("").toUpperCase().slice(0, 2)
-                        return (
-                          <TableRow key={user.id || user.email} className="h-16 text-sm">
-                            <TableCell className="font-semibold text-foreground">
-                              <div className="flex items-center gap-3">
-                                <Avatar className="h-9 w-9">
-                                  <AvatarFallback>
-                                    {initials}
-                                  </AvatarFallback>
-                                </Avatar>
-                                <div>
-                                  <p className="text-sm font-semibold text-foreground">{userName}</p>
-                                  <p className="text-xs text-muted-foreground">{user.email || 'N/A'}</p>
-                                </div>
-                              </div>
-                            </TableCell>
-                            <TableCell>
-                              <Badge variant="outline">{user.type || 'N/A'}</Badge>
-                            </TableCell>
-                            <TableCell>
-                              <Badge variant={(user.role || '').includes("Admin") ? "default" : "secondary"}>
-                                {user.role || 'N/A'}
-                              </Badge>
-                            </TableCell>
-                            <TableCell className="text-muted-foreground">
-                              <div className="space-y-1">
-                                <p>{getSubscriptionDisplayName(user)}</p>
-                                {user.scopeSummary && user.scopeSummary.trim() && user.scopeSummary !== 'N/A' && (
-                                  <p className="text-xs text-muted-foreground">{user.scopeSummary}</p>
-                                )}
-                                {user.scopes && user.scopes.length > 0 && (
-                                  <Popover>
-                                    <PopoverTrigger asChild>
-                                      <button className="text-xs text-muted-foreground underline-offset-4 hover:underline">
-                                        View access
-                                      </button>
-                                    </PopoverTrigger>
-                                    <PopoverContent className="w-64">
-                                      <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                                        Access Scope
-                                      </p>
-                                      <div className="mt-2 flex flex-wrap gap-2">
-                                        {user.scopes.map((scope, idx) => (
-                                          <Badge key={idx} variant="outline">
-                                            {scope}
-                                          </Badge>
-                                        ))}
-                                      </div>
-                                    </PopoverContent>
-                                  </Popover>
-                                )}
-                              </div>
-                            </TableCell>
-                            <TableCell>
-                              <Badge variant={user.status === "Active" ? "default" : "secondary"}>
-                                {user.status || 'N/A'}
-                              </Badge>
-                            </TableCell>
-                            {!isClientByRole && (
-                              <TableCell className="text-muted-foreground text-xs">
-                                {user.lastLoginAt ? new Date(user.lastLoginAt).toLocaleString(undefined, { dateStyle: 'short', timeStyle: 'short' }) : '—'}
-                              </TableCell>
-                            )}
-                            <TableCell>
-                              <div className="flex items-center gap-2 text-xs text-muted-foreground">
-                                <ShieldCheck className="h-4 w-4 text-emerald-500" />
-                                {user.mfa ? "Enforced" : "Optional"}
-                              </div>
-                            </TableCell>
-                            <TableCell>
-                              <div className="flex flex-wrap gap-2">
-                                <Button 
-                                  size="sm" 
-                                  variant="outline" 
-                                  className="bg-transparent"
-                                  onClick={() => openViewUserModal(user)}
-                                >
-                                  View
-                                </Button>
-                                <Button 
-                                  size="sm" 
-                                  variant="outline" 
-                                  className="bg-transparent"
-                                  onClick={() => {
-                                    setEditingUser(user)
-                                    setUserType((user.type ?? '').toString().toLowerCase().includes('internal') ? 'internal' : 'client')
-                                    setStepIndex(0)
-                                    setIsCreateOpen(true)
-                                  }}
-                                >
-                                  Edit
-                                </Button>
-                                {canDeleteUsers && user.id != null && !Number.isNaN(Number(user.id)) && Number(user.id) > 0 && (
-                                  <Button
-                                    size="sm"
-                                    variant="ghost"
-                                    className="text-destructive hover:text-destructive hover:bg-destructive/10"
-                                    onClick={() => openDisableUserModal(user)}
-                                  >
-                                    {isDeactivatedUser(user) ? "Enable" : "Disable"}
-                                  </Button>
-                                )}
-                              </div>
-                            </TableCell>
-                          </TableRow>
-                        )
-                      })
+                      filteredUsers.map((user) => renderUserDataRow(user))
                     )}
                   </TableBody>
                 </Table>
@@ -1133,161 +1872,33 @@ export default function GlobalUsersPage() {
                   <TableHeader>
                     <TableRow>
                       <TableHead>User</TableHead>
-                      <TableHead>User Type</TableHead>
-                      <TableHead>Role</TableHead>
-                      <TableHead>Subscription / Scope</TableHead>
-                      <TableHead>Status</TableHead>
-                      {!isClientByRole && <TableHead>Last login</TableHead>}
-                      <TableHead>MFA</TableHead>
-                      <TableHead>Actions</TableHead>
+                      <TableHead className="text-center">Role</TableHead>
+                      <TableHead className="text-center">Subscription / Scope</TableHead>
+                      <TableHead className="text-center">Status</TableHead>
+                      {!isClientByRole && <TableHead className="text-center">Last login</TableHead>}
+                      <TableHead className="text-center">MFA</TableHead>
+                      <TableHead className="min-w-[72px] text-center">Actions</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
                     {isLoading ? (
                       <TableRow>
-                        <TableCell colSpan={!isClientByRole ? 8 : 7} className="text-center p-8">
+                        <TableCell colSpan={!isClientByRole ? 7 : 6} className="text-center p-8">
                           <Loader2 className="h-6 w-6 animate-spin text-muted-foreground mx-auto" />
                         </TableCell>
                       </TableRow>
                     ) : filteredUsers.length === 0 ? (
                       <TableRow>
-                        <TableCell colSpan={!isClientByRole ? 8 : 7} className="text-center p-8 text-muted-foreground">
+                        <TableCell colSpan={!isClientByRole ? 7 : 6} className="text-center p-8 text-muted-foreground">
                           {allUsers.length === 0 ? 'No users found' : 'No users match your filters'}
                         </TableCell>
                       </TableRow>
                     ) : (
-                      filteredUsers.map((user) => {
-                        const userName = user.name || user.email || 'Unknown'
-                        const initials = userName.split(" ").map((part) => part[0]).join("").toUpperCase().slice(0, 2)
-                        return (
-                          <TableRow key={user.id || user.email} className="h-16 text-sm">
-                            <TableCell className="font-semibold text-foreground">
-                              <div className="flex items-center gap-3">
-                                <Avatar className="h-9 w-9">
-                                  <AvatarFallback>
-                                    {initials}
-                                  </AvatarFallback>
-                                </Avatar>
-                                <div>
-                                  <p className="text-sm font-semibold text-foreground">{userName}</p>
-                                  <p className="text-xs text-muted-foreground">{user.email || 'N/A'}</p>
-                                </div>
-                              </div>
-                            </TableCell>
-                            <TableCell>
-                              <Badge variant="outline">{user.type || 'N/A'}</Badge>
-                            </TableCell>
-                            <TableCell>
-                              <Badge variant={user.role === "Admin" ? "default" : "secondary"}>
-                                {user.role || 'N/A'}
-                              </Badge>
-                            </TableCell>
-                            <TableCell className="text-muted-foreground">
-                              <div className="space-y-1">
-                                <p>{getSubscriptionDisplayName(user)}</p>
-                                {user.scopeSummary && user.scopeSummary.trim() && user.scopeSummary !== 'N/A' && (
-                                  <p className="text-xs text-muted-foreground">{user.scopeSummary}</p>
-                                )}
-                                {user.scopes && user.scopes.length > 0 && (
-                                  <Popover>
-                                    <PopoverTrigger asChild>
-                                      <button className="text-xs text-muted-foreground underline-offset-4 hover:underline">
-                                        View access
-                                      </button>
-                                    </PopoverTrigger>
-                                    <PopoverContent className="w-64">
-                                      <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                                        Access Scope
-                                      </p>
-                                      <div className="mt-2 flex flex-wrap gap-2">
-                                        {user.scopes.map((scope, idx) => (
-                                          <Badge key={idx} variant="outline">
-                                            {scope}
-                                          </Badge>
-                                        ))}
-                                      </div>
-                                    </PopoverContent>
-                                  </Popover>
-                                )}
-                              </div>
-                            </TableCell>
-                            <TableCell>
-                              <Badge variant={user.status === "Active" ? "default" : "secondary"}>
-                                {user.status || 'N/A'}
-                              </Badge>
-                            </TableCell>
-                            {!isClientByRole && (
-                              <TableCell className="text-muted-foreground text-xs">
-                                {user.lastLoginAt ? new Date(user.lastLoginAt).toLocaleString(undefined, { dateStyle: 'short', timeStyle: 'short' }) : '—'}
-                              </TableCell>
-                            )}
-                            <TableCell>
-                              <div className="flex items-center gap-2 text-xs text-muted-foreground">
-                                <ShieldCheck className="h-4 w-4 text-emerald-500" />
-                                {user.mfa ? "Enforced" : "Optional"}
-                              </div>
-                            </TableCell>
-                            <TableCell>
-                              <div className="flex flex-wrap gap-2">
-                                <Button 
-                                  size="sm" 
-                                  variant="outline" 
-                                  className="bg-transparent"
-                                  onClick={() => openViewUserModal(user)}
-                                >
-                                  View
-                                </Button>
-                                <Button 
-                                  size="sm" 
-                                  variant="outline" 
-                                  className="bg-transparent"
-                                  onClick={() => {
-                                    setEditingUser(user)
-                                    setUserType((user.type ?? '').toString().toLowerCase().includes('internal') ? 'internal' : 'client')
-                                    setStepIndex(0)
-                                    setIsCreateOpen(true)
-                                  }}
-                                >
-                                  Edit
-                                </Button>
-                                {canDeleteUsers && user.id != null && !Number.isNaN(Number(user.id)) && Number(user.id) > 0 && (
-                                  <Button
-                                    size="sm"
-                                    variant="ghost"
-                                    className="text-destructive hover:text-destructive hover:bg-destructive/10"
-                                    onClick={() => openDisableUserModal(user)}
-                                  >
-                                    {isDeactivatedUser(user) ? "Enable" : "Disable"}
-                                  </Button>
-                                )}
-                              </div>
-                            </TableCell>
-                          </TableRow>
-                        )
-                      })
+                      filteredUsers.map((user) => renderUserDataRow(user))
                     )}
                   </TableBody>
                 </Table>
               </div>
-              <AuditLogTimeline
-                title="Recent Client Actions"
-                entries={[
-                  {
-                    id: "audit-client-1",
-                    actor: "Account Admin",
-                    action: "client.user.role.updated",
-                    time: "2025-10-01 11:05",
-                    requiresReason: true,
-                  },
-                  {
-                    id: "audit-client-2",
-                    actor: "Account Admin",
-                    action: "client.user.suspended",
-                    time: "2025-10-02 16:40",
-                    requiresReason: true,
-                  },
-                ]}
-              />
             </CardContent>
           </Card>
         </TabsContent>
@@ -1305,10 +1916,13 @@ export default function GlobalUsersPage() {
       >
         <DialogContent className="flex max-h-[90vh] w-[90vw] max-w-[800px] flex-col gap-0 overflow-hidden p-4 sm:p-6 sm:max-w-[800px]">
           <DialogHeader className="shrink-0 space-y-1 pb-3">
-            <DialogTitle>{isEditMode ? "Edit User" : "Create User"}</DialogTitle>
+            <DialogTitle>{isEditMode ? "Edit User" : "Add users"}</DialogTitle>
           </DialogHeader>
 
-          <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-4 overflow-x-hidden overflow-y-auto">
+          <div
+            ref={bindAddUsersDialogContainer}
+            className="flex min-h-0 min-w-0 flex-1 flex-col gap-4 overflow-x-hidden overflow-y-auto"
+          >
             {isEditMode && isLoadingEditPrefill ? (
               <div className="flex flex-1 items-center justify-center py-8">
                 <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
@@ -1317,26 +1931,48 @@ export default function GlobalUsersPage() {
             ) : null}
             {!(isEditMode && isLoadingEditPrefill) ? (
               <>
-            <div className="grid shrink-0 gap-2 md:grid-cols-4">
-              {steps.map((step, index) => (
-                <button
-                  key={step}
-                  type="button"
-                  onClick={() => userType !== "" && setStepIndex(index)}
-                  className={cn(
-                    "space-y-2 text-left transition-opacity",
-                    userType !== "" ? "cursor-pointer hover:opacity-90" : "cursor-default",
-                  )}
-                  disabled={userType === ""}
-                  aria-current={index === stepIndex ? "step" : undefined}
-                >
-                  <div className={cn("h-1 rounded-full", index <= stepIndex ? "bg-foreground" : "bg-muted")} />
-                  <p className={cn("text-xs font-semibold", index === stepIndex ? "text-foreground" : "text-muted-foreground")}>
-                    {index + 1}. {step}
-                  </p>
-                </button>
-              ))}
-            </div>
+            <nav aria-label="Add users progress" className="shrink-0 space-y-2">
+              <div className="flex gap-1.5" role="presentation" aria-hidden>
+                {steps.map((_, index) => (
+                  <div
+                    key={`progress-${index}`}
+                    className={cn(
+                      "h-1 min-w-0 flex-1 rounded-full transition-colors",
+                      index <= stepIndex ? "bg-foreground" : "bg-muted",
+                    )}
+                  />
+                ))}
+              </div>
+              <div
+                className="grid gap-2"
+                style={{ gridTemplateColumns: `repeat(${steps.length}, minmax(0, 1fr))` }}
+              >
+                {steps.map((step, index) => (
+                  <button
+                    key={step}
+                    type="button"
+                    onClick={() => userType !== "" && setStepIndex(index)}
+                    className={cn(
+                      "min-w-0 text-left transition-opacity",
+                      userType !== "" ? "cursor-pointer hover:opacity-90" : "cursor-default",
+                    )}
+                    disabled={userType === ""}
+                    aria-current={index === stepIndex ? "step" : undefined}
+                  >
+                    <p
+                      className={cn(
+                        "text-xs leading-snug",
+                        index === stepIndex
+                          ? "font-semibold text-foreground"
+                          : "font-medium text-muted-foreground",
+                      )}
+                    >
+                      {index + 1}. {step}
+                    </p>
+                  </button>
+                ))}
+              </div>
+            </nav>
 
             {userType === "" ? (
               <div className="grid gap-4 md:grid-cols-2">
@@ -1364,78 +2000,51 @@ export default function GlobalUsersPage() {
             {userType === "internal" && stepIndex === 0 ? (
               <Card>
                 <CardHeader>
-                  <CardTitle>Basic Info</CardTitle>
+                  <CardTitle>User Information</CardTitle>
+                  <p className="text-sm text-muted-foreground">Add one or more internal users. Phone and position are optional at invite time.</p>
                 </CardHeader>
                 <CardContent className="space-y-4">
-                  <div className="grid gap-3 md:grid-cols-2">
-                    <Input value={internalName} onChange={(event) => setInternalName(event.target.value)} placeholder="Full name" />
-                    <Input value={internalEmail} onChange={(event) => setInternalEmail(event.target.value)} placeholder="Email" />
-                  </div>
-                  <div className="space-y-2">
-                    <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                      Assign to subscription (optional)
-                    </p>
-                    <p className="text-xs text-muted-foreground">
-                      Optionally assign this internal user to a subscription for scoped access.
-                    </p>
-                    <SearchableSubscriptionSelect
-                      value={internalSubscription}
-                      onValueChange={(value) => {
-                        setInternalSubscription(value)
-                        const selected = subscriptions.find((sub) => sub.name === value)
-                        setInternalSubscriptionId(selected?.id ?? "")
-                        setSelectedOrgIds([])
-                      }}
-                      subscriptions={subscriptions}
-                      isLoading={isLoadingSubscriptions}
-                      placeholder="Select subscription (optional)"
-                      selectedSubscription={subscriptions.find((sub) => sub.name === internalSubscription) ?? null}
-                    />
-                    {internalSubscriptionId ? (
-                      <div className="space-y-2 rounded-lg border border-border bg-muted/10 p-4">
+                  {isEditMode ? (
+                    <div className="grid gap-3 md:grid-cols-2">
+                      <div className="space-y-2">
                         <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                          Organizations under this subscription
+                          Full Name <span className="text-destructive">*</span>
                         </p>
-                        <p className="text-xs text-muted-foreground">
-                          Choose which organizations this user can access.
-                        </p>
-                        {isLoadingSubscriptionOrgs ? (
-                          <div className="flex items-center justify-center py-4">
-                            <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />
-                            <span className="ml-2 text-sm text-muted-foreground">Loading organizations...</span>
-                          </div>
-                        ) : subscriptionOrgs.length === 0 ? (
-                          <p className="text-sm text-muted-foreground py-2">No organizations available for this subscription.</p>
-                        ) : (
-                          <div className="grid gap-1.5 max-h-40 overflow-y-auto rounded-md border border-border/50 bg-background/50 p-1.5">
-                            {subscriptionOrgs.map((org) => {
-                              const orgId = (org as any).org_id ?? (org as any).organization_id ?? org.id
-                              const orgName = org.name ?? (org as any).brandName ?? (org as any).brand_name ?? 'Unnamed Organization'
-                              const isSelected = selectedOrgIds.includes(Number(orgId))
-                              return (
-                                <label
-                                  key={String(orgId)}
-                                  className="flex items-center gap-2 rounded-md border border-border/70 p-2 text-sm cursor-pointer hover:bg-muted/20"
-                                >
-                                  <Checkbox
-                                    checked={isSelected}
-                                    onCheckedChange={() => {
-                                      setSelectedOrgIds((prev) =>
-                                        prev.includes(Number(orgId))
-                                          ? prev.filter((id) => id !== Number(orgId))
-                                          : [...prev, Number(orgId)]
-                                      )
-                                    }}
-                                  />
-                                  <span className="text-foreground truncate">{orgName}</span>
-                                </label>
-                              )
-                            })}
-                          </div>
-                        )}
+                        <Input value={internalName} onChange={(event) => setInternalName(event.target.value)} placeholder="Full name" />
                       </div>
-                    ) : null}
-                  </div>
+                      <div className="space-y-2">
+                        <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                          Email <span className="text-destructive">*</span>
+                        </p>
+                        <Input value={internalEmail} onChange={(event) => setInternalEmail(event.target.value)} placeholder="Email" />
+                      </div>
+                      <div className="space-y-2 md:col-span-2">
+                        <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                          Phone Number <span className="text-muted-foreground">(optional)</span>
+                        </p>
+                        <PhoneNumberField
+                          countryCode={internalPhoneCountryCode}
+                          phoneNumber={internalPhoneNumber}
+                          onCountryCodeChange={setInternalPhoneCountryCode}
+                          onPhoneNumberChange={setInternalPhoneNumber}
+                          options={phoneCountryOptions}
+                        />
+                      </div>
+                      <Input
+                        value={internalPosition}
+                        onChange={(event) => setInternalPosition(event.target.value)}
+                        placeholder="Position / job title (optional)"
+                        className="md:col-span-2"
+                      />
+                    </div>
+                  ) : (
+                    <UserDraftRowsEditor
+                      rows={internalDrafts}
+                      onChange={setInternalDrafts}
+                      phoneCountryOptions={phoneCountryOptions}
+                      phoneOptional
+                    />
+                  )}
                 </CardContent>
               </Card>
             ) : null}
@@ -1443,23 +2052,54 @@ export default function GlobalUsersPage() {
             {userType === "internal" && stepIndex === 1 ? (
               <Card>
                 <CardHeader>
-                  <CardTitle>Role</CardTitle>
+                  <CardTitle>Role Assignment</CardTitle>
+                  <p className="text-sm text-muted-foreground">Assign an internal role to each user before sending invitations.</p>
                 </CardHeader>
-                <CardContent className="space-y-2">
-                  <Select value={internalRole} onValueChange={setInternalRole}>
-                    <SelectTrigger>
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {["Trainee", "Security Analyst", "Super Admin"].map((role) => (
-                        <SelectItem key={role} value={role}>
-                          {role}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
+                <CardContent className="space-y-4">
+                  {isEditMode ? (
+                    <Select value={internalRole} onValueChange={setInternalRole}>
+                      <SelectTrigger>
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {["Trainee", "Security Analyst", "Super Admin"].map((role) => (
+                          <SelectItem key={role} value={role}>
+                            {role}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  ) : (
+                    internalDrafts.map((row, index) => (
+                      <div key={row.id} className="flex flex-col gap-2 rounded-lg border border-border/70 p-3 sm:flex-row sm:items-center sm:justify-between">
+                        <div className="min-w-0">
+                          <p className="text-sm font-medium text-foreground">{row.fullName || `User ${index + 1}`}</p>
+                          <p className="truncate text-xs text-muted-foreground">{row.email || 'No email'}</p>
+                        </div>
+                        <Select
+                          value={row.role}
+                          onValueChange={(value) =>
+                            setInternalDrafts((prev) =>
+                              prev.map((d) => (d.id === row.id ? { ...d, role: value } : d)),
+                            )
+                          }
+                        >
+                          <SelectTrigger className="w-full sm:w-[220px]">
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent>
+                            {["Trainee", "Security Analyst", "Super Admin"].map((role) => (
+                              <SelectItem key={role} value={role}>
+                                {role}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      </div>
+                    ))
+                  )}
                   <p className="text-xs text-muted-foreground">
-                    Role determines access across all subscriptions and products.
+                    Roles determine access across subscriptions and products.
                   </p>
                 </CardContent>
               </Card>
@@ -1468,237 +2108,158 @@ export default function GlobalUsersPage() {
             {userType === "internal" && stepIndex === 2 ? (
               <Card>
                 <CardHeader>
-                  <CardTitle>Security Settings</CardTitle>
+                  <CardTitle>Review & Invite</CardTitle>
+                  <p className="text-sm text-muted-foreground">Review the summary below, then click Create to send invitations.</p>
                 </CardHeader>
-                <CardContent className="space-y-4">
-                  <div className="flex items-center justify-between rounded-lg border border-border bg-muted/20 p-3">
-                    <div>
-                      <p className="text-sm font-semibold">SSO-only</p>
-                      <p className="text-xs text-muted-foreground">Restrict to SSO authentication.</p>
+                <CardContent className="space-y-3 text-sm">
+                  {isEditMode ? (
+                    <div className="space-y-2 text-muted-foreground">
+                      <p>Name: <span className="text-foreground">{internalName || "—"}</span></p>
+                      <p>Email: <span className="text-foreground">{internalEmail || "—"}</span></p>
+                      <p>
+                        Phone:{" "}
+                        <span className="text-foreground">
+                          {formatPhoneDisplay(internalPhoneCountryCode, internalPhoneNumber)}
+                        </span>
+                      </p>
+                      <p>Position: <span className="text-foreground">{internalPosition.trim() || "—"}</span></p>
+                      <p>Role: <span className="text-foreground">{internalRole}</span></p>
+                      <p>Subscription: <span className="text-foreground">{internalSubscription || "None"}</span></p>
+                      <p>Seats: <span className="text-foreground">—</span></p>
                     </div>
-                    <Switch checked={internalSsoOnly} onCheckedChange={setInternalSsoOnly} />
-                  </div>
-                  <div className="rounded-lg border border-border bg-muted/20 p-3 text-sm text-muted-foreground">
-                    MFA enforced: <span className="text-foreground">Always required</span>
-                  </div>
+                  ) : (
+                    <div className="overflow-x-auto rounded-lg border border-border">
+                      <Table>
+                        <TableHeader>
+                          <TableRow>
+                            <TableHead>User Name</TableHead>
+                            <TableHead>Email</TableHead>
+                            <TableHead>Assigned Role</TableHead>
+                            <TableHead>Subscription Name</TableHead>
+                            <TableHead>Seats</TableHead>
+                          </TableRow>
+                        </TableHeader>
+                        <TableBody>
+                          {internalDrafts.map((row) => (
+                            <TableRow key={row.id}>
+                              <TableCell className="font-medium">{row.fullName || "—"}</TableCell>
+                              <TableCell>{row.email || "—"}</TableCell>
+                              <TableCell>{row.role}</TableCell>
+                              <TableCell>—</TableCell>
+                              <TableCell>—</TableCell>
+                            </TableRow>
+                          ))}
+                        </TableBody>
+                      </Table>
+                    </div>
+                  )}
                 </CardContent>
               </Card>
-            ) : null}
-
-            {userType === "internal" && stepIndex === 3 ? (
-              <div className="grid gap-4 md:grid-cols-[1.1fr_0.9fr]">
-                <Card>
-                  <CardHeader>
-                    <CardTitle>Review & Invite</CardTitle>
-                  </CardHeader>
-                  <CardContent className="space-y-2 text-sm text-muted-foreground">
-                    <p>Name: <span className="text-foreground">{internalName || "Full name"}</span></p>
-                    <p>Email: <span className="text-foreground">{internalEmail || "user@company.com"}</span></p>
-                    <p>Role: <span className="text-foreground">{internalRole}</span></p>
-                    <p>SSO-only: <span className="text-foreground">{internalSsoOnly ? "Enabled" : "Disabled"}</span></p>
-                    <p>Subscription: <span className="text-foreground">{internalSubscription || "None"}</span></p>
-                  </CardContent>
-                </Card>
-                <AuditLogTimeline
-                  title="Audit Preview"
-                  entries={[
-                    {
-                      id: "audit-internal",
-                      actor: "You",
-                      action: "internal.user.invited",
-                      time: "Just now",
-                      status: "pending",
-                    },
-                  ]}
-                />
-              </div>
             ) : null}
 
             {userType === "client" && stepIndex === 0 ? (
               <Card className="shrink-0">
                 <CardHeader className="pb-2">
-                  <CardTitle>Identity</CardTitle>
+                  <CardTitle>User Information</CardTitle>
+                  <p className="text-sm text-muted-foreground">Add client users. Phone is optional when inviting; it is required when the user completes registration.</p>
                 </CardHeader>
                 <CardContent className="space-y-4 pb-4">
-                  <div className="space-y-2">
-                    <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                      Assign to subscription <span className="text-destructive">*</span>
-                    </p>
-                    <p className="text-xs text-muted-foreground">
-                      Select the subscription this user will have access to. Required for client users.
-                    </p>
-                    <SearchableSubscriptionSelect
-                      value={clientSubscription}
-                      onValueChange={(value) => {
-                        setClientSubscription(value)
-                        const selected = subscriptions.find(sub => sub.name === value)
-                        setClientSubscriptionId(selected?.id ?? "")
-                        setSelectedOrgIds([])
-                      }}
-                      subscriptions={subscriptions}
-                      isLoading={isLoadingSubscriptions}
-                      placeholder="Select subscription"
-                      selectedSubscription={selectedSubscription}
-                    />
-                    {selectedSubscription ? (
-                      <p className="text-xs text-muted-foreground">
-                        Seats: {selectedSubscription.seatsUsed ?? 0} / {selectedSubscription.seatsTotal ?? 0}
-                      </p>
-                    ) : null}
-                    {clientSubscriptionId ? (
-                      <div className="space-y-2 rounded-lg border border-border bg-muted/10 p-4">
+                  {isEditMode ? (
+                    <div className="grid gap-3 md:grid-cols-2">
+                      <div className="space-y-2">
                         <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                          Organizations under this subscription
+                          Full Name <span className="text-destructive">*</span>
                         </p>
-                        <p className="text-xs text-muted-foreground">
-                          Choose which organizations this user can access.
-                        </p>
-                        {isLoadingSubscriptionOrgs ? (
-                          <div className="flex items-center justify-center py-4">
-                            <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />
-                            <span className="ml-2 text-sm text-muted-foreground">Loading organizations...</span>
-                          </div>
-                        ) : subscriptionOrgs.length === 0 ? (
-                          <p className="text-sm text-muted-foreground py-2">No organizations available for this subscription.</p>
-                        ) : (
-                          <div className="grid gap-1.5 max-h-40 overflow-y-auto rounded-md border border-border/50 bg-background/50 p-1.5">
-                            {subscriptionOrgs.map((org) => {
-                              const orgId = (org as any).org_id ?? (org as any).organization_id ?? org.id
-                              const orgName = org.name ?? (org as any).brandName ?? (org as any).brand_name ?? 'Unnamed Organization'
-                              const isSelected = selectedOrgIds.includes(Number(orgId))
-                              return (
-                                <label
-                                  key={String(orgId)}
-                                  className="flex items-center gap-2 rounded-md border border-border/70 p-2 text-sm cursor-pointer hover:bg-muted/20"
-                                >
-                                  <Checkbox
-                                    checked={isSelected}
-                                    onCheckedChange={() => {
-                                      setSelectedOrgIds((prev) =>
-                                        prev.includes(Number(orgId))
-                                          ? prev.filter((id) => id !== Number(orgId))
-                                          : [...prev, Number(orgId)]
-                                      )
-                                    }}
-                                  />
-                                  <span className="text-foreground truncate">{orgName}</span>
-                                </label>
-                              )
-                            })}
-                          </div>
-                        )}
-                      </div>
-                    ) : null}
-                  </div>
-                  <div className="grid gap-3 md:grid-cols-2">
-                    <div className="space-y-2">
-                      <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                        Full Name <span className="text-destructive">*</span>
-                      </p>
-                      <Input
-                        value={clientFullName}
-                        onChange={(event) => setClientFullName(event.target.value)}
-                        placeholder="Full name"
-                      />
-                    </div>
-                    <div className="space-y-2">
-                      <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                        Email <span className="text-destructive">*</span>
-                      </p>
-                      <Input
-                        value={clientEmail}
-                        onChange={(event) => setClientEmail(event.target.value)}
-                        placeholder="Email"
-                      />
-                    </div>
-                    <div className="space-y-2 md:col-span-2">
-                      <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                        Phone Number <span className="text-destructive">*</span>
-                      </p>
-                      <div className="flex gap-2">
-                        <Select value={clientPhoneCountryCode} onValueChange={setClientPhoneCountryCode}>
-                          <SelectTrigger className="w-[140px]">
-                            <SelectValue placeholder="Code" />
-                          </SelectTrigger>
-                          <SelectContent className="max-h-[280px]">
-                            {phoneCountryOptions.map((opt) => (
-                              <SelectItem key={opt.countryCode} value={opt.value}>
-                                {opt.label}
-                              </SelectItem>
-                            ))}
-                          </SelectContent>
-                        </Select>
                         <Input
-                          className="flex-1"
-                          value={clientPhoneNumber}
-                          onChange={(e) => setClientPhoneNumber(e.target.value)}
-                          placeholder="555 012 1000"
+                          value={clientFullName}
+                          onChange={(event) => setClientFullName(event.target.value)}
+                          placeholder="Full name"
                         />
                       </div>
-                      <p className="text-xs text-muted-foreground">Country code and number stored separately; display with code in profile.</p>
-                    </div>
-                  </div>
-                  <div className="rounded-lg border border-border bg-muted/20 p-4">
-                    <p className="text-sm font-semibold text-foreground">Professional Info (Optional)</p>
-                    <div className="mt-3 grid gap-3 md:grid-cols-2">
+                      <div className="space-y-2">
+                        <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                          Email <span className="text-destructive">*</span>
+                        </p>
+                        <Input
+                          value={clientEmail}
+                          onChange={(event) => setClientEmail(event.target.value)}
+                          placeholder="Email"
+                        />
+                      </div>
+                      <div className="space-y-2 md:col-span-2">
+                        <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                          Phone Number <span className="text-muted-foreground">(optional)</span>
+                        </p>
+                        <PhoneNumberField
+                          countryCode={clientPhoneCountryCode}
+                          phoneNumber={clientPhoneNumber}
+                          onCountryCodeChange={setClientPhoneCountryCode}
+                          onPhoneNumberChange={setClientPhoneNumber}
+                          options={phoneCountryOptions}
+                        />
+                      </div>
                       <Input
                         value={clientDesignation}
                         onChange={(event) => setClientDesignation(event.target.value)}
-                        placeholder="Designation / Job Title"
+                        placeholder="Position / job title (optional)"
+                        className="md:col-span-2"
                       />
                     </div>
-                    <div className="mt-4 space-y-2">
-                      <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Social Profiles</p>
-                      {clientSocials.map((social) => {
-                        const isOther = social.id.startsWith("other")
-                        return (
-                          <div key={social.id} className="grid gap-2 md:grid-cols-[140px_1fr]">
-                            <Input
-                              value={social.label}
-                              readOnly={!isOther}
-                              onChange={(event) =>
-                                setClientSocials((prev) =>
-                                  prev.map((item) =>
-                                    item.id === social.id ? { ...item, label: event.target.value } : item,
-                                  ),
-                                )
-                              }
-                            />
-                            <Input
-                              value={social.value}
-                              onChange={(event) =>
-                                setClientSocials((prev) =>
-                                  prev.map((item) =>
-                                    item.id === social.id ? { ...item, value: event.target.value } : item,
-                                  ),
-                                )
-                              }
-                              placeholder="https://"
-                            />
-                          </div>
-                        )
-                      })}
-                      <Button
-                        type="button"
-                        variant="outline"
-                        className="mt-2 bg-transparent"
-                        onClick={() =>
-                          setClientSocials((prev) => [
-                            ...prev,
-                            { id: `other-${prev.length + 1}`, label: "Other", value: "" },
-                          ])
-                        }
-                      >
-                        Add Profile
-                      </Button>
-                    </div>
-                  </div>
-                  <div className="rounded-lg border border-border bg-muted/20 p-3 text-xs text-muted-foreground">
-                    Invite expiry: 7 days.
-                  </div>
-                  {!seatAvailable ? (
-                    <div className="rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-amber-200">
-                      No available seats. Invite will be blocked until seats are increased.
+                  ) : (
+                    <UserDraftRowsEditor
+                      rows={clientDrafts}
+                      onChange={setClientDrafts}
+                      phoneCountryOptions={phoneCountryOptions}
+                      phoneOptional
+                    />
+                  )}
+                  {isEditMode ? (
+                    <div className="rounded-lg border border-border bg-muted/20 p-4">
+                      <p className="text-sm font-semibold text-foreground">Social Profiles (optional)</p>
+                      <div className="mt-4 space-y-2">
+                        {clientSocials.map((social) => {
+                          const isOther = social.id.startsWith("other")
+                          return (
+                            <div key={social.id} className="grid gap-2 md:grid-cols-[140px_1fr]">
+                              <Input
+                                value={social.label}
+                                readOnly={!isOther}
+                                onChange={(event) =>
+                                  setClientSocials((prev) =>
+                                    prev.map((item) =>
+                                      item.id === social.id ? { ...item, label: event.target.value } : item,
+                                    ),
+                                  )
+                                }
+                              />
+                              <Input
+                                value={social.value}
+                                onChange={(event) =>
+                                  setClientSocials((prev) =>
+                                    prev.map((item) =>
+                                      item.id === social.id ? { ...item, value: event.target.value } : item,
+                                    ),
+                                  )
+                                }
+                                placeholder="https://"
+                              />
+                            </div>
+                          )
+                        })}
+                        <Button
+                          type="button"
+                          variant="outline"
+                          className="mt-2 bg-transparent"
+                          onClick={() =>
+                            setClientSocials((prev) => [
+                              ...prev,
+                              { id: `other-${prev.length + 1}`, label: "Other", value: "" },
+                            ])
+                          }
+                        >
+                          Add Profile
+                        </Button>
+                      </div>
                     </div>
                   ) : null}
                 </CardContent>
@@ -1706,46 +2267,45 @@ export default function GlobalUsersPage() {
             ) : null}
 
             {userType === "client" && stepIndex === 1 ? (
-              <Card className="shrink-0">
-                <CardHeader className="pb-2">
-                  <CardTitle>Role</CardTitle>
-                </CardHeader>
-                <CardContent className="grid gap-3 md:grid-cols-3 pb-4">
-                  {(["View-Only", "Custom", "Admin"] as const).map((role) => (
-                    <button
-                      key={role}
-                      className={cn(
-                        "rounded-lg border border-border/80 p-4 text-left transition",
-                        clientRole === role ? "border-foreground bg-muted/40" : "hover:border-foreground/60",
-                      )}
-                      onClick={() => setClientRole(role)}
-                    >
-                      <p className="text-sm font-semibold text-foreground">{role}</p>
-                      <p className="mt-2 text-xs text-muted-foreground">{roleSummary[role]}</p>
-                    </button>
-                  ))}
-                </CardContent>
-              </Card>
-            ) : null}
-
-            {userType === "client" && stepIndex === 2 ? (
               <div className="grid min-h-0 min-w-0 gap-4 lg:grid-cols-[1fr_320px]">
                 <Card className="min-h-0 min-w-0 overflow-hidden">
                   <CardHeader className="shrink-0 pb-2">
-                    <CardTitle>Scope & Module Access</CardTitle>
+                    <CardTitle>Access & Subscription</CardTitle>
+                    <p className="text-sm text-muted-foreground">Select subscription, organizations, domains, and module access shared by all users in this batch.</p>
                   </CardHeader>
-                  <CardContent className="max-h-[min(55vh,420px)] min-h-0 overflow-y-auto space-y-4 pb-4">
+                  <CardContent className="max-h-[min(55vh,420px)] min-h-0 space-y-4 overflow-y-auto pb-4">
+                    <div className="space-y-2">
+                      <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                        Subscription <span className="text-destructive">*</span>
+                      </p>
+                      <SearchableSubscriptionSelect
+                        value={clientSubscription}
+                        onValueChange={(value) => {
+                          setClientSubscription(value)
+                          const selected = subscriptions.find((sub) => sub.name === value)
+                          setClientSubscriptionId(selected?.id ?? "")
+                          setSelectedOrgIds([])
+                          setSelectedDomainIds([])
+                          setSelectedDomainHostnames([])
+                        }}
+                        subscriptions={subscriptions}
+                        isLoading={isLoadingSubscriptions}
+                        placeholder="Select subscription"
+                        selectedSubscription={selectedSubscription}
+                        inDialog
+                        portalContainer={addUsersDialogContainer}
+                      />
+                      {clientSubscriptionId && clientSubscriptionSeatCounts ? (
+                        <p className="text-xs text-muted-foreground">
+                          Seats: {clientSubscriptionSeatCounts.used} / {clientSubscriptionSeatCounts.total}
+                        </p>
+                      ) : null}
+                    </div>
                     <div className="min-w-0 rounded-lg border border-border bg-muted/20 p-3 text-sm text-muted-foreground break-words">
                       Scope hierarchy: Subscription → Organization → Domain → Module
                     </div>
                     <Card className="min-h-0 min-w-0 border border-border/80 lg:max-h-[min(55vh,420px)] lg:overflow-hidden lg:flex lg:flex-col">
                       <CardContent className="space-y-4 p-4 lg:max-h-[min(50vh,380px)] lg:min-h-0 lg:overflow-y-auto">
-                        <div className="space-y-2 min-w-0">
-                          <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Subscription</p>
-                          <div className="min-w-0 rounded-lg border border-border/70 bg-muted/10 p-3 text-sm break-words">
-                            {clientSubscription}
-                          </div>
-                        </div>
                         <Accordion type="multiple" defaultValue={["organizations", "domains", "modules"]} className="min-w-0">
                           <AccordionItem value="organizations" className="min-w-0">
                             <AccordionTrigger className="min-w-0 text-left [&>span]:break-words">Organizations</AccordionTrigger>
@@ -1771,29 +2331,31 @@ export default function GlobalUsersPage() {
                                         const orgName = org.name || (org as any).brandName || (org as any).brand_name || ""
                                         return !scopeOrgSearch.trim() || orgName.toLowerCase().includes(scopeOrgSearch.trim().toLowerCase())
                                       })
-                                      .map((org) => {
-                                      const orgId = (org as any).org_id || (org as any).organization_id || org.id
-                                      const orgName = org.name || (org as any).brandName || (org as any).brand_name || 'Unnamed Organization'
-                                      const isSelected = selectedOrgIds.includes(Number(orgId))
-                                      return (
-                                        <label 
-                                          key={orgId || orgName} 
-                                          className="flex items-start gap-3 rounded-md border border-border/60 bg-muted/10 px-3 py-2 text-sm leading-snug cursor-pointer hover:bg-muted/20"
-                                        >
-                                          <Checkbox 
-                                            checked={isSelected}
-                                            onCheckedChange={(checked) => {
-                                              if (checked) {
-                                                setSelectedOrgIds(prev => [...prev, Number(orgId)])
-                                              } else {
-                                                setSelectedOrgIds(prev => prev.filter(id => id !== Number(orgId)))
-                                              }
-                                            }}
-                                          />
-                                          <span className="min-w-0 break-words">{orgName}</span>
-                                    </label>
-                                      )
-                                    })}
+                                      .map((org, orgIndex) => {
+                                        const numericId = resolveOrganizationNumericId(org as Record<string, unknown>)
+                                        const orgName = org.name || (org as any).brandName || (org as any).brand_name || 'Unnamed Organization'
+                                        const isSelected = numericId != null && selectedOrgIds.includes(numericId)
+                                        const orgKey =
+                                          numericId != null
+                                            ? `org-${numericId}-${orgIndex}`
+                                            : `org-${orgName}-${orgIndex}`
+                                        return (
+                                          <label
+                                            key={orgKey}
+                                            className="flex items-start gap-3 rounded-md border border-border/60 bg-muted/10 px-3 py-2 text-sm leading-snug cursor-pointer hover:bg-muted/20"
+                                          >
+                                            <Checkbox
+                                              checked={isSelected}
+                                              disabled={numericId == null}
+                                              onCheckedChange={(checked) => {
+                                                if (numericId == null) return
+                                                handleOrganizationScopeToggle(numericId, checked === true)
+                                              }}
+                                            />
+                                            <span className="min-w-0 break-words">{orgName}</span>
+                                          </label>
+                                        )
+                                      })}
                                   </div>
                                 </div>
                               )}
@@ -1810,31 +2372,51 @@ export default function GlobalUsersPage() {
                               ) : subscriptionDomains.length === 0 ? (
                                 <p className="text-sm text-muted-foreground p-3">No domains available for this subscription</p>
                               ) : (
-                              <div className="max-h-44 overflow-y-auto grid gap-2">
-                                  {subscriptionDomains.map((domain) => {
-                                    const domainId = domain.id || domain.domain_id || Math.random()
+                                <div className="max-h-44 overflow-y-auto grid gap-2">
+                                  {subscriptionDomains.map((domain, domainIndex) => {
                                     const domainName = domain.domain || domain.name || String(domain)
-                                    const isSelected = selectedDomainIds.includes(Number(domainId))
+                                    const domainIdNum = resolveDomainNumericId(domain as Record<string, unknown>)
+                                    const hostnameKey = domainName.trim().toLowerCase()
+                                    const domainKey = `domain-${domainIdNum ?? hostnameKey}-${domainIndex}`
+                                    const isSelected =
+                                      domainIdNum != null
+                                        ? selectedDomainIds.includes(domainIdNum)
+                                        : selectedDomainHostnames.includes(hostnameKey)
                                     return (
-                                      <label 
-                                        key={domainId || domainName} 
+                                      <label
+                                        key={domainKey}
                                         className="flex items-start gap-3 rounded-md border border-border/60 bg-muted/10 px-3 py-2 text-sm leading-snug cursor-pointer hover:bg-muted/20"
                                       >
-                                        <Checkbox 
+                                        <Checkbox
                                           checked={isSelected}
                                           onCheckedChange={(checked) => {
+                                            if (domainIdNum != null) {
+                                              if (checked) {
+                                                setSelectedDomainIds((prev) =>
+                                                  prev.includes(domainIdNum) ? prev : [...prev, domainIdNum],
+                                                )
+                                              } else {
+                                                setSelectedDomainIds((prev) => prev.filter((id) => id !== domainIdNum))
+                                              }
+                                              return
+                                            }
+                                            if (!hostnameKey) return
                                             if (checked) {
-                                              setSelectedDomainIds(prev => [...prev, Number(domainId)])
+                                              setSelectedDomainHostnames((prev) =>
+                                                prev.includes(hostnameKey) ? prev : [...prev, hostnameKey],
+                                              )
                                             } else {
-                                              setSelectedDomainIds(prev => prev.filter(id => id !== Number(domainId)))
+                                              setSelectedDomainHostnames((prev) =>
+                                                prev.filter((h) => h !== hostnameKey),
+                                              )
                                             }
                                           }}
                                         />
                                         <span className="min-w-0 break-words">{domainName}</span>
-                                  </label>
+                                      </label>
                                     )
                                   })}
-                              </div>
+                                </div>
                               )}
                             </AccordionContent>
                           </AccordionItem>
@@ -1848,7 +2430,7 @@ export default function GlobalUsersPage() {
                                 <p className="text-sm text-muted-foreground py-2">
                                   {clientSubscriptionId
                                     ? "No modules enabled for this subscription."
-                                    : "Select a subscription above to see module access options."}
+                                    : "Select a subscription to see module access options."}
                                 </p>
                               ) : (
                                 <div className="grid gap-3">
@@ -1875,341 +2457,156 @@ export default function GlobalUsersPage() {
                     </Card>
                   </CardContent>
                 </Card>
-
                 <Card>
                   <CardHeader>
-                    <CardTitle>Selected Scope Summary</CardTitle>
+                    <CardTitle>Access Summary</CardTitle>
                   </CardHeader>
                   <CardContent className="space-y-3 text-sm">
                     <div className="rounded-lg border border-border bg-muted/20 p-3">
                       <p className="text-xs text-muted-foreground">Subscription</p>
-                      <p className="text-sm text-foreground">{clientSubscription}</p>
+                      <p className="text-sm text-foreground">{clientSubscription || "—"}</p>
                     </div>
                     <div className="rounded-lg border border-border bg-muted/20 p-3">
                       <p className="text-xs text-muted-foreground">Organizations</p>
                       <p className="text-sm text-foreground">
                         {subscriptionOrgs.length === 0
-                          ? 'None'
-                          : selectedOrgIds.length === subscriptionOrgs.length
-                            ? `All selected (${subscriptionOrgs.length})`
-                            : `Selected (${selectedOrgIds.length} of ${subscriptionOrgs.length})`}
-                      </p>
-                    </div>
-                    <div className="rounded-lg border border-border bg-muted/20 p-3">
-                      <p className="text-xs text-muted-foreground">Domains</p>
-                      <p className="text-sm text-foreground">
-                        {subscriptionDomains.length === 0
-                          ? 'None'
-                          : selectedDomainIds.length === subscriptionDomains.length
-                            ? `All selected (${subscriptionDomains.length})`
-                            : `Selected (${selectedDomainIds.length} of ${subscriptionDomains.length})`}
-                      </p>
-                    </div>
-                    <div className="rounded-lg border border-border bg-muted/20 p-3">
-                      <p className="text-xs text-muted-foreground">Modules Selected</p>
-                      <p className="text-sm text-foreground">
-                        {subscriptionModuleOptions.length === 0
                           ? "—"
-                          : subscriptionModuleOptions.filter((o) => moduleBindings[o.key]).length}
+                          : selectedOrgIds.length === subscriptionOrgs.length
+                            ? `All (${subscriptionOrgs.length})`
+                            : `${selectedOrgIds.length} of ${subscriptionOrgs.length}`}
                       </p>
                     </div>
-                    <Separator />
-                    <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Custom Role Actions</p>
-                    {clientRole === "Custom" ? (
-                      <>
-                        <label className="flex items-center gap-2">
-                          <Checkbox checked={customActions.easm_rescan} onCheckedChange={() => setCustomActions((prev) => ({ ...prev, easm_rescan: !prev.easm_rescan }))} />
-                          request rescan
-                        </label>
-                        <label className="flex items-center gap-2">
-                          <Checkbox checked={customActions.easm_add_asset} onCheckedChange={() => setCustomActions((prev) => ({ ...prev, easm_add_asset: !prev.easm_add_asset }))} />
-                          request add asset
-                        </label>
-                        <label className="flex items-center gap-2">
-                          <Checkbox checked={customActions.easm_remove_asset} onCheckedChange={() => setCustomActions((prev) => ({ ...prev, easm_remove_asset: !prev.easm_remove_asset }))} />
-                          request remove asset
-                        </label>
-                        <label className="flex items-center gap-2">
-                          <Checkbox checked={customActions.easm_comment} onCheckedChange={() => setCustomActions((prev) => ({ ...prev, easm_comment: !prev.easm_comment }))} />
-                          comment
-                        </label>
-                        <Separator className="my-2" />
-                        <label className="flex items-center gap-2">
-                          <Checkbox checked={customActions.drp_takedown} onCheckedChange={() => setCustomActions((prev) => ({ ...prev, drp_takedown: !prev.drp_takedown }))} />
-                          submit takedown request
-                        </label>
-                        <label className="flex items-center gap-2">
-                          <Checkbox checked={customActions.drp_custom_analysis} onCheckedChange={() => setCustomActions((prev) => ({ ...prev, drp_custom_analysis: !prev.drp_custom_analysis }))} />
-                          submit custom analysis request
-                        </label>
-                        <label className="flex items-center gap-2">
-                          <Checkbox checked={customActions.drp_comment} onCheckedChange={() => setCustomActions((prev) => ({ ...prev, drp_comment: !prev.drp_comment }))} />
-                          comment
-                        </label>
-                      </>
-                    ) : (
-                      <div className="rounded-lg border border-border bg-muted/20 p-3 text-muted-foreground">
-                        {clientRole === "Admin"
-                          ? "Admins can manage users in the same subscription and view credit usage."
-                          : "View-only users can read findings and reports only."}
-                      </div>
-                    )}
+                    {!seatAvailable && clientSubscriptionId ? (
+                      <p className="text-xs text-amber-200">No available seats for this subscription.</p>
+                    ) : null}
                   </CardContent>
                 </Card>
               </div>
+            ) : null}
+
+            {userType === "client" && stepIndex === 2 ? (
+              <Card className="shrink-0">
+                <CardHeader className="pb-2">
+                  <CardTitle>Role Assignment</CardTitle>
+                  <p className="text-sm text-muted-foreground">Assign a client role to each user.</p>
+                </CardHeader>
+                <CardContent className="space-y-4 pb-4">
+                  {isEditMode ? (
+                    <div className="grid gap-3 md:grid-cols-3">
+                      {(["View-Only", "Custom", "Admin"] as const).map((role) => (
+                        <button
+                          key={role}
+                          type="button"
+                          className={cn(
+                            "rounded-lg border border-border/80 p-4 text-left transition",
+                            clientRole === role ? "border-foreground bg-muted/40" : "hover:border-foreground/60",
+                          )}
+                          onClick={() => setClientRole(role)}
+                        >
+                          <p className="text-sm font-semibold text-foreground">{role}</p>
+                          <p className="mt-2 text-xs text-muted-foreground">{roleSummary[role]}</p>
+                        </button>
+                      ))}
+                    </div>
+                  ) : (
+                    clientDrafts.map((row, index) => (
+                      <div key={row.id} className="flex flex-col gap-2 rounded-lg border border-border/70 p-3 sm:flex-row sm:items-center sm:justify-between">
+                        <div className="min-w-0">
+                          <p className="text-sm font-medium text-foreground">{row.fullName || `User ${index + 1}`}</p>
+                          <p className="truncate text-xs text-muted-foreground">{row.email || "No email"}</p>
+                        </div>
+                        <Select
+                          value={row.role}
+                          onValueChange={(value) =>
+                            setClientDrafts((prev) =>
+                              prev.map((d) => (d.id === row.id ? { ...d, role: value } : d)),
+                            )
+                          }
+                        >
+                          <SelectTrigger className="w-full sm:w-[200px]">
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent>
+                            {(["View-Only", "Custom", "Admin"] as const).map((role) => (
+                              <SelectItem key={role} value={role}>
+                                {role}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      </div>
+                    ))
+                  )}
+                </CardContent>
+              </Card>
             ) : null}
 
             {userType === "client" && stepIndex === 3 ? (
-              <div className="grid min-h-0 gap-4 lg:grid-cols-[1.1fr_0.9fr]">
-                <Card className="min-h-0">
-                  <CardHeader className="pb-2">
-                    <CardTitle>Review & Invite</CardTitle>
-                  </CardHeader>
-                  <CardContent className="space-y-2 pb-4 text-sm text-muted-foreground">
-                    <p>Name: <span className="text-foreground">{clientFullName || "Full name"}</span></p>
-                    <p>Email: <span className="text-foreground">{clientEmail || "user@client.com"}</span></p>
-                    <p>Phone: <span className="text-foreground">{clientPhone || (clientPhoneCountryCode && clientPhoneNumber ? `${clientPhoneCountryCode} ${clientPhoneNumber}`.trim() : null) || "—"}</span></p>
-                    <p>Subscription: <span className="text-foreground">{clientSubscription}</span></p>
-                    <p>Role: <span className="text-foreground">{clientRole}</span></p>
-                    <p>Seat consumption: <span className="text-foreground">On accept invite</span></p>
-                    {selectedSubscription ? (
-                      <p className="text-xs text-muted-foreground">
-                        Seats: {selectedSubscription.seatsUsed ?? 0} / {selectedSubscription.seatsTotal ?? 0}
+              <Card className="min-h-0">
+                <CardHeader className="pb-2">
+                  <CardTitle>Review & Invite</CardTitle>
+                  <p className="text-sm text-muted-foreground">Review the summary below, then click Create to send invitations.</p>
+                </CardHeader>
+                <CardContent className="space-y-3 pb-4 text-sm">
+                  {isEditMode ? (
+                    <div className="space-y-2 text-muted-foreground">
+                      <p>Name: <span className="text-foreground">{clientFullName || "—"}</span></p>
+                      <p>Email: <span className="text-foreground">{clientEmail || "—"}</span></p>
+                      <p>
+                        Phone:{" "}
+                        <span className="text-foreground">
+                          {formatPhoneDisplay(clientPhoneCountryCode, clientPhoneNumber)}
+                        </span>
                       </p>
-                    ) : null}
-                    {!isEditMode && (
-                      isLoadingSeatsBalance ? (
-                        <div className="flex items-center gap-2 text-xs text-muted-foreground">
-                          <Loader2 className="h-3 w-3 animate-spin" />
-                          Checking seat availability...
-                        </div>
-                      ) : userSeatsBalance !== null && !seatAvailable ? (
-                        <p className="text-xs text-amber-200">
-                          User seat limit reached for this subscription.
-                        </p>
-                      ) : userSeatsBalance !== null && seatAvailable ? (
-                        <p className="text-xs text-emerald-200">
-                          {userSeatsBalance} seat{userSeatsBalance !== 1 ? 's' : ''} available for invite.
-                        </p>
-                      ) : null
-                    )}
-                    <div className="mt-4 grid gap-2">
-                      <Button 
-                        className="w-full" 
-                        disabled={
-                          isEditMode
-                            ? isSavingEdit || !clientSubscriptionId
-                            : !seatAvailable || !clientEmail || !clientFullName || (!clientPhone && !(clientPhoneCountryCode && clientPhoneNumber)) || !clientSubscriptionId
-                        }
-                        onClick={async () => {
-                          const roleMap: Record<string, string> = {
-                            'View-Only': 'client_view_only',
-                            'Custom': 'client_custom',
-                            'Admin': 'client_admin',
-                          }
-                          const role = roleMap[clientRole] || 'client_view_only'
-
-                          // Edit mode: update client user (role + bindings), no invite
-                          if (isEditMode && editingUser?.id) {
-                            const editUserId = typeof editingUser.id === "number" ? editingUser.id : Number(editingUser.id)
-                            if (Number.isNaN(editUserId) || editUserId <= 0) {
-                              toast.error("Invalid user")
-                              return
-                            }
-                            setIsSavingEdit(true)
-                            try {
-                              const targetSubIdRaw = clientSubscriptionId ? Number(clientSubscriptionId) : null
-                              const targetSubId = targetSubIdRaw != null && !Number.isNaN(targetSubIdRaw) && targetSubIdRaw > 0 ? targetSubIdRaw : null
-                              const bindingsRes = await apiClient.get<Array<{ id: string; scopeType: string; scopeId: number }>>(
-                                `/users/${editUserId}/bindings`,
-                              )
-                              const bindings = Array.isArray(bindingsRes.data) ? bindingsRes.data : []
-                              const subBindings = bindings.filter((b: { scopeType: string }) => b.scopeType === 'subscription')
-                              // Ensure subscription binding exists before calling role API (backend requires it)
-                              if (targetSubId != null && !subBindings.some((b: { scopeId: number }) => b.scopeId === targetSubId)) {
-                                const createRes = await apiClient.post(`/users/${editUserId}/bindings`, {
-                                  roleClient: role,
-                                  scopeType: 'subscription',
-                                  scopeId: targetSubId as number,
-                                })
-                                if (createRes.error) {
-                                  toast.error(createRes.error || 'Failed to add user to subscription')
-                                  return
-                                }
-                              }
-                              const roleRes = await apiClient.put(
-                                `/subscriptions/${clientSubscriptionId}/users/${editUserId}/role`,
-                                { role },
-                              )
-                              if (roleRes.error) {
-                                toast.error(roleRes.error)
-                                return
-                              }
-                              // Remove other subscription bindings (keep only target)
-                              for (const b of subBindings) {
-                                if (targetSubId != null && b.scopeId === targetSubId) continue
-                                await apiClient.delete(`/users/bindings/${b.id}`)
-                              }
-                              const toDelete = bindings.filter(
-                                (b: { scopeType: string }) => b.scopeType === 'organization' || b.scopeType === 'domain',
-                              )
-                              for (const b of toDelete) {
-                                await apiClient.delete(`/users/bindings/${b.id}`)
-                              }
-                              const orgIdsRaw = selectedOrgIds.length > 0
-                                ? selectedOrgIds
-                                : subscriptionOrgs.map((o: any) => Number((o as any).org_id ?? (o as any).id))
-                              const orgIds = orgIdsRaw.filter((id) => {
-                                const n = Number(id)
-                                return !Number.isNaN(n) && n > 0
-                              }).map((id) => Number(id))
-                              const domainIdsRaw = selectedDomainIds.length > 0
-                                ? selectedDomainIds
-                                : subscriptionDomains.map((d: any) => Number(d.id ?? d.domain_id))
-                              const domainIds = domainIdsRaw.filter((id) => {
-                                const n = Number(id)
-                                return !Number.isNaN(n) && n > 0
-                              }).map((id) => Number(id))
-                              for (const orgId of orgIds) {
-                                await apiClient.post(`/users/${editUserId}/bindings`, {
-                                  roleClient: role,
-                                  scopeType: 'organization',
-                                  scopeId: orgId,
-                                })
-                              }
-                              for (const domainId of domainIds) {
-                                await apiClient.post(`/users/${editUserId}/bindings`, {
-                                  roleClient: role,
-                                  scopeType: 'domain',
-                                  scopeId: domainId,
-                                })
-                              }
-                              toast.success('User updated successfully')
-                              setIsCreateOpen(false)
-                              setEditingUser(null)
-                              resetWizard()
-                              invalidateUsersCache()
-                              fetchUsers()
-                              fetchSubscriptions()
-                              refetchGlobalData()
-                            } catch (err: any) {
-                              toast.error(err?.message ?? 'Failed to update user')
-                            } finally {
-                              setIsSavingEdit(false)
-                            }
-                            return
-                          }
-
-                          if (!clientEmail || !clientFullName) {
-                            toast.error('Email and full name are required')
-                            return
-                          }
-                          const hasPhone = clientPhone || (clientPhoneCountryCode && clientPhoneNumber)
-                          if (!hasPhone) {
-                            toast.error('Phone number is required')
-                            return
-                          }
-                          if (!clientSubscriptionId) {
-                            toast.error('Please select a subscription')
-                            return
-                          }
-                          
-                          try {
-                            // Build scope bindings
-                            const subIdNum = Number(clientSubscriptionId)
-                            if (isNaN(subIdNum) || subIdNum <= 0) {
-                              toast.error('Invalid subscription')
-                              return
-                            }
-                            const scopeBindings: Array<{ scopeType: string; scopeId: number }> = [
-                              { scopeType: 'subscription', scopeId: subIdNum },
-                            ]
-                            
-                            // Add organization bindings (selected orgs, or all subscription orgs if none selected) — ensure numeric scopeIds
-                            const orgIdsForBindings = selectedOrgIds.length > 0
-                              ? selectedOrgIds
-                              : subscriptionOrgs.map((o: any) => Number((o as any).org_id ?? (o as any).id))
-                            orgIdsForBindings.forEach(orgId => {
-                              const n = Number(orgId)
-                              if (!isNaN(n) && n > 0) scopeBindings.push({ scopeType: 'organization', scopeId: n })
-                            })
-                            
-                            // Add domain bindings (selected domains, or all if none selected) — ensure numeric scopeIds
-                            const domainIdsForBindings = selectedDomainIds.length > 0
-                              ? selectedDomainIds
-                              : subscriptionDomains.map((d: any) => Number(d.id ?? d.domain_id))
-                            domainIdsForBindings.forEach(domainId => {
-                              const n = Number(domainId)
-                              if (!isNaN(n) && n > 0) scopeBindings.push({ scopeType: 'domain', scopeId: n })
-                            })
-                            
-                            const [firstname = "", lastname = ""] = clientFullName.trim().split(/\s+/).filter(Boolean).length >= 2
-                              ? [clientFullName.trim().split(/\s+/)[0], clientFullName.trim().split(/\s+/).slice(1).join(" ")]
-                              : [clientFullName.trim(), ""]
-                            const socialProfiles = clientSocials
-                              .filter((s) => s.value && s.value.startsWith("http"))
-                              .map((s) => ({ type: s.id === "linkedin" ? "linkedin" : s.id === "twitter" ? "twitter" : s.label.toLowerCase(), url: s.value }))
-                            const frontendBaseUrl = getFrontendBaseUrl()
-                            const response = await apiClient.post(`/subscriptions/${clientSubscriptionId}/users/invite`, {
-                              email: clientEmail,
-                              phone: (clientPhoneCountryCode && clientPhoneNumber ? `${clientPhoneCountryCode} ${clientPhoneNumber}` : undefined) || clientPhone,
-                              phoneCountryCode: clientPhoneCountryCode || undefined,
-                              phoneNumber: clientPhoneNumber || undefined,
-                              firstname: firstname || undefined,
-                              lastname: lastname || undefined,
-                              position: clientDesignation || undefined,
-                              socialProfiles: socialProfiles.length ? socialProfiles : undefined,
-                              role: role,
-                              scopeBindings: scopeBindings,
-                              ...(frontendBaseUrl && { frontendBaseUrl }),
-                            })
-                            
-                            if (response.error) {
-                              toast.error(response.error)
-                            } else {
-                              toast.success('User invited successfully')
-                              setIsCreateOpen(false)
-                              resetWizard()
-                              setClientEmail("")
-                              setClientFullName("")
-                              setClientPhone("")
-                              setClientPhoneCountryCode("+1")
-                              setClientPhoneNumber("")
-                              setClientSubscription("")
-                              setClientSubscriptionId("")
-                              setClientRole("View-Only")
-                              invalidateUsersCache()
-                              fetchUsers()
-                              fetchSubscriptions()
-                              refetchGlobalData()
-                            }
-                          } catch (err: any) {
-                            toast.error(err.message || 'Failed to invite user')
-                          }
-                        }}
-                      >
-                        {isEditMode ? (isSavingEdit ? 'Saving…' : 'Save Changes') : 'Create User'}
-                      </Button>
-                      <Button variant="outline" className="w-full bg-transparent">
-                        Save as Draft
-                      </Button>
+                      <p>Position: <span className="text-foreground">{clientDesignation.trim() || "—"}</span></p>
+                      <p>Role: <span className="text-foreground">{clientRole}</span></p>
+                      <p>Subscription: <span className="text-foreground">{clientSubscription}</span></p>
+                      <p>
+                        Seats:{" "}
+                        <span className="text-foreground">
+                          {clientSubscriptionSeatCounts
+                            ? `${clientSubscriptionSeatCounts.used} / ${clientSubscriptionSeatCounts.total}`
+                            : "—"}
+                        </span>
+                      </p>
                     </div>
-                  </CardContent>
-                </Card>
-                <AuditLogTimeline
-                  title="Audit Preview"
-                  entries={[
-                    {
-                      id: "audit-client",
-                      actor: "You",
-                      action: "client.user.invited",
-                      time: "Just now",
-                      status: "pending",
-                    },
-                  ]}
-                />
-              </div>
+                  ) : (
+                    <div className="overflow-x-auto rounded-lg border border-border">
+                      <Table>
+                        <TableHeader>
+                          <TableRow>
+                            <TableHead>User Name</TableHead>
+                            <TableHead>Email</TableHead>
+                            <TableHead>Assigned Role</TableHead>
+                            <TableHead>Subscription Name</TableHead>
+                            <TableHead>Seats</TableHead>
+                          </TableRow>
+                        </TableHeader>
+                        <TableBody>
+                          {clientDrafts.map((row) => (
+                            <TableRow key={row.id}>
+                              <TableCell className="font-medium">{row.fullName || "—"}</TableCell>
+                              <TableCell>{row.email || "—"}</TableCell>
+                              <TableCell>{row.role}</TableCell>
+                              <TableCell>{clientSubscription || "—"}</TableCell>
+                              <TableCell>
+                                {clientSubscriptionSeatCounts
+                                  ? `${clientSubscriptionSeatCounts.used} / ${clientSubscriptionSeatCounts.total}`
+                                  : "—"}
+                              </TableCell>
+                            </TableRow>
+                          ))}
+                        </TableBody>
+                      </Table>
+                    </div>
+                  )}
+                  {!isEditMode && !seatAvailable && clientSubscriptionId ? (
+                    <p className="text-xs text-amber-200">No available seats for this subscription.</p>
+                  ) : null}
+                </CardContent>
+              </Card>
             ) : null}
+
               </>
             ) : null}
           </div>
@@ -2237,136 +2634,46 @@ export default function GlobalUsersPage() {
               </div>
               <Button
                 onClick={async () => {
-                  // Edit mode: save changes (no invite) for internal user on last step
-                  if (isEditMode && userType === "internal" && stepIndex === steps.length - 1 && editingUser?.id) {
-                    const editUserId = typeof editingUser.id === "number" ? editingUser.id : Number(editingUser.id)
-                    if (Number.isNaN(editUserId) || editUserId <= 0) {
-                      toast.error("Invalid user")
+                  if (isLastWizardStep) {
+                    if (isEditMode && userType === "client") {
+                      await saveClientUserEdit()
                       return
                     }
-                    if (!internalEmail) {
-                      toast.error('Email is required')
+                    if (isEditMode && userType === "internal") {
+                      await saveInternalUserEdit()
                       return
                     }
-                    const roleMap: Record<string, string> = {
-                      'Trainee': 'internal_trainee',
-                      'Security Analyst': 'internal_security_analyst',
-                      'Super Admin': 'internal_super_admin',
+                    if (userType === "client") {
+                      await inviteClientUsers()
+                      return
                     }
-                    const roleInternal = roleMap[internalRole] || 'internal_security_analyst'
-                    const nameParts = (internalName || '').trim().split(/\s+/)
-                    const firstname = nameParts[0] ?? ''
-                    const lastname = (nameParts.slice(1).join(' ') || nameParts[0]) ?? ''
-                    setIsSavingEdit(true)
-                    try {
-                      const patchRes = await apiClient.patch(`/users/${editUserId}`, {
-                        firstname: firstname || (editingUser as any).firstname,
-                        lastname: lastname || (editingUser as any).lastname,
-                        email: internalEmail,
-                      })
-                      if (patchRes.error) {
-                        toast.error(patchRes.error)
-                        return
-                      }
-                      const roleRes = await apiClient.put(`/internal/users/${editUserId}/role`, { roleInternal })
-                      if (roleRes.error) {
-                        toast.error(roleRes.error)
-                        return
-                      }
-                      // Sync subscription binding: ensure one binding for selected subscription, remove others
-                      const bindingsRes = await apiClient.get<Array<{ id: string; scopeType: string; scopeId: number }>>(
-                        `/users/${editUserId}/bindings`,
-                      )
-                      const bindings = Array.isArray(bindingsRes.data) ? bindingsRes.data : []
-                      const subBindings = bindings.filter((b: { scopeType: string }) => b.scopeType === 'subscription')
-                      const targetSubId = internalSubscriptionId ? Number(internalSubscriptionId) : null
-                      for (const b of subBindings) {
-                        if (targetSubId != null && b.scopeId === targetSubId) continue
-                        await apiClient.delete(`/users/bindings/${b.id}`)
-                      }
-                      if (targetSubId != null && !subBindings.some((b: { scopeId: number }) => b.scopeId === targetSubId)) {
-                        await apiClient.post(`/users/${editUserId}/bindings`, {
-                          scopeType: 'subscription',
-                          scopeId: targetSubId,
-                        })
-                      }
-                      toast.success('User updated successfully')
-                      setIsCreateOpen(false)
-                      setEditingUser(null)
-                      resetWizard()
-                      fetchUsers()
-                      fetchSubscriptions()
-                      refetchGlobalData()
-                    } catch (err: any) {
-                      toast.error(err?.message ?? 'Failed to update user')
-                    } finally {
-                      setIsSavingEdit(false)
+                    if (userType === "internal") {
+                      await inviteInternalUsers()
+                      return
                     }
-                    return
                   }
 
-                  // If at the last step for internal users (create mode), perform the invite/create action
-                  if (userType === "internal" && stepIndex === steps.length - 1) {
-                    if (!internalEmail) {
-                      toast.error('Email is required')
+                  if (userType === "client" && stepIndex === 0) {
+                    if (isEditMode) {
+                      if (!clientFullName.trim() || !clientEmail.trim()) {
+                        toast.error("Full name and email are required")
+                        return
+                      }
+                    } else if (!validateDraftRows(clientDrafts)) {
                       return
                     }
-                    
-                    // Map role names to enum values
-                    const roleMap: Record<string, string> = {
-                      'Trainee': 'internal_trainee',
-                      'Security Analyst': 'internal_security_analyst',
-                      'Super Admin': 'internal_super_admin',
-                    }
-                    
-                    const roleInternal = roleMap[internalRole] || 'internal_security_analyst'
-                    
-                    try {
-                      const payload: { email: string; roleInternal: string; ssoOnly: boolean; subscriptionId?: number; organizationIds?: number[] } = {
-                        email: internalEmail,
-                        roleInternal,
-                        ssoOnly: internalSsoOnly,
-                      }
-                      if (internalSubscriptionId) {
-                        payload.subscriptionId = Number(internalSubscriptionId)
-                        const orgIds = selectedOrgIds.length > 0
-                          ? selectedOrgIds
-                          : subscriptionOrgs.map((o: any) => Number((o as any).org_id ?? (o as any).id))
-                        if (orgIds.length > 0) payload.organizationIds = orgIds
-                      }
-                      const response = await apiClient.post('/internal/users', payload)
-                      
-                      if (response.error) {
-                        toast.error(response.error)
-                      } else {
-                        toast.success('Internal user created and invited successfully')
-                        setIsCreateOpen(false)
-                        resetWizard()
-                        setInternalEmail("")
-                        setInternalName("")
-                        setInternalRole("Security Analyst")
-                        setInternalSsoOnly(false)
-                        setInternalSubscription("")
-                        setInternalSubscriptionId("")
-                        invalidateUsersCache()
-                        fetchUsers()
-                        fetchSubscriptions()
-                        refetchGlobalData()
-                      }
-                    } catch (err: any) {
-                      toast.error(err.message || 'Failed to create internal user')
-                    }
+                  }
+                  if (userType === "client" && stepIndex === 1 && !clientSubscriptionId) {
+                    toast.error("Please select a subscription")
                     return
                   }
-                  
-                  // Validate before proceeding to next step
-                  if (userType === "client" && stepIndex === 0) {
-                    if (!clientSubscriptionId) {
-                      toast.error('Please select a subscription')
-                      return
-                    }
-                    if (!clientEmail || !clientFullName || (!clientPhone && !(clientPhoneCountryCode && clientPhoneNumber))) {
-                      toast.error('Please fill in all required fields')
+                  if (userType === "internal" && stepIndex === 0) {
+                    if (isEditMode) {
+                      if (!internalEmail.trim()) {
+                        toast.error("Email is required")
+                        return
+                      }
+                    } else if (!validateDraftRows(internalDrafts)) {
                       return
                     }
                   }
@@ -2375,18 +2682,15 @@ export default function GlobalUsersPage() {
                   }
                 }}
                 disabled={
-                  isEditMode && userType === "internal" && stepIndex === steps.length - 1
-                    ? isSavingEdit
-                    : userType === "internal" && stepIndex === steps.length - 1
-                      ? false
-                      : stepIndex >= steps.length - 1
+                  isSavingEdit ||
+                  isBulkCreating ||
+                  (isLastWizardStep &&
+                    !isEditMode &&
+                    userType === "client" &&
+                    (!seatAvailable || !clientSubscriptionId))
                 }
               >
-                {isEditMode && userType === "internal" && stepIndex === steps.length - 1
-                  ? (isSavingEdit ? "Saving…" : "Save Changes")
-                  : userType === "internal" && stepIndex === steps.length - 1
-                    ? (internalSsoOnly ? "Invite User" : "Create User")
-                    : "Next"}
+                {primaryWizardLabel}
               </Button>
             </div>
           ) : null}
@@ -2403,29 +2707,16 @@ export default function GlobalUsersPage() {
             </DialogDescription>
           </DialogHeader>
           {viewingUser && (
-            <div className="space-y-4 py-4">
+            <div className="space-y-6 py-4">
               <div className="grid gap-4 md:grid-cols-2">
                 <div className="space-y-2">
                   <Label>Name</Label>
                   <p className="text-sm font-medium">{viewingUser.name || 'N/A'}</p>
-                  {viewingUser.position ? (
-                    <p className="text-xs text-muted-foreground">{viewingUser.position}</p>
-                  ) : null}
                 </div>
                 <div className="space-y-2">
                   <Label>Email</Label>
                   <p className="text-sm font-medium">{viewingUser.email || 'N/A'}</p>
                 </div>
-                {(viewingUser.phoneCountryCode || viewingUser.phoneNumber || viewingUser.phone) ? (
-                  <div className="space-y-2">
-                    <Label>Phone</Label>
-                    <p className="text-sm font-medium">
-                      {viewingUser.phoneCountryCode && viewingUser.phoneNumber
-                        ? `${viewingUser.phoneCountryCode} ${viewingUser.phoneNumber}`
-                        : viewingUser.phone || 'N/A'}
-                    </p>
-                  </div>
-                ) : null}
                 <div className="space-y-2">
                   <Label>Username</Label>
                   <p className="text-sm font-medium">{viewingUser.username || 'N/A'}</p>
@@ -2442,8 +2733,16 @@ export default function GlobalUsersPage() {
                 </div>
                 <div className="space-y-2">
                   <Label>Status</Label>
-                  <Badge variant={viewingUser.status === "Active" ? "default" : "secondary"}>
-                    {viewingUser.status || 'N/A'}
+                  <Badge
+                    variant={
+                      isUserStatusActive(viewingUser.status || "")
+                        ? "default"
+                        : isUserStatusInvited(viewingUser.status || "")
+                          ? "outline"
+                          : "secondary"
+                    }
+                  >
+                    {viewingUser.status || "N/A"}
                   </Badge>
                 </div>
                 <div className="space-y-2">
@@ -2453,6 +2752,15 @@ export default function GlobalUsersPage() {
                 <div className="space-y-2">
                   <Label>Subscription</Label>
                   <p className="text-sm font-medium">{getSubscriptionDisplayName(viewingUser)}</p>
+                </div>
+              </div>
+
+              <div className="rounded-lg border border-border/80 bg-muted/10 p-4">
+                <p className="mb-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                  Professional information
+                </p>
+                <div className="grid gap-4 md:grid-cols-2">
+                  <UserProfessionalInfoGrid user={viewingUser} />
                 </div>
               </div>
               {viewingUser.scopes && viewingUser.scopes.length > 0 && (
@@ -2493,6 +2801,31 @@ export default function GlobalUsersPage() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      <DeleteConfirmationModal
+        isOpen={resendInviteModalOpen}
+        onClose={() => {
+          if (resendingUserId != null) return
+          setResendInviteModalOpen(false)
+          setUserToResendInvite(null)
+          setResendInviteError(null)
+        }}
+        onConfirm={confirmResendInvitation}
+        confirmVariant="default"
+        title="Resend invitation"
+        description={
+          userToResendInvite?.email
+            ? `An invitation email will be sent to ${userToResendInvite.email}. The user can use it to complete registration and access the platform. Do you want to continue?`
+            : userToResendInvite
+              ? `An invitation email will be sent to ${userToResendInvite.name || userToResendInvite.username || "this user"}. Do you want to continue?`
+              : ""
+        }
+        itemName={userToResendInvite?.email || userToResendInvite?.name || userToResendInvite?.username}
+        isLoading={resendingUserId != null}
+        error={resendInviteError}
+        confirmLabel="Send invitation"
+        loadingLabel="Sending..."
+      />
 
       <DeleteConfirmationModal
         isOpen={disableUserModalOpen}

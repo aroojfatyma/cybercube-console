@@ -47,7 +47,12 @@ export async function GET(request: NextRequest) {
     )
   }
 
-  const searchParams = request.nextUrl.searchParams
+  const searchParams = new URLSearchParams(request.nextUrl.searchParams)
+  // CubeIntel threat landscape is global data; ignore org scope if a shared client adds it.
+  const organizationScopeParams = ["organization_id", "organizationId", "orgId", "selectedOrganizations"]
+  organizationScopeParams.forEach((param) => {
+    searchParams.delete(param)
+  })
   const cacheKey = searchParams.toString()
   const now = Date.now()
   const cached = landscapeCache.get(cacheKey)

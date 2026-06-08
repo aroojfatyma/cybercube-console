@@ -4,12 +4,17 @@ import { Button } from "@/components/ui/button"
 import { Card, CardHeader, CardTitle } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+import { SearchableFilterSelect } from "@/components/searchable-filter-select"
 import { cn } from "@/lib/utils"
 import { statusOptions } from "../utils/finding-helpers"
 
 type WorkspaceFiltersProps = {
   statusFilter: string
   onStatusFilterChange: (status: string) => void
+  tagFilter: string
+  onTagFilterChange: (tag: string) => void
+  tagOptions: string[]
+  isLoadingTagOptions?: boolean
   dateRangePreset: string
   onDateRangePresetChange: (preset: string) => void
   customDateRange: { from: string; to: string }
@@ -25,6 +30,10 @@ type WorkspaceFiltersProps = {
 export function WorkspaceFilters({
   statusFilter,
   onStatusFilterChange,
+  tagFilter,
+  onTagFilterChange,
+  tagOptions,
+  isLoadingTagOptions = false,
   dateRangePreset,
   onDateRangePresetChange,
   customDateRange,
@@ -53,6 +62,15 @@ export function WorkspaceFilters({
             ))}
           </SelectContent>
         </Select>
+        <SearchableFilterSelect
+          value={tagFilter}
+          onChange={onTagFilterChange}
+          options={tagOptions}
+          allLabel="All tags"
+          searchPlaceholder="Search tags..."
+          emptyMessage={isLoadingTagOptions ? "Loading CubeX tags..." : "No CubeX tags found."}
+          className="h-8 w-[170px]"
+        />
         <Select value={dateRangePreset} onValueChange={onDateRangePresetChange}>
           <SelectTrigger className="h-8 w-[150px]">
             <SelectValue placeholder="Date range" />

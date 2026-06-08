@@ -14,6 +14,10 @@ export interface NewsFeedItem {
   image?: string
   source: string
   guid?: string
+  aiTags?: Record<string, unknown>
+  aiTaggingStatus?: string
+  aiModel?: string
+  aiTaggedAt?: string
 }
 
 export interface NewsFeedBody {

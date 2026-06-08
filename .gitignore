@@ -77,5 +77,5 @@ samples/
 # Internal/design docs (local only, never push)
 docs-internal/
 
-# Local database migration scratch files
+# Local-only DB migrations (never push)
 lib/db/local-migrations/

@@ -2,7 +2,7 @@
 
 import { Skeleton } from '@/components/ui/skeleton'
 
-/** Main Vendor Risk dashboard while GET /tprm/dashboard + /tprm/vendors load. */
+/** Main Vendor Risk dashboard while GET /tprm/vendor-dashboard + /tprm/vendors load. */
 export function VendorRiskDashboardSkeleton() {
   return (
     <div className="space-y-8" aria-busy="true" aria-label="Loading vendor risk data">

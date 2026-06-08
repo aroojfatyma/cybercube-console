@@ -22,6 +22,8 @@ import { Textarea } from "@/components/ui/textarea"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { useToast } from "@/components/ui/use-toast"
 import { SearchableOrganizationSelect } from "@/components/searchable-organization-select"
+import { SearchableFilterSelect } from "@/components/searchable-filter-select"
+import { StringMultiSelect } from "@/components/ui/string-multi-select"
 import {
   Select,
   SelectContent,
@@ -39,13 +41,17 @@ import { getIncidentTypeDescription } from "@/lib/incident-type-descriptions"
 import { apiClient } from "@/lib/api-client"
 import { extractArrayData } from "@/lib/api-utils"
 import { matchesSelectedOrganization } from "@/lib/cubex-org-ids"
-import { isCreditLimitError, isOrgSubscriptionCreditError } from "@/lib/credit-constants"
+import { formatCreditErrorMessage, isCreditLimitError, isOrgSubscriptionCreditError } from "@/lib/credit-constants"
+import { notifyCreditError, showCreditErrorToast } from "@/lib/credit-error-toast"
+import { isInternalStaffUserType } from "@/lib/internal-credit-billing"
+import { useOrgScopedCredits } from "@/hooks/use-org-scoped-credits"
+import { creditDisplayRemaining } from "@/lib/me-subscription-credits"
 import {
   formatPlatformSourceLabel,
   getPlatformSourceTheme,
   normalizePlatformSource,
 } from "@/lib/platform-source"
-import { getAuthToken } from "@/lib/utils"
+import { fetchWithAuth, getAuthToken } from "@/lib/utils"
 import { useAppSelector } from "@/store/hooks"
 import {
   enablePreAuthorizationRules,
@@ -115,6 +121,7 @@ import {
   Search,
   SlidersHorizontal,
   Link2,
+  ShieldX,
   X,
 } from "lucide-react"
 
@@ -132,6 +139,7 @@ type BulkAction =
   | "changeStatus"
   | "changeSeverity"
   | "requestTakedown"
+  | "takedownMonitor"
   | "delete"
 
 type CaptureScreenshotResponse = {
@@ -143,9 +151,68 @@ type CaptureScreenshotResponse = {
   raw?: unknown
 }
 
+type IncidentDetailResponse = {
+  mttr?: unknown
+}
+
 type OrganizationOption = {
   id: string
   name: string
+}
+
+type TagInventoryItem = {
+  id: string | number
+  name: string
+  description?: string | null
+  platform?: string
+  status?: string
+  color?: string | null
+}
+
+type BulkTagRowResult = {
+  entityId: string
+  entityType: "incident" | "asset"
+  status: "updated" | "skipped" | "failed"
+  reason?: string
+  tagsBefore?: string[]
+  tagsAfter?: string[]
+}
+
+type BulkTagResponse = {
+  updated: number
+  skipped: number
+  failed: number
+  message: string
+  results: BulkTagRowResult[]
+}
+
+type TakedownMonitorRunResponse = {
+  checked?: number
+  completed?: number
+  unchanged?: number
+  failed?: number
+  results?: Array<{
+    incidentId?: string
+    url?: string
+    platform?: string | null
+    matched?: boolean
+    matchedSignal?: string | null
+    oldStatus?: string | null
+    newStatus?: string | null
+    checkedAt?: string
+    error?: string | null
+  }>
+}
+type TagBulkOperation = "add" | "remove" | "set"
+
+function normalizeTagList(tags: string[] | undefined | null): string[] {
+  return Array.from(
+    new Set(
+      (tags || [])
+        .map((tag) => String(tag || "").trim())
+        .filter((tag) => tag.length > 0),
+    ),
+  )
 }
 
 // Types are now imported from useThreats hook
@@ -205,6 +272,16 @@ const severityFilterTagStyles: Record<string, string> = {
   Low: "border-transparent bg-[#374151] text-white",
 }
 
+const FALLBACK_TAG_COLORS = [
+  "#f43f5e",
+  "#3b82f6",
+  "#10b981",
+  "#f59e0b",
+  "#8b5cf6",
+  "#06b6d4",
+  "#22c55e",
+]
+
 function StatusChip({ status, className = "" }: { status: string; className?: string }) {
   const Icon = statusIcons[status]
   const chipClass = statusChipStyles[status] ?? "border-border bg-muted/30 text-foreground"
@@ -262,6 +339,17 @@ function threatStatusToApiFormat(status: string): string {
   return map[normalized] ?? status
 }
 
+function hubIncidentThreatStatusIsWorkInProgress(displayStatus: string | undefined | null): boolean {
+  if (displayStatus == null || !String(displayStatus).trim()) return false
+  return threatStatusToApiFormat(String(displayStatus)).trim().toLowerCase() === "work in progress"
+}
+
+function hubIncidentThreatStatusIsTakedownMonitorEligible(displayStatus: string | undefined | null): boolean {
+  if (displayStatus == null || !String(displayStatus).trim()) return false
+  const normalized = threatStatusToApiFormat(String(displayStatus)).trim().toLowerCase()
+  return normalized === "work in progress" || normalized === "awaiting feedback"
+}
+
 function severityToApiFormat(severity: string): string {
   const normalized = severity.trim().toLowerCase()
   const map: Record<string, string> = {
@@ -284,26 +372,78 @@ function formatIncidentType(value: string | null | undefined): string {
 
 function PlatformSourceBadge({
   platformSource,
+  platformSourceLabel,
+  platformSourceIconUrl,
   showLabel = false,
 }: {
   platformSource: string | null | undefined
+  platformSourceLabel?: string | null
+  platformSourceIconUrl?: string | null
   showLabel?: boolean
 }) {
   const normalized = normalizePlatformSource(platformSource)
   const theme = getPlatformSourceTheme(normalized)
+  const [hasIconLoadError, setHasIconLoadError] = useState(false)
+  const displayLabel =
+    typeof platformSourceLabel === "string" && platformSourceLabel.trim().length > 0
+      ? platformSourceLabel.trim()
+      : formatPlatformSourceLabel(platformSource)
+  const iconUrl =
+    typeof platformSourceIconUrl === "string" && platformSourceIconUrl.trim().length > 0
+      ? platformSourceIconUrl.trim()
+      : ""
+  const showBackendIcon = iconUrl.length > 0 && !hasIconLoadError
 
   return (
     <span
-      title={theme.label}
-      aria-label={`Platform source: ${theme.label}`}
+      title={displayLabel}
+      aria-label={`Platform source: ${displayLabel}`}
       className={`inline-flex items-center gap-1.5 rounded-full border px-2 py-1 text-[11px] font-semibold ${theme.className}`}
     >
-      <span className="flex h-5 w-5 items-center justify-center rounded-full bg-background/70 text-[10px] font-bold uppercase">
-        {normalized === "unknown" ? <Link2 className="h-3 w-3" /> : theme.shortLabel}
+      <span className="flex h-5 w-5 items-center justify-center rounded-full bg-white text-[10px] font-bold uppercase">
+        {showBackendIcon ? (
+          <img
+            src={iconUrl}
+            alt=""
+            className="h-3.5 w-3.5 object-contain"
+            loading="lazy"
+            onError={() => setHasIconLoadError(true)}
+          />
+        ) : normalized === "unknown" || normalized === "website" ? (
+          <Link2 className="h-3 w-3" />
+        ) : (
+          theme.shortLabel
+        )}
       </span>
-      {showLabel && <span>{theme.label}</span>}
+      {showLabel && <span>{displayLabel}</span>}
     </span>
   )
+}
+
+function getPlatformSourceDisplayLabel(
+  platformSource: string | null | undefined,
+  platformSourceLabel?: string | null,
+): string {
+  if (typeof platformSourceLabel === "string" && platformSourceLabel.trim().length > 0) {
+    return platformSourceLabel.trim()
+  }
+  return formatPlatformSourceLabel(platformSource)
+}
+
+function formatMttrValue(value: unknown): string {
+  if (value == null) return "-"
+  const normalized = String(value).trim()
+  return normalized.length > 0 ? normalized : "-"
+}
+
+function getExternalThreatHref(value: string | null | undefined): string {
+  const trimmed = String(value || "").trim()
+  if (!trimmed) return "#"
+  if (/^[a-z][a-z0-9+.-]*:/i.test(trimmed)) return trimmed
+  if (trimmed.startsWith("//")) return `https:${trimmed}`
+  if (trimmed.startsWith("/")) return trimmed
+  if (trimmed.includes("@") && !trimmed.includes("/")) return `mailto:${trimmed}`
+  return `https://${trimmed}`
 }
 
 type PreAuthorizationRule = {
@@ -337,6 +477,7 @@ function detectionSourceToApiReportedBy(value: string): string {
 /** Fixed severity list so filter and action menus always show all 4 options. */
 const SEVERITY_OPTIONS = ["Critical", "High", "Medium", "Low"] as const
 const DASHBOARD_STATUSES = ["Awaiting Feedback"] as const
+const TAKEDOWN_MONITOR_RESOLVED_TAG = "resolved_by_takedown_monitor"
 const BULK_CHANGE_STATUS_OPTIONS = [
   "Awaiting Feedback",
   "Takedown Completed",
@@ -417,6 +558,12 @@ const timelineStyles: Record<string, TimelineStyle> = {
     ring: "bg-sky-500",
     label: "Status",
   },
+  takedownMonitor: {
+    icon: <ShieldCheck className="h-4 w-4 text-white" />,
+    badge: "bg-violet-500/20 text-violet-800 dark:bg-violet-500/15 dark:text-violet-300",
+    ring: "bg-violet-500",
+    label: "Status",
+  },
   action: {
     icon: <ShieldAlert className="h-4 w-4 text-white" />,
     badge: "bg-amber-500/20 text-amber-800 dark:bg-amber-500/15 dark:text-amber-300",
@@ -494,6 +641,29 @@ function getTimelineStyleForLog(log: {
     return timelineStyles.severityMedium
   }
   return timelineStyles[eventType] ?? timelineStyles.status
+}
+
+function incidentWasResolvedByTakedownMonitor(incident: Incident): boolean {
+  const tags = incident.tags || []
+  const hasMonitorTag = tags.some((tag) => String(tag).trim().toLowerCase() === TAKEDOWN_MONITOR_RESOLVED_TAG)
+  return hasMonitorTag && threatStatusToApiFormat(incident.status).trim().toLowerCase() === "takedown completed"
+}
+
+function isTakedownMonitorStatusLog(log: {
+  changeDescription?: string
+  fieldName?: string
+  newValue?: string | number | null
+}): boolean {
+  const description = String(log.changeDescription ?? "").toLowerCase()
+  const fieldName = String(log.fieldName ?? "").toLowerCase()
+  const newValue = String(log.newValue ?? "").toLowerCase()
+  const isStatusLog =
+    fieldName.includes("status") ||
+    fieldName.includes("threatstatus") ||
+    description.includes("status changed") ||
+    description.includes("threat status")
+
+  return isStatusLog && (newValue.includes("takedown completed") || description.includes("takedown completed"))
 }
 
 export default function ThreatsHubPage() {
@@ -590,11 +760,12 @@ export default function ThreatsHubPage() {
           },
     [allOrgQueryParams, isAllOrganizationsMode],
   )
-  const { incidents: incidentRows, isLoading, error, refetch } = useThreats(threatHookOptions)
+  const { incidents: incidentRows, isLoading, error, refetch, applyLocalTagOverrides } = useThreats(threatHookOptions)
   const [isSidePanelOpen, setIsSidePanelOpen] = useState(false)
   const [activeSidePanelTab, setActiveSidePanelTab] = useState("details")
   const [activeScreenshot, setActiveScreenshot] = useState("")
   const [isDescriptionExpanded, setIsDescriptionExpanded] = useState(false)
+  const [isTagsExpanded, setIsTagsExpanded] = useState(false)
   const [viewMode, setViewMode] = useState<ViewMode>("cards")
   const [visibleColumns, setVisibleColumns] = useState<Record<ColumnKey, boolean>>({
     platform: true,
@@ -614,8 +785,10 @@ export default function ThreatsHubPage() {
   const [isBulkActionSubmitting, setIsBulkActionSubmitting] = useState(false)
   const [bulkActionFormError, setBulkActionFormError] = useState<string | null>(null)
   const [bulkTags, setBulkTags] = useState<string[]>([])
-  const [availableTags, setAvailableTags] = useState<string[]>(["Brand Abuse", "Phishing", "VVIP", "Urgent"])
-  const [newTagInput, setNewTagInput] = useState("")
+  const [bulkTagsToRemove, setBulkTagsToRemove] = useState<string[]>([])
+  const [tagFilter, setTagFilter] = useState("all")
+  const [tagInventory, setTagInventory] = useState<TagInventoryItem[]>([])
+  const [isLoadingTagInventory, setIsLoadingTagInventory] = useState(false)
   const [bulkAttachmentUrl, setBulkAttachmentUrl] = useState("")
   const [bulkAttachmentFile, setBulkAttachmentFile] = useState<File | null>(null)
   const [bulkScreenshotUrl, setBulkScreenshotUrl] = useState("")
@@ -632,6 +805,8 @@ export default function ThreatsHubPage() {
   const [isRequestingTakedown, setIsRequestingTakedown] = useState(false)
   const [bulkTakedownError, setBulkTakedownError] = useState<string | null>(null)
   const [isBulkRequestingTakedown, setIsBulkRequestingTakedown] = useState(false)
+  const [takedownMonitorError, setTakedownMonitorError] = useState<string | null>(null)
+  const [isRunningTakedownMonitor, setIsRunningTakedownMonitor] = useState(false)
   const [sidePanelStatusLoading, setSidePanelStatusLoading] = useState<'close' | 'reopen' | null>(null)
   const [removingScreenshot, setRemovingScreenshot] = useState(false)
   const [removingAttachment, setRemovingAttachment] = useState(false)
@@ -650,8 +825,11 @@ export default function ThreatsHubPage() {
   const [editNoteText, setEditNoteText] = useState("")
   const [deletingNoteId, setDeletingNoteId] = useState<number | null>(null)
   const [isUpdatingNote, setIsUpdatingNote] = useState(false)
+  const [targetCommentId, setTargetCommentId] = useState<string | null>(null)
+  const [highlightedCommentId, setHighlightedCommentId] = useState<string | null>(null)
   const [changeLogs, setChangeLogs] = useState<any[]>([])
   const [isLoadingChangeLogs, setIsLoadingChangeLogs] = useState(false)
+  const [incidentMttrById, setIncidentMttrById] = useState<Record<string, string>>({})
   const commentsEndRef = useRef<HTMLDivElement | null>(null)
   const currentUser = useAppSelector((state) => state.auth?.user ?? null)
   const [profileUserType, setProfileUserType] = useState<string | null>(null)
@@ -680,7 +858,7 @@ export default function ThreatsHubPage() {
     })
     return () => { cancelled = true }
   }, [])
-  const isInternalUser = profileUserType != null && String(profileUserType).toLowerCase() === "internal"
+  const isInternalUser = isInternalStaffUserType(profileUserType)
   const canEditPreAuthRules = true
   const canEditIncident = isInternalUser
   const canChangeStatusOrSeverity = isInternalUser
@@ -703,6 +881,8 @@ export default function ThreatsHubPage() {
     summary: "",
     url: "",
     platformSource: "unknown",
+    platformSourceLabel: "Website",
+    platformSourceIconUrl: undefined,
     organizationId: "",
     organizationName: "",
     severity: "Low",
@@ -710,6 +890,7 @@ export default function ThreatsHubPage() {
     type: "",
     tags: [],
     source: "",
+    mttr: "-",
     added: new Date().toISOString(),
     modified: new Date().toISOString(),
     screenshots: ["/placeholder.jpg"],
@@ -727,6 +908,7 @@ export default function ThreatsHubPage() {
     },
     [activeIncidentId, incidentRows],
   )
+  const selectedIncidentMttr = incidentMttrById[selectedIncident.id] ?? selectedIncident.mttr ?? "-"
 
   const organizationOptions = useMemo<OrganizationOption[]>(() => {
     const map = new Map<string, OrganizationOption>()
@@ -762,6 +944,83 @@ export default function ThreatsHubPage() {
     [organizationNameById, organizations, selectedOrganizations],
   )
 
+  const fetchCubexTagInventory = useCallback(async () => {
+    setIsLoadingTagInventory(true)
+    try {
+      const response = await apiClient.get<TagInventoryItem[]>("/tag-inventory/platform/CUBEX", undefined, true)
+      if (response.error) {
+        setTagInventory([])
+        return
+      }
+      setTagInventory(extractArrayData(response))
+    } catch {
+      setTagInventory([])
+    } finally {
+      setIsLoadingTagInventory(false)
+    }
+  }, [])
+
+  useEffect(() => {
+    void fetchCubexTagInventory()
+  }, [fetchCubexTagInventory])
+
+  const tagColorByName = useMemo(() => {
+    const map = new Map<string, string>()
+    tagInventory.forEach((tag, index) => {
+      const normalizedName = (tag.name || "").trim()
+      if (!normalizedName) return
+      map.set(normalizedName, tag.color || FALLBACK_TAG_COLORS[index % FALLBACK_TAG_COLORS.length])
+    })
+    return map
+  }, [tagInventory])
+
+  const tagDescriptionByName = useMemo(() => {
+    const map = new Map<string, string>()
+    tagInventory.forEach((tag) => {
+      const normalizedName = (tag.name || "").trim().toLowerCase()
+      const description = (tag.description || "").trim()
+      if (!normalizedName || !description) return
+      map.set(normalizedName, description)
+    })
+    return map
+  }, [tagInventory])
+
+  const inventoryTagOptions = useMemo(
+    () =>
+      Array.from(
+        new Set(
+          tagInventory
+            .map((tag) => (tag.name || "").trim())
+            .filter((name) => name.length > 0),
+        ),
+      ),
+    [tagInventory],
+  )
+
+  const incidentTagOptions = useMemo(
+    () =>
+      Array.from(
+        new Set(
+          incidentRows.flatMap((incident) =>
+            (incident.tags || []).map((tag) => (tag || "").trim()).filter((tag) => tag.length > 0),
+          ),
+        ),
+      ),
+    [incidentRows],
+  )
+
+  const combinedTagOptions = useMemo(() => {
+    const inventorySet = new Set(inventoryTagOptions)
+    const orgScopedTags = incidentTagOptions.filter((tag) => inventorySet.has(tag))
+
+    // Keep currently selected tag visible even if data changed after selection.
+    if (tagFilter !== "all" && !orgScopedTags.includes(tagFilter)) {
+      orgScopedTags.push(tagFilter)
+    }
+
+    return Array.from(new Set(orgScopedTags)).sort((a, b) => a.localeCompare(b))
+  }, [incidentTagOptions, inventoryTagOptions, tagFilter])
+
   /** Org to show in Pre-Auth: current selection, or first selected when multiple are selected. */
   const effectivePreAuthOrgId = useMemo(() => {
     if (selectedOrganizations.length > 0) {
@@ -774,6 +1033,17 @@ export default function ThreatsHubPage() {
     if (selectedOrganizationId) return selectedOrganizationId
     return organizationOptions[0]?.id ?? ""
   }, [selectedOrganizations, selectedOrganizationId, organizationOptions, organizations])
+
+  const takedownCredits = useOrgScopedCredits({
+    isInternalUser,
+    enabled: profileUserType != null,
+    selectedOrganizations,
+    organizations,
+    creditType: "takedown",
+    platform: "DRP",
+  })
+
+  const hubTakedownCreditsRemaining = creditDisplayRemaining(takedownCredits.creditSummary)
 
   const stats = useMemo(
     () => ({
@@ -969,6 +1239,16 @@ export default function ThreatsHubPage() {
     return ["all", ...Array.from(unique)]
   }, [incidentRows, platformFilter])
 
+  const platformLabelBySource = useMemo(() => {
+    return incidentRows.reduce<Record<string, string>>((acc, incident) => {
+      const normalized = normalizePlatformSource(incident.platformSource)
+      if (!acc[normalized]) {
+        acc[normalized] = getPlatformSourceDisplayLabel(incident.platformSource, incident.platformSourceLabel)
+      }
+      return acc
+    }, {})
+  }, [incidentRows])
+
   const hasClientOnlyAllOrganizationsFilter =
     isAllOrganizationsMode &&
     (
@@ -976,6 +1256,8 @@ export default function ThreatsHubPage() {
       (debouncedAllOrgSearchQuery.length > 0 && allOrgSearchLooksLikeId) ||
       (sourceFilter !== "all" && !supportsServerSourceFilter)
     )
+
+  const isBackendFilteredAllOrganizationsMode = isAllOrganizationsMode && isInternalUser
 
   const filteredIncidents = useMemo(() => {
     const normalizedQuery = debouncedGlobalSearchQuery.trim().toLowerCase()
@@ -1016,7 +1298,7 @@ export default function ThreatsHubPage() {
       const matchesQuery =
         !normalizedQuery ||
         (
-          isAllOrganizationsMode && !allOrgSearchLooksLikeId
+          isBackendFilteredAllOrganizationsMode && !allOrgSearchLooksLikeId
             ? true
             : (
                 (incident.url && incident.url.toLowerCase().includes(normalizedQuery)) ||
@@ -1025,21 +1307,24 @@ export default function ThreatsHubPage() {
                 (incident.title && incident.title.toLowerCase().includes(normalizedQuery))
               )
         )
-      const matchesStatus = isAllOrganizationsMode || statusFilter === "all" || incident.status === statusFilter
-      const matchesSeverity = isAllOrganizationsMode || severityFilter === "all" || incident.severity === severityFilter
+      const matchesStatus =
+        isBackendFilteredAllOrganizationsMode || statusFilter === "all" || incident.status === statusFilter
+      const matchesSeverity =
+        isBackendFilteredAllOrganizationsMode || severityFilter === "all" || incident.severity === severityFilter
       const matchesType = typeFilter === "all" || incident.type === typeFilter
       const matchesSource =
-        isAllOrganizationsMode && supportsServerSourceFilter
+        isBackendFilteredAllOrganizationsMode && supportsServerSourceFilter
           ? true
           : sourceFilter === "all" || incident.source === sourceFilter
       const matchesPlatform =
         platformFilter === "all" || normalizePlatformSource(incident.platformSource) === platformFilter
+      const matchesTag = tagFilter === "all" || (incident.tags || []).some((tag) => tag === tagFilter)
       const matchesOrganization =
         selectedOrganizations.length === 0 ||
         selectedOrgIds.includes(incident.organizationId) ||
         selectedOrganizationNames.includes(incident.organizationName)
       const matchesDate =
-        isAllOrganizationsMode
+        isBackendFilteredAllOrganizationsMode
           ? true
           : dateFilterMode === "custom"
           ? hasValidIncidentDate &&
@@ -1056,6 +1341,7 @@ export default function ThreatsHubPage() {
         matchesType &&
         matchesSource &&
         matchesPlatform &&
+        matchesTag &&
         matchesOrganization &&
         matchesDate
       )
@@ -1070,6 +1356,7 @@ export default function ThreatsHubPage() {
     typeFilter,
     sourceFilter,
     platformFilter,
+    tagFilter,
     dateFilterMode,
     customStartDate,
     customEndDate,
@@ -1077,7 +1364,7 @@ export default function ThreatsHubPage() {
     selectedOrganizations,
     selectedOrganizationNames,
     allOrgSearchLooksLikeId,
-    isAllOrganizationsMode,
+    isBackendFilteredAllOrganizationsMode,
     supportsServerSourceFilter,
   ])
 
@@ -1126,6 +1413,7 @@ export default function ThreatsHubPage() {
     typeFilter,
     sourceFilter,
     platformFilter,
+    tagFilter,
     dateFilterMode,
     customStartDate,
     customEndDate,
@@ -1177,11 +1465,70 @@ export default function ThreatsHubPage() {
     [paginatedIncidents],
   )
 
+  const hasActiveFilters = useMemo(
+    () =>
+      statusFilter !== "all" ||
+      severityFilter !== "all" ||
+      typeFilter !== "all" ||
+      sourceFilter !== "all" ||
+      platformFilter !== "all" ||
+      tagFilter !== "all" ||
+      dateFilterMode !== "last365" ||
+      customStartDate.trim().length > 0 ||
+      customEndDate.trim().length > 0 ||
+      globalSearchQuery.trim().length > 0,
+    [
+      statusFilter,
+      severityFilter,
+      typeFilter,
+      sourceFilter,
+      platformFilter,
+      tagFilter,
+      dateFilterMode,
+      customStartDate,
+      customEndDate,
+      globalSearchQuery,
+    ],
+  )
+
+  const resetAllFilters = useCallback(() => {
+    setStatusFilter("all")
+    setSeverityFilter("all")
+    setTypeFilter("all")
+    setSourceFilter("all")
+    setPlatformFilter("all")
+    setTagFilter("all")
+    setDateFilterMode("last365")
+    setCustomStartDate("")
+    setCustomEndDate("")
+    setGlobalSearchQuery("")
+    setCurrentPage(1)
+  }, [])
+
   const allPageSelected =
     pageIncidentIds.length > 0 &&
     pageIncidentIds.every((id) => selectedIncidentIds.includes(id))
   const somePageSelected = pageIncidentIds.some((id) => selectedIncidentIds.includes(id))
   const headerCheckboxState = allPageSelected ? true : somePageSelected ? "indeterminate" : false
+
+  const selectedBulkIncidents = useMemo(
+    () =>
+      selectedIncidentIds
+        .map((id) => incidentRows.find((incident) => incident.id === id))
+        .filter((incident): incident is Incident => Boolean(incident)),
+    [selectedIncidentIds, incidentRows],
+  )
+
+  const selectedAssignedTags = useMemo(() => {
+    const tags = new Set<string>()
+    selectedBulkIncidents.forEach((incident) => {
+      ;(incident.tags || []).forEach((tag) => {
+        const normalizedTag = String(tag || "").trim()
+        if (normalizedTag) tags.add(normalizedTag)
+      })
+    })
+    return Array.from(tags).sort((a, b) => a.localeCompare(b))
+  }, [selectedBulkIncidents])
 
   const hasAnySelectedClosed = useMemo(
     () =>
@@ -1200,6 +1547,37 @@ export default function ThreatsHubPage() {
       }),
     [selectedIncidentIds, incidentRows],
   )
+
+  const selectedTakedownMonitorEligibleIncidentIds = useMemo(
+    () =>
+      selectedBulkIncidents
+        .filter((incident) => hubIncidentThreatStatusIsTakedownMonitorEligible(incident.status))
+        .map((incident) => incident.id),
+    [selectedBulkIncidents],
+  )
+
+  const hasAnySelectedTakedownMonitorIneligible = useMemo(
+    () =>
+      selectedBulkIncidents.some(
+        (incident) => !hubIncidentThreatStatusIsTakedownMonitorEligible(incident.status),
+      ),
+    [selectedBulkIncidents],
+  )
+
+  const takedownMonitorDisabledReason = useMemo(() => {
+    if (selectedIncidentIds.length === 0) return "Select at least one incident."
+    if (hasAnySelectedTakedownMonitorIneligible) {
+      return "Takedown Monitor only supports Work In Progress and Awaiting Feedback incidents."
+    }
+    if (selectedTakedownMonitorEligibleIncidentIds.length === 0) {
+      return "No selected incidents are eligible for Takedown Monitor."
+    }
+    return null
+  }, [
+    hasAnySelectedTakedownMonitorIneligible,
+    selectedIncidentIds.length,
+    selectedTakedownMonitorEligibleIncidentIds.length,
+  ])
 
   const selectedClosedIncidentIds = useMemo(
     () =>
@@ -1231,7 +1609,15 @@ export default function ThreatsHubPage() {
   useEffect(() => {
     setActiveScreenshot(selectedIncident.screenshots[0])
     setIsDescriptionExpanded(false)
+    setIsTagsExpanded(false)
   }, [selectedIncident])
+
+  useEffect(() => {
+    if (activeBulkAction !== "bulkTag") return
+    setBulkTagsToRemove((prev) =>
+      prev.filter((tag) => selectedAssignedTags.some((assignedTag) => assignedTag.toLowerCase() === tag.toLowerCase())),
+    )
+  }, [activeBulkAction, selectedAssignedTags])
 
   // Escape key closes screenshot zoom modal (same as adversary-claims)
   useEffect(() => {
@@ -1250,6 +1636,7 @@ export default function ThreatsHubPage() {
   }, [selectedIncident, activeSidePanelTab, isSidePanelOpen])
 
   const hasAppliedQuery = useRef(false)
+  const lastHandledNotificationTarget = useRef("")
 
   useEffect(() => {
     if (hasAppliedQuery.current) return
@@ -1261,7 +1648,6 @@ export default function ThreatsHubPage() {
     const statusParam = searchParams.get("status")
     const categoryParam = searchParams.get("category")
     const severityParam = searchParams.get("severity")
-    const incidentIdParam = searchParams.get("incidentId")
     const findingIdParam = searchParams.get("findingId")
     const qParam = searchParams.get("q")
 
@@ -1296,21 +1682,57 @@ export default function ThreatsHubPage() {
       setGlobalSearchQuery(findingIdParam)
     }
 
-    if (incidentIdParam) {
-      const normalized = incidentIdParam.toLowerCase().startsWith("inc-")
-        ? incidentIdParam.slice(4)
-        : incidentIdParam
-      const match = incidentRows.find((incident) => incident.id === normalized)
-      if (match) {
-        setActiveIncidentId(match.id)
-        setIsSidePanelOpen(true)
-        setActiveSidePanelTab("details")
-      } else {
-        setGlobalSearchQuery(incidentIdParam)
+    hasAppliedQuery.current = true
+  }, [incidentRows, searchParams, setSelectedOrganizations])
+
+  useEffect(() => {
+    if (!searchParams) return
+
+    const incidentIdParam = searchParams.get("incidentId")
+    if (!incidentIdParam) return
+
+    const tabParam = searchParams.get("tab")
+    const commentIdParam = searchParams.get("commentId") ?? searchParams.get("noteId")
+    const orgIdsParam = searchParams.get("orgIds")
+    const normalized = incidentIdParam.toLowerCase().startsWith("inc-")
+      ? incidentIdParam.slice(4)
+      : incidentIdParam
+    const targetTab = tabParam === "comments" || Boolean(commentIdParam) ? "comments" : "details"
+    const shouldOpenPanel = targetTab === "comments"
+    const targetKey = `${normalized}|${targetTab}|${commentIdParam ?? ""}|${orgIdsParam ?? ""}`
+
+    if (lastHandledNotificationTarget.current === targetKey) return
+
+    if (orgIdsParam) {
+      const parsedOrgIds = orgIdsParam
+        .split(",")
+        .map((id) => Number(id.trim()))
+        .filter((id) => Number.isFinite(id))
+      if (parsedOrgIds.length > 0) {
+        setSelectedOrganizations(parsedOrgIds)
       }
     }
 
-    hasAppliedQuery.current = true
+    // Notification deep-links should focus the target incident, not the user's previous filters.
+    setStatusFilter("all")
+    setSeverityFilter("all")
+    setTypeFilter("all")
+    setSourceFilter("all")
+    setPlatformFilter("all")
+    setDateFilterMode("last365")
+    setCustomStartDate("")
+    setCustomEndDate("")
+    setCurrentPage(1)
+    setGlobalSearchQuery(incidentIdParam)
+
+    const match = incidentRows.find((incident) => incident.id === normalized)
+    if (!match) return
+
+    setActiveIncidentId(match.id)
+    setIsSidePanelOpen(shouldOpenPanel)
+    setActiveSidePanelTab(targetTab)
+    setTargetCommentId(commentIdParam)
+    lastHandledNotificationTarget.current = targetKey
   }, [incidentRows, searchParams, setSelectedOrganizations])
 
   const openIncident = (incidentId: string, defaultTab = "details") => {
@@ -1334,64 +1756,23 @@ export default function ThreatsHubPage() {
     setIsRequestingTakedown(true)
     setTakedownRequestError(null)
     try {
-      // Enforce takedown credits: internal users → org’s DRP subscription; client users → bound subscriptions
-      let takedownBalance: number | null = null
       if (isInternalUser) {
-        const inc = incidentRows.find((i) => i.id === incidentId)
-        const orgRaw = inc?.organizationId
-        const orgNum =
-          typeof orgRaw === "number" && orgRaw > 0
-            ? orgRaw
-            : typeof orgRaw === "string" && /^\d+$/.test(orgRaw.trim())
-              ? parseInt(orgRaw.trim(), 10)
-              : null
-        if (orgNum == null) {
-          const message =
-            "This incident has no numeric organization id; takedown credits cannot be checked for the organization’s subscription."
-          setTakedownRequestError(message)
-          toast({
-            title: "Cannot check takedown credits",
-            description: message,
-            variant: "destructive",
-          })
+        const billingOrg = await takedownCredits.ensureBillingOrg()
+        if (billingOrg == null) {
           setIsRequestingTakedown(false)
           return
         }
-        const balRes = await apiClient.get<Array<{ creditType?: string; balance?: number; remaining?: number }>>(
-          `/subscriptions/organizations/${orgNum}/credits/balances?platform=DRP`,
-        )
-        const balances = Array.isArray((balRes as { data?: unknown }).data)
-          ? (balRes as { data: Array<{ creditType?: string; balance?: number; remaining?: number }> }).data
-          : []
-        const takedown = balances.find((b) => (b.creditType ?? "").toLowerCase() === "takedown")
-        if (takedown != null) {
-          const rem = takedown.remaining ?? takedown.balance
-          takedownBalance = typeof rem === "number" ? rem : 0
-        }
-      } else {
-        const subRes = await apiClient.get<Array<{ id?: number | string }>>("/auth/me/subscriptions")
-        const subList = Array.isArray((subRes as { data?: unknown }).data)
-          ? (subRes as { data: Array<{ id?: number | string }> }).data
-          : []
-        for (const sub of subList) {
-          const subId = sub.id != null ? String(sub.id) : null
-          if (!subId) continue
-          const balRes = await apiClient.get<Array<{ creditType?: string; balance?: number; remaining?: number }>>(
-            `/subscriptions/${subId}/credits/balances`,
-          )
-          const balances = Array.isArray((balRes as { data?: unknown }).data)
-            ? (balRes as { data: Array<{ creditType?: string; balance?: number; remaining?: number }> }).data
-            : []
-          const takedown = balances.find((b) => (b.creditType ?? "").toLowerCase() === "takedown")
-          if (takedown != null) {
-            const rem = takedown.remaining ?? takedown.balance
-            takedownBalance = typeof rem === "number" ? rem : 0
-            break
-          }
+        const billingSub = await takedownCredits.ensureBillingSubscription()
+        if (billingSub == null && takedownCredits.needsSubscriptionPick) {
+          setIsRequestingTakedown(false)
+          return
         }
       }
+      const takedownBalance = await takedownCredits.getRemainingForPrecheck()
       if (takedownBalance !== null && takedownBalance <= 0) {
-        const message = "No takedown credits remaining for this subscription. Contact your administrator to request more."
+        const message = isInternalUser
+          ? "No takedown credits remaining for this organization’s subscription. Contact your administrator to request more."
+          : "No takedown credits remaining for this subscription. Contact your administrator to request more."
         setTakedownRequestError(message)
         toast({
           title: "No takedown credits",
@@ -1405,26 +1786,32 @@ export default function ThreatsHubPage() {
       const response = await apiClient.patch(
         `/organizations/threat/${encodeURIComponent(incidentId)}`,
         { threatStatus: "work in progress" },
-        undefined,
+        takedownCredits.getCreditRequestInit(),
         true,
       )
 
       if (response.error) {
         const errMsg = response.error || "Failed to request takedown"
         const isCreditLimit = isCreditLimitError(errMsg)
-        const isOrgSub = isOrgSubscriptionCreditError(errMsg)
         const message = isCreditLimit
           ? "No takedown credits remaining for this organization’s subscription. Contact your administrator to request more."
-          : errMsg
+          : isOrgSubscriptionCreditError(errMsg)
+            ? formatCreditErrorMessage(errMsg, {
+                organizationName: takedownCredits.billingOrgDisplayName,
+              })
+            : errMsg
         setTakedownRequestError(message)
-        toast({
-          title: isCreditLimit ? "No takedown credits" : isOrgSub ? "Subscription billing" : "Error",
-          description: message,
-          variant: "destructive",
-        })
+        if (notifyCreditError(errMsg, { organizationName: takedownCredits.billingOrgDisplayName })) {
+          /* toast shown (≥3s) */
+        } else {
+          showCreditErrorToast(errMsg, { title: "Error" })
+        }
         setIsRequestingTakedown(false)
         return
       }
+
+      takedownCredits.applyConsumption(1, takedownBalance)
+      void takedownCredits.reloadCredits({ silent: true })
 
       const incidentLabel = `INC-${incidentId}`
       toast({
@@ -1433,6 +1820,8 @@ export default function ThreatsHubPage() {
       })
 
       await refetch()
+      await refreshOpenIncidentChangeLogs(incidentId, { delayMs: 500 })
+      void takedownCredits.reloadCredits()
       // Wait a bit for React to re-render with the updated data before closing dialog
       await new Promise((resolve) => setTimeout(resolve, 300))
       setTakedownRequestId(null)
@@ -1442,13 +1831,17 @@ export default function ThreatsHubPage() {
       const isCreditLimit = isCreditLimitError(msg)
       const message = isCreditLimit
         ? "You have no takedown credits remaining. Contact your administrator to request more."
-        : msg
+        : isOrgSubscriptionCreditError(msg)
+          ? formatCreditErrorMessage(msg, {
+              organizationName: takedownCredits.billingOrgDisplayName,
+            })
+          : msg
       setTakedownRequestError(message)
-      toast({
-        title: isCreditLimit ? "No takedown credits" : "Error",
-        description: message,
-        variant: "destructive",
-      })
+      if (
+        !notifyCreditError(msg, { organizationName: takedownCredits.billingOrgDisplayName })
+      ) {
+        showCreditErrorToast(message, { title: isCreditLimit ? "No takedown credits" : "Error" })
+      }
     } finally {
       setIsRequestingTakedown(false)
     }
@@ -1475,6 +1868,7 @@ export default function ThreatsHubPage() {
       }
       toast({ title: "Closed", description: "Incident marked as closed." })
       await refetch()
+      await refreshOpenIncidentChangeLogs(incidentId, { delayMs: 500 })
       await new Promise((resolve) => setTimeout(resolve, 300))
     } catch (err: any) {
       toast({ title: "Error", description: err?.message || "Failed to mark as closed", variant: "destructive" })
@@ -1499,6 +1893,7 @@ export default function ThreatsHubPage() {
       }
       toast({ title: "Updated", description: "Status set to Awaiting Feedback." })
       await refetch()
+      await refreshOpenIncidentChangeLogs(incidentId, { delayMs: 500 })
       await new Promise((resolve) => setTimeout(resolve, 300))
     } catch (err: any) {
       toast({ title: "Error", description: err?.message || "Failed to set status", variant: "destructive" })
@@ -1643,14 +2038,14 @@ export default function ThreatsHubPage() {
           ? selectedIncident.screenshots[0]
           : `${typeof window !== "undefined" ? window.location.origin : ""}${selectedIncident.screenshots[0].startsWith("/") ? "" : "/"}${selectedIncident.screenshots[0]}`
         : undefined
-      const res = await fetch("/api/cubex/reports/incident-report", {
+      const res = await fetchWithAuth("/api/cubex/reports/incident-report", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           organizationName: selectedIncident.organizationName || "Organization",
           incidentUrl: selectedIncident.url || "",
           incidentType: selectedIncident.type || "",
           platformSource: selectedIncident.platformSource || "unknown",
+          platformSourceLabel: selectedIncident.platformSourceLabel || undefined,
           incidentStatus: selectedIncident.status || "",
           incidentDate: selectedIncident.added || "",
           severity: selectedIncident.severity || "",
@@ -1702,12 +2097,13 @@ export default function ThreatsHubPage() {
     }
   }, [])
 
-  const fetchChangeLogs = useCallback(async (incidentId: string) => {
+  const fetchChangeLogs = useCallback(async (incidentId: string, options?: { bustCache?: boolean }) => {
     if (!incidentId) return
     setIsLoadingChangeLogs(true)
     try {
+      const cacheBust = options?.bustCache ? `?_=${Date.now()}` : ""
       const response = await apiClient.get<any[]>(
-        `/incident-change-log/incident/${encodeURIComponent(incidentId)}`,
+        `/incident-change-log/incident/${encodeURIComponent(incidentId)}${cacheBust}`,
         undefined,
         true,
       )
@@ -1724,6 +2120,35 @@ export default function ThreatsHubPage() {
     }
   }, [])
 
+  const refreshIncidentMttr = useCallback(async (incidentId: string, options?: { bustCache?: boolean }) => {
+    if (!incidentId) return
+    const cacheBust = options?.bustCache ? `?_=${Date.now()}` : ""
+    const response = await apiClient.get<IncidentDetailResponse>(
+      `/organizations/threat/${encodeURIComponent(incidentId)}${cacheBust}`,
+      undefined,
+      true,
+    )
+    if (response.error) return
+    setIncidentMttrById((prev) => ({
+      ...prev,
+      [incidentId]: formatMttrValue(response.data?.mttr),
+    }))
+  }, [])
+
+  const refreshOpenIncidentChangeLogs = useCallback(
+    async (incidentIds: string | string[], options?: { delayMs?: number }) => {
+      const ids = Array.isArray(incidentIds) ? incidentIds : [incidentIds]
+      if (!isSidePanelOpen || !activeIncidentId || !ids.includes(activeIncidentId)) return
+
+      if (options?.delayMs && options.delayMs > 0) {
+        await new Promise((resolve) => setTimeout(resolve, options.delayMs))
+      }
+
+      await fetchChangeLogs(activeIncidentId, { bustCache: true })
+    },
+    [activeIncidentId, fetchChangeLogs, isSidePanelOpen],
+  )
+
   useEffect(() => {
     if (isSidePanelOpen && activeIncidentId) {
       fetchNotes(activeIncidentId)
@@ -1733,8 +2158,36 @@ export default function ThreatsHubPage() {
       setChangeLogs([])
       setEditingNoteId(null)
       setEditNoteText("")
+      setHighlightedCommentId(null)
     }
   }, [isSidePanelOpen, activeIncidentId, fetchNotes, fetchChangeLogs])
+
+  useEffect(() => {
+    if (!isSidePanelOpen || !activeIncidentId) return
+
+    void refreshIncidentMttr(activeIncidentId, { bustCache: true })
+  }, [isSidePanelOpen, activeIncidentId, selectedIncident.modified, refreshIncidentMttr])
+
+  useEffect(() => {
+    if (!targetCommentId || activeSidePanelTab !== "comments" || notes.length === 0) return
+
+    const normalizedTarget = String(targetCommentId)
+    const targetNote = notes.find((note) => String(note.id) === normalizedTarget)
+    if (!targetNote) return
+
+    const targetElement = document.getElementById(`comment-note-${normalizedTarget}`)
+    if (!targetElement) return
+
+    targetElement.scrollIntoView({ behavior: "smooth", block: "center" })
+    setHighlightedCommentId(normalizedTarget)
+    setTargetCommentId(null)
+
+    const timer = window.setTimeout(() => {
+      setHighlightedCommentId((current) => (current === normalizedTarget ? null : current))
+    }, 2200)
+
+    return () => window.clearTimeout(timer)
+  }, [targetCommentId, activeSidePanelTab, notes])
 
   const handlePostComment = async () => {
     if (!newCommentText.trim() || !activeIncidentId) return
@@ -1871,21 +2324,268 @@ export default function ThreatsHubPage() {
     })
   }
 
-  const bulkApplyTags = async (incidentIds: string[], tags: string[]) => {
-    const response = await apiClient.post(
-      "/organizations/incidents/tags",
-      { incidentIds, tags },
+  const runIncidentBulkTagOperation = async (
+    incidentIds: string[],
+    operation: TagBulkOperation,
+    tags: string[],
+  ) => {
+    const normalizedIds = Array.from(
+      new Set(incidentIds.map((id) => String(id).trim()).filter((id) => id.length > 0)),
+    )
+
+    if (normalizedIds.length === 0) {
+      return { ok: false as const, error: "No incident IDs provided." as string }
+    }
+    if (tags.length === 0) {
+      return {
+        ok: true as const,
+        updated: 0,
+        skipped: 0,
+        failedRows: [] as BulkTagRowResult[],
+      }
+    }
+
+    const response = await apiClient.post<BulkTagResponse>(
+      "/tags/bulk",
+      {
+        entityType: "incident",
+        entityIds: normalizedIds,
+        operation,
+        tags,
+      },
       undefined,
       true,
     )
+
     if (response.error) {
-      return { ok: false as const, error: response.error }
+      return {
+        ok: false as const,
+        error: response.error || "Failed to update tags.",
+      }
     }
+
+    const payload = (response.data || {}) as Partial<BulkTagResponse>
+    const perRowResults = Array.isArray(payload.results) ? payload.results : []
+    const normalizedBulkTags = Array.from(new Set(tags.map((tag) => String(tag || "").trim()).filter(Boolean)))
+
+    const fallbackTargets = perRowResults
+      .filter((row) => {
+        if (row.status !== "skipped" && row.status !== "failed") return false
+        const reason = String(row.reason || "").toLowerCase()
+        return reason.includes("does not support tags")
+      })
+      .map((row) => String(row.entityId || "").trim())
+      .filter((id) => id.length > 0)
+
+    if (fallbackTargets.length > 0) {
+      const fallbackResults = await Promise.allSettled(
+        fallbackTargets.map(async (incidentId) => {
+          const selectedIncident = incidentRows.find((incident) => incident.id === incidentId)
+          let existingTags = (selectedIncident?.tags || [])
+            .map((tag) => String(tag || "").trim())
+            .filter(Boolean)
+
+          if (!selectedIncident) {
+            const incidentResponse = await apiClient.get<{ tags?: string[] }>(
+              `/organizations/threat/${encodeURIComponent(incidentId)}`,
+              undefined,
+              true,
+            )
+            existingTags = (incidentResponse.data?.tags || [])
+              .map((tag) => String(tag || "").trim())
+              .filter(Boolean)
+          }
+
+          let nextTags: string[] = []
+          if (operation === "remove") {
+            const removeLookup = new Set(normalizedBulkTags.map((tag) => tag.toLowerCase()))
+            nextTags = existingTags.filter((tag) => !removeLookup.has(tag.toLowerCase()))
+          } else if (operation === "add") {
+            nextTags = Array.from(new Set([...existingTags, ...normalizedBulkTags]))
+          } else {
+            nextTags = normalizedBulkTags
+          }
+
+          const existingLookup = new Set(existingTags.map((tag) => tag.toLowerCase()))
+          const nextLookup = new Set(nextTags.map((tag) => tag.toLowerCase()))
+          const isChanged =
+            existingLookup.size !== nextLookup.size || Array.from(existingLookup).some((tag) => !nextLookup.has(tag))
+
+          if (!isChanged) {
+            return {
+              incidentId,
+              status: "skipped" as const,
+              reason: "No changes applied",
+            }
+          }
+
+          const patchResponse = await apiClient.patch(
+            `/organizations/threat/${encodeURIComponent(incidentId)}`,
+            { tags: nextTags },
+            undefined,
+            true,
+          )
+          if (patchResponse.error) {
+            return {
+              incidentId,
+              status: "failed" as const,
+              reason: patchResponse.error || "Failed to update tags via fallback patch.",
+            }
+          }
+
+          return {
+            incidentId,
+            status: "updated" as const,
+            reason: "Updated via PATCH fallback",
+          }
+        }),
+      )
+
+      fallbackResults.forEach((result, index) => {
+        const incidentId = fallbackTargets[index]
+        const rowIndex = perRowResults.findIndex((row) => String(row.entityId || "").trim() === incidentId)
+        if (rowIndex < 0) return
+
+        if (result.status === "fulfilled") {
+          perRowResults[rowIndex] = {
+            ...perRowResults[rowIndex],
+            status: result.value.status,
+            reason: result.value.reason,
+          }
+        } else {
+          perRowResults[rowIndex] = {
+            ...perRowResults[rowIndex],
+            status: "failed",
+            reason: result.reason instanceof Error ? result.reason.message : "Fallback patch failed.",
+          }
+        }
+      })
+    }
+
+    const updated =
+      perRowResults.length > 0
+        ? perRowResults.filter((row) => row.status === "updated").length
+        : typeof payload.updated === "number"
+          ? payload.updated
+          : 0
+    const skipped =
+      perRowResults.length > 0
+        ? perRowResults.filter((row) => row.status === "skipped").length
+        : typeof payload.skipped === "number"
+          ? payload.skipped
+          : 0
+    const failedRows = perRowResults.filter((row) => row.status === "failed")
+    return {
+      ok: true as const,
+      updated,
+      skipped,
+      failedRows,
+    }
+  }
+
+  const bulkApplyTags = async (incidentIds: string[], tagsToAdd: string[], tagsToRemove: string[]) => {
+    const normalizedIds = Array.from(
+      new Set(incidentIds.map((id) => String(id).trim()).filter((id) => id.length > 0)),
+    )
+    if (normalizedIds.length === 0) {
+      return { ok: false as const, error: "No incident IDs provided." }
+    }
+
+    const addList = Array.from(new Set(tagsToAdd.map((tag) => tag.trim()).filter((tag) => tag.length > 0)))
+    const removeList = Array.from(new Set(tagsToRemove.map((tag) => tag.trim()).filter((tag) => tag.length > 0)))
+
+    let totalUpdated = 0
+    let totalSkipped = 0
+    const allFailedRows: BulkTagRowResult[] = []
+
+    if (removeList.length > 0) {
+      const removeResult = await runIncidentBulkTagOperation(normalizedIds, "remove", removeList)
+      if (!removeResult.ok) {
+        return { ok: false as const, error: removeResult.error || "Failed to remove tags." }
+      }
+      totalUpdated += removeResult.updated
+      totalSkipped += removeResult.skipped
+      allFailedRows.push(...removeResult.failedRows)
+    }
+
+    if (addList.length > 0) {
+      const addResult = await runIncidentBulkTagOperation(normalizedIds, "add", addList)
+      if (!addResult.ok) {
+        return { ok: false as const, error: addResult.error || "Failed to add tags." }
+      }
+      totalUpdated += addResult.updated
+      totalSkipped += addResult.skipped
+      allFailedRows.push(...addResult.failedRows)
+    }
+
     toast({
-      title: "Success",
-      description: `Tags added to ${incidentIds.length} incident(s).`,
+      title: allFailedRows.length > 0 ? "Partial success" : totalUpdated > 0 ? "Success" : "No changes",
+      description:
+        allFailedRows.length > 0
+          ? `Tags processed: ${totalUpdated} updated, ${totalSkipped} skipped, ${allFailedRows.length} failed.`
+          : totalUpdated > 0
+            ? "Tags updated successfully."
+            : "No tag changes were needed.",
+      variant: allFailedRows.length > 0 ? "destructive" : "default",
     })
-    return { ok: true as const }
+
+    if (totalSkipped > 0) {
+      toast({
+        title: "Info",
+        description: `${totalSkipped} incident(s) skipped (no change).`,
+      })
+    }
+
+    const failedRows = allFailedRows
+      .filter((row) => row.status === "failed")
+      .map((row) => ({
+        ...row,
+        entityId: String(row.entityId || "").trim(),
+      }))
+      .filter((row) => row.entityId.length > 0)
+
+    const failedIncidentIds = new Set(failedRows.map((row) => row.entityId))
+    const nextTagsByIncident = Object.fromEntries(
+      normalizedIds.flatMap((incidentId) => {
+        if (failedIncidentIds.has(incidentId)) {
+          return []
+        }
+
+        const selectedIncident = incidentRows.find((incident) => incident.id === incidentId)
+        if (!selectedIncident) {
+          return []
+        }
+
+        let nextTags = normalizeTagList(selectedIncident.tags)
+        if (removeList.length > 0) {
+          const removeLookup = new Set(removeList.map((tag) => tag.toLowerCase()))
+          nextTags = nextTags.filter((tag) => !removeLookup.has(tag.toLowerCase()))
+        }
+        if (addList.length > 0) {
+          const existingLookup = new Set(nextTags.map((tag) => tag.toLowerCase()))
+          const additions = addList.filter((tag) => !existingLookup.has(tag.toLowerCase()))
+          nextTags = [...nextTags, ...additions]
+        }
+
+        return [[incidentId, nextTags]]
+      }),
+    )
+
+    applyLocalTagOverrides(nextTagsByIncident)
+
+    const failedDetails = failedRows
+      .slice(0, 5)
+      .map((item) => `${item.entityId}: ${item.reason || "Unknown failure"}`)
+
+    return {
+      ok: true as const,
+      error:
+        failedDetails.length > 0
+          ? failedRows.length > 5
+            ? `${failedDetails.join(" | ")} | ...and ${failedRows.length - 5} more failed.`
+            : failedDetails.join(" | ")
+          : undefined,
+    }
   }
 
   const bulkUploadAttachment = async (incidentIds: string[], attachmentUrl: string) => {
@@ -1931,18 +2631,84 @@ export default function ThreatsHubPage() {
   }
 
   const bulkChangeStatus = async (incidentIds: string[], status: string) => {
-    const apiStatus = threatStatusToApiFormat(status)
-    const response = await apiClient.post(
+    const apiStatusRaw = threatStatusToApiFormat(status)
+    const apiStatusNorm = apiStatusRaw.trim().toLowerCase()
+
+    let takedownBalance: number | null = null
+    let pendingTakedownConsumes = 0
+    if (apiStatusNorm === "work in progress") {
+      pendingTakedownConsumes = incidentIds.filter((id) => {
+        const row = incidentRows.find((r) => r.id === id)
+        if (!row?.status) return true
+        return !hubIncidentThreatStatusIsWorkInProgress(row.status)
+      }).length
+
+      if (pendingTakedownConsumes > 0) {
+        if (isInternalUser) {
+          const billingOrg = await takedownCredits.ensureBillingOrg()
+          if (billingOrg == null) return
+          const billingSub = await takedownCredits.ensureBillingSubscription()
+          if (billingSub == null && takedownCredits.needsSubscriptionPick) return
+        }
+        takedownBalance = await takedownCredits.getRemainingForPrecheck()
+        if (takedownBalance !== null && takedownBalance < pendingTakedownConsumes) {
+          toast({
+            title: "No takedown credits",
+            description:
+              "You do not have enough takedown credits for all selected incidents. Contact your administrator to request more.",
+            variant: "destructive",
+          })
+          return
+        }
+      }
+    }
+
+    const response = await apiClient.post<{
+      updated?: number
+      failed?: number
+      errors?: Array<{ incidentId: string; error: string }>
+    }>(
       "/organizations/threat/bulk-update",
-      { incidentIds, threatStatus: apiStatus },
-      undefined,
+      { incidentIds, threatStatus: apiStatusRaw },
+      takedownCredits.getCreditRequestInit(),
       true,
     )
-    if (response.error) {
-      toast({ title: "Error", description: response.error, variant: "destructive" })
+
+    const errMsg = response.error || (typeof response.message === "string" ? response.message : "")
+    if (errMsg) {
+      if (isCreditLimitError(errMsg) || isOrgSubscriptionCreditError(errMsg)) {
+        void takedownCredits.reloadCredits()
+      }
+      if (
+        !notifyCreditError(errMsg, { organizationName: takedownCredits.billingOrgDisplayName })
+      ) {
+        showCreditErrorToast(errMsg, { title: "Error" })
+      }
       return
     }
-    toast({ title: "Success", description: `Status updated for ${incidentIds.length} incident(s).` })
+
+    const payload = response.data ?? {}
+    const failed = typeof payload.failed === "number" ? payload.failed : 0
+    const updated =
+      typeof payload.updated === "number" ? payload.updated : Math.max(0, incidentIds.length - failed)
+
+    if (apiStatusNorm === "work in progress" && pendingTakedownConsumes > 0) {
+      if (failed === 0) {
+        takedownCredits.applyConsumption(pendingTakedownConsumes, takedownBalance)
+      }
+      void takedownCredits.reloadCredits({ silent: true })
+    }
+
+    toast({
+      title: failed === 0 ? "Success" : "Partial success",
+      description:
+        failed === 0
+          ? `Status updated for ${incidentIds.length} incident(s).`
+          : `Status updated for ${updated} incident(s), ${failed} failed.`,
+      variant: failed === incidentIds.length ? "destructive" : "default",
+    })
+    await Promise.all(incidentIds.map((incidentId) => refreshIncidentMttr(incidentId, { bustCache: true })))
+    await refreshOpenIncidentChangeLogs(incidentIds, { delayMs: 500 })
   }
 
   const bulkChangeSeverity = async (incidentIds: string[], severity: string) => {
@@ -1967,24 +2733,23 @@ export default function ThreatsHubPage() {
     setIsBulkRequestingTakedown(true)
     setBulkTakedownError(null)
     try {
-      // Pre-check: no takedown credits
-      const subRes = await apiClient.get<Array<{ id?: number | string }>>("/auth/me/subscriptions")
-      const subList = Array.isArray((subRes as { data?: unknown }).data) ? (subRes as { data: Array<{ id?: number | string }> }).data : []
-      let takedownBalance: number | null = null
-      for (const sub of subList) {
-        const subId = sub.id != null ? String(sub.id) : null
-        if (!subId) continue
-        const balRes = await apiClient.get<Array<{ creditType?: string; balance?: number; remaining?: number }>>(`/subscriptions/${subId}/credits/balances`)
-        const balances = Array.isArray((balRes as { data?: unknown }).data) ? (balRes as { data: Array<{ creditType?: string; balance?: number; remaining?: number }> }).data : []
-        const takedown = balances.find((b) => (b.creditType ?? "").toLowerCase() === "takedown")
-        if (takedown != null) {
-          const rem = takedown.remaining ?? takedown.balance
-          takedownBalance = typeof rem === "number" ? rem : 0
-          break
+      if (isInternalUser) {
+        const billingOrg = await takedownCredits.ensureBillingOrg()
+        if (billingOrg == null) {
+          setIsBulkRequestingTakedown(false)
+          return { success: false }
+        }
+        const billingSub = await takedownCredits.ensureBillingSubscription()
+        if (billingSub == null && takedownCredits.needsSubscriptionPick) {
+          setIsBulkRequestingTakedown(false)
+          return { success: false }
         }
       }
+      const takedownBalance = await takedownCredits.getRemainingForPrecheck()
       if (takedownBalance !== null && takedownBalance <= 0) {
-        const message = "You have no takedown credits remaining. Contact your administrator to request more."
+        const message = isInternalUser
+          ? "No takedown credits remaining for this organization’s subscription. Contact your administrator to request more."
+          : "You have no takedown credits remaining. Contact your administrator to request more."
         setBulkTakedownError(message)
         toast({
           title: "No takedown credits",
@@ -2000,7 +2765,7 @@ export default function ThreatsHubPage() {
           apiClient.patch(
             `/organizations/threat/${encodeURIComponent(incidentId)}`,
             { threatStatus: "work in progress" },
-            undefined,
+            takedownCredits.getCreditRequestInit(),
             true,
           ),
         ),
@@ -2010,16 +2775,32 @@ export default function ThreatsHubPage() {
         (r) => r.status === "fulfilled" && !r.value.error,
       ).length
       const failCount = incidentIds.length - successCount
-      const anyCreditLimitFailure = results.some(
-        (r) => r.status === "fulfilled" && r.value?.error && isCreditLimitError(r.value.error),
+      if (successCount > 0) {
+        takedownCredits.applyConsumption(successCount, takedownBalance)
+        void takedownCredits.reloadCredits({ silent: true })
+      }
+      const firstCreditError = results.find(
+        (r) =>
+          r.status === "fulfilled" &&
+          r.value?.error &&
+          (isCreditLimitError(r.value.error) || isOrgSubscriptionCreditError(r.value.error)),
       )
+      const creditErrMsg =
+        firstCreditError?.status === "fulfilled" ? firstCreditError.value.error : undefined
+      const anyCreditLimitFailure = creditErrMsg != null && isCreditLimitError(creditErrMsg)
 
       const description =
         failCount === 0
           ? `Takedown requested for ${successCount} incident(s). Status updated to "work in progress".`
           : anyCreditLimitFailure
             ? `Takedown requested for ${successCount} incident(s), ${failCount} failed. You have no takedown credits remaining—contact your administrator to request more.`
-            : `Takedown requested for ${successCount} incident(s), ${failCount} failed.`
+            : creditErrMsg
+              ? `Takedown requested for ${successCount} incident(s), ${failCount} failed. ${creditErrMsg}`
+              : `Takedown requested for ${successCount} incident(s), ${failCount} failed.`
+
+      if (failCount > 0 && creditErrMsg) {
+        notifyCreditError(creditErrMsg, { organizationName: takedownCredits.billingOrgDisplayName })
+      }
 
       toast({
         title: failCount === 0 ? "Success" : failCount === incidentIds.length && anyCreditLimitFailure ? "No takedown credits" : "Partial success",
@@ -2034,6 +2815,54 @@ export default function ThreatsHubPage() {
       return { success: false, errorMessage: description }
     } finally {
       setIsBulkRequestingTakedown(false)
+    }
+  }
+
+  const runTakedownMonitorForIncidents = async (
+    incidentIds: string[],
+  ): Promise<{ success: boolean; completedCount: number; errorMessage?: string }> => {
+    if (isRunningTakedownMonitor) return { success: false, completedCount: 0 }
+    setIsRunningTakedownMonitor(true)
+    setTakedownMonitorError(null)
+
+    try {
+      const response = await apiClient.post<TakedownMonitorRunResponse>(
+        "/threat-hub/takedown-monitor/run",
+        {
+          incidentIds,
+          dryRun: false,
+        },
+        undefined,
+        true,
+      )
+
+      if (response.error) {
+        const message = response.error || "Failed to run Takedown Monitor."
+        setTakedownMonitorError(message)
+        toast({ title: "Takedown Monitor failed", description: message, variant: "destructive" })
+        return { success: false, completedCount: 0, errorMessage: message }
+      }
+
+      const payload = response.data ?? {}
+      const checked = typeof payload.checked === "number" ? payload.checked : incidentIds.length
+      const completed = typeof payload.completed === "number" ? payload.completed : 0
+      const unchanged = typeof payload.unchanged === "number" ? payload.unchanged : Math.max(0, checked - completed)
+      const failed = typeof payload.failed === "number" ? payload.failed : 0
+
+      toast({
+        title: failed > 0 ? "Takedown Monitor completed with failures" : "Takedown Monitor completed",
+        description: `Checked ${checked}, completed ${completed}, unchanged ${unchanged}, failed ${failed}.`,
+        variant: failed > 0 ? "destructive" : "default",
+      })
+
+      return { success: true, completedCount: completed }
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "Failed to run Takedown Monitor."
+      setTakedownMonitorError(message)
+      toast({ title: "Takedown Monitor failed", description: message, variant: "destructive" })
+      return { success: false, completedCount: 0, errorMessage: message }
+    } finally {
+      setIsRunningTakedownMonitor(false)
     }
   }
 
@@ -2124,16 +2953,23 @@ export default function ThreatsHubPage() {
     setActiveBulkAction(action)
     if (action === "uploadScreenshot" || action === "uploadAttachment") setBulkUploadError(null)
     if (action === "requestTakedown") setBulkTakedownError(null)
+    if (action === "takedownMonitor") setTakedownMonitorError(null)
+    if (action === "bulkTag") {
+      setBulkTagsToRemove([])
+      void fetchCubexTagInventory()
+    }
   }
 
   const resetBulkInputs = () => {
     setBulkTags([])
+    setBulkTagsToRemove([])
     setBulkAttachmentUrl("")
     setBulkAttachmentFile(null)
     setBulkScreenshotUrl("")
     setBulkScreenshotFile(null)
     setBulkUploadError(null)
     setBulkTakedownError(null)
+    setTakedownMonitorError(null)
     setBulkSource("")
     setBulkStatus("")
     setBulkSeverity("")
@@ -2144,8 +2980,8 @@ export default function ThreatsHubPage() {
     if (!activeBulkAction) return
     if (isBulkActionSubmitting) return
     setBulkActionFormError(null)
-    if (activeBulkAction === "bulkTag" && bulkTags.length === 0) {
-      setBulkActionFormError("Select at least one tag before confirming.")
+    if (activeBulkAction === "bulkTag" && bulkTags.length === 0 && bulkTagsToRemove.length === 0) {
+      setBulkActionFormError("Select tags to add or remove before confirming.")
       return
     }
     if (activeBulkAction === "uploadAttachment" && !bulkAttachmentFile && !bulkAttachmentUrl.trim()) {
@@ -2177,11 +3013,20 @@ export default function ThreatsHubPage() {
         }
         await bulkReopenIncidents(selectedClosedIncidentIds)
       } else if (activeBulkAction === "bulkTag") {
-        const result = await bulkApplyTags(selectedIncidentIds, bulkTags)
+        const removeLookup = new Set(bulkTagsToRemove.map((tag) => tag.toLowerCase()))
+        const tagsToAdd = bulkTags.filter((tag) => !removeLookup.has(tag.toLowerCase()))
+        const result = await bulkApplyTags(selectedIncidentIds, tagsToAdd, bulkTagsToRemove)
         if (!result.ok) {
-          setBulkActionFormError(result.error || "Failed to add tags. Please try again.")
+          setBulkActionFormError(result.error || "Failed to update tags. Please try again.")
           toast({ title: "Error", description: result.error, variant: "destructive" })
           return
+        }
+        if (result.error) {
+          toast({
+            title: "Row-level failures",
+            description: result.error,
+            variant: "destructive",
+          })
         }
       } else if (activeBulkAction === "uploadAttachment") {
         let attachmentUrl = bulkAttachmentUrl.trim()
@@ -2275,74 +3120,134 @@ export default function ThreatsHubPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-3">
-          <h1 className="text-3xl font-bold text-balance">Threats Hub</h1>
-          <Badge variant="secondary">{(isAllOrganizationsMode ? totalIncidents : incidentRows.length).toLocaleString()} Incidents</Badge>
-          {DASHBOARD_STATUSES.map((status) => {
-            const isActive = statusFilter === status
-            const count = statusQuickCounts[status]
-            const StatusIcon = statusIcons[status]
-            const isAwaitingFeedback = status === "Awaiting Feedback"
-            const shouldPulse = isAwaitingFeedback && !isActive && count > 0
-            const statusTagStyle =
+      <section className="relative overflow-hidden rounded-2xl border border-border/70 bg-gradient-to-br from-primary/[0.08] via-card to-violet-500/[0.07] px-4 py-5 shadow-sm sm:px-5">
+        <div className="pointer-events-none absolute -right-24 -top-24 h-72 w-72 rounded-full bg-primary/10 blur-3xl" />
+        <div className="pointer-events-none absolute -bottom-24 left-1/3 h-56 w-56 rounded-full bg-violet-500/10 blur-3xl" />
+        <div className="relative flex flex-col gap-4">
+          <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
+            <div className="flex min-w-0 flex-wrap items-center gap-2">
+              <h1 className="text-balance text-2xl font-bold tracking-tight text-foreground sm:text-3xl">
+                Threats Hub
+              </h1>
+              <Badge variant="secondary" className="gap-1 font-medium">
+                <FileText className="h-3 w-3 shrink-0" aria-hidden />
+                {(isAllOrganizationsMode ? totalIncidents : incidentRows.length).toLocaleString()} Incidents
+              </Badge>
+              {DASHBOARD_STATUSES.map((status) => {
+              const isActive = statusFilter === status
+              const count = statusQuickCounts[status]
+              const StatusIcon = statusIcons[status]
+              const isAwaitingFeedback = status === "Awaiting Feedback"
+              const shouldPulse = isAwaitingFeedback && !isActive && count > 0
+              const statusTagStyle =
               statusFilterTagStyles[status] ?? "border-border bg-muted/30 text-foreground"
-
-            return (
-              <span key={`status-tab-${status}`} className={shouldPulse ? "inline-block animate-pulse-scale" : "inline-block"}>
-                <Badge
-                  asChild
-                  className={`h-8 rounded-md border px-2.5 py-1 text-xs font-semibold shadow-sm ${statusTagStyle} ${
-                    isActive
-                      ? "ring-1 ring-offset-1 ring-sky-300/70 dark:ring-sky-500/70"
-                      : "cursor-pointer opacity-95 hover:brightness-110"
-                  }`}
-                >
-                  <button
-                    type="button"
-                    className="inline-flex items-center gap-1"
-                    onClick={() => setStatusFilter(isActive ? "all" : status)}
-                  >
-                    {StatusIcon && <StatusIcon className="mr-1.5 h-3 w-3 shrink-0" />}
-                    {status}
-                    <span className="ml-1 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-black/25 px-1.5 text-[10px] leading-none text-white">
-                      {count}
-                    </span>
-                  </button>
-                </Badge>
-              </span>
-            )
-          })}
-        </div>
-      </div>
-
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border/60 bg-muted/10 p-4">
-        <div className="relative min-w-[240px] flex-1">
-          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground/80" />
-          <Input
-            value={globalSearchQuery}
-            onChange={(event) => setGlobalSearchQuery(event.target.value)}
-            placeholder="Search Incident ID, Finding ID, or URL"
-            className="h-9 border-border/60 bg-background/60 pl-9 focus-visible:ring-1 focus-visible:ring-primary/40"
-          />
-        </div>
-        <div className="flex items-center gap-2">
-          <SubmitThreatDialog organizationOptions={organizationOptions} />
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <Button
-                variant="ghost"
-                size="icon"
-                onClick={() => router.push("/cubex/threats-hub/submitted-threats")}
+              
+              return (
+              <span
+              key={`status-tab-${status}`}
+              className={shouldPulse ? "inline-block animate-pulse-scale" : "inline-block"}
               >
-                <Eye className="h-4 w-4" />
-              </Button>
-            </TooltipTrigger>
-            <TooltipContent side="bottom">View submitted threats</TooltipContent>
-          </Tooltip>
+              <Badge
+              asChild
+              className={`h-8 rounded-md border px-2.5 py-1 text-xs font-semibold shadow-sm ${statusTagStyle} ${
+              isActive
+              ? "ring-1 ring-offset-1 ring-sky-300/70 dark:ring-sky-500/70"
+              : "cursor-pointer opacity-95 hover:brightness-110"
+              }`}
+              >
+              <button
+              type="button"
+              className="inline-flex items-center gap-1"
+              onClick={() => setStatusFilter(isActive ? "all" : status)}
+              >
+              {StatusIcon && <StatusIcon className="mr-1.5 h-3 w-3 shrink-0" />}
+              {status}
+              <span className="ml-1 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-black/25 px-1.5 text-[10px] leading-none text-white">
+              {count}
+              </span>
+              </button>
+              </Badge>
+              </span>
+              )
+              })}
+            </div>
+            <div className="flex shrink-0 flex-wrap items-center gap-2">
+              <div
+                className="flex w-auto max-w-[min(14rem,85vw)] shrink-0 items-center gap-2 rounded-lg border border-border/70 bg-background/50 px-2 py-1.5 shadow-sm ring-1 ring-border/40 backdrop-blur-sm"
+                aria-live="polite"
+              >
+                <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-violet-500/15 ring-1 ring-violet-500/20">
+                  <ShieldX className="h-3.5 w-3.5 text-violet-400" aria-hidden />
+                </div>
+                <div className="min-w-0 flex-1">
+                  {takedownCredits.creditLoading ? (
+                    <p className="text-[11px] text-muted-foreground">Takedown credits…</p>
+                  ) : takedownCredits.needsHeaderOrgPick && takedownCredits.billingOrgNumericId == null ? (
+                    <p className="text-[11px] leading-snug text-muted-foreground">Select one organization for takedown credits</p>
+                  ) : takedownCredits.needsSubscriptionPick ? (
+                    <p className="text-[11px] leading-snug text-muted-foreground">Select a subscription for takedown credits</p>
+                  ) : (
+                    <p className="text-[11px] leading-tight text-muted-foreground">takedown credits remaining</p>
+                  )}
+                </div>
+                {!takedownCredits.creditLoading &&
+                  !(takedownCredits.needsHeaderOrgPick && takedownCredits.billingOrgNumericId == null) &&
+                  !takedownCredits.needsSubscriptionPick && (
+                    <>
+                      <div className="h-6 w-px shrink-0 bg-border/60" aria-hidden />
+                      <span
+                        className={`flex min-w-[1.75rem] shrink-0 items-center justify-center px-1.5 text-center text-lg font-semibold tabular-nums leading-none ${
+                          hubTakedownCreditsRemaining <= 0 && !takedownCredits.creditSummary?.unlimited
+                            ? "text-destructive"
+                            : "text-violet-400"
+                        }`}
+                      >
+                        {hubTakedownCreditsRemaining}
+                      </span>
+                    </>
+                  )}
+              </div>
+            </div>
+          </div>
+          <div className="flex w-full flex-col gap-3 sm:flex-row sm:items-center">
+            <div className="relative min-w-0 w-full flex-1">
+              <Search className="pointer-events-none absolute left-4 top-1/2 z-10 h-4 w-4 -translate-y-1/2 text-primary/80" />
+              <Input
+                value={globalSearchQuery}
+                onChange={(event) => setGlobalSearchQuery(event.target.value)}
+                placeholder="Search Incident ID, Finding ID, or URL"
+                className="h-10 w-full border-border/70 bg-background/80 pl-11 shadow-sm backdrop-blur-sm focus-visible:ring-1 focus-visible:ring-primary/40"
+              />
+            </div>
+            <div className="flex shrink-0 items-center gap-2">
+              {isInternalUser && (
+                <Button
+                  variant="outline"
+                  className="h-10 bg-background/80 shadow-sm backdrop-blur-sm"
+                  onClick={() => router.push("/cubex/threats-hub/bulk-search")}
+                >
+                  <Search className="mr-2 h-4 w-4" />
+                  Bulk Search
+                </Button>
+              )}
+              <SubmitThreatDialog organizationOptions={organizationOptions} />
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <Button
+                    variant="outline"
+                    size="icon"
+                    className="h-10 w-10 bg-background/80 shadow-sm backdrop-blur-sm"
+                    onClick={() => router.push("/cubex/threats-hub/submitted-threats")}
+                  >
+                    <Eye className="h-4 w-4" />
+                  </Button>
+                </TooltipTrigger>
+                <TooltipContent side="bottom">View submitted threats</TooltipContent>
+              </Tooltip>
+            </div>
+          </div>
         </div>
-      </div>
-
+      </section>
       <div className="flex flex-wrap items-center gap-2 text-sm">
         <Badge
           asChild
@@ -2469,6 +3374,7 @@ export default function ThreatsHubPage() {
                     summary: inc.summary,
                     url: inc.url,
                     platformSource: inc.platformSource,
+                    platformSourceLabel: inc.platformSourceLabel,
                     type: inc.type,
                     severity: inc.severity,
                     status: inc.status,
@@ -2530,6 +3436,14 @@ export default function ThreatsHubPage() {
                       Capture Screenshot
                     </DropdownMenuItem>
                     <DropdownMenuSeparator />
+                    <DropdownMenuItem
+                      onSelect={() => handleBulkAction("takedownMonitor")}
+                      disabled={takedownMonitorDisabledReason !== null}
+                      title={takedownMonitorDisabledReason ?? undefined}
+                    >
+                      <ShieldCheck className="mr-2 h-4 w-4" />
+                      Takedown Monitor
+                    </DropdownMenuItem>
                     <DropdownMenuItem onSelect={() => handleBulkAction("changeSource")}>
                       <ShieldAlert className="mr-2 h-4 w-4" />
                       Change Detection Source
@@ -2626,11 +3540,22 @@ export default function ThreatsHubPage() {
                 <SelectContent>
                   {platformOptions.map((platform) => (
                     <SelectItem key={`platform-${platform}`} value={platform}>
-                      {platform === "all" ? "All Platforms" : formatPlatformSourceLabel(platform)}
+                      {platform === "all"
+                        ? "All Platforms"
+                        : (platformLabelBySource[platform] ?? formatPlatformSourceLabel(platform))}
                     </SelectItem>
                   ))}
                 </SelectContent>
               </Select>
+              <SearchableFilterSelect
+                value={tagFilter}
+                onChange={setTagFilter}
+                options={combinedTagOptions}
+                allLabel="All Tags"
+                searchPlaceholder="Search tags..."
+                emptyMessage="No tags found."
+                className="h-9 min-w-[170px]"
+              />
               <Select
                 value={dateFilterMode}
                 onValueChange={(value) => setDateFilterMode(value as DateFilterMode)}
@@ -2647,6 +3572,15 @@ export default function ThreatsHubPage() {
                   <SelectItem value="custom">Custom range</SelectItem>
                 </SelectContent>
               </Select>
+              <Button
+                variant="ghost"
+                size="sm"
+                className="h-9 px-3"
+                onClick={resetAllFilters}
+                disabled={!hasActiveFilters}
+              >
+                Reset
+              </Button>
               {viewMode === "table" && (
                 <DropdownMenu>
                   <DropdownMenuTrigger asChild>
@@ -2738,7 +3672,12 @@ export default function ThreatsHubPage() {
             {severityFilter !== "all" && <Badge variant="outline">Severity: {severityFilter}</Badge>}
             {typeFilter !== "all" && <Badge variant="outline">Category: {formatIncidentType(typeFilter)}</Badge>}
             {sourceFilter !== "all" && <Badge variant="outline">Source: {sourceFilter}</Badge>}
-            {platformFilter !== "all" && <Badge variant="outline">Platform: {formatPlatformSourceLabel(platformFilter)}</Badge>}
+            {platformFilter !== "all" && (
+              <Badge variant="outline">
+                Platform: {platformLabelBySource[platformFilter] ?? formatPlatformSourceLabel(platformFilter)}
+              </Badge>
+            )}
+            {tagFilter !== "all" && <Badge variant="outline">Tag: {tagFilter}</Badge>}
             {dateFilterMode === "custom" && (customStartDate || customEndDate) && (
               <Badge variant="outline">
                 Date: {customStartDate || "Any"} → {customEndDate || "Any"}
@@ -2807,10 +3746,35 @@ export default function ThreatsHubPage() {
                                     </Badge>
                                   </>
                                 )}
+                                {incident.tags?.length > 0 && (
+                                  <div className="flex flex-wrap items-center gap-1.5">
+                                    {incident.tags.slice(0, 3).map((tag) => (
+                                      <button
+                                        key={`${incident.id}-card-tag-${tag}`}
+                                        type="button"
+                                        onClick={(event) => {
+                                          event.stopPropagation()
+                                          setTagFilter(tag)
+                                        }}
+                                        className="inline-flex h-5 cursor-pointer items-center gap-1 rounded-full border border-border/60 bg-muted/20 px-2 text-[10px] font-medium text-foreground transition hover:border-primary/50 hover:bg-muted/40"
+                                        title={`Filter by tag: ${tag}`}
+                                      >
+                                        <span
+                                          className="inline-block h-2 w-2 rounded-full"
+                                          style={{ backgroundColor: tagColorByName.get(tag) || FALLBACK_TAG_COLORS[0] }}
+                                        />
+                                        <span className="truncate max-w-[120px]">{tag}</span>
+                                      </button>
+                                    ))}
+                                    {incident.tags.length > 3 && (
+                                      <span className="text-[10px] text-muted-foreground">+{incident.tags.length - 3}</span>
+                                    )}
+                                  </div>
+                                )}
                               </div>
                               <div className="flex min-w-0 w-full items-center gap-2">
                                 <a
-                                  href={incident.url}
+                                  href={getExternalThreatHref(incident.url)}
                                   target="_blank"
                                   rel="noreferrer"
                                   onClick={(event) => event.stopPropagation()}
@@ -2870,7 +3834,12 @@ export default function ThreatsHubPage() {
                             <div className="rounded-md border border-border/50 bg-muted/5 px-3 py-2">
                               <p className="text-[11px] uppercase tracking-wide text-muted-foreground">Platform</p>
                               <div className="mt-1">
-                                <PlatformSourceBadge platformSource={incident.platformSource} showLabel />
+                                <PlatformSourceBadge
+                                  platformSource={incident.platformSource}
+                                  platformSourceLabel={incident.platformSourceLabel}
+                                  platformSourceIconUrl={incident.platformSourceIconUrl}
+                                  showLabel
+                                />
                               </div>
                             </div>
                             <div className="rounded-md border border-border/50 bg-muted/5 px-3 py-2">
@@ -2966,7 +3935,7 @@ export default function ThreatsHubPage() {
                           </TableCell>
                           <TableCell className="max-w-[320px] whitespace-normal">
                             <a
-                              href={incident.url}
+                              href={getExternalThreatHref(incident.url)}
                               target="_blank"
                               rel="noreferrer"
                               onClick={(event) => event.stopPropagation()}
@@ -2994,16 +3963,41 @@ export default function ThreatsHubPage() {
                           </TableCell>
                           {visibleColumns.platform && (
                             <TableCell>
-                              <PlatformSourceBadge platformSource={incident.platformSource} showLabel />
+                              <PlatformSourceBadge
+                                platformSource={incident.platformSource}
+                                platformSourceLabel={incident.platformSourceLabel}
+                                platformSourceIconUrl={incident.platformSourceIconUrl}
+                                showLabel
+                              />
                             </TableCell>
                           )}
                           {visibleColumns.type && <TableCell>{formatIncidentType(incident.type)}</TableCell>}
                           {visibleColumns.tags && (
                             <TableCell className="max-w-[260px]">
                               {incident.tags?.length ? (
-                                <span className="block text-xs text-muted-foreground line-clamp-2">
-                                  {incident.tags.join(", ")}
-                                </span>
+                                <div className="flex flex-wrap items-center gap-1">
+                                  {incident.tags.slice(0, 4).map((tag) => (
+                                    <button
+                                      key={`${incident.id}-table-tag-${tag}`}
+                                      type="button"
+                                      onClick={(event) => {
+                                        event.stopPropagation()
+                                        setTagFilter(tag)
+                                      }}
+                                      className="inline-flex h-5 cursor-pointer items-center gap-1 rounded-full border border-border/60 bg-muted/20 px-2 text-[10px] font-medium transition hover:border-primary/50 hover:bg-muted/40"
+                                      title={`Filter by tag: ${tag}`}
+                                    >
+                                      <span
+                                        className="inline-block h-2 w-2 rounded-full"
+                                        style={{ backgroundColor: tagColorByName.get(tag) || FALLBACK_TAG_COLORS[0] }}
+                                      />
+                                      <span className="truncate max-w-[120px]">{tag}</span>
+                                    </button>
+                                  ))}
+                                  {incident.tags.length > 4 && (
+                                    <span className="text-[10px] text-muted-foreground">+{incident.tags.length - 4}</span>
+                                  )}
+                                </div>
                               ) : (
                                 <span className="text-xs text-muted-foreground">—</span>
                               )}
@@ -3212,8 +4206,15 @@ export default function ThreatsHubPage() {
                 <div className="grid gap-3 sm:grid-cols-2">
                   {[
                     { label: "Incident type", value: formatIncidentType(selectedIncident.type) },
-                    { label: "Platform source", value: formatPlatformSourceLabel(selectedIncident.platformSource) },
+                    {
+                      label: "Platform source",
+                      value: getPlatformSourceDisplayLabel(
+                        selectedIncident.platformSource,
+                        selectedIncident.platformSourceLabel,
+                      ),
+                    },
                     { label: "Detection source", value: selectedIncident.source },
+                    { label: "MTTR", value: selectedIncidentMttr },
                     { label: "Created", value: formatLocalDateTime(selectedIncident.added) },
                     { label: "Last modified", value: formatLocalDateTime(selectedIncident.modified) },
                   ].map((item) => (
@@ -3222,17 +4223,6 @@ export default function ThreatsHubPage() {
                       <p className="mt-1 text-sm font-semibold text-foreground">{item.value}</p>
                     </div>
                   ))}
-                </div>
-
-                <div className="rounded-xl border border-border bg-muted/20 p-4">
-                  <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Tags</p>
-                  {selectedIncident.tags?.length ? (
-                    <p className="mt-2 text-sm text-foreground break-words">
-                      {selectedIncident.tags.join(", ")}
-                    </p>
-                  ) : (
-                    <p className="mt-2 text-sm text-muted-foreground">No tags</p>
-                  )}
                 </div>
 
                 <div className="rounded-xl border border-border bg-muted/20 p-4">
@@ -3268,6 +4258,35 @@ export default function ThreatsHubPage() {
                       </p>
                     )
                   })()}
+                </div>
+
+                <div className="rounded-xl border border-border bg-muted/20 p-4">
+                  <button
+                    type="button"
+                    className="flex w-full items-center justify-between text-sm font-semibold text-foreground"
+                    onClick={() => setIsTagsExpanded((prev) => !prev)}
+                  >
+                    Tags
+                    {isTagsExpanded ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
+                  </button>
+                  {isTagsExpanded &&
+                    (selectedIncident.tags?.length ? (
+                      <div className="mt-3 space-y-3 text-sm">
+                        {selectedIncident.tags.map((tag) => {
+                          const normalizedTag = (tag || "").trim()
+                          if (!normalizedTag) return null
+                          const description = tagDescriptionByName.get(normalizedTag.toLowerCase())
+                          return (
+                            <div key={`${selectedIncident.id}-side-tag-${normalizedTag}`} className="space-y-1">
+                              <p className="font-semibold text-foreground">{normalizedTag}</p>
+                              <p className="text-muted-foreground">{description || "No description available."}</p>
+                            </div>
+                          )
+                        })}
+                      </div>
+                    ) : (
+                      <p className="mt-3 text-sm text-muted-foreground">No tags</p>
+                    ))}
                 </div>
 
                 <div className="space-y-3">
@@ -3598,8 +4617,9 @@ export default function ThreatsHubPage() {
                         : "bg-primary text-primary-foreground"
                       return (
                         <div
+                          id={`comment-note-${note.id}`}
                           key={note.id}
-                          className={`animate-in fade-in-0 slide-in-from-bottom-1 rounded-xl border px-4 py-3 text-sm shadow-sm transition ${bubbleBg}`}
+                          className={`animate-in fade-in-0 slide-in-from-bottom-1 rounded-xl border px-4 py-3 text-sm shadow-sm transition ${bubbleBg} ${highlightedCommentId === String(note.id) ? "ring-2 ring-primary/60" : ""}`}
                         >
                           <div className="flex items-start justify-between gap-3">
                             <div className="flex min-w-0 flex-1 items-start gap-3">
@@ -3769,7 +4789,9 @@ export default function ThreatsHubPage() {
                         <div style={{ height: END_CAP_PX, minHeight: END_CAP_PX }} aria-hidden />
                         <div className="space-y-0 flex-shrink-0">
                         {orderedLogs.map((log, index) => {
-                          const style = getTimelineStyleForLog(log)
+                          const isTakedownMonitorLog =
+                            incidentWasResolvedByTakedownMonitor(selectedIncident) && isTakedownMonitorStatusLog(log)
+                          const style = isTakedownMonitorLog ? timelineStyles.takedownMonitor : getTimelineStyleForLog(log)
                           const changedBy = log.changedBy
                           const changedByEmail = changedBy?.email ?? ""
                           const changedByName = changedBy
@@ -3779,7 +4801,9 @@ export default function ThreatsHubPage() {
                               "—"
                             : "—"
                           const changedByDisplay =
-                            changedByEmail && changedByEmail.toLowerCase().endsWith("@cc.com.sa")
+                            isTakedownMonitorLog
+                              ? "Takedown Monitor"
+                              : changedByEmail && changedByEmail.toLowerCase().endsWith("@cc.com.sa")
                               ? "CyberCube"
                               : (changedByEmail || changedByName)
                           const changeDate = log.createdAt
@@ -3803,6 +4827,9 @@ export default function ThreatsHubPage() {
                           const isLastItem = index === orderedLogs.length - 1
                           const isConnectorBeforeLast = index === orderedLogs.length - 2
                           const rowLineTop = ICON_H + LINE_GAP_PX
+                          const timelineCardClass = isTakedownMonitorLog
+                            ? "border-violet-500/40 bg-violet-500/10 hover:bg-violet-500/15"
+                            : "border-border bg-muted/10 hover:bg-muted/20"
                           return (
                             <div key={log.id ?? index}>
                               <div className={`relative flex gap-3 ${isLastItem ? "items-start" : "items-stretch"}`}>
@@ -3823,7 +4850,7 @@ export default function ThreatsHubPage() {
                                     {style.icon}
                                   </div>
                                 </div>
-                                <div className={`min-w-0 flex-1 rounded-xl border border-border bg-muted/10 p-4 space-y-2 transition hover:bg-muted/20 ${!isLastItem ? "mb-4" : ""}`}>
+                                <div className={`min-w-0 flex-1 rounded-xl border p-4 space-y-2 transition ${timelineCardClass} ${!isLastItem ? "mb-4" : ""}`}>
                                   <div className="flex items-center justify-between gap-3">
                                     <span
                                       className={`inline-flex items-center rounded-md px-2 py-1 text-xs font-semibold ${style.badge}`}
@@ -3998,7 +5025,8 @@ export default function ThreatsHubPage() {
         open={
           Boolean(activeBulkAction) &&
           activeBulkAction !== "delete" &&
-          activeBulkAction !== "requestTakedown"
+          activeBulkAction !== "requestTakedown" &&
+          activeBulkAction !== "takedownMonitor"
         }
         onOpenChange={(open) => {
           if (isBulkActionSubmitting) return
@@ -4037,47 +5065,71 @@ export default function ThreatsHubPage() {
 
           {activeBulkAction === "bulkTag" && (
             <div className="space-y-4">
-              <div className="grid gap-2 sm:grid-cols-2">
-                {availableTags.map((tag) => (
-                  <label key={tag} className="flex items-center gap-2 text-sm">
-                    <Checkbox
-                      checked={bulkTags.includes(tag)}
-                      onCheckedChange={() => {
-                        setBulkActionFormError(null)
-                        setBulkTags((prev) =>
-                          prev.includes(tag) ? prev.filter((item) => item !== tag) : [...prev, tag],
-                        )
-                      }}
-                    />
-                    {tag}
-                  </label>
-                ))}
+              <div className="space-y-2">
+                <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Assigned tags</p>
+                {selectedAssignedTags.length > 0 ? (
+                  <div className="flex flex-wrap gap-2">
+                    {selectedAssignedTags.map((tag) => {
+                      const markedForRemoval = bulkTagsToRemove.some((value) => value.toLowerCase() === tag.toLowerCase())
+                      return (
+                        <button
+                          key={`bulk-selected-tag-${tag}`}
+                          type="button"
+                          onClick={() => {
+                            setBulkActionFormError(null)
+                            setBulkTagsToRemove((prev) =>
+                              prev.some((value) => value.toLowerCase() === tag.toLowerCase())
+                                ? prev.filter((value) => value.toLowerCase() !== tag.toLowerCase())
+                                : [...prev, tag],
+                            )
+                          }}
+                          className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs transition ${
+                            markedForRemoval
+                              ? "border-rose-500/60 bg-rose-500/15 text-rose-200"
+                              : "border-border/70 bg-muted/30 text-foreground hover:bg-muted/50"
+                          }`}
+                        >
+                          <span
+                            className={`h-2 w-2 rounded-full ${markedForRemoval ? "opacity-60" : ""}`}
+                            style={{ backgroundColor: tagColorByName.get(tag) || FALLBACK_TAG_COLORS[0] }}
+                          />
+                          <span className={markedForRemoval ? "line-through opacity-90" : ""}>{tag}</span>
+                          <X className="h-3 w-3" />
+                        </button>
+                      )
+                    })}
+                  </div>
+                ) : (
+                  <p className="text-xs text-muted-foreground">No tags currently assigned.</p>
+                )}
+                {bulkTagsToRemove.length > 0 ? (
+                  <p className="text-xs text-rose-200">
+                    {bulkTagsToRemove.length} tag{bulkTagsToRemove.length === 1 ? "" : "s"} will be removed on confirm.
+                  </p>
+                ) : null}
               </div>
-              <div className="flex flex-wrap items-center gap-2">
-                <Input
-                  value={newTagInput}
-                  onChange={(event) => setNewTagInput(event.target.value)}
-                  placeholder="Add new tag"
-                  className="h-9 w-full sm:w-auto"
-                />
-                <Button
-                  type="button"
-                  variant="outline"
-                  className="bg-transparent"
-                  onClick={() => {
-                    const nextTag = newTagInput.trim()
-                    if (!nextTag) return
-                    if (!availableTags.includes(nextTag)) {
-                      setAvailableTags((prev) => [...prev, nextTag])
-                    }
-                    setBulkTags((prev) => (prev.includes(nextTag) ? prev : [...prev, nextTag]))
-                    setNewTagInput("")
+              <div className="space-y-2">
+                <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Tags</p>
+                <StringMultiSelect
+                  selectedValues={bulkTags}
+                  onChange={(values) => {
                     setBulkActionFormError(null)
+                    setBulkTags(values)
                   }}
-                >
-                  Add Tag
-                </Button>
+                  options={inventoryTagOptions}
+                  getColor={(value) => tagColorByName.get(value) || FALLBACK_TAG_COLORS[0]}
+                  placeholder="Select one or more tags"
+                  searchPlaceholder="Search CubeX tags..."
+                  emptyMessage="No active CubeX tags found."
+                  loading={isLoadingTagInventory}
+                  loadingMessage="Loading CubeX tags..."
+                />
               </div>
+              {!isLoadingTagInventory && inventoryTagOptions.length === 0 ? (
+                <p className="text-xs text-muted-foreground">
+                  No active CubeX tags in Tag Inventory. Create tags from Settings then try again.
+                </p>
+              ) : null}
             </div>
           )}
 
@@ -4316,7 +5368,8 @@ export default function ThreatsHubPage() {
             <AlertDialogTitle>Request Takedown</AlertDialogTitle>
             <AlertDialogDescription>
               Submit takedown requests for {selectedIncidentIds.length} selected incident
-              {selectedIncidentIds.length === 1 ? "" : "s"}? This will update their status to "work in progress".
+              {selectedIncidentIds.length === 1 ? "" : "s"}? This will update their status to{" "}
+              <span className="font-medium">work in progress</span>.
             </AlertDialogDescription>
           </AlertDialogHeader>
           {bulkTakedownError && (
@@ -4344,6 +5397,8 @@ export default function ThreatsHubPage() {
                     const result = await bulkRequestTakedown(selectedIncidentIds)
                     if (result.success) {
                       await refetch()
+                      await refreshOpenIncidentChangeLogs(selectedIncidentIds, { delayMs: 500 })
+                      void takedownCredits.reloadCredits()
                       await new Promise((resolve) => setTimeout(resolve, 300))
                       setActiveBulkAction(null)
                       resetBulkInputs()
@@ -4359,6 +5414,80 @@ export default function ThreatsHubPage() {
                     </>
                   ) : (
                     "Confirm"
+                  )}
+                </AlertDialogAction>
+              </>
+            )}
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      <AlertDialog
+        open={activeBulkAction === "takedownMonitor"}
+        onOpenChange={(open) => {
+          if (isRunningTakedownMonitor) return
+          if (!open) {
+            setActiveBulkAction(null)
+            resetBulkInputs()
+          }
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Takedown Monitor</AlertDialogTitle>
+            <AlertDialogDescription>
+              Run Takedown Monitor for {selectedTakedownMonitorEligibleIncidentIds.length} selected eligible incident
+              {selectedTakedownMonitorEligibleIncidentIds.length === 1 ? "" : "s"}? Matched incidents will be updated to
+              <span className="font-medium"> takedown completed</span>.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          {takedownMonitorError && (
+            <div className="rounded-md border border-red-500/40 bg-red-500/10 px-3 py-2 text-sm text-red-200">
+              {takedownMonitorError}
+            </div>
+          )}
+          <AlertDialogFooter>
+            {takedownMonitorError ? (
+              <AlertDialogAction
+                onClick={(e) => {
+                  e.preventDefault()
+                  setActiveBulkAction(null)
+                  resetBulkInputs()
+                }}
+              >
+                Close
+              </AlertDialogAction>
+            ) : (
+              <>
+                <AlertDialogCancel disabled={isRunningTakedownMonitor}>Cancel</AlertDialogCancel>
+                <AlertDialogAction
+                  onClick={async (e) => {
+                    e.preventDefault()
+
+                    if (takedownMonitorDisabledReason) {
+                      setTakedownMonitorError(takedownMonitorDisabledReason)
+                      return
+                    }
+
+                    const result = await runTakedownMonitorForIncidents(selectedTakedownMonitorEligibleIncidentIds)
+                    if (result.success) {
+                      await refetch()
+                      await refreshOpenIncidentChangeLogs(selectedTakedownMonitorEligibleIncidentIds, { delayMs: 500 })
+                      await new Promise((resolve) => setTimeout(resolve, 300))
+                      setActiveBulkAction(null)
+                      resetBulkInputs()
+                      setSelectedIncidentIds([])
+                    }
+                  }}
+                  disabled={isRunningTakedownMonitor || takedownMonitorDisabledReason !== null}
+                >
+                  {isRunningTakedownMonitor ? (
+                    <>
+                      <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                      Running monitor...
+                    </>
+                  ) : (
+                    "Run Monitor"
                   )}
                 </AlertDialogAction>
               </>
@@ -4586,6 +5715,8 @@ export default function ThreatsHubPage() {
           </div>
         </div>
       )}
+      {takedownCredits.creditBillingOrgDialog}
+      {takedownCredits.creditBillingSubscriptionDialog}
     </div>
   )
 }
@@ -4608,7 +5739,12 @@ function SheetHeaderTitle({
         <SeverityChip severity={severity} />
         <StatusChip status={status} />
       </div>
-      <a href={url} target="_blank" rel="noreferrer" className="block text-sm text-primary hover:underline break-all">
+      <a
+        href={getExternalThreatHref(url)}
+        target="_blank"
+        rel="noreferrer"
+        className="block text-sm text-primary hover:underline break-all"
+      >
         {url}
       </a>
     </div>

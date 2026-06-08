@@ -1,17 +1,46 @@
 "use client"
 
+import { useMemo } from "react"
 import { Shield } from "lucide-react"
 import { PlatformSwitcher } from "@/components/platform-switcher"
 import { useOrganizations } from "@/hooks/use-organizations"
 import { useThreatHubUI } from "@/hooks/use-threat-hub-ui"
-import { OrganizationMultiSelect } from "@/components/organization-multi-select"
+import { useCurrentUserProfile } from "@/hooks/use-current-user-profile"
+import { isInternalStaffUserType } from "@/lib/internal-credit-billing"
 import { ProfileMenu } from "@/components/profile-menu"
 import { HeaderHomeButton } from "@/components/header-home-button"
 import { NotificationInboxPopover } from "@/components/notification-inbox-popover"
+import type { OrganizationSwitchItem } from "@/components/organization-switch-dialog"
+import { toOrganizationSwitchItem } from "@/components/organization-switch-dialog"
 
 export function CubeXTopHeader() {
   const { organizations, refetchOrganizations } = useOrganizations()
   const { selectedOrganizations, setSelectedOrganizations } = useThreatHubUI()
+  const { profile } = useCurrentUserProfile()
+  const isInternalUser = isInternalStaffUserType(profile?.userType)
+
+  const organizationSwitchItems = useMemo((): OrganizationSwitchItem[] => {
+    return organizations
+      .map((org) => toOrganizationSwitchItem(org))
+      .filter((o): o is OrganizationSwitchItem => o != null)
+  }, [organizations])
+
+  const organizationSwitcher = useMemo(
+    () => ({
+      organizations: organizationSwitchItems,
+      selectedIds: selectedOrganizations,
+      onChange: setSelectedOrganizations,
+      onRefetch: refetchOrganizations,
+      isInternalUser,
+    }),
+    [
+      organizationSwitchItems,
+      selectedOrganizations,
+      setSelectedOrganizations,
+      refetchOrganizations,
+      isInternalUser,
+    ],
+  )
 
   return (
     <>
@@ -32,21 +61,8 @@ export function CubeXTopHeader() {
         </div>
 
         <div className="flex items-center justify-end gap-1 sm:gap-2 min-w-[220px] shrink-0">
-          <div className="hidden min-w-[220px] md:flex">
-            <OrganizationMultiSelect
-              organizations={organizations
-                .map((org) => ({
-                  id: org.numericId ?? Number(org.id),
-                  name: org.name,
-                }))
-                .filter((o) => Number.isFinite(o.id))}
-              selectedIds={selectedOrganizations}
-              onChange={setSelectedOrganizations}
-              onRefetch={refetchOrganizations}
-            />
-          </div>
           <NotificationInboxPopover />
-          <ProfileMenu />
+          <ProfileMenu organizationSwitcher={organizationSwitcher} />
         </div>
       </header>
       <div className="h-14" />

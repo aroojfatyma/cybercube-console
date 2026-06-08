@@ -54,8 +54,13 @@ const nextConfig = {
     // Number of pages that should be kept simultaneously without being disposed
     pagesBufferLength: 5, // Increased from 2 to 5 for better navigation performance
   },
-  // Set empty turbopack config to silence warning (we're using --webpack flag in dev script)
-  turbopack: {},
+  turbopack: {
+    resolveAlias: {
+      fs: { browser: './lib/node-browser-stub.js' },
+      net: { browser: './lib/node-browser-stub.js' },
+      tls: { browser: './lib/node-browser-stub.js' },
+    },
+  },
   webpack: (config, { isServer }) => {
     if (!isServer) {
       config.resolve.fallback = {

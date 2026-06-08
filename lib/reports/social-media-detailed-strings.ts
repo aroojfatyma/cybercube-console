@@ -37,8 +37,8 @@ export function getSocialMediaDetailedStrings(
 ): SocialMediaDetailedLocaleStrings {
   if (locale === "ar") {
     return {
-      docTitle: "تقرير وسائل التواصل الاجتماعي التفصيلي",
-      coverTitleLine1: "تقرير وسائل التواصل الاجتماعي التفصيلي",
+      docTitle: "التقرير التفصيلي لوسائل التواصل الاجتماعي",
+      coverTitleLine1: "التقرير التفصيلي لوسائل التواصل الاجتماعي",
       coverTitleLine2: "",
       coverSubtitle: "رؤى تفصيلية حول تهديدات انتحال العلامة والإعلانات الوهمية",
       generatedFor: "تم الإنشاء لـ:",

@@ -25,7 +25,7 @@ export function useBackgroundRefresh({
   const dispatch = useAppDispatch()
   const cacheKey = generateCacheKey(endpoint)
   const isStale = useAppSelector(selectIsCacheStale(cacheKey))
-  const refreshTimeoutRef = useRef<NodeJS.Timeout>()
+  const refreshTimeoutRef = useRef<ReturnType<typeof setInterval> | null>(null)
   const isRefreshingRef = useRef(false)
 
   const refresh = useCallback(async () => {

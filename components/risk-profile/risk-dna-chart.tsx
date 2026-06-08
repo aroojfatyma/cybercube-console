@@ -23,40 +23,36 @@ const getScoreBadgeClass = (s: number) => {
 }
 
 export interface RiskDNAChartProps {
-  /** Posture score 0–100 derived from scan severity counts */
-  score?: number
-  /** When 0, display reflects highest severity (e.g. High) instead of Critical */
+  /** TPRM `overallSecurityScore` (0–100), rounded. `null` when unavailable — same semantics as TPRM portfolio card. */
+  score?: number | null
+  /** Retained for compatibility; posture label/score now relies only on score. */
   criticalCount?: number
-  /** Highest severity present (e.g. "High", "Medium"). Used when criticalCount is 0. */
+  /** Retained for compatibility; posture label/score now relies only on score. */
   highestSeverity?: string | null
 }
 
-/** When critical is 0, show score and label for the actual highest severity (e.g. High Risk). */
-function getDisplayScoreAndLabel(
-  score: number,
-  criticalCount: number,
-  highestSeverity: string | null | undefined
-): { displayScore: number; label: string } {
-  if (criticalCount > 0 || !highestSeverity) {
-    return { displayScore: score, label: getScoreLabel(score) }
-  }
-  const h = highestSeverity.toLowerCase()
-  if (h === "high") return { displayScore: 45, label: "High Risk" }
-  if (h === "medium") return { displayScore: 70, label: "Moderate Security" }
-  if (h === "low" || h === "info") return { displayScore: 85, label: "Strong Security" }
-  return { displayScore: score, label: getScoreLabel(score) }
-}
-
 export function RiskDNAChart({
-  score = 100,
-  criticalCount = 0,
-  highestSeverity = null,
+  score,
+  criticalCount: _criticalCount = 0,
+  highestSeverity: _highestSeverity = null,
 }: RiskDNAChartProps) {
-  const { displayScore, label } = getDisplayScoreAndLabel(
-    score,
-    criticalCount,
-    highestSeverity
-  )
+  if (score == null || !Number.isFinite(score)) {
+    return (
+      <div className="dashboard-card mx-auto flex min-h-[400px] w-full max-w-[340px] flex-col items-center justify-center">
+        <div className="relative flex h-[280px] w-[280px] items-center justify-center sm:h-[300px] sm:w-[300px]">
+          <div className="absolute inset-0 z-10 flex flex-col items-center justify-center">
+            <div className="flex h-[min(220px,72%)] w-[min(220px,72%)] max-w-[220px] items-center justify-center rounded-full border-2 border-dashed border-border/80 bg-muted/25 text-lg font-semibold text-muted-foreground sm:text-xl">
+              N/A
+            </div>
+            <span className="mt-4 text-[10px] uppercase tracking-wider text-muted-foreground">Posture</span>
+          </div>
+        </div>
+      </div>
+    )
+  }
+
+  const displayScore = score
+  const label = getScoreLabel(displayScore)
   const color = getScoreColor(displayScore)
   const badgeClass = getScoreBadgeClass(displayScore)
 

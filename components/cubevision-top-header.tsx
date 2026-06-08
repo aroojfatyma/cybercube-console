@@ -1,29 +1,71 @@
 "use client"
 
-import { useMemo } from "react"
+import { useEffect, useMemo, useState } from "react"
 import { Sparkles } from "lucide-react"
-import { useOrganizations } from "@/hooks/use-organizations"
+import { usePathname } from "next/navigation"
 import { useCubeVisionUI } from "@/hooks/use-cubevision-ui"
 import { HeaderHomeButton } from "@/components/header-home-button"
 import { NotificationInboxPopover } from "@/components/notification-inbox-popover"
-import { OrganizationMultiSelect } from "@/components/organization-multi-select"
 import { PlatformSwitcher } from "@/components/platform-switcher"
 import { ProfileMenu } from "@/components/profile-menu"
+import {
+  CUBEVISION_ACTIVE_COLLECTION_STORAGE_KEY,
+  CUBEVISION_COLLECTIONS_UPDATED_EVENT,
+} from "@/app/cubevision/collections/collection-data"
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+import { getCubeVisionCollectionSelector, type CubeVisionCollectionSelectorItem } from "@/lib/cubevision/collections-api"
 
 export function CubeVisionTopHeader() {
-  const { organizations, refetchOrganizations } = useOrganizations()
-  const { selectedOrganizations, setSelectedOrganizations } = useCubeVisionUI()
+  const pathname = usePathname()
+  const { activeCollectionId, setActiveCollectionId } = useCubeVisionUI()
+  const [collections, setCollections] = useState<CubeVisionCollectionSelectorItem[]>([])
 
-  const orgOptions = useMemo(
-    () =>
-      organizations
-        .map((org) => ({
-          id: org.numericId ?? Number(org.id),
-          name: org.name,
-        }))
-        .filter((org) => Number.isFinite(org.id)),
-    [organizations],
-  )
+  useEffect(() => {
+    let cancelled = false
+
+    const refreshCollections = async () => {
+      try {
+        const nextCollections = await getCubeVisionCollectionSelector()
+        if (cancelled) return
+
+        setCollections(nextCollections)
+        if (!activeCollectionId && nextCollections.length > 0) {
+          setActiveCollectionId(nextCollections[0].id)
+        } else if (activeCollectionId && !nextCollections.some((collection) => collection.id === activeCollectionId)) {
+          setActiveCollectionId(nextCollections[0]?.id ?? null)
+        }
+      } catch {
+        if (!cancelled) {
+          setCollections([])
+        }
+      }
+    }
+
+    void refreshCollections()
+
+    const handleStorageChange = (event: StorageEvent) => {
+      if (event.key === CUBEVISION_ACTIVE_COLLECTION_STORAGE_KEY) {
+        setActiveCollectionId(event.newValue || null)
+      }
+    }
+
+    const handleCollectionsUpdated = () => {
+      void refreshCollections()
+    }
+
+    window.addEventListener("storage", handleStorageChange)
+    window.addEventListener(CUBEVISION_COLLECTIONS_UPDATED_EVENT, handleCollectionsUpdated)
+    return () => {
+      cancelled = true
+      window.removeEventListener("storage", handleStorageChange)
+      window.removeEventListener(CUBEVISION_COLLECTIONS_UPDATED_EVENT, handleCollectionsUpdated)
+    }
+  }, [activeCollectionId, pathname, setActiveCollectionId])
+
+  const selectedCollectionLabel = useMemo(() => {
+    const activeCollection = collections.find((collection) => collection.id === activeCollectionId)
+    return activeCollection?.name ?? "Select collection"
+  }, [collections, activeCollectionId])
 
   return (
     <>
@@ -44,12 +86,18 @@ export function CubeVisionTopHeader() {
 
         <div className="flex items-center justify-end gap-1 sm:gap-2 min-w-[220px] shrink-0">
           <div className="hidden min-w-[220px] md:flex">
-            <OrganizationMultiSelect
-              organizations={orgOptions}
-              selectedIds={selectedOrganizations}
-              onChange={setSelectedOrganizations}
-              onRefetch={refetchOrganizations}
-            />
+            <Select value={activeCollectionId ?? undefined} onValueChange={setActiveCollectionId}>
+              <SelectTrigger className="h-9 min-w-[240px] bg-transparent">
+                <SelectValue placeholder="Select collection">{selectedCollectionLabel}</SelectValue>
+              </SelectTrigger>
+              <SelectContent>
+                {collections.map((collection) => (
+                  <SelectItem key={collection.id} value={collection.id}>
+                    {collection.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
           </div>
           <NotificationInboxPopover />
           <ProfileMenu />

@@ -137,7 +137,7 @@ function statusClass(status: AlertStatus) {
 }
 
 export default function CubeVisionAlertsPage() {
-  const { selectedOrganizations } = useCubeVisionUI()
+  const { activeCollection } = useCubeVisionUI()
   const [platformFilter, setPlatformFilter] = useState<Platform | "All">("All")
   const [severityFilter, setSeverityFilter] = useState<Severity | "All">("All")
   const [statusFilter, setStatusFilter] = useState<AlertStatus | "All">("All")
@@ -146,11 +146,10 @@ export default function CubeVisionAlertsPage() {
   const [expandedId, setExpandedId] = useState<string | null>(null)
   const [alertStatuses, setAlertStatuses] = useState<Record<string, AlertStatus>>({})
 
-  const selectedOrgLabel = useMemo(() => {
-    if (selectedOrganizations.length === 0) return "All organizations"
-    if (selectedOrganizations.length === 1) return "1 organization selected"
-    return `${selectedOrganizations.length} organizations selected`
-  }, [selectedOrganizations])
+  const collectionContextLabel = useMemo(
+    () => (activeCollection ? `Collection: ${activeCollection.name}` : "Collection: not selected"),
+    [activeCollection],
+  )
 
   const getStatus = (alert: AlertRecord): AlertStatus => alertStatuses[alert.id] ?? alert.status
 
@@ -194,7 +193,7 @@ export default function CubeVisionAlertsPage() {
       <div className="space-y-2">
         <div className="flex flex-wrap items-center gap-2">
           <Badge variant="secondary">Alerts Center</Badge>
-          <Badge variant="outline">{selectedOrgLabel}</Badge>
+          <Badge variant="outline">{collectionContextLabel}</Badge>
         </div>
         <div>
           <h1 className="text-3xl font-semibold tracking-tight text-foreground">Alerts Center</h1>

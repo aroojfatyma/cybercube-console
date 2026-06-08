@@ -40,6 +40,9 @@ import { useCubeSightUI } from "@/hooks/use-cubesight-ui"
 import { useCurrentUserProfile } from "@/hooks/use-current-user-profile"
 import { useOrganizations } from "@/hooks/use-organizations"
 import { apiClient } from "@/lib/api-client"
+import { useOrgScopedCredits } from "@/hooks/use-org-scoped-credits"
+import { creditDisplayRemaining } from "@/lib/me-subscription-credits"
+import { notifyCreditError } from "@/lib/credit-error-toast"
 import { buildCubeSightNumericOrgScope } from "@/lib/cubesight-org-scope"
 import type {
   TprmDashboardResponse,
@@ -63,7 +66,7 @@ const TIER_OPTIONS: Array<{ id: "all" | TprmRiskTier; label: string }> = [
 ]
 
 function vendorMetricsOrg(vendor: TprmOrganizationVendor): TprmVendorMetricsOrg {
-  return vendor.vendorOrganization ?? vendor.clientOrganization ?? null
+  return vendor.vendorOrganization ?? null
 }
 
 function pickIndustry(org: TprmVendorMetricsOrg): string {
@@ -97,7 +100,7 @@ function tierSelectClass(tier: TprmRiskTier): string {
 }
 
 export default function VendorRiskPage() {
-  const { selectedOrganizations: selectedOrgIds } = useCubeSightUI()
+  const { selectedOrganizations: selectedOrgIds, hasHydratedSelectedOrganizations } = useCubeSightUI()
   const { organizations, selectedOrganization } = useOrganizations()
   const { isInternalUser, isClientUser } = useCurrentUserProfile()
 
@@ -176,6 +179,10 @@ export default function VendorRiskPage() {
 
   const refreshData = useCallback(
     async (options?: { background?: boolean }) => {
+      if (!hasHydratedSelectedOrganizations) {
+        if (!options?.background) setLoading(true)
+        return
+      }
       if (selectionUnresolved) {
         if (!options?.background) {
           setLoading(false)
@@ -194,7 +201,7 @@ export default function VendorRiskPage() {
       }
       try {
         const [dashRes, venRes] = await Promise.all([
-          apiClient.getTprmDashboard(scopeIdsForApi),
+          apiClient.getTprmVendorDashboard(scopeIdsForApi),
           apiClient.getTprmVendors(scopeIdsForApi),
         ])
 
@@ -224,7 +231,7 @@ export default function VendorRiskPage() {
         if (!background) setLoading(false)
       }
     },
-    [selectionUnresolved, scopeIdsForApi],
+    [hasHydratedSelectedOrganizations, selectionUnresolved, scopeIdsForApi],
   )
 
   useEffect(() => {
@@ -234,21 +241,33 @@ export default function VendorRiskPage() {
   const handleVendorRequestsOpenChange = useCallback(
     (open: boolean) => {
       setRequestsOpen(open)
-      if (open && !selectionUnresolved) {
+      if (open && hasHydratedSelectedOrganizations && !selectionUnresolved) {
         void refreshData({ background: true })
       }
     },
-    [selectionUnresolved, refreshData],
+    [hasHydratedSelectedOrganizations, selectionUnresolved, refreshData],
   )
+
+  const tprmCredits = useOrgScopedCredits({
+    isInternalUser,
+    enabled: hasHydratedSelectedOrganizations,
+    selectedOrganizations: selectedOrgIds,
+    organizations,
+    creditType: "tprm_vendors",
+    platform: "EASM",
+  })
+
+  const tprmSessionCredit = tprmCredits.creditSummary
+  const tprmSessionCreditLoading = tprmCredits.creditLoading
 
   const refreshAfterTprmMutation = useCallback(() => {
     void refreshData({ background: true })
-  }, [refreshData])
+    void tprmCredits.reloadCredits({ silent: true })
+  }, [refreshData, tprmCredits])
 
-  const addVendorApprovedCount = useMemo(() => {
-    if (shouldShowVendorOrgPicker || addVendorSingleOrgNumericId == null) return 0
-    return vendors.filter((v) => v.clientOrganizationId === addVendorSingleOrgNumericId).length
-  }, [vendors, shouldShowVendorOrgPicker, addVendorSingleOrgNumericId])
+  const handleAddVendorModalSuccess = useCallback(() => {
+    refreshAfterTprmMutation()
+  }, [refreshAfterTprmMutation])
 
   const vendorProfileBarPct = useMemo(() => {
     if (!dashboard || selectionUnresolved) return null
@@ -295,7 +314,9 @@ export default function VendorRiskPage() {
     const res = await apiClient.updateTprmVendorRiskTier(id, tier)
     setTierBusyId(null)
     if (res.error) {
-      toast.error(res.error)
+      if (!notifyCreditError(res.error)) {
+        toast.error(res.error, { duration: 3000 })
+      }
       return
     }
     toast.success('Risk tier updated', { id: 'vendor-risk-tier' })
@@ -402,6 +423,32 @@ export default function VendorRiskPage() {
                         </span>
                       )}
                     </div>
+                    {(isInternalUser || isClientUser) && (tprmSessionCreditLoading || tprmSessionCredit != null || tprmCredits.needsHeaderOrgPick) ? (
+                      <span
+                        className="shrink-0 text-xs text-muted-foreground tabular-nums whitespace-nowrap"
+                        aria-live="polite"
+                      >
+                        {tprmSessionCreditLoading ? (
+                          "TPRM vendor slots…"
+                        ) : tprmCredits.needsHeaderOrgPick && tprmCredits.billingOrgNumericId == null ? (
+                          "Select one organization for TPRM vendor slots"
+                        ) : tprmSessionCredit == null ? null : (
+                          <>
+                            TPRM vendor slots remaining:{" "}
+                            <span
+                              className={
+                                creditDisplayRemaining(tprmSessionCredit) <= 0 &&
+                                !tprmSessionCredit.unlimited
+                                  ? "font-medium text-destructive"
+                                  : "font-medium text-foreground"
+                              }
+                            >
+                              {creditDisplayRemaining(tprmSessionCredit)}
+                            </span>
+                          </>
+                        )}
+                      </span>
+                    ) : null}
                   </div>
                 </div>
                 <div className="flex shrink-0 flex-wrap items-center gap-2 lg:pt-1">
@@ -417,7 +464,20 @@ export default function VendorRiskPage() {
                     Requests
                   </Button>
                   {canOpenAddVendor && (
-                    <Button type="button" size="sm" className="gap-2 shadow-sm" onClick={() => setAddVendorOpen(true)}>
+                    <Button
+                      type="button"
+                      size="sm"
+                      className="gap-2 shadow-sm"
+                      onClick={async () => {
+                        if (isInternalUser) {
+                          const billingOrg = await tprmCredits.ensureBillingOrg()
+                          if (billingOrg == null) return
+                          const billingSub = await tprmCredits.ensureBillingSubscription()
+                          if (billingSub == null && tprmCredits.needsSubscriptionPick) return
+                        }
+                        setAddVendorOpen(true)
+                      }}
+                    >
                       <Plus className="h-4 w-4" />
                       Add vendor
                     </Button>
@@ -757,11 +817,15 @@ export default function VendorRiskPage() {
               <ComplianceAddVendorModal
                 open={addVendorOpen}
                 onOpenChange={setAddVendorOpen}
-                clientOrganizationId={addVendorInitialOrgNumericId}
+                clientOrganizationId={
+                  isInternalUser && tprmCredits.billingOrgNumericId != null
+                    ? tprmCredits.billingOrgNumericId
+                    : addVendorInitialOrgNumericId
+                }
                 showOrganizationPicker={shouldShowVendorOrgPicker}
                 organizationPickerOptions={organizationsForVendorModal}
-                approvedVendorCount={addVendorApprovedCount}
-                onSuccess={refreshAfterTprmMutation}
+                isInternalUser={isInternalUser}
+                onSuccess={handleAddVendorModalSuccess}
               />
             )}
 
@@ -772,6 +836,8 @@ export default function VendorRiskPage() {
               isInternalUser={isInternalUser}
               onChanged={refreshAfterTprmMutation}
             />
+            {tprmCredits.creditBillingOrgDialog}
+            {tprmCredits.creditBillingSubscriptionDialog}
           </div>
         </main>
       </div>

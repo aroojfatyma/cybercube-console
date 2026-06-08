@@ -1,9 +1,13 @@
 "use client"
 
-import { useEffect, useMemo, useState } from "react"
+import { useCallback, useEffect, useMemo, useState } from "react"
 import { useOrganizations } from "@/hooks/use-organizations"
 import { useThreatHubUI } from "@/hooks/use-threat-hub-ui"
 import { apiClient } from "@/lib/api-client"
+import { isInternalStaffUserType } from "@/lib/internal-credit-billing"
+import { useOrgScopedCredits } from "@/hooks/use-org-scoped-credits"
+import { creditDisplayRemaining } from "@/lib/me-subscription-credits"
+import { notifyCreditError } from "@/lib/credit-error-toast"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
@@ -832,6 +836,16 @@ function getApiError(res: { error?: string }): string {
   return (res as { error?: string }).error ?? "Something went wrong"
 }
 
+function toastApiError(
+  res: { error?: string },
+  title: string,
+  options?: { organizationName?: string | null },
+) {
+  const msg = getApiError(res)
+  if (notifyCreditError(msg, options)) return
+  toast({ title, description: msg, variant: "destructive" })
+}
+
 export default function IdentifiersPage() {
   const { toast } = useToast()
   const { organizations, selectedOrganizationId } = useOrganizations()
@@ -935,41 +949,53 @@ export default function IdentifiersPage() {
 
   const [profileUserType, setProfileUserType] = useState<string | null>(null)
   const [isProfileResolved, setIsProfileResolved] = useState(false)
-  const [subscriptionId, setSubscriptionId] = useState<number | null>(null)
-  const [vvipProfileBalance, setVvipProfileBalance] = useState<number | null>(null)
   useEffect(() => {
     let cancelled = false
-    apiClient.get<{ userType?: string; subscriptionId?: number }>("/auth/profile")
+    apiClient.get<{ userType?: string }>("/auth/profile")
       .then((res) => {
         if (cancelled || res.error) return
-        const data = res.data as { userType?: string; subscriptionId?: number }
+        const data = res.data as { userType?: string }
         setProfileUserType(data?.userType ?? null)
-        setSubscriptionId(data?.subscriptionId ?? null)
       })
       .finally(() => {
         if (!cancelled) setIsProfileResolved(true)
       })
     return () => { cancelled = true }
   }, [])
-  useEffect(() => {
-    if (profileUserType?.toLowerCase() !== "client" || subscriptionId == null) {
-      setVvipProfileBalance(null)
-      return
-    }
-    let cancelled = false
-    apiClient.get<Array<{ creditType?: string; balance?: number; remaining?: number }>>(`/subscriptions/${subscriptionId}/credits/balances`).then((res) => {
-      if (cancelled || res.error || !Array.isArray(res.data)) return
-      const vvip = res.data.find(
-        (b) => (b.creditType ?? "").toLowerCase() === "vvip_profile"
-      )
-      const rem = vvip?.remaining ?? vvip?.balance
-      setVvipProfileBalance(typeof rem === "number" ? rem : 0)
-    })
-    return () => { cancelled = true }
-  }, [profileUserType, subscriptionId])
 
-  const normalizedUserType = String(profileUserType ?? "").toLowerCase()
-  const isInternalUser = normalizedUserType === "internal" || normalizedUserType === "system"
+  const isInternalUser = isInternalStaffUserType(profileUserType)
+  const isClientUser = profileUserType != null && String(profileUserType).toLowerCase() === "client"
+
+  const keywordCredits = useOrgScopedCredits({
+    isInternalUser,
+    enabled: isProfileResolved,
+    selectedOrganizations,
+    organizations,
+    creditType: "cubex_keywords",
+    platform: "DRP",
+  })
+
+  const vvipCredits = useOrgScopedCredits({
+    isInternalUser,
+    enabled: isProfileResolved && (isInternalUser || isClientUser),
+    selectedOrganizations,
+    organizations,
+    creditType: "vvip_profile",
+    platform: "EASM",
+  })
+
+  const keywordCreditSummary = keywordCredits.creditSummary
+    ? {
+        remaining: creditDisplayRemaining(keywordCredits.creditSummary),
+        allocated: Math.max(0, keywordCredits.creditSummary.allocated),
+        consumed: Math.max(0, keywordCredits.creditSummary.consumed),
+        unlimited: keywordCredits.creditSummary.unlimited,
+      }
+    : null
+  const keywordCreditsLoading = keywordCredits.creditLoading
+
+  const vvipProfileBalance =
+    vvipCredits.creditSummary == null ? null : creditDisplayRemaining(vvipCredits.creditSummary)
 
   const orgIdsToFetch = useMemo(() => {
     if (selectedOrganizations.length > 0) {
@@ -1073,7 +1099,12 @@ export default function IdentifiersPage() {
   }, [fetchAllOrgs, isProfileResolved, orgIdsToFetch.join(",")])
 
   const canEditIdentifiers = isInternalUser
-  const canAddVvipProfile = isInternalUser || (vvipProfileBalance != null && vvipProfileBalance > 0)
+  const canAddVvipProfile =
+    isInternalUser || isClientUser
+      ? vvipCredits.needsHeaderOrgPick && vvipCredits.billingOrgNumericId == null
+        ? false
+        : vvipCredits.hasCredits || vvipCredits.creditSummary?.unlimited === true
+      : false
 
   // Get current section
   const currentSection = useMemo(
@@ -1113,6 +1144,17 @@ export default function IdentifiersPage() {
   const isVvip = activeType === "vvip-impersonation"
   const isBrandImpersonation = activeType === "brand-impersonation"
   const isSentimentAnalysis = activeType === "sentiment-analysis"
+  const hasSentimentKeywordPoolForClient =
+    keywordCreditSummary != null &&
+    (keywordCreditSummary.unlimited === true || keywordCreditSummary.remaining > 0)
+  /** cubex_keywords applies only to Sentiment Analysis keywords; other sections are not capped by this pool. */
+  const hasKeywordCreditsRemaining =
+    !isSentimentAnalysis ||
+    (isInternalUser || isClientUser
+      ? keywordCredits.needsHeaderOrgPick && keywordCredits.billingOrgNumericId == null
+        ? false
+        : keywordCredits.hasCredits || keywordCredits.creditSummary?.unlimited === true
+      : hasSentimentKeywordPoolForClient)
   const supportsPlatformScanConfig = isBrandImpersonation || isSentimentAnalysis
   const supportsKeywordTypes = activeType === "phishing" || activeType === "cloned-sites"
   const isDomainImpersonation = activeType === "impersonated-domains"
@@ -1283,6 +1325,15 @@ export default function IdentifiersPage() {
     setKeywordFormErrors({})
     setRegexTestSample("")
     setRegexTestResult(null)
+    if (!entry && !hasKeywordCreditsRemaining) {
+      toast({
+        title: "Sentiment keyword limit reached",
+        description:
+          "No Sentiment Analysis keyword capacity remaining for your subscription. Contact your administrator.",
+        variant: "destructive",
+      })
+      return
+    }
     if (entry) {
       setEditingKeywordId(entry.id)
       const orgName = resolveOrgName(entry.organizationId, entry.organization, availableOrganizations, organizations)
@@ -1401,6 +1452,12 @@ export default function IdentifiersPage() {
 
   const saveKeyword = async () => {
     setKeywordFormErrors({})
+    if (isInternalUser && isSentimentAnalysis) {
+      const billingOrg = await keywordCredits.ensureBillingOrg()
+      if (billingOrg == null) return
+      const billingSub = await keywordCredits.ensureBillingSubscription()
+      if (billingSub == null && keywordCredits.needsSubscriptionPick) return
+    }
     const bulkValues = keywordBulkInput
       .split(/\r?\n+/)
       .map((value) => value.trim())
@@ -1594,6 +1651,8 @@ export default function IdentifiersPage() {
           if (createdCount > 0) {
             store.dispatch(clearCacheByPattern({ pattern: "cubex/identifiers" }))
             await refetchIdentifiers(organizationId, true)
+            void keywordCredits.reloadCredits({ silent: true })
+            void vvipCredits.reloadCredits({ silent: true })
           }
           const allAlreadyExists = [
             ...alreadyExistsFromFrontend.map((v) => v.trim()),
@@ -1686,6 +1745,8 @@ export default function IdentifiersPage() {
             [activeType]: (prev[activeType] ?? []).filter((e) => !deletedIds.includes(e.id)),
           }))
           setSelectedKeywordIds(new Set())
+          void keywordCredits.reloadCredits({ silent: true })
+        void vvipCredits.reloadCredits({ silent: true })
         }
 
         if (failedResults.length === 0) {
@@ -1725,6 +1786,8 @@ export default function IdentifiersPage() {
               return next
             })
             toast({ title: "Keyword removed", description: "Keyword permanently deleted." })
+            void keywordCredits.reloadCredits({ silent: true })
+            void vvipCredits.reloadCredits({ silent: true })
           } else {
             setVvipProfiles((prev) => prev.filter((p) => p.id !== deleteTarget.id))
             toast({ title: "Profile removed", description: "VVIP profile permanently deleted." })
@@ -1966,6 +2029,18 @@ export default function IdentifiersPage() {
   const saveVvipProfile = async () => {
     setVvipFormErrors({})
     setIsSavingVvipProfile(true)
+    if (isInternalUser) {
+      const billingOrg = await vvipCredits.ensureBillingOrg()
+      if (billingOrg == null) {
+        setIsSavingVvipProfile(false)
+        return
+      }
+      const billingSub = await vvipCredits.ensureBillingSubscription()
+      if (billingSub == null && vvipCredits.needsSubscriptionPick) {
+        setIsSavingVvipProfile(false)
+        return
+      }
+    }
     if (!vvipForm.name.trim() || !vvipForm.title.trim()) {
       const errs: Record<string, string> = {}
       if (!vvipForm.name.trim()) errs.name = "Name is required."
@@ -2054,7 +2129,7 @@ export default function IdentifiersPage() {
         { ...payload, organizationId: undefined }
       )
       if (res.error) {
-        toast({ title: "Save failed", description: getApiError(res), variant: "destructive" })
+        toastApiError(res, "Save failed", { organizationName: vvipCredits.billingOrgDisplayName })
         setIsSavingVvipProfile(false)
         return
       }
@@ -2063,7 +2138,7 @@ export default function IdentifiersPage() {
     } else {
       const res = await apiClient.post<{ profile?: VvipProfile }>("/cubex/vvip-profiles", payload)
       if (res.error) {
-        toast({ title: "Save failed", description: getApiError(res), variant: "destructive" })
+        toastApiError(res, "Save failed", { organizationName: vvipCredits.billingOrgDisplayName })
         setIsSavingVvipProfile(false)
         return
       }
@@ -2087,6 +2162,14 @@ export default function IdentifiersPage() {
 
   const handleGenerateIdentifiers = async () => {
     if (isGeneratingIdentifiers) return
+    if (!hasKeywordCreditsRemaining) {
+      toast({
+        title: "Sentiment keyword limit reached",
+        description: "No Sentiment Analysis keyword capacity remaining for this subscription.",
+        variant: "destructive",
+      })
+      return
+    }
 
     const targetOrg = generationTargetOrganization
     if (!targetOrg) {
@@ -2324,6 +2407,8 @@ export default function IdentifiersPage() {
           refetchIdentifiers(targetOrg.id, true),
           refetchVvipProfiles(),
         ])
+        void keywordCredits.reloadCredits({ silent: true })
+        void vvipCredits.reloadCredits({ silent: true })
       }
 
       const duplicateSuffix =
@@ -2367,14 +2452,29 @@ export default function IdentifiersPage() {
           <p className="text-sm text-muted-foreground">Configure detection keywords per incident type.</p>
         </div>
         {isInternalUser && (
-          <Button className="shrink-0" onClick={handleGenerateIdentifiers} disabled={isGeneratingIdentifiers}>
-            {isGeneratingIdentifiers ? (
-              <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-            ) : (
-              <Scan className="mr-2 h-4 w-4" />
-            )}
-            Generate Identifiers
-          </Button>
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <span className="inline-block">
+                <Button
+                  className="shrink-0"
+                  onClick={handleGenerateIdentifiers}
+                  disabled={isGeneratingIdentifiers || !hasKeywordCreditsRemaining}
+                >
+                  {isGeneratingIdentifiers ? (
+                    <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                  ) : (
+                    <Scan className="mr-2 h-4 w-4" />
+                  )}
+                  Generate Identifiers
+                </Button>
+              </span>
+            </TooltipTrigger>
+            <TooltipContent>
+              {hasKeywordCreditsRemaining
+                ? "Generate identifier suggestions from organization context (Sentiment Analysis rows use the sentiment keyword pool when saved)."
+                : "No Sentiment Analysis keyword capacity remaining for this subscription."}
+            </TooltipContent>
+          </Tooltip>
         )}
       </div>
 
@@ -2392,6 +2492,32 @@ export default function IdentifiersPage() {
               <div>
                 <CardTitle className="text-2xl">{activeConfig.label}</CardTitle>
                 <p className="text-sm text-muted-foreground">{activeConfig.description}</p>
+                {isSentimentAnalysis && (isInternalUser || isClientUser) ? (
+                  <p className="mt-2 text-xs text-muted-foreground tabular-nums" aria-live="polite">
+                    {keywordCreditsLoading ? (
+                      "Sentiment keywords credits…"
+                    ) : keywordCredits.needsHeaderOrgPick && keywordCredits.billingOrgNumericId == null ? (
+                      "Select one organization for sentiment keyword credits"
+                    ) : keywordCreditSummary != null ? (
+                      <>
+                        Sentiment keywords credits remaining
+                        {keywordCredits.billingOrgDisplayName ? (
+                          <span className="text-muted-foreground"> ({keywordCredits.billingOrgDisplayName})</span>
+                        ) : null}
+                        :{" "}
+                        <span
+                          className={
+                            !keywordCreditSummary.unlimited && keywordCreditSummary.remaining <= 0
+                              ? "font-medium text-destructive"
+                              : "font-medium text-foreground"
+                          }
+                        >
+                          {keywordCreditSummary.remaining}
+                        </span>
+                      </>
+                    ) : null}
+                  </p>
+                ) : null}
               </div>
               <div className="flex items-center gap-3">
                 <Tooltip>
@@ -2868,9 +2994,20 @@ export default function IdentifiersPage() {
               <div className="space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <p className="text-sm font-semibold text-foreground">Logo Variants</p>
-                  <Button size="sm" onClick={() => openKeywordModal()}>
-                    Add Logo Variant
-                  </Button>
+                  <Tooltip>
+                    <TooltipTrigger asChild>
+                      <span className="inline-block">
+                        <Button size="sm" onClick={() => openKeywordModal()} disabled={!hasKeywordCreditsRemaining}>
+                          Add Logo Variant
+                        </Button>
+                      </span>
+                    </TooltipTrigger>
+                    <TooltipContent>
+                      {hasKeywordCreditsRemaining
+                        ? "Add a new logo variant for impersonation detection."
+                        : "No Sentiment Analysis keyword capacity remaining. Contact your administrator."}
+                    </TooltipContent>
+                  </Tooltip>
                 </div>
                 <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
                   {paginatedKeywords.map((entry) => (
@@ -3038,29 +3175,42 @@ export default function IdentifiersPage() {
                         Delete Selected
                       </Button>
                     )}
-                    <Button size="sm" onClick={() => openKeywordModal()}>
-                      {activeSection === "Data Exposure"
-                        ? isDataExposureDevProfiles
-                          ? "Add Profile"
-                          : "Add Keyword"
-                        : activeSection === "Fake Ads"
-                          ? "Add Keyword"
-                          : isLeaksHostnames
-                            ? "Add Domain"
-                            : isLeaksBins
-                              ? "Add Bin"
-                              : isMaliciousSitesTitles
-                                ? "Add Title"
-                                : isMaliciousSitesPhrases
-                                  ? "Add Phrase"
-                                  : isMaliciousSitesFavicons
-                                    ? "Add Favicon"
-                                    : isDomainWatchRegexTab
-                                      ? "Add Regex"
-                                      : isRogueApps
-                                        ? "Add Package"
-                                        : "Add Keyword"}
-                    </Button>
+                    <Tooltip>
+                      <TooltipTrigger asChild>
+                        <span className="inline-block">
+                          <Button size="sm" onClick={() => openKeywordModal()} disabled={!hasKeywordCreditsRemaining}>
+                            {activeSection === "Data Exposure"
+                              ? isDataExposureDevProfiles
+                                ? "Add Profile"
+                                : "Add Keyword"
+                              : activeSection === "Fake Ads"
+                                ? "Add Keyword"
+                                : isLeaksHostnames
+                                  ? "Add Domain"
+                                  : isLeaksBins
+                                    ? "Add Bin"
+                                    : isMaliciousSitesTitles
+                                      ? "Add Title"
+                                      : isMaliciousSitesPhrases
+                                        ? "Add Phrase"
+                                        : isMaliciousSitesFavicons
+                                          ? "Add Favicon"
+                                          : isDomainWatchRegexTab
+                                            ? "Add Regex"
+                                            : isRogueApps
+                                              ? "Add Package"
+                                              : "Add Keyword"}
+                          </Button>
+                        </span>
+                      </TooltipTrigger>
+                      <TooltipContent>
+                        {hasKeywordCreditsRemaining
+                          ? isSentimentAnalysis
+                            ? "Add a new row (counts toward your Sentiment Analysis keyword limit)."
+                            : "Add a new row for this section."
+                          : "No Sentiment Analysis keyword capacity remaining. Contact your administrator."}
+                      </TooltipContent>
+                    </Tooltip>
                   </div>
                 </div>
                 <div className="min-h-0 flex-1 overflow-y-auto overflow-x-auto">
@@ -4260,6 +4410,10 @@ export default function IdentifiersPage() {
           </div>
         </DialogContent>
       </Dialog>
+      {keywordCredits.creditBillingOrgDialog}
+      {keywordCredits.creditBillingSubscriptionDialog}
+      {vvipCredits.creditBillingOrgDialog}
+      {vvipCredits.creditBillingSubscriptionDialog}
     </div>
   )
 }

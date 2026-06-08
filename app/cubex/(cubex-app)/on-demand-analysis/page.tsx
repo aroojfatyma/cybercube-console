@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useMemo, useState } from "react"
+import { useCallback, useEffect, useMemo, useState } from "react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
@@ -18,7 +18,11 @@ import { useToast } from "@/components/ui/use-toast"
 import { useOrganizations } from "@/hooks/use-organizations"
 import { useThreatHubUI } from "@/hooks/use-threat-hub-ui"
 import { apiClient } from "@/lib/api-client"
-import { matchesSelectedOrganization } from "@/lib/cubex-org-ids"
+import { isInternalStaffUserType } from "@/lib/internal-credit-billing"
+import { useOrgScopedCredits } from "@/hooks/use-org-scoped-credits"
+import { creditDisplayRemaining } from "@/lib/me-subscription-credits"
+import { notifyCreditError } from "@/lib/credit-error-toast"
+import { getResolvedNumericOrgId, matchesSelectedOrganization } from "@/lib/cubex-org-ids"
 import { cn } from "@/lib/utils"
 import { ChevronDown, ChevronRight, Download, Eye, FileText, Image as ImageIcon, Link2, Mail, MessageSquareText, Upload, X } from "lucide-react"
 
@@ -190,11 +194,7 @@ export default function OnDemandAnalysisPage() {
   const [observationsCollapsed, setObservationsCollapsed] = useState(false)
 
   const [profileUserType, setProfileUserType] = useState<string | null>(null)
-  const [subscriptionId, setSubscriptionId] = useState<number | null>(null)
   const [currentUserEmail, setCurrentUserEmail] = useState<string>("")
-  const [customAnalysisBalance, setCustomAnalysisBalance] = useState<number | null>(null)
-  const [internalOrgAnalysisBalance, setInternalOrgAnalysisBalance] = useState<number | null>(null)
-  const [internalOrgBalanceLoading, setInternalOrgBalanceLoading] = useState(false)
   const [isProfileResolved, setIsProfileResolved] = useState(false)
   useEffect(() => {
     let cancelled = false
@@ -202,31 +202,26 @@ export default function OnDemandAnalysisPage() {
       if (cancelled || res.error) return
       const data = res.data as { userType?: string; subscriptionId?: number; email?: string }
       setProfileUserType(data?.userType ?? null)
-      setSubscriptionId(data?.subscriptionId ?? null)
       setCurrentUserEmail((data?.email ?? "").trim() || "")
     }).finally(() => {
       if (!cancelled) setIsProfileResolved(true)
     })
     return () => { cancelled = true }
   }, [])
-  useEffect(() => {
-    if (profileUserType?.toLowerCase() !== "client" || subscriptionId == null) {
-      setCustomAnalysisBalance(null)
-      return
-    }
-    let cancelled = false
-    apiClient.get<Array<{ creditType?: string; balance?: number; remaining?: number }>>(`/subscriptions/${subscriptionId}/credits/balances`).then((res) => {
-      if (cancelled || res.error || !Array.isArray(res.data)) return
-      const custom = res.data.find(
-        (b) => (b.creditType ?? "").toLowerCase() === "custom_analysis"
-      )
-      const rem = custom?.remaining ?? custom?.balance
-      setCustomAnalysisBalance(typeof rem === "number" ? rem : 0)
-    })
-    return () => { cancelled = true }
-  }, [profileUserType, subscriptionId])
 
-  const isInternalUser = profileUserType != null && String(profileUserType).toLowerCase() === "internal"
+  const isInternalUser = isInternalStaffUserType(profileUserType)
+
+  const customAnalysisCredits = useOrgScopedCredits({
+    isInternalUser,
+    enabled: isProfileResolved,
+    selectedOrganizations,
+    organizations,
+    creditType: "custom_analysis",
+    platform: "DRP",
+  })
+
+  const customAnalysisCredit = customAnalysisCredits.creditSummary
+  const customAnalysisCreditLoading = customAnalysisCredits.creditLoading
   const canEditAnalysis = isInternalUser
 
   const availableOrganizations = useMemo(() => {
@@ -310,82 +305,34 @@ export default function OnDemandAnalysisPage() {
 
   const orgOptionsForRequest = useMemo(() => availableOrganizations, [availableOrganizations])
 
-  /** Client: subscription credits. Internal: at least one org in scope (credits checked per org in the modal). */
+  /** Session credits from `/auth/me/subscriptions` (same pattern as Threats Hub). */
+  const hasCustomAnalysisCredits =
+    customAnalysisCredit != null &&
+    (customAnalysisCredit.unlimited === true || customAnalysisCredit.remaining > 0)
+
   const canOpenOnDemandModal = isInternalUser
-    ? orgOptionsForRequest.length > 0
-    : customAnalysisBalance != null && customAnalysisBalance > 0
+    ? orgOptionsForRequest.length > 0 &&
+      !customAnalysisCreditLoading &&
+      (!customAnalysisCredits.needsHeaderOrgPick || customAnalysisCredits.billingOrgNumericId != null) &&
+      hasCustomAnalysisCredits
+    : !customAnalysisCreditLoading && hasCustomAnalysisCredits
 
-  const selectedRequestOrgIdRaw = useMemo(() => {
-    const o = orgOptionsForRequest.find((x) => x.name === formState.organization)
-    return (o?.id ?? "").trim()
-  }, [orgOptionsForRequest, formState.organization])
+  const selectedRequestOrg = useMemo(
+    () => orgOptionsForRequest.find((x) => x.name === formState.organization),
+    [orgOptionsForRequest, formState.organization],
+  )
 
-  const selectedRequestOrgNumericId = useMemo(() => {
-    return /^\d+$/.test(selectedRequestOrgIdRaw) ? parseInt(selectedRequestOrgIdRaw, 10) : null
-  }, [selectedRequestOrgIdRaw])
-
-  useEffect(() => {
-    if (!isInternalUser || !isModalOpen || !formState.organization) {
-      setInternalOrgAnalysisBalance(null)
-      setInternalOrgBalanceLoading(false)
-      return
-    }
-    const n = selectedRequestOrgNumericId
-    if (n == null) {
-      setInternalOrgAnalysisBalance(null)
-      setInternalOrgBalanceLoading(false)
-      return
-    }
-    let cancelled = false
-    setInternalOrgBalanceLoading(true)
-    apiClient
-      .get<Array<{ creditType?: string; balance?: number; remaining?: number }>>(
-        `/subscriptions/organizations/${n}/credits/balances?platform=DRP`
-      )
-      .then((res) => {
-        if (cancelled) return
-        if (res.error || !Array.isArray(res.data)) {
-          setInternalOrgAnalysisBalance(null)
-          return
-        }
-        const custom = res.data.find((b) => (b.creditType ?? "").toLowerCase() === "custom_analysis")
-        const rem = custom?.remaining ?? custom?.balance
-        setInternalOrgAnalysisBalance(typeof rem === "number" ? rem : 0)
-      })
-      .catch(() => {
-        if (!cancelled) setInternalOrgAnalysisBalance(null)
-      })
-      .finally(() => {
-        if (!cancelled) setInternalOrgBalanceLoading(false)
-      })
-    return () => {
-      cancelled = true
-    }
-  }, [
-    isInternalUser,
-    isModalOpen,
-    formState.organization,
-    selectedRequestOrgNumericId,
-    orgOptionsForRequest,
-  ])
+  /** DRP billing uses numeric org id; `id` may be UUID — prefer `numericId` (see `getResolvedNumericOrgId`). */
+  const selectedRequestOrgNumericId = useMemo(
+    () => (selectedRequestOrg ? getResolvedNumericOrgId(selectedRequestOrg) : null),
+    [selectedRequestOrg],
+  )
 
   const canSubmitOnDemandRequest = useMemo(() => {
     if (selectedRequestOrgNumericId == null) return false
-    if (isInternalUser) {
-      return (
-        !internalOrgBalanceLoading &&
-        internalOrgAnalysisBalance != null &&
-        internalOrgAnalysisBalance > 0
-      )
-    }
-    return customAnalysisBalance != null && customAnalysisBalance > 0
-  }, [
-    customAnalysisBalance,
-    internalOrgAnalysisBalance,
-    internalOrgBalanceLoading,
-    isInternalUser,
-    selectedRequestOrgNumericId,
-  ])
+    if (customAnalysisCreditLoading) return false
+    return hasCustomAnalysisCredits
+  }, [customAnalysisCreditLoading, hasCustomAnalysisCredits, selectedRequestOrgNumericId])
 
   const dateRange = useMemo(() => {
     const format = (date: Date) => date.toISOString().slice(0, 10)
@@ -434,6 +381,18 @@ export default function OnDemandAnalysisPage() {
     if (isSubmitting) return
     try {
       setIsSubmitting(true)
+      if (isInternalUser) {
+        const billingOrg = await customAnalysisCredits.ensureBillingOrg()
+        if (billingOrg == null) {
+          setIsSubmitting(false)
+          return
+        }
+        const billingSub = await customAnalysisCredits.ensureBillingSubscription()
+        if (billingSub == null && customAnalysisCredits.needsSubscriptionPick) {
+          setIsSubmitting(false)
+          return
+        }
+      }
       if ((requestType === "File" || requestType === "Image") && formState.attachments.length === 0) {
         toast({
           title: "Attachments required",
@@ -453,8 +412,8 @@ export default function OnDemandAnalysisPage() {
       const organization = formState.organization
         ? (orgOptionsForRequest.find((o) => o.name === formState.organization)?.name ?? formState.organization)
         : orgOptionsForRequest[0]?.name ?? ""
-      const orgId = orgOptionsForRequest.find((o) => o.name === organization)?.id
-      if (!orgId) {
+      const selectedOrg = orgOptionsForRequest.find((o) => o.name === organization)
+      if (!selectedOrg) {
         toast({
           title: "Organization required",
           description: "Please select an organization from the list. If the list is empty, select at least one organization in the page header.",
@@ -462,8 +421,8 @@ export default function OnDemandAnalysisPage() {
         })
         return
       }
-      const orgIdTrim = String(orgId).trim()
-      if (!/^\d+$/.test(orgIdTrim)) {
+      const numericOrgId = getResolvedNumericOrgId(selectedOrg)
+      if (numericOrgId == null) {
         toast({
           title: "Invalid organization",
           description: "On-demand analysis requires a numeric DRP organization id for the selected organization.",
@@ -473,7 +432,7 @@ export default function OnDemandAnalysisPage() {
       }
       const requestedBy = currentUserEmail || "analyst@cybercube.com"
       const body = {
-        organizationId: orgId,
+        organizationId: String(numericOrgId),
         type: requestType,
         priority: formState.priority,
         requestedBy,
@@ -488,18 +447,25 @@ export default function OnDemandAnalysisPage() {
       }
       const res = await apiClient.post<{ request?: AnalysisRequest }>("/cubex/on-demand", body)
       if (res.error || !res.data?.request) {
-        toast({
-          title: "Request failed",
-          description: (res.data as { error?: string })?.error ?? res.error ?? "Failed to create request.",
-          variant: "destructive",
-        })
+        const errMsg =
+          (res.data as { error?: string })?.error ?? res.error ?? "Failed to create request."
+        if (!notifyCreditError(errMsg)) {
+          toast({
+            title: "Request failed",
+            description: errMsg,
+            variant: "destructive",
+          })
+        }
         return
       }
       const newRequest = withOrgName(res.data.request as AnalysisRequest, orgOptionsForRequest)
       setRequests((prev) => [newRequest, ...prev])
-      if (isInternalUser) {
-        setInternalOrgAnalysisBalance((b) => (typeof b === "number" ? Math.max(0, b - 1) : b))
-      }
+      const priorRemaining =
+        customAnalysisCredit != null && !customAnalysisCredit.unlimited
+          ? customAnalysisCredit.remaining
+          : null
+      customAnalysisCredits.applyConsumption(1, priorRemaining)
+      void customAnalysisCredits.reloadCredits({ silent: true })
       setIsModalOpen(false)
       setFormState({
         email: "",
@@ -1043,13 +1009,39 @@ export default function OnDemandAnalysisPage() {
             Submit custom analysis requests and track analyst findings.
           </p>
         </div>
+        <div className="flex flex-wrap items-center justify-end gap-3">
+          {(customAnalysisCreditLoading || customAnalysisCredit != null) && (
+            <span className="text-xs text-muted-foreground tabular-nums" aria-live="polite">
+              {customAnalysisCreditLoading ? (
+                "Custom analysis credits…"
+              ) : customAnalysisCredit == null ? null : (
+                <>
+                  Custom analysis credits remaining:{" "}
+                  <span
+                    className={
+                      creditDisplayRemaining(customAnalysisCredit) <= 0
+                        ? "font-medium text-destructive"
+                        : "font-medium text-foreground"
+                    }
+                  >
+                    {creditDisplayRemaining(customAnalysisCredit)}
+                  </span>
+                </>
+              )}
+            </span>
+          )}
         <Button
           onClick={() => {
             if (!canOpenOnDemandModal) {
               toast({
-                title: isInternalUser ? "No organization selected" : "No credits",
+                title:
+                  isInternalUser && orgOptionsForRequest.length === 0
+                    ? "No organization selected"
+                    : "No credits",
                 description: isInternalUser
-                  ? "Select at least one organization in the page header to request analysis."
+                  ? orgOptionsForRequest.length === 0
+                    ? "Select at least one organization in the page header to request analysis."
+                    : "You need custom analysis credits on your session subscription to request a new analysis."
                   : "You need analysis credits to request a new analysis.",
                 variant: "destructive",
               })
@@ -1064,6 +1056,7 @@ export default function OnDemandAnalysisPage() {
         >
           Request Analysis
         </Button>
+        </div>
       </div>
 
       <Card className="border-border/70 bg-card/70">
@@ -1211,28 +1204,29 @@ export default function OnDemandAnalysisPage() {
                 </Select>
               </div>
               <div className="space-y-2 md:col-span-2">
-                {isInternalUser ? (
-                  internalOrgBalanceLoading ? (
-                    <p className="text-xs text-muted-foreground">Loading on-demand credits for this organization…</p>
-                  ) : selectedRequestOrgNumericId == null ? (
-                    <p className="text-xs text-destructive">
-                      This organization does not have a numeric DRP id; credits cannot be billed. Choose another organization.
-                    </p>
-                  ) : internalOrgAnalysisBalance != null ? (
-                    <p className="text-xs text-muted-foreground">
-                      On-demand analysis credits (selected organization’s subscription):{" "}
-                      <span className="font-medium text-foreground">{internalOrgAnalysisBalance}</span>
-                    </p>
-                  ) : (
-                    <p className="text-xs text-destructive">
-                      Could not load credits. The organization needs exactly one active subscription that covers it with DRP
-                      access, or the subscription cannot be resolved for billing.
-                    </p>
-                  )
-                ) : (
+                {customAnalysisCreditLoading ? (
+                  <p className="text-xs text-muted-foreground">Loading custom analysis credits…</p>
+                ) : selectedRequestOrgNumericId == null ? (
+                  <p className="text-xs text-destructive">
+                    This organization does not have a numeric DRP id; credits cannot be billed. Choose another organization.
+                  </p>
+                ) : customAnalysisCredit != null ? (
                   <p className="text-xs text-muted-foreground">
-                    On-demand analysis credits (your subscription):{" "}
-                    <span className="font-medium text-foreground">{customAnalysisBalance ?? "—"}</span>
+                    Custom analysis credits remaining:{" "}
+                    <span
+                      className={
+                        creditDisplayRemaining(customAnalysisCredit) <= 0 &&
+                        !customAnalysisCredit.unlimited
+                          ? "font-medium text-destructive"
+                          : "font-medium text-foreground"
+                      }
+                    >
+                      {creditDisplayRemaining(customAnalysisCredit)}
+                    </span>
+                  </p>
+                ) : (
+                  <p className="text-xs text-destructive">
+                    Could not load credits. Ensure your user is bound to a subscription that includes custom analysis.
                   </p>
                 )}
               </div>
@@ -1369,6 +1363,8 @@ export default function OnDemandAnalysisPage() {
       >
         {renderDrawerContent()}
       </div>
+      {customAnalysisCredits.creditBillingOrgDialog}
+      {customAnalysisCredits.creditBillingSubscriptionDialog}
     </div>
   )
 }

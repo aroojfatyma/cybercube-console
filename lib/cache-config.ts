@@ -63,21 +63,51 @@ export const ENDPOINT_CACHE_MAP: Record<string, CacheType> = {
   // Settings - very long cache (rarely changes)
   '/settings': CacheType.VERY_LONG,
   '/subscriptions': CacheType.LONG,
+
+  // Notifications - must stay fresh after emits and inbox/rule mutations.
+  // Client-side requests are routed through Next.js proxy endpoints.
+  '/notifications': CacheType.NO_CACHE,
+  '/api/proxy/notifications': CacheType.NO_CACHE,
   
   // Infostealer summary - short cache (changes when status changes)
   '/info-stealer/summary': CacheType.SHORT,
+  // Card leak records/statuses are analyst workflow data and must refresh immediately after status changes.
+  '/card-leaks': CacheType.NO_CACHE,
+  '/api/proxy/card-leaks': CacheType.NO_CACHE,
   // Job status polling - must not cache so each poll gets fresh status and we can see "finished"
   '/api/proxy/info-stealer/populate/status': CacheType.NO_CACHE,
   '/api/proxy/breaches/sync/job': CacheType.NO_CACHE,
 
   // TPRM (vendor risk) — changes on approve/reject/tier/update; Redux GET cache caused stale UI
   '/api/proxy/tprm/': CacheType.NO_CACHE,
+
+  // CubeVISION collections must stay fresh after create/delete/selector changes.
+  '/api/proxy/cubevision/collections': CacheType.NO_CACHE,
+
+  // Tag Inventory must reflect create/edit/archive/delete immediately in UI.
+  '/api/proxy/tag-inventory': CacheType.NO_CACHE,
+  '/tag-inventory': CacheType.NO_CACHE,
 }
 
 /**
  * Get cache type for an endpoint
  */
 export function getCacheTypeForEndpoint(endpoint: string): CacheType {
+  // Webhook destinations are mutated from the integrations page; stale GET cache makes
+  // newly created/deleted destinations disappear or reappear until a full reload.
+  if (endpoint.includes('/webhook-destinations')) {
+    return CacheType.NO_CACHE
+  }
+
+  // Subscription credit balances change on takedown / on-demand / rescans — never use Redux GET cache.
+  if (endpoint.includes('/credits/balances')) {
+    return CacheType.NO_CACHE
+  }
+  // Bound subscriptions for the session (hub credit pre-checks); must not stay stale after binding changes.
+  if (endpoint.includes('/auth/me/subscriptions') || endpoint.includes('/me/subscriptions')) {
+    return CacheType.NO_CACHE
+  }
+
   // Check exact match first
   if (ENDPOINT_CACHE_MAP[endpoint]) {
     return ENDPOINT_CACHE_MAP[endpoint]

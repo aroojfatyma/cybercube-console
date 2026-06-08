@@ -10,6 +10,7 @@ import { clearCacheByPattern } from "@/store/slices/apiCacheSlice"
 import { SubscriptionWizard, type SubscriptionWizardState } from "@/components/subscription-wizard"
 import { subscriptionProductCatalog } from "@/lib/subscription-product-catalog"
 import { apiClient } from "@/lib/api-client"
+import { updateCubeVisionCollectionsForSubscription } from "@/lib/cubevision/subscription-collections-api"
 import { toast } from "sonner"
 import { useAuth } from "@/contexts/auth-context"
 
@@ -33,16 +34,14 @@ export default function NewSubscriptionPage() {
   const handleSaveCreate = async (state: SubscriptionWizardState, activate: boolean) => {
     const {
       subscriptionName: name,
-      subscriptionStatus: statusValue,
       orgs: stateOrgs,
       productState: prodState,
       creditAllocations: credits,
       termStart,
       termEnd,
-      autoRenew,
-      graceDays,
       slaTier,
       availableOrganizations,
+      selectedCubeVisionCollectionIds,
     } = state
 
     if (!name.trim()) {
@@ -81,6 +80,7 @@ export default function NewSubscriptionPage() {
     if (prodState.CubeSight?.enabled) platformAccess.push("EASM")
     if (prodState.CubeX?.enabled) platformAccess.push("DRP")
     if (prodState.CubeIntel?.enabled) platformAccess.push("CUBEINTEL")
+    if (prodState.CubeVISION?.enabled) platformAccess.push("CUBEVISION")
     if (platformAccess.length === 0) {
       toast.error("At least one product must be enabled")
       return
@@ -99,7 +99,9 @@ export default function NewSubscriptionPage() {
         platformAccess,
         numberOfUsers,
         createdBy,
-        status: statusValue || "draft",
+        // Create as draft first so organizations, modules, credits, and policy can be configured
+        // before the lifecycle status is finalized by activation/expiry logic.
+        status: "draft",
       })
       if (response.error) {
         toast.error(response.error)
@@ -158,12 +160,23 @@ export default function NewSubscriptionPage() {
         }
       }
 
+      if (prodState.CubeVISION?.enabled) {
+        try {
+          await updateCubeVisionCollectionsForSubscription(subscriptionId, selectedCubeVisionCollectionIds)
+        } catch (err: any) {
+          const errorMsg = err?.response?.data?.message || err?.message || "Failed to assign CubeVISION collections"
+          toast.warning(
+            `Subscription created, but CubeVISION collections could not be assigned: ${
+              Array.isArray(errorMsg) ? errorMsg.join(". ") : errorMsg
+            }. You can update them from the subscription details page.`,
+          )
+        }
+      }
+
       try {
         await apiClient.put(`/subscriptions/${subscriptionId}/policy`, {
           startDate: termStart,
           endDate: termEnd,
-          autoRenew,
-          graceDays: parseInt(graceDays) || 14,
           slaTier,
         })
       } catch (err: any) {
@@ -174,11 +187,12 @@ export default function NewSubscriptionPage() {
       const creditTypeByKey: Record<string, string> = {
         cubesight_user_seats: "user_seats",
         cubesight_issues_rescan: "issues_rescan",
-        cubesight_third_party_monitoring: "third_party_watchlist",
         cubesight_tprm_vendors: "tprm_vendors",
         cubesight_vvip_monitoring: "vvip_profile",
+        cubesight_dns_monitors: "dns_monitors",
         cubex_takedown: "takedown",
         cubex_custom_analysis: "custom_analysis",
+        cubex_keywords: "cubex_keywords",
       }
       const allocations = Object.entries(credits).map(([key, a]) => ({
         creditType: creditTypeByKey[key] ?? key,

@@ -23,12 +23,25 @@ import { useAppDispatch } from "@/store/hooks"
 import { clearDashboardCache } from "@/store/slices/dashboardSlice"
 import { clearCacheByPattern } from "@/store/slices/apiCacheSlice"
 import { apiClient } from "@/lib/api-client"
-import { extractDomainsFromRawData } from "@/lib/api-utils"
+import {
+  type GlobalSettingsDomainEntry,
+  getOrganizationDomainEntries,
+} from "@/lib/global-settings-organization-domains"
 import { subscriptionProductCatalog } from "@/lib/subscription-product-catalog"
 import { getCreditTypeLabel } from "@/lib/credit-constants"
 import { isValidPhone } from "@/lib/phone-utils"
 import { getFrontendBaseUrl } from "@/lib/app-url"
+import {
+  getCubeVisionCollectionSelector,
+  type CubeVisionCollectionSelectorItem,
+} from "@/lib/cubevision/collections-api"
+import {
+  getCubeVisionCollectionsBySubscriptionId,
+  updateCubeVisionCollectionsForSubscription,
+  type SubscriptionCubeVisionCollectionAssignment,
+} from "@/lib/cubevision/subscription-collections-api"
 import { toast } from "sonner"
+import { getEffectiveSubscriptionStatus } from "@/lib/subscription-status"
 
 interface Subscription {
   id?: string | number
@@ -41,24 +54,30 @@ interface Subscription {
   endDate?: string
   sla?: string
   slaTier?: string
-  autoRenew?: boolean
-  graceDays?: number | string
-  rateLimit?: string
   numberOfUsers?: number
+  /** Linked orgs from GET /subscriptions/:id (same shape as GET /organizations list). */
+  organizations?: Array<{
+    id?: number
+    name?: string
+    brandName?: string
+    brand_name?: string
+    country?: string | string[]
+    domains?: GlobalSettingsDomainEntry[] | string[]
+    rawData?: any
+  }>
+  /** On API response only; client state uses `orgs` built from `organizations` / `orgs`. */
   organization?: {
     id?: number
     name?: string
     brandName?: string
     brand_name?: string
-    org_id?: string
-    organization_id?: string
-    country?: string
+    country?: string | string[]
     rawData?: any
   }
   orgs?: Array<{
     id?: number
     name?: string
-    domains?: string[]
+    domains?: GlobalSettingsDomainEntry[]
     country?: string | string[]
     rawData?: any
   }>
@@ -153,6 +172,11 @@ export default function SubscriptionDetailPage({ params }: { params: Promise<{ i
   const [selectedOrgIds, setSelectedOrgIds] = useState<number[]>([])
   const [isAttachingOrgs, setIsAttachingOrgs] = useState(false)
   const [isAllocateCreditsDialogOpen, setIsAllocateCreditsDialogOpen] = useState(false)
+  const [cubeVisionCollectionOptions, setCubeVisionCollectionOptions] = useState<CubeVisionCollectionSelectorItem[]>([])
+  const [cubeVisionAssignments, setCubeVisionAssignments] = useState<SubscriptionCubeVisionCollectionAssignment[]>([])
+  const [selectedCubeVisionCollectionIds, setSelectedCubeVisionCollectionIds] = useState<string[]>([])
+  const [isLoadingCubeVisionAssignments, setIsLoadingCubeVisionAssignments] = useState(false)
+  const [isSavingCubeVisionAssignments, setIsSavingCubeVisionAssignments] = useState(false)
   const [productState, setProductState] = useState(() =>
     Object.fromEntries(
       subscriptionProductCatalog.map((product) => [
@@ -179,17 +203,6 @@ export default function SubscriptionDetailPage({ params }: { params: Promise<{ i
     })
   }, [availableOrganizations, attachOrgSearch])
 
-  const fetchOrganizationDomains = useCallback(async (orgId: number) => {
-    try {
-      const response = await apiClient.get(`/organizations/${orgId}/domains`)
-      if (!response.error && response.data) {
-        setOrganizationDomains(Array.isArray(response.data) ? response.data : [])
-      }
-    } catch (err: any) {
-      console.error('Failed to fetch organization domains:', err)
-    }
-  }, [])
-
   const fetchSubscription = useCallback(async (id: string) => {
     // Prevent duplicate calls
     if (fetchingSubscriptionRef.current) {
@@ -208,85 +221,69 @@ export default function SubscriptionDetailPage({ params }: { params: Promise<{ i
       } else {
         const sub = response.data
         if (sub) {
-          let orgs: Array<{ id?: number; name?: string; country?: string | string[]; domains?: string[]; rawData?: any }> = sub.orgs || []
-          if (orgs.length === 0 && sub.organization) {
-            const domainsFromRawData = sub.organization.rawData 
-              ? extractDomainsFromRawData(sub.organization.rawData)
+          const rawLinked = Array.isArray((sub as any).organizations)
+            ? (sub as any).organizations
+            : Array.isArray(sub.orgs)
+              ? sub.orgs
               : []
-            orgs = [{
-              id: sub.organization.id,
-              name: sub.organization.brandName || sub.organization.brand_name || sub.organization.name,
-              country: sub.organization.country,
-              domains: domainsFromRawData,
-            }]
+          let orgs: Array<{
+            id?: number
+            name?: string
+            country?: string | string[]
+            domains?: GlobalSettingsDomainEntry[]
+            rawData?: any
+          }> = rawLinked.map((o: any) => ({
+            id: o.id,
+            name: o.brandName || o.brand_name || o.name,
+            country: o.country,
+            domains: getOrganizationDomainEntries(o),
+            rawData: o.rawData,
+          }))
+          if (orgs.length === 0 && sub.organization) {
+            orgs = [
+              {
+                id: sub.organization.id,
+                name: sub.organization.brandName || sub.organization.brand_name || sub.organization.name,
+                country: sub.organization.country,
+                domains: getOrganizationDomainEntries(sub.organization),
+                rawData: sub.organization.rawData,
+              },
+            ]
           }
-          try {
-            const orgsResponse = await apiClient.get<unknown[]>(`/subscriptions/${id}/organizations`)
-            if (!orgsResponse.error && Array.isArray(orgsResponse.data) && orgsResponse.data.length > 0) {
-              orgs = orgsResponse.data.map((o: any) => ({
-                id: o.id,
-                name: o.brandName || o.brand_name || o.name,
-                country: o.country,
-                domains: o.rawData ? extractDomainsFromRawData(o.rawData) : [],
-                rawData: o.rawData,
-              }))
+
+          const merged: Array<{
+            domain?: string
+            name?: string
+            id?: number
+            organizationId?: number
+            organization?: { id?: number }
+          }> = []
+          for (const o of orgs) {
+            const orgId = o.id as number | undefined
+            if (orgId == null) continue
+            for (const e of getOrganizationDomainEntries(o)) {
+              merged.push({
+                id: e.id ?? undefined,
+                domain: e.domain,
+                name: e.domain,
+                organizationId: orgId,
+                organization: { id: orgId },
+              })
             }
-          } catch (_) {
-            // keep orgs from subscription response
           }
-          
+          setOrganizationDomains(merged)
+
           setSubscription({
             id: sub.id?.toString() || id,
             name: sub.subscriptionName || sub.name || 'Unnamed Subscription',
-            status: sub.status ? (String(sub.status).toLowerCase() === 'poc' ? 'PoC' : String(sub.status).charAt(0).toUpperCase() + String(sub.status).slice(1).toLowerCase()) : 'Active',
+            status: getEffectiveSubscriptionStatus(sub),
             termStart: sub.startDate || sub.termStart || '',
             termEnd: sub.endDate || sub.termEnd || '',
             sla: sub.slaTier || sub.sla || 'Gold',
-            autoRenew: sub.autoRenew ?? true,
-            graceDays: sub.graceDays ?? 14,
-            rateLimit: sub.rateLimit || '120 req/min',
-            orgs: orgs,
-            organization: sub.organization,
+            orgs,
             moduleAccesses: sub.moduleAccesses || [],
           })
-          
-          // Fetch domains for all organizations so view matches created data
-          const orgIds = orgs.map((o) => (o as any).id).filter((id): id is number => typeof id === 'number')
-          if (orgIds.length > 0) {
-            try {
-              const domainResponses = await Promise.all(
-                orgIds.map((orgId) => apiClient.get<unknown[]>(`/organizations/${orgId}/domains`))
-              )
-              const merged: Array<{ domain?: string; name?: string; id?: number; organizationId?: number; organization?: { id?: number } }> = []
-              domainResponses.forEach((res, i) => {
-                const list = Array.isArray(res?.data) ? res.data : []
-                const orgId = orgIds[i]
-                list.forEach((d: any) => {
-                  merged.push({
-                    ...d,
-                    organizationId: d.organizationId ?? orgId,
-                    organization: d.organization ?? { id: orgId },
-                  })
-                })
-              })
-              setOrganizationDomains(merged)
-            } catch (_) {
-              const fromRaw = orgs.flatMap((o) => {
-                const list = (o as any).domains
-                if (!Array.isArray(list)) return []
-                return list.map((domain: string) => ({
-                  domain,
-                  organizationId: (o as any).id,
-                  organization: (o as any).id != null ? { id: (o as any).id } : undefined,
-                }))
-              })
-              if (fromRaw.length > 0) setOrganizationDomains(fromRaw)
-              else if (orgIds[0]) fetchOrganizationDomains(orgIds[0])
-            }
-          } else if (sub.organization?.id) {
-            fetchOrganizationDomains(sub.organization.id)
-          }
-          
+
           // Set module state from API response
           if (sub.moduleAccesses && Array.isArray(sub.moduleAccesses) && sub.moduleAccesses.length > 0) {
             setModuleAccesses(sub.moduleAccesses)
@@ -306,7 +303,15 @@ export default function SubscriptionDetailPage({ params }: { params: Promise<{ i
             )
             sub.moduleAccesses.forEach((ma: any) => {
               const productName =
-                ma.product === "EASM" ? "CubeSight" : ma.product === "DRP" ? "CubeX" : ma.product === "CUBEINTEL" ? "CubeIntel" : (ma.product ?? "")
+                ma.product === "EASM"
+                  ? "CubeSight"
+                  : ma.product === "DRP"
+                    ? "CubeX"
+                    : ma.product === "CUBEINTEL"
+                      ? "CubeIntel"
+                      : ma.product === "CUBEVISION"
+                        ? "CubeVISION"
+                        : (ma.product ?? "")
               if (productName && newProductState[productName]) {
                 newProductState[productName].enabled = true
                 const subModules = ma.subModules ?? ma.sub_modules
@@ -333,7 +338,7 @@ export default function SubscriptionDetailPage({ params }: { params: Promise<{ i
       setIsLoading(false)
       fetchingSubscriptionRef.current = false
     }
-  }, [router, fetchOrganizationDomains])
+  }, [router])
 
   const fetchCreditBalances = useCallback(async (id: string) => {
     try {
@@ -381,6 +386,49 @@ export default function SubscriptionDetailPage({ params }: { params: Promise<{ i
       console.error('Failed to fetch subscription users:', err)
     }
   }, [])
+
+  const fetchCubeVisionAssignments = useCallback(
+    async (id: string) => {
+      if (!canEditSubscription) return
+
+      setIsLoadingCubeVisionAssignments(true)
+      try {
+        const [options, assignments] = await Promise.all([
+          getCubeVisionCollectionSelector(),
+          getCubeVisionCollectionsBySubscriptionId(id),
+        ])
+        setCubeVisionCollectionOptions(options)
+        setCubeVisionAssignments(assignments)
+        setSelectedCubeVisionCollectionIds(assignments.map((assignment) => assignment.id))
+      } catch (err: any) {
+        toast.error(err?.message || "Failed to load CubeVISION collection access")
+        setCubeVisionCollectionOptions([])
+        setCubeVisionAssignments([])
+        setSelectedCubeVisionCollectionIds([])
+      } finally {
+        setIsLoadingCubeVisionAssignments(false)
+      }
+    },
+    [canEditSubscription],
+  )
+
+  const handleSaveCubeVisionAssignments = async () => {
+    if (!subscriptionId) return
+
+    setIsSavingCubeVisionAssignments(true)
+    try {
+      await updateCubeVisionCollectionsForSubscription(
+        subscriptionId,
+        selectedCubeVisionCollectionIds,
+      )
+      await fetchCubeVisionAssignments(subscriptionId)
+      toast.success("CubeVISION collections updated successfully")
+    } catch (err: any) {
+      toast.error(err?.message || "Failed to update CubeVISION collection access")
+    } finally {
+      setIsSavingCubeVisionAssignments(false)
+    }
+  }
 
   const handleActivate = async () => {
     if (!subscriptionId) return
@@ -506,8 +554,6 @@ export default function SubscriptionDetailPage({ params }: { params: Promise<{ i
       const policyData: any = {}
       if (subscription.termStart) policyData.startDate = subscription.termStart
       if (subscription.termEnd) policyData.endDate = subscription.termEnd
-      if (subscription.autoRenew !== undefined) policyData.autoRenew = subscription.autoRenew
-      if (subscription.graceDays) policyData.graceDays = Number(subscription.graceDays)
       if (subscription.sla) policyData.slaTier = subscription.sla
 
       const response = await apiClient.put(`/subscriptions/${subscriptionId}/policy`, policyData)
@@ -667,9 +713,19 @@ export default function SubscriptionDetailPage({ params }: { params: Promise<{ i
       fetchSubscription(id)
       fetchCreditBalances(id)
       fetchSubscriptionUsers(id)
+      fetchCubeVisionAssignments(id)
     })
     return () => { cancelled = true }
-  }, [params, isClientUser, profileLoading, router, fetchSubscription, fetchCreditBalances, fetchSubscriptionUsers])
+  }, [
+    params,
+    isClientUser,
+    profileLoading,
+    router,
+    fetchSubscription,
+    fetchCreditBalances,
+    fetchSubscriptionUsers,
+    fetchCubeVisionAssignments,
+  ])
 
   // Refetch when returning from edit (e.g. added org) so view shows latest data immediately
   useEffect(() => {
@@ -680,17 +736,54 @@ export default function SubscriptionDetailPage({ params }: { params: Promise<{ i
     fetchSubscription(subscriptionId)
     fetchCreditBalances(subscriptionId)
     fetchSubscriptionUsers(subscriptionId)
+    fetchCubeVisionAssignments(subscriptionId)
     router.replace(pathname ?? `/global-settings/subscriptions/${subscriptionId}`)
-  }, [subscriptionId, searchParams, pathname, router, dispatch, fetchSubscription, fetchCreditBalances, fetchSubscriptionUsers])
+  }, [
+    subscriptionId,
+    searchParams,
+    pathname,
+    router,
+    dispatch,
+    fetchSubscription,
+    fetchCreditBalances,
+    fetchSubscriptionUsers,
+    fetchCubeVisionAssignments,
+  ])
 
-  // Refresh organization domains when subscription orgs change
-  useEffect(() => {
-    if (subscription?.organization?.id) {
-      fetchOrganizationDomains(subscription.organization.id)
-    } else if (subscription?.orgs && subscription.orgs.length > 0 && (subscription.orgs[0] as any).id) {
-      fetchOrganizationDomains((subscription.orgs[0] as any).id)
-    }
-  }, [subscription?.organization?.id, subscription?.orgs, fetchOrganizationDomains])
+  const cubeVisionCollectionRows = useMemo(() => {
+    const byId = new Map<string, SubscriptionCubeVisionCollectionAssignment>()
+
+    cubeVisionCollectionOptions.forEach((collection) => {
+      byId.set(collection.id, {
+        id: collection.id,
+        name: collection.name,
+        platforms: collection.platforms,
+      })
+    })
+
+    cubeVisionAssignments.forEach((assignment) => {
+      byId.set(assignment.id, assignment)
+    })
+
+    return Array.from(byId.values()).sort((left, right) => left.name.localeCompare(right.name))
+  }, [cubeVisionAssignments, cubeVisionCollectionOptions])
+
+  const assignedCubeVisionCollectionIds = useMemo(
+    () => cubeVisionAssignments.map((assignment) => assignment.id).sort(),
+    [cubeVisionAssignments],
+  )
+
+  const sortedSelectedCubeVisionCollectionIds = useMemo(
+    () => [...selectedCubeVisionCollectionIds].sort(),
+    [selectedCubeVisionCollectionIds],
+  )
+
+  const hasPendingCubeVisionChanges = useMemo(() => {
+    if (assignedCubeVisionCollectionIds.length !== sortedSelectedCubeVisionCollectionIds.length) return true
+    return assignedCubeVisionCollectionIds.some(
+      (id, index) => id !== sortedSelectedCubeVisionCollectionIds[index],
+    )
+  }, [assignedCubeVisionCollectionIds, sortedSelectedCubeVisionCollectionIds])
 
   if (isLoading) {
     return (
@@ -778,6 +871,7 @@ export default function SubscriptionDetailPage({ params }: { params: Promise<{ i
           <TabsTrigger value="overview">Overview</TabsTrigger>
           <TabsTrigger value="orgs">Organizations & Domains</TabsTrigger>
           <TabsTrigger value="modules">Products & Modules</TabsTrigger>
+          {canEditSubscription ? <TabsTrigger value="cubevision">CubeVISION</TabsTrigger> : null}
           <TabsTrigger value="credits">Credits & Usage</TabsTrigger>
           <TabsTrigger value="policy">Policies & Renewal</TabsTrigger>
           <TabsTrigger value="users">Users</TabsTrigger>
@@ -821,13 +915,7 @@ export default function SubscriptionDetailPage({ params }: { params: Promise<{ i
               <div className="rounded-lg border border-border bg-muted/20 p-4">
                 <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Organizations</p>
                 <p className="mt-2 text-xl font-semibold text-foreground">
-                  {typeof subscription.orgs === "number"
-                    ? subscription.orgs
-                    : Array.isArray(subscription.orgs)
-                      ? subscription.orgs.length
-                      : subscription.organization
-                        ? 1
-                        : 0}
+                  {Array.isArray(subscription.orgs) ? subscription.orgs.length : 0}
                 </p>
               </div>
               <div className="rounded-lg border border-border bg-muted/20 p-4">
@@ -835,7 +923,10 @@ export default function SubscriptionDetailPage({ params }: { params: Promise<{ i
                 <p className="mt-2 text-xl font-semibold text-foreground">
                   {organizationDomains.length > 0
                     ? organizationDomains.length
-                    : subscription?.orgs?.reduce((s, o) => s + ((o as any).domains?.length ?? 0), 0) ?? 0}
+                    : subscription?.orgs?.reduce(
+                        (s, o) => s + getOrganizationDomainEntries(o).length,
+                        0,
+                      ) ?? 0}
                 </p>
               </div>
               <div className="rounded-lg border border-border bg-muted/20 p-4">
@@ -880,7 +971,7 @@ export default function SubscriptionDetailPage({ params }: { params: Promise<{ i
                         .slice(0, 3)
                         .map(
                           (b: any) => {
-                            const label = (b.creditType ?? "").replace(/_/g, " ")
+                            const label = getCreditTypeLabel(b.creditType ?? "")
                             const rem = b.remaining ?? b.balance ?? 0
                             return label ? `${label}: ${rem} left` : ""
                           }
@@ -895,6 +986,34 @@ export default function SubscriptionDetailPage({ params }: { params: Promise<{ i
                   <p className="mt-2 text-sm text-muted-foreground">No credit data</p>
                 )}
               </div>
+              {canEditSubscription ? (
+                <div className="rounded-lg border border-border bg-muted/20 p-4">
+                  <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">CubeVISION Collections</p>
+                  {isLoadingCubeVisionAssignments ? (
+                    <div className="mt-2 flex items-center gap-2 text-sm text-muted-foreground">
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                      Loading collection access...
+                    </div>
+                  ) : (
+                    <>
+                      <p className="mt-2 text-xl font-semibold text-foreground">
+                        {cubeVisionAssignments.length}
+                      </p>
+                      <p className="mt-1 text-xs text-muted-foreground">
+                        {cubeVisionAssignments.length > 0
+                          ? cubeVisionAssignments
+                              .slice(0, 2)
+                              .map((assignment) => assignment.name)
+                              .join(" · ")
+                          : "No collections linked yet"}
+                        {cubeVisionAssignments.length > 2
+                          ? ` +${cubeVisionAssignments.length - 2} more`
+                          : ""}
+                      </p>
+                    </>
+                  )}
+                </div>
+              ) : null}
             </CardContent>
           </Card>
         </TabsContent>
@@ -919,7 +1038,7 @@ export default function SubscriptionDetailPage({ params }: { params: Promise<{ i
                     {subscription.orgs && subscription.orgs.length > 0 ? (
                       subscription.orgs.map((org, index) => {
                         // Get domains for this organization
-                        const orgId = (org as any).id || subscription.organization?.id
+                        const orgId = (org as any).id as number | undefined
                         const orgDomains = orgId ? organizationDomains.filter(d => d.organizationId === orgId || d.organization?.id === orgId) : []
                         
                         return (
@@ -933,10 +1052,10 @@ export default function SubscriptionDetailPage({ params }: { params: Promise<{ i
                                       {domain.domain || domain.name}
                                     </Badge>
                                   ))
-                                ) : (org as any).domains && (org as any).domains.length > 0 ? (
-                                  (org as any).domains.map((domain: string) => (
-                                    <Badge key={domain} variant="outline">
-                                      {domain}
+                                ) : getOrganizationDomainEntries(org).length > 0 ? (
+                                  getOrganizationDomainEntries(org).map((e) => (
+                                    <Badge key={e.id ?? e.domain} variant="outline">
+                                      {e.domain}
                                     </Badge>
                                   ))
                                 ) : (
@@ -960,40 +1079,10 @@ export default function SubscriptionDetailPage({ params }: { params: Promise<{ i
                           </TableRow>
                         )
                       })
-                    ) : subscription.organization ? (
-                      <TableRow className="text-sm">
-                        <TableCell className="font-semibold text-foreground">
-                          {subscription.organization.brandName || subscription.organization.brand_name || subscription.organization.name || 'Unnamed Organization'}
-                        </TableCell>
-                        <TableCell>
-                          <div className="flex flex-wrap gap-1">
-                            {organizationDomains.length > 0 ? (
-                              organizationDomains.map((domain: any) => (
-                                <Badge key={domain.id || domain.domain} variant="outline">
-                                  {domain.domain || domain.name}
-                                </Badge>
-                              ))
-                            ) : (
-                              <span className="text-xs text-muted-foreground">No domains</span>
-                            )}
-                          </div>
-                        </TableCell>
-                        <TableCell>{subscription.organization.country || 'N/A'}</TableCell>
-                        <TableCell>
-                          <Button 
-                            size="sm" 
-                            variant="outline" 
-                            className="bg-transparent"
-                            onClick={() => router.push(`/global-settings/organizations/${subscription.organization?.id}`)}
-                          >
-                            Manage Domains
-                          </Button>
-                        </TableCell>
-                      </TableRow>
                     ) : (
                       <TableRow>
                         <TableCell colSpan={4} className="text-center text-muted-foreground">
-                          No organizations found
+                          No organizations linked to this subscription.
                         </TableCell>
                       </TableRow>
                     )}
@@ -1042,6 +1131,128 @@ export default function SubscriptionDetailPage({ params }: { params: Promise<{ i
           </div>
         </TabsContent>
 
+        {canEditSubscription ? (
+          <TabsContent value="cubevision" className="mt-4 space-y-4">
+            <Card>
+              <CardHeader className="space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <CardTitle>CubeVISION Collection Access</CardTitle>
+                  <Badge variant="secondary">
+                    {selectedCubeVisionCollectionIds.length} selected
+                  </Badge>
+                </div>
+                <p className="text-sm text-muted-foreground">
+                  Link this subscription to the CubeVISION collections its users should be able to open.
+                </p>
+              </CardHeader>
+              <CardContent className="space-y-4">
+                <div className="rounded-xl border bg-muted/10 p-4 text-sm text-muted-foreground">
+                  This uses the live subscription-to-collection assignment endpoint. Saving here updates the collection
+                  scope available to this subscription inside CubeVISION.
+                </div>
+
+                {isLoadingCubeVisionAssignments ? (
+                  <div className="flex min-h-[180px] items-center justify-center">
+                    <div className="flex items-center gap-2 text-sm text-muted-foreground">
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                      Loading CubeVISION collections...
+                    </div>
+                  </div>
+                ) : cubeVisionCollectionRows.length === 0 ? (
+                  <div className="rounded-lg border border-dashed border-border bg-muted/20 py-12 text-center">
+                    <p className="text-sm text-muted-foreground">No CubeVISION collections are available yet.</p>
+                    <p className="mt-1 text-xs text-muted-foreground">
+                      Create collections in CubeVISION first, then return here to assign them to this subscription.
+                    </p>
+                  </div>
+                ) : (
+                  <>
+                    <div className="space-y-3">
+                      {cubeVisionCollectionRows.map((collection) => {
+                        const isChecked = selectedCubeVisionCollectionIds.includes(collection.id)
+                        return (
+                          <label
+                            key={collection.id}
+                            className="flex cursor-pointer items-start gap-3 rounded-lg border border-border bg-card/60 p-4"
+                          >
+                            <Checkbox
+                              checked={isChecked}
+                              onCheckedChange={(checked) => {
+                                setSelectedCubeVisionCollectionIds((current) => {
+                                  if (checked) {
+                                    return current.includes(collection.id) ? current : [...current, collection.id]
+                                  }
+                                  return current.filter((id) => id !== collection.id)
+                                })
+                              }}
+                              disabled={isSavingCubeVisionAssignments}
+                            />
+                            <div className="flex-1 space-y-2">
+                              <div className="flex flex-wrap items-start justify-between gap-3">
+                                <div>
+                                  <p className="font-medium text-foreground">{collection.name}</p>
+                                  <p className="text-xs text-muted-foreground">Collection ID {collection.id}</p>
+                                </div>
+                                <Badge variant={isChecked ? "default" : "outline"}>
+                                  {isChecked ? "Assigned" : "Not Assigned"}
+                                </Badge>
+                              </div>
+                              <div className="flex flex-wrap gap-2">
+                                {collection.platforms.length > 0 ? (
+                                  collection.platforms.map((platform) => (
+                                    <Badge key={`${collection.id}-${platform}`} variant="outline">
+                                      {platform}
+                                    </Badge>
+                                  ))
+                                ) : (
+                                  <span className="text-xs text-muted-foreground">No platform scope returned.</span>
+                                )}
+                              </div>
+                            </div>
+                          </label>
+                        )
+                      })}
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-muted/10 p-4">
+                      <div className="text-sm text-muted-foreground">
+                        {selectedCubeVisionCollectionIds.length === 0
+                          ? "Saving now will clear all CubeVISION collection assignments for this subscription."
+                          : `${selectedCubeVisionCollectionIds.length} collection${
+                              selectedCubeVisionCollectionIds.length === 1 ? "" : "s"
+                            } selected for this subscription.`}
+                      </div>
+                      <div className="flex flex-wrap gap-2">
+                        <Button
+                          variant="outline"
+                          className="bg-transparent"
+                          onClick={() => setSelectedCubeVisionCollectionIds(cubeVisionAssignments.map((assignment) => assignment.id))}
+                          disabled={!hasPendingCubeVisionChanges || isSavingCubeVisionAssignments}
+                        >
+                          Reset
+                        </Button>
+                        <Button
+                          onClick={handleSaveCubeVisionAssignments}
+                          disabled={!hasPendingCubeVisionChanges || isSavingCubeVisionAssignments}
+                        >
+                          {isSavingCubeVisionAssignments ? (
+                            <>
+                              <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                              Saving...
+                            </>
+                          ) : (
+                            "Save Collection Access"
+                          )}
+                        </Button>
+                      </div>
+                    </div>
+                  </>
+                )}
+              </CardContent>
+            </Card>
+          </TabsContent>
+        ) : null}
+
         <TabsContent value="credits" className="mt-4 space-y-4">
           <Card>
             <CardHeader className="space-y-0 pb-2">
@@ -1062,7 +1273,6 @@ export default function SubscriptionDetailPage({ params }: { params: Promise<{ i
                     const consumed = Number(balance?.consumed ?? 0)
                     const allocated = Number(balance?.allocated ?? 0)
                     const typeLabel = getCreditTypeLabel(balance?.creditType ?? '')
-                    const nameLabel = (balance.creditType ?? '—').replace(/_/g, ' ')
                     const pct =
                       !unlimited && allocated > 0 ? Math.round((consumed / allocated) * 100) : 0
                     const uniqueKey = [balance?.product, balance?.creditType, index].filter(Boolean).join('-') || `credit-${index}`
@@ -1071,9 +1281,9 @@ export default function SubscriptionDetailPage({ params }: { params: Promise<{ i
                         key={uniqueKey}
                         className="rounded-xl border border-border bg-card p-4 shadow-sm transition-colors hover:bg-muted/30"
                       >
-                        <p className="text-sm font-medium text-foreground capitalize">{nameLabel}</p>
+                        <p className="text-sm font-medium text-foreground capitalize">{typeLabel}</p>
                         <p className="mt-3 text-2xl font-bold tabular-nums text-foreground">
-                          {unlimited ? "Unlimited" : remaining}
+                          {unlimited ? 0 : remaining}
                           <span className="text-sm font-normal text-muted-foreground ml-1">remaining</span>
                         </p>
                         <div className="mt-2 flex items-center justify-between text-xs text-muted-foreground">
@@ -1131,27 +1341,6 @@ export default function SubscriptionDetailPage({ params }: { params: Promise<{ i
                 <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">SLA Tier</p>
                 <p className="rounded-lg border border-border bg-muted/20 px-3 py-2 text-sm text-foreground">
                   {subscription.sla || 'Gold'}
-                </p>
-              </div>
-              <div className="space-y-2">
-                <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Grace Days</p>
-                <p className="rounded-lg border border-border bg-muted/20 px-3 py-2 text-sm text-foreground">
-                  {subscription.graceDays?.toString() ?? '14'}
-                </p>
-              </div>
-              <div className="space-y-2">
-                <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Rate Limits</p>
-                <p className="rounded-lg border border-border bg-muted/20 px-3 py-2 text-sm text-foreground">
-                  {subscription.rateLimit || '120 req/min'}
-                </p>
-              </div>
-              <div className="flex items-center justify-between rounded-lg border border-border bg-muted/20 p-3">
-                <div>
-                  <p className="text-sm font-semibold">Auto-Renew</p>
-                  <p className="text-xs text-muted-foreground">Apply renewal at term end.</p>
-                </div>
-                <p className="text-sm font-medium text-foreground">
-                  {subscription.autoRenew ?? true ? 'Yes' : 'No'}
                 </p>
               </div>
             </CardContent>

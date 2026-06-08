@@ -6,6 +6,7 @@ export type Organization = {
   numericId?: number
   name: string
   primaryDomain?: string
+  logoUrl?: string | null
   industry: string
   primaryContact: string
   tier: string

@@ -3,7 +3,7 @@ import { formatPlatformSourceLabel } from "@/lib/platform-source"
 /**
  * Export selected incidents to XLSX.
  * Columns: Incident ID, Title, URL, Platform Source, Type, Severity, Status, Reported By,
- * Organization, Tags, Created At, Modified At, Screenshots, Attachments, Description.
+ * Organization, Tags, Created At, Modified At, Description.
  * XLSX is built on the server via /api/export/incidents-xlsx so the client bundle stays small.
  */
 
@@ -13,6 +13,7 @@ export type IncidentForExport = {
   summary: string
   url: string
   platformSource: string
+  platformSourceLabel?: string
   type: string
   severity: string
   status: string
@@ -38,8 +39,6 @@ export const HEADERS = [
   "Tags",
   "Created At",
   "Modified At",
-  "Screenshots",
-  "Attachments",
   "Description",
 ] as const
 
@@ -56,7 +55,10 @@ export function rowFromIncident(incident: IncidentForExport): Record<string, str
   row["Incident ID"] = incident.id
   row["Title"] = incident.title ?? ""
   row["URL"] = incident.url ?? ""
-  row["Platform Source"] = formatPlatformSourceLabel(incident.platformSource)
+  row["Platform Source"] =
+    typeof incident.platformSourceLabel === "string" && incident.platformSourceLabel.trim().length > 0
+      ? incident.platformSourceLabel.trim()
+      : formatPlatformSourceLabel(incident.platformSource)
   row["Type"] = incident.type ?? ""
   row["Severity"] = incident.severity ?? ""
   row["Status"] = incident.status ?? ""
@@ -65,8 +67,6 @@ export function rowFromIncident(incident: IncidentForExport): Record<string, str
   row["Tags"] = Array.isArray(incident.tags) ? incident.tags.join(", ") : ""
   row["Created At"] = formatDateTime(incident.added)
   row["Modified At"] = formatDateTime(incident.modified)
-  row["Screenshots"] = Array.isArray(incident.screenshots) ? incident.screenshots.join("; ") : ""
-  row["Attachments"] = Array.isArray(incident.attachments) ? incident.attachments.join("; ") : ""
   row["Description"] = incident.summary ?? ""
   return row
 }

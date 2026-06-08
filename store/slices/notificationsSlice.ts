@@ -1,6 +1,6 @@
 import { createSlice, PayloadAction } from '@reduxjs/toolkit'
 import type { NotifyPayload } from '@/types/notifications-socket'
-import type { NotificationPlatform } from '@/types/notification-center'
+import { PLATFORM_TO_LABEL, type NotificationPlatform } from '@/types/notification-center'
 
 const MAX_RECENT = 50
 
@@ -39,14 +39,30 @@ export const notificationsSlice = createSlice({
   reducers: {
     addNotification: (state, action: PayloadAction<NotifyPayload & Partial<Pick<NotificationItem, 'platform' | 'eventName' | 'organizationName' | 'subjectType' | 'subjectIdOrUrl' | 'deepLink'>>>) => {
       const payload = action.payload
+      const payloadId = typeof payload.id === 'string' ? payload.id : `n-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`
+      const payloadPlatform =
+        typeof payload.platform === 'string'
+          ? (PLATFORM_TO_LABEL[payload.platform] ?? payload.platform) as NotificationPlatform
+          : payload.platform
+      const payloadOrgId = typeof payload.orgId === 'number' ? payload.orgId : undefined
+      const payloadReceivedAt =
+        typeof payload.receivedAt === 'string'
+          ? payload.receivedAt
+          : payload.timestamp ?? new Date().toISOString()
+      const payloadRead = payload.read === true
+
       const item: NotificationItem = {
         ...payload,
-        id: `n-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`,
-        receivedAt: payload.timestamp ?? new Date().toISOString(),
-        read: false,
+        id: payloadId,
+        receivedAt: payloadReceivedAt,
+        read: payloadRead,
+        platform: payloadPlatform,
+        orgId: payloadOrgId,
       }
-      state.items = [item, ...state.items].slice(0, MAX_RECENT)
-      state.unreadCount += 1
+      state.items = [item, ...state.items.filter((existing) => existing.id !== item.id)].slice(0, MAX_RECENT)
+      if (!payloadRead) {
+        state.unreadCount += 1
+      }
     },
     markAllRead: (state) => {
       state.items.forEach((i) => { i.read = true })

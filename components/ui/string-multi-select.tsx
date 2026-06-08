@@ -18,22 +18,30 @@ export const StringMultiSelect = memo(function StringMultiSelect({
   selectedValues,
   onChange,
   options,
+  getColor,
   placeholder,
   searchPlaceholder,
   emptyMessage = "No options found.",
   loading = false,
   loadingMessage = "Loading options...",
   disabled = false,
+  selectionDisplay = "badges",
+  selectedCountLabel = "selected",
+  triggerClassName,
 }: {
   selectedValues: string[]
   onChange: (values: string[]) => void
   options: string[]
+  getColor?: (value: string) => string | undefined
   placeholder: string
   searchPlaceholder: string
   emptyMessage?: string
   loading?: boolean
   loadingMessage?: string
   disabled?: boolean
+  selectionDisplay?: "badges" | "count" | "first-or-count"
+  selectedCountLabel?: string
+  triggerClassName?: string
 }) {
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState("")
@@ -70,18 +78,40 @@ export const StringMultiSelect = memo(function StringMultiSelect({
       <PopoverTrigger asChild>
         <Button
           variant="outline"
-          className="h-9 w-full justify-between gap-2 bg-transparent"
+          className={`h-9 w-full min-w-0 justify-between gap-2 bg-transparent ${triggerClassName ?? ""}`}
           disabled={disabled}
         >
-          <div className="flex flex-1 items-center gap-1 overflow-hidden">
+          <div className="flex min-w-0 flex-1 items-center gap-1 overflow-hidden">
             {selectedValues.length === 0 ? (
-              <span className="text-sm text-muted-foreground">
+              <span className="truncate text-sm text-muted-foreground">
                 {loading ? loadingMessage : placeholder}
               </span>
+            ) : selectionDisplay === "count" ? (
+              <span className="truncate text-xs font-normal text-muted-foreground">
+                {selectedValues.length} {selectedCountLabel}
+              </span>
+            ) : selectionDisplay === "first-or-count" ? (
+              selectedValues.length === 1 ? (
+                <span className="inline-flex min-w-0 items-center gap-2">
+                  <span
+                    className="inline-block h-2.5 w-2.5 shrink-0 rounded-full"
+                    style={{ backgroundColor: getColor?.(selectedValues[0]) || "currentColor" }}
+                  />
+                  <span className="truncate text-sm">{selectedValues[0]}</span>
+                </span>
+              ) : (
+                <span className="truncate text-xs font-normal text-muted-foreground">
+                  {selectedValues.length} {selectedCountLabel}
+                </span>
+              )
             ) : (
               <>
                 {displayedValues.map((value) => (
                   <Badge key={value} variant="secondary" className="flex items-center gap-1 flex-shrink-0">
+                    <span
+                      className="inline-block h-2 w-2 rounded-full"
+                      style={{ backgroundColor: getColor?.(value) || "currentColor" }}
+                    />
                     <span className="truncate max-w-[120px]">{value}</span>
                     <span
                       role="button"
@@ -134,7 +164,13 @@ export const StringMultiSelect = memo(function StringMultiSelect({
                   onSelect={() => toggleValue(option)}
                   className="justify-between"
                 >
-                  <span>{option}</span>
+                  <span className="inline-flex items-center gap-2">
+                    <span
+                      className="inline-block h-2.5 w-2.5 rounded-full"
+                      style={{ backgroundColor: getColor?.(option) || "currentColor" }}
+                    />
+                    <span>{option}</span>
+                  </span>
                   {selectedValues.includes(option) && <Check className="h-4 w-4 text-primary" />}
                 </CommandItem>
               ))}

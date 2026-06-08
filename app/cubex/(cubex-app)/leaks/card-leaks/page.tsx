@@ -1,7 +1,9 @@
 "use client"
 
-import { useEffect, useMemo, useState, useRef } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import {
+  Bar,
+  BarChart,
   CartesianGrid,
   Legend,
   Line,
@@ -21,84 +23,18 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { useToast } from "@/components/ui/use-toast"
 import { CubeXLeaksTabs } from "@/components/cubex-leaks-tabs"
+import { useCurrentUserProfile } from "@/hooks/use-current-user-profile"
 import { useOrganizations } from "@/hooks/use-organizations"
 import { useThreatHubUI } from "@/hooks/use-threat-hub-ui"
-import { matchesSelectedOrganization } from "@/lib/cubex-org-ids"
+import { getResolvedNumericOrgId } from "@/lib/cubex-org-ids"
 import { cn } from "@/lib/utils"
-import { Copy, Download, Eye, EyeOff, FileJson, X, ChevronLeft, ChevronRight, ArrowUp, ArrowDown, ArrowUpDown } from "lucide-react"
+import { Copy, Download, Eye, EyeOff, FileJson, X, ChevronLeft, ChevronRight, ArrowUp, ArrowDown, ArrowUpDown, Loader2 } from "lucide-react"
+import { SearchableFilterSelect } from "@/components/searchable-filter-select"
+import { cardLeaksService } from "../services/card-leaks-service"
+import type { CardLeakRecord, CardLeakStats, CardLeakStatus } from "@/types/leaks"
+import type { CardLeakSortField, CardLeakSortOrder } from "../services/card-leaks-service"
 
-export type CardLeakRecord = {
-  id: string
-  cardNumber: string
-  expiryDate: string
-  cardType: string
-  source: string
-  country: string
-  date: string
-  status: string
-  orgId?: string
-}
-
-// Helper function to generate chart data from card records
-const generateChartData = (records: CardLeakRecord[]) => {
-  if (!records || records.length === 0) {
-    return []
-  }
-
-  // Group cards by date
-  const dateGroups: Record<string, { new: number; investigating: number; blocked: number; resolved: number; underReview: number }> = {}
-  
-  records.forEach((record) => {
-    if (!record.date) return
-    
-    // Format date to "MMM DD" format
-    const date = new Date(record.date)
-    if (isNaN(date.getTime())) return
-    
-    const dateKey = date.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
-    
-    if (!dateGroups[dateKey]) {
-      dateGroups[dateKey] = { new: 0, investigating: 0, blocked: 0, resolved: 0, underReview: 0 }
-    }
-    
-    // Count by status
-    switch (record.status) {
-      case "New":
-        dateGroups[dateKey].new++
-        break
-      case "Investigating":
-        dateGroups[dateKey].investigating++
-        break
-      case "Blocked":
-        dateGroups[dateKey].blocked++
-        break
-      case "Resolved":
-        dateGroups[dateKey].resolved++
-        break
-      case "Under Review":
-        dateGroups[dateKey].underReview++
-        break
-    }
-  })
-  
-  // Convert to array and sort by date
-  const chartData = Object.entries(dateGroups)
-    .map(([date, counts]) => ({
-      date,
-      ...counts,
-    }))
-    .sort((a, b) => {
-      // Sort by date (parse back to Date for comparison)
-      const dateA = new Date(a.date + " " + new Date().getFullYear())
-      const dateB = new Date(b.date + " " + new Date().getFullYear())
-      return dateA.getTime() - dateB.getTime()
-    })
-  
-  // Limit to last 10 data points
-  return chartData.slice(-10)
-}
-
-const statusOptions = ["All Status", "New", "Investigating", "Blocked", "Resolved"]
+const statusOptions: Array<CardLeakStatus | "All Status"> = ["All Status", "New", "Investigating", "Reviewed", "False Positive"]
 
 const maskCardNumber = (cardNumber: string) => {
   const last4 = cardNumber.slice(-4)
@@ -112,20 +48,60 @@ const formatCardNumber = (cardNumber: string) => {
   return cleaned.replace(/(.{4})/g, '$1 ').trim()
 }
 
+const formatDateTime = (value?: string) => {
+  if (!value) return "--"
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return value
+  return date.toLocaleString()
+}
+
+const formatNumber = (value?: number) => {
+  return new Intl.NumberFormat("en-US").format(value ?? 0)
+}
+
+type CardLeakSortColumn = "Leak ID" | "Card Number" | "Expiry Date" | "Card Type" | "Issuing Bank" | "Country" | "Hits" | "Status"
+
+const CARD_LEAK_BACKEND_SORT_FIELDS: Record<CardLeakSortColumn, CardLeakSortField> = {
+  "Leak ID": "id",
+  "Card Number": "cardNumber",
+  "Expiry Date": "expiryDate",
+  "Card Type": "cardType",
+  "Issuing Bank": "issuingBank",
+  Country: "country",
+  Hits: "hits",
+  Status: "status",
+}
+
 export default function CardLeaksPage() {
   const { toast } = useToast()
   const { organizations } = useOrganizations()
+  const { isInternalUser, isLoading: isProfileLoading } = useCurrentUserProfile()
   const { selectedOrganizations } = useThreatHubUI()
   const [records, setRecords] = useState<CardLeakRecord[]>([])
+  const [stats, setStats] = useState<CardLeakStats | null>(null)
+  const [isLoading, setIsLoading] = useState(true)
+  const [isStatsLoading, setIsStatsLoading] = useState(true)
+  const [error, setError] = useState<string | null>(null)
   const [searchQuery, setSearchQuery] = useState("")
-  const [statusFilter, setStatusFilter] = useState("All Status")
+  const [debouncedSearch, setDebouncedSearch] = useState("")
+  const [statusFilter, setStatusFilter] = useState<CardLeakStatus | "All Status">("All Status")
+  const [countryFilter, setCountryFilter] = useState("all")
+  const [bankFilter, setBankFilter] = useState("all")
+  const [cardTypeFilter, setCardTypeFilter] = useState("all")
+  const [brandFilter, setBrandFilter] = useState("all")
+  const [binFilter, setBinFilter] = useState("all")
   const [selectedRecordId, setSelectedRecordId] = useState<string | null>(null)
+  const [selectedRecordDetails, setSelectedRecordDetails] = useState<CardLeakRecord | null>(null)
   const [isDrawerOpen, setIsDrawerOpen] = useState(false)
   const [revealedCards, setRevealedCards] = useState<Record<string, boolean>>({})
   const [drawerCardVisible, setDrawerCardVisible] = useState(false)
+  const [updatingStatusIds, setUpdatingStatusIds] = useState<Record<string, boolean>>({})
+  const listRequestRef = useRef(0)
+  const statsRequestRef = useRef(0)
+  const detailsRequestRef = useRef(0)
   
   // Sorting state
-  const [sortColumn, setSortColumn] = useState<"Leak ID" | "Expiry Date" | "Card Type" | "Source" | "Country" | "Date" | "Status">("Date")
+  const [sortColumn, setSortColumn] = useState<CardLeakSortColumn>("Leak ID")
   const [sortDirection, setSortDirection] = useState<"asc" | "desc">("desc")
   
   // Pagination state
@@ -148,111 +124,131 @@ export default function CardLeaksPage() {
     return 25
   })
 
-  const filteredRecords = useMemo(() => {
-    const normalized = searchQuery.trim().toLowerCase()
-    const selectedOrgIds = organizations
-      .filter((org) => matchesSelectedOrganization(org, selectedOrganizations))
-      .map((org) => org.id)
-    const filtered = records.filter((record) => {
-      // For mock data: if orgId doesn't exist or is undefined, show for all orgs
-      // For real data: filter by selected organizations
-      const matchesOrg =
-        !record.orgId || // Mock data without orgId shows for all
-        selectedOrgIds.length === 0 ||
-        selectedOrgIds.includes(record.orgId)
-      const matchesStatus = statusFilter === "All Status" || record.status === statusFilter
-      const matchesSearch =
-        !normalized ||
-        record.id.toLowerCase().includes(normalized) ||
-        record.cardType.toLowerCase().includes(normalized) ||
-        record.source.toLowerCase().includes(normalized)
-      return matchesOrg && matchesStatus && matchesSearch
-    })
+  const useAllOrgReadMode = selectedOrganizations.length === 0 && isInternalUser
+  const selectedOrganizationIdsParam = useMemo(() => {
+    if (selectedOrganizations.length > 0) {
+      return selectedOrganizations.join(",")
+    }
 
-    // Sort filtered data
-    const sorted = [...filtered]
-    sorted.sort((a, b) => {
-      let comparison = 0
-      
-      switch (sortColumn) {
-        case "Leak ID": {
-          const idA = (a.id || "").toLowerCase()
-          const idB = (b.id || "").toLowerCase()
-          comparison = idA.localeCompare(idB)
-          break
-        }
-        case "Expiry Date": {
-          // Sort by expiry date (MM/YY format)
-          const expiryA = a.expiryDate || ""
-          const expiryB = b.expiryDate || ""
-          comparison = expiryA.localeCompare(expiryB)
-          break
-        }
-        case "Card Type": {
-          const typeA = (a.cardType || "").toLowerCase()
-          const typeB = (b.cardType || "").toLowerCase()
-          comparison = typeA.localeCompare(typeB)
-          break
-        }
-        case "Source": {
-          const sourceA = (a.source || "").toLowerCase()
-          const sourceB = (b.source || "").toLowerCase()
-          comparison = sourceA.localeCompare(sourceB)
-          break
-        }
-        case "Country": {
-          const countryA = (a.country || "").toLowerCase()
-          const countryB = (b.country || "").toLowerCase()
-          comparison = countryA.localeCompare(countryB)
-          break
-        }
-        case "Date": {
-          // Sort by date
-          let dateA: Date
-          let dateB: Date
-          
-          try {
-            dateA = a.date ? new Date(a.date) : new Date(0)
-          } catch {
-            dateA = new Date(0)
-          }
-          
-          try {
-            dateB = b.date ? new Date(b.date) : new Date(0)
-          } catch {
-            dateB = new Date(0)
-          }
-          
-          comparison = dateA.getTime() - dateB.getTime()
-          break
-        }
-        case "Status": {
-          const statusA = (a.status || "").toLowerCase()
-          const statusB = (b.status || "").toLowerCase()
-          comparison = statusA.localeCompare(statusB)
-          break
-        }
-      }
-      
-      // Apply sort direction
-      return sortDirection === "asc" ? comparison : -comparison
-    })
-    
-    return sorted
-  }, [organizations, records, searchQuery, selectedOrganizations, statusFilter, sortColumn, sortDirection])
+    if (isProfileLoading) {
+      return undefined
+    }
 
-  // Apply client-side pagination to filtered records
-  const paginatedRecords = useMemo(() => {
-    const startIndex = (currentPage - 1) * pageSize
-    const endIndex = startIndex + pageSize
-    return filteredRecords.slice(startIndex, endIndex)
-  }, [filteredRecords, currentPage, pageSize])
+    if (isInternalUser) {
+      return null
+    }
+
+    return organizations
+      .map((organization) => getResolvedNumericOrgId(organization))
+      .filter((organizationId): organizationId is number => organizationId != null)
+      .join(",")
+  }, [isInternalUser, isProfileLoading, organizations, selectedOrganizations])
+
+  useEffect(() => {
+    const handler = setTimeout(() => {
+      setDebouncedSearch(searchQuery.trim())
+    }, 300)
+    return () => clearTimeout(handler)
+  }, [searchQuery])
 
   // Pagination calculations
-  const totalRecords = filteredRecords.length
+  const [totalRecords, setTotalRecords] = useState(0)
   const totalPages = Math.max(1, Math.ceil(totalRecords / pageSize))
   const showingFrom = totalRecords === 0 ? 0 : (currentPage - 1) * pageSize + 1
   const showingTo = totalRecords === 0 ? 0 : Math.min(currentPage * pageSize, totalRecords)
+
+  const fetchCardLeaks = useCallback(async () => {
+    if (selectedOrganizationIdsParam === undefined) {
+      setIsLoading(true)
+      return
+    }
+
+    if (!useAllOrgReadMode && selectedOrganizationIdsParam === "") {
+      setRecords([])
+      setTotalRecords(0)
+      setError(null)
+      setIsLoading(false)
+      return
+    }
+
+    const requestId = listRequestRef.current + 1
+    listRequestRef.current = requestId
+    setIsLoading(true)
+    setError(null)
+    try {
+      const response = await cardLeaksService.getCardLeaks({
+        page: currentPage,
+        limit: pageSize,
+        search: debouncedSearch || undefined,
+        status: statusFilter === "All Status" ? "all" : statusFilter,
+        country: countryFilter !== "all" ? countryFilter : undefined,
+        issuingBank: bankFilter !== "all" ? bankFilter : undefined,
+        cardType: cardTypeFilter !== "all" ? cardTypeFilter : undefined,
+        brand: brandFilter !== "all" ? brandFilter : undefined,
+        bin: binFilter !== "all" ? binFilter : undefined,
+        orgId: useAllOrgReadMode ? undefined : selectedOrganizationIdsParam,
+        sortBy: CARD_LEAK_BACKEND_SORT_FIELDS[sortColumn],
+        sortOrder: (sortDirection === "asc" ? "ASC" : "DESC") satisfies CardLeakSortOrder,
+      })
+      if (listRequestRef.current !== requestId) return
+      setRecords(response.records)
+      setTotalRecords(response.pagination.total)
+      setCurrentPage(response.pagination.page)
+    } catch (error) {
+      if (listRequestRef.current !== requestId) return
+      const message = error instanceof Error ? error.message : "Failed to load card leaks"
+      setError(message)
+      setRecords([])
+      setTotalRecords(0)
+      toast({
+        title: "Error",
+        description: message,
+        variant: "destructive",
+      })
+    } finally {
+      if (listRequestRef.current === requestId) {
+        setIsLoading(false)
+      }
+    }
+  }, [bankFilter, binFilter, brandFilter, cardTypeFilter, countryFilter, currentPage, debouncedSearch, pageSize, selectedOrganizationIdsParam, sortColumn, sortDirection, statusFilter, toast, useAllOrgReadMode])
+
+  const fetchStats = useCallback(async () => {
+    if (selectedOrganizationIdsParam === undefined) {
+      setIsStatsLoading(true)
+      return
+    }
+
+    if (!useAllOrgReadMode && selectedOrganizationIdsParam === "") {
+      setStats(null)
+      setIsStatsLoading(false)
+      return
+    }
+
+    const requestId = statsRequestRef.current + 1
+    statsRequestRef.current = requestId
+    setIsStatsLoading(true)
+    try {
+      const response = await cardLeaksService.getStats({ orgId: useAllOrgReadMode ? undefined : selectedOrganizationIdsParam })
+      if (statsRequestRef.current !== requestId) return
+      setStats(response)
+    } catch (error) {
+      if (statsRequestRef.current !== requestId) return
+      console.error("Failed to load card leak stats:", error)
+      setStats(null)
+    } finally {
+      if (statsRequestRef.current === requestId) {
+        setIsStatsLoading(false)
+      }
+    }
+  }, [selectedOrganizationIdsParam, useAllOrgReadMode])
+
+  useEffect(() => {
+    fetchCardLeaks()
+  }, [fetchCardLeaks])
+
+  useEffect(() => {
+    fetchStats()
+  }, [fetchStats])
 
   // Pagination handlers
   const handlePageInputChange = (value: string) => {
@@ -304,31 +300,97 @@ export default function CardLeaksPage() {
     setPageInput("1")
   }, [pageSize])
 
+  useEffect(() => {
+    setCurrentPage(1)
+    setPageInput("1")
+  }, [debouncedSearch, statusFilter, countryFilter, bankFilter, cardTypeFilter, brandFilter, binFilter, selectedOrganizationIdsParam])
+
   // Sync pageInput with currentPage
   useEffect(() => {
     setPageInput(String(currentPage))
   }, [currentPage])
 
   useEffect(() => {
-    if (!paginatedRecords.length) {
+    if (!records.length) {
       setSelectedRecordId(null)
       setIsDrawerOpen(false)
       return
     }
-    if (selectedRecordId && !paginatedRecords.some((record) => record.id === selectedRecordId)) {
-      setSelectedRecordId(paginatedRecords[0].id)
+    if (selectedRecordId && !records.some((record) => record.id === selectedRecordId)) {
+      setSelectedRecordId(records[0].id)
     }
-  }, [paginatedRecords, selectedRecordId])
+  }, [records, selectedRecordId])
 
   const selectedRecord =
-    filteredRecords.find((record) => record.id === selectedRecordId) ?? paginatedRecords[0]
+    selectedRecordDetails ?? records.find((record) => record.id === selectedRecordId) ?? records[0]
 
-  // Generate chart data from records
-  const cardTrend = useMemo(() => generateChartData(records), [records])
+  const expiryTrend = useMemo(() => {
+    return (stats?.byExpiryYear ?? [])
+      .map((bucket) => ({
+        year: bucket.year ?? "UNKNOWN",
+        cards: bucket.count,
+      }))
+      .sort((a, b) => a.year.localeCompare(b.year))
+  }, [stats])
 
-  const openDetails = (recordId: string) => {
+  const topBins = useMemo(() => {
+    return (stats?.byBin ?? [])
+      .map((bucket) => ({
+        bin: bucket.bin ?? "UNKNOWN",
+        count: bucket.count,
+      }))
+      .sort((a, b) => b.count - a.count)
+      .slice(0, 10)
+  }, [stats])
+
+  const topBin = topBins[0]
+
+  const summaryCards = useMemo(
+    () => [
+      {
+        label: "Total Cards",
+        value: formatNumber(stats?.totalCards),
+        detail: "Visible card records",
+      },
+      {
+        label: "Total Hits",
+        value: formatNumber(stats?.totalHits),
+        detail: "Including repeated appearances",
+      },
+      {
+        label: "Unique BINs",
+        value: formatNumber(stats?.byBin?.length ?? 0),
+        detail: topBin ? `Top BIN ${topBin.bin}` : "No BIN data",
+      },
+    ],
+    [stats, topBin]
+  )
+
+  const countries = useMemo(() => (stats?.byCountry ?? []).map((bucket) => bucket.country).filter((value): value is string => Boolean(value)), [stats])
+  const banks = useMemo(() => (stats?.byIssuingBank ?? []).map((bucket) => bucket.issuingBank).filter((value): value is string => Boolean(value)), [stats])
+  const cardTypes = useMemo(() => (stats?.byCardType ?? []).map((bucket) => bucket.cardType).filter((value): value is string => Boolean(value)), [stats])
+  const brands = useMemo(() => (stats?.byBrand ?? []).map((bucket) => bucket.brand).filter((value): value is string => Boolean(value)), [stats])
+  const bins = useMemo(() => (stats?.byBin ?? []).map((bucket) => bucket.bin).filter((value): value is string => Boolean(value)), [stats])
+
+  const openDetails = async (recordId: string) => {
+    const requestId = detailsRequestRef.current + 1
+    detailsRequestRef.current = requestId
     setSelectedRecordId(recordId)
+    setSelectedRecordDetails(null)
+    setDrawerCardVisible(false)
     setIsDrawerOpen(true)
+    try {
+      const details = await cardLeaksService.getCardLeak(recordId)
+      if (detailsRequestRef.current === requestId) {
+        setSelectedRecordDetails(details)
+      }
+    } catch (error) {
+      toast({
+        title: "Error",
+        description: error instanceof Error ? error.message : "Failed to load card leak details",
+        variant: "destructive",
+      })
+    }
   }
 
   const handleCopy = async (value: string) => {
@@ -340,7 +402,7 @@ export default function CardLeaksPage() {
     }
   }
 
-  const handleSort = (column: "Leak ID" | "Expiry Date" | "Card Type" | "Source" | "Country" | "Date" | "Status") => {
+  const handleSort = (column: CardLeakSortColumn) => {
     if (sortColumn === column) {
       // Toggle direction if clicking the same column
       setSortDirection(sortDirection === "asc" ? "desc" : "asc")
@@ -349,13 +411,35 @@ export default function CardLeaksPage() {
       setSortColumn(column)
       setSortDirection("desc")
     }
+    setCurrentPage(1)
+    setPageInput("1")
   }
 
-  const handleStatusChange = (recordId: string, status: string) => {
-    toast({ title: "Status updated", description: `Status set to ${status}.` })
-    setRecords((prev) =>
-      prev.map((record) => (record.id === recordId ? { ...record, status } : record)),
-    )
+  const handleStatusChange = async (recordId: string, status: CardLeakStatus) => {
+    const previousRecords = [...records]
+    const previousDetails = selectedRecordDetails
+    setRecords((prev) => prev.map((record) => (record.id === recordId ? { ...record, status } : record)))
+    setSelectedRecordDetails((prev) => (prev?.id === recordId ? { ...prev, status } : prev))
+    setUpdatingStatusIds((prev) => ({ ...prev, [recordId]: true }))
+
+    try {
+      const updatedRecord = await cardLeaksService.updateStatus(recordId, status)
+      setRecords((prev) => prev.map((record) => (record.id === recordId ? { ...record, ...updatedRecord } : record)))
+      setSelectedRecordDetails((prev) => (prev?.id === recordId ? { ...prev, ...updatedRecord } : prev))
+      fetchStats()
+      fetchCardLeaks()
+      toast({ title: "Status updated", description: `Status set to ${status}.` })
+    } catch (error) {
+      setRecords(previousRecords)
+      setSelectedRecordDetails(previousDetails)
+      toast({
+        title: "Error",
+        description: error instanceof Error ? error.message : "Failed to update status",
+        variant: "destructive",
+      })
+    } finally {
+      setUpdatingStatusIds((prev) => ({ ...prev, [recordId]: false }))
+    }
   }
 
   const renderTooltip = ({ active, payload, label }: { active?: boolean; payload?: any[]; label?: string }) => {
@@ -364,7 +448,7 @@ export default function CardLeaksPage() {
     return (
       <div className="min-w-[180px] rounded-lg border border-border bg-background px-3 py-2 text-xs shadow-lg">
         <p className="font-semibold text-foreground">{label}</p>
-        <p className="text-muted-foreground">Total leaks: {total}</p>
+        <p className="text-muted-foreground">Total cards: {total}</p>
         <div className="mt-2 space-y-1">
           {payload.map((entry) => (
             <div key={entry.dataKey} className="flex items-center justify-between text-muted-foreground">
@@ -385,85 +469,122 @@ export default function CardLeaksPage() {
             <h1 className="text-3xl font-bold text-balance">Card Leaks</h1>
             <p className="text-sm text-muted-foreground">Monitor exposed payment card data.</p>
           </div>
-          <Button
-            size="sm"
-            variant="outline"
-            className="bg-transparent"
-            onClick={() => toast({ title: "Export started", description: "Preparing card leaks export." })}
-          >
-            <Download className="mr-2 h-4 w-4" />
-            Export
-          </Button>
+          <span className="cursor-not-allowed" title="Export is not available yet">
+            <Button
+              size="sm"
+              variant="outline"
+              className="bg-transparent"
+              disabled
+            >
+              <Download className="mr-2 h-4 w-4" />
+              Export
+            </Button>
+          </span>
         </div>
         <CubeXLeaksTabs />
       </div>
 
-      <Card className="border-border/70 bg-card/70">
-        <CardHeader className="space-y-2">
-          <CardTitle>Card Leaks Over Time</CardTitle>
-          <p className="text-xs text-muted-foreground">Volume trends across card leak sources.</p>
-        </CardHeader>
-        <CardContent>
-          {cardTrend.length === 0 ? (
-            <div className="flex h-48 items-center justify-center rounded-lg border border-dashed border-border text-sm text-muted-foreground">
-              No data available
-            </div>
-          ) : (
-            <ChartContainer
-              className="h-56 w-full"
-              config={{
-                new: { label: "New", color: "#f59e0b" },
-                investigating: { label: "Investigating", color: "#38bdf8" },
-                blocked: { label: "Blocked", color: "#ef4444" },
-                resolved: { label: "Resolved", color: "#22c55e" },
-                underReview: { label: "Under Review", color: "#8b5cf6" },
-              }}
-            >
-              <LineChart data={cardTrend}>
-                <CartesianGrid strokeDasharray="4 4" />
-                <XAxis dataKey="date" tickLine={false} axisLine={false} />
-                <YAxis tickLine={false} axisLine={false} />
-                <RechartsTooltip content={renderTooltip} />
-                <Legend />
-                <Line dataKey="new" name="New" stroke="var(--color-new)" strokeWidth={2} dot={false} />
-                <Line
-                  dataKey="investigating"
-                  name="Investigating"
-                  stroke="var(--color-investigating)"
-                  strokeWidth={2}
-                  dot={false}
-                />
-                <Line
-                  dataKey="underReview"
-                  name="Under Review"
-                  stroke="var(--color-underReview)"
-                  strokeWidth={2}
-                  dot={false}
-                />
-                <Line
-                  dataKey="blocked"
-                  name="Blocked"
-                  stroke="var(--color-blocked)"
-                  strokeWidth={2}
-                  dot={false}
-                />
-                <Line dataKey="resolved" name="Resolved" stroke="var(--color-resolved)" strokeWidth={2} dot={false} />
-              </LineChart>
-            </ChartContainer>
-          )}
-        </CardContent>
-      </Card>
+      <div className="grid gap-4 md:grid-cols-3">
+        {summaryCards.map((card) => (
+          <Card key={card.label} className="border-border/70 bg-card/70">
+            <CardContent className="p-4">
+              <p className="text-xs uppercase tracking-wide text-muted-foreground">{card.label}</p>
+              <p className="mt-2 truncate text-2xl font-semibold text-foreground" title={card.value}>
+                {isStatsLoading ? "--" : card.value}
+              </p>
+              <p className="mt-1 truncate text-xs text-muted-foreground" title={card.detail}>
+                {isStatsLoading ? "Loading stats..." : card.detail}
+              </p>
+            </CardContent>
+          </Card>
+        ))}
+      </div>
+
+      <div className="grid gap-4 xl:grid-cols-2">
+        <Card className="border-border/70 bg-card/70">
+          <CardHeader className="space-y-2">
+            <CardTitle>Cards by Expiry Year</CardTitle>
+            <p className="text-xs text-muted-foreground">Distribution of leaked cards by expiry year.</p>
+          </CardHeader>
+          <CardContent>
+            {isStatsLoading ? (
+              <div className="flex h-56 items-center justify-center rounded-lg border border-dashed border-border text-sm text-muted-foreground">
+                <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                Loading stats...
+              </div>
+            ) : expiryTrend.length === 0 ? (
+              <div className="flex h-56 items-center justify-center rounded-lg border border-dashed border-border text-sm text-muted-foreground">
+                No data available
+              </div>
+            ) : (
+              <ChartContainer
+                className="h-56 w-full"
+                config={{
+                  cards: { label: "Cards", color: "#38bdf8" },
+                }}
+              >
+                <LineChart data={expiryTrend}>
+                  <CartesianGrid strokeDasharray="4 4" />
+                  <XAxis dataKey="year" tickLine={false} axisLine={false} />
+                  <YAxis tickLine={false} axisLine={false} />
+                  <RechartsTooltip content={renderTooltip} />
+                  <Legend />
+                  <Line dataKey="cards" name="Cards" stroke="var(--color-cards)" strokeWidth={2} dot={false} />
+                </LineChart>
+              </ChartContainer>
+            )}
+          </CardContent>
+        </Card>
+
+        <Card className="border-border/70 bg-card/70">
+          <CardHeader className="space-y-2">
+            <CardTitle>Top BINs</CardTitle>
+            <p className="text-xs text-muted-foreground">Most common BIN numbers in the selected card leaks.</p>
+          </CardHeader>
+          <CardContent>
+            {isStatsLoading ? (
+              <div className="flex h-56 items-center justify-center rounded-lg border border-dashed border-border text-sm text-muted-foreground">
+                <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                Loading stats...
+              </div>
+            ) : topBins.length === 0 ? (
+              <div className="flex h-56 items-center justify-center rounded-lg border border-dashed border-border text-sm text-muted-foreground">
+                No BIN data available
+              </div>
+            ) : (
+              <ChartContainer
+                className="h-56 w-full"
+                config={{
+                  count: { label: "Cards", color: "#8b5cf6" },
+                }}
+              >
+                <BarChart data={topBins}>
+                  <CartesianGrid strokeDasharray="4 4" />
+                  <XAxis dataKey="bin" tickLine={false} axisLine={false} />
+                  <YAxis tickLine={false} axisLine={false} />
+                  <RechartsTooltip content={renderTooltip} />
+                  <Legend />
+                  <Bar dataKey="count" name="Cards" fill="var(--color-count)" radius={[6, 6, 0, 0]} />
+                </BarChart>
+              </ChartContainer>
+            )}
+          </CardContent>
+        </Card>
+      </div>
 
       <Card className="border-border/70 bg-card/70">
         <CardHeader className="space-y-2">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
               <CardTitle>Card Records</CardTitle>
-              <p className="text-xs text-muted-foreground">{totalRecords} records found</p>
+              <div className="mt-1 flex items-center gap-2">
+                {isLoading && <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />}
+                <p className="text-xs text-muted-foreground">{totalRecords} records found</p>
+              </div>
             </div>
             <div className="flex flex-wrap items-center gap-2">
               <Input
-                placeholder="Search by ID, card type, source..."
+                placeholder="Search by card, BIN, bank..."
                 value={searchQuery}
                 onChange={(event) => setSearchQuery(event.target.value)}
                 className="h-9 w-56"
@@ -480,6 +601,49 @@ export default function CardLeaksPage() {
                   ))}
                 </SelectContent>
               </Select>
+              <SearchableFilterSelect
+                value={countryFilter}
+                onChange={setCountryFilter}
+                options={countries}
+                allLabel="All Countries"
+                searchPlaceholder="Search countries..."
+                emptyMessage="No country found."
+              />
+              <SearchableFilterSelect
+                value={bankFilter}
+                onChange={setBankFilter}
+                options={banks}
+                allLabel="All Banks"
+                searchPlaceholder="Search banks..."
+                emptyMessage="No bank found."
+              />
+              <SearchableFilterSelect
+                value={cardTypeFilter}
+                onChange={setCardTypeFilter}
+                options={cardTypes}
+                allLabel="All Types"
+                searchPlaceholder="Search types..."
+                emptyMessage="No card type found."
+                className="w-[150px]"
+              />
+              <SearchableFilterSelect
+                value={brandFilter}
+                onChange={setBrandFilter}
+                options={brands}
+                allLabel="All Brands"
+                searchPlaceholder="Search brands..."
+                emptyMessage="No brand found."
+                className="w-[150px]"
+              />
+              <SearchableFilterSelect
+                value={binFilter}
+                onChange={setBinFilter}
+                options={bins}
+                allLabel="All BINs"
+                searchPlaceholder="Search BINs..."
+                emptyMessage="No BIN found."
+                className="w-[140px]"
+              />
             </div>
           </div>
         </CardHeader>
@@ -508,7 +672,23 @@ export default function CardLeaksPage() {
                       )}
                     </div>
                   </TableHead>
-                  <TableHead>Card Number</TableHead>
+                  <TableHead
+                    className="cursor-pointer select-none hover:bg-muted/50"
+                    onClick={() => handleSort("Card Number")}
+                  >
+                    <div className="flex items-center gap-1">
+                      Card Number
+                      {sortColumn === "Card Number" ? (
+                        sortDirection === "asc" ? (
+                          <ArrowUp className="h-3 w-3" />
+                        ) : (
+                          <ArrowDown className="h-3 w-3" />
+                        )
+                      ) : (
+                        <ArrowUpDown className="h-3 w-3 text-muted-foreground" />
+                      )}
+                    </div>
+                  </TableHead>
                   <TableHead />
                   <TableHead 
                     className="cursor-pointer hover:bg-muted/50 select-none"
@@ -546,11 +726,11 @@ export default function CardLeaksPage() {
                   </TableHead>
                   <TableHead 
                     className="cursor-pointer hover:bg-muted/50 select-none"
-                    onClick={() => handleSort("Source")}
+                    onClick={() => handleSort("Issuing Bank")}
                   >
                     <div className="flex items-center gap-1">
-                      Source
-                      {sortColumn === "Source" ? (
+                      Issuing Bank
+                      {sortColumn === "Issuing Bank" ? (
                         sortDirection === "asc" ? (
                           <ArrowUp className="h-3 w-3" />
                         ) : (
@@ -580,11 +760,11 @@ export default function CardLeaksPage() {
                   </TableHead>
                   <TableHead 
                     className="cursor-pointer hover:bg-muted/50 select-none"
-                    onClick={() => handleSort("Date")}
+                    onClick={() => handleSort("Hits")}
                   >
                     <div className="flex items-center gap-1">
-                      Date
-                      {sortColumn === "Date" ? (
+                      Hits
+                      {sortColumn === "Hits" ? (
                         sortDirection === "asc" ? (
                           <ArrowUp className="h-3 w-3" />
                         ) : (
@@ -616,15 +796,31 @@ export default function CardLeaksPage() {
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {paginatedRecords.length === 0 ? (
+                {isLoading ? (
+                  <TableRow>
+                    <TableCell colSpan={10} className="text-center text-muted-foreground py-8">
+                      <div className="flex items-center justify-center gap-2">
+                        <Loader2 className="h-4 w-4 animate-spin" />
+                        Loading card leaks...
+                      </div>
+                    </TableCell>
+                  </TableRow>
+                ) : error ? (
+                  <TableRow>
+                    <TableCell colSpan={10} className="text-center text-destructive py-8">
+                      {error}
+                    </TableCell>
+                  </TableRow>
+                ) : records.length === 0 ? (
                   <TableRow>
                     <TableCell colSpan={10} className="text-center text-muted-foreground py-8">
                       No records found
                     </TableCell>
                   </TableRow>
                 ) : (
-                  paginatedRecords.map((record) => {
+                  records.map((record) => {
                   const isCardVisible = revealedCards[record.id]
+                  const isUpdating = updatingStatusIds[record.id]
                   return (
                     <TableRow key={record.id} className="hover:bg-muted/30">
                       <TableCell>
@@ -663,13 +859,19 @@ export default function CardLeaksPage() {
                       </TableCell>
                       <TableCell>{record.expiryDate}</TableCell>
                       <TableCell>{record.cardType}</TableCell>
-                      <TableCell>{record.source}</TableCell>
+                      <TableCell>{record.issuingBank}</TableCell>
                       <TableCell>{record.country ?? "--"}</TableCell>
-                      <TableCell>{record.date}</TableCell>
+                      <TableCell>{record.hits}</TableCell>
                       <TableCell>
-                        <Select value={record.status} onValueChange={(value) => handleStatusChange(record.id, value)}>
+                        <Select
+                          value={record.status}
+                          onValueChange={(value) => handleStatusChange(record.id, value as CardLeakStatus)}
+                          disabled={isUpdating}
+                        >
                           <SelectTrigger className="h-8 w-36">
-                            <SelectValue />
+                            <SelectValue>
+                              {isUpdating ? <Loader2 className="h-3 w-3 animate-spin" /> : record.status}
+                            </SelectValue>
                           </SelectTrigger>
                           <SelectContent>
                             {statusOptions
@@ -800,7 +1002,7 @@ export default function CardLeaksPage() {
               <div>
                 <p className="text-xs uppercase tracking-[0.3em] text-muted-foreground">Card Leak</p>
                 <p className="mt-2 text-lg font-semibold text-foreground">{selectedRecord.id}</p>
-                <p className="text-xs text-muted-foreground">{selectedRecord.date}</p>
+                <p className="text-xs text-muted-foreground">{formatDateTime(selectedRecord.createdAt)}</p>
               </div>
               <Button variant="ghost" size="icon" onClick={() => setIsDrawerOpen(false)}>
                 <X className="h-4 w-4" />
@@ -811,8 +1013,8 @@ export default function CardLeaksPage() {
               <div className="relative rounded-xl border border-border/70 bg-gradient-to-br from-card to-card/80 p-6 shadow-lg">
                 <div className="flex items-start justify-between mb-4">
                   <div className="flex-1">
-                    <p className="text-xs uppercase tracking-wide text-muted-foreground mb-1">SOURCE</p>
-                    <p className="text-sm font-semibold text-foreground">{selectedRecord.source}</p>
+                    <p className="text-xs uppercase tracking-wide text-muted-foreground mb-1">ISSUING BANK</p>
+                    <p className="text-sm font-semibold text-foreground">{selectedRecord.issuingBank}</p>
                   </div>
                   <Badge variant="secondary" className="ml-2">
                     {selectedRecord.status}
@@ -825,8 +1027,8 @@ export default function CardLeaksPage() {
                   </p>
                   <div className="flex items-center justify-between">
                     <div>
-                      <p className="text-xs uppercase tracking-wide text-muted-foreground mb-1">DETECTED</p>
-                      <p className="text-sm font-medium text-foreground">{selectedRecord.date}</p>
+                      <p className="text-xs uppercase tracking-wide text-muted-foreground mb-1">HITS</p>
+                      <p className="text-sm font-medium text-foreground">{selectedRecord.hits}</p>
                     </div>
                     <div className="flex items-center gap-2">
                       <button
@@ -869,10 +1071,15 @@ export default function CardLeaksPage() {
                       isCard: true,
                     },
                     { label: "Expiry Date", value: selectedRecord.expiryDate },
+                    { label: "BIN", value: selectedRecord.bin },
+                    { label: "Last 4", value: selectedRecord.last4 },
+                    { label: "Brand", value: selectedRecord.brand },
+                    { label: "Category", value: selectedRecord.category },
                     { label: "Card Type", value: selectedRecord.cardType },
-                    { label: "Source", value: selectedRecord.source },
+                    { label: "Issuing Bank", value: selectedRecord.issuingBank },
                     { label: "Country", value: selectedRecord.country ?? "--" },
-                    { label: "Date", value: selectedRecord.date },
+                    { label: "Hits", value: String(selectedRecord.hits) },
+                    { label: "Created", value: formatDateTime(selectedRecord.createdAt) },
                   ].map((item) => (
                     <div key={item.label} className="rounded-lg border border-border/70 bg-muted/10 p-3">
                       <p className="text-[11px] uppercase tracking-wide text-muted-foreground">{item.label}</p>
@@ -894,7 +1101,8 @@ export default function CardLeaksPage() {
                     <p className="text-[11px] uppercase tracking-wide text-muted-foreground">Status</p>
                     <Select
                       value={selectedRecord.status}
-                      onValueChange={(value) => handleStatusChange(selectedRecord.id, value)}
+                      onValueChange={(value) => handleStatusChange(selectedRecord.id, value as CardLeakStatus)}
+                      disabled={updatingStatusIds[selectedRecord.id]}
                     >
                       <SelectTrigger className="mt-2 h-8 w-full">
                         <SelectValue />

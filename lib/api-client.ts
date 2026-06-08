@@ -4,6 +4,10 @@
  */
 
 import { getApiUrl } from './api-config'
+import {
+  buildLoginRedirectUrl,
+  shouldTreatUnauthorizedAsSubscriptionExpired,
+} from '@/lib/auth-access-messages'
 import type {
   OrganizationSecurityScoreHistoryPoint,
   TprmDashboardResponse,
@@ -76,6 +80,13 @@ function appendTprmVendorIdsQuery(params: URLSearchParams, vendorIds: number[]):
   }
 }
 
+/** drp-be requires `startDate` (ISO 8601 date); default = 90 days ago UTC (YYYY-MM-DD). */
+function defaultTprmDashboardStartDate(): string {
+  const d = new Date()
+  d.setUTCDate(d.getUTCDate() - 90)
+  return d.toISOString().slice(0, 10)
+}
+
 export interface ApiResponse<T = any> {
   data?: T
   /** Total count from paginated API (for asset list endpoints) */
@@ -91,6 +102,16 @@ export interface PaginatedAssetsResponse<T = any> {
   total: number
   page: number
   limit: number
+}
+
+export interface PaginatedApiResponse<T = any> {
+  data: T[]
+  total: number
+  page: number
+  limit: number
+  totalPages: number
+  hasNext: boolean
+  hasPrevious: boolean
 }
 
 // Performance optimization constants
@@ -261,7 +282,7 @@ class ApiClient {
         return `/api/invites${invitePath}${query}`
       }
       
-      // Cubex identifiers & VVIP profiles – route to Next.js API (Neon hz_cubex_* tables)
+      // CubeX – same URLs as before: /api/cubex/... on this origin; app route proxies to drp-be /cubex/...
       if (path.startsWith('/cubex/')) {
         return `/api${path}${query}`
       }
@@ -294,7 +315,7 @@ class ApiClient {
     return text ? { message: text } : {}
   }
 
-  private handleUnauthorizedRedirect(): void {
+  private handleUnauthorizedRedirect(errorPayload?: unknown): void {
     if (typeof window === 'undefined' || this.isRedirectingToLogin) {
       return
     }
@@ -321,9 +342,14 @@ class ApiClient {
       return
     }
 
-    // Redirect to login with session expired flag to prevent redirect loop
     const currentPath = window.location.pathname + window.location.search
-    window.location.href = `/login?sessionExpired=true&redirect=${encodeURIComponent(currentPath)}`
+    const reason = shouldTreatUnauthorizedAsSubscriptionExpired(errorPayload)
+      ? 'subscriptionExpired'
+      : 'sessionExpired'
+    window.location.href = buildLoginRedirectUrl({
+      reason,
+      redirectPath: currentPath,
+    })
   }
 
   // Retry mechanism with exponential backoff
@@ -369,7 +395,7 @@ class ApiClient {
           }
 
           if (response.status === 401) {
-            this.handleUnauthorizedRedirect()
+            this.handleUnauthorizedRedirect(data)
             return {
               error: errorMessage,
               message: Array.isArray(data?.message) ? data.message.join('. ') : data?.message,
@@ -702,6 +728,43 @@ class ApiClient {
     if (res.error || res.data === undefined) return res as ApiResponse<any[]>
     const normalized = this.normalizeAssetListResponse(res.data)
     return { ...res, data: normalized.data, total: normalized.total }
+  }
+
+  /** Fetch all pages for dashboards that derive sensitive aggregate metrics from the full API dataset. */
+  private async getCompleteAssetListWithTotal(endpoint: string, orgId?: string): Promise<ApiResponse<any[]>> {
+    const limit = 100
+    const firstQuery = this.assetListQuery(orgId, { page: 1, limit })
+    const firstResponse = await this.get<PaginatedAssetsResponse | any[]>(`${endpoint}${firstQuery}`, undefined, true)
+    if (firstResponse.error || firstResponse.data === undefined) return firstResponse as ApiResponse<any[]>
+
+    const firstPage = this.normalizeAssetListResponse(firstResponse.data)
+    const total = firstPage.total ?? firstPage.data.length
+    const totalPages = Math.ceil(total / limit)
+    if (totalPages <= 1) {
+      return { ...firstResponse, data: firstPage.data, total }
+    }
+
+    const remainingResponses = await Promise.all(
+      Array.from({ length: totalPages - 1 }, async (_, index) => {
+        const page = index + 2
+        const query = this.assetListQuery(orgId, { page, limit })
+        const response = await this.get<PaginatedAssetsResponse | any[]>(`${endpoint}${query}`, undefined, true)
+        if (response.error || response.data === undefined) {
+          return { error: response.error || `Failed to fetch page ${page}`, data: [] }
+        }
+        return { error: null, data: this.normalizeAssetListResponse(response.data).data }
+      }),
+    )
+    const failedPage = remainingResponses.find((page) => page.error)
+    if (failedPage?.error) {
+      return { ...firstResponse, data: undefined, error: failedPage.error } as ApiResponse<any[]>
+    }
+
+    return {
+      ...firstResponse,
+      data: [firstPage.data, ...remainingResponses.map((page) => page.data)].flat(),
+      total,
+    }
   }
 
   /** Fetch a single page from any asset list endpoint. Query includes page & limit (e.g. page=2, limit=50). */
@@ -1057,7 +1120,7 @@ class ApiClient {
 
   // Technologies
   async getTechnologies(orgId?: string): Promise<ApiResponse<any[]>> {
-    return this.getAssetListWithTotal('/cs-technologies', orgId)
+    return this.getCompleteAssetListWithTotal('/cs-technologies', orgId)
   }
 
   async getTechnology(id: number): Promise<ApiResponse<any>> {
@@ -1095,6 +1158,118 @@ class ApiClient {
 
   async deleteDnsRecord(id: number): Promise<ApiResponse<void>> {
     return this.delete(`/cs-dns-records/${id}`)
+  }
+
+  // DNS Monitoring
+  async getDnsMonitors(params?: {
+    page?: number
+    limit?: number
+    domain?: string
+    healthStatus?: 'healthy' | 'warning' | 'error' | 'unknown'
+    resolutionMode?: 'recursive' | 'authoritative' | 'both'
+    isPaused?: boolean
+    organizationId?: number
+  }): Promise<ApiResponse<PaginatedApiResponse<any>>> {
+    const query = new URLSearchParams()
+    if (params?.page != null) query.set('page', String(params.page))
+    if (params?.limit != null) query.set('limit', String(params.limit))
+    if (params?.domain) query.set('domain', params.domain)
+    if (params?.healthStatus) query.set('healthStatus', params.healthStatus)
+    if (params?.resolutionMode) query.set('resolutionMode', params.resolutionMode)
+    if (params?.isPaused !== undefined) query.set('isPaused', String(params.isPaused))
+    if (params?.organizationId != null) query.set('organizationId', String(params.organizationId))
+    const qs = query.toString()
+    return this.get(`/dns-monitoring${qs ? `?${qs}` : ''}`, undefined, true)
+  }
+
+  async createDnsMonitor(payload: {
+    organizationId: number
+    name?: string
+    domain: string
+    recordTypes: string[]
+    resolutionMode: 'recursive' | 'authoritative' | 'both'
+    resolvers?: string[]
+    intervalValue: number
+    intervalUnit: 'seconds' | 'minutes' | 'hours'
+    timeoutSeconds: number
+    notificationEmail?: string | null
+  }, options?: RequestInit): Promise<ApiResponse<any>> {
+    return this.post('/dns-monitoring', payload, options, true)
+  }
+
+  async getDnsMonitor(id: number): Promise<ApiResponse<any>> {
+    return this.get(`/dns-monitoring/${id}`, undefined, true)
+  }
+
+  async getDnsMonitorState(id: number): Promise<ApiResponse<any>> {
+    return this.get(`/dns-monitoring/${id}/state`, undefined, true)
+  }
+
+  async updateDnsMonitor(
+    id: number,
+    payload: Partial<{
+      organizationId: number
+      name?: string
+      domain: string
+      recordTypes: string[]
+      resolutionMode: 'recursive' | 'authoritative' | 'both'
+      resolvers: string[]
+      intervalValue: number
+      intervalUnit: 'seconds' | 'minutes' | 'hours'
+      timeoutSeconds: number
+      notificationEmail?: string | null
+    }>,
+  ): Promise<ApiResponse<any>> {
+    return this.patch(`/dns-monitoring/${id}`, payload, undefined, true)
+  }
+
+  async pauseDnsMonitor(id: number): Promise<ApiResponse<any>> {
+    return this.patch(`/dns-monitoring/${id}/pause`, {}, undefined, true)
+  }
+
+  async resumeDnsMonitor(id: number): Promise<ApiResponse<any>> {
+    return this.patch(`/dns-monitoring/${id}/resume`, {}, undefined, true)
+  }
+
+  async runDnsMonitorNow(id: number): Promise<ApiResponse<any>> {
+    return this.post(`/dns-monitoring/${id}/run`, {}, undefined, true)
+  }
+
+  async deleteDnsMonitor(id: number): Promise<ApiResponse<void>> {
+    return this.delete(`/dns-monitoring/${id}`, undefined, true)
+  }
+
+  async getDnsMonitorChecks(
+    id: number,
+    params?: { page?: number; limit?: number },
+  ): Promise<ApiResponse<PaginatedApiResponse<any>>> {
+    const query = new URLSearchParams()
+    if (params?.page != null) query.set('page', String(params.page))
+    if (params?.limit != null) query.set('limit', String(params.limit))
+    const qs = query.toString()
+    return this.get(`/dns-monitoring/${id}/checks${qs ? `?${qs}` : ''}`, undefined, true)
+  }
+
+  async getDnsMonitorChanges(
+    id: number,
+    params?: { page?: number; limit?: number },
+  ): Promise<ApiResponse<PaginatedApiResponse<any>>> {
+    const query = new URLSearchParams()
+    if (params?.page != null) query.set('page', String(params.page))
+    if (params?.limit != null) query.set('limit', String(params.limit))
+    const qs = query.toString()
+    return this.get(`/dns-monitoring/${id}/changes${qs ? `?${qs}` : ''}`, undefined, true)
+  }
+
+  async getDnsMonitorAlerts(
+    id: number,
+    params?: { page?: number; limit?: number },
+  ): Promise<ApiResponse<PaginatedApiResponse<any>>> {
+    const query = new URLSearchParams()
+    if (params?.page != null) query.set('page', String(params.page))
+    if (params?.limit != null) query.set('limit', String(params.limit))
+    const qs = query.toString()
+    return this.get(`/dns-monitoring/${id}/alerts${qs ? `?${qs}` : ''}`, undefined, true)
   }
 
   // Card BINs
@@ -1382,14 +1557,22 @@ class ApiClient {
   }
 
   /**
-   * GET /tprm/dashboard — omit `clientOrganizationIds` for all accessible orgs; else repeated `clientOrganizationId` (drp-be also accepts comma-separated).
+   * GET `/tprm/dashboard` or `/tprm/vendor-dashboard` — same query contract.
+   * Omit `clientOrganizationIds` for all accessible orgs; else repeated `clientOrganizationId` (drp-be also accepts comma-separated).
+   * drp-be requires query `startDate` (ISO date/datetime). When omitted here, defaults to 90 days ago UTC.
    * @see appendTprmClientOrganizationQuery
    */
-  async getTprmDashboard(
+  private async getTprmDashboardAtPath(
+    path: '/tprm/dashboard' | '/tprm/vendor-dashboard',
     clientOrganizationIds?: number | number[],
     vendorIds?: number[],
+    dateRange?: { startDate?: string; endDate?: string },
   ): Promise<ApiResponse<TprmDashboardResponse>> {
     const params = new URLSearchParams()
+    const start = dateRange?.startDate?.trim() || defaultTprmDashboardStartDate()
+    params.set('startDate', start)
+    const end = dateRange?.endDate?.trim()
+    if (end) params.set('endDate', end)
     if (clientOrganizationIds != null) {
       const ids = Array.isArray(clientOrganizationIds) ? clientOrganizationIds : [clientOrganizationIds]
       if (ids.length > 0) {
@@ -1400,7 +1583,7 @@ class ApiClient {
       appendTprmVendorIdsQuery(params, vendorIds)
     }
     const q = params.toString()
-    const res = await this.get<TprmDashboardResponse>(`/tprm/dashboard${q ? `?${q}` : ''}`, undefined, true)
+    const res = await this.get<TprmDashboardResponse>(`${path}${q ? `?${q}` : ''}`, undefined, true)
     if (!res.error && res.data != null) {
       const dash = normalizeTprmDashboard(res.data)
       if (dash) {
@@ -1411,6 +1594,27 @@ class ApiClient {
       }
     }
     return res
+  }
+
+  /** GET /tprm/dashboard — client-org–scoped aggregates (CubeSight / nuclei for the client profile). */
+  async getTprmDashboard(
+    clientOrganizationIds?: number | number[],
+    vendorIds?: number[],
+    dateRange?: { startDate?: string; endDate?: string },
+  ): Promise<ApiResponse<TprmDashboardResponse>> {
+    return this.getTprmDashboardAtPath('/tprm/dashboard', clientOrganizationIds, vendorIds, dateRange)
+  }
+
+  /**
+   * GET /tprm/vendor-dashboard — same response shape as `/tprm/dashboard`; nuclei findings and CubeX counts
+   * are filtered for **vendor** organization profiles (TPRM vendor risk page).
+   */
+  async getTprmVendorDashboard(
+    clientOrganizationIds?: number | number[],
+    vendorIds?: number[],
+    dateRange?: { startDate?: string; endDate?: string },
+  ): Promise<ApiResponse<TprmDashboardResponse>> {
+    return this.getTprmDashboardAtPath('/tprm/vendor-dashboard', clientOrganizationIds, vendorIds, dateRange)
   }
 
   async getTprmVendorDetails(vendorRowId: number): Promise<ApiResponse<TprmVendorDetailsResponse>> {

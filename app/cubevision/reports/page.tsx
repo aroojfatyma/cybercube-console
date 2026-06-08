@@ -239,14 +239,13 @@ function GenerateReportDialog({
 }
 
 export default function CubeVisionReportsPage() {
-  const { selectedOrganizations } = useCubeVisionUI()
+  const { activeCollection } = useCubeVisionUI()
   const [showDialog, setShowDialog] = useState(false)
 
-  const selectedOrgLabel = useMemo(() => {
-    if (selectedOrganizations.length === 0) return "All organizations"
-    if (selectedOrganizations.length === 1) return "1 organization selected"
-    return `${selectedOrganizations.length} organizations selected`
-  }, [selectedOrganizations])
+  const collectionContextLabel = useMemo(
+    () => (activeCollection ? `Collection: ${activeCollection.name}` : "Collection: not selected"),
+    [activeCollection],
+  )
 
   return (
     <div className="space-y-6">
@@ -254,7 +253,7 @@ export default function CubeVisionReportsPage() {
         <div className="space-y-2">
           <div className="flex flex-wrap items-center gap-2">
             <Badge variant="secondary">Reports</Badge>
-            <Badge variant="outline">{selectedOrgLabel}</Badge>
+            <Badge variant="outline">{collectionContextLabel}</Badge>
           </div>
           <div>
             <h1 className="text-3xl font-semibold tracking-tight text-foreground">Reports</h1>

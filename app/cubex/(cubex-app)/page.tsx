@@ -38,6 +38,8 @@ import {
 import { useLeakCounts } from "@/hooks/use-leak-counts"
 import { useWorkspaceMonitoringCount } from "@/hooks/use-workspace-monitoring-count"
 import { findOrganizationBySelectedId } from "@/lib/cubex-org-ids"
+import { apiClient } from "@/lib/api-client"
+import { incidentTypeOptions } from "@/lib/pre-authorization"
 // Type distribution chart colors (categories mapped from incident.type)
 const typeDistributionColors: Record<string, string> = {
   "Social Media": "#8b5cf6",
@@ -657,36 +659,40 @@ export default function CubeXDashboardPage() {
     [actualTypeDistribution],
   )
 
-  const incidentTypesBySeverity = useMemo(
-    () =>
-      threatCompositionItems.map((item) => {
-        const severities = filteredIncidents.reduce(
-          (acc, incident) => {
-            const incidentType = incident.type?.trim() || "Unknown"
-            const matchesType = item.rawType
-              ? incidentType === item.rawType
-              : formatIncidentTypeLabel(incidentType) === item.name
+  const incidentTypesBySeverity = useMemo(() => {
+    const canonicalTypes = incidentTypeOptions.map((type) => type.trim()).filter(Boolean)
+    const dynamicTypes = filteredIncidents
+      .map((incident) => formatIncidentTypeLabel(incident.type?.trim() || "Unknown"))
+      .filter(Boolean)
+    const allTypes = Array.from(new Set([...canonicalTypes, ...dynamicTypes]))
 
-            if (!matchesType) {
-              return acc
-            }
-
-            if (incident.severity === "Critical" || incident.severity === "High" || incident.severity === "Medium" || incident.severity === "Low") {
-              acc[incident.severity] += 1
-            }
+    return allTypes.map((displayType) => {
+      const severities = filteredIncidents.reduce(
+        (acc, incident) => {
+          const incidentType = incident.type?.trim() || "Unknown"
+          if (formatIncidentTypeLabel(incidentType) !== displayType) {
             return acc
-          },
-          { Critical: 0, High: 0, Medium: 0, Low: 0 },
-        )
+          }
 
-        return {
-          type: item.name,
-          rawType: item.rawType,
-          severities,
-        }
-      }),
-    [threatCompositionItems, filteredIncidents],
-  )
+          if (
+            incident.severity === "Critical" ||
+            incident.severity === "High" ||
+            incident.severity === "Medium" ||
+            incident.severity === "Low"
+          ) {
+            acc[incident.severity] += 1
+          }
+          return acc
+        },
+        { Critical: 0, High: 0, Medium: 0, Low: 0 },
+      )
+
+      return {
+        type: displayType,
+        severities,
+      }
+    })
+  }, [filteredIncidents])
 
   // Get selected organization name
   const selectedOrgName = useMemo(() => {
@@ -757,35 +763,33 @@ export default function CubeXDashboardPage() {
       setCurrentStep(1)
       await new Promise((resolve) => setTimeout(resolve, 300))
 
-      const response = await fetch("/api/dashboard/ai-summary", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
+      const response = await apiClient.post<{ summary?: string; error?: string }>(
+        "cubex/dashboard/ai-summary",
+        {
           dashboardData,
           brandName: selectedOrgName || "Organization",
           periodStart: fromDate,
           periodEnd: toDate,
-        }),
-      })
+        },
+        {},
+        true,
+      )
 
       // Step 3: Generating summary
       setCurrentStep(2)
       await new Promise((resolve) => setTimeout(resolve, 200))
 
-      if (!response.ok) {
-        const errorData = await response.json().catch(() => ({ error: "Failed to generate summary" }))
-        throw new Error(errorData.error || "Failed to generate summary")
+      if (response.error) {
+        throw new Error(response.error)
       }
 
-      const data = await response.json()
+      const data = response.data
 
       // Step 4: Finalizing
       setCurrentStep(3)
       await new Promise((resolve) => setTimeout(resolve, 300))
 
-      setAiSummary(data.summary || "No summary generated")
+      setAiSummary(data?.summary || "No summary generated")
     } catch (err: any) {
       console.error("AI Summary generation error:", err)
       toast({

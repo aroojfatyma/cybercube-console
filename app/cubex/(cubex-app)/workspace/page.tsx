@@ -25,6 +25,7 @@ import { useFakeLocation } from "@/hooks/use-fake-location"
 import { useMalware } from "@/hooks/use-malware"
 import { WorkspaceApiOptionsProvider } from "@/contexts/workspace-api-options"
 import { apiClient } from "@/lib/api-client"
+import { extractArrayData } from "@/lib/api-utils"
 import { matchesSelectedOrganization } from "@/lib/cubex-org-ids"
 import {
   addPromotedIncident,
@@ -137,6 +138,24 @@ function normalizeThreatHubDetectionSource(value?: string | null): "CyberCube" |
     ? "Member Submitted"
     : "CyberCube"
 }
+
+type TagInventoryItem = {
+  id: string | number
+  name: string
+  platform?: string
+  status?: string
+  color?: string | null
+}
+
+const FALLBACK_TAG_COLORS = [
+  "#f43f5e",
+  "#3b82f6",
+  "#10b981",
+  "#f59e0b",
+  "#8b5cf6",
+  "#06b6d4",
+  "#22c55e",
+]
 
 export default function WorkspacePage() {
   return (
@@ -318,6 +337,7 @@ function WorkspacePageContent() {
   const [editingFinding, setEditingFinding] = useState<any>(null)
   const [statusOverrides, setStatusOverrides] = useState<Record<string, string>>({})
   const [statusFilter, setStatusFilter] = useState("All")
+  const [tagFilter, setTagFilter] = useState("all")
   const [dateRangePreset, setDateRangePreset] = useState("Last year")
   const [customDateRange, setCustomDateRange] = useState({ from: "", to: "" })
   const [searchQuery, setSearchQuery] = useState("")
@@ -330,6 +350,8 @@ function WorkspacePageContent() {
   const [appliedOrgIds, setAppliedOrgIds] = useState<string[]>([])
   const [appliedDateRange, setAppliedDateRange] = useState<{ from?: string; to?: string }>({})
   const [appliedCategory, setAppliedCategory] = useState<string>("")
+  const [tagInventory, setTagInventory] = useState<TagInventoryItem[]>([])
+  const [isLoadingTagInventory, setIsLoadingTagInventory] = useState(false)
 
   // When none selected (header "All organizations"): show no orgs in dropdown. Otherwise filter to selected.
   const availableOrganizations = useMemo(() => {
@@ -338,6 +360,69 @@ function WorkspacePageContent() {
     }
     return []
   }, [organizations, selectedOrganizations])
+
+  const fetchCubexTagInventory = useCallback(async () => {
+    setIsLoadingTagInventory(true)
+    try {
+      const response = await apiClient.get<TagInventoryItem[]>("/tag-inventory/platform/CUBEX", undefined, true)
+      if (response.error) {
+        setTagInventory([])
+        return
+      }
+      setTagInventory(extractArrayData(response))
+    } catch {
+      setTagInventory([])
+    } finally {
+      setIsLoadingTagInventory(false)
+    }
+  }, [])
+
+  useEffect(() => {
+    void fetchCubexTagInventory()
+  }, [fetchCubexTagInventory])
+
+  const tagColorByName = useMemo(() => {
+    const map = new Map<string, string>()
+    tagInventory.forEach((tag, index) => {
+      const normalizedName = (tag.name || "").trim()
+      if (!normalizedName) return
+      map.set(normalizedName, tag.color || FALLBACK_TAG_COLORS[index % FALLBACK_TAG_COLORS.length])
+    })
+    return map
+  }, [tagInventory])
+
+  const inventoryTagOptions = useMemo(
+    () =>
+      Array.from(
+        new Set(
+          tagInventory
+            .map((tag) => (tag.name || "").trim())
+            .filter((name) => name.length > 0),
+        ),
+      ).sort((a, b) => a.localeCompare(b)),
+    [tagInventory],
+  )
+
+  const getFindingTags = useCallback((finding: any): string[] => {
+    const rawTags = finding?.metadata?.tags ?? finding?.tags
+    if (Array.isArray(rawTags)) {
+      return rawTags
+        .map((tag: unknown) => String(tag || "").trim())
+        .filter((tag: string) => tag.length > 0)
+    }
+    if (typeof rawTags === "string") {
+      return rawTags
+        .split(",")
+        .map((tag) => tag.trim())
+        .filter((tag) => tag.length > 0)
+    }
+    return []
+  }, [])
+
+  const getTagColor = useCallback(
+    (tagName: string) => tagColorByName.get(tagName) || FALLBACK_TAG_COLORS[0],
+    [tagColorByName],
+  )
 
   // Set default organization when available organizations change
   useEffect(() => {
@@ -521,13 +606,14 @@ function WorkspacePageContent() {
   const baseFilteredFindings = useMemo(() => {
     const normalized = searchQuery.trim().toLowerCase()
     return activeFindings.filter((finding) => {
+      const findingTags = getFindingTags(finding)
       const matchesSearch =
         !normalized ||
         finding.id?.toLowerCase().includes(normalized) ||
         finding.title?.toLowerCase().includes(normalized) ||
         (finding.url && finding.url.toLowerCase().includes(normalized)) ||
         finding.metadata?.type?.toLowerCase().includes(normalized) ||
-        finding.metadata?.tags?.some((tag: string) => tag.toLowerCase().includes(normalized)) ||
+        findingTags.some((tag: string) => tag.toLowerCase().includes(normalized)) ||
         finding.evidence?.text?.toLowerCase().includes(normalized)
       
       // Parse date
@@ -549,10 +635,12 @@ function WorkspacePageContent() {
       
       const createdDateOnly = createdDate.toISOString().slice(0, 10)
       const matchesDate = createdDateOnly >= dateRange.from && createdDateOnly <= dateRange.to
-      
-      return matchesSearch && matchesDate
+
+      const matchesTag = tagFilter === "all" || findingTags.includes(tagFilter)
+
+      return matchesSearch && matchesDate && matchesTag
     })
-  }, [activeFindings, dateRange.from, dateRange.to, searchQuery])
+  }, [activeFindings, dateRange.from, dateRange.to, getFindingTags, searchQuery, tagFilter])
 
   const filteredActiveFindings = useMemo(() => {
     return baseFilteredFindings.filter((finding) => {
@@ -1608,6 +1696,122 @@ function WorkspacePageContent() {
     }
   }, [filteredActiveFindings, refetchFunctions, toast])
 
+  // Handle bulk tag add/remove
+  const handleBulkTagChange = useCallback(
+    async (findingIds: string[], tagsToAdd: string[], tagsToRemove: string[] = []) => {
+      if (findingIds.length === 0 || (tagsToAdd.length === 0 && tagsToRemove.length === 0)) return
+
+      setIsBulkUpdating(true)
+
+      try {
+        const findingsToUpdate = filteredActiveFindings.filter((finding) => findingIds.includes(finding.id))
+        const removeLookup = new Set(tagsToRemove.map((tag) => tag.trim().toLowerCase()).filter(Boolean))
+        const addList = Array.from(new Set(tagsToAdd.map((tag) => tag.trim()).filter(Boolean)))
+
+        const updatePromises = findingsToUpdate.map((finding) => {
+          const existingTags = getFindingTags(finding).map((tag) => String(tag || "").trim()).filter(Boolean)
+          const nextTagsByLower = new Map<string, string>()
+
+          existingTags.forEach((tag) => {
+            const key = tag.toLowerCase()
+            if (removeLookup.has(key)) return
+            if (!nextTagsByLower.has(key)) nextTagsByLower.set(key, tag)
+          })
+
+          addList.forEach((tag) => {
+            const key = tag.toLowerCase()
+            if (!nextTagsByLower.has(key)) nextTagsByLower.set(key, tag)
+          })
+
+          const nextTags = Array.from(nextTagsByLower.values())
+
+          let urlValue = ""
+          if (finding.section === "Domain Watch") {
+            urlValue = finding.domain || (finding.url ? extractDomainFromUrl(normalizeUrl(finding.url)) : "") || ""
+          } else if (finding.section === "Email Fraud") {
+            urlValue = finding.emailAddress || finding.url || ""
+          } else {
+            urlValue = finding.url || ""
+          }
+
+          return updateFinding(
+            finding,
+            {
+              url: urlValue,
+              tags: nextTags.join(", "),
+              severity: finding.severity || "Medium",
+              organizationId: extractOrgIdFromFinding(finding, availableOrganizations[0]?.id || selectedOrganizationId),
+            },
+            refetchFunctions,
+            true,
+          )
+        })
+
+        const results = await Promise.allSettled(updatePromises)
+
+        let successCount = 0
+        let errorCount = 0
+        const errors: string[] = []
+
+        results.forEach((result, index) => {
+          if (result.status === "fulfilled" && result.value.success) {
+            successCount++
+          } else {
+            errorCount++
+            const finding = findingsToUpdate[index]
+            const errorMsg =
+              result.status === "fulfilled" ? result.value.error || "Failed" : result.reason?.message || "Failed"
+            errors.push(`${finding.id}: ${errorMsg}`)
+          }
+        })
+
+        if (successCount > 0) {
+          const section = findingsToUpdate[0]?.section
+          const refetchFn = getRefetchFunction(section)
+          if (refetchFn) {
+            try {
+              store.dispatch(clearCache())
+              await new Promise((resolve) => setTimeout(resolve, 1000))
+              await refetchFn()
+            } catch {
+              // still return success state if updates were applied
+            }
+          }
+        }
+
+        if (errorCount === 0) {
+          toast({
+            title: "Success",
+            description: `Tags updated for ${successCount} finding${successCount > 1 ? "s" : ""}.`,
+          })
+        } else {
+          toast({
+            title: "Partial Success",
+            description: `${successCount} updated, ${errorCount} failed. ${errors.slice(0, 3).join(". ")}${errors.length > 3 ? "..." : ""}`,
+            variant: "destructive",
+          })
+        }
+      } catch (error: any) {
+        toast({
+          title: "Error",
+          description: error?.message || "Failed to update tags",
+          variant: "destructive",
+        })
+      } finally {
+        setIsBulkUpdating(false)
+      }
+    },
+    [
+      availableOrganizations,
+      filteredActiveFindings,
+      getFindingTags,
+      getRefetchFunction,
+      refetchFunctions,
+      selectedOrganizationId,
+      toast,
+    ],
+  )
+
   // Handle status change
   const handleFindingStatusChange = useCallback(
     async (findingId: string, nextStatus: string) => {
@@ -1784,6 +1988,7 @@ function WorkspacePageContent() {
           </Badge>
         )}
         {appliedCategory && <Badge variant="outline">Category: {appliedCategory}</Badge>}
+        {tagFilter !== "all" && <Badge variant="outline">Tag: {tagFilter}</Badge>}
       </div>
 
       <div className="grid gap-4 lg:grid-cols-[auto_1fr]">
@@ -1824,6 +2029,10 @@ function WorkspacePageContent() {
             <WorkspaceFilters
               statusFilter={statusFilter}
               onStatusFilterChange={setStatusFilter}
+              tagFilter={tagFilter}
+              onTagFilterChange={setTagFilter}
+              tagOptions={inventoryTagOptions}
+              isLoadingTagOptions={isLoadingTagInventory}
               dateRangePreset={dateRangePreset}
               onDateRangePresetChange={setDateRangePreset}
               customDateRange={customDateRange}
@@ -1834,6 +2043,7 @@ function WorkspacePageContent() {
               baseFilteredFindingsLength={baseFilteredFindings.length}
               onClearFilters={() => {
                     setStatusFilter("All")
+                    setTagFilter("all")
                     setDateRangePreset("Last year")
                     setCustomDateRange({ from: "", to: "" })
                     setSearchQuery("")
@@ -1865,6 +2075,12 @@ function WorkspacePageContent() {
                   onBulkDelete={handleBulkDeleteRequest}
                   onBulkSeverityChange={handleBulkSeverityChange}
                   onBulkStatusChange={handleBulkStatusChange}
+                  onBulkTagChange={handleBulkTagChange}
+                  bulkTagOptions={inventoryTagOptions}
+                  isLoadingBulkTagOptions={isLoadingTagInventory}
+                  getTagColor={getTagColor}
+                  getFindingTags={getFindingTags}
+                  onTagClick={setTagFilter}
                   isBulkDeleting={isBulkDeleting}
                   isBulkUpdating={isBulkUpdating}
                   sortColumn={sortColumn}
@@ -1897,6 +2113,7 @@ function WorkspacePageContent() {
         isLoadingDomainDetails={isLoadingDomainDetails}
         domainDetails={domainDetails}
         reportedBy={selectedFinding ? normalizeReportedBy(selectedFinding.reportedBy) : null}
+        getTagColor={getTagColor}
       />
 
       <FindingFormDialog
@@ -1910,6 +2127,9 @@ function WorkspacePageContent() {
         formSeverity={formSeverity}
         formStatus={formStatus}
         formReportedBy={formReportedBy}
+        tagOptions={inventoryTagOptions}
+        getTagColor={getTagColor}
+        isLoadingTagOptions={isLoadingTagInventory}
         formOrganizationId={formOrganizationId}
         availableOrganizations={availableOrganizations}
         workspaceSections={workspaceSections}

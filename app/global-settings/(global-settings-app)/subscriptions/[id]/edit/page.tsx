@@ -9,8 +9,9 @@ import { clearDashboardCache } from "@/store/slices/dashboardSlice"
 import { clearCacheByPattern } from "@/store/slices/apiCacheSlice"
 import { SubscriptionWizard, type SubscriptionWizardState, type OrgEntry } from "@/components/subscription-wizard"
 import { subscriptionProductCatalog } from "@/lib/subscription-product-catalog"
-import { extractDomainsFromRawData } from "@/lib/api-utils"
+import { extractHostnameListFromOrganization } from "@/lib/global-settings-organization-domains"
 import { apiClient } from "@/lib/api-client"
+import { updateCubeVisionCollectionsForSubscription } from "@/lib/cubevision/subscription-collections-api"
 import { toast } from "sonner"
 import { Loader2 } from "lucide-react"
 
@@ -25,10 +26,7 @@ interface SubscriptionDetail {
   platformAccess?: string[]
   numberOfUsers?: number
   status?: string
-  autoRenew?: boolean
-  graceDays?: number | string
   slaTier?: string
-  rateLimit?: string
   organization?: {
     id?: number
     name?: string
@@ -36,6 +34,13 @@ interface SubscriptionDetail {
     brand_name?: string
     rawData?: any
   }
+  organizations?: Array<{
+    id?: number
+    name?: string
+    brandName?: string
+    brand_name?: string
+    rawData?: any
+  }>
   orgs?: Array<{ id?: number; name?: string; domains?: string[] }>
   moduleAccesses?: Array<{ product?: string; subModules?: string[] }>
 }
@@ -45,9 +50,9 @@ const creditGroups = [
     group: "CubeSight (EASM) Credits",
     credits: [
       { key: "cubesight_issues_rescan" },
-      { key: "cubesight_third_party_monitoring" },
       { key: "cubesight_tprm_vendors" },
       { key: "cubesight_vvip_monitoring" },
+      { key: "cubesight_dns_monitors" },
       { key: "cubesight_user_seats" },
     ],
   },
@@ -56,6 +61,7 @@ const creditGroups = [
     credits: [
       { key: "cubex_takedown" },
       { key: "cubex_custom_analysis" },
+      { key: "cubex_keywords" },
     ],
   },
 ]
@@ -85,21 +91,25 @@ function creditBalancesToAllocations(
   if (!Array.isArray(balances)) return out
   const keyMap: Record<string, string> = {
     "EASM:issues_rescan": "cubesight_issues_rescan",
-    "EASM:third_party_watchlist": "cubesight_third_party_monitoring",
     "EASM:tprm_vendors": "cubesight_tprm_vendors",
     "EASM:vvip_profile": "cubesight_vvip_monitoring",
+    "EASM:dns_monitors": "cubesight_dns_monitors",
     "EASM:user_seats": "cubesight_user_seats",
     "DRP:takedown": "cubex_takedown",
     "DRP:custom_analysis": "cubex_custom_analysis",
+    "DRP:cubex_keywords": "cubex_keywords",
+    "DRP:cubex_identifier": "cubex_keywords",
   }
   const keyByCreditType: Record<string, string> = {
     user_seats: "cubesight_user_seats",
     issues_rescan: "cubesight_issues_rescan",
-    third_party_watchlist: "cubesight_third_party_monitoring",
     tprm_vendors: "cubesight_tprm_vendors",
     vvip_profile: "cubesight_vvip_monitoring",
+    dns_monitors: "cubesight_dns_monitors",
     takedown: "cubex_takedown",
     custom_analysis: "cubex_custom_analysis",
+    cubex_keywords: "cubex_keywords",
+    cubex_identifier: "cubex_keywords",
   }
   balances.forEach((b) => {
     const creditType = (b.creditType ?? "").toLowerCase()
@@ -115,7 +125,10 @@ function creditBalancesToAllocations(
   return out
 }
 
-function buildProductStateFromModuleAccesses(moduleAccesses: Array<{ product?: string; subModules?: string[] }> | undefined) {
+function buildProductStateFromModuleAccesses(
+  moduleAccesses: Array<{ product?: string; subModules?: string[] }> | undefined,
+  platformAccess: string[] | undefined,
+) {
   const base = Object.fromEntries(
     subscriptionProductCatalog.map((product) => [
       product.name,
@@ -129,10 +142,27 @@ function buildProductStateFromModuleAccesses(moduleAccesses: Array<{ product?: s
       },
     ]),
   )
+
+  ;(platformAccess ?? []).forEach((productCode) => {
+    const productConfig = subscriptionProductCatalog.find((product) => product.product === productCode)
+    if (productConfig && base[productConfig.name]) {
+      base[productConfig.name].enabled = true
+      base[productConfig.name].expanded = true
+    }
+  })
+
   if (!moduleAccesses?.length) return base
   moduleAccesses.forEach((ma: any) => {
     const productName =
-      ma.product === "EASM" ? "CubeSight" : ma.product === "DRP" ? "CubeX" : ma.product === "CUBEINTEL" ? "CubeIntel" : ma.product ?? ""
+      ma.product === "EASM"
+        ? "CubeSight"
+        : ma.product === "DRP"
+          ? "CubeX"
+          : ma.product === "CUBEINTEL"
+            ? "CubeIntel"
+            : ma.product === "CUBEVISION"
+              ? "CubeVISION"
+              : ma.product ?? ""
     if (base[productName]) {
       base[productName].enabled = true
       base[productName].expanded = true
@@ -170,9 +200,8 @@ export default function EditSubscriptionPage() {
     if (!id) return
     setIsLoadingSub(true)
     try {
-      const [subRes, orgsRes, creditsRes] = await Promise.all([
+      const [subRes, creditsRes] = await Promise.all([
         apiClient.get<SubscriptionDetail>(`/subscriptions/${id}`),
-        apiClient.get<unknown>(`/subscriptions/${id}/organizations`),
         apiClient.get<unknown[]>(`/subscriptions/${id}/credits/balances`),
       ])
       if (subRes.error || !subRes.data) {
@@ -183,63 +212,29 @@ export default function EditSubscriptionPage() {
       const sub = subRes.data
       setStatus(sub.status || "Draft")
 
-      let orgsList: OrgEntry[] = []
-      const subOrgs = sub.orgs || []
-      if (sub.organization) {
-        const domainsFromRaw = sub.organization.rawData
-          ? extractDomainsFromRawData(sub.organization.rawData)
+      const rawLinked = Array.isArray((sub as any).organizations)
+        ? (sub as any).organizations
+        : Array.isArray(sub.orgs)
+          ? sub.orgs
           : []
+      let orgsList: OrgEntry[] = rawLinked.map((o: any) => ({
+        id: String(o.id ?? o.organization_id ?? o.org_id ?? ""),
+        name: o.brandName ?? o.brand_name ?? o.name ?? "Unnamed",
+        domains: extractHostnameListFromOrganization(o),
+        sharedApproved: false,
+      }))
+      if (orgsList.length === 0 && sub.organization) {
         orgsList = [
           {
             id: String(sub.organization.id ?? ""),
             name: sub.organization.brandName || sub.organization.brand_name || sub.organization.name || "Unnamed",
-            domains: domainsFromRaw,
+            domains: extractHostnameListFromOrganization(sub.organization),
             sharedApproved: false,
           },
         ]
       }
-      const orgsApi = orgsRes.data
-      const domainsFromOrg = (o: any): string[] => {
-        if (Array.isArray(o.domains)) {
-          return o.domains.map((d: any) => (typeof d === "string" ? d : (d?.name ?? d?.domain ?? ""))).filter(Boolean)
-        }
-        if (o.rawData) return extractDomainsFromRawData(o.rawData)
-        return []
-      }
-      if (Array.isArray(orgsApi) && orgsApi.length > 0) {
-        orgsList = orgsApi.map((o: any) => ({
-          id: String(o.id ?? o.organization_id ?? o.org_id ?? ""),
-          name: o.brandName ?? o.brand_name ?? o.name ?? "Unnamed",
-          domains: domainsFromOrg(o),
-          sharedApproved: false,
-        }))
-      } else if (subOrgs.length > 0) {
-        orgsList = subOrgs.map((o: any) => ({
-          id: String(o.id ?? o.organization_id ?? ""),
-          name: o.name ?? "Unnamed",
-          domains: o.domains ?? [],
-          sharedApproved: false,
-        }))
-      }
 
-      // Fetch domains for each org that has none (so edit form shows existing domains)
-      const orgsWithDomains = await Promise.all(
-        orgsList.map(async (org) => {
-          if (org.domains && org.domains.length > 0) return org
-          const orgId = org.id && !Number.isNaN(Number(org.id)) ? Number(org.id) : null
-          if (!orgId) return org
-          try {
-            const domRes = await apiClient.get<unknown[]>(`/organizations/${orgId}/domains`)
-            const list = Array.isArray(domRes?.data) ? domRes.data : []
-            const domains = list.map((d: any) => d.domain || d.name || String(d)).filter(Boolean)
-            return { ...org, domains }
-          } catch {
-            return org
-          }
-        }),
-      )
-
-      const productState = buildProductStateFromModuleAccesses(sub.moduleAccesses)
+      const productState = buildProductStateFromModuleAccesses(sub.moduleAccesses, sub.platformAccess)
       const creditAllocations = creditBalancesToAllocations(
         Array.isArray(creditsRes?.data) ? (creditsRes.data as Array<{ product?: string; creditType?: string; balance?: number; unit?: string }>) : undefined,
         sub.numberOfUsers,
@@ -250,15 +245,12 @@ export default function EditSubscriptionPage() {
         subscriptionName: sub.subscriptionName || sub.name || "",
         subscriptionStatus: (sub.status || "draft").toLowerCase(),
         notes: "",
-        orgs: orgsWithDomains,
+        orgs: orgsList,
         productState,
         creditAllocations,
         termStart: sub.startDate || sub.termStart || "",
         termEnd: sub.endDate || sub.termEnd || "",
-        autoRenew: sub.autoRenew ?? true,
-        graceDays: String(sub.graceDays ?? 14),
         slaTier: sub.slaTier || "Gold",
-        rateLimit: sub.rateLimit || "120 req/min",
         inviteClients: false,
       })
     } catch (err: any) {
@@ -285,10 +277,9 @@ export default function EditSubscriptionPage() {
       creditAllocations: credits,
       termStart,
       termEnd,
-      autoRenew,
-      graceDays,
       slaTier,
       availableOrganizations,
+      selectedCubeVisionCollectionIds,
     } = state
 
     if (!name.trim()) {
@@ -308,6 +299,7 @@ export default function EditSubscriptionPage() {
     if (prodState.CubeSight?.enabled) platformAccess.push("EASM")
     if (prodState.CubeX?.enabled) platformAccess.push("DRP")
     if (prodState.CubeIntel?.enabled) platformAccess.push("CUBEINTEL")
+    if (prodState.CubeVISION?.enabled) platformAccess.push("CUBEVISION")
     const totalSeats = credits["cubesight_user_seats"]?.value ?? 0
     const numberOfUsers = totalSeats || 1
     const initialCount = initialNumberOfUsersRef.current
@@ -355,6 +347,20 @@ export default function EditSubscriptionPage() {
         }
       }
 
+      try {
+        await updateCubeVisionCollectionsForSubscription(
+          id,
+          prodState.CubeVISION?.enabled ? selectedCubeVisionCollectionIds : [],
+        )
+      } catch (err: any) {
+        const errorMsg = err?.response?.data?.message || err?.message || "Failed to update CubeVISION collections"
+        toast.warning(
+          `Subscription updated, but CubeVISION collections could not be synced: ${
+            Array.isArray(errorMsg) ? errorMsg.join(". ") : errorMsg
+          }. You can retry from the subscription details page.`,
+        )
+      }
+
       const isDraft = (statusValue || status || "").toLowerCase() === "draft"
       // Policy changes only when subscription is in DRAFT status
       if (isDraft) {
@@ -362,8 +368,6 @@ export default function EditSubscriptionPage() {
           await apiClient.put(`/subscriptions/${id}/policy`, {
             startDate: termStart,
             endDate: termEnd,
-            autoRenew,
-            graceDays: parseInt(graceDays) || 14,
             slaTier,
           })
         } catch (err: any) {
@@ -399,11 +403,12 @@ export default function EditSubscriptionPage() {
       const creditTypeByKey: Record<string, string> = {
         cubesight_user_seats: "user_seats",
         cubesight_issues_rescan: "issues_rescan",
-        cubesight_third_party_monitoring: "third_party_watchlist",
         cubesight_tprm_vendors: "tprm_vendors",
         cubesight_vvip_monitoring: "vvip_profile",
+        cubesight_dns_monitors: "dns_monitors",
         cubex_takedown: "takedown",
         cubex_custom_analysis: "custom_analysis",
+        cubex_keywords: "cubex_keywords",
       }
       const allocations = Object.entries(credits).map(([key, a]) => ({
         creditType: creditTypeByKey[key] ?? key,

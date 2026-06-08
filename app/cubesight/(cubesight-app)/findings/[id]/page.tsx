@@ -6,17 +6,47 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Separator } from "@/components/ui/separator"
-import { ArrowLeft, Calendar, FileText, ShieldAlert, Wrench, ListChecks, RefreshCw } from "lucide-react"
+import { ArrowLeft, Calendar, FileText, ShieldAlert, Wrench, RefreshCw } from "lucide-react"
 import Link from "next/link"
-import { useParams } from "next/navigation"
+import { useParams, useSearchParams } from "next/navigation"
 import { useEffect, useState, useCallback } from "react"
 import { usePermissions } from "@/hooks/use-permissions"
+import { useOrganizations } from "@/hooks/use-organizations"
 import { apiClient } from "@/lib/api-client"
+import {
+  applyCreditRowConsumption,
+  creditDisplayRemaining,
+  fetchCreditSummaryForOrganization,
+  fetchCreditSummaryFromMeSubscriptions,
+  type CreditRowSummary,
+} from "@/lib/me-subscription-credits"
 import { store } from "@/store"
 import type { Scan, ScanFinding } from "../types"
-import { getCachedScanById, setCachedScans } from "../scans-cache"
+import { extractCveLabelsFromFinding } from "@/lib/cubesight-finding-cve"
+import { setCachedScans } from "../scans-cache"
 import { toast } from "sonner"
 import { isCreditLimitError } from "@/lib/credit-constants"
+import { notifyCreditError } from "@/lib/credit-error-toast"
+
+/** e.g. Potential CVE (CVE-2024-25117) Detected on Port (80) */
+function formatPotentialCveDetectedTitle(raw: Record<string, unknown> | null): string | null {
+  if (!raw) return null
+  const topCve = typeof raw.cve_id === "string" ? raw.cve_id.trim() : ""
+  const labels = extractCveLabelsFromFinding(raw)
+  const cve = topCve || labels[0] || ""
+  if (!cve) return null
+  const portVal = raw.port
+  const portStr =
+    typeof portVal === "number" && Number.isFinite(portVal)
+      ? String(portVal)
+      : typeof portVal === "string" && portVal.trim() !== ""
+        ? portVal.trim()
+        : null
+  if (portStr != null) {
+    return `Potential CVE (${cve}) Detected on Port (${portStr})`
+  }
+  return `Potential CVE (${cve}) Detected`
+}
 
 function getSeverityBadge(severity: string) {
   const s = (severity ?? "").toLowerCase()
@@ -42,57 +72,50 @@ function getSeverityBadge(severity: string) {
 
 export default function IssueDetailPage() {
   const params = useParams()
+  const searchParams = useSearchParams()
   const id = params?.id as string
+  const cveIdFromUrl = searchParams.get("cve_id")?.trim() ?? ""
   const { isInternal: isInternalUser } = usePermissions()
-  const cachedScan = id ? getCachedScanById(id) : null
-  const [scan, setScan] = useState<Scan | null>(cachedScan)
-  const [loading, setLoading] = useState(!cachedScan)
+  const { organizations } = useOrganizations()
+  const [scan, setScan] = useState<Scan | null>(null)
+  const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [rescanning, setRescanning] = useState(false)
-  const [rescanCredit, setRescanCredit] = useState<{
-    remaining: number
-    consumed: number
-    allocated: number
-  } | null>(null)
+  const [rescanCredit, setRescanCredit] = useState<CreditRowSummary | null>(null)
+  const [rescanCreditLoading, setRescanCreditLoading] = useState(false)
 
-  const fetchRescanCredit = useCallback(async () => {
+  const fetchRescanCredit = useCallback(async (options?: { silent?: boolean }) => {
+    const silent = options?.silent === true
+    if (!silent) setRescanCreditLoading(true)
     try {
-      const orgId = scan?.orgId
-      if (orgId == null || typeof orgId !== "number") {
+      if (isInternalUser && scan?.orgId != null && Number.isFinite(scan.orgId) && scan.orgId >= 1) {
+        const result = await fetchCreditSummaryForOrganization(scan.orgId, "issues_rescan", "EASM")
+        if (result.error && !silent) notifyCreditError(result.error)
+        setRescanCredit(result.summary)
+      } else if (!isInternalUser) {
+        const row = await fetchCreditSummaryFromMeSubscriptions("issues_rescan")
+        setRescanCredit(row)
+      } else {
         setRescanCredit(null)
-        return
       }
-      const balRes = await apiClient.get<
-        Array<{ creditType?: string; allocated?: number; consumed?: number; remaining?: number; balance?: number }>
-      >(`/subscriptions/organizations/${orgId}/credits/balances?platform=EASM`)
-      const balances = Array.isArray((balRes as { data?: unknown }).data)
-        ? (balRes as { data: Array<{ creditType?: string; allocated?: number; consumed?: number; remaining?: number; balance?: number }> }).data
-        : []
-      const issuesRescan = balances.find((b) => (b.creditType ?? "").toLowerCase() === "issues_rescan")
-      if (issuesRescan != null) {
-        const remaining = issuesRescan.remaining ?? issuesRescan.balance ?? 0
-        const allocated = issuesRescan.allocated ?? 0
-        const consumed = issuesRescan.consumed ?? (allocated - remaining)
-        setRescanCredit({
-          remaining: typeof remaining === "number" ? remaining : 0,
-          consumed: typeof consumed === "number" ? consumed : 0,
-          allocated: typeof allocated === "number" ? allocated : 0,
-        })
-        return
-      }
-      setRescanCredit(null)
     } catch {
       setRescanCredit(null)
+    } finally {
+      if (!silent) setRescanCreditLoading(false)
     }
-  }, [scan?.orgId])
+  }, [isInternalUser, scan?.orgId])
 
   useEffect(() => {
-    fetchRescanCredit()
+    void fetchRescanCredit()
   }, [fetchRescanCredit])
 
   async function handleRescan() {
     if (!scan) return
-    if (rescanCredit !== null && rescanCredit.remaining <= 0) {
+    if (isInternalUser && (scan.orgId == null || !Number.isFinite(scan.orgId) || scan.orgId < 1)) {
+      toast.error("Cannot rescan", { description: "This finding has no organization for credit billing." })
+      return
+    }
+    if (rescanCredit != null && !rescanCredit.unlimited && rescanCredit.remaining <= 0) {
       toast.error("No rescan credits remaining", {
         description: "You have no issue rescan credits remaining. Contact your administrator to request more.",
       })
@@ -119,13 +142,10 @@ export default function IssueDetailPage() {
       if (!res.ok) {
         toast.dismiss(toastId)
         const errMsg = data?.error ?? data?.message ?? "Rescan failed to start"
-        if (isCreditLimitError(errMsg)) {
-          toast.error("No rescan credits remaining", {
-            description: "You have no issue rescan credits remaining. Contact your administrator to request more.",
-          })
-          fetchRescanCredit()
+        if (notifyCreditError(errMsg)) {
+          void fetchRescanCredit()
         } else {
-          toast.error(errMsg)
+          toast.error(errMsg, { duration: 3000 })
         }
         return
       }
@@ -138,6 +158,11 @@ export default function IssueDetailPage() {
       toast.dismiss(toastId)
       toast.info("Rescan running…", { description: "Polling every 10 seconds." })
 
+      const priorRemaining =
+        rescanCredit != null && !rescanCredit.unlimited ? rescanCredit.remaining : null
+      setRescanCredit((prev) => applyCreditRowConsumption(prev, 1, priorRemaining))
+      void fetchRescanCredit({ silent: true })
+
       const maxPollAttempts = 180
       let pollAttempts = 0
       let jobFailed = false
@@ -147,7 +172,7 @@ export default function IssueDetailPage() {
         await new Promise((r) => setTimeout(r, 10000))
         try {
           const jobRes = await fetch(
-            `/api/scans/jobs/${encodeURIComponent(String(jobId))}?t=${Date.now()}`,
+            `/api/scans/jobs/${encodeURIComponent(String(jobId))}`,
             {
               method: "GET",
               headers: { Accept: "application/json", "Cache-Control": "no-cache", Pragma: "no-cache" },
@@ -200,6 +225,7 @@ export default function IssueDetailPage() {
       }
 
       if (jobFailed) {
+        void fetchRescanCredit()
         setRescanning(false)
         return
       }
@@ -220,7 +246,7 @@ export default function IssueDetailPage() {
         setCachedScans("", next)
         if (scan.orgId != null) setCachedScans(String(scan.orgId), next.filter((s: Scan) => s.orgId === scan.orgId))
         toast.success("Rescan completed. Results updated.")
-        fetchRescanCredit()
+        void fetchRescanCredit({ silent: true })
       } else {
         toast.warning("Rescan completed but result could not be loaded. Refreshing list.")
         const listRes = await fetch("/api/scans", { method: "GET", headers: { Accept: "application/json" }, cache: "no-store" })
@@ -233,13 +259,10 @@ export default function IssueDetailPage() {
       }
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : "Rescan failed"
-      if (isCreditLimitError(msg)) {
-        toast.error("No rescan credits remaining", {
-          description: "You have no issue rescan credits remaining. Contact your administrator to request more.",
-        })
-        fetchRescanCredit()
+      if (notifyCreditError(msg)) {
+        void fetchRescanCredit()
       } else {
-        toast.error(msg)
+        toast.error(msg, { duration: 3000 })
       }
     } finally {
       setRescanning(false)
@@ -247,11 +270,9 @@ export default function IssueDetailPage() {
   }
 
   useEffect(() => {
-    if (!id) return
-    const fromCache = getCachedScanById(id)
-    if (fromCache) {
-      setScan(fromCache)
+    if (!id) {
       setLoading(false)
+      setScan(null)
       return
     }
     setLoading(true)
@@ -260,28 +281,39 @@ export default function IssueDetailPage() {
       Accept: "application/json",
       ...(isInternalUser ? { "X-Internal-User": "true" } : {}),
     }
-    fetch(`/api/scans/${id}`, {
-      method: "GET",
-      headers,
-      cache: isInternalUser ? "no-store" : "default",
-    })
-      .then((res) => res.json().catch(() => ({})))
-      .then((data) => {
-        if (data?.error) {
-          setError(data.error)
+    const scanUrl = `/api/scans/${id}`
+
+    const run = async () => {
+      try {
+        const scanRes = await fetch(scanUrl, { method: "GET", headers, cache: "no-store" })
+        const scanJson = await scanRes.json().catch(() => ({}))
+        if (!scanRes.ok) {
+          const msg = scanJson?.error ?? scanJson?.message ?? `Failed to load scan (${scanRes.status})`
+          setError(typeof msg === "string" ? msg : String(msg))
           setScan(null)
           return
         }
-        const scanData = data?.id != null ? data : null
+        if (scanJson?.error) {
+          setError(typeof scanJson.error === "string" ? scanJson.error : String(scanJson.error))
+          setScan(null)
+          return
+        }
+        const scanData = scanJson?.id != null ? (scanJson as Scan) : null
         setScan(scanData)
-        if (!scanData && data?.id == null) setError("Scan not found.")
-      })
-      .catch((err) => {
-        setError(err?.message ?? "Failed to load scan")
+        if (!scanData) {
+          setError("Scan not found.")
+          return
+        }
+      } catch (err: unknown) {
+        setError(err instanceof Error ? err.message : "Failed to load scan")
         setScan(null)
-      })
-      .finally(() => setLoading(false))
-  }, [id, isInternalUser])
+      } finally {
+        setLoading(false)
+      }
+    }
+
+    void run()
+  }, [id, isInternalUser, cveIdFromUrl])
 
   if (loading) {
     return (
@@ -318,8 +350,95 @@ export default function IssueDetailPage() {
   }
 
   const taxonomy = scan.issues_taxonomy
-  const severity =
-    taxonomy?.severity ?? scan.findings?.[0]?.info?.severity ?? (scan.findings?.length ? "—" : null)
+
+  const wantCve = cveIdFromUrl.trim()
+
+  const matchFindingByCveId = (list: Record<string, unknown>[] | undefined): ScanFinding | null => {
+    if (!list?.length || !wantCve) return null
+    const upper = wantCve.toUpperCase()
+    for (const raw of list) {
+      const labels = extractCveLabelsFromFinding(raw)
+      if (labels.some((c) => c.toUpperCase() === upper)) return raw as ScanFinding
+    }
+    return null
+  }
+
+  let primaryFinding: ScanFinding | null = null
+  if (wantCve) {
+    primaryFinding = matchFindingByCveId(scan.findings as Record<string, unknown>[] | undefined)
+  }
+  if (!primaryFinding) {
+    primaryFinding = scan.findings?.[0] ?? null
+  }
+
+  const rawFinding =
+    primaryFinding != null && typeof primaryFinding === "object"
+      ? (primaryFinding as Record<string, unknown>)
+      : null
+
+  const info = primaryFinding?.info
+
+  const remediationStepsFromCve = Array.isArray(rawFinding?.remediation)
+    ? (rawFinding?.remediation as unknown[]).filter((x): x is string => typeof x === "string" && x.trim() !== "")
+    : []
+
+  /** Prefer manual / scan payload in `findings[].info` over `issues_taxonomy` for what the user entered or the scanner reported for this row. */
+  const passiveCveTitle = formatPotentialCveDetectedTitle(rawFinding)
+  const displayTitle =
+    passiveCveTitle ??
+    ((info?.name && String(info.name).trim()) ||
+      (typeof rawFinding?.issue_name === "string" && rawFinding.issue_name.trim()) ||
+      taxonomy?.issue_name ||
+      "Finding")
+  const displaySeverity =
+    (info?.severity && String(info.severity).trim()) ||
+    (typeof rawFinding?.severity === "string" && rawFinding.severity.trim()) ||
+    taxonomy?.severity ||
+    (typeof (scan as { severity?: unknown }).severity === "string"
+      ? ((scan as { severity?: string }).severity ?? "").trim() || null
+      : null)
+
+  const descriptionFromFinding =
+    (typeof info?.description === "string" && info.description.trim()) ||
+    (typeof rawFinding?.summary === "string" && rawFinding.summary.trim()) ||
+    ""
+
+  const impactFromFinding =
+    (typeof info?.impact === "string" && info.impact.trim()) ||
+    (typeof rawFinding?.impact === "string" && rawFinding.impact.trim()) ||
+    ""
+
+  const remediationFromFinding =
+    typeof info?.remediation === "string" && info.remediation.trim() ? info.remediation.trim() : ""
+
+  const hasStructuredTaxonomyImpact = Boolean(
+    taxonomy?.impact && (taxonomy.impact.summary || taxonomy.impact.details)
+  )
+  const hasStructuredTaxonomyRemediation = Boolean(
+    taxonomy?.remediation &&
+      (taxonomy.remediation.summary ||
+        (taxonomy.remediation.steps && taxonomy.remediation.steps.length > 0) ||
+        (taxonomy.remediation.validation_steps && taxonomy.remediation.validation_steps.length > 0))
+  )
+
+  const showRemediationCard =
+    Boolean(remediationFromFinding) ||
+    remediationStepsFromCve.length > 0 ||
+    hasStructuredTaxonomyRemediation
+
+  const rescanMissingBillingOrg =
+    isInternalUser &&
+    (scan.orgId == null || !Number.isFinite(scan.orgId) || scan.orgId < 1)
+
+  const rescanBillingOrgDisplayName =
+    isInternalUser && scan.orgId != null && Number.isFinite(scan.orgId) && scan.orgId >= 1
+      ? (organizations.find((o) => {
+          const n = o.numericId ?? Number(o.id)
+          return Number.isFinite(n) && n === scan.orgId
+        })?.name ?? null)
+      : null
+
+  const issueRescanCreditsRemaining = creditDisplayRemaining(rescanCredit)
 
   return (
     <div className="flex min-h-screen w-full min-w-0">
@@ -337,7 +456,7 @@ export default function IssueDetailPage() {
           {/* Hero: title + asset + badges */}
           <header className="mb-8">
             <div className="flex flex-wrap items-center gap-2 text-sm mb-3">
-              {severity != null && getSeverityBadge(severity)}
+              {displaySeverity != null && displaySeverity !== "" && getSeverityBadge(displaySeverity)}
               <Badge
                 variant="outline"
                 className={
@@ -368,13 +487,49 @@ export default function IssueDetailPage() {
             </div>
             <div className="flex flex-wrap items-center justify-between gap-4">
               <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-balance">
-                {taxonomy?.issue_name ?? "Finding"}
+                {displayTitle}
               </h1>
               <div className="flex flex-wrap items-center gap-2 shrink-0">
-                {rescanCredit !== null && (
-                  <span className="text-xs text-muted-foreground whitespace-nowrap">
-                    {rescanCredit.consumed} / {rescanCredit.allocated} rescans used
-                  </span>
+                {(rescanCreditLoading || rescanCredit != null || isInternalUser) && (
+                  <div
+                    className="flex w-auto max-w-[min(32rem,90vw)] shrink-0 items-center gap-2 rounded-2xl border border-border/60 bg-background/45 px-3 py-1.5 shadow-sm backdrop-blur-sm"
+                    aria-live="polite"
+                  >
+                    <div className="min-w-0 flex-1">
+                      {rescanCreditLoading ? (
+                        <p className="text-xs text-muted-foreground">Issue rescan credits…</p>
+                      ) : rescanMissingBillingOrg ? (
+                        <p className="text-xs text-muted-foreground">
+                          No organization for issue rescan credits
+                        </p>
+                      ) : (
+                        <>
+                          <p className="text-[11px] leading-tight text-muted-foreground">
+                            Issue rescan credits remaining
+                          </p>
+                          {rescanBillingOrgDisplayName && (
+                            <p className="truncate text-xs font-semibold leading-tight text-foreground">
+                              {rescanBillingOrgDisplayName}
+                            </p>
+                          )}
+                        </>
+                      )}
+                    </div>
+                    {!rescanCreditLoading && !rescanMissingBillingOrg && (
+                      <div className="flex shrink-0 items-center gap-2 pl-2 pr-0.5">
+                        <div className="h-6 w-px shrink-0 bg-border/70" aria-hidden />
+                        <span
+                          className={`flex min-w-[1.75rem] items-center justify-center px-1.5 text-center text-lg font-semibold tabular-nums leading-none ${
+                            issueRescanCreditsRemaining <= 0 && !rescanCredit?.unlimited
+                              ? "text-destructive"
+                              : "text-violet-400"
+                          }`}
+                        >
+                          {issueRescanCreditsRemaining}
+                        </span>
+                      </div>
+                    )}
+                  </div>
                 )}
                 <Button
                   variant="outline"
@@ -382,7 +537,7 @@ export default function IssueDetailPage() {
                   onClick={handleRescan}
                   disabled={
                     rescanning ||
-                    (rescanCredit !== null && rescanCredit.remaining <= 0)
+                    (rescanCredit != null && !rescanCredit.unlimited && rescanCredit.remaining <= 0)
                   }
                   className="shrink-0"
                 >
@@ -404,8 +559,24 @@ export default function IssueDetailPage() {
 
           <div className="grid gap-6 lg:grid-cols-3">
             <div className="space-y-6 lg:col-span-2">
-              {/* Impact */}
-              {taxonomy?.impact && (taxonomy.impact.summary || taxonomy.impact.details) && (
+              {/* Primary content from findings[].info (manual / scan payload for this issue) */}
+              {descriptionFromFinding && (
+                <Card>
+                  <CardHeader className="pb-2">
+                    <CardTitle className="text-base flex items-center gap-2">
+                      <FileText className="h-4 w-4 text-muted-foreground" />
+                      Description
+                    </CardTitle>
+                  </CardHeader>
+                  <CardContent>
+                    <p className="text-sm leading-relaxed text-muted-foreground whitespace-pre-wrap">
+                      {descriptionFromFinding}
+                    </p>
+                  </CardContent>
+                </Card>
+              )}
+
+              {(impactFromFinding || hasStructuredTaxonomyImpact) && (
                 <Card>
                   <CardHeader className="pb-2">
                     <CardTitle className="text-base flex items-center gap-2">
@@ -414,18 +585,23 @@ export default function IssueDetailPage() {
                     </CardTitle>
                   </CardHeader>
                   <CardContent className="space-y-2 text-sm">
-                    {taxonomy.impact.summary && (
-                      <p className="font-medium">{taxonomy.impact.summary}</p>
-                    )}
-                    {taxonomy.impact.details && (
-                      <p className="text-muted-foreground leading-relaxed">{taxonomy.impact.details}</p>
+                    {impactFromFinding ? (
+                      <p className="text-muted-foreground leading-relaxed whitespace-pre-wrap">{impactFromFinding}</p>
+                    ) : (
+                      <>
+                        {taxonomy?.impact?.summary && (
+                          <p className="font-medium">{taxonomy.impact.summary}</p>
+                        )}
+                        {taxonomy?.impact?.details && (
+                          <p className="text-muted-foreground leading-relaxed">{taxonomy.impact.details}</p>
+                        )}
+                      </>
                     )}
                   </CardContent>
                 </Card>
               )}
 
-              {/* Remediation */}
-              {taxonomy?.remediation && (
+              {showRemediationCard && (
                 <Card>
                   <CardHeader className="pb-2">
                     <CardTitle className="text-base flex items-center gap-2">
@@ -434,61 +610,48 @@ export default function IssueDetailPage() {
                     </CardTitle>
                   </CardHeader>
                   <CardContent className="space-y-3 text-sm">
-                    {taxonomy.remediation.summary && (
-                      <p className="font-medium">{taxonomy.remediation.summary}</p>
-                    )}
-                    {taxonomy.remediation.steps && taxonomy.remediation.steps.length > 0 && (
+                    {remediationFromFinding ? (
+                      <p className="text-muted-foreground leading-relaxed whitespace-pre-wrap">{remediationFromFinding}</p>
+                    ) : remediationStepsFromCve.length > 0 ? (
                       <ol className="list-decimal list-inside space-y-1.5 text-muted-foreground">
-                        {taxonomy.remediation.steps.map((step, i) => (
-                          <li key={i} className="pl-1">{step}</li>
+                        {remediationStepsFromCve.map((step, i) => (
+                          <li key={i} className="pl-1">
+                            {step}
+                          </li>
                         ))}
                       </ol>
-                    )}
-                    {taxonomy.remediation.validation_steps && taxonomy.remediation.validation_steps.length > 0 && (
-                      <div className="pt-2 border-t">
-                        <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide mb-1.5">Validation</p>
-                        <ul className="list-disc list-inside space-y-0.5 text-muted-foreground text-xs">
-                          {taxonomy.remediation.validation_steps.map((step, i) => (
-                            <li key={i}>{step}</li>
-                          ))}
-                        </ul>
-                      </div>
-                    )}
-                  </CardContent>
-                </Card>
-              )}
-
-              {/* Scan results (findings array) */}
-              {scan.findings && scan.findings.length > 0 && (
-                <Card>
-                  <CardHeader className="pb-2">
-                    <CardTitle className="text-base flex items-center gap-2">
-                      <ListChecks className="h-4 w-4 text-muted-foreground" />
-                      Scan results
-                      <span className="text-sm font-normal text-muted-foreground">
-                        ({scan.findings.length})
-                      </span>
-                    </CardTitle>
-                  </CardHeader>
-                  <CardContent className="space-y-4">
-                    {scan.findings.map((finding: ScanFinding, idx: number) => (
-                      <div key={idx} className="rounded-lg border bg-muted/20 p-4 space-y-2">
-                        {finding.info?.name && <p className="font-medium">{finding.info.name}</p>}
-                        {finding.info?.severity && getSeverityBadge(finding.info.severity)}
-                        {finding.info?.description && (
-                          <p className="text-sm text-muted-foreground">{finding.info.description}</p>
-                        )}
-                        {finding.info?.impact && (
-                          <p className="text-sm"><span className="text-muted-foreground">Impact:</span> {finding.info.impact}</p>
-                        )}
-                        {finding.info?.remediation && (
-                          <p className="text-sm"><span className="text-muted-foreground">Remediation:</span> {finding.info.remediation}</p>
-                        )}
-                        {finding.host && (
-                          <p className="text-xs font-mono text-muted-foreground">Host: {finding.host}</p>
-                        )}
-                      </div>
-                    ))}
+                    ) : (
+                      taxonomy?.remediation && (
+                        <>
+                          {taxonomy.remediation.summary && (
+                            <p className="font-medium">{taxonomy.remediation.summary}</p>
+                          )}
+                          {taxonomy.remediation.steps && taxonomy.remediation.steps.length > 0 && (
+                            <ol className="list-decimal list-inside space-y-1.5 text-muted-foreground">
+                              {taxonomy.remediation.steps.map((step, i) => (
+                                <li key={i} className="pl-1">
+                                  {step}
+                                </li>
+                              ))}
+                            </ol>
+                          )}
+                          {taxonomy.remediation.validation_steps &&
+                            taxonomy.remediation.validation_steps.length > 0 && (
+                              <div className="pt-2 border-t">
+                                <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide mb-1.5">
+                                  Validation
+                                </p>
+                                <ul className="list-disc list-inside space-y-0.5 text-muted-foreground text-xs">
+                                  {taxonomy.remediation.validation_steps.map((step, i) => (
+                                    <li key={i}>{step}</li>
+                                  ))}
+                                </ul>
+                              </div>
+                            )}
+                        </>
+                      )
+                    )
+                    }
                   </CardContent>
                 </Card>
               )}
@@ -502,9 +665,69 @@ export default function IssueDetailPage() {
                   </CardTitle>
                 </CardHeader>
                 <CardContent className="space-y-3">
-                  <dl className="grid gap-x-4 gap-y-1.5 sm:grid-cols-[120px_1fr] text-sm">
+                  <dl className="grid gap-x-4 gap-y-1.5 sm:grid-cols-[minmax(0,140px)_1fr] text-sm">
                     <dt className="text-muted-foreground">Asset</dt>
                     <dd className="font-mono break-all">{scan.asset_value || "—"}</dd>
+                    {rawFinding &&
+                      (typeof rawFinding.port === "number" ||
+                        (typeof rawFinding.port === "string" && rawFinding.port.trim() !== "")) && (
+                        <>
+                          <dt className="text-muted-foreground">Port</dt>
+                          <dd className="font-mono tabular-nums">{String(rawFinding.port)}</dd>
+                        </>
+                      )}
+                    {rawFinding && typeof rawFinding.cve_id === "string" && rawFinding.cve_id.trim() !== "" && (
+                      <>
+                        <dt className="text-muted-foreground">CVE ID</dt>
+                        <dd className="font-mono break-all">{rawFinding.cve_id.trim()}</dd>
+                      </>
+                    )}
+                    {rawFinding &&
+                      typeof rawFinding.cvss_score === "number" &&
+                      Number.isFinite(rawFinding.cvss_score) && (
+                        <>
+                          <dt className="text-muted-foreground">CVSS score</dt>
+                          <dd className="font-mono tabular-nums">{rawFinding.cvss_score}</dd>
+                        </>
+                      )}
+                    {rawFinding && typeof rawFinding.product === "string" && rawFinding.product.trim() !== "" && (
+                      <>
+                        <dt className="text-muted-foreground">Product</dt>
+                        <dd className="wrap-break-word">{rawFinding.product}</dd>
+                      </>
+                    )}
+                    {rawFinding &&
+                      typeof rawFinding.product_version === "string" &&
+                      rawFinding.product_version.trim() !== "" && (
+                        <>
+                          <dt className="text-muted-foreground">Product version</dt>
+                          <dd className="font-mono wrap-break-word">{rawFinding.product_version}</dd>
+                        </>
+                      )}
+                    {rawFinding && typeof rawFinding.cpe === "string" && rawFinding.cpe.trim() !== "" && (
+                      <>
+                        <dt className="text-muted-foreground">CPE</dt>
+                        <dd className="font-mono text-xs wrap-break-word">{rawFinding.cpe}</dd>
+                      </>
+                    )}
+                    {rawFinding && typeof rawFinding.cpe23 === "string" && rawFinding.cpe23.trim() !== "" && (
+                      <>
+                        <dt className="text-muted-foreground">CPE 2.3</dt>
+                        <dd className="font-mono text-xs wrap-break-word">{rawFinding.cpe23}</dd>
+                      </>
+                    )}
+                    {rawFinding && typeof rawFinding.transport === "string" && rawFinding.transport.trim() !== "" && (
+                      <>
+                        <dt className="text-muted-foreground">Transport</dt>
+                        <dd>{rawFinding.transport}</dd>
+                      </>
+                    )}
+                    {rawFinding && typeof rawFinding.confidence === "string" && rawFinding.confidence.trim() !== "" && (
+                      <>
+                        <dt className="text-muted-foreground">Confidence</dt>
+                        <dd>{rawFinding.confidence}</dd>
+                      </>
+                    )}
                   </dl>
                   {scan.error && (
                     <div className="rounded-lg bg-destructive/10 border border-destructive/20 p-3 mt-2">

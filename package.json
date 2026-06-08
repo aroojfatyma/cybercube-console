@@ -8,6 +8,7 @@
     "dev:clean": "node -e \"try{require('fs').rmSync('.next',{recursive:true,force:true});}catch(e){}\" && npm run dev",
     "dev:turbo": "next dev",
     "lint": "eslint .",
+    "news:cron": "node scripts/sync-cubeintel-news-cron.mjs",
     "postinstall": "patch-package",
     "start": "next start"
   },
@@ -92,6 +93,8 @@
     "@types/pg": "^8.10.9",
     "@types/react": "^19",
     "@types/react-dom": "^19",
+    "eslint": "^9.39.4",
+    "eslint-config-next": "^16.2.6",
     "patch-package": "^8.0.1",
     "postcss": "^8.5",
     "tailwindcss": "^4.1.9",

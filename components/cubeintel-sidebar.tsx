@@ -17,12 +17,13 @@ import {
   Users,
   FlaskConical,
   Search,
+  KeyRound,
 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { useSidebarState } from "@/hooks/use-sidebar-state"
 import { useAuth } from "@/contexts/auth-context"
 import { usePermissions } from "@/hooks/use-permissions"
-import { useSubscriptionModuleAccess, isModuleAllowed } from "@/hooks/use-subscription-module-access"
+import { useSubscriptionModuleAccess, isModuleAllowed, hasPlatformAccess } from "@/hooks/use-subscription-module-access"
 
 // Utility function to calculate user initials
 function getUserInitials(user: any | null): string {
@@ -78,6 +79,7 @@ const navGroups = [
   {
     title: "Settings",
     items: [
+      { icon: KeyRound, label: "API Keys", href: "/cubeintel/api-keys", productOnly: true },
       { icon: Plug, label: "Integrations", href: "/cubeintel/integrations", moduleKey: "integrations" },
     ],
   },
@@ -168,7 +170,12 @@ export function CubeIntelSidebar() {
             </p>
             <div className="space-y-1">
               {group.items
-                .filter((item) => isInternal || isModuleAllowed(allowedByProduct, CUBEINTEL_PRODUCT, item.moduleKey ?? ""))
+                .filter((item) => {
+                  if (isInternal) return true
+                  return "productOnly" in item && item.productOnly
+                    ? hasPlatformAccess(allowedByProduct, CUBEINTEL_PRODUCT)
+                    : isModuleAllowed(allowedByProduct, CUBEINTEL_PRODUCT, item.moduleKey ?? "")
+                })
                 .map((item) => {
                 const Icon = item.icon
                 const isActive = pathname === item.href || (pathname === "/cubeintel" && item.href === "/cubeintel") || (item.href !== "/cubeintel" && pathname.startsWith(item.href + "/"))

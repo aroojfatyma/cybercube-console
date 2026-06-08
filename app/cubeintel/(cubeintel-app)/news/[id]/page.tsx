@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useState, useRef } from "react"
+import { useEffect, useMemo, useState, useRef } from "react"
 import { useParams, useRouter } from "next/navigation"
 import Image from "next/image"
 import { ArrowLeft, ExternalLink, Share2, Sparkles, Loader2 } from "lucide-react"
@@ -14,6 +14,9 @@ import {
 } from "@/components/ui/select"
 import { format } from "date-fns"
 import { fetchWithAuth } from "@/lib/utils"
+import { NEWS_PLACEHOLDER_IMAGE_ROUTE } from "@/lib/news-placeholder-image"
+import { NewsAiTagsPanel, type NewsAiTags } from "@/components/news/news-ai-tags"
+import { sanitizeArticleHtml } from "@/lib/news-html-sanitizer"
 
 interface NewsItem {
   id: string
@@ -25,6 +28,8 @@ interface NewsItem {
   image?: string
   source: string
   guid?: string
+  aiTags?: NewsAiTags
+  aiTaggingStatus?: string
 }
 
 const LANGUAGES = [
@@ -63,6 +68,10 @@ export default function NewsArticlePage() {
   const [loadingTranslation, setLoadingTranslation] = useState(false)
   const [showOriginal, setShowOriginal] = useState(true)
   const aiRequestInProgress = useRef(false)
+  const sanitizedArticleContent = useMemo(
+    () => sanitizeArticleHtml(article?.content || ""),
+    [article?.content],
+  )
 
   const id = typeof params?.id === "string" ? params.id : null
 
@@ -212,8 +221,6 @@ export default function NewsArticlePage() {
     )
   }
 
-  const displayContent = showOriginal ? article.content : translatedContent
-
   return (
     <div className="max-w-5xl mx-auto space-y-6">
       <Button variant="outline" onClick={() => router.push("/cubeintel/news")}>
@@ -249,20 +256,19 @@ export default function NewsArticlePage() {
         </Select>
       </div>
 
-      {article.image && (
-        <div className="w-full h-96 relative rounded-lg overflow-hidden bg-muted">
-          <Image
-            src={article.image}
-            alt={article.title}
-            fill
-            className="object-cover"
-            unoptimized
-            onError={(e) => {
-              e.currentTarget.style.display = "none"
-            }}
-          />
-        </div>
-      )}
+      <div className="w-full h-96 relative rounded-lg overflow-hidden bg-muted">
+        <Image
+          src={article.image || NEWS_PLACEHOLDER_IMAGE_ROUTE}
+          alt={article.title}
+          fill
+          className="object-cover"
+          unoptimized
+          onError={(e) => {
+            if (e.currentTarget.src.includes(NEWS_PLACEHOLDER_IMAGE_ROUTE)) return
+            e.currentTarget.src = NEWS_PLACEHOLDER_IMAGE_ROUTE
+          }}
+        />
+      </div>
 
       <div>
         <h1 className="text-3xl font-bold text-foreground mb-4">{article.title}</h1>
@@ -272,6 +278,8 @@ export default function NewsArticlePage() {
           <span>{format(new Date(article.pubDate), "MMM dd, yyyy HH:mm")}</span>
         </div>
       </div>
+
+      <NewsAiTagsPanel tags={article.aiTags} />
 
       {showSummary && summary && (
         <div className="bg-primary/10 border border-primary rounded-lg p-4">
@@ -295,7 +303,7 @@ export default function NewsArticlePage() {
             article.content.includes("<") ? (
               <div
                 className="text-foreground leading-relaxed article-content"
-                dangerouslySetInnerHTML={{ __html: article.content }}
+                dangerouslySetInnerHTML={{ __html: sanitizedArticleContent }}
               />
             ) : (
               <div className="text-foreground leading-relaxed whitespace-pre-wrap">

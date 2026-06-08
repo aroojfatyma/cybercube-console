@@ -46,6 +46,7 @@ import {
   removeScansByIds,
   setScansAndTotal,
   updateScanSeverity,
+  updateScanCveFindingSeverity,
 } from "@/store/slices/issuesSlice"
 import { store } from "@/store"
 import { cn } from "@/lib/utils"
@@ -53,13 +54,83 @@ import type { Scan } from "./types"
 import { clearCachedScans, getCachedScansOrDeriveFromAll, setCachedScans } from "./scans-cache"
 import { DeleteConfirmationModal } from "@/components/shared/delete-confirmation-modal"
 import { toast } from "sonner"
-import { scanHasScore } from "./utils"
 import { getFindingsOrgQueryKey } from "@/lib/cubesight-findings-org"
 import { buildCubeSightNumericOrgScope } from "@/lib/cubesight-org-scope"
+import { extractCveLabelsFromFinding } from "@/lib/cubesight-finding-cve"
 
 const SEVERITY_OPTIONS = ["All", "Critical", "High", "Medium", "Low", "Informational"] as const
 const SEVERITY_DROPDOWN_OPTIONS = ["Critical", "High", "Medium", "Low", "Informational"] as const
 const STATUS_OPTIONS = ["All", "Running", "Completed", "Failed"] as const
+
+type FindingRow = {
+  rowKey: string
+  scan: Scan
+  findingInfo: NonNullable<Scan["findings"]>[number]["info"] | undefined
+  rawFinding: Record<string, unknown> | null
+  cveLabels: string[]
+}
+
+function toSeverityLabel(severity: string | null | undefined): string {
+  const raw = severity?.trim()
+  if (!raw) return ""
+  const normalized = raw.toLowerCase()
+  if (normalized === "critical") return "Critical"
+  if (normalized === "high") return "High"
+  if (normalized === "medium") return "Medium"
+  if (normalized === "low") return "Low"
+  if (normalized === "info" || normalized === "informational") return "Informational"
+  return raw.charAt(0).toUpperCase() + raw.slice(1).toLowerCase()
+}
+
+function getRowSeverity(row: FindingRow): string {
+  return toSeverityLabel(
+    row.findingInfo?.severity ??
+      row.scan.severity ??
+      row.scan.issues_taxonomy?.severity
+  )
+}
+
+/** CVE id for jobs-server PATCH /scans/:id/findings/severity (first match on this row). */
+function getRowCveId(row: FindingRow): string | null {
+  if (row.cveLabels.length > 0) return row.cveLabels[0]!
+  const raw = row.rawFinding
+  if (!raw) return null
+  const top = raw["cve_id"]
+  if (typeof top === "string" && top.trim()) return top.trim()
+  const disc = raw["disclosure"]
+  if (disc && typeof disc === "object" && !Array.isArray(disc)) {
+    const cid = (disc as { cve_id?: unknown }).cve_id
+    if (typeof cid === "string" && cid.trim()) return cid.trim()
+  }
+  return null
+}
+
+function findingDetailHref(scanId: number, row: FindingRow): string {
+  const params = new URLSearchParams()
+  if (row.cveLabels.length > 0) params.set("cve_id", row.cveLabels[0]!)
+  const q = params.toString()
+  return `/cubesight/findings/${scanId}${q ? `?${q}` : ""}`
+}
+
+/** e.g. Potential CVE (CVE-2024-25117) Detected on Port (80) */
+function formatPotentialCveDetectedTitle(raw: Record<string, unknown> | null): string | null {
+  if (!raw) return null
+  const topCve = typeof raw.cve_id === "string" ? raw.cve_id.trim() : ""
+  const labels = extractCveLabelsFromFinding(raw)
+  const cve = topCve || labels[0] || ""
+  if (!cve) return null
+  const portVal = raw.port
+  const portStr =
+    typeof portVal === "number" && Number.isFinite(portVal)
+      ? String(portVal)
+      : typeof portVal === "string" && portVal.trim() !== ""
+        ? portVal.trim()
+        : null
+  if (portStr != null) {
+    return `Potential CVE (${cve}) Detected on Port (${portStr})`
+  }
+  return `Potential CVE (${cve}) Detected`
+}
 
 /** Display label for asset_type in the filter dropdown (e.g. ip → IP, website → Website). */
 function assetTypeLabel(value: string): string {
@@ -78,7 +149,7 @@ function assetTypeLabel(value: string): string {
 export default function IssuesPage() {
   const router = useRouter()
   const searchParams = useSearchParams()
-  const { selectedOrganizations } = useCubeSightUI()
+  const { selectedOrganizations, hasHydratedSelectedOrganizations } = useCubeSightUI()
   const { organizations } = useOrganizations()
 
   useEffect(() => {
@@ -202,44 +273,73 @@ export default function IssuesPage() {
   const allowedOrgIdsRef = useRef(allowedOrgIds)
   allowedOrgIdsRef.current = allowedOrgIds
 
-  const scansWithScore = useMemo(() => scans.filter(scanHasScore), [scans])
-
   const uniqueIssueTypes = useMemo(() => {
     const set = new Set<string>()
-    scansWithScore.forEach((s) => {
+    scans.forEach((s) => {
       const t = s.issues_taxonomy?.issue_type
       if (t && String(t).trim()) set.add(String(t).trim())
     })
     return Array.from(set).sort()
-  }, [scansWithScore])
+  }, [scans])
 
   const uniqueExposureVectors = useMemo(() => {
     const set = new Set<string>()
-    scansWithScore.forEach((s) => {
+    scans.forEach((s) => {
       const v = s.issues_taxonomy?.exposure_vector ?? s.issues_taxonomy?.exposure_domain
       if (v && String(v).trim()) set.add(String(v).trim())
     })
     return Array.from(set).sort()
-  }, [scansWithScore])
+  }, [scans])
 
   const uniqueAssetTypes = useMemo(() => {
     const set = new Set<string>()
-    scansWithScore.forEach((s) => {
+    scans.forEach((s) => {
       const t = s.asset_type
       if (t && String(t).trim()) set.add(String(t).trim())
     })
     return Array.from(set).sort()
-  }, [scansWithScore])
+  }, [scans])
 
-  const filteredScans = useMemo(() => {
-    return scansWithScore.filter((scan) => {
+  const findingRows = useMemo<FindingRow[]>(() => {
+    return scans.flatMap<FindingRow>((scan) => {
+      const findings = Array.isArray(scan.findings) ? scan.findings : []
+      if (findings.length === 0) {
+        return [
+          {
+            rowKey: `${scan.id}-fallback`,
+            scan,
+            findingInfo: undefined,
+            rawFinding: null,
+            cveLabels: [],
+          },
+        ]
+      }
+      return findings.map<FindingRow>((finding, idx) => {
+        const raw = finding as Record<string, unknown>
+        const cveLabels = extractCveLabelsFromFinding(raw)
+        return {
+          rowKey: `${scan.id}-${idx}`,
+          scan,
+          findingInfo: finding.info,
+          rawFinding: raw,
+          cveLabels,
+        }
+      })
+    })
+  }, [scans])
+
+  const filteredFindingRows = useMemo(() => {
+    const filtered = findingRows.filter((row) => {
+      const { scan, findingInfo, cveLabels } = row
       const q = assetSearch.trim().toLowerCase()
       if (q) {
         const asset = (scan.asset_value ?? "").toLowerCase()
-        const issueName = (scan.findings?.[0]?.info?.name ?? scan.issues_taxonomy?.issue_name ?? "").toLowerCase()
+        const issueName = (findingInfo?.name ?? scan.issues_taxonomy?.issue_name ?? "").toLowerCase()
+        const cveHaystack = cveLabels.join(" ").toLowerCase()
         const matchesAsset = asset.includes(q)
         const matchesIssueName = issueName.includes(q)
-        if (!matchesAsset && !matchesIssueName) return false
+        const matchesCve = cveHaystack.includes(q)
+        if (!matchesAsset && !matchesIssueName && !matchesCve) return false
       }
       if (issueTypeFilter.length > 0) {
         const type = (scan.issues_taxonomy?.issue_type ?? "").trim()
@@ -250,7 +350,7 @@ export default function IssuesPage() {
         if (v !== exposureVectorFilter) return false
       }
       if (severityFilter !== "All") {
-        const s = (scan.issues_taxonomy?.severity ?? "").toLowerCase()
+        const s = getRowSeverity(row).toLowerCase()
         const want = severityFilter.toLowerCase()
         const norm = s === "info" ? "informational" : s
         const wantNorm = want === "info" ? "informational" : want
@@ -284,15 +384,16 @@ export default function IssuesPage() {
       }
       return true
     })
-  }, [scansWithScore, assetSearch, issueTypeFilter, exposureVectorFilter, severityFilter, statusFilter, assetTypeFilter, dateFrom, dateTo])
+    return filtered
+  }, [findingRows, assetSearch, issueTypeFilter, exposureVectorFilter, severityFilter, statusFilter, assetTypeFilter, dateFrom, dateTo])
 
-  const totalForPagination = filteredScans.length
+  const totalForPagination = filteredFindingRows.length
   const totalPages = Math.ceil(totalForPagination / itemsPerPage) || 1
   const startIndex = (currentPage - 1) * itemsPerPage
   const endIndex = startIndex + itemsPerPage
-  const paginatedScans = useMemo(
-    () => filteredScans.slice(startIndex, endIndex),
-    [filteredScans, startIndex, endIndex]
+  const paginatedFindingRows = useMemo(
+    () => filteredFindingRows.slice(startIndex, endIndex),
+    [filteredFindingRows, startIndex, endIndex]
   )
 
   useEffect(() => {
@@ -325,21 +426,35 @@ export default function IssuesPage() {
   const [updatingSeverityScanId, setUpdatingSeverityScanId] = useState<number | null>(null)
 
   const handleSeverityChange = useCallback(
-    async (scanId: number, newSeverity: string) => {
+    async (scanId: number, newSeverity: string, cveId?: string | null) => {
       if (!isInternalUser) return
       setUpdatingSeverityScanId(scanId)
       try {
-        const res = await fetch(`/api/scans/${scanId}`, {
-          method: "PATCH",
-          headers: { "Content-Type": "application/json", Accept: "application/json" },
-          body: JSON.stringify({ severity: newSeverity || null }),
-        })
+        const cve = cveId?.trim() || ""
+        const res = await fetch(
+          cve
+            ? `/api/scans/${scanId}/findings/severity`
+            : `/api/scans/${scanId}`,
+          {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json", Accept: "application/json" },
+            body: JSON.stringify(
+              cve
+                ? { cve_id: cve, severity: newSeverity || null }
+                : { severity: newSeverity || null }
+            ),
+          }
+        )
         const data = await res.json().catch(() => ({}))
         if (!res.ok) {
           toast.error(data?.error ?? "Failed to update severity")
           return
         }
-        dispatch(updateScanSeverity({ id: scanId, severity: newSeverity || null }))
+        if (cve) {
+          dispatch(updateScanCveFindingSeverity({ id: scanId, cveId: cve, severity: newSeverity || null }))
+        } else {
+          dispatch(updateScanSeverity({ id: scanId, severity: newSeverity || null }))
+        }
         toast.success("Severity updated")
       } catch (err) {
         toast.error(err instanceof Error ? err.message : "Failed to update severity")
@@ -351,10 +466,11 @@ export default function IssuesPage() {
   )
 
   const toggleSelectAll = () => {
-    if (selectedIds.length >= paginatedScans.length) {
+    const pageScanIds = Array.from(new Set(paginatedFindingRows.map((row) => row.scan.id)))
+    if (pageScanIds.length > 0 && pageScanIds.every((id) => selectedIds.includes(id))) {
       dispatch(setSelectedIds([]))
     } else {
-      dispatch(setSelectedIds(paginatedScans.map((s) => s.id)))
+      dispatch(setSelectedIds(pageScanIds))
     }
   }
 
@@ -403,6 +519,7 @@ export default function IssuesPage() {
   const forceRefresh = searchParams.get("refresh") === "1"
 
   useEffect(() => {
+    if (!hasHydratedSelectedOrganizations) return
     if (allowedOrgIds.length === 0) {
       dispatch(setScansFromCache([]))
       return
@@ -413,7 +530,7 @@ export default function IssuesPage() {
       return
     }
     dispatch(fetchScans({ orgKey, allowedOrgIds, includeInternalFields: isInternalUser }))
-  }, [orgKey, allowedOrgIds, isInternalUser, dispatch, forceRefresh])
+  }, [orgKey, allowedOrgIds, isInternalUser, dispatch, forceRefresh, hasHydratedSelectedOrganizations])
 
   useEffect(() => {
     if (scans.length > 0) setCachedScans(orgKey, scans)
@@ -622,9 +739,9 @@ export default function IssuesPage() {
                   {loading
                     ? "Loading…"
                     : scans.length === 0
-                      ? "No scans"
-                      : scansWithScore.length === 0
-                        ? "No findings with scores"
+                      ? "No findings"
+                      : totalForPagination === 0
+                        ? "No matching findings"
                         : `Showing ${startIndex + 1} to ${Math.min(endIndex, totalForPagination)} of ${totalForPagination.toLocaleString()} finding${totalForPagination === 1 ? "" : "s"}`}
                 </p>
               </div>
@@ -641,7 +758,12 @@ export default function IssuesPage() {
                         {canDeleteIssue && (
                           <TableHead className="w-12 pl-4 pr-2 rounded-l-2xl text-xs font-semibold uppercase tracking-wide text-muted-foreground bg-muted/20">
                             <Checkbox
-                              checked={paginatedScans.length > 0 && selectedIds.length >= paginatedScans.length}
+                              checked={
+                                paginatedFindingRows.length > 0 &&
+                                Array.from(new Set(paginatedFindingRows.map((row) => row.scan.id))).every((id) =>
+                                  selectedIds.includes(id)
+                                )
+                              }
                               onCheckedChange={toggleSelectAll}
                               onClick={(e) => e.stopPropagation()}
                               aria-label="Select all on page"
@@ -651,11 +773,6 @@ export default function IssuesPage() {
                         <TableHead className={cn("min-w-[180px] pl-6 text-xs font-semibold uppercase tracking-wide text-muted-foreground bg-muted/20", !canDeleteIssue && "rounded-l-2xl")}>
                           Name
                         </TableHead>
-{isInternalUser && (
-                          <TableHead className="w-20 pl-5 text-xs font-semibold uppercase tracking-wide text-muted-foreground bg-muted/20" title="Internal: manually created vs scan">
-                            Source
-                          </TableHead>
-                        )}
                         <TableHead className="w-24 pl-5 text-xs font-semibold uppercase tracking-wide text-muted-foreground bg-muted/20">
                           Severity
                         </TableHead>
@@ -694,14 +811,6 @@ export default function IssuesPage() {
                             <TableCell className="bg-muted/20 pl-6 pr-4 py-4 rounded-l-2xl group-hover:bg-muted/30">
                               <Skeleton className="h-4 w-full max-w-[120px]" />
                             </TableCell>
-{isInternalUser && (
-                              <TableCell className="bg-muted/20 pl-5 pr-4 py-4 group-hover:bg-muted/30">
-                                <Skeleton className="h-5 w-14 rounded" />
-                              </TableCell>
-                            )}
-                            <TableCell className="bg-muted/20 pl-5 pr-4 py-4 group-hover:bg-muted/30">
-                              <Skeleton className="h-5 w-16 rounded" />
-                            </TableCell>
                             <TableCell className="bg-muted/20 pl-5 pr-4 py-4 group-hover:bg-muted/30">
                               <Skeleton className="h-4 w-full max-w-[80px]" />
                             </TableCell>
@@ -727,7 +836,7 @@ export default function IssuesPage() {
                         ))}
                       {!loading && error && scans.length === 0 && (
                         <TableRow>
-                            <TableCell colSpan={(canDeleteIssue ? 10 : 9) + (isInternalUser ? 1 : 0)} className="py-16 text-center">
+                            <TableCell colSpan={canDeleteIssue ? 10 : 9} className="py-16 text-center">
                             <div className="flex flex-col items-center gap-3 text-muted-foreground">
                               <div className="flex h-12 w-12 items-center justify-center rounded-full bg-destructive/10">
                                 <AlertCircle className="h-5 w-5 text-destructive" />
@@ -742,7 +851,7 @@ export default function IssuesPage() {
                       )}
                       {!loading && !error && scans.length === 0 && (
                         <TableRow>
-                          <TableCell colSpan={(canDeleteIssue ? 10 : 9) + (isInternalUser ? 1 : 0)} className="py-16 text-center">
+                          <TableCell colSpan={canDeleteIssue ? 10 : 9} className="py-16 text-center">
                             <div className="flex flex-col items-center gap-3 text-muted-foreground">
                               <div className="flex h-12 w-12 items-center justify-center rounded-full bg-muted/40">
                                 <FileSearch className="h-5 w-5" />
@@ -757,29 +866,21 @@ export default function IssuesPage() {
                           </TableCell>
                         </TableRow>
                       )}
-                      {!loading && !error && scans.length > 0 && scansWithScore.length === 0 && (
-                        <TableRow>
-                          <TableCell colSpan={(canDeleteIssue ? 10 : 9) + (isInternalUser ? 1 : 0)} className="py-16 text-center">
-                            <div className="flex flex-col items-center gap-3 text-muted-foreground">
-                              <div className="flex h-12 w-12 items-center justify-center rounded-full bg-muted/40">
-                                <FileSearch className="h-5 w-5" />
-                              </div>
-                              <div>
-                                <p className="text-sm font-medium text-foreground">No findings with scores</p>
-                                <p className="text-xs text-muted-foreground">
-                                  Only items with a score are counted as issues. Current scans have no score.
-                                </p>
-                              </div>
-                            </div>
-                          </TableCell>
-                        </TableRow>
-                      )}
                       {!loading &&
-                        paginatedScans.map((scan) => (
+                        paginatedFindingRows.map((row) => {
+                          const scan = row.scan
+                          const findingInfo = row.findingInfo
+                          const displayTitle =
+                            formatPotentialCveDetectedTitle(row.rawFinding) ??
+                            findingInfo?.name ??
+                            scan.issues_taxonomy?.issue_name ??
+                            scan.issue_key.replace(/-/g, " ")
+                          const detailHref = findingDetailHref(scan.id, row)
+                          return (
                           <TableRow
-                            key={scan.id}
+                            key={row.rowKey}
                             className="group cursor-pointer transition"
-                            onClick={() => router.push(`/cubesight/findings/${scan.id}`)}
+                            onClick={() => router.push(detailHref)}
                           >
                             {canDeleteIssue && (
                               <TableCell
@@ -794,36 +895,18 @@ export default function IssuesPage() {
                               </TableCell>
                             )}
                             <TableCell className={cn("bg-muted/20 pl-6 pr-4 py-4 align-top text-sm transition group-hover:bg-muted/40 overflow-hidden", canDeleteIssue ? "" : "rounded-l-2xl")}>
-                              <div className="min-w-0 overflow-hidden font-medium truncate" title={scan.findings?.[0]?.info?.name ?? scan.issues_taxonomy?.issue_name ?? scan.issue_key}>
-                                {scan.findings?.[0]?.info?.name ?? scan.issues_taxonomy?.issue_name ?? scan.issue_key.replace(/-/g, " ")}
+                              <div className="min-w-0 overflow-hidden font-medium truncate" title={displayTitle}>
+                                {displayTitle}
                               </div>
                             </TableCell>
-{isInternalUser && (
-                              <TableCell className="bg-muted/20 pl-5 pr-4 py-4 align-top text-sm transition group-hover:bg-muted/40">
-                                {scan.source === "manual" ? (
-                                  <span className="inline-flex items-center rounded-md bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground" title="Manually created (internal only)">
-                                    Manual
-                                  </span>
-                                ) : (
-                                  <span className="inline-flex items-center rounded-md bg-muted/60 px-2 py-0.5 text-xs font-medium text-muted-foreground" title="From scan (internal only)">
-                                    Scanned
-                                  </span>
-                                )}
-                              </TableCell>
-                            )}
                             <TableCell
                               className="bg-muted/20 pl-5 pr-4 py-4 align-top text-sm transition group-hover:bg-muted/40"
                               onClick={(e) => canChangeSeverity && e.stopPropagation()}
                             >
                               {canChangeSeverity ? (
                                 <Select
-                                  value={
-                                    (scan.issues_taxonomy?.severity?.toLowerCase() === "info"
-                                      ? "Informational"
-                                      : scan.issues_taxonomy?.severity) ||
-                                    ""
-                                  }
-                                  onValueChange={(v) => handleSeverityChange(scan.id, v)}
+                                  value={getRowSeverity(row)}
+                                  onValueChange={(v) => handleSeverityChange(scan.id, v, getRowCveId(row))}
                                   disabled={updatingSeverityScanId === scan.id}
                                 >
                                   <SelectTrigger className="h-8 w-[120px] border-muted-foreground/30 bg-background">
@@ -845,7 +928,7 @@ export default function IssuesPage() {
                                   </SelectContent>
                                 </Select>
                               ) : (
-                                getSeverityBadge(scan.issues_taxonomy?.severity) ?? (
+                                getSeverityBadge(getRowSeverity(row) || undefined) ?? (
                                   <Badge variant="outline">—</Badge>
                                 )
                               )}
@@ -885,7 +968,7 @@ export default function IssuesPage() {
                                 <Tooltip>
                                   <TooltipTrigger asChild>
                                     <Button variant="ghost" size="icon" className="h-8 w-8" asChild>
-                                      <Link href={`/cubesight/findings/${scan.id}`} onClick={(e) => e.stopPropagation()}>
+                                      <Link href={detailHref} onClick={(e) => e.stopPropagation()}>
                                         <Eye className="h-4 w-4" />
                                       </Link>
                                     </Button>
@@ -913,7 +996,8 @@ export default function IssuesPage() {
                               </div>
                             </TableCell>
                           </TableRow>
-                        ))}
+                          )
+                        })}
                     </TableBody>
                   </Table>
                 </TooltipProvider>
@@ -924,8 +1008,8 @@ export default function IssuesPage() {
                     ? "Loading…"
                     : scans.length === 0
                       ? "0 results"
-                      : scansWithScore.length === 0
-                        ? "0 findings with scores"
+                      : totalForPagination === 0
+                        ? "0 results"
                         : `Showing ${startIndex + 1} to ${Math.min(endIndex, totalForPagination)} of ${totalForPagination.toLocaleString()} results`}
                 </div>
                 <div className="flex items-center gap-2">

@@ -1,6 +1,13 @@
 "use client"
 
 import { createContext, type ReactNode, useContext, useMemo, useState, useEffect, useCallback } from "react"
+import { useAuth } from "@/contexts/auth-context"
+import {
+  CUBEVISION_ACTIVE_COLLECTION_STORAGE_KEY,
+  CUBEVISION_COLLECTIONS_UPDATED_EVENT,
+  type CollectionRecord,
+} from "@/app/cubevision/collections/collection-data"
+import { getCubeVisionCollectionById } from "@/lib/cubevision/collections-api"
 
 const SHARED_SELECTED_ORGS_STORAGE_KEY = "shared.selectedOrganizations"
 
@@ -14,13 +21,20 @@ function normalizeToNumberIds(parsed: unknown): number[] {
 type CubeVisionUIContextValue = {
   selectedOrganizations: number[]
   setSelectedOrganizations: (ids: number[]) => void
+  activeCollectionId: string | null
+  setActiveCollectionId: (id: string | null) => void
+  activeCollection: CollectionRecord | null
 }
 
 const CubeVisionUIContext = createContext<CubeVisionUIContextValue | undefined>(undefined)
 
 export function CubeVisionUIProvider({ children }: { children: ReactNode }) {
+  const { isAuthenticated, isLoading } = useAuth()
   const [selectedOrganizations, setSelectedOrganizations] = useState<number[]>([])
   const [hasHydratedSelectedOrganizations, setHasHydratedSelectedOrganizations] = useState(false)
+  const [activeCollectionId, setActiveCollectionId] = useState<string | null>(null)
+  const [hasHydratedActiveCollection, setHasHydratedActiveCollection] = useState(false)
+  const [activeCollection, setActiveCollection] = useState<CollectionRecord | null>(null)
 
   useEffect(() => {
     if (typeof window === "undefined") return
@@ -35,6 +49,19 @@ export function CubeVisionUIProvider({ children }: { children: ReactNode }) {
       console.error("Failed to load selected organizations", error)
     } finally {
       setHasHydratedSelectedOrganizations(true)
+    }
+  }, [])
+
+  useEffect(() => {
+    if (typeof window === "undefined") return
+
+    try {
+      const stored = window.localStorage.getItem(CUBEVISION_ACTIVE_COLLECTION_STORAGE_KEY)
+      if (stored) {
+        setActiveCollectionId(stored)
+      }
+    } finally {
+      setHasHydratedActiveCollection(true)
     }
   }, [])
 
@@ -56,6 +83,49 @@ export function CubeVisionUIProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (typeof window === "undefined") return
+    if (!hasHydratedActiveCollection) return
+
+    if (activeCollectionId) {
+      window.localStorage.setItem(CUBEVISION_ACTIVE_COLLECTION_STORAGE_KEY, activeCollectionId)
+    } else {
+      window.localStorage.removeItem(CUBEVISION_ACTIVE_COLLECTION_STORAGE_KEY)
+    }
+  }, [activeCollectionId, hasHydratedActiveCollection])
+
+  useEffect(() => {
+    if (!hasHydratedActiveCollection) return
+    if (typeof window === "undefined") return
+    if (isLoading) return
+
+    if (!isAuthenticated || !activeCollectionId) {
+      setActiveCollection(null)
+      return
+    }
+
+    let cancelled = false
+
+    const loadActiveCollection = async () => {
+      try {
+        const collection = await getCubeVisionCollectionById(activeCollectionId)
+        if (!cancelled) {
+          setActiveCollection(collection)
+        }
+      } catch {
+        if (!cancelled) {
+          setActiveCollection(null)
+        }
+      }
+    }
+
+    void loadActiveCollection()
+
+    return () => {
+      cancelled = true
+    }
+  }, [activeCollectionId, hasHydratedActiveCollection, isAuthenticated, isLoading])
+
+  useEffect(() => {
+    if (typeof window === "undefined") return
 
     const handleStorageChange = (e: StorageEvent) => {
       if (e.key === SHARED_SELECTED_ORGS_STORAGE_KEY) {
@@ -66,6 +136,10 @@ export function CubeVisionUIProvider({ children }: { children: ReactNode }) {
         } catch (error) {
           console.error("Failed to parse storage change", error)
         }
+      }
+
+      if (e.key === CUBEVISION_ACTIVE_COLLECTION_STORAGE_KEY) {
+        setActiveCollectionId(e.newValue || null)
       }
     }
 
@@ -78,25 +152,47 @@ export function CubeVisionUIProvider({ children }: { children: ReactNode }) {
       }
     }
 
+    const handleCollectionsUpdated = () => {
+      if (!activeCollectionId) {
+        setActiveCollection(null)
+        return
+      }
+
+      void getCubeVisionCollectionById(activeCollectionId).then((collection) => {
+        setActiveCollection(collection)
+      }).catch(() => {
+        setActiveCollection(null)
+      })
+    }
+
     window.addEventListener("storage", handleStorageChange)
     window.addEventListener("organizations-selection-changed", handleCustomChange as EventListener)
+    window.addEventListener(CUBEVISION_COLLECTIONS_UPDATED_EVENT, handleCollectionsUpdated)
 
     return () => {
       window.removeEventListener("storage", handleStorageChange)
       window.removeEventListener("organizations-selection-changed", handleCustomChange as EventListener)
+      window.removeEventListener(CUBEVISION_COLLECTIONS_UPDATED_EVENT, handleCollectionsUpdated)
     }
-  }, [selectedOrganizations])
+  }, [selectedOrganizations, activeCollectionId])
 
   const handleSetSelectedOrganizations = useCallback((ids: number[]) => {
     setSelectedOrganizations(normalizeToNumberIds(ids))
+  }, [])
+
+  const handleSetActiveCollectionId = useCallback((id: string | null) => {
+    setActiveCollectionId(id)
   }, [])
 
   const value = useMemo(
     () => ({
       selectedOrganizations,
       setSelectedOrganizations: handleSetSelectedOrganizations,
+      activeCollectionId,
+      setActiveCollectionId: handleSetActiveCollectionId,
+      activeCollection,
     }),
-    [selectedOrganizations, handleSetSelectedOrganizations],
+    [selectedOrganizations, handleSetSelectedOrganizations, activeCollectionId, handleSetActiveCollectionId, activeCollection],
   )
 
   return <CubeVisionUIContext.Provider value={value}>{children}</CubeVisionUIContext.Provider>

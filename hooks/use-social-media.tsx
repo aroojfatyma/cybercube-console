@@ -7,6 +7,7 @@ import { useThreatHubUI } from "@/hooks/use-threat-hub-ui"
 import { useWorkspaceApiOptions } from "@/contexts/workspace-api-options"
 import { apiClient } from "@/lib/api-client"
 import { extractArrayData } from "@/lib/api-utils"
+import { fetchAllPaginatedApiData } from "@/lib/paginated-api"
 import { getOrgIdsToFetch, getNumericOrgId } from "@/lib/cubex-org-ids"
 import { getSafeDate, formatDate, normalizeStatus, normalizeSeverity } from "@/lib/finding-utils"
 import { normalizeReportedBy } from "@/app/cubex/(cubex-app)/workspace/utils/reported-by"
@@ -204,9 +205,8 @@ export function useSocialMedia(options?: WorkspaceFetchOptions) {
           ? `/social-media/brand-impersonation/organization/${numericOrgId}`
           : `/social-media/brand-impersonation`
         
-        const brandResponse = await apiClient.get<any[]>(
+        const brandResponse = await fetchAllPaginatedApiData<any>(
           brandEndpoint, 
-          undefined, 
           numericOrgId ? true : false // skipOrgId = true if org is in path
         )
         
@@ -215,9 +215,8 @@ export function useSocialMedia(options?: WorkspaceFetchOptions) {
           ? `/social-media/vvip-impersonation/organization/${numericOrgId}`
           : `/social-media/vvip-impersonation`
         
-        const vvipResponse = await apiClient.get<any[]>(
+        const vvipResponse = await fetchAllPaginatedApiData<any>(
           vvipEndpoint, 
-          undefined, 
           numericOrgId ? true : false // skipOrgId = true if org is in path
         )
         
@@ -225,7 +224,7 @@ export function useSocialMedia(options?: WorkspaceFetchOptions) {
         let brandFindings: any[] = []
         if (brandResponse.error) {
           // If org-specific endpoint fails, try the general endpoint
-          const fallbackResponse = await apiClient.get<any[]>("/social-media/brand-impersonation", undefined, false)
+          const fallbackResponse = await fetchAllPaginatedApiData<any>("/social-media/brand-impersonation", false)
           if (!fallbackResponse.error && fallbackResponse.data) {
             const allBrands = extractArrayData(fallbackResponse)
             // Filter by organization if possible - match by org_id hash
@@ -251,7 +250,7 @@ export function useSocialMedia(options?: WorkspaceFetchOptions) {
         let vvipFindings: any[] = []
         if (vvipResponse.error) {
           // If org-specific endpoint fails, try the general endpoint
-          const fallbackResponse = await apiClient.get<any[]>("/social-media/vvip-impersonation", undefined, false)
+          const fallbackResponse = await fetchAllPaginatedApiData<any>("/social-media/vvip-impersonation", false)
           if (!fallbackResponse.error && fallbackResponse.data) {
             const allVvips = extractArrayData(fallbackResponse)
             // Filter by organization if possible - match by org_id hash

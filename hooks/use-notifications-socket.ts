@@ -16,17 +16,28 @@ const DISCONNECT_REASON = {
   TRANSPORT_ERROR: "transport error",
 } as const
 
+const FALLBACK_REFRESH_INTERVAL_MS = 15000
+
 /**
  * Connects to drp-be Socket.IO /notifications namespace and shows a toast for each 'notify' event.
  * Handles connect, disconnect, reconnect, and all edge cases. Only runs in the browser when enabled.
  */
-export function useNotificationsSocket(enabled: boolean = true) {
+export function useNotificationsSocket(
+  enabled: boolean = true,
+  options?: {
+    refreshInbox?: () => Promise<void>
+    pollIntervalMs?: number
+  }
+) {
   const socketRef = useRef<ReturnType<typeof import("socket.io-client").io> | null>(null)
   const isMountedRef = useRef(true)
   const reconnectingToastShownRef = useRef(false)
   const hasConnectedOnceRef = useRef(false)
+  const refreshInFlightRef = useRef(false)
 
   const dispatch = useDispatch()
+  const refreshInbox = options?.refreshInbox
+  const pollIntervalMs = options?.pollIntervalMs ?? FALLBACK_REFRESH_INTERVAL_MS
 
   const showToast = useCallback(
     (payload: NotifyPayload) => {
@@ -46,6 +57,18 @@ export function useNotificationsSocket(enabled: boolean = true) {
     },
     [dispatch]
   )
+
+  const safeRefreshInbox = useCallback(async () => {
+    if (!refreshInbox || refreshInFlightRef.current) return
+    refreshInFlightRef.current = true
+    try {
+      await refreshInbox()
+    } catch {
+      // Ignore refresh failures here; the socket connection itself has its own error handling.
+    } finally {
+      refreshInFlightRef.current = false
+    }
+  }, [refreshInbox])
 
   useEffect(() => {
     isMountedRef.current = true
@@ -73,11 +96,11 @@ export function useNotificationsSocket(enabled: boolean = true) {
 
       const socket = io(url, {
         path: "/socket.io",
-        transports: ["websocket"],
         reconnection: true,
         reconnectionAttempts: 5,
         reconnectionDelay: 1000,
         reconnectionDelayMax: 5000,
+        upgrade: true,
       })
 
       socket.on("connect", () => {
@@ -86,6 +109,7 @@ export function useNotificationsSocket(enabled: boolean = true) {
         if (process.env.NODE_ENV === "development") {
           console.debug("[notifications-socket] connected")
         }
+        void safeRefreshInbox()
       })
 
       socket.on("disconnect", (reason: string) => {
@@ -118,6 +142,7 @@ export function useNotificationsSocket(enabled: boolean = true) {
         if (process.env.NODE_ENV === "development") {
           console.debug("[notifications-socket] reconnected")
         }
+        void safeRefreshInbox()
         safeToast(() => toast.success("Notifications reconnected"))
       })
 
@@ -150,6 +175,7 @@ export function useNotificationsSocket(enabled: boolean = true) {
       socket.on("notify", (payload: NotifyPayload) => {
         if (cancelled) return
         showToast(payload)
+        void safeRefreshInbox()
       })
 
       socket.on("connect_error", (err: Error) => {
@@ -162,15 +188,37 @@ export function useNotificationsSocket(enabled: boolean = true) {
       socketRef.current = socket
     })
 
+    const handleVisibilityRefresh = () => {
+      if (document.visibilityState === "visible") {
+        void safeRefreshInbox()
+      }
+    }
+
+    const handleWindowFocus = () => {
+      void safeRefreshInbox()
+    }
+
+    document.addEventListener("visibilitychange", handleVisibilityRefresh)
+    window.addEventListener("focus", handleWindowFocus)
+
+    const intervalId = window.setInterval(() => {
+      if (document.visibilityState === "visible") {
+        void safeRefreshInbox()
+      }
+    }, pollIntervalMs)
+
     return () => {
       cancelled = true
+      document.removeEventListener("visibilitychange", handleVisibilityRefresh)
+      window.removeEventListener("focus", handleWindowFocus)
+      window.clearInterval(intervalId)
       if (socketRef.current) {
         socketRef.current.removeAllListeners()
         socketRef.current.disconnect()
         socketRef.current = null
       }
     }
-  }, [enabled, showToast])
+  }, [enabled, pollIntervalMs, safeRefreshInbox, showToast])
 
   return { connected: !!socketRef.current }
 }

@@ -15,6 +15,7 @@ import { RouteTitleManager } from "@/components/route-title-manager"
 import { Toaster as SonnerToaster } from "@/components/ui/sonner"
 import { Toaster as RadixToaster } from "@/components/ui/toaster"
 import "./globals.css"
+import "./cubeintel/components/threat-landscape/threat-landscape-dashboard.css"
 
 const geist = Geist({
   subsets: ["latin"],

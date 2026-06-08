@@ -22,6 +22,7 @@ export type SocialMediaDetailedReportData = {
     label: string
     count: number
     faviconDomain?: string
+    faviconUrl?: string
   }>
   typeDistribution: { brand: number; fakeAds: number }
   severity: { critical: number; high: number; medium: number; low: number }
@@ -45,11 +46,16 @@ function escapeHtml(text: string): string {
 
 const COVER_DOTS = Array.from({ length: 64 }, () => '<div class="cover-dot"></div>').join("")
 
-function faviconImg(domain: string | undefined): string {
-  if (!domain) {
+function faviconImg(domain: string | undefined, url?: string): string {
+  const src = typeof url === "string" && url.trim().length > 0
+    ? url.trim()
+    : domain
+      ? `https://www.google.com/s2/favicons?domain=${encodeURIComponent(domain)}&sz=32`
+      : ""
+
+  if (!src) {
     return `<div class="favicon-placeholder" aria-hidden="true"></div>`
   }
-  const src = `https://www.google.com/s2/favicons?domain=${encodeURIComponent(domain)}&sz=32`
   return `<img src="${src}" alt="" class="favicon-img" />`
 }
 
@@ -149,7 +155,7 @@ function buildSocialMediaDetailedSlices(
       ? platformRows
           .map((row) => {
             const wp = maxBar > 0 ? (row.count / maxBar) * 100 : 0
-            const fav = faviconImg(row.faviconDomain)
+            const fav = faviconImg(row.faviconDomain, row.faviconUrl)
             return `
         <div class="bar-row">
           <div class="bar-label">${fav}<span>${escapeHtml(row.label)}</span></div>
@@ -188,7 +194,7 @@ function buildSocialMediaDetailedSlices(
           .join("")
       : `<tr><td colspan="5" class="empty-table">${isAr ? "لا توجد حوادث في النطاق." : "No incidents in range."}</td></tr>`
 
-  const coverLogoClass = isAr ? "cover-logo cover-logo-rtl" : "cover-logo"
+  const coverLogoWrapClass = isAr ? "cover-logo-wrap cover-logo-wrap-rtl" : "cover-logo-wrap"
   const decoClass = isAr ? "cover-decorations cover-decorations-rtl" : "cover-decorations"
 
   /** Full-bleed CSS page; Puppeteer’s own margins define the printable box. */
@@ -245,8 +251,17 @@ function buildSocialMediaDetailedSlices(
       justify-content: center;
       padding: 40px;
     }
-    .cover-logo { position: absolute; top: 40px; left: 40px; width: 200px; height: auto; }
-    .cover-logo-rtl { left: auto; right: 40px; }
+    /* Wrap: Chromium PDF often skips background on <img> — navy block must be a real element */
+    .cover-logo-wrap {
+      position: absolute; top: 40px; left: 40px; z-index: 11;
+      padding: 11px 15px;
+      background: linear-gradient(135deg, #160f39 0%, #2d2159 100%);
+      border-radius: 11px; line-height: 0;
+      -webkit-print-color-adjust: exact;
+      print-color-adjust: exact;
+    }
+    .cover-logo-wrap-rtl { left: auto; right: 40px; }
+    .cover-logo-wrap img { width: 200px; height: auto; display: block; vertical-align: top; }
     .cover-decorations { position: absolute; top: 0; right: 0; width: 70%; height: 100%; pointer-events: none; }
     .cover-decorations-rtl { right: auto; left: 0; transform: scaleX(-1); }
     .cover-shape { position: absolute; }
@@ -400,7 +415,7 @@ function buildSocialMediaDetailedSlices(
 
   const cover = `
   <div class="cover-page sheet">
-    <img src="${logoDataUri}" alt="CyberCube" class="${coverLogoClass}" />
+    <div class="${coverLogoWrapClass}"><img src="${logoDataUri}" alt="CyberCube" /></div>
     <div class="${decoClass}">
       <div class="cover-shape cover-shape-1"></div>
       <div class="cover-shape cover-shape-2"></div>
