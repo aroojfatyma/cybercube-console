@@ -25,8 +25,16 @@ import { useAuth } from "@/contexts/auth-context"
 import { usePermissions } from "@/hooks/use-permissions"
 import { useSubscriptionModuleAccess, isModuleAllowed, hasPlatformAccess } from "@/hooks/use-subscription-module-access"
 
+type SidebarUser = {
+  first_name?: string
+  last_name?: string
+  username?: string
+  email?: string
+  role?: string
+}
+
 // Utility function to calculate user initials
-function getUserInitials(user: any | null): string {
+function getUserInitials(user: SidebarUser | null): string {
   if (!user) return "U"
   
   // Try first_name and last_name first (may exist in stored user data even if not in type)
@@ -79,7 +87,7 @@ const navGroups = [
   {
     title: "Settings",
     items: [
-      { icon: KeyRound, label: "API Keys", href: "/cubeintel/api-keys", productOnly: true },
+      { icon: KeyRound, label: "API Keys", href: "/global-settings/integrations?integration=taxii", productOnly: true },
       { icon: Plug, label: "Integrations", href: "/cubeintel/integrations", moduleKey: "integrations" },
     ],
   },
@@ -96,8 +104,8 @@ export function CubeIntelSidebar() {
   const userInitials = useMemo(() => getUserInitials(user), [user])
   const userDisplayName = useMemo(() => {
     if (!user) return "User"
-    const firstName = (user as any).first_name
-    const lastName = (user as any).last_name
+    const firstName = user.first_name
+    const lastName = user.last_name
     
     if (firstName && lastName) {
       return `${firstName} ${lastName}`
