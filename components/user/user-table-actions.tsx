@@ -13,6 +13,8 @@ import { Loader2, MoreVertical, Pencil } from "lucide-react"
 type UserTableActionsProps = {
   user: UserDisplayFields & { id?: number | string; status?: string }
   canManageUsers: boolean
+  canEditUsers?: boolean
+  canToggleDisable?: boolean
   isDeactivated: boolean
   onView: () => void
   onEdit: () => void
@@ -25,6 +27,8 @@ type UserTableActionsProps = {
 export function UserTableActions({
   user,
   canManageUsers,
+  canEditUsers,
+  canToggleDisable,
   isDeactivated,
   onView,
   onEdit,
@@ -35,8 +39,10 @@ export function UserTableActions({
 }: UserTableActionsProps) {
   const userLabel = getUserDisplayName(user)
   const userId = user.id != null ? Number(user.id) : NaN
-  const canToggleStatus = canManageUsers && !Number.isNaN(userId) && userId > 0
-  const hasMenuItems = canManageUsers || showResendInvite
+  const canEdit = canEditUsers ?? canManageUsers
+  const canDisable =
+    (canToggleDisable ?? canManageUsers) && !Number.isNaN(userId) && userId > 0
+  const hasMenuItems = canEdit || showResendInvite || canDisable
 
   return (
     <div className="flex items-center justify-center gap-0.5">
@@ -64,7 +70,7 @@ export function UserTableActions({
             </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end" className="min-w-[9.5rem]">
-            {canManageUsers ? (
+            {canEdit ? (
               <DropdownMenuItem onClick={onEdit}>
                 <Pencil className="h-4 w-4" />
                 Edit
@@ -82,7 +88,7 @@ export function UserTableActions({
                 )}
               </DropdownMenuItem>
             ) : null}
-            {canToggleStatus ? (
+            {canDisable ? (
               <DropdownMenuItem variant="destructive" onClick={onToggleDisable}>
                 {isDeactivated ? "Enable" : "Disable"}
               </DropdownMenuItem>

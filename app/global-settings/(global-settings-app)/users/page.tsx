@@ -1113,17 +1113,103 @@ export default function GlobalUsersPage() {
     }
   }, [])
 
+  const getUserStatusLower = (user?: User | null) => (user?.status || "").toLowerCase()
+  const isDeactivatedUser = (user?: User | null) => ["deactivated", "disabled", "inactive"].includes(getUserStatusLower(user))
+
+  const canManageUserRow = useCallback(
+    (user: User) => {
+      if (user.id == null || Number.isNaN(Number(user.id)) || Number(user.id) <= 0) {
+        return false
+      }
+      const userTypeLower = String(user.userType ?? user.type ?? "").toLowerCase()
+      const isInternalTarget = userTypeLower.includes("internal")
+      if (isInternalActor) {
+        if (isInternalTarget) {
+          const canManageInternal =
+            hasInternalPermission("assign_modify_roles") ||
+            hasInternalPermission("disable_deactivate_users") ||
+            hasInternalPermission("delete_users") ||
+            hasInternalPermission("invite_users")
+          if (!canManageInternal) return false
+          if (isInternalSuperAdminUser(user) && !hasInternalPermission("manage_super_admin_accounts")) {
+            return false
+          }
+          return true
+        }
+        return hasInternalPermission("manage_client_users")
+      }
+      return (
+        hasClientPermission("assign_modify_roles") ||
+        hasClientPermission("disable_deactivate_users") ||
+        hasClientPermission("invite_users") ||
+        hasClientPermission("configure_custom_view_only_access")
+      )
+    },
+    [hasClientPermission, hasInternalPermission, isInternalActor],
+  )
+
+  const canEditUserRow = useCallback(
+    (user: User) => {
+      if (user.id == null || Number.isNaN(Number(user.id)) || Number(user.id) <= 0) {
+        return false
+      }
+      const userTypeLower = String(user.userType ?? user.type ?? "").toLowerCase()
+      const isInternalTarget = userTypeLower.includes("internal")
+      if (isInternalActor) {
+        if (isInternalTarget) {
+          if (!hasInternalPermission("assign_modify_roles")) return false
+          if (isInternalSuperAdminUser(user) && !hasInternalPermission("manage_super_admin_accounts")) {
+            return false
+          }
+          return true
+        }
+        return hasInternalPermission("manage_client_users")
+      }
+      return (
+        hasClientPermission("assign_modify_roles") ||
+        hasClientPermission("configure_custom_view_only_access")
+      )
+    },
+    [hasClientPermission, hasInternalPermission, isInternalActor],
+  )
+
+  const canDisableUserRow = useCallback(
+    (user: User) => {
+      if (user.id == null || Number.isNaN(Number(user.id)) || Number(user.id) <= 0) {
+        return false
+      }
+      const userTypeLower = String(user.userType ?? user.type ?? "").toLowerCase()
+      const isInternalTarget = userTypeLower.includes("internal")
+      if (isInternalActor) {
+        if (isInternalTarget) {
+          if (!hasInternalPermission("disable_deactivate_users")) return false
+          if (isInternalSuperAdminUser(user) && !hasInternalPermission("manage_super_admin_accounts")) {
+            return false
+          }
+          return true
+        }
+        return hasInternalPermission("disable_deactivate_users")
+      }
+      return hasClientPermission("disable_deactivate_users")
+    },
+    [hasClientPermission, hasInternalPermission, isInternalActor],
+  )
+
   const openDeleteUserModal = (user: User) => {
     setUserToDelete(user)
     setDeleteUserModalOpen(true)
     setDeleteUserError(null)
   }
 
-  const openDisableUserModal = (user: User) => {
+  const openDisableUserModal = useCallback((user: User) => {
+    if (!canDisableUserRow(user)) {
+      toast.error("You do not have permission to disable or enable users")
+      return
+    }
     setUserToDisable(user)
     setDisableUserModalOpen(true)
     setDisableUserError(null)
-  }
+  }, [canDisableUserRow])
 
   const confirmDeleteUser = async () => {
     const rawId = userToDelete?.id
@@ -1171,6 +1257,10 @@ export default function GlobalUsersPage() {
   const confirmDisableUser = async () => {
     const rawId = userToDisable?.id
     if (!userToDisable || rawId == null) return
+    if (!canDisableUserRow(userToDisable)) {
+      toast.error("You do not have permission to disable or enable users")
+      return
+    }
     if (isInternalSuperAdminUser(userToDisable) && !canManageSuperAdminAccounts) {
       toast.error("You do not have permission to manage Super Admin accounts")
       return
@@ -1207,41 +1297,6 @@ export default function GlobalUsersPage() {
       setIsDisablingUser(false)
     }
   }
-
-  const getUserStatusLower = (user?: User | null) => (user?.status || "").toLowerCase()
-  const isDeactivatedUser = (user?: User | null) => ["deactivated", "disabled", "inactive"].includes(getUserStatusLower(user))
-
-  const canManageUserRow = useCallback(
-    (user: User) => {
-      if (user.id == null || Number.isNaN(Number(user.id)) || Number(user.id) <= 0) {
-        return false
-      }
-      const userTypeLower = String(user.userType ?? user.type ?? "").toLowerCase()
-      const isInternalTarget = userTypeLower.includes("internal")
-      if (isInternalActor) {
-        if (isInternalTarget) {
-          const canManageInternal =
-            hasInternalPermission("assign_modify_roles") ||
-            hasInternalPermission("disable_deactivate_users") ||
-            hasInternalPermission("delete_users") ||
-            hasInternalPermission("invite_users")
-          if (!canManageInternal) return false
-          if (isInternalSuperAdminUser(user) && !hasInternalPermission("manage_super_admin_accounts")) {
-            return false
-          }
-          return true
-        }
-        return hasInternalPermission("manage_client_users")
-      }
-      return (
-        hasClientPermission("assign_modify_roles") ||
-        hasClientPermission("disable_deactivate_users") ||
-        hasClientPermission("invite_users") ||
-        hasClientPermission("configure_custom_view_only_access")
-      )
-    },
-    [hasClientPermission, hasInternalPermission, isInternalActor],
-  )
 
   const resendInvitationFallback = useCallback(
     async (user: User, frontendBaseUrl?: string) => {
@@ -1391,11 +1446,15 @@ export default function GlobalUsersPage() {
     (user: User) => {
       const menu = getUserRowMenuState(user)
       const canManage = canManageUserRow(user)
+      const canEdit = canEditUserRow(user)
+      const canDisable = canDisableUserRow(user)
       const userId = Number(user.id)
       return (
         <UserTableActions
           user={user}
           canManageUsers={canManage}
+          canEditUsers={canEdit}
+          canToggleDisable={canDisable && menu.showDisable}
           isDeactivated={isDeactivatedUser(user)}
           onView={() => openViewUserModal(user)}
           onEdit={() => openEditUser(user)}
@@ -1407,6 +1466,8 @@ export default function GlobalUsersPage() {
       )
     },
     [
+      canDisableUserRow,
+      canEditUserRow,
       canManageUserRow,
       isDeactivatedUser,
       openDisableUserModal,
