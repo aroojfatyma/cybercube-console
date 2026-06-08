@@ -266,6 +266,29 @@ export function sanitizeClientPermissionOverrides(
   return sanitized
 }
 
+export function isClientPermissionGranted(
+  permissionKey: string,
+  displayRole: string,
+  overrides: ClientPermissionOverrides,
+): boolean {
+  const roleKey = displayRoleToClientRbacKey(displayRole)
+  const def = permissionByKey.get(permissionKey)
+  if (!def) return false
+  const defaultForRole = def[roleColumn(roleKey)]
+  if (defaultForRole === 'yes') return true
+  if (defaultForRole === 'no') return false
+  return Boolean(overrides[permissionKey])
+}
+
+export function resolveGrantedClientPermissionKeys(
+  displayRole: string,
+  overrides: ClientPermissionOverrides,
+): string[] {
+  return CLIENT_RBAC_PERMISSIONS.filter((p) => isClientPermissionGranted(p.key, displayRole, overrides)).map(
+    (p) => p.key,
+  )
+}
+
 export function summarizeClientPermissionStats(
   displayRole: string,
   overrides: ClientPermissionOverrides,
