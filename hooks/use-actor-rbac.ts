@@ -9,39 +9,35 @@ export function useActorRbac() {
   const { profile, isLoading, isInternalUser, isClientUser, refetch } = useCurrentUserProfile()
 
   const internalPermissions = useMemo(() => {
-    if (!isInternalUser) return new Set<string>()
-    if (profile && Array.isArray(profile.internalPermissions)) {
-      return new Set(profile.internalPermissions)
-    }
+    if (!isInternalUser || !profile) return new Set<string>()
     return new Set(
       resolveInternalGrantedPermissionKeys(
-        profile?.roleInternal ?? null,
-        profile?.internalPermissionOverrides,
+        profile.roleInternal ?? profile.role ?? null,
+        profile.internalPermissionOverrides,
       ),
     )
   }, [
     isInternalUser,
+    profile,
+    profile?.role,
     profile?.roleInternal,
     profile?.internalPermissionOverrides,
-    profile?.internalPermissions,
   ])
 
   const clientPermissions = useMemo(() => {
-    if (!isClientUser) return new Set<string>()
-    if (profile && Array.isArray(profile.clientPermissions)) {
-      return new Set(profile.clientPermissions)
-    }
+    if (!isClientUser || !profile) return new Set<string>()
     return new Set(
       resolveClientGrantedPermissionKeys(
-        profile?.roleClient ?? null,
-        profile?.clientPermissionOverrides,
+        profile.roleClient ?? profile.role ?? null,
+        profile.clientPermissionOverrides,
       ),
     )
   }, [
     isClientUser,
+    profile,
+    profile?.role,
     profile?.roleClient,
     profile?.clientPermissionOverrides,
-    profile?.clientPermissions,
   ])
 
   const hasInternalPermission = (key: string) =>

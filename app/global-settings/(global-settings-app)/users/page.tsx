@@ -1255,13 +1255,8 @@ export default function GlobalUsersPage() {
   const canDisableUserRow = useCallback(
     (user: User) => {
       if (!isValidUserRow(user) || !passesUserRowSuperAdminGuard(user)) return false
-      const userTypeLower = String(user.userType ?? user.type ?? "").toLowerCase()
-      const isInternalTarget = userTypeLower.includes("internal")
       if (isInternalActor) {
-        if (isInternalTarget) {
-          return hasInternalPermission("disable_deactivate_users")
-        }
-        return hasInternalPermission("manage_client_users")
+        return hasInternalPermission("disable_deactivate_users")
       }
       return hasClientPermission("disable_deactivate_users")
     },
