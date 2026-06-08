@@ -37,7 +37,9 @@ export function useSettingsRbac() {
           "access_all_client_organizations",
           "manage_client_organizations",
           "create_organization",
-        ) || isClientUser,
+        ) ||
+        client("access_all_products_subscription") ||
+        client("access_specific_modules"),
       canSeeSubscriptions: internal("view_subscriptions") || client("view_subscription_usage_credits"),
       canSeeUsers:
         internalAny(

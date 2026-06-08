@@ -364,6 +364,72 @@ export function getPermissionDefault(
   return def[roleColumn(roleKey)]
 }
 
+export function apiRoleToInternalRbacKey(
+  roleInternal: string | null | undefined,
+): InternalRbacRoleKey | null {
+  if (!roleInternal) return null
+  const normalized = roleInternal.toLowerCase()
+  if (normalized === 'internal_super_admin') return 'super_admin'
+  if (normalized === 'internal_trainee') return 'analyst'
+  if (normalized === 'internal_security_analyst') return 'admin_analyst'
+  return null
+}
+
+/** When roleInternal is missing, infer from stored overrides. */
+export function inferInternalRoleFromOverrides(
+  overrides: InternalPermissionOverrides | null | undefined,
+): InternalRbacRoleKey | null {
+  if (!overrides || typeof overrides !== 'object') return null
+  for (const perm of INTERNAL_RBAC_PERMISSIONS) {
+    if (!Object.prototype.hasOwnProperty.call(overrides, perm.key)) continue
+    if (perm.analyst === 'no' && perm.adminAnalyst === 'optional') {
+      return 'admin_analyst'
+    }
+  }
+  for (const perm of INTERNAL_RBAC_PERMISSIONS) {
+    if (!Object.prototype.hasOwnProperty.call(overrides, perm.key)) continue
+    if (perm.adminAnalyst === 'yes' && perm.analyst === 'optional') {
+      return 'analyst'
+    }
+  }
+  if (Object.keys(overrides).length > 0) return 'admin_analyst'
+  return null
+}
+
+export function resolveEffectiveInternalRoleKey(
+  roleInternal: string | null | undefined,
+  overrides: InternalPermissionOverrides | null | undefined,
+): InternalRbacRoleKey | null {
+  return apiRoleToInternalRbacKey(roleInternal) ?? inferInternalRoleFromOverrides(overrides)
+}
+
+export function isInternalPermissionGranted(
+  roleInternal: string | null | undefined,
+  permissionKey: string,
+  overrides: InternalPermissionOverrides | null | undefined,
+): boolean {
+  const roleKey = resolveEffectiveInternalRoleKey(roleInternal, overrides)
+  if (!roleKey) return false
+  if (roleKey === 'super_admin') return true
+
+  const defaultForRole = getPermissionDefault(permissionKey, roleKey)
+  if (!defaultForRole) return false
+  if (defaultForRole === 'yes') return true
+  if (defaultForRole === 'no') return false
+  return Boolean(overrides?.[permissionKey])
+}
+
+export function resolveInternalGrantedPermissionKeys(
+  roleInternal: string | null | undefined,
+  overrides: InternalPermissionOverrides | null | undefined,
+): string[] {
+  const roleKey = resolveEffectiveInternalRoleKey(roleInternal, overrides)
+  if (!roleKey) return []
+  return INTERNAL_RBAC_PERMISSIONS.filter((p) =>
+    isInternalPermissionGranted(roleInternal, p.key, overrides),
+  ).map((p) => p.key)
+}
+
 export function getPermissionsByCategory(category: InternalRbacCategory): InternalPermissionDefinition[] {
   return INTERNAL_RBAC_PERMISSIONS.filter((p) => p.category === category)
 }

@@ -1,4 +1,6 @@
 import { API_CONFIG } from "@/lib/api-config"
+import { resolveClientGrantedPermissionKeys } from "@/lib/client-rbac-matrix"
+import { resolveInternalGrantedPermissionKeys } from "@/lib/internal-rbac-matrix"
 import {
   clientCanAccessPlatform,
   isClientPlatformActionAllowed,
@@ -25,14 +27,42 @@ export async function fetchActorProfileFromRequest(
     })
     if (!res.ok) return null
     const data = (await res.json()) as Record<string, unknown>
+    const roleClient =
+      typeof data.roleClient === "string" ? data.roleClient : null
+    const clientPermissionOverrides =
+      data.clientPermissionOverrides &&
+      typeof data.clientPermissionOverrides === "object" &&
+      !Array.isArray(data.clientPermissionOverrides)
+        ? (data.clientPermissionOverrides as Record<string, boolean>)
+        : null
+    const roleInternal =
+      typeof data.roleInternal === "string" ? data.roleInternal : null
+    const internalPermissionOverrides =
+      data.internalPermissionOverrides &&
+      typeof data.internalPermissionOverrides === "object" &&
+      !Array.isArray(data.internalPermissionOverrides)
+        ? (data.internalPermissionOverrides as Record<string, boolean>)
+        : null
+    const resolvedInternal = resolveInternalGrantedPermissionKeys(
+      roleInternal,
+      internalPermissionOverrides,
+    )
+    const apiInternalPermissions = Array.isArray(data.internalPermissions)
+      ? (data.internalPermissions as string[])
+      : []
+    const resolvedClient = resolveClientGrantedPermissionKeys(
+      roleClient,
+      clientPermissionOverrides,
+    )
+    const apiClientPermissions = Array.isArray(data.clientPermissions)
+      ? (data.clientPermissions as string[])
+      : []
     return {
       userType: String(data.userType ?? "").toLowerCase(),
-      internalPermissions: Array.isArray(data.internalPermissions)
-        ? (data.internalPermissions as string[])
-        : [],
-      clientPermissions: Array.isArray(data.clientPermissions)
-        ? (data.clientPermissions as string[])
-        : [],
+      internalPermissions:
+        resolvedInternal.length > 0 ? resolvedInternal : apiInternalPermissions,
+      clientPermissions:
+        resolvedClient.length > 0 ? resolvedClient : apiClientPermissions,
     }
   } catch {
     return null
