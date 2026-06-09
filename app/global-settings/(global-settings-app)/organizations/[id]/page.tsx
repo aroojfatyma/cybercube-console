@@ -82,6 +82,7 @@ export default function OrganizationDetailPage({ params }: { params: Promise<{ i
   const urlParams = useParams()
   const { canEditOrganization, canManageEasmInitialScan, isClient: isClientUser } = usePermissions()
   const { canSeeOrganizations, isLoading: settingsRbacLoading } = useSettingsRbac()
+  const canConfigureInitialScan = canManageEasmInitialScan
   const { profile, isLoading: profileLoading } = useCurrentUserProfile()
   const { refetchOrganizations } = useOrganizations()
   const dispatch = useAppDispatch()
@@ -661,7 +662,7 @@ export default function OrganizationDetailPage({ params }: { params: Promise<{ i
             <CardContent className="space-y-4">
               <div className="space-y-2">
                 <Label htmlFor="scanFrequency">Frequency</Label>
-                {canEditOrganization ? (
+                {canConfigureInitialScan ? (
                   <Select value={scanFrequency} onValueChange={setScanFrequency}>
                     <SelectTrigger id="scanFrequency" className="w-full md:w-[300px]">
                       <SelectValue placeholder="Select frequency" />
@@ -680,7 +681,7 @@ export default function OrganizationDetailPage({ params }: { params: Promise<{ i
                   Set how often the initial scan should run for assets (domains, hostnames, certificates, IPs) for this organization.
                 </p>
               </div>
-              {canEditOrganization && (
+              {canConfigureInitialScan && (
               <div className="pt-4">
                 <Button
                   onClick={async () => {
@@ -959,7 +960,7 @@ export default function OrganizationDetailPage({ params }: { params: Promise<{ i
             <CardContent className="space-y-4">
               <div className="space-y-2">
                 <Label htmlFor="findingsScanFrequency">Frequency</Label>
-                {canEditOrganization ? (
+                {canConfigureInitialScan ? (
                   <Select value={findingsScanFrequency} onValueChange={setFindingsScanFrequency}>
                     <SelectTrigger id="findingsScanFrequency" className="w-full md:w-[300px]">
                       <SelectValue placeholder="Select frequency" />
@@ -978,7 +979,7 @@ export default function OrganizationDetailPage({ params }: { params: Promise<{ i
                   Set how often the initial scan should run for findings (issues) for this organization.
                 </p>
               </div>
-              {canEditOrganization && (
+              {canConfigureInitialScan && (
                 <div className="pt-4 flex flex-wrap items-center gap-3">
                   <div className="space-y-2">
                     <Label>Asset types</Label>
@@ -1194,7 +1195,7 @@ export default function OrganizationDetailPage({ params }: { params: Promise<{ i
             <CardContent className="space-y-4">
               <div className="space-y-2">
                 <Label htmlFor="ipCveScanFrequency">Frequency</Label>
-                {canEditOrganization ? (
+                {canConfigureInitialScan ? (
                   <Select value={ipCveScanFrequency} onValueChange={setIpCveScanFrequency}>
                     <SelectTrigger id="ipCveScanFrequency" className="w-full md:w-[300px]">
                       <SelectValue placeholder="Select frequency" />
@@ -1213,7 +1214,7 @@ export default function OrganizationDetailPage({ params }: { params: Promise<{ i
                   Starts a CVE offline job for every IP in cs_ip for this organization. Polls job status until completion (same as other initial scans).
                 </p>
               </div>
-              {canEditOrganization && (
+              {canConfigureInitialScan && (
                 <div className="pt-4">
                   <Button
                     onClick={async () => {
@@ -1337,7 +1338,7 @@ export default function OrganizationDetailPage({ params }: { params: Promise<{ i
             <CardContent className="space-y-4">
               <div className="space-y-2">
                 <Label htmlFor="portIssuesScanFrequency">Frequency</Label>
-                {canEditOrganization ? (
+                {canConfigureInitialScan ? (
                   <Select value={portIssuesScanFrequency} onValueChange={setPortIssuesScanFrequency}>
                     <SelectTrigger id="portIssuesScanFrequency" className="w-full md:w-[300px]">
                       <SelectValue placeholder="Select frequency" />
@@ -1356,7 +1357,7 @@ export default function OrganizationDetailPage({ params }: { params: Promise<{ i
                   Starts a passive port issues job for all organization IPs. Polls job status until completion (same as IP-CVE scan).
                 </p>
               </div>
-              {canEditOrganization && (
+              {canConfigureInitialScan && (
                 <div className="pt-4">
                   <Button
                     onClick={async () => {
