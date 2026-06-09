@@ -24,6 +24,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { useToast } from "@/components/ui/use-toast"
 import { CubeXLeaksTabs } from "@/components/cubex-leaks-tabs"
 import { useCurrentUserProfile } from "@/hooks/use-current-user-profile"
+import { useCubeXRbac } from "@/hooks/use-cubex-rbac"
 import { useOrganizations } from "@/hooks/use-organizations"
 import { useThreatHubUI } from "@/hooks/use-threat-hub-ui"
 import { getResolvedNumericOrgId } from "@/lib/cubex-org-ids"
@@ -76,6 +77,7 @@ export default function CardLeaksPage() {
   const { toast } = useToast()
   const { organizations } = useOrganizations()
   const { isInternalUser, isLoading: isProfileLoading } = useCurrentUserProfile()
+  const { canChangeLeakStatus } = useCubeXRbac()
   const { selectedOrganizations } = useThreatHubUI()
   const [records, setRecords] = useState<CardLeakRecord[]>([])
   const [stats, setStats] = useState<CardLeakStats | null>(null)
@@ -416,6 +418,7 @@ export default function CardLeaksPage() {
   }
 
   const handleStatusChange = async (recordId: string, status: CardLeakStatus) => {
+    if (!canChangeLeakStatus) return
     const previousRecords = [...records]
     const previousDetails = selectedRecordDetails
     setRecords((prev) => prev.map((record) => (record.id === recordId ? { ...record, status } : record)))
@@ -863,26 +866,30 @@ export default function CardLeaksPage() {
                       <TableCell>{record.country ?? "--"}</TableCell>
                       <TableCell>{record.hits}</TableCell>
                       <TableCell>
-                        <Select
-                          value={record.status}
-                          onValueChange={(value) => handleStatusChange(record.id, value as CardLeakStatus)}
-                          disabled={isUpdating}
-                        >
-                          <SelectTrigger className="h-8 w-36">
-                            <SelectValue>
-                              {isUpdating ? <Loader2 className="h-3 w-3 animate-spin" /> : record.status}
-                            </SelectValue>
-                          </SelectTrigger>
-                          <SelectContent>
-                            {statusOptions
-                              .filter((status) => status !== "All Status")
-                              .map((status) => (
-                                <SelectItem key={status} value={status}>
-                                  {status}
-                                </SelectItem>
-                              ))}
-                          </SelectContent>
-                        </Select>
+                        {canChangeLeakStatus ? (
+                          <Select
+                            value={record.status}
+                            onValueChange={(value) => handleStatusChange(record.id, value as CardLeakStatus)}
+                            disabled={isUpdating}
+                          >
+                            <SelectTrigger className="h-8 w-36">
+                              <SelectValue>
+                                {isUpdating ? <Loader2 className="h-3 w-3 animate-spin" /> : record.status}
+                              </SelectValue>
+                            </SelectTrigger>
+                            <SelectContent>
+                              {statusOptions
+                                .filter((status) => status !== "All Status")
+                                .map((status) => (
+                                  <SelectItem key={status} value={status}>
+                                    {status}
+                                  </SelectItem>
+                                ))}
+                            </SelectContent>
+                          </Select>
+                        ) : (
+                          <span className="text-sm">{record.status}</span>
+                        )}
                       </TableCell>
                       <TableCell className="text-right">
                         <Button
@@ -1099,24 +1106,28 @@ export default function CardLeaksPage() {
                   ))}
                   <div className="rounded-lg border border-border/70 bg-muted/10 p-3">
                     <p className="text-[11px] uppercase tracking-wide text-muted-foreground">Status</p>
-                    <Select
-                      value={selectedRecord.status}
-                      onValueChange={(value) => handleStatusChange(selectedRecord.id, value as CardLeakStatus)}
-                      disabled={updatingStatusIds[selectedRecord.id]}
-                    >
-                      <SelectTrigger className="mt-2 h-8 w-full">
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {statusOptions
-                          .filter((status) => status !== "All Status")
-                          .map((status) => (
-                            <SelectItem key={status} value={status}>
-                              {status}
-                            </SelectItem>
-                          ))}
-                      </SelectContent>
-                    </Select>
+                    {canChangeLeakStatus ? (
+                      <Select
+                        value={selectedRecord.status}
+                        onValueChange={(value) => handleStatusChange(selectedRecord.id, value as CardLeakStatus)}
+                        disabled={updatingStatusIds[selectedRecord.id]}
+                      >
+                        <SelectTrigger className="mt-2 h-8 w-full">
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {statusOptions
+                            .filter((status) => status !== "All Status")
+                            .map((status) => (
+                              <SelectItem key={status} value={status}>
+                                {status}
+                              </SelectItem>
+                            ))}
+                        </SelectContent>
+                      </Select>
+                    ) : (
+                      <p className="mt-2 text-sm text-foreground">{selectedRecord.status}</p>
+                    )}
                   </div>
                 </div>
               </div>

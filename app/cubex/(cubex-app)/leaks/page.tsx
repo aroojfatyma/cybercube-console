@@ -150,7 +150,7 @@ export default function LeaksPage() {
   const { selectedOrganizations } = useThreatHubUI()
   const { organizations } = useOrganizations()
   const { isInternalUser, isLoading: isProfileLoading } = useCurrentUserProfile()
-  const { canRescanLeaks } = useCubeXRbac()
+  const { canRescanLeaks, canChangeLeakStatus } = useCubeXRbac()
   const useAllOrgReadMode = selectedOrganizations.length === 0 && isInternalUser
 
   // When none selected (header "All organizations"): fetch all orgs. Otherwise use selected.
@@ -525,6 +525,7 @@ export default function LeaksPage() {
   }
 
   const handleStatusChange = async (id: InfostealerLog["id"], newStatus: InfostealerLog["status"]) => {
+    if (!canChangeLeakStatus) return
     const previousLogs = [...logs]
     const previousGroups = [...groups]
     const previousGroupHistories = groupHistories
@@ -646,6 +647,7 @@ export default function LeaksPage() {
   }, [expandedGroups, fetchGroupHistory, groupHistories])
 
   const handleGroupStatusChange = useCallback(async (identifier: string, newStatus: InfostealerLog["status"]) => {
+    if (!canChangeLeakStatus) return
     const previousGroups = [...groups]
     const previousGroupHistories = groupHistories
     const previousSelectedLog = selectedLog
@@ -695,10 +697,10 @@ export default function LeaksPage() {
     } finally {
       setUpdatingGroupIds((prev) => ({ ...prev, [identifier]: false }))
     }
-  }, [fetchGroups, fetchSummary, groupHistories, groups, orgsToFetch, selectedCategory, selectedLog, toast, useAllOrgReadMode])
+  }, [canChangeLeakStatus, fetchGroups, fetchSummary, groupHistories, groups, orgsToFetch, selectedCategory, selectedLog, toast, useAllOrgReadMode])
 
   const handleBulkStatusChange = useCallback(async () => {
-    if (!bulkStatus || selectedRows.length === 0) {
+    if (!canChangeLeakStatus || !bulkStatus || selectedRows.length === 0) {
       return
     }
 
@@ -882,7 +884,7 @@ export default function LeaksPage() {
         return next
       })
     }
-  }, [bulkStatus, fetchGroups, fetchSummary, groupHistories, groups, logs, orgsToFetch, selectedCategory, selectedLog, selectedRows, toast, useAllOrgReadMode, viewMode])
+  }, [bulkStatus, canChangeLeakStatus, fetchGroups, fetchSummary, groupHistories, groups, logs, orgsToFetch, selectedCategory, selectedLog, selectedRows, toast, useAllOrgReadMode, viewMode])
 
   const togglePasswordVisibility = (log: InfostealerLog) => {
     if (!log.password) return
@@ -1964,7 +1966,7 @@ export default function LeaksPage() {
               </Button>
             </div>
           )}
-          {selectedRows.length > 0 && (
+          {canChangeLeakStatus && selectedRows.length > 0 && (
             <div className="mb-4 flex flex-wrap items-center gap-2 rounded-md border border-border/70 bg-muted/20 p-3">
               <span className="text-sm text-muted-foreground">
                 {selectedRows.length} {viewMode === "grouped" ? "group" : "row"}{selectedRows.length === 1 ? "" : "s"} selected
@@ -2144,26 +2146,30 @@ export default function LeaksPage() {
                               </div>
                             </TableCell>
                             <TableCell>
-                              <Select
-                                value={latest.status}
-                                onValueChange={(val) => handleGroupStatusChange(groupKey, val as InfostealerLog["status"])}
-                                disabled={updatingGroupIds[groupKey]}
-                              >
-                                <SelectTrigger className="h-8 w-[140px]">
-                                  <SelectValue>
-                                    {updatingGroupIds[groupKey] ? <Loader2 className="h-3 w-3 animate-spin" /> : latest.status}
-                                  </SelectValue>
-                                </SelectTrigger>
-                                <SelectContent>
-                                  {statusOptions
-                                    .filter((status) => status !== "All Status")
-                                    .map((status) => (
-                                      <SelectItem key={status} value={status}>
-                                        {status}
-                                      </SelectItem>
-                                    ))}
-                                </SelectContent>
-                              </Select>
+                              {canChangeLeakStatus ? (
+                                <Select
+                                  value={latest.status}
+                                  onValueChange={(val) => handleGroupStatusChange(groupKey, val as InfostealerLog["status"])}
+                                  disabled={updatingGroupIds[groupKey]}
+                                >
+                                  <SelectTrigger className="h-8 w-[140px]">
+                                    <SelectValue>
+                                      {updatingGroupIds[groupKey] ? <Loader2 className="h-3 w-3 animate-spin" /> : latest.status}
+                                    </SelectValue>
+                                  </SelectTrigger>
+                                  <SelectContent>
+                                    {statusOptions
+                                      .filter((status) => status !== "All Status")
+                                      .map((status) => (
+                                        <SelectItem key={status} value={status}>
+                                          {status}
+                                        </SelectItem>
+                                      ))}
+                                  </SelectContent>
+                                </Select>
+                              ) : (
+                                <span className="text-sm">{latest.status}</span>
+                              )}
                             </TableCell>
                             <TableCell className="text-right">
                               <Button
@@ -2273,26 +2279,30 @@ export default function LeaksPage() {
                                                   </div>
                                                 </TableCell>
                                                 <TableCell>
-                                                  <Select
-                                                    value={log.status}
-                                                    onValueChange={(val) => handleStatusChange(log.id, val as InfostealerLog["status"])}
-                                                    disabled={updatingStatusIds[logKey]}
-                                                  >
-                                                    <SelectTrigger className="h-8 w-[140px]">
-                                                      <SelectValue>
-                                                        {updatingStatusIds[logKey] ? <Loader2 className="h-3 w-3 animate-spin" /> : log.status}
-                                                      </SelectValue>
-                                                    </SelectTrigger>
-                                                    <SelectContent>
-                                                      {statusOptions
-                                                        .filter((status) => status !== "All Status")
-                                                        .map((status) => (
-                                                          <SelectItem key={status} value={status}>
-                                                            {status}
-                                                          </SelectItem>
-                                                        ))}
-                                                    </SelectContent>
-                                                  </Select>
+                                                  {canChangeLeakStatus ? (
+                                                    <Select
+                                                      value={log.status}
+                                                      onValueChange={(val) => handleStatusChange(log.id, val as InfostealerLog["status"])}
+                                                      disabled={updatingStatusIds[logKey]}
+                                                    >
+                                                      <SelectTrigger className="h-8 w-[140px]">
+                                                        <SelectValue>
+                                                          {updatingStatusIds[logKey] ? <Loader2 className="h-3 w-3 animate-spin" /> : log.status}
+                                                        </SelectValue>
+                                                      </SelectTrigger>
+                                                      <SelectContent>
+                                                        {statusOptions
+                                                          .filter((status) => status !== "All Status")
+                                                          .map((status) => (
+                                                            <SelectItem key={status} value={status}>
+                                                              {status}
+                                                            </SelectItem>
+                                                          ))}
+                                                      </SelectContent>
+                                                    </Select>
+                                                  ) : (
+                                                    <span className="text-sm">{log.status}</span>
+                                                  )}
                                                 </TableCell>
                                                 <TableCell>{formatLeakDisplayDate(log.date)}</TableCell>
                                                 <TableCell className="text-right">
@@ -2529,30 +2539,34 @@ export default function LeaksPage() {
                           </div>
                         </TableCell>
                         <TableCell>
-                          <Select
-                            value={log.status}
-                            onValueChange={(val) => handleStatusChange(log.id, val as InfostealerLog["status"])}
-                            disabled={updatingStatusIds[logKey]}
-                          >
-                            <SelectTrigger className="h-8 w-[140px]">
-                              <SelectValue>
-                                {updatingStatusIds[logKey] ? (
-                                  <Loader2 className="w-3 h-3 animate-spin" />
-                                ) : (
-                                  log.status
-                                )}
-                              </SelectValue>
-                            </SelectTrigger>
-                            <SelectContent>
-                              {statusOptions
-                                .filter((status) => status !== "All Status")
-                                .map((status) => (
-                                  <SelectItem key={status} value={status}>
-                                    {status}
-                                  </SelectItem>
-                                ))}
-                            </SelectContent>
-                          </Select>
+                          {canChangeLeakStatus ? (
+                            <Select
+                              value={log.status}
+                              onValueChange={(val) => handleStatusChange(log.id, val as InfostealerLog["status"])}
+                              disabled={updatingStatusIds[logKey]}
+                            >
+                              <SelectTrigger className="h-8 w-[140px]">
+                                <SelectValue>
+                                  {updatingStatusIds[logKey] ? (
+                                    <Loader2 className="w-3 h-3 animate-spin" />
+                                  ) : (
+                                    log.status
+                                  )}
+                                </SelectValue>
+                              </SelectTrigger>
+                              <SelectContent>
+                                {statusOptions
+                                  .filter((status) => status !== "All Status")
+                                  .map((status) => (
+                                    <SelectItem key={status} value={status}>
+                                      {status}
+                                    </SelectItem>
+                                  ))}
+                              </SelectContent>
+                            </Select>
+                          ) : (
+                            <span className="text-sm">{log.status}</span>
+                          )}
                         </TableCell>
                         <TableCell>{log.date}</TableCell>
                         <TableCell className="text-right">
@@ -2756,30 +2770,34 @@ export default function LeaksPage() {
 
               <div className="space-y-2">
                 <p className="text-sm font-semibold text-foreground">Status</p>
-                <Select
-                  value={selectedLog.status}
-                  onValueChange={(val) => handleStatusChange(selectedLog.id, val as InfostealerLog["status"])}
-                  disabled={selectedLogKey ? updatingStatusIds[selectedLogKey] : false}
-                >
-                  <SelectTrigger className="h-9 w-full">
-                    <SelectValue>
-                      {selectedLogKey && updatingStatusIds[selectedLogKey] ? (
-                        <Loader2 className="w-4 h-4 animate-spin" />
-                      ) : (
-                        selectedLog.status
-                      )}
-                    </SelectValue>
-                  </SelectTrigger>
-                  <SelectContent>
-                    {statusOptions
-                      .filter((status) => status !== "All Status")
-                      .map((status) => (
-                        <SelectItem key={status} value={status}>
-                          {status}
-                        </SelectItem>
-                      ))}
-                  </SelectContent>
-                </Select>
+                {canChangeLeakStatus ? (
+                  <Select
+                    value={selectedLog.status}
+                    onValueChange={(val) => handleStatusChange(selectedLog.id, val as InfostealerLog["status"])}
+                    disabled={selectedLogKey ? updatingStatusIds[selectedLogKey] : false}
+                  >
+                    <SelectTrigger className="h-9 w-full">
+                      <SelectValue>
+                        {selectedLogKey && updatingStatusIds[selectedLogKey] ? (
+                          <Loader2 className="w-4 h-4 animate-spin" />
+                        ) : (
+                          selectedLog.status
+                        )}
+                      </SelectValue>
+                    </SelectTrigger>
+                    <SelectContent>
+                      {statusOptions
+                        .filter((status) => status !== "All Status")
+                        .map((status) => (
+                          <SelectItem key={status} value={status}>
+                            {status}
+                          </SelectItem>
+                        ))}
+                    </SelectContent>
+                  </Select>
+                ) : (
+                  <p className="text-sm text-foreground">{selectedLog.status}</p>
+                )}
               </div>
             </div>
           </div>
