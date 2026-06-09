@@ -104,7 +104,7 @@ export default function VendorRiskPage() {
   const { selectedOrganizations: selectedOrgIds, hasHydratedSelectedOrganizations } = useCubeSightUI()
   const { organizations, selectedOrganization } = useOrganizations()
   const { isInternalUser, isClientUser } = useCurrentUserProfile()
-  const { can } = usePermissions()
+  const { canAddVendor, canApproveVendorRequests } = useCubeSightRbac()
 
   const { numericIds, isAllOrganizations, selectionUnresolved } = useMemo(
     () => buildCubeSightNumericOrgScope(selectedOrgIds, organizations),
