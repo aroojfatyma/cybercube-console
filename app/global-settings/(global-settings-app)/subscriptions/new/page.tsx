@@ -3,6 +3,8 @@
 import { useEffect } from "react"
 import { useRouter } from "next/navigation"
 import { usePermissions } from "@/hooks/use-permissions"
+import { useSettingsRbac } from "@/hooks/use-settings-rbac"
+import { Loader2 } from "lucide-react"
 import { useOrganizations } from "@/hooks/use-organizations"
 import { useAppDispatch } from "@/store/hooks"
 import { clearDashboardCache } from "@/store/slices/dashboardSlice"
@@ -18,14 +20,24 @@ export default function NewSubscriptionPage() {
   const router = useRouter()
   const { user } = useAuth()
   const { canCreateSubscription } = usePermissions()
+  const { isLoading: settingsRbacLoading } = useSettingsRbac()
   const { refetchOrganizations } = useOrganizations()
   const dispatch = useAppDispatch()
 
   useEffect(() => {
+    if (settingsRbacLoading) return
     if (!canCreateSubscription) {
       router.replace("/global-settings/subscriptions")
     }
-  }, [canCreateSubscription, router])
+  }, [canCreateSubscription, settingsRbacLoading, router])
+
+  if (settingsRbacLoading) {
+    return (
+      <div className="flex min-h-[40vh] items-center justify-center">
+        <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
+      </div>
+    )
+  }
 
   if (!canCreateSubscription) {
     return null
