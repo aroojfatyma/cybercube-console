@@ -1,11 +1,15 @@
 "use client"
 
 import { useMemo } from "react"
+import { useActorRbac } from "@/hooks/use-actor-rbac"
 import { usePlatformRbac } from "@/hooks/use-platform-rbac"
 
 /** CubeX (DRP) action flags from internal/client RBAC matrices + permission matrix. */
 export function useCubeXRbac() {
-  const { isLoading, isInternalUser, isClientUser, canAccessPlatform, can } = usePlatformRbac()
+  const { isInternalUser, isClientUser, isInternalTrainee, isLoading: actorLoading } =
+    useActorRbac()
+  const { isLoading: platformLoading, canAccessPlatform, can } = usePlatformRbac()
+  const isLoading = actorLoading || platformLoading
 
   return useMemo(() => {
     const canViewCubeX = canAccessPlatform("DRP")
@@ -30,8 +34,10 @@ export function useCubeXRbac() {
       canChangeFindingStatus: can("CubeX", "Workspace", "Change status/severity"),
       canDeleteFinding: can("CubeX", "Workspace", "Delete finding"),
       canViewLeaks: can("CubeX", "Leaks", "View leaks"),
-      canChangeLeakStatus: can("CubeX", "Leaks", "Change leak status"),
-      canRescanLeaks: can("CubeX", "Leaks", "Refresh / re-scan leaks"),
+      canChangeLeakStatus:
+        !isInternalTrainee && can("CubeX", "Leaks", "Change leak status"),
+      canRescanLeaks:
+        !isInternalTrainee && can("CubeX", "Leaks", "Refresh / re-scan leaks"),
       canViewOnDemandAnalysis: can("CubeX", "On-Demand Analysis", "View analysis"),
       canRequestOnDemandAnalysis: can("CubeX", "On-Demand Analysis", "Request new analysis"),
       canEditOnDemandAnalysis: can("CubeX", "On-Demand Analysis", "Edit analysis"),
@@ -45,5 +51,5 @@ export function useCubeXRbac() {
       canBulkSearchIncidents:
         isInternalUser && can("CubeX", "Threats Hub", "Bulk search"),
     }
-  }, [can, canAccessPlatform, isClientUser, isInternalUser, isLoading])
+  }, [can, canAccessPlatform, isClientUser, isInternalTrainee, isInternalUser, isLoading])
 }
