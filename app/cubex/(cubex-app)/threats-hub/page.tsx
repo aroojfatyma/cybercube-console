@@ -868,6 +868,7 @@ export default function ThreatsHubPage() {
     canDeleteIncident,
     canShowIncidentActionButton,
     canBulkSearchIncidents,
+    canCommentOnIncidents,
   } = useCubeXRbac()
   const { hasInternalPermission, hasClientPermission, isClientUser } = useActorRbac()
   const canEditPreAuthRules =
@@ -2201,7 +2202,7 @@ export default function ThreatsHubPage() {
   }, [targetCommentId, activeSidePanelTab, notes])
 
   const handlePostComment = async () => {
-    if (!newCommentText.trim() || !activeIncidentId) return
+    if (!canCommentOnIncidents || !newCommentText.trim() || !activeIncidentId) return
     setIsSendingNote(true)
     try {
       const response = await apiClient.post(
@@ -2240,6 +2241,7 @@ export default function ThreatsHubPage() {
   }
 
   const handleUpdateNote = async (noteId: number) => {
+    if (!canCommentOnIncidents) return
     if (!editNoteText.trim()) {
       toast({ title: "Error", description: "Note cannot be empty", variant: "destructive" })
       return
@@ -2277,6 +2279,7 @@ export default function ThreatsHubPage() {
   }
 
   const handleDeleteNote = async (noteId: number) => {
+    if (!canCommentOnIncidents) return
     if (!confirm("Are you sure you want to delete this note? This action cannot be undone.")) return
     setDeletingNoteId(noteId)
     try {
@@ -3815,23 +3818,25 @@ export default function ThreatsHubPage() {
                                     ? "Takedown Requested"
                                     : "Request Takedown"}
                               </Button>
-                              <Tooltip>
-                                <TooltipTrigger asChild>
-                                  <Button
-                                    variant="ghost"
-                                    size="sm"
-                                    onClick={(event) => {
-                                      event.stopPropagation()
-                                      openIncident(incident.id, "comments")
-                                    }}
-                                    className="gap-2"
-                                  >
-                                    <MessageSquare className="h-4 w-4" />
-                                    Add Comment
-                                  </Button>
-                                </TooltipTrigger>
-                                <TooltipContent side="top">Add comment</TooltipContent>
-                              </Tooltip>
+                              {canCommentOnIncidents && (
+                                <Tooltip>
+                                  <TooltipTrigger asChild>
+                                    <Button
+                                      variant="ghost"
+                                      size="sm"
+                                      onClick={(event) => {
+                                        event.stopPropagation()
+                                        openIncident(incident.id, "comments")
+                                      }}
+                                      className="gap-2"
+                                    >
+                                      <MessageSquare className="h-4 w-4" />
+                                      Add Comment
+                                    </Button>
+                                  </TooltipTrigger>
+                                  <TooltipContent side="top">Add comment</TooltipContent>
+                                </Tooltip>
+                              )}
                             </div>
                           </div>
 
@@ -4050,28 +4055,30 @@ export default function ThreatsHubPage() {
                                     : "Request Takedown"}
                               </Button>
                               <div className="inline-flex items-center overflow-hidden rounded-md border border-border/60 bg-muted/10">
+                                {canCommentOnIncidents && (
+                                  <Tooltip>
+                                    <TooltipTrigger asChild>
+                                      <Button
+                                        variant="ghost"
+                                        size="icon"
+                                        className="h-9 w-9 rounded-none"
+                                        onClick={(event) => {
+                                          event.stopPropagation()
+                                          openIncident(incident.id, "comments")
+                                        }}
+                                      >
+                                        <MessageSquare className="h-4 w-4" />
+                                      </Button>
+                                    </TooltipTrigger>
+                                    <TooltipContent side="top">Add comment</TooltipContent>
+                                  </Tooltip>
+                                )}
                                 <Tooltip>
                                   <TooltipTrigger asChild>
                                     <Button
                                       variant="ghost"
                                       size="icon"
-                                      className="h-9 w-9 rounded-none"
-                                      onClick={(event) => {
-                                        event.stopPropagation()
-                                        openIncident(incident.id, "comments")
-                                      }}
-                                    >
-                                      <MessageSquare className="h-4 w-4" />
-                                    </Button>
-                                  </TooltipTrigger>
-                                  <TooltipContent side="top">Add comment</TooltipContent>
-                                </Tooltip>
-                                <Tooltip>
-                                  <TooltipTrigger asChild>
-                                    <Button
-                                      variant="ghost"
-                                      size="icon"
-                                      className="h-9 w-9 rounded-none border-l border-border/60"
+                                      className={`h-9 w-9 rounded-none${canCommentOnIncidents ? " border-l border-border/60" : ""}`}
                                       onClick={(event) => {
                                         event.stopPropagation()
                                         openIncident(incident.id, "details")
@@ -4683,7 +4690,7 @@ export default function ThreatsHubPage() {
                                 )}
                               </div>
                             </div>
-                            {isCurrentUser && editingNoteId !== note.id && (
+                            {canCommentOnIncidents && isCurrentUser && editingNoteId !== note.id && (
                               <div className="flex shrink-0 items-center gap-1">
                                 <Button
                                   variant="ghost"
@@ -4714,64 +4721,72 @@ export default function ThreatsHubPage() {
                     })
                   ) : (
                     <div className="rounded-xl border border-dashed border-border bg-muted/20 py-6 text-center text-sm text-muted-foreground">
-                      No comments yet. Post an update below.
+                      {canCommentOnIncidents
+                        ? "No comments yet. Post an update below."
+                        : "No comments yet."}
                     </div>
                   )}
                   <div ref={commentsEndRef} />
                 </div>
 
-                <div className="rounded-xl border border-border bg-muted/20 p-3">
-                  <Textarea
-                    placeholder="Share an update, tag a teammate, or drop evidence..."
-                    rows={3}
-                    className="border-none bg-transparent p-0 focus-visible:ring-0 placeholder:text-muted-foreground/50"
-                    value={newCommentText}
-                    onChange={(e) => setNewCommentText(e.target.value)}
-                  />
-                  <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-                      <input
-                        type="file"
-                        id="threat-hub-comment-file"
-                        className="hidden"
-                        accept="image/*,.pdf,.doc,.docx"
-                        onChange={(e) => setCommentFile(e.target.files?.[0] ?? null)}
-                      />
+                {canCommentOnIncidents ? (
+                  <div className="rounded-xl border border-border bg-muted/20 p-3">
+                    <Textarea
+                      placeholder="Share an update, tag a teammate, or drop evidence..."
+                      rows={3}
+                      className="border-none bg-transparent p-0 focus-visible:ring-0 placeholder:text-muted-foreground/50"
+                      value={newCommentText}
+                      onChange={(e) => setNewCommentText(e.target.value)}
+                    />
+                    <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                        <input
+                          type="file"
+                          id="threat-hub-comment-file"
+                          className="hidden"
+                          accept="image/*,.pdf,.doc,.docx"
+                          onChange={(e) => setCommentFile(e.target.files?.[0] ?? null)}
+                        />
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          className="bg-transparent"
+                          onClick={() => document.getElementById("threat-hub-comment-file")?.click()}
+                        >
+                          <Paperclip className="mr-2 h-4 w-4" />
+                          Attach
+                        </Button>
+                        {commentFile && (
+                          <span className="truncate max-w-[180px]" title={commentFile.name}>
+                            {commentFile.name}
+                          </span>
+                        )}
+                        <span className="hidden sm:inline">Supports images, PDFs, or notes.</span>
+                      </div>
                       <Button
-                        variant="outline"
                         size="sm"
-                        className="bg-transparent"
-                        onClick={() => document.getElementById("threat-hub-comment-file")?.click()}
+                        disabled={isSendingNote || !newCommentText.trim()}
+                        onClick={handlePostComment}
                       >
-                        <Paperclip className="mr-2 h-4 w-4" />
-                        Attach
+                        {isSendingNote ? (
+                          <>
+                            <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                            Posting...
+                          </>
+                        ) : (
+                          <>
+                            <MessageSquare className="mr-2 h-4 w-4" />
+                            Post Update
+                          </>
+                        )}
                       </Button>
-                      {commentFile && (
-                        <span className="truncate max-w-[180px]" title={commentFile.name}>
-                          {commentFile.name}
-                        </span>
-                      )}
-                      <span className="hidden sm:inline">Supports images, PDFs, or notes.</span>
                     </div>
-                    <Button
-                      size="sm"
-                      disabled={isSendingNote || !newCommentText.trim()}
-                      onClick={handlePostComment}
-                    >
-                      {isSendingNote ? (
-                        <>
-                          <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                          Posting...
-                        </>
-                      ) : (
-                        <>
-                          <MessageSquare className="mr-2 h-4 w-4" />
-                          Post Update
-                        </>
-                      )}
-                    </Button>
                   </div>
-                </div>
+                ) : (
+                  <p className="rounded-xl border border-dashed border-border bg-muted/10 px-4 py-3 text-center text-sm text-muted-foreground">
+                    You do not have permission to comment on incidents or post updates.
+                  </p>
+                )}
               </TabsContent>
 
               <TabsContent value="timeline" className="mt-4 flex min-h-0 flex-col">
