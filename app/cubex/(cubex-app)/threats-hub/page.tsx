@@ -4729,7 +4729,7 @@ export default function ThreatsHubPage() {
                   <div ref={commentsEndRef} />
                 </div>
 
-                {canCommentOnIncidents ? (
+                {canCommentOnIncidents && (
                   <div className="rounded-xl border border-border bg-muted/20 p-3">
                     <Textarea
                       placeholder="Share an update, tag a teammate, or drop evidence..."
@@ -4782,10 +4782,6 @@ export default function ThreatsHubPage() {
                       </Button>
                     </div>
                   </div>
-                ) : (
-                  <p className="rounded-xl border border-dashed border-border bg-muted/10 px-4 py-3 text-center text-sm text-muted-foreground">
-                    You do not have permission to comment on incidents or post updates.
-                  </p>
                 )}
               </TabsContent>
 
