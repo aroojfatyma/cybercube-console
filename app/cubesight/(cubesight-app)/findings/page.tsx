@@ -875,7 +875,8 @@ export default function IssuesPage() {
                             formatPotentialCveDetectedTitle(row.rawFinding) ??
                             findingInfo?.name ??
                             scan.issues_taxonomy?.issue_name ??
-                            scan.issue_key.replace(/-/g, " ")
+                            scan.issue_key?.replace(/-/g, " ") ??
+                            "Finding"
                           const detailHref = findingDetailHref(scan.id, row)
                           return (
                           <TableRow
