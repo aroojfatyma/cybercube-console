@@ -1101,6 +1101,7 @@ export default function IdentifiersPage() {
 
   const { canEditIdentifier, canAddVvip, canAddIdentifier } = useCubeXRbac()
   const canEditIdentifiers = canEditIdentifier
+  const canAddKeywords = canAddIdentifier
   const canAddVvipProfile =
     (canAddVvip || (isClientUser && canAddIdentifier))
       ? vvipCredits.needsHeaderOrgPick && vvipCredits.billingOrgNumericId == null
@@ -1324,6 +1325,11 @@ export default function IdentifiersPage() {
   const paginationLabel = isVvip ? "profiles" : isLogos ? "logo variants" : "keywords"
 
   const openKeywordModal = (entry?: KeywordEntry) => {
+    if (entry) {
+      if (!canEditIdentifier) return
+    } else if (!canAddKeywords) {
+      return
+    }
     setKeywordFormErrors({})
     setRegexTestSample("")
     setRegexTestResult(null)
@@ -1453,6 +1459,11 @@ export default function IdentifiersPage() {
   }
 
   const saveKeyword = async () => {
+    if (editingKeywordId) {
+      if (!canEditIdentifier) return
+    } else if (!canAddKeywords) {
+      return
+    }
     setKeywordFormErrors({})
     if (isInternalUser && isSentimentAnalysis) {
       const billingOrg = await keywordCredits.ensureBillingOrg()
@@ -1889,6 +1900,11 @@ export default function IdentifiersPage() {
   }
 
   const openVvipModal = (profile?: VvipProfile) => {
+    if (profile) {
+      if (!canEditIdentifier) return
+    } else if (!canAddVvip && !(isClientUser && canAddIdentifier)) {
+      return
+    }
     setVvipFormErrors({})
     if (profile) {
       setEditingVvipId(profile.id)
@@ -2164,6 +2180,7 @@ export default function IdentifiersPage() {
 
   const handleGenerateIdentifiers = async () => {
     if (isGeneratingIdentifiers) return
+    if (!canAddKeywords) return
     if (!hasKeywordCreditsRemaining) {
       toast({
         title: "Sentiment keyword limit reached",
@@ -2453,7 +2470,7 @@ export default function IdentifiersPage() {
           <h1 className="text-3xl font-bold text-balance">Identifiers</h1>
           <p className="text-sm text-muted-foreground">Configure detection keywords per incident type.</p>
         </div>
-        {isInternalUser && (
+        {isInternalUser && canAddKeywords && (
           <Tooltip>
             <TooltipTrigger asChild>
               <span className="inline-block">
@@ -2996,6 +3013,7 @@ export default function IdentifiersPage() {
               <div className="space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <p className="text-sm font-semibold text-foreground">Logo Variants</p>
+                  {canAddKeywords && (
                   <Tooltip>
                     <TooltipTrigger asChild>
                       <span className="inline-block">
@@ -3010,6 +3028,7 @@ export default function IdentifiersPage() {
                         : "No Sentiment Analysis keyword capacity remaining. Contact your administrator."}
                     </TooltipContent>
                   </Tooltip>
+                  )}
                 </div>
                 <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
                   {paginatedKeywords.map((entry) => (
@@ -3177,6 +3196,7 @@ export default function IdentifiersPage() {
                         Delete Selected
                       </Button>
                     )}
+                    {canAddKeywords && (
                     <Tooltip>
                       <TooltipTrigger asChild>
                         <span className="inline-block">
@@ -3213,6 +3233,7 @@ export default function IdentifiersPage() {
                           : "No Sentiment Analysis keyword capacity remaining. Contact your administrator."}
                       </TooltipContent>
                     </Tooltip>
+                    )}
                   </div>
                 </div>
                 <div className="min-h-0 flex-1 overflow-y-auto overflow-x-auto">
