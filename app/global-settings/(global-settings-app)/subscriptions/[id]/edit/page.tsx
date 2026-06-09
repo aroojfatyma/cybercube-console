@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback, useRef } from "react"
 import { useRouter, useParams } from "next/navigation"
 import { usePermissions } from "@/hooks/use-permissions"
+import { useSettingsRbac } from "@/hooks/use-settings-rbac"
 import { useOrganizations } from "@/hooks/use-organizations"
 import { useAppDispatch } from "@/store/hooks"
 import { clearDashboardCache } from "@/store/slices/dashboardSlice"
@@ -182,6 +183,7 @@ export default function EditSubscriptionPage() {
   const router = useRouter()
   const params = useParams()
   const { canEditSubscription } = usePermissions()
+  const { isLoading: settingsRbacLoading } = useSettingsRbac()
   const { refetchOrganizations } = useOrganizations()
   const dispatch = useAppDispatch()
   const id = params?.id as string
@@ -191,10 +193,11 @@ export default function EditSubscriptionPage() {
   const initialNumberOfUsersRef = useRef<number | null>(null)
 
   useEffect(() => {
+    if (settingsRbacLoading) return
     if (!canEditSubscription) {
       router.replace("/global-settings/subscriptions")
     }
-  }, [canEditSubscription, router])
+  }, [canEditSubscription, settingsRbacLoading, router])
 
   const fetchSubscriptionAndOrgs = useCallback(async () => {
     if (!id) return
@@ -262,10 +265,9 @@ export default function EditSubscriptionPage() {
   }, [id, router])
 
   useEffect(() => {
-    if (canEditSubscription && id) {
-      fetchSubscriptionAndOrgs()
-    }
-  }, [canEditSubscription, id, fetchSubscriptionAndOrgs])
+    if (settingsRbacLoading || !canEditSubscription || !id) return
+    fetchSubscriptionAndOrgs()
+  }, [settingsRbacLoading, canEditSubscription, id, fetchSubscriptionAndOrgs])
 
   const handleSaveUpdate = async (state: SubscriptionWizardState) => {
     if (!id) return
@@ -432,6 +434,14 @@ export default function EditSubscriptionPage() {
       const errorMsg = err?.response?.data?.message || err?.message || "Failed to update subscription"
       toast.error(Array.isArray(errorMsg) ? errorMsg.join(". ") : errorMsg)
     }
+  }
+
+  if (settingsRbacLoading) {
+    return (
+      <div className="flex min-h-[40vh] items-center justify-center">
+        <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
+      </div>
+    )
   }
 
   if (!canEditSubscription) {
