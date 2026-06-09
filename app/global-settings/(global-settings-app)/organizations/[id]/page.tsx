@@ -82,7 +82,6 @@ export default function OrganizationDetailPage({ params }: { params: Promise<{ i
   const urlParams = useParams()
   const { canEditOrganization, canManageEasmInitialScan, isClient: isClientUser } = usePermissions()
   const { canSeeOrganizations, isLoading: settingsRbacLoading } = useSettingsRbac()
-  const canConfigureInitialScan = canManageEasmInitialScan
   const { profile, isLoading: profileLoading } = useCurrentUserProfile()
   const { refetchOrganizations } = useOrganizations()
   const dispatch = useAppDispatch()
@@ -215,10 +214,18 @@ export default function OrganizationDetailPage({ params }: { params: Promise<{ i
     router.replace(pathname ?? `/global-settings/organizations/${resolvedParams.id}`)
   }, [searchParams, resolvedParams?.id, pathname, router, dispatch])
 
-  // Open Domains tab when linked with ?tab=domains (e.g. from Edit page "Domains & Brand Names" link)
+  // Open tab from ?tab= query (e.g. Edit page "Domains & Brand Names" link, or initial scan deep link)
   useEffect(() => {
-    if (searchParams.get("tab") === "domains") setActiveTab("domains")
-  }, [searchParams])
+    const tab = searchParams.get("tab")
+    if (tab === "domains") setActiveTab("domains")
+    else if (tab === "initial-scan" && canManageEasmInitialScan) setActiveTab("initial-scan")
+  }, [searchParams, canManageEasmInitialScan])
+
+  useEffect(() => {
+    if (!canManageEasmInitialScan && activeTab === "initial-scan") {
+      setActiveTab("overview")
+    }
+  }, [canManageEasmInitialScan, activeTab])
 
   const syncDomainsFromOrganization = useCallback((org?: Organization | null) => {
     if (!org) {
@@ -483,7 +490,9 @@ export default function OrganizationDetailPage({ params }: { params: Promise<{ i
         <TabsList className="flex flex-wrap">
           <TabsTrigger value="overview">Overview</TabsTrigger>
           <TabsTrigger value="domains">Domains</TabsTrigger>
-          <TabsTrigger value="initial-scan">Initial Scan</TabsTrigger>
+          {canManageEasmInitialScan && (
+            <TabsTrigger value="initial-scan">Initial Scan</TabsTrigger>
+          )}
           <TabsTrigger value="audit">Audit Log</TabsTrigger>
         </TabsList>
 
@@ -642,6 +651,7 @@ export default function OrganizationDetailPage({ params }: { params: Promise<{ i
           </Card>
         </TabsContent>
 
+        {canManageEasmInitialScan && (
         <TabsContent value="initial-scan" className="mt-4 space-y-4">
           {/* Assets initial scan */}
           <Card>
@@ -1462,6 +1472,7 @@ export default function OrganizationDetailPage({ params }: { params: Promise<{ i
             </CardContent>
           </Card>
         </TabsContent>
+        )}
 
         <TabsContent value="audit" className="mt-4 space-y-4">
           <Card>
