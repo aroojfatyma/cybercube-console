@@ -151,6 +151,47 @@ export async function fetchCreditSummaryFromMeSubscriptions(
   return null
 }
 
+export type ClientCreditFetchContext = {
+  subscriptionId?: number | null
+  organizationNumericId?: number | null
+}
+
+/**
+ * Client action credit lookup without requiring `view_subscription_usage_credits`.
+ * Tries known subscription/org context first, then `/auth/me/subscriptions`.
+ */
+export async function fetchClientActionCreditSummary(
+  creditTypeSnake: string,
+  platform: "DRP" | "EASM" = "DRP",
+  context: ClientCreditFetchContext = {},
+): Promise<CreditRowSummary | null> {
+  const subId = context.subscriptionId
+  if (subId != null && Number.isInteger(subId) && subId >= 1) {
+    const direct = await fetchCreditSummaryForSubscription(subId, creditTypeSnake, platform)
+    if (direct.summary != null) return direct.summary
+  }
+
+  const orgId = context.organizationNumericId
+  if (orgId != null && Number.isInteger(orgId) && orgId >= 1) {
+    const orgResult = await fetchCreditSummaryForOrganization(orgId, creditTypeSnake, platform, subId)
+    if (orgResult.summary != null) return orgResult.summary
+  }
+
+  const fromMe = await fetchCreditSummaryFromMeSubscriptions(creditTypeSnake, platform)
+  if (fromMe != null) return fromMe
+
+  if (subId == null || !Number.isInteger(subId) || subId < 1) {
+    const profileRes = await apiClient.get<{ subscriptionId?: number }>("/auth/profile", undefined, true)
+    const profileSubId = profileRes.data?.subscriptionId
+    if (profileSubId != null && Number.isInteger(profileSubId) && profileSubId >= 1) {
+      const direct = await fetchCreditSummaryForSubscription(profileSubId, creditTypeSnake, platform)
+      if (direct.summary != null) return direct.summary
+    }
+  }
+
+  return null
+}
+
 /** Remaining count for UI (unlimited subscriptions show as 0). */
 export function creditDisplayRemaining(summary: CreditRowSummary | null | undefined): number {
   if (!summary || summary.unlimited) return 0

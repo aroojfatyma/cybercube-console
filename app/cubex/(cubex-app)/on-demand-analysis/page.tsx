@@ -195,6 +195,7 @@ export default function OnDemandAnalysisPage() {
   const [observationsCollapsed, setObservationsCollapsed] = useState(false)
 
   const [profileUserType, setProfileUserType] = useState<string | null>(null)
+  const [profileSubscriptionId, setProfileSubscriptionId] = useState<number | null>(null)
   const [currentUserEmail, setCurrentUserEmail] = useState<string>("")
   const [isProfileResolved, setIsProfileResolved] = useState(false)
   useEffect(() => {
@@ -203,6 +204,10 @@ export default function OnDemandAnalysisPage() {
       if (cancelled || res.error) return
       const data = res.data as { userType?: string; subscriptionId?: number; email?: string }
       setProfileUserType(data?.userType ?? null)
+      const subId = data?.subscriptionId
+      setProfileSubscriptionId(
+        subId != null && Number.isInteger(subId) && subId >= 1 ? subId : null,
+      )
       setCurrentUserEmail((data?.email ?? "").trim() || "")
     }).finally(() => {
       if (!cancelled) setIsProfileResolved(true)
@@ -212,6 +217,19 @@ export default function OnDemandAnalysisPage() {
 
   const isInternalUser = isInternalStaffUserType(profileUserType)
 
+  const availableOrganizations = useMemo(() => {
+    if (selectedOrganizations.length > 0) {
+      return organizations.filter((org) => matchesSelectedOrganization(org, selectedOrganizations))
+    }
+    return organizations
+  }, [organizations, selectedOrganizations])
+
+  const clientCreditOrgNumericId = useMemo(() => {
+    if (isInternalUser) return null
+    const org = availableOrganizations[0]
+    return org ? getResolvedNumericOrgId(org) : null
+  }, [availableOrganizations, isInternalUser])
+
   const customAnalysisCredits = useOrgScopedCredits({
     isInternalUser,
     enabled: isProfileResolved,
@@ -219,19 +237,14 @@ export default function OnDemandAnalysisPage() {
     organizations,
     creditType: "custom_analysis",
     platform: "DRP",
+    clientSubscriptionId: profileSubscriptionId,
+    clientOrganizationNumericId: clientCreditOrgNumericId,
   })
 
   const customAnalysisCredit = customAnalysisCredits.creditSummary
   const customAnalysisCreditLoading = customAnalysisCredits.creditLoading
   const { canEditOnDemandAnalysis, canRequestOnDemandAnalysis } = useCubeXRbac()
   const canEditAnalysis = canEditOnDemandAnalysis
-
-  const availableOrganizations = useMemo(() => {
-    if (selectedOrganizations.length > 0) {
-      return organizations.filter((org) => matchesSelectedOrganization(org, selectedOrganizations))
-    }
-    return organizations
-  }, [organizations, selectedOrganizations])
 
   const selectedOrgIds = useMemo(() => {
     if (selectedOrganizations.length === 0) return []
@@ -312,12 +325,14 @@ export default function OnDemandAnalysisPage() {
     customAnalysisCredit != null &&
     (customAnalysisCredit.unlimited === true || customAnalysisCredit.remaining > 0)
 
-  const canOpenOnDemandModal = canRequestOnDemandAnalysis || canEditOnDemandAnalysis
-    ? orgOptionsForRequest.length > 0 &&
-      !customAnalysisCreditLoading &&
-      (!customAnalysisCredits.needsHeaderOrgPick || customAnalysisCredits.billingOrgNumericId != null) &&
-      hasCustomAnalysisCredits
-    : !customAnalysisCreditLoading && hasCustomAnalysisCredits
+  const hasOnDemandPermission = canRequestOnDemandAnalysis || canEditOnDemandAnalysis
+
+  const canOpenOnDemandModal =
+    hasOnDemandPermission &&
+    orgOptionsForRequest.length > 0 &&
+    !customAnalysisCreditLoading &&
+    (!customAnalysisCredits.needsHeaderOrgPick || customAnalysisCredits.billingOrgNumericId != null) &&
+    hasCustomAnalysisCredits
 
   const selectedRequestOrg = useMemo(
     () => orgOptionsForRequest.find((x) => x.name === formState.organization),
@@ -1034,6 +1049,14 @@ export default function OnDemandAnalysisPage() {
           )}
         <Button
           onClick={() => {
+            if (!hasOnDemandPermission) {
+              toast({
+                title: "Permission required",
+                description: "You do not have permission to request on-demand analysis.",
+                variant: "destructive",
+              })
+              return
+            }
             if (!canOpenOnDemandModal) {
               toast({
                 title:
