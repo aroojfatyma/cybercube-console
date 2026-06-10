@@ -1,6 +1,7 @@
 "use client"
 
 import { useCallback, useEffect, useMemo, useState } from "react"
+import Link from "next/link"
 import { useSearchParams } from "next/navigation"
 import { toast } from "sonner"
 import {
@@ -25,7 +26,6 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Switch } from "@/components/ui/switch"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { Textarea } from "@/components/ui/textarea"
-import { CubeXWebhookUsageGuide } from "@/components/cubex-webhook-usage-guide"
 import { TaxiiApiKeysPanel } from "@/components/taxii-api-keys-panel"
 import { useOrganizations } from "@/hooks/use-organizations"
 import { usePermissions } from "@/hooks/use-permissions"
@@ -47,6 +47,7 @@ import {
 import {
   Activity,
   AlertTriangle,
+  BookOpen,
   Check,
   CheckCircle2,
   ChevronsUpDown,
@@ -138,35 +139,35 @@ const integrationCards = [
   {
     id: "taxii" as IntegrationCatalogCardId,
     name: "TAXII 2.1",
-    description: "Manage subscription-scoped CubeIntel TAXII/STIX API keys.",
+    description: "Pull threat intelligence feeds into external security tools using TAXII/STIX.",
     enabled: true,
     icon: KeyRound,
   },
   {
     id: "google-soar" as IntegrationCatalogCardId,
     name: "Google SecOps SOAR",
-    description: "Forward CubeX incidents and leaks into the client's SOAR workflow.",
+    description: "Forward selected events or alerts into a SOAR workflow.",
     enabled: true,
     icon: ShieldCheck,
   },
   {
     id: "generic-webhook" as IntegrationCatalogCardId,
     name: "Generic Webhook",
-    description: "Send selected CubeX events to any HTTPS endpoint that accepts JSON.",
+    description: "Send selected events or alerts to any HTTPS endpoint that accepts JSON.",
     enabled: true,
     icon: Webhook,
   },
   {
     id: "servicenow",
     name: "ServiceNow",
-    description: "Create tickets or incidents from CubeX events in a later phase.",
+    description: "Forward selected events or alerts to an external platform.",
     enabled: false,
     icon: Settings2,
   },
   {
     id: "splunk-soar",
     name: "Splunk SOAR",
-    description: "Dedicated SOAR mapping can be added after the generic webhook layer.",
+    description: "Forward selected events or alerts to an external platform.",
     enabled: false,
     icon: Activity,
   },
@@ -1045,7 +1046,7 @@ export default function GlobalIntegrationsPage() {
           ? "Manage configured integrations across accessible subscriptions and organizations."
           : "Manage configured integrations for your subscription and organizations."
         : activeIntegrationPanel === "taxii"
-          ? "Manage subscription-scoped CubeIntel TAXII/STIX API keys."
+          ? "Manage subscription-scoped TAXII/STIX API keys."
           : webhookDetailIntent === "create"
             ? "Create a new organization-scoped webhook destination."
             : webhookDetailIntent === "edit"
@@ -1064,13 +1065,19 @@ export default function GlobalIntegrationsPage() {
             {pageSubtitle}
           </p>
         </div>
-        {pageView === "detail" ? (
-          <div className="flex flex-wrap gap-2">
+        <div className="flex flex-wrap gap-2">
+          <Button variant="outline" className="bg-transparent" asChild>
+            <Link href="/global-settings/integrations/api-documentation">
+              <BookOpen className="mr-2 h-4 w-4" />
+              API Documentation
+            </Link>
+          </Button>
+          {pageView === "detail" ? (
             <Button variant="outline" className="bg-transparent" onClick={() => setPageView("all")}>
               Back to Integrations
             </Button>
-          </div>
-        ) : null}
+          ) : null}
+        </div>
       </div>
 
       <div className="flex flex-wrap gap-2 border-b border-border">
@@ -1141,13 +1148,18 @@ export default function GlobalIntegrationsPage() {
                       {isSelected ? " shown" : ""}
                     </p>
                   ) : null}
+                  {!integration.enabled ? (
+                    <Badge variant="outline" className="mt-3 border-muted-foreground/30 bg-muted/40 text-muted-foreground">
+                      Locked
+                    </Badge>
+                  ) : null}
                   <Button
                     size="sm"
                     variant={integration.enabled ? "default" : "outline"}
                     className="mt-4"
                     disabled={!integration.enabled}
                   >
-                    {integration.enabled ? "Configure" : "Coming Soon"}
+                    {integration.enabled ? "Configure" : "Locked"}
                   </Button>
                 </div>
               </CardHeader>
@@ -1264,8 +1276,8 @@ export default function GlobalIntegrationsPage() {
                   <CardTitle className="text-base">TAXII API Keys</CardTitle>
                   <CardDescription>
                     {isInternal
-                      ? "Subscription-scoped CubeIntel TAXII/STIX API keys across TAXII-enabled subscriptions."
-                      : "Subscription-scoped CubeIntel TAXII/STIX API keys for your subscription."}
+                      ? "Subscription-scoped TAXII/STIX API keys across TAXII-enabled subscriptions."
+                      : "Subscription-scoped TAXII/STIX API keys for your subscription."}
                   </CardDescription>
                 </div>
                 <Button
@@ -1616,7 +1628,7 @@ export default function GlobalIntegrationsPage() {
               <div>
                 <h3 className="text-sm font-semibold">Select Events</h3>
                 <p className="text-sm text-muted-foreground">
-                  Choose which backend-provided CubeX events should be sent to this destination.
+                  Choose which platform-provided events should be sent to this destination.
                 </p>
               </div>
               <div className="space-y-3">
@@ -1809,7 +1821,7 @@ export default function GlobalIntegrationsPage() {
             </CardTitle>
           </CardHeader>
           <CardContent className="space-y-2 text-sm text-muted-foreground">
-            <p>Create organization-scoped webhook destinations and subscribe them to backend-provided CubeX events.</p>
+            <p>Create organization-scoped webhook destinations and subscribe them to backend-provided events.</p>
           </CardContent>
         </Card>
         <Card className="border border-border bg-card/70">
@@ -1835,8 +1847,6 @@ export default function GlobalIntegrationsPage() {
           </CardContent>
         </Card>
       </div>
-
-      <CubeXWebhookUsageGuide />
 
       <Card>
         <CardHeader>
@@ -2083,7 +2093,7 @@ export default function GlobalIntegrationsPage() {
               <AlertDialogTitle>Delete webhook destination?</AlertDialogTitle>
               <AlertDialogDescription>
                 This will remove {selectedDestination?.name ? `"${selectedDestination.name}"` : "this destination"} and stop
-                CubeX from sending selected events to its webhook URL. This action cannot be undone.
+                CyberCube Console from sending selected events to its webhook URL. This action cannot be undone.
               </AlertDialogDescription>
             </AlertDialogHeader>
             <AlertDialogFooter>

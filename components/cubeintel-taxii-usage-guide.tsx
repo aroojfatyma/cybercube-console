@@ -96,6 +96,8 @@ export function CubeIntelTaxiiUsageGuide() {
   const [copied, setCopied] = useState<CopyTarget>(null)
 
   useEffect(() => {
+    // The displayed examples should use the browser origin once mounted.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     setAppOrigin(window.location.origin)
   }, [])
 
@@ -121,9 +123,9 @@ Accept: application/taxii+json;version=2.1`,
   return (
     <Card>
       <CardHeader>
-        <CardTitle>Usage</CardTitle>
+        <CardTitle>TAXII Usage</CardTitle>
         <CardDescription>
-          Integrate CubeIntel TAXII feeds with any TAXII 2.1 compatible CTI collector or SIEM.
+          Integrate CyberCube TAXII feeds with any TAXII 2.1 compatible CTI collector or SIEM.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
