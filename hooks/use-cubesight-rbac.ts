@@ -38,6 +38,7 @@ export function useCubeSightRbac() {
       canEditRemediation: can("CubeSight", "Remediation", "Edit workflow"),
       canUpdateRemediationStatus: can("CubeSight", "Remediation", "Update workflow status"),
       canManageDnsMonitors: can("CubeSight", "DNS Monitoring", "Manage monitors"),
+      canManageUptimeMonitors: can("CubeSight", "Uptime Monitoring", "Manage monitors"),
       canAddVendor: can("Vendor Risk", "Vendor Risk", "Add company / vendor"),
       canRescanVendor: can("Vendor Risk", "Vendor Risk", "Rescan vendor"),
       canApproveVendorRequests: can("Vendor Risk", "Vendor Risk", "Approve vendor requests"),

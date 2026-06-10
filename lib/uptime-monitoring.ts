@@ -1,0 +1,459 @@
+"use client"
+
+export type UptimeMonitorType = "http" | "ping"
+export type UptimeMonitorStatus = "up" | "down" | "pending" | "paused"
+
+export type UptimeMonitor = {
+  id: number
+  organizationId: number
+  name: string | null
+  type: UptimeMonitorType
+  target: string
+  interval: number
+  config: Record<string, unknown> | null
+  ccMonitorUuid: string
+  status: UptimeMonitorStatus
+  isPaused: boolean
+  lastCheckedAt: string | null
+  lastError: string | null
+  linkedAssetType: string | null
+  linkedAssetId: string | null
+  notificationEmail: string | null
+  created_at?: string
+  updated_at?: string
+}
+
+export type UptimeAnalyticsSummary = {
+  total_checks: number
+  uptime_percentage: number
+  avg_latency: number
+  incidents_count: number
+}
+
+export type UptimeHeartbeatBucket = {
+  bucket: number
+  status: string
+  total_checks: number
+  up_checks: number
+  avg_latency: number
+  timestamp: string
+}
+
+export type UptimeRecentLog = {
+  timestamp: string
+  is_up: boolean
+  latency_ms: number
+  status_code: number | null
+  ssl_status: string | null
+}
+
+export type UptimeIncident = {
+  start_time: string
+  end_time: string | null
+  duration_formatted: string
+  type: string
+  status_code: number | null
+}
+
+export type UptimeAnalytics = {
+  monitor_details?: {
+    id: string
+    target: string
+    active: boolean
+    status: string
+    interval: number
+  }
+  node_region?: string
+  summary?: UptimeAnalyticsSummary
+  heartbeat?: UptimeHeartbeatBucket[]
+  recent_logs?: UptimeRecentLog[]
+  incidents?: UptimeIncident[]
+}
+
+export type UptimeLogEntry = {
+  timestamp: string
+  is_up: boolean
+  latency_ms?: number
+  status_code?: number | null
+  ssl_status?: string | null
+  error_message?: string | null
+}
+
+export type UptimeStatusFilter = "all" | "up" | "down" | "paused" | "pending"
+
+export const UPTIME_INTERVAL_MIN = 30
+export const UPTIME_INTERVAL_MAX = 86400
+export const UPTIME_INTERVAL_DEFAULT = 60
+
+const URL_PATTERN = /^https?:\/\/.+/i
+
+export function getMonitorDisplayName(monitor: Pick<UptimeMonitor, "name" | "target">): string {
+  const name = typeof monitor.name === "string" ? monitor.name.trim() : ""
+  if (name) return name
+  return monitor.target || "Unnamed monitor"
+}
+
+export function getDisplayStatus(monitor: Pick<UptimeMonitor, "isPaused" | "status">): UptimeMonitorStatus {
+  if (monitor.isPaused) return "paused"
+  return monitor.status
+}
+
+export function statusBadgeClass(status?: string): string {
+  if (status === "up") return "border-emerald-500/40 bg-emerald-500/10 text-emerald-400"
+  if (status === "down") return "border-rose-500/40 bg-rose-500/10 text-rose-400"
+  if (status === "paused") return "border-slate-500/40 bg-slate-500/10 text-slate-300"
+  if (status === "pending") return "border-border bg-transparent text-muted-foreground"
+  return "border-slate-500/40 bg-slate-500/10 text-slate-300"
+}
+
+export function relTime(value?: string | null): string {
+  if (!value) return "—"
+  const ts = new Date(value).getTime()
+  if (Number.isNaN(ts)) return "n/a"
+  const deltaSeconds = Math.round((Date.now() - ts) / 1000)
+  const sec = Math.max(1, Math.abs(deltaSeconds))
+  if (sec < 60) return `${sec}s ago`
+  const min = Math.round(sec / 60)
+  if (min < 60) return `${min}m ago`
+  const hr = Math.round(min / 60)
+  if (hr < 24) return `${hr}h ago`
+  return `${Math.round(hr / 24)}d ago`
+}
+
+export function formatIntervalLabel(seconds: number | null | undefined): string {
+  const n = Math.max(1, Number(seconds) || UPTIME_INTERVAL_DEFAULT)
+  if (n < 60) return `${n}s`
+  if (n < 3600) return `${Math.round(n / 60)}m`
+  if (n < 86400) return `${Math.round(n / 3600)}h`
+  return `${Math.round(n / 86400)}d`
+}
+
+export function formatUptimePercentage(value: number | null | undefined): string {
+  const n = typeof value === "number" ? value : Number(value)
+  if (!Number.isFinite(n)) return "—"
+  return `${n.toFixed(1)}%`
+}
+
+export function formatLatency(value: number | null | undefined): string {
+  const n = typeof value === "number" ? value : Number(value)
+  if (!Number.isFinite(n)) return "—"
+  return `${n.toFixed(0)} ms`
+}
+
+export function formatLatencyPrecise(value: number | null | undefined): string {
+  const n = typeof value === "number" ? value : Number(value)
+  if (!Number.isFinite(n)) return "—"
+  return `${n.toFixed(2)} ms`
+}
+
+export function formatChartTimeLabel(value?: string | null): string {
+  if (!value) return ""
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return ""
+  return date.toLocaleTimeString("en-US", {
+    hour: "numeric",
+    minute: "2-digit",
+    second: "2-digit",
+    hour12: true,
+  })
+}
+
+export function formatDateTime(value?: string | null): string {
+  if (!value) return "—"
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return "—"
+  return date.toLocaleString("en-GB", {
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hour12: false,
+  })
+}
+
+export function isValidUptimeTarget(value: string): boolean {
+  const trimmed = value.trim()
+  return trimmed.length > 0 && trimmed.length <= 2048 && URL_PATTERN.test(trimmed)
+}
+
+export function normalizeUptimeTarget(value: string): string {
+  const trimmed = value.trim()
+  if (/^https?:\/\//i.test(trimmed)) return trimmed
+  return `https://${trimmed}`
+}
+
+export function validateUptimeMonitorForm(input: {
+  name: string
+  target: string
+  interval: string
+}): string | null {
+  const name = input.name.trim()
+  if (!name) return "Monitor name is required"
+  if (name.length > 255) return "Monitor name must be 255 characters or fewer"
+
+  const target = input.target.trim()
+  if (!target) return "Target URL is required"
+  if (!isValidUptimeTarget(normalizeUptimeTarget(target))) {
+    return "Enter a valid URL (e.g. https://example.com)"
+  }
+
+  const interval = Number(input.interval)
+  if (!Number.isFinite(interval) || interval < UPTIME_INTERVAL_MIN || interval > UPTIME_INTERVAL_MAX) {
+    return `Check interval must be between ${UPTIME_INTERVAL_MIN} and ${UPTIME_INTERVAL_MAX} seconds`
+  }
+
+  return null
+}
+
+export function buildUptimeCreatePayload(input: {
+  organizationId: number
+  name: string
+  target: string
+  interval?: number
+  type?: UptimeMonitorType
+}): {
+  organizationId: number
+  type: UptimeMonitorType
+  target: string
+  name: string
+  interval: number
+} {
+  return {
+    organizationId: input.organizationId,
+    type: input.type ?? "http",
+    target: normalizeUptimeTarget(input.target),
+    name: input.name.trim(),
+    interval: Math.max(UPTIME_INTERVAL_MIN, Math.min(UPTIME_INTERVAL_MAX, input.interval ?? UPTIME_INTERVAL_DEFAULT)),
+  }
+}
+
+export function getMonitorIdFromResponse(payload: unknown): number | null {
+  if (!payload || typeof payload !== "object") return null
+  const candidate = payload as Record<string, unknown>
+  const directId = Number(candidate.id)
+  if (Number.isFinite(directId) && directId > 0) return directId
+  const nested = candidate.data
+  if (nested && typeof nested === "object") {
+    const nestedId = Number((nested as Record<string, unknown>).id)
+    if (Number.isFinite(nestedId) && nestedId > 0) return nestedId
+  }
+  return null
+}
+
+export function isSslInfoMessage(message: string | null | undefined): boolean {
+  if (!message) return false
+  return /ssl/i.test(message)
+}
+
+export type UptimeErrorKind =
+  | "cc_monitor_unavailable"
+  | "partial_create"
+  | "duplicate"
+  | "credit"
+  | "validation"
+  | "generic"
+
+export type UptimeUserError = {
+  kind: UptimeErrorKind
+  title: string
+  description: string
+  /** True when engineering should investigate drp-be / CC Monitor integration. */
+  isBackendIssue: boolean
+}
+
+const CC_MONITOR_UNAVAILABLE_PATTERNS = [
+  "cc monitor service is unavailable",
+  "service is unavailable",
+  "bad gateway",
+  "gateway timeout",
+] as const
+
+const DUPLICATE_TARGET_PATTERNS = [
+  "already exists",
+  "already monitored",
+  "duplicate",
+  "conflict",
+] as const
+
+export function isDuplicateTargetError(raw: string | undefined, status?: number): boolean {
+  if (status === 409) return true
+  const text = (raw ?? "").trim().toLowerCase()
+  if (!text) return false
+  return DUPLICATE_TARGET_PATTERNS.some((pattern) => text.includes(pattern))
+}
+
+export function isCcMonitorUnavailableError(raw: string | undefined, status?: number): boolean {
+  if (status === 409) return false
+  if (status === 502 || status === 503 || status === 504) return true
+  const text = (raw ?? "").trim().toLowerCase()
+  if (!text) return false
+  return CC_MONITOR_UNAVAILABLE_PATTERNS.some((pattern) => text.includes(pattern))
+}
+
+export function parseUptimeApiError(raw: string | undefined, status?: number): UptimeUserError {
+  const message = (raw ?? "").trim()
+
+  if (isDuplicateTargetError(message, status)) {
+    return {
+      kind: "duplicate",
+      title: "This URL is already monitored",
+      description:
+        message ||
+        "CC Monitor already has a monitor for this target URL. Pick the existing monitor from the list, resume it if needed, or use a different URL.",
+      isBackendIssue: false,
+    }
+  }
+
+  if (isCcMonitorUnavailableError(message, status)) {
+    return {
+      kind: "cc_monitor_unavailable",
+      title: "Uptime service temporarily unavailable",
+      description:
+        message ||
+        "We could not reach the uptime checking service. If a new row appears without checks, delete it and try again once the service is restored.",
+      isBackendIssue: true,
+    }
+  }
+
+  if (/uptime monitor limit/i.test(message)) {
+    return {
+      kind: "credit",
+      title: "No uptime monitor slots remaining",
+      description: message,
+      isBackendIssue: false,
+    }
+  }
+
+  return {
+    kind: "generic",
+    title: "Something went wrong",
+    description: message || "Please try again.",
+    isBackendIssue: false,
+  }
+}
+
+/** True only when local DB row exists without a linked CC Monitor UUID. */
+export function isPartiallyProvisionedMonitor(monitor: Pick<UptimeMonitor, "ccMonitorUuid">): boolean {
+  const uuid = typeof monitor.ccMonitorUuid === "string" ? monitor.ccMonitorUuid.trim() : ""
+  return !uuid
+}
+
+export function buildPartialCreateNotice(monitorLabel: string): UptimeUserError {
+  return {
+    kind: "partial_create",
+    title: "Monitor saved — not linked yet",
+    description: `"${monitorLabel}" was saved locally but is not linked to the uptime service (missing CC Monitor ID). Delete it and try again once the service is restored.`,
+    isBackendIssue: true,
+  }
+}
+
+export function buildPausedMonitorNotice(monitorLabel: string): UptimeUserError {
+  return {
+    kind: "partial_create",
+    title: "Monitor created — resume to start checks",
+    description: `"${monitorLabel}" was created successfully. New monitors start paused — click Resume in the inspector to begin checks.`,
+    isBackendIssue: false,
+  }
+}
+
+export function findMonitorByTarget(monitors: UptimeMonitor[], target: string): UptimeMonitor | null {
+  const normalizedTarget = normalizeUptimeTarget(target)
+  return monitors.find((m) => m.target === normalizedTarget) ?? null
+}
+
+export function findOrphanAfterFailedCreate(
+  monitors: UptimeMonitor[],
+  input: { name: string; target: string },
+): UptimeMonitor | null {
+  const trimmedName = input.name.trim()
+  const normalizedTarget = normalizeUptimeTarget(input.target)
+
+  const byExactMatch = monitors.find(
+    (m) =>
+      m.target === normalizedTarget &&
+      (trimmedName ? m.name?.trim() === trimmedName : true) &&
+      isPartiallyProvisionedMonitor(m),
+  )
+  if (byExactMatch) return byExactMatch
+
+  const byTarget = monitors
+    .filter((m) => m.target === normalizedTarget && isPartiallyProvisionedMonitor(m))
+    .sort((a, b) => {
+      const aTs = new Date(a.created_at ?? a.updated_at ?? 0).getTime()
+      const bTs = new Date(b.created_at ?? b.updated_at ?? 0).getTime()
+      return bTs - aTs
+    })
+  return byTarget[0] ?? null
+}
+
+export type UptimeAnalyticsPeriod = "realtime" | "30m" | "24h" | "7d" | "30d"
+
+export const UPTIME_ANALYTICS_PERIODS: { id: UptimeAnalyticsPeriod; label: string }[] = [
+  { id: "realtime", label: "Real-time (Last 30 checks)" },
+  { id: "30m", label: "Last 30 minutes" },
+  { id: "24h", label: "Last 24 hours" },
+  { id: "7d", label: "Last 7 days" },
+  { id: "30d", label: "Last 30 days" },
+]
+
+export function formatCheckStatusLabel(isUp: boolean): string {
+  return isUp ? "Online" : "Offline"
+}
+
+export function getOperationalStatusLabel(status: UptimeMonitorStatus): string {
+  if (status === "up") return "Up"
+  if (status === "down") return "Down"
+  if (status === "paused") return "Paused"
+  return "Pending"
+}
+
+export function getStatusDotClass(status: UptimeMonitorStatus): string {
+  if (status === "up") return "bg-emerald-500"
+  if (status === "down") return "bg-rose-500"
+  if (status === "paused") return "bg-slate-400"
+  return "bg-amber-500"
+}
+
+export function buildLatencyChartData(logs: UptimeRecentLog[]): { time: string; latency: number; label: string }[] {
+  return [...logs]
+    .slice()
+    .reverse()
+    .map((log) => ({
+      time: log.timestamp,
+      latency: Number(log.latency_ms) || 0,
+      label: formatChartTimeLabel(log.timestamp),
+    }))
+}
+
+export function buildBackendEscalationNote(input: {
+  organizationId: number
+  monitorName?: string
+  target?: string
+  httpStatus?: number
+  rawMessage?: string
+}): string {
+  const lines = [
+    "Hi backend team,",
+    "",
+    "We are seeing a failure when creating an uptime monitor from CubeSight console.",
+    "",
+    `Organization ID: ${input.organizationId}`,
+    input.monitorName ? `Monitor name: ${input.monitorName}` : null,
+    input.target ? `Target URL: ${input.target}` : null,
+    input.httpStatus ? `HTTP status: ${input.httpStatus}` : null,
+    input.rawMessage ? `API message: ${input.rawMessage}` : null,
+    "",
+    "Expected: POST /uptime-monitoring should either fully succeed (201 + CC Monitor UUID) or roll back the local DB record.",
+    "Actual: API returns 502 (CC Monitor unavailable), but GET /uptime-monitoring list sometimes still shows a pending/orphan monitor.",
+    "",
+    "Please check:",
+    "1. CC Monitor (mon.cc.com.sa) availability and API key on staging",
+    "2. Organization mapping for this org on CC Monitor",
+    "3. Transaction rollback when CC Monitor create fails (avoid orphan uptime_monitors rows)",
+    "",
+    "Thanks!",
+  ]
+  return lines.filter((line): line is string => line != null).join("\n")
+}

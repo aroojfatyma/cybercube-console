@@ -103,6 +103,17 @@ export function resolveNotificationHref(item: NotificationItem): string | null {
     })
   }
 
+  const isUptimeEvent = eventKey?.startsWith("UPTIME_INCIDENT_") ?? false
+  const isUptimeSubject = subjectType === "uptime_monitor"
+
+  if (isUptimeEvent || isUptimeSubject) {
+    if (pathLike?.pathname.includes("/uptime-monitoring")) {
+      return `${pathLike.pathname}${pathLike.search}`
+    }
+    const monitorId = extractFromPayload(payload, ["monitor_id", "monitorId", "subjectId", "subject_id"])
+    if (monitorId) return `/cubesight/uptime-monitoring?monitor=${encodeURIComponent(monitorId)}`
+  }
+
   if (pathLike) {
     // Never return known legacy paths that lead to 404 in current app.
     if (pathLike.pathname.toLowerCase().startsWith("/threathub/")) {

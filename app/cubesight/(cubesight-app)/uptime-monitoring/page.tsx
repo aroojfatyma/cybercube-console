@@ -1,404 +1,685 @@
 "use client"
 
-import { useMemo, useState } from "react"
+import { useCallback, useEffect, useMemo, useState } from "react"
+import { useSearchParams } from "next/navigation"
 import { NavSidebar } from "@/components/nav-sidebar"
 import { TopHeader } from "@/components/top-header"
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
-import { Badge } from "@/components/ui/badge"
-import { Button } from "@/components/ui/button"
-import { Progress } from "@/components/ui/progress"
-import { Separator } from "@/components/ui/separator"
+import { UptimeDashboardSkeleton } from "@/components/uptime-monitoring/uptime-dashboard-skeleton"
+import { UptimeEmptyState } from "@/components/uptime-monitoring/uptime-empty-state"
+import { UptimeMonitorDetailPanel } from "@/components/uptime-monitoring/uptime-monitor-detail-panel"
+import { UptimeMonitorFormDialog } from "@/components/uptime-monitoring/uptime-monitor-form-dialog"
+import { UptimePageHeader } from "@/components/uptime-monitoring/uptime-page-header"
+import { UptimeStatsRow } from "@/components/uptime-monitoring/uptime-stats-row"
+import { UptimeSelectMonitorEmpty } from "@/components/uptime-monitoring/uptime-select-monitor-empty"
+import { UptimeTrackersSidebar } from "@/components/uptime-monitoring/uptime-trackers-sidebar"
+import { Card, CardContent } from "@/components/ui/card"
+import { apiClient } from "@/lib/api-client"
+import { notifyCreditError } from "@/lib/credit-error-toast"
+import { creditDisplayRemaining } from "@/lib/me-subscription-credits"
 import {
-  Activity,
-  AlertTriangle,
-  Clock,
-  Globe2,
-  HeartPulse,
-  Radar,
-  ShieldAlert,
-  ShieldCheck,
-  Siren,
-} from "lucide-react"
+  buildPartialCreateNotice,
+  buildPausedMonitorNotice,
+  buildUptimeCreatePayload,
+  findMonitorByTarget,
+  findOrphanAfterFailedCreate,
+  getDisplayStatus,
+  getMonitorDisplayName,
+  getMonitorIdFromResponse,
+  isPartiallyProvisionedMonitor,
+  normalizeUptimeTarget,
+  parseUptimeApiError,
+  UPTIME_INTERVAL_DEFAULT,
+  validateUptimeMonitorForm,
+  type UptimeAnalytics,
+  type UptimeAnalyticsPeriod,
+  type UptimeLogEntry,
+  type UptimeMonitor,
+  type UptimeUserError,
+} from "@/lib/uptime-monitoring"
+import { cn } from "@/lib/utils"
+import { useOrganizations } from "@/hooks/use-organizations"
+import { useCubeSightUI } from "@/hooks/use-cubesight-ui"
+import { useCubeSightRbac } from "@/hooks/use-cubesight-rbac"
+import { useOrgScopedCredits } from "@/hooks/use-org-scoped-credits"
+import { uptimeType } from "@/components/uptime-monitoring/uptime-typography"
+import { AlertTriangle, ShieldAlert } from "lucide-react"
+import { toast } from "sonner"
 
-const uptimeAssets = [
-  {
-    id: "AS-220",
-    name: "Login Portal",
-    url: "login.apexfintech.com",
-    status: "Up",
-    latency: 186,
-    avg24h: 214,
-    sslDays: 87,
-    statusCodes: [
-      { code: 200, count: 862 },
-      { code: 302, count: 91 },
-      { code: 503, count: 3 },
-    ],
-    locations: { "US-East": 182, "EU-West": 242, "APAC": 318 },
-    grid: ["ok", "ok", "ok", "warn", "ok", "ok", "ok", "ok", "ok", "ok", "ok", "ok", "ok", "ok", "ok", "ok", "ok", "ok", "ok", "ok", "ok", "ok", "warn", "ok"],
-    spark: [120, 180, 150, 220, 210, 190, 260, 200, 170, 210, 320, 190],
-  },
-  {
-    id: "AS-311",
-    name: "Public API",
-    url: "api.apexfintech.com",
-    status: "Degraded",
-    latency: 2540,
-    avg24h: 980,
-    sslDays: 23,
-    statusCodes: [
-      { code: 200, count: 721 },
-      { code: 429, count: 88 },
-      { code: 504, count: 12 },
-    ],
-    locations: { "US-East": 2100, "EU-West": 2670, "APAC": 2940 },
-    grid: ["ok", "warn", "warn", "warn", "ok", "ok", "warn", "warn", "warn", "ok", "ok", "ok", "ok", "warn", "warn", "warn", "ok", "ok", "ok", "ok", "warn", "warn", "warn", "warn"],
-    spark: [380, 520, 760, 1200, 980, 840, 1900, 2100, 2400, 2800, 2100, 1500],
-  },
-  {
-    id: "AS-451",
-    name: "Corporate Site",
-    url: "www.apexfintech.com",
-    status: "Down",
-    latency: 0,
-    avg24h: 430,
-    sslDays: 198,
-    statusCodes: [
-      { code: 200, count: 600 },
-      { code: 503, count: 68 },
-      { code: 521, count: 19 },
-    ],
-    locations: { "US-East": 0, "EU-West": 0, "APAC": 0 },
-    grid: ["down", "down", "down", "down", "down", "down", "down", "down", "down", "down", "down", "down", "down", "down", "down", "down", "down", "down", "down", "down", "down", "down", "down", "down"],
-    spark: [320, 340, 360, 410, 380, 0, 0, 0, 0, 0, 0, 0],
-  },
-]
-
-const defacementAlerts = [
-  {
-    id: "DEF-901",
-    asset: "www.apexfintech.com",
-    severity: "High",
-    match: 62,
-    summary: "Homepage hero swapped with unauthorized banner",
-    date: "2 hours ago",
-  },
-  {
-    id: "DEF-902",
-    asset: "login.apexfintech.com",
-    severity: "Medium",
-    match: 88,
-    summary: "Injected script tag detected in header",
-    date: "9 hours ago",
-  },
-  {
-    id: "DEF-903",
-    asset: "api.apexfintech.com",
-    severity: "Low",
-    match: 93,
-    summary: "Meta description changed",
-    date: "Yesterday",
-  },
-]
-
-const diffLines = [
-  { type: "removed", text: "<script src=\"/analytics/v2.js\"></script>" },
-  { type: "added", text: "<script src=\"/analytics/v3.js\"></script>" },
-  { type: "added", text: "<script src=\"https://cdn.evil.example/loader.js\"></script>" },
-  { type: "removed", text: "<title>Apex Fintech | Secure Trading</title>" },
-  { type: "added", text: "<title>Hacked By NightPulse</title>" },
-]
-
-const emergingRisks = [
-  {
-    id: "CVE-2024-5521",
-    title: "Nginx request smuggling via chunked encoding",
-    source: "NVD/CVE",
-    priority: "Immediate Action",
-    epss: 0.82,
-    exploit: true,
-    impacts: ["api.apexfintech.com", "payments.apexfintech.com"],
-  },
-  {
-    id: "CVE-2024-4410",
-    title: "WordPress plugin auth bypass",
-    source: "GitHub Exploit",
-    priority: "Watchlist",
-    epss: 0.36,
-    exploit: false,
-    impacts: ["marketing.apexfintech.com"],
-  },
-  {
-    id: "TREND-119",
-    title: "Magecart resurgence targeting checkout flows",
-    source: "Dark Web Forum",
-    priority: "Informational",
-    epss: 0.18,
-    exploit: true,
-    impacts: ["checkout.apexfintech.com"],
-  },
-]
-
-const getStatusBadge = (status: string) => {
-  if (status === "Up") return "default"
-  if (status === "Degraded") return "secondary"
-  return "destructive"
+type PaginatedUptimeMonitors = {
+  data: UptimeMonitor[]
+  total: number
+  page: number
+  limit: number
 }
 
-const getGridCell = (value: string) => {
-  if (value === "ok") return "bg-emerald-500/60"
-  if (value === "warn") return "bg-amber-500/60"
-  return "bg-rose-500/70 animate-pulse"
-}
+export default function UptimeMonitoringPage() {
+  const searchParams = useSearchParams()
+  const { organizations } = useOrganizations()
+  const { selectedOrganizations } = useCubeSightUI()
+  const { isInternalActor, isClientActor, canManageUptimeMonitors } = useCubeSightRbac()
 
-const getPriorityRibbon = (priority: string) => {
-  if (priority === "Immediate Action") return "bg-rose-500 text-white"
-  if (priority === "Watchlist") return "bg-amber-500 text-white"
-  return "bg-slate-500 text-white"
-}
+  const [monitorName, setMonitorName] = useState("")
+  const [target, setTarget] = useState("")
+  const [interval, setInterval] = useState(String(UPTIME_INTERVAL_DEFAULT))
+  const [search, setSearch] = useState("")
+  const [analyticsPeriod, setAnalyticsPeriod] = useState<UptimeAnalyticsPeriod>("realtime")
+  const [selectedMonitorId, setSelectedMonitorId] = useState<number | null>(null)
+  const [isMonitorDialogOpen, setIsMonitorDialogOpen] = useState(false)
+  const [monitors, setMonitors] = useState<UptimeMonitor[]>([])
+  const [analyticsMap, setAnalyticsMap] = useState<Record<number, UptimeAnalytics>>({})
+  const [logsMap, setLogsMap] = useState<Record<number, UptimeLogEntry[]>>({})
+  const [analyticsLoadingMap, setAnalyticsLoadingMap] = useState<Record<number, boolean>>({})
+  const [logsLoadingMap, setLogsLoadingMap] = useState<Record<number, boolean>>({})
+  const [pageError, setPageError] = useState<UptimeUserError | null>(null)
+  const [pageWarning, setPageWarning] = useState<UptimeUserError | null>(null)
+  const [formError, setFormError] = useState<UptimeUserError | null>(null)
+  const [loading, setLoading] = useState(true)
+  const [isSavingMonitor, setIsSavingMonitor] = useState(false)
+  const [activeActionByMonitor, setActiveActionByMonitor] = useState<Record<number, "pause" | "resume" | "delete" | null>>({})
+  const [deepLinkHandled, setDeepLinkHandled] = useState(false)
 
-export default function MonitoringPage() {
-  const [slider, setSlider] = useState(50)
-  const sparkMax = useMemo(() => Math.max(...uptimeAssets.flatMap((asset) => asset.spark)), [])
+  const selectedOrgNumericId = useMemo(() => {
+    if (selectedOrganizations.length !== 1) return null
+    const onlySelectedId = selectedOrganizations[0]
+    return Number.isFinite(onlySelectedId) ? onlySelectedId : null
+  }, [selectedOrganizations])
+
+  const selectedOrganizationName = useMemo(() => {
+    if (selectedOrganizations.length !== 1) return null
+    const selectedId = selectedOrganizations[0]
+    const matched = organizations.find((org) => {
+      if (typeof org.numericId === "number" && org.numericId === selectedId) return true
+      const fallbackNumericId = Number(org.id)
+      return Number.isFinite(fallbackNumericId) && fallbackNumericId === selectedId
+    })
+    return matched?.name ?? null
+  }, [organizations, selectedOrganizations])
+
+  const hasSingleOrganizationSelection = useMemo(() => {
+    return selectedOrganizations.length === 1 && typeof selectedOrgNumericId === "number" && Number.isFinite(selectedOrgNumericId)
+  }, [selectedOrgNumericId, selectedOrganizations.length])
+
+  const organizationLabel = hasSingleOrganizationSelection
+    ? selectedOrganizationName || `Org #${selectedOrgNumericId}`
+    : "Select one organization"
+
+  const uptimeCredits = useOrgScopedCredits({
+    isInternalUser: isInternalActor,
+    enabled: hasSingleOrganizationSelection,
+    selectedOrganizations,
+    organizations,
+    creditType: "uptime_monitors",
+    platform: "EASM",
+  })
+
+  const uptimeMonitorSlotsRemaining = creditDisplayRemaining(uptimeCredits.creditSummary)
+  const canAddUptimeMonitor =
+    hasSingleOrganizationSelection &&
+    (uptimeCredits.creditSummary == null ||
+      uptimeCredits.creditSummary.unlimited ||
+      uptimeCredits.creditSummary.remaining > 0)
+
+  const refresh = useCallback(async (forceFresh = false) => {
+    if (!hasSingleOrganizationSelection || !selectedOrgNumericId) {
+      setLoading(false)
+      setPageError(null)
+      setMonitors([])
+      return
+    }
+    setLoading(true)
+    setPageError(null)
+    try {
+      const query = `organizationId=${selectedOrgNumericId}&page=1&limit=50${forceFresh ? "&refreshStatus=true" : ""}${forceFresh ? `&_ts=${Date.now()}` : ""}`
+      const list = await apiClient.get(`/uptime-monitoring?${query}`, undefined, true)
+      if (list.error || !list.data) {
+        setMonitors([])
+        setPageError(parseUptimeApiError(list.error || "Failed to load monitors", list.status))
+        return
+      }
+      const payload = list.data as PaginatedUptimeMonitors
+      setMonitors(Array.isArray(payload.data) ? payload.data : [])
+    } catch (e) {
+      setMonitors([])
+      setPageError(parseUptimeApiError(e instanceof Error ? e.message : "Failed to load monitors"))
+    } finally {
+      setLoading(false)
+    }
+  }, [hasSingleOrganizationSelection, selectedOrgNumericId])
+
+  const fetchMonitorDetail = useCallback(async (monitorId: number, period: UptimeAnalyticsPeriod, forceFresh = false) => {
+    const ts = forceFresh ? `&_ts=${Date.now()}` : ""
+    const [detailRes, analyticsRes, logsRes] = await Promise.all([
+      apiClient.get(`/uptime-monitoring/${monitorId}?refresh=true${ts}`, undefined, true),
+      apiClient.get(`/uptime-monitoring/${monitorId}/analytics?period=${period}&limit=30${ts}`, undefined, true),
+      apiClient.get(`/uptime-monitoring/${monitorId}/logs?period=${period}&limit=100${ts}`, undefined, true),
+    ])
+
+    if (detailRes.data) {
+      const monitor = detailRes.data as UptimeMonitor
+      setMonitors((prev) => {
+        const exists = prev.some((item) => item.id === monitorId)
+        if (exists) return prev.map((item) => (item.id === monitorId ? monitor : item))
+        return [monitor, ...prev]
+      })
+    }
+
+    if (analyticsRes.data) {
+      setAnalyticsMap((prev) => ({ ...prev, [monitorId]: analyticsRes.data as UptimeAnalytics }))
+    }
+
+    const logsPayload = logsRes.data as { data?: UptimeLogEntry[] } | UptimeLogEntry[] | null
+    const logs = Array.isArray(logsPayload)
+      ? logsPayload
+      : Array.isArray(logsPayload?.data)
+        ? logsPayload.data
+        : []
+    setLogsMap((prev) => ({ ...prev, [monitorId]: logs }))
+  }, [])
+
+  const loadMonitorExtras = useCallback(
+    async (monitorId: number, period: UptimeAnalyticsPeriod, forceFresh = false) => {
+      setAnalyticsLoadingMap((prev) => ({ ...prev, [monitorId]: true }))
+      setLogsLoadingMap((prev) => ({ ...prev, [monitorId]: true }))
+      try {
+        await fetchMonitorDetail(monitorId, period, forceFresh)
+      } finally {
+        setAnalyticsLoadingMap((prev) => ({ ...prev, [monitorId]: false }))
+        setLogsLoadingMap((prev) => ({ ...prev, [monitorId]: false }))
+      }
+    },
+    [fetchMonitorDetail],
+  )
+
+  useEffect(() => {
+    setMonitors([])
+    setAnalyticsMap({})
+    setLogsMap({})
+    setDeepLinkHandled(false)
+    setPageWarning(null)
+    void refresh(true)
+  }, [selectedOrganizations, refresh])
+
+  useEffect(() => {
+    if (!hasSingleOrganizationSelection || monitors.length === 0) return
+    let cancelled = false
+    void (async () => {
+      const entries = await Promise.all(
+        monitors.map(async (m) => {
+          const res = await apiClient.get(`/uptime-monitoring/${m.id}/analytics?period=24h&limit=30`, undefined, true)
+          return [m.id, res.data as UptimeAnalytics | null] as const
+        }),
+      )
+      if (cancelled) return
+      setAnalyticsMap((prev) => {
+        const next = { ...prev }
+        for (const [id, data] of entries) {
+          if (data) next[id] = data
+        }
+        return next
+      })
+    })()
+    return () => {
+      cancelled = true
+    }
+  }, [hasSingleOrganizationSelection, monitors])
+
+  const scheduleMonitorSync = useCallback(
+    (monitorId: number) => {
+      window.setTimeout(() => void loadMonitorExtras(monitorId, analyticsPeriod, true), 2000)
+      window.setTimeout(() => void refresh(true), 2000)
+    },
+    [analyticsPeriod, loadMonitorExtras, refresh],
+  )
+
+  const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase()
+    return monitors.filter((m) => {
+      if (!q) return true
+      const displayStatus = getDisplayStatus(m)
+      return [getMonitorDisplayName(m), m.target, displayStatus, m.type].join(" ").toLowerCase().includes(q)
+    })
+  }, [monitors, search])
+
+  const stats = useMemo(() => {
+    const operational = monitors.filter((m) => !m.isPaused && m.status === "up").length
+    const down = monitors.filter((m) => !m.isPaused && m.status === "down").length
+    const paused = monitors.filter((m) => m.isPaused).length
+    return {
+      total: monitors.length,
+      operational,
+      down,
+      paused,
+    }
+  }, [monitors])
+
+  useEffect(() => {
+    const monitorParam = searchParams.get("monitor")
+    if (monitorParam && !deepLinkHandled && monitors.length > 0) {
+      const id = Number(monitorParam)
+      if (Number.isFinite(id) && monitors.some((m) => m.id === id)) {
+        setSelectedMonitorId(id)
+        setDeepLinkHandled(true)
+      }
+    }
+  }, [deepLinkHandled, monitors, searchParams])
+
+  useEffect(() => {
+    if (filtered.length === 0) {
+      setSelectedMonitorId(null)
+      return
+    }
+    if (selectedMonitorId != null && !filtered.some((item) => item.id === selectedMonitorId)) {
+      setSelectedMonitorId(null)
+    }
+  }, [filtered, selectedMonitorId])
+
+  useEffect(() => {
+    if (!selectedMonitorId) return
+    void loadMonitorExtras(selectedMonitorId, analyticsPeriod, true)
+  }, [analyticsPeriod, loadMonitorExtras, selectedMonitorId])
+
+  const selectedMonitor = useMemo(() => {
+    if (!selectedMonitorId) return null
+    return filtered.find((item) => item.id === selectedMonitorId) ?? monitors.find((m) => m.id === selectedMonitorId) ?? null
+  }, [filtered, monitors, selectedMonitorId])
+
+  const showActionToast = (parsed: UptimeUserError, tone: "error" | "warning" = "error") => {
+    if (tone === "warning") {
+      toast.warning(parsed.title, { description: parsed.description })
+      return
+    }
+    toast.error(parsed.title, { description: parsed.description })
+  }
+
+  const handleCreatedMonitorFollowUp = async (
+    monitor: UptimeMonitor,
+    label: string,
+    tone: "orphan" | "paused",
+  ) => {
+    const notice =
+      tone === "orphan"
+        ? buildPartialCreateNotice(label)
+        : buildPausedMonitorNotice(label)
+    setPageError(null)
+    setPageWarning(notice)
+    setFormError(null)
+    setSelectedMonitorId(monitor.id)
+    setMonitors((prev) => {
+      const exists = prev.some((item) => item.id === monitor.id)
+      if (exists) return prev.map((item) => (item.id === monitor.id ? monitor : item))
+      return [monitor, ...prev]
+    })
+    onCancelCreate()
+    showActionToast(notice, "warning")
+    await loadMonitorExtras(monitor.id, analyticsPeriod, true)
+  }
+
+  const resolveMonitorAfterFailedCreate = async (
+    resData: unknown,
+    trimmedName: string,
+    normalizedTarget: string,
+  ): Promise<UptimeMonitor | null> => {
+    const idFromErrorBody = getMonitorIdFromResponse(resData)
+    if (idFromErrorBody && selectedOrgNumericId) {
+      const detail = await apiClient.get(`/uptime-monitoring/${idFromErrorBody}?refresh=true`, undefined, true)
+      if (detail.data) return detail.data as UptimeMonitor
+    }
+
+    const list = await apiClient.get(
+      `/uptime-monitoring?organizationId=${selectedOrgNumericId}&page=1&limit=50&_ts=${Date.now()}`,
+      undefined,
+      true,
+    )
+    if (list.error || !list.data) return null
+
+    const rows = (list.data as PaginatedUptimeMonitors).data ?? []
+    setMonitors(rows)
+    return findOrphanAfterFailedCreate(rows, { name: trimmedName, target: normalizedTarget })
+  }
+
+  const onCreate = async () => {
+    if (!canManageUptimeMonitors) return
+    if (!hasSingleOrganizationSelection || !selectedOrgNumericId) {
+      return showActionToast({
+        kind: "validation",
+        title: "Organization required",
+        description: "Select exactly one organization to manage uptime monitors.",
+        isBackendIssue: false,
+      })
+    }
+    if (isInternalActor) {
+      const billingOrg = await uptimeCredits.ensureBillingOrg()
+      if (billingOrg == null) return
+      const billingSub = await uptimeCredits.ensureBillingSubscription()
+      if (billingSub == null && uptimeCredits.needsSubscriptionPick) return
+    }
+    const remaining = await uptimeCredits.getRemainingForPrecheck()
+    if (remaining != null && remaining <= 0) {
+      toast.error("No uptime monitor slots remaining", {
+        description:
+          "You have reached the uptime monitor limit for this subscription. Contact your administrator to request more.",
+      })
+      return
+    }
+    const validationMessage = validateUptimeMonitorForm({ name: monitorName, target, interval })
+    if (validationMessage) {
+      setFormError({
+        kind: "validation",
+        title: "Check the form",
+        description: validationMessage,
+        isBackendIssue: false,
+      })
+      return
+    }
+
+    setIsSavingMonitor(true)
+    setFormError(null)
+    setPageWarning(null)
+    const normalizedTarget = normalizeUptimeTarget(target)
+    const trimmedName = monitorName.trim()
+    try {
+      const payload = buildUptimeCreatePayload({
+        organizationId: selectedOrgNumericId,
+        name: monitorName,
+        target,
+        interval: Number(interval),
+      })
+      const res = await apiClient.post("/uptime-monitoring", payload, undefined, true)
+      if (res.error) {
+        if (notifyCreditError(res.error)) {
+          void uptimeCredits.reloadCredits()
+          return
+        }
+
+        const parsed = parseUptimeApiError(res.error, res.status)
+
+        if (parsed.kind === "duplicate") {
+          const list = await apiClient.get(
+            `/uptime-monitoring?organizationId=${selectedOrgNumericId}&page=1&limit=50&_ts=${Date.now()}`,
+            undefined,
+            true,
+          )
+          const rows = !list.error && list.data ? (list.data as PaginatedUptimeMonitors).data ?? [] : monitors
+          if (!list.error && list.data) setMonitors(rows)
+          const existing = findMonitorByTarget(rows, normalizedTarget)
+          if (existing) setSelectedMonitorId(existing.id)
+          setFormError({
+            ...parsed,
+            description: existing
+              ? `This URL is already monitored as "${getMonitorDisplayName(existing)}". Select it below and click Resume, or use a different URL.`
+              : parsed.description,
+          })
+          return
+        }
+
+        if (parsed.kind === "cc_monitor_unavailable") {
+          const orphan = await resolveMonitorAfterFailedCreate(res.data, trimmedName, normalizedTarget)
+          if (orphan && isPartiallyProvisionedMonitor(orphan)) {
+            await handleCreatedMonitorFollowUp(orphan, trimmedName || getMonitorDisplayName(orphan), "orphan")
+            return
+          }
+        }
+
+        setFormError(parsed)
+        return
+      }
+
+      void uptimeCredits.reloadCredits({ silent: true })
+      const createdId = getMonitorIdFromResponse(res.data)
+      if (createdId) {
+        const detailRes = await apiClient.get(`/uptime-monitoring/${createdId}?refresh=true`, undefined, true)
+        const createdMonitor = (detailRes.data as UptimeMonitor | undefined) ?? null
+
+        const resumeRes = await apiClient.patch(`/uptime-monitoring/${createdId}/resume`, {}, undefined, true)
+        if (resumeRes.error) {
+          if (createdMonitor) {
+            await handleCreatedMonitorFollowUp(
+              createdMonitor,
+              trimmedName,
+              isPartiallyProvisionedMonitor(createdMonitor) ? "orphan" : "paused",
+            )
+            return
+          }
+          showActionToast(parseUptimeApiError(resumeRes.error, resumeRes.status))
+        }
+        setSelectedMonitorId(createdId)
+        await loadMonitorExtras(createdId, analyticsPeriod, true)
+        scheduleMonitorSync(createdId)
+      } else {
+        await refresh(true)
+      }
+      onCancelCreate()
+      toast.success("Monitor created", { description: "Checks will start shortly." })
+    } finally {
+      setIsSavingMonitor(false)
+    }
+  }
+
+  const onTogglePause = async (id: number, isPaused: boolean) => {
+    if (!canManageUptimeMonitors || !hasSingleOrganizationSelection) return
+    const action = isPaused ? "resume" : "pause"
+    setActiveActionByMonitor((prev) => ({ ...prev, [id]: action }))
+    try {
+      const res = isPaused
+        ? await apiClient.patch(`/uptime-monitoring/${id}/resume`, {}, undefined, true)
+        : await apiClient.patch(`/uptime-monitoring/${id}/pause`, {}, undefined, true)
+      if (res.error) {
+        showActionToast(parseUptimeApiError(res.error, res.status))
+        return
+      }
+      await loadMonitorExtras(id, analyticsPeriod, true)
+      scheduleMonitorSync(id)
+    } finally {
+      setActiveActionByMonitor((prev) => ({ ...prev, [id]: null }))
+    }
+  }
+
+  const onDelete = async (id: number) => {
+    if (!canManageUptimeMonitors || !hasSingleOrganizationSelection) return
+    setActiveActionByMonitor((prev) => ({ ...prev, [id]: "delete" }))
+    try {
+      const res = await apiClient.delete(`/uptime-monitoring/${id}`, undefined, true)
+      if (res.error) {
+        showActionToast(parseUptimeApiError(res.error, res.status))
+        return
+      }
+      setMonitors((prev) => prev.filter((item) => item.id !== id))
+      setAnalyticsMap((prev) => {
+        const next = { ...prev }
+        delete next[id]
+        return next
+      })
+      setLogsMap((prev) => {
+        const next = { ...prev }
+        delete next[id]
+        return next
+      })
+      await refresh(true)
+      toast.success("Monitor deleted")
+    } finally {
+      setActiveActionByMonitor((prev) => ({ ...prev, [id]: null }))
+    }
+  }
+
+  const onCancelCreate = () => {
+    setMonitorName("")
+    setTarget("")
+    setInterval(String(UPTIME_INTERVAL_DEFAULT))
+    setFormError(null)
+    setIsMonitorDialogOpen(false)
+  }
+
+  const onOpenCreateMonitorDialog = async () => {
+    if (!canManageUptimeMonitors) return
+    if (isInternalActor) {
+      const billingOrg = await uptimeCredits.ensureBillingOrg()
+      if (billingOrg == null) return
+      const billingSub = await uptimeCredits.ensureBillingSubscription()
+      if (billingSub == null && uptimeCredits.needsSubscriptionPick) return
+    }
+    if (!canAddUptimeMonitor) {
+      toast.error("No uptime monitor slots remaining", {
+        description:
+          "You have reached the uptime monitor limit for this subscription. Contact your administrator to request more.",
+      })
+      return
+    }
+    setMonitorName("")
+    setTarget("")
+    setInterval(String(UPTIME_INTERVAL_DEFAULT))
+    setFormError(null)
+    setPageWarning(null)
+    setIsMonitorDialogOpen(true)
+  }
 
   return (
-    <div className="flex min-h-screen">
+    <div className="flex min-h-screen w-full min-w-0">
       <NavSidebar />
-      <div className="md:ml-64 flex-1 w-full">
+      <div className="flex-1 w-full min-w-0 md:ml-[var(--sidebar-offset,16rem)] transition-[margin] duration-200 ease-out">
         <TopHeader />
-        <main className="space-y-6 sm:space-y-8 p-4 sm:p-6">
-          <div>
-            <div className="flex flex-wrap items-center gap-3">
-              <h1 className="text-3xl font-bold text-balance">Monitoring & Intelligence Center</h1>
-              <Badge variant="outline" className="gap-2 bg-transparent">
-                <HeartPulse className="h-3.5 w-3.5 text-rose-500" />
-                Live Heartbeat
-              </Badge>
-            </div>
-            <p className="mt-1 text-muted-foreground">
-              Live visibility into availability, integrity, and emerging threats across your critical assets.
-            </p>
-          </div>
+        <main className="flex min-w-0 w-full flex-col overflow-x-hidden px-3 py-3 pl-10 pr-3 sm:px-4 sm:pl-5 sm:pr-4 sm:py-4 md:px-4 md:py-5 lg:px-5 lg:py-6 xl:px-6 xl:py-7 2xl:px-8 2xl:py-8">
+          <div className="mx-auto w-full min-w-0 max-w-full lg:max-w-[1400px] xl:max-w-[1600px] 2xl:max-w-[1800px]">
+            {hasSingleOrganizationSelection ? (
+              <UptimePageHeader
+                organizationLabel={organizationLabel}
+                canManage={hasSingleOrganizationSelection && canManageUptimeMonitors && canAddUptimeMonitor}
+                onCreateMonitor={() => void onOpenCreateMonitorDialog()}
+                showCredits={
+                  (isInternalActor || isClientActor) &&
+                  (uptimeCredits.creditLoading ||
+                    uptimeCredits.creditSummary != null ||
+                    uptimeCredits.needsHeaderOrgPick)
+                }
+                creditsLoading={uptimeCredits.creditLoading}
+                creditsRemaining={
+                  uptimeCredits.creditSummary != null && !uptimeCredits.creditSummary.unlimited
+                    ? uptimeMonitorSlotsRemaining
+                    : null
+                }
+                creditsOrgPickHint={
+                  uptimeCredits.needsHeaderOrgPick && uptimeCredits.billingOrgNumericId == null
+                    ? "Select one organization for uptime monitor slots"
+                    : null
+                }
+              />
+            ) : (
+              <header className="mb-8">
+                <h1 className={uptimeType.pageTitle}>Uptime Monitoring</h1>
+                <p className={cn("mt-1", uptimeType.bodyMuted)}>{organizationLabel}</p>
+              </header>
+            )}
 
-          <section className="space-y-4">
-            <div className="flex flex-wrap items-center gap-2">
-              <Activity className="h-5 w-5 text-emerald-500" />
-              <h2 className="text-xl font-semibold">Uptime Heartbeat</h2>
-              <Badge variant="secondary" className="uppercase">
-                Availability
-              </Badge>
-            </div>
-            <div className="grid gap-4 lg:grid-cols-3">
-              {uptimeAssets.map((asset) => (
-                <Card key={asset.id} className="flex flex-col">
-                  <CardHeader className="space-y-2">
-                    <div className="flex items-start justify-between">
-                      <div>
-                        <CardTitle className="text-lg">{asset.name}</CardTitle>
-                        <p className="text-xs text-muted-foreground">{asset.url}</p>
-                      </div>
-                      <Badge variant={getStatusBadge(asset.status)}>{asset.status}</Badge>
-                    </div>
-                    <div className="flex items-center justify-between text-sm text-muted-foreground">
-                      <div className="flex items-center gap-2">
-                        <Clock className="h-4 w-4" />
-                        {asset.latency ? `${asset.latency} ms` : "No response"}
-                      </div>
-                      <span>24h avg {asset.avg24h} ms</span>
-                    </div>
-                  </CardHeader>
-                  <CardContent className="space-y-4">
-                    <div className="grid grid-cols-24 gap-1">
-                      {asset.grid.map((cell, index) => (
-                        <div key={`${asset.id}-grid-${index}`} className={`h-4 rounded-sm ${getGridCell(cell)}`} />
-                      ))}
-                    </div>
-                    <div className="flex items-center gap-2">
-                      {asset.spark.map((value, index) => (
-                        <div
-                          key={`${asset.id}-spark-${index}`}
-                          className="h-8 flex-1 rounded-sm bg-muted/40"
-                          style={{ height: `${Math.max(6, (value / sparkMax) * 32)}px` }}
-                        />
-                      ))}
-                    </div>
-                    <Separator />
-                    <div className="space-y-2 text-xs text-muted-foreground">
-                      <div className="flex flex-wrap items-center gap-2">
-                        {asset.statusCodes.map((status) => (
-                          <Badge key={`${asset.id}-${status.code}`} variant="outline">
-                            {status.code} · {status.count}
-                          </Badge>
-                        ))}
-                      </div>
-                      <div className="grid gap-2 text-sm md:grid-cols-3">
-                        {Object.entries(asset.locations).map(([region, latency]) => (
-                          <div key={`${asset.id}-${region}`} className="flex items-center justify-between">
-                            <span>{region}</span>
-                            <span className="text-foreground">{latency ? `${latency} ms` : "Timeout"}</span>
-                          </div>
-                        ))}
-                      </div>
-                      <div className="flex items-center justify-between text-sm">
-                        <span className="flex items-center gap-2">
-                          <ShieldCheck className="h-4 w-4 text-emerald-500" />
-                          SSL health
-                        </span>
-                        <span className="text-foreground">{asset.sslDays} days remaining</span>
-                      </div>
-                    </div>
-                  </CardContent>
-                </Card>
-              ))}
-            </div>
-          </section>
-
-          <section className="space-y-4">
-            <div className="flex flex-wrap items-center gap-2">
-              <ShieldAlert className="h-5 w-5 text-amber-500" />
-              <h2 className="text-xl font-semibold">Defacement Gallery</h2>
-              <Badge variant="secondary" className="uppercase">
-                Integrity
-              </Badge>
-            </div>
-            <div className="grid gap-4 lg:grid-cols-[1.2fr_1fr]">
-              <Card>
-                <CardHeader>
-                  <CardTitle className="text-lg">Before vs. After</CardTitle>
-                  <p className="text-xs text-muted-foreground">
-                    Visual diff slider highlights the delta from the golden image.
-                  </p>
-                </CardHeader>
-                <CardContent className="space-y-4">
-                  <div className="relative h-56 overflow-hidden rounded-xl border border-border bg-gradient-to-br from-slate-950 via-slate-800 to-slate-900">
-                    <div className="absolute inset-0 bg-[radial-gradient(circle_at_top,_rgba(16,185,129,0.35),_transparent_55%)]" />
-                    <div
-                      className="absolute inset-y-0 left-0 bg-gradient-to-br from-emerald-600/40 via-emerald-400/20 to-transparent"
-                      style={{ width: `${slider}%` }}
-                    />
-                    <div className="absolute inset-0 flex items-center justify-center text-xs font-semibold text-white/80">
-                      Drag to compare
-                    </div>
-                    <div className="absolute inset-y-0" style={{ left: `${slider}%` }}>
-                      <div className="h-full w-0.5 bg-white/80 shadow-[0_0_12px_rgba(255,255,255,0.6)]" />
-                    </div>
-                  </div>
-                  <input
-                    type="range"
-                    min={0}
-                    max={100}
-                    value={slider}
-                    onChange={(event) => setSlider(Number(event.target.value))}
-                    className="w-full accent-emerald-500"
-                  />
-                  <div className="flex items-center justify-between text-xs text-muted-foreground">
-                    <span>Golden image</span>
-                    <span>Live capture</span>
-                  </div>
-                </CardContent>
-              </Card>
-              <Card>
-                <CardHeader>
-                  <CardTitle className="text-lg">DOM Code Diff</CardTitle>
-                  <p className="text-xs text-muted-foreground">Added lines in green, removed in red.</p>
-                </CardHeader>
-                <CardContent>
-                  <div className="rounded-lg border border-border bg-slate-950/80 p-4 font-mono text-xs text-slate-100">
-                    {diffLines.map((line, index) => (
-                      <div
-                        key={`diff-${index}`}
-                        className={
-                          line.type === "added"
-                            ? "bg-emerald-500/10 text-emerald-200"
-                            : "bg-rose-500/10 text-rose-200"
-                        }
-                      >
-                        <span className="pr-2 text-slate-500">{line.type === "added" ? "+" : "-"}</span>
-                        {line.text}
-                      </div>
-                    ))}
-                  </div>
-                </CardContent>
-              </Card>
-            </div>
-            <Card>
-              <CardHeader>
-                <CardTitle className="text-lg">Alert Snapshot (Last 30 Days)</CardTitle>
-                <p className="text-xs text-muted-foreground">Visual changes grouped by severity.</p>
-              </CardHeader>
-              <CardContent className="grid gap-3 md:grid-cols-3">
-                {defacementAlerts.map((alert) => (
-                  <div key={alert.id} className="rounded-lg border border-border p-3">
-                    <div className="flex items-start justify-between">
-                      <div>
-                        <p className="text-sm font-medium">{alert.asset}</p>
-                        <p className="text-xs text-muted-foreground">{alert.summary}</p>
-                      </div>
-                      <Badge variant={alert.severity === "High" ? "destructive" : "secondary"}>{alert.severity}</Badge>
-                    </div>
-                    <div className="mt-3 flex items-center justify-between text-xs text-muted-foreground">
-                      <span>{alert.date}</span>
-                      <span>{alert.match}% match</span>
-                    </div>
-                  </div>
-                ))}
-              </CardContent>
-            </Card>
-          </section>
-
-          <section className="space-y-4">
-            <div className="flex flex-wrap items-center gap-2">
-              <Radar className="h-5 w-5 text-sky-500" />
-              <h2 className="text-xl font-semibold">Emerging Risk Feed</h2>
-              <Badge variant="secondary" className="uppercase">
-                Intelligence
-              </Badge>
-            </div>
-            <div className="grid gap-4 lg:grid-cols-2">
-              {emergingRisks.map((risk) => (
-                <Card key={risk.id} className="relative overflow-hidden">
-                  <div className={`absolute right-0 top-0 rounded-bl-lg px-3 py-1 text-xs ${getPriorityRibbon(risk.priority)}`}>
-                    {risk.priority}
-                  </div>
-                  <CardHeader className="space-y-2">
-                    <CardTitle className="text-lg">{risk.title}</CardTitle>
-                    <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-                      <span className="flex items-center gap-1">
-                        <Globe2 className="h-3.5 w-3.5" />
-                        {risk.source}
-                      </span>
-                      <span className="flex items-center gap-1">
-                        <Siren className="h-3.5 w-3.5" />
-                        EPSS {risk.epss}
-                      </span>
-                      <span className="flex items-center gap-1">
-                        <AlertTriangle className="h-3.5 w-3.5" />
-                        Exploit {risk.exploit ? "Yes" : "No"}
-                      </span>
-                    </div>
-                  </CardHeader>
-                  <CardContent className="space-y-3">
+            {pageWarning ? (
+              <Card className="mb-6 border-amber-500/40 bg-amber-500/5">
+                <CardContent className="space-y-1 pt-6">
+                  <div className="flex items-start gap-2 text-sm text-amber-200">
+                    <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-400" />
                     <div>
-                      <p className="text-xs text-muted-foreground">Impacted assets</p>
-                      <div className="mt-2 flex flex-wrap gap-2">
-                        {risk.impacts.map((asset) => (
-                          <Badge key={`${risk.id}-${asset}`} variant="outline">
-                            {asset}
-                          </Badge>
-                        ))}
-                      </div>
+                      <p className="font-medium text-amber-100">{pageWarning.title}</p>
+                      <p className="mt-1 text-amber-200/90">{pageWarning.description}</p>
                     </div>
-                    <Progress value={Math.round(risk.epss * 100)} className="h-2" />
-                    <Button className="w-full">
-                      Trigger Re-Scan
-                    </Button>
-                  </CardContent>
-                </Card>
-              ))}
-            </div>
-          </section>
+                  </div>
+                </CardContent>
+              </Card>
+            ) : null}
+
+            {pageError ? (
+              <Card className="mb-6 border-destructive/40 bg-destructive/5">
+                <CardContent className="space-y-1 pt-6">
+                  <div className="flex items-start gap-2 text-sm text-destructive">
+                    <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+                    <div>
+                      <p className="font-medium">{pageError.title}</p>
+                      <p className="mt-1 text-destructive/90">{pageError.description}</p>
+                    </div>
+                  </div>
+                </CardContent>
+              </Card>
+            ) : null}
+
+            {!hasSingleOrganizationSelection ? (
+              <Card className="border-dashed">
+                <CardContent className="flex items-center gap-2 py-10 text-sm text-muted-foreground">
+                  <ShieldAlert className="h-4 w-4 shrink-0 text-amber-500" />
+                  Select exactly one organization from the header to manage uptime monitors.
+                </CardContent>
+              </Card>
+            ) : null}
+
+            {hasSingleOrganizationSelection && loading ? <UptimeDashboardSkeleton /> : null}
+
+            {hasSingleOrganizationSelection && !loading && monitors.length === 0 ? (
+              <UptimeEmptyState
+                canManage={hasSingleOrganizationSelection && canManageUptimeMonitors && canAddUptimeMonitor}
+                onCreate={() => void onOpenCreateMonitorDialog()}
+              />
+            ) : null}
+
+            {hasSingleOrganizationSelection && !loading && monitors.length > 0 ? (
+              <div className="space-y-5">
+                <UptimeStatsRow
+                  total={stats.total}
+                  operational={stats.operational}
+                  down={stats.down}
+                  paused={stats.paused}
+                />
+
+                <div className="grid gap-5 xl:grid-cols-[320px_minmax(0,1fr)] 2xl:grid-cols-[360px_minmax(0,1fr)]">
+                  <UptimeTrackersSidebar
+                    monitors={filtered}
+                    selectedId={selectedMonitorId}
+                    search={search}
+                    onSearchChange={setSearch}
+                    onSelect={setSelectedMonitorId}
+                  />
+
+                  {selectedMonitor ? (
+                    <UptimeMonitorDetailPanel
+                      monitor={selectedMonitor}
+                      analytics={analyticsMap[selectedMonitor.id] ?? null}
+                      logs={logsMap[selectedMonitor.id] ?? []}
+                      analyticsLoading={Boolean(analyticsLoadingMap[selectedMonitor.id])}
+                      logsLoading={Boolean(logsLoadingMap[selectedMonitor.id])}
+                      period={analyticsPeriod}
+                      onPeriodChange={setAnalyticsPeriod}
+                      activeAction={activeActionByMonitor[selectedMonitor.id] ?? null}
+                      onTogglePause={() => void onTogglePause(selectedMonitor.id, selectedMonitor.isPaused)}
+                      onDelete={() => void onDelete(selectedMonitor.id)}
+                    />
+                  ) : (
+                    <UptimeSelectMonitorEmpty />
+                  )}
+                </div>
+              </div>
+            ) : null}
+
+            <UptimeMonitorFormDialog
+              open={isMonitorDialogOpen}
+              onOpenChange={setIsMonitorDialogOpen}
+              canManage={hasSingleOrganizationSelection && canManageUptimeMonitors && canAddUptimeMonitor}
+              creditsLoading={uptimeCredits.creditLoading}
+              creditsRemaining={
+                uptimeCredits.creditSummary != null && !uptimeCredits.creditSummary.unlimited
+                  ? uptimeMonitorSlotsRemaining
+                  : null
+              }
+              organizationLabel={organizationLabel}
+              monitorName={monitorName}
+              setMonitorName={setMonitorName}
+              target={target}
+              setTarget={setTarget}
+              interval={interval}
+              setInterval={setInterval}
+              isSaving={isSavingMonitor}
+              formError={formError ? { title: formError.title, description: formError.description } : null}
+              onCancel={onCancelCreate}
+              onSubmit={() => void onCreate()}
+            />
+          </div>
         </main>
       </div>
+      {uptimeCredits.creditBillingOrgDialog}
+      {uptimeCredits.creditBillingSubscriptionDialog}
     </div>
   )
 }
