@@ -104,7 +104,7 @@ export default function VendorRiskPage() {
   const { selectedOrganizations: selectedOrgIds, hasHydratedSelectedOrganizations } = useCubeSightUI()
   const { organizations, selectedOrganization } = useOrganizations()
   const { isInternalUser, isClientUser } = useCurrentUserProfile()
-  const { canApproveVendorRequests } = useCubeSightRbac()
+  const { canApproveVendorRequests, canAddVendor } = useCubeSightRbac()
 
   const { numericIds, isAllOrganizations, selectionUnresolved } = useMemo(
     () => buildCubeSightNumericOrgScope(selectedOrgIds, organizations),
@@ -352,7 +352,8 @@ export default function VendorRiskPage() {
       ]
     : undefined
 
-  const canOpenAddVendor = !selectionUnresolved && addVendorInitialOrgNumericId != null
+  const canOpenAddVendor =
+    canAddVendor && !selectionUnresolved && addVendorInitialOrgNumericId != null
   const scopeBadgeLabel = selectionUnresolved
     ? 'Organization scope loading…'
     : isAllOrganizations

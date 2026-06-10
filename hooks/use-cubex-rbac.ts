@@ -21,6 +21,7 @@ export function useCubeXRbac() {
       canViewCubeX,
       canViewIncidents: can("CubeX", "Threats Hub", "View incidents"),
       canRequestTakedown: can("CubeX", "Threats Hub", "Request takedown"),
+      canSubmitThreatManually: can("CubeX", "Threats Hub", "Submit threat manually"),
       canMarkIncidentClosed: can("CubeX", "Threats Hub", "Mark incident as closed"),
       canCommentOnIncidents: can("CubeX", "Threats Hub", "Comment on incidents"),
       canChangeIncidentStatus: can("CubeX", "Threats Hub", "Change incident status"),

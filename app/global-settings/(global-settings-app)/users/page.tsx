@@ -291,7 +291,13 @@ export default function GlobalUsersPage() {
   const fetchingSubscriptionsRef = useRef(false)
   const { user: currentUser } = useAuth()
   const { isClient: isClientByRole } = usePermissions()
-  const { profile: currentUserProfile, isLoading: profileLoading, refetch: refetchProfile } = useCurrentUserProfile()
+  const {
+    profile: currentUserProfile,
+    isLoading: profileLoading,
+    isClientUser,
+    refetch: refetchProfile,
+  } = useCurrentUserProfile()
+  const isClientView = currentUserProfile?.userType ? isClientUser : isClientByRole
   const {
     hasInternalPermission,
     hasClientPermission,
@@ -439,7 +445,7 @@ export default function GlobalUsersPage() {
     setIsLoadingSubscriptions(true)
     
     try {
-      const url = isClientByRole ? '/auth/me/subscriptions' : '/subscriptions'
+      const url = isClientView ? '/auth/me/subscriptions' : '/subscriptions'
       const response = await apiClient.get<Subscription[]>(url)
       
       if (response.error) {
@@ -472,12 +478,13 @@ export default function GlobalUsersPage() {
       setIsLoadingSubscriptions(false)
       fetchingSubscriptionsRef.current = false
     }
-  }, [isClientByRole])
+  }, [isClientView])
 
   useEffect(() => {
+    if (profileLoading) return
     fetchUsers()
     fetchSubscriptions()
-  }, [fetchUsers, fetchSubscriptions])
+  }, [fetchUsers, fetchSubscriptions, profileLoading])
 
   // Set initial subscription when subscriptions are loaded (active or POC so invite is allowed)
   useEffect(() => {
