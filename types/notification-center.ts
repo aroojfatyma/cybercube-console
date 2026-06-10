@@ -85,6 +85,8 @@ export const CUBESIGHT_EVENTS_FALLBACK: NotificationEventOption[] = [
   { id: "HIGH_SEVERITY_ISSUE", key: "HIGH_SEVERITY_ISSUE", label: "High Severity Issue Identified", description: "Issue severity = High or Critical." },
   { id: "ISSUE_RESOLVED", key: "ISSUE_RESOLVED", label: "Issue Resolved", description: "Issue status changed to Resolved." },
   { id: "NEW_ASSIGNMENT", key: "NEW_ASSIGNMENT", label: "New Assignment", description: "Remediation workflow assigned." },
+  { id: "UPTIME_INCIDENT_DETECTED", key: "UPTIME_INCIDENT_DETECTED", label: "Uptime Incident Detected", description: "An uptime monitor reports the target is down." },
+  { id: "UPTIME_INCIDENT_RESOLVED", key: "UPTIME_INCIDENT_RESOLVED", label: "Uptime Incident Resolved", description: "An uptime monitor reports the target is back up." },
 ]
 
 export interface CubeIntelAdversaryClaimConditions {
