@@ -42,6 +42,14 @@ export const API_CONFIG = {
     const base = this.baseURL.replace(/\/$/, '')
     return `${base}/notifications`
   },
+  /**
+   * drp-be Socket.IO uptime monitoring namespace.
+   * Connect: io(API_CONFIG.uptimeMonitoringSocketURL, { auth: { token } })
+   */
+  get uptimeMonitoringSocketURL(): string {
+    const base = this.baseURL.replace(/\/$/, '')
+    return `${base}/uptime-monitoring`
+  },
 }
 
 /**

@@ -1,5 +1,7 @@
 "use client"
 
+import type { UptimeMonitorUpdatedPayload } from "@/types/uptime-monitor-socket"
+
 export type UptimeMonitorType = "http" | "ping"
 export type UptimeMonitorStatus = "up" | "down" | "pending" | "paused"
 
@@ -106,6 +108,23 @@ export function statusBadgeClass(status?: string): string {
   return "border-slate-500/40 bg-slate-500/10 text-slate-300"
 }
 
+export function incidentBadgeClass(type?: string): string {
+  const normalized = (type ?? "").trim().toLowerCase()
+  if (normalized === "down") return "border-rose-500/40 bg-rose-500/10 text-rose-400"
+  if (normalized === "warning") return "border-amber-500/40 bg-amber-500/10 text-amber-400"
+  if (normalized === "up" || normalized === "resolved") return "border-emerald-500/40 bg-emerald-500/10 text-emerald-400"
+  return "border-slate-500/40 bg-slate-500/10 text-slate-300"
+}
+
+export const UPTIME_RECENT_CHECKS_PREVIEW = 12
+export const UPTIME_POLL_MIN_MS = 30_000
+export const UPTIME_LIST_REFRESH_MS = 60_000
+
+export function uptimeIntervalToMs(seconds: number | null | undefined): number {
+  const intervalSec = Math.max(UPTIME_INTERVAL_MIN, Number(seconds) || UPTIME_INTERVAL_DEFAULT)
+  return Math.max(UPTIME_POLL_MIN_MS, intervalSec * 1000)
+}
+
 export function relTime(value?: string | null): string {
   if (!value) return "—"
   const ts = new Date(value).getTime()
@@ -126,6 +145,62 @@ export function formatIntervalLabel(seconds: number | null | undefined): string 
   if (n < 3600) return `${Math.round(n / 60)}m`
   if (n < 86400) return `${Math.round(n / 3600)}h`
   return `${Math.round(n / 86400)}d`
+}
+
+export function formatHeartbeatTooltipTime(value?: string | null): string {
+  if (!value) return "—"
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return "—"
+  return date
+    .toLocaleString("en-GB", {
+      day: "2-digit",
+      month: "2-digit",
+      year: "numeric",
+      hour: "numeric",
+      minute: "2-digit",
+      second: "2-digit",
+      hour12: true,
+    })
+    .replace("AM", "am")
+    .replace("PM", "pm")
+}
+
+export function formatHeartbeatLatency(value: number | null | undefined): string {
+  const n = typeof value === "number" ? value : Number(value)
+  if (!Number.isFinite(n) || n <= 0) return "—"
+  return `${n.toFixed(2)} ms`
+}
+
+export function findHeartbeatStatusCode(
+  bucket: UptimeHeartbeatBucket,
+  logs: Array<{ timestamp: string; status_code?: number | null }>,
+): number | null {
+  if (!bucket.timestamp || logs.length === 0) return null
+  const bucketTs = new Date(bucket.timestamp).getTime()
+  if (Number.isNaN(bucketTs)) return null
+
+  let bestCode: number | null = null
+  let bestDelta = Infinity
+  for (const log of logs) {
+    const logTs = new Date(log.timestamp).getTime()
+    if (Number.isNaN(logTs)) continue
+    const delta = Math.abs(logTs - bucketTs)
+    if (delta < bestDelta) {
+      bestDelta = delta
+      bestCode = log.status_code ?? null
+    }
+  }
+
+  return bestDelta <= 120_000 ? bestCode : null
+}
+
+export function getHeartbeatBarClass(status?: string): string {
+  const normalized = (status ?? "").trim().toLowerCase()
+  if (normalized === "healthy") return "bg-emerald-500/85"
+  if (normalized === "critical") return "bg-rose-500/85"
+  if (normalized === "no data") return "bg-muted/50"
+  if (normalized === "warning") return "bg-amber-500/80"
+  return "bg-amber-500/70"
 }
 
 export function formatUptimePercentage(value: number | null | undefined): string {
@@ -416,7 +491,12 @@ export function getStatusDotClass(status: UptimeMonitorStatus): string {
   return "bg-amber-500"
 }
 
-export function buildLatencyChartData(logs: UptimeRecentLog[]): { time: string; latency: number; label: string }[] {
+export type UptimeChartLogEntry = {
+  timestamp: string
+  latency_ms?: number
+}
+
+export function buildLatencyChartData(logs: UptimeChartLogEntry[]): { time: string; latency: number; label: string }[] {
   return [...logs]
     .slice()
     .reverse()
@@ -456,4 +536,52 @@ export function buildBackendEscalationNote(input: {
     "Thanks!",
   ]
   return lines.filter((line): line is string => line != null).join("\n")
+}
+
+export function resolveUptimeMonitorSocketId(payload: UptimeMonitorUpdatedPayload): number | null {
+  const nested = payload.monitor
+  const raw =
+    payload.id ??
+    payload.monitorId ??
+    payload.monitor_id ??
+    (nested && typeof nested === "object" ? nested.id : undefined)
+  const id = Number(raw)
+  return Number.isFinite(id) ? id : null
+}
+
+export function resolveUptimeMonitorSocketOrgId(payload: UptimeMonitorUpdatedPayload): number | null {
+  const nested = payload.monitor
+  const raw =
+    payload.organizationId ??
+    payload.organization_id ??
+    (nested && typeof nested === "object" ? nested.organizationId : undefined)
+  const id = Number(raw)
+  return Number.isFinite(id) ? id : null
+}
+
+export function mergeUptimeMonitorSocketUpdate(
+  current: UptimeMonitor,
+  payload: UptimeMonitorUpdatedPayload,
+): UptimeMonitor {
+  const nested = payload.monitor
+  if (nested && typeof nested === "object") {
+    return {
+      ...current,
+      ...nested,
+      id: current.id,
+      organizationId: current.organizationId,
+    }
+  }
+
+  return {
+    ...current,
+    ...(payload.status != null ? { status: payload.status } : {}),
+    ...(typeof payload.isPaused === "boolean" ? { isPaused: payload.isPaused } : {}),
+    ...(payload.lastCheckedAt !== undefined ? { lastCheckedAt: payload.lastCheckedAt } : {}),
+    ...(payload.lastError !== undefined ? { lastError: payload.lastError } : {}),
+    ...(payload.name !== undefined ? { name: payload.name } : {}),
+    ...(payload.target !== undefined ? { target: payload.target } : {}),
+    ...(typeof payload.interval === "number" ? { interval: payload.interval } : {}),
+    ...(payload.ccMonitorUuid !== undefined ? { ccMonitorUuid: payload.ccMonitorUuid } : {}),
+  }
 }

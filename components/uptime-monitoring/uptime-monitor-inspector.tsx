@@ -14,6 +14,7 @@ import {
   getMonitorDisplayName,
   isSslInfoMessage,
   relTime,
+  incidentBadgeClass,
   statusBadgeClass,
   type UptimeAnalytics,
   type UptimeLogEntry,
@@ -236,7 +237,7 @@ export function UptimeMonitorInspector({
                 {incidents.map((incident, idx) => (
                   <div key={`${incident.start_time}-${idx}`} className="rounded-lg border border-border/70 bg-muted/15 px-4 py-3">
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <Badge variant="outline" className={cn("text-xs capitalize", statusBadgeClass(incident.type === "down" ? "down" : "up"))}>
+                      <Badge variant="outline" className={cn("text-xs capitalize", incidentBadgeClass(incident.type))}>
                         {incident.type}
                       </Badge>
                       <span className={uptimeType.meta}>{incident.duration_formatted}</span>

@@ -1,6 +1,6 @@
 "use client"
 
-import { useCallback, useEffect, useMemo, useState } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { useSearchParams } from "next/navigation"
 import { NavSidebar } from "@/components/nav-sidebar"
 import { TopHeader } from "@/components/top-header"
@@ -26,9 +26,14 @@ import {
   getMonitorDisplayName,
   getMonitorIdFromResponse,
   isPartiallyProvisionedMonitor,
+  mergeUptimeMonitorSocketUpdate,
   normalizeUptimeTarget,
+  resolveUptimeMonitorSocketId,
+  resolveUptimeMonitorSocketOrgId,
   parseUptimeApiError,
   UPTIME_INTERVAL_DEFAULT,
+  UPTIME_LIST_REFRESH_MS,
+  uptimeIntervalToMs,
   validateUptimeMonitorForm,
   type UptimeAnalytics,
   type UptimeAnalyticsPeriod,
@@ -41,7 +46,9 @@ import { useOrganizations } from "@/hooks/use-organizations"
 import { useCubeSightUI } from "@/hooks/use-cubesight-ui"
 import { useCubeSightRbac } from "@/hooks/use-cubesight-rbac"
 import { useOrgScopedCredits } from "@/hooks/use-org-scoped-credits"
+import { useUptimeMonitorSocket } from "@/hooks/use-uptime-monitor-socket"
 import { uptimeType } from "@/components/uptime-monitoring/uptime-typography"
+import type { UptimeMonitorUpdatedPayload } from "@/types/uptime-monitor-socket"
 import { AlertTriangle, ShieldAlert } from "lucide-react"
 import { toast } from "sonner"
 
@@ -77,6 +84,10 @@ export default function UptimeMonitoringPage() {
   const [isSavingMonitor, setIsSavingMonitor] = useState(false)
   const [activeActionByMonitor, setActiveActionByMonitor] = useState<Record<number, "pause" | "resume" | "delete" | null>>({})
   const [deepLinkHandled, setDeepLinkHandled] = useState(false)
+  const [incidentCountMap, setIncidentCountMap] = useState<Record<number, number>>({})
+  const pollInFlightRef = useRef(false)
+  const selectedPollTimerRef = useRef<number | null>(null)
+  const listPollTimerRef = useRef<number | null>(null)
 
   const selectedOrgNumericId = useMemo(() => {
     if (selectedOrganizations.length !== 1) return null
@@ -146,6 +157,37 @@ export default function UptimeMonitoringPage() {
     }
   }, [hasSingleOrganizationSelection, selectedOrgNumericId])
 
+  const refreshSilent = useCallback(async () => {
+    if (!hasSingleOrganizationSelection || !selectedOrgNumericId) return
+    try {
+      const query = `organizationId=${selectedOrgNumericId}&page=1&limit=50&refreshStatus=true&_ts=${Date.now()}`
+      const list = await apiClient.get(`/uptime-monitoring?${query}`, undefined, true)
+      if (!list.error && list.data) {
+        const payload = list.data as PaginatedUptimeMonitors
+        setMonitors(Array.isArray(payload.data) ? payload.data : [])
+      }
+    } catch {
+      // Background refresh — no user-facing error.
+    }
+  }, [hasSingleOrganizationSelection, selectedOrgNumericId])
+
+  const refreshSidebarMetrics = useCallback(async () => {
+    if (!hasSingleOrganizationSelection || monitors.length === 0) return
+    const entries = await Promise.all(
+      monitors.map(async (m) => {
+        const res = await apiClient.get(
+          `/uptime-monitoring/${m.id}/analytics?period=24h&limit=30&_ts=${Date.now()}`,
+          undefined,
+          true,
+        )
+        const data = res.data as UptimeAnalytics | null
+        const count = data?.summary?.incidents_count ?? data?.incidents?.length ?? 0
+        return [m.id, count] as const
+      }),
+    )
+    setIncidentCountMap(Object.fromEntries(entries))
+  }, [hasSingleOrganizationSelection, monitors])
+
   const fetchMonitorDetail = useCallback(async (monitorId: number, period: UptimeAnalyticsPeriod, forceFresh = false) => {
     const ts = forceFresh ? `&_ts=${Date.now()}` : ""
     const [detailRes, analyticsRes, logsRes] = await Promise.all([
@@ -190,6 +232,37 @@ export default function UptimeMonitoringPage() {
     [fetchMonitorDetail],
   )
 
+  const handleSocketMonitorUpdated = useCallback(
+    (payload: UptimeMonitorUpdatedPayload) => {
+      const monitorId = resolveUptimeMonitorSocketId(payload)
+      if (!monitorId) return
+
+      const orgId = resolveUptimeMonitorSocketOrgId(payload)
+      if (orgId != null && selectedOrgNumericId != null && orgId !== selectedOrgNumericId) return
+
+      setMonitors((prev) => {
+        const idx = prev.findIndex((item) => item.id === monitorId)
+        if (idx === -1) return prev
+        const next = [...prev]
+        next[idx] = mergeUptimeMonitorSocketUpdate(next[idx], payload)
+        return next
+      })
+
+      if (selectedMonitorId === monitorId) {
+        void fetchMonitorDetail(monitorId, analyticsPeriod, true)
+      }
+    },
+    [analyticsPeriod, fetchMonitorDetail, selectedMonitorId, selectedOrgNumericId],
+  )
+
+  useUptimeMonitorSocket({
+    enabled: hasSingleOrganizationSelection,
+    organizationId: selectedOrgNumericId,
+    onMonitorUpdated: handleSocketMonitorUpdated,
+    onFallbackRefresh: refreshSilent,
+    pollIntervalMs: UPTIME_LIST_REFRESH_MS,
+  })
+
   useEffect(() => {
     setMonitors([])
     setAnalyticsMap({})
@@ -200,28 +273,62 @@ export default function UptimeMonitoringPage() {
   }, [selectedOrganizations, refresh])
 
   useEffect(() => {
-    if (!hasSingleOrganizationSelection || monitors.length === 0) return
+    if (!hasSingleOrganizationSelection || monitors.length === 0) {
+      setIncidentCountMap({})
+      return
+    }
     let cancelled = false
     void (async () => {
-      const entries = await Promise.all(
-        monitors.map(async (m) => {
-          const res = await apiClient.get(`/uptime-monitoring/${m.id}/analytics?period=24h&limit=30`, undefined, true)
-          return [m.id, res.data as UptimeAnalytics | null] as const
-        }),
-      )
+      await refreshSidebarMetrics()
       if (cancelled) return
-      setAnalyticsMap((prev) => {
-        const next = { ...prev }
-        for (const [id, data] of entries) {
-          if (data) next[id] = data
-        }
-        return next
-      })
     })()
     return () => {
       cancelled = true
     }
-  }, [hasSingleOrganizationSelection, monitors])
+  }, [hasSingleOrganizationSelection, monitors, refreshSidebarMetrics])
+
+  useEffect(() => {
+    if (selectedPollTimerRef.current != null) {
+      window.clearInterval(selectedPollTimerRef.current)
+      selectedPollTimerRef.current = null
+    }
+    if (!selectedMonitorId) return
+
+    const monitor = monitors.find((item) => item.id === selectedMonitorId)
+    if (!monitor || monitor.isPaused) return
+
+    const everyMs = uptimeIntervalToMs(monitor.interval)
+    selectedPollTimerRef.current = window.setInterval(() => {
+      if (pollInFlightRef.current) return
+      pollInFlightRef.current = true
+      void fetchMonitorDetail(selectedMonitorId, analyticsPeriod, true).finally(() => {
+        pollInFlightRef.current = false
+      })
+    }, everyMs)
+
+    return () => {
+      if (selectedPollTimerRef.current != null) {
+        window.clearInterval(selectedPollTimerRef.current)
+        selectedPollTimerRef.current = null
+      }
+    }
+  }, [analyticsPeriod, fetchMonitorDetail, monitors, selectedMonitorId])
+
+  useEffect(() => {
+    if (!hasSingleOrganizationSelection) return
+
+    listPollTimerRef.current = window.setInterval(() => {
+      void refreshSilent()
+      void refreshSidebarMetrics()
+    }, UPTIME_LIST_REFRESH_MS)
+
+    return () => {
+      if (listPollTimerRef.current != null) {
+        window.clearInterval(listPollTimerRef.current)
+        listPollTimerRef.current = null
+      }
+    }
+  }, [hasSingleOrganizationSelection, refreshSidebarMetrics, refreshSilent])
 
   const scheduleMonitorSync = useCallback(
     (monitorId: number) => {
@@ -631,6 +738,7 @@ export default function UptimeMonitoringPage() {
                     search={search}
                     onSearchChange={setSearch}
                     onSelect={setSelectedMonitorId}
+                    incidentCounts={incidentCountMap}
                   />
 
                   {selectedMonitor ? (
@@ -645,6 +753,7 @@ export default function UptimeMonitoringPage() {
                       activeAction={activeActionByMonitor[selectedMonitor.id] ?? null}
                       onTogglePause={() => void onTogglePause(selectedMonitor.id, selectedMonitor.isPaused)}
                       onDelete={() => void onDelete(selectedMonitor.id)}
+                      showInternalMetadata={isInternalActor}
                     />
                   ) : (
                     <UptimeSelectMonitorEmpty />
