@@ -1,6 +1,6 @@
 "use client"
 
-import { useState, useEffect, Suspense } from 'react'
+import { useState, useEffect, useMemo, Suspense } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import Image from 'next/image'
 import { apiClient } from '@/lib/api-client'
@@ -13,21 +13,32 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/component
 import { Loader2, ShieldCheck, Copy, Check, QrCode, ChevronDown, Smartphone } from 'lucide-react'
 import { toast } from 'sonner'
 import { getFrontendBaseUrl } from '@/lib/app-url'
+import { PhoneNumberField } from '@/components/phone-country-code-input'
+import { getPhoneCountryOptions } from '@/lib/phone-utils'
+import {
+  DEFAULT_PHONE_COUNTRY_CODE,
+  phoneFieldsFromUser,
+} from '@/lib/user-management-utils'
 
 function buildCompleteInvitePayload(
   token: string,
   userInfo: {
     firstname: string
     lastname: string
-    phone: string
+    phoneCountryCode: string
+    phoneNumber: string
     position: string
   },
 ): Record<string, string> {
+  const phoneCountryCode = userInfo.phoneCountryCode.trim() || DEFAULT_PHONE_COUNTRY_CODE
+  const phoneNumber = userInfo.phoneNumber.trim()
   const payload: Record<string, string> = {
     token,
     firstname: userInfo.firstname.trim(),
     lastname: userInfo.lastname.trim(),
-    phone: userInfo.phone.trim(),
+    phone: `${phoneCountryCode} ${phoneNumber}`.trim(),
+    phoneCountryCode,
+    phoneNumber,
   }
   if (userInfo.position.trim()) payload.position = userInfo.position.trim()
   const frontendBaseUrl = getFrontendBaseUrl()
@@ -43,9 +54,11 @@ function CompleteInviteContent() {
   const [userInfo, setUserInfo] = useState({
     firstname: '',
     lastname: '',
-    phone: '',
+    phoneCountryCode: DEFAULT_PHONE_COUNTRY_CODE,
+    phoneNumber: '',
     position: '',
   })
+  const phoneCountryOptions = useMemo(() => getPhoneCountryOptions(), [])
   const [totpCode, setTotpCode] = useState('')
   const [step, setStep] = useState<'loading' | 'email-username' | 'user-info' | 'totp' | 'verify-totp'>('loading')
   const [isLoading, setIsLoading] = useState(false)
@@ -127,10 +140,17 @@ function CompleteInviteContent() {
         if (response.data) {
           setUserData(response.data)
           const user = response.data
+          const phoneFields = phoneFieldsFromUser({
+            phone: user.phone,
+            phoneCountryCode: user.phoneCountryCode,
+            phoneNumber: user.phoneNumber,
+          })
           setUserInfo((prev) => ({
             ...prev,
             firstname: user.firstname?.trim() || prev.firstname,
             lastname: user.lastname?.trim() || prev.lastname,
+            phoneCountryCode: phoneFields.phoneNumber ? phoneFields.phoneCountryCode : prev.phoneCountryCode,
+            phoneNumber: phoneFields.phoneNumber || prev.phoneNumber,
           }))
           const userMessage = response.data.message || response.message
           if (userMessage) {
@@ -151,7 +171,7 @@ function CompleteInviteContent() {
 
     const firstname = userInfo.firstname.trim()
     const lastname = userInfo.lastname.trim()
-    const phone = userInfo.phone.trim()
+    const phoneNumber = userInfo.phoneNumber.trim()
 
     // Validate firstname
     if (!firstname) {
@@ -181,11 +201,11 @@ function CompleteInviteContent() {
       return
     }
 
-    if (!phone) {
+    if (!phoneNumber) {
       toast.error('Phone number is required')
       return
     }
-    if (phone.length > 20) {
+    if (phoneNumber.length > 20) {
       toast.error('Phone number must be 20 characters or less')
       return
     }
@@ -687,7 +707,7 @@ function CompleteInviteContent() {
       }
       
       // Ensure registration is completed (sends confirmation email if not already done)
-      if (token && userInfo.phone.trim()) {
+      if (token && userInfo.phoneNumber.trim()) {
         try {
           await apiClient.post('/invites/complete', buildCompleteInvitePayload(token, userInfo))
         } catch (completeError: unknown) {
@@ -885,16 +905,20 @@ function CompleteInviteContent() {
                     </div>
                     <div className="space-y-2">
                       <Label htmlFor="phone">Phone Number *</Label>
-                      <Input
-                        id="phone"
-                        type="tel"
-                        placeholder="Enter your phone number"
-                        value={userInfo.phone}
-                        onChange={(e) => setUserInfo({ ...userInfo, phone: e.target.value })}
-                        disabled={isLoading}
-                        className="h-11 bg-background/50 border-border/50"
-                        required
-                      />
+                      <div className={isLoading ? 'pointer-events-none opacity-50' : undefined}>
+                        <PhoneNumberField
+                          countryCode={userInfo.phoneCountryCode}
+                          phoneNumber={userInfo.phoneNumber}
+                          onCountryCodeChange={(value) =>
+                            setUserInfo({ ...userInfo, phoneCountryCode: value })
+                          }
+                          onPhoneNumberChange={(value) =>
+                            setUserInfo({ ...userInfo, phoneNumber: value })
+                          }
+                          options={phoneCountryOptions}
+                          className="h-11 max-w-none bg-background/50"
+                        />
+                      </div>
                     </div>
                     <div className="space-y-2">
                       <Label htmlFor="position">Position / job title (optional)</Label>
