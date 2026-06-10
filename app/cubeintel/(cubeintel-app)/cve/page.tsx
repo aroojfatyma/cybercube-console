@@ -17,13 +17,24 @@ import {
   Loader2,
   RefreshCw,
   Eye,
+  Check,
+  ChevronsUpDown,
 } from "lucide-react"
 import CVEPanel from "@/components/cves/cve-panel"
 import { ActiveFilters } from "@/components/ui/active-filters"
 import { Pagination } from "@/components/ui/pagination-simple"
 import { CubeIntelPageHeader } from "@/components/cubeintel-page-header"
-import { fetchWithAuth } from "@/lib/utils"
+import { cn, fetchWithAuth } from "@/lib/utils"
 import { useCurrentUserProfile } from "@/hooks/use-current-user-profile"
+import {
+  Command,
+  CommandEmpty,
+  CommandGroup,
+  CommandInput,
+  CommandItem,
+  CommandList,
+} from "@/components/ui/command"
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import {
   Table,
   TableBody,
@@ -67,6 +78,12 @@ interface CVEListResponse {
   page_size: number
   total: number
   items: CVE[]
+  error?: string
+}
+
+interface CVEFiltersResponse {
+  vendors?: string[]
+  products?: string[]
   error?: string
 }
 
@@ -118,6 +135,90 @@ function useDebouncedValue<T>(value: T, delayMs: number): T {
   return debouncedValue
 }
 
+interface SearchableCVEFilterSelectProps {
+  value: string
+  options: string[]
+  allLabel: string
+  searchPlaceholder: string
+  emptyMessage: string
+  onChange: (value: string) => void
+}
+
+function SearchableCVEFilterSelect({
+  value,
+  options,
+  allLabel,
+  searchPlaceholder,
+  emptyMessage,
+  onChange,
+}: SearchableCVEFilterSelectProps) {
+  const [open, setOpen] = useState(false)
+  const [query, setQuery] = useState("")
+  const normalizedQuery = query.trim().toLowerCase()
+  const selectedLabel = value || allLabel
+
+  const visibleOptions = useMemo(() => {
+    const uniqueOptions = Array.from(new Set(options.filter(Boolean)))
+    const filteredOptions = normalizedQuery
+      ? uniqueOptions.filter((option) => option.toLowerCase().includes(normalizedQuery))
+      : uniqueOptions
+
+    return filteredOptions.slice(0, 100)
+  }, [normalizedQuery, options])
+
+  const handleSelect = (nextValue: string) => {
+    onChange(nextValue === "__all__" ? "" : nextValue)
+    setQuery("")
+    setOpen(false)
+  }
+
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger asChild>
+        <Button
+          type="button"
+          variant="outline"
+          role="combobox"
+          aria-expanded={open}
+          className="w-full justify-between bg-transparent font-normal"
+        >
+          <span className={cn("truncate", !value && "text-muted-foreground")}>{selectedLabel}</span>
+          <ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
+        </Button>
+      </PopoverTrigger>
+      <PopoverContent className="w-[280px] p-0" align="start">
+        <Command shouldFilter={false}>
+          <CommandInput
+            value={query}
+            onValueChange={setQuery}
+            placeholder={searchPlaceholder}
+          />
+          <CommandList>
+            <CommandEmpty>{emptyMessage}</CommandEmpty>
+            <CommandGroup>
+              <CommandItem value="__all__" onSelect={handleSelect} className="justify-between">
+                <span className="truncate">{allLabel}</span>
+                <Check className={cn("ml-2 h-4 w-4 shrink-0", !value ? "opacity-100" : "opacity-0")} />
+              </CommandItem>
+              {visibleOptions.map((option) => (
+                <CommandItem
+                  key={option}
+                  value={option}
+                  onSelect={handleSelect}
+                  className="justify-between"
+                >
+                  <span className="truncate">{option}</span>
+                  <Check className={cn("ml-2 h-4 w-4 shrink-0", value === option ? "opacity-100" : "opacity-0")} />
+                </CommandItem>
+              ))}
+            </CommandGroup>
+          </CommandList>
+        </Command>
+      </PopoverContent>
+    </Popover>
+  )
+}
+
 export default function CVEIntelligencePage() {
   const { isInternalUser } = useCurrentUserProfile()
   const [cves, setCves] = useState<CVE[]>([])
@@ -127,6 +228,10 @@ export default function CVEIntelligencePage() {
   const [error, setError] = useState<string | null>(null)
   const [selectedCVE, setSelectedCVE] = useState<CVE | null>(null)
   const [currentPage, setCurrentPage] = useState(1)
+  const [filterOptions, setFilterOptions] = useState<{ vendors: string[]; products: string[] }>({
+    vendors: [],
+    products: [],
+  })
   const itemsPerPage = 15
 
   const [filters, setFilters] = useState({
@@ -152,6 +257,28 @@ export default function CVEIntelligencePage() {
     setCurrentPage(1)
     setFilters((current) => ({ ...current, ...patch }))
   }
+
+  const fetchFilterOptions = useCallback(async () => {
+    try {
+      const response = await fetchWithAuth("/api/cves/filters/")
+      if (!response.ok) {
+        throw new Error(`Failed to fetch CVE filters: ${response.status}`)
+      }
+
+      const data = (await response.json()) as CVEFiltersResponse
+      if (data.error) {
+        throw new Error(data.error)
+      }
+
+      setFilterOptions({
+        vendors: Array.isArray(data.vendors) ? data.vendors : [],
+        products: Array.isArray(data.products) ? data.products : [],
+      })
+    } catch (err) {
+      console.error("[CVE Filters] Failed to load filter options:", err)
+      setFilterOptions({ vendors: [], products: [] })
+    }
+  }, [])
 
   // Fetch CVEs
   const fetchCVEs = useCallback(async () => {
@@ -233,6 +360,14 @@ export default function CVEIntelligencePage() {
 
     return () => window.clearTimeout(timeoutId)
   }, [fetchCVEs])
+
+  useEffect(() => {
+    const timeoutId = window.setTimeout(() => {
+      void fetchFilterOptions()
+    }, 0)
+
+    return () => window.clearTimeout(timeoutId)
+  }, [fetchFilterOptions])
 
   // Build active filters
   const activeFilters = []
@@ -371,18 +506,22 @@ export default function CVEIntelligencePage() {
               </SelectContent>
             </Select>
 
-            <Input
-              placeholder="Vendor"
+            <SearchableCVEFilterSelect
               value={filters.vendor}
-              onChange={(e) => updateFilters({ vendor: e.target.value })}
-              className="w-full"
+              options={filterOptions.vendors}
+              allLabel="All Vendors"
+              searchPlaceholder="Search vendors..."
+              emptyMessage="No vendors found."
+              onChange={(value) => updateFilters({ vendor: value })}
             />
 
-            <Input
-              placeholder="Product"
+            <SearchableCVEFilterSelect
               value={filters.product}
-              onChange={(e) => updateFilters({ product: e.target.value })}
-              className="w-full"
+              options={filterOptions.products}
+              allLabel="All Products"
+              searchPlaceholder="Search products..."
+              emptyMessage="No products found."
+              onChange={(value) => updateFilters({ product: value })}
             />
 
             <Input
