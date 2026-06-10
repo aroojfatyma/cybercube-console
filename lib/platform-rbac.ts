@@ -86,12 +86,17 @@ const CLIENT_ACTION_KEYS: Record<string, string[]> = {
   "CubeSight.Issues.Edit issue": [],
   "CubeSight.Issues.Change severity/status": [],
   "CubeIntel.Integrations.Manage integrations": ["manage_integrations_keys"],
-  "Vendor Risk.Vendor Risk.View companies": ["access_specific_modules"],
+  "Vendor Risk.Vendor Risk.View companies": [
+    "access_all_products_subscription",
+    "access_specific_modules",
+    "request_add_vendors_tprm",
+  ],
   "Vendor Risk.Vendor Risk.Approve vendor requests": [],
   "Vendor Risk.Vendor Risk.Add company / vendor": ["request_add_vendors_tprm"],
   "Vendor Risk.Vendor Risk.Rescan vendor": [],
   "CubeX.Threats Hub.View incidents": [...CLIENT_PLATFORM_ACCESS],
   "CubeX.Threats Hub.Request takedown": ["request_takedowns"],
+  "CubeX.Threats Hub.Submit threat manually": ["submit_threats_manually"],
   "CubeX.Threats Hub.Mark incident as closed": ["comment_on_incidents"],
   "CubeX.Threats Hub.Comment on incidents": ["comment_on_incidents"],
   "CubeX.Threats Hub.Change incident status": [],
@@ -147,7 +152,9 @@ function internalHasViewFallback(internalPermissions: Set<string>) {
 
 export function clientCanAccessPlatform(clientPermissions: Set<string>) {
   return (
-    clientHasFullProductAccess(clientPermissions) || clientPermissions.has("access_specific_modules")
+    clientHasFullProductAccess(clientPermissions) ||
+    clientPermissions.has("access_specific_modules") ||
+    clientPermissions.has("request_add_vendors_tprm")
   )
 }
 

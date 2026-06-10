@@ -14,11 +14,12 @@ export default function CubeSightClientLayout({ children }: { children: React.Re
   const router = useRouter()
   const { isAuthenticated, isLoading: authLoading } = useAuth()
   const { isLoading: rbacLoading } = useActorRbac()
-  const { canViewCubeSight } = usePlatformRbac()
+  const { canViewCubeSight, canAccessModule } = usePlatformRbac()
   const { allowedByProduct, isLoading: accessLoading } = useSubscriptionModuleAccess()
 
+  const canAccessVendorRisk = canAccessModule("EASM", "vendor_risk", allowedByProduct)
   const hasCubeSightAccess =
-    canViewCubeSight && hasPlatformAccess(allowedByProduct, "EASM")
+    (canViewCubeSight && hasPlatformAccess(allowedByProduct, "EASM")) || canAccessVendorRisk
 
   useEffect(() => {
     if (authLoading || accessLoading || rbacLoading || !isAuthenticated) return

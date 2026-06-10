@@ -869,6 +869,9 @@ export default function ThreatsHubPage() {
     canShowIncidentActionButton,
     canBulkSearchIncidents,
     canCommentOnIncidents,
+    canRequestTakedown,
+    canMarkIncidentClosed,
+    canSubmitThreatManually,
   } = useCubeXRbac()
   const { hasInternalPermission, hasClientPermission, isClientUser } = useActorRbac()
   const canEditPreAuthRules =
@@ -1123,7 +1126,7 @@ export default function ThreatsHubPage() {
 
   const handlePreAuthRuleChange = useCallback(
     async (incidentType: string, preAuthorized: boolean) => {
-      if (!preAuthOrgId) return
+      if (!canEditPreAuthRules || !preAuthOrgId) return
 
       const previousRules = preAuthRuleItems
       const optimisticRules = preAuthRuleItems.map((rule) =>
@@ -1164,7 +1167,7 @@ export default function ThreatsHubPage() {
         setSavingPreAuthIncidentType(null)
       }
     },
-    [preAuthOrgId, preAuthRuleItems, toast, syncPreAuthRulesCache],
+    [canEditPreAuthRules, preAuthOrgId, preAuthRuleItems, toast, syncPreAuthRulesCache],
   )
 
   // Update active screenshot when incident changes
@@ -1764,7 +1767,7 @@ export default function ThreatsHubPage() {
   }
 
   const requestTakedown = async (incidentId: string) => {
-    if (isRequestingTakedown) return
+    if (!canRequestTakedown || isRequestingTakedown) return
     setIsRequestingTakedown(true)
     setTakedownRequestError(null)
     try {
@@ -1865,7 +1868,7 @@ export default function ThreatsHubPage() {
   }
 
   const markAsClosed = async (incidentId: string) => {
-    if (sidePanelStatusLoading) return
+    if (!canMarkIncidentClosed || sidePanelStatusLoading) return
     setSidePanelStatusLoading('close')
     try {
       const response = await apiClient.patch(
@@ -1890,7 +1893,7 @@ export default function ThreatsHubPage() {
   }
 
   const setToAwaitingFeedback = async (incidentId: string) => {
-    if (sidePanelStatusLoading) return
+    if (!canMarkIncidentClosed || sidePanelStatusLoading) return
     setSidePanelStatusLoading('reopen')
     try {
       const response = await apiClient.patch(
@@ -2648,6 +2651,9 @@ export default function ThreatsHubPage() {
     const apiStatusRaw = threatStatusToApiFormat(status)
     const apiStatusNorm = apiStatusRaw.trim().toLowerCase()
 
+    if (apiStatusNorm === "work in progress" && !canRequestTakedown) return
+    if (apiStatusNorm === "closed" && !canMarkIncidentClosed) return
+
     let takedownBalance: number | null = null
     let pendingTakedownConsumes = 0
     if (apiStatusNorm === "work in progress") {
@@ -2743,7 +2749,7 @@ export default function ThreatsHubPage() {
   const bulkRequestTakedown = async (
     incidentIds: string[],
   ): Promise<{ success: boolean; errorMessage?: string }> => {
-    if (isBulkRequestingTakedown) return { success: false }
+    if (!canRequestTakedown || isBulkRequestingTakedown) return { success: false }
     setIsBulkRequestingTakedown(true)
     setBulkTakedownError(null)
     try {
@@ -3244,7 +3250,9 @@ export default function ThreatsHubPage() {
                   Bulk Search
                 </Button>
               )}
-              <SubmitThreatDialog organizationOptions={organizationOptions} />
+              {canSubmitThreatManually ? (
+                <SubmitThreatDialog organizationOptions={organizationOptions} />
+              ) : null}
               <Tooltip>
                 <TooltipTrigger asChild>
                   <Button
@@ -3359,7 +3367,7 @@ export default function ThreatsHubPage() {
                 <Badge variant="secondary">{selectedIncidentIds.length} selected</Badge>
               )}
             </div>
-            {enablePreAuthorizationRules && (
+            {enablePreAuthorizationRules && canEditPreAuthRules && (
               <Button
                 variant="outline"
                 size="sm"
@@ -3473,13 +3481,15 @@ export default function ThreatsHubPage() {
                     <DropdownMenuSeparator />
                   </>
                 )}
-                <DropdownMenuItem
-                  onSelect={() => handleBulkAction("requestTakedown")}
-                  disabled={hasAnySelectedClosed || hasAnySelectedTakedownCompleted}
-                >
-                  <FileDown className="mr-2 h-4 w-4" />
-                  Request Takedown
-                </DropdownMenuItem>
+                {canRequestTakedown ? (
+                  <DropdownMenuItem
+                    onSelect={() => handleBulkAction("requestTakedown")}
+                    disabled={hasAnySelectedClosed || hasAnySelectedTakedownCompleted}
+                  >
+                    <FileDown className="mr-2 h-4 w-4" />
+                    Request Takedown
+                  </DropdownMenuItem>
+                ) : null}
                 {canDeleteIncident && (
                   <>
                     <DropdownMenuSeparator />
@@ -3800,6 +3810,7 @@ export default function ThreatsHubPage() {
                               </div>
                             </div>
                             <div className="flex flex-wrap items-center gap-2">
+                              {canRequestTakedown ? (
                               <Button
                                 size="sm"
                                 disabled={
@@ -3818,6 +3829,7 @@ export default function ThreatsHubPage() {
                                     ? "Takedown Requested"
                                     : "Request Takedown"}
                               </Button>
+                              ) : null}
                               {canCommentOnIncidents && (
                                 <Tooltip>
                                   <TooltipTrigger asChild>
@@ -4036,6 +4048,7 @@ export default function ThreatsHubPage() {
                           )}
                           <TableCell className="text-right">
                             <div className="flex flex-wrap items-center justify-end gap-2">
+                              {canRequestTakedown ? (
                               <Button
                                 size="sm"
                                 disabled={
@@ -4054,6 +4067,7 @@ export default function ThreatsHubPage() {
                                     ? "Takedown Requested"
                                     : "Request Takedown"}
                               </Button>
+                              ) : null}
                               <div className="inline-flex items-center overflow-hidden rounded-md border border-border/60 bg-muted/10">
                                 {canCommentOnIncidents && (
                                   <Tooltip>
@@ -4499,6 +4513,7 @@ export default function ThreatsHubPage() {
                 </div>
 
                 <div className="flex flex-wrap gap-2">
+                  {canRequestTakedown ? (
                   <Button
                     disabled={
                       selectedIncident.status?.toLowerCase() === "work in progress" ||
@@ -4515,8 +4530,9 @@ export default function ThreatsHubPage() {
                         ? "Takedown Requested"
                         : "Request Takedown"}
                   </Button>
+                  ) : null}
                   {selectedIncident.status?.toLowerCase() === "closed" ? (
-                    canChangeStatusOrSeverity && (
+                    canMarkIncidentClosed && (
                       <Button
                         variant="outline"
                         className="border-emerald-500/60 bg-emerald-500/10 text-emerald-700 hover:bg-emerald-500/20 hover:text-emerald-800 dark:text-emerald-300 dark:hover:bg-emerald-500/20 dark:hover:text-emerald-200"
@@ -4536,7 +4552,7 @@ export default function ThreatsHubPage() {
                         )}
                       </Button>
                     )
-                  ) : (
+                  ) : canMarkIncidentClosed ? (
                     <Button
                       variant="outline"
                       className="border-red-500/60 bg-red-500/10 text-red-700 hover:bg-red-500/20 hover:text-red-800 dark:text-red-300 dark:hover:bg-red-500/20 dark:hover:text-red-200"
@@ -4552,7 +4568,7 @@ export default function ThreatsHubPage() {
                         "Mark As Closed"
                       )}
                     </Button>
-                  )}
+                  ) : null}
                   <Button
                     variant="outline"
                     className="bg-transparent"
@@ -5727,7 +5743,7 @@ export default function ThreatsHubPage() {
                         onCheckedChange={(value) => {
                           void handlePreAuthRuleChange(type, value)
                         }}
-                        disabled={isSaving || isLoadingPreAuthRules}
+                        disabled={!canEditPreAuthRules || isSaving || isLoadingPreAuthRules}
                       />
                     </div>
                   )
