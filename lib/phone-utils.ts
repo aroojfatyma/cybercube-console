@@ -100,3 +100,37 @@ export function formatPhoneE164(value: string, defaultCountry?: CountryCode): st
   const parsed = parsePhoneNumberFromString(value.trim(), defaultCountry);
   return parsed && isValidPhoneNumber(value.trim(), defaultCountry) ? parsed.format('E.164') : null;
 }
+
+/**
+ * Build and validate a phone from country calling code + national number.
+ * Strips non-digits from the national part before validation (matches backend).
+ */
+export function buildAndValidatePhone(callingCode: string, nationalNumber: string): string | null {
+  if (!callingCode?.trim() || !nationalNumber?.trim()) return null;
+  const raw = `${callingCode.replace(/\s/g, '')}${nationalNumber.replace(/\D/g, '')}`;
+  return formatPhoneE164(raw);
+}
+
+export type PhoneFieldParts = {
+  phone: string
+  phoneCountryCode: string
+  phoneNumber: string
+};
+
+/**
+ * Validate country code + national number and return API-ready phone fields (E.164 + parts).
+ */
+export function buildPhoneFieldsFromParts(
+  callingCode: string,
+  nationalNumber: string,
+): PhoneFieldParts | null {
+  const e164 = buildAndValidatePhone(callingCode, nationalNumber);
+  if (!e164) return null;
+  const parsed = parsePhoneNumberFromString(e164);
+  if (!parsed) return null;
+  return {
+    phone: e164,
+    phoneCountryCode: `+${parsed.countryCallingCode}`,
+    phoneNumber: parsed.nationalNumber,
+  };
+}

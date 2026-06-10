@@ -14,7 +14,7 @@ import { Loader2, ShieldCheck, Copy, Check, QrCode, ChevronDown, Smartphone } fr
 import { toast } from 'sonner'
 import { getFrontendBaseUrl } from '@/lib/app-url'
 import { PhoneNumberField } from '@/components/phone-country-code-input'
-import { getPhoneCountryOptions } from '@/lib/phone-utils'
+import { buildPhoneFieldsFromParts, getPhoneCountryOptions } from '@/lib/phone-utils'
 import {
   DEFAULT_PHONE_COUNTRY_CODE,
   phoneFieldsFromUser,
@@ -29,16 +29,19 @@ function buildCompleteInvitePayload(
     phoneNumber: string
     position: string
   },
-): Record<string, string> {
+): Record<string, string> | null {
   const phoneCountryCode = userInfo.phoneCountryCode.trim() || DEFAULT_PHONE_COUNTRY_CODE
   const phoneNumber = userInfo.phoneNumber.trim()
+  const phoneFields = buildPhoneFieldsFromParts(phoneCountryCode, phoneNumber)
+  if (!phoneFields) return null
+
   const payload: Record<string, string> = {
     token,
     firstname: userInfo.firstname.trim(),
     lastname: userInfo.lastname.trim(),
-    phone: `${phoneCountryCode} ${phoneNumber}`.trim(),
-    phoneCountryCode,
-    phoneNumber,
+    phone: phoneFields.phone,
+    phoneCountryCode: phoneFields.phoneCountryCode,
+    phoneNumber: phoneFields.phoneNumber,
   }
   if (userInfo.position.trim()) payload.position = userInfo.position.trim()
   const frontendBaseUrl = getFrontendBaseUrl()
@@ -207,6 +210,10 @@ function CompleteInviteContent() {
     }
     if (phoneNumber.length > 20) {
       toast.error('Phone number must be 20 characters or less')
+      return
+    }
+    if (!buildPhoneFieldsFromParts(userInfo.phoneCountryCode, phoneNumber)) {
+      toast.error('Please enter a valid phone number for the selected country code')
       return
     }
 
@@ -430,6 +437,11 @@ function CompleteInviteContent() {
 
     try {
       const payload = buildCompleteInvitePayload(token, userInfo)
+      if (!payload) {
+        toast.error('Please enter a valid phone number for the selected country code')
+        setIsLoading(false)
+        return
+      }
 
       // Complete registration (activates account + triggers confirmation email on backend)
       const inviteResponse = await apiClient.post<{
@@ -709,7 +721,10 @@ function CompleteInviteContent() {
       // Ensure registration is completed (sends confirmation email if not already done)
       if (token && userInfo.phoneNumber.trim()) {
         try {
-          await apiClient.post('/invites/complete', buildCompleteInvitePayload(token, userInfo))
+          const completePayload = buildCompleteInvitePayload(token, userInfo)
+          if (completePayload) {
+            await apiClient.post('/invites/complete', completePayload)
+          }
         } catch (completeError: unknown) {
           console.error('Error completing invite before TOTP verify:', completeError)
         }
