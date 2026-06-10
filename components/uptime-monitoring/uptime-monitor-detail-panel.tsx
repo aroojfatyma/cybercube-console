@@ -1,6 +1,6 @@
 "use client"
 
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
@@ -12,13 +12,14 @@ import {
   formatIntervalLabel,
   formatLatency,
   formatLatencyPrecise,
-  formatUptimePercentage,
   getDisplayStatus,
   getMonitorDisplayName,
   getOperationalStatusLabel,
+  incidentBadgeClass,
   isSslInfoMessage,
   statusBadgeClass,
   UPTIME_ANALYTICS_PERIODS,
+  UPTIME_RECENT_CHECKS_PREVIEW,
   type UptimeAnalytics,
   type UptimeAnalyticsPeriod,
   type UptimeLogEntry,
@@ -27,6 +28,7 @@ import {
 import { cn } from "@/lib/utils"
 import { Loader2, Pause, Play, Trash2 } from "lucide-react"
 import { UptimeLatencyChart } from "./uptime-latency-chart"
+import { UptimeLiveStatusBar } from "./uptime-live-status-bar"
 import { uptimeType } from "./uptime-typography"
 
 type UptimeMonitorDetailPanelProps = {
@@ -40,49 +42,7 @@ type UptimeMonitorDetailPanelProps = {
   activeAction: "pause" | "resume" | "delete" | null
   onTogglePause: () => void
   onDelete: () => void
-}
-
-function LiveStatusBar({ buckets, uptimePercentage }: { buckets: UptimeAnalytics["heartbeat"]; uptimePercentage?: number }) {
-  if (!buckets?.length) {
-    return (
-      <div className="space-y-2">
-        <div className="flex h-8 gap-0.5">
-          {Array.from({ length: 30 }).map((_, idx) => (
-            <div key={idx} className="min-w-[4px] flex-1 rounded-sm bg-muted/50" />
-          ))}
-        </div>
-        <p className={uptimeType.meta}>No heartbeat data yet</p>
-      </div>
-    )
-  }
-
-  return (
-    <div className="space-y-2">
-      <div className="flex h-8 gap-0.5">
-        {buckets.map((bucket, idx) => {
-          const healthy = bucket.status === "Healthy"
-          const critical = bucket.status === "Critical"
-          const noData = bucket.status === "No Data"
-          return (
-            <div
-              key={`${bucket.bucket}-${idx}`}
-              title={`${bucket.status} · ${bucket.up_checks}/${bucket.total_checks}`}
-              className={cn(
-                "min-w-[4px] flex-1 rounded-sm",
-                healthy && "bg-emerald-500/80",
-                critical && "bg-rose-500/80",
-                noData && "bg-muted/50",
-                !healthy && !critical && !noData && "bg-amber-500/70",
-              )}
-            />
-          )
-        })}
-      </div>
-      <p className={uptimeType.meta}>
-        Aggregated over real-time logs · {formatUptimePercentage(uptimePercentage)} uptime
-      </p>
-    </div>
-  )
+  showInternalMetadata?: boolean
 }
 
 export function UptimeMonitorDetailPanel({
@@ -96,13 +56,21 @@ export function UptimeMonitorDetailPanel({
   activeAction,
   onTogglePause,
   onDelete,
+  showInternalMetadata = false,
 }: UptimeMonitorDetailPanelProps) {
   const [tab, setTab] = useState("checks")
+  const [showAllChecks, setShowAllChecks] = useState(false)
   const displayStatus = getDisplayStatus(monitor)
   const summary = analytics?.summary
   const recentLogs = analytics?.recent_logs ?? []
   const incidents = analytics?.incidents ?? []
   const checkRows = recentLogs.length > 0 ? recentLogs : logs
+  const visibleCheckRows = showAllChecks ? checkRows : checkRows.slice(0, UPTIME_RECENT_CHECKS_PREVIEW)
+  const hasMoreChecks = checkRows.length > UPTIME_RECENT_CHECKS_PREVIEW
+
+  useEffect(() => {
+    setShowAllChecks(false)
+  }, [monitor.id])
 
   const statusColorClass =
     displayStatus === "up"
@@ -116,8 +84,12 @@ export function UptimeMonitorDetailPanel({
   return (
     <div className="flex h-full min-h-[520px] flex-col rounded-xl border border-border/70 bg-card shadow-sm">
       <div className="border-b border-border/60 px-5 py-4">
-        <p className={uptimeType.meta}>Monitor UUID: {monitor.ccMonitorUuid || "—"}</p>
-        <h2 className="mt-1 truncate text-xl font-semibold text-primary sm:text-2xl">{monitor.target}</h2>
+        {showInternalMetadata ? (
+          <p className={uptimeType.meta}>Monitor UUID: {monitor.ccMonitorUuid || "—"}</p>
+        ) : null}
+        <h2 className={cn("truncate text-xl font-semibold text-primary sm:text-2xl", showInternalMetadata ? "mt-1" : "")}>
+          {monitor.target}
+        </h2>
         <p className={cn("mt-0.5 truncate", uptimeType.bodyMuted)}>{getMonitorDisplayName(monitor)}</p>
 
         <div className="mt-4 flex flex-wrap items-center gap-2">
@@ -184,7 +156,11 @@ export function UptimeMonitorDetailPanel({
                   <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
                 </div>
               ) : (
-                <LiveStatusBar buckets={analytics?.heartbeat} uptimePercentage={summary?.uptime_percentage} />
+                <UptimeLiveStatusBar
+                  buckets={analytics?.heartbeat}
+                  uptimePercentage={summary?.uptime_percentage}
+                  recentLogs={recentLogs}
+                />
               )}
             </CardContent>
           </Card>
@@ -247,7 +223,7 @@ export function UptimeMonitorDetailPanel({
                     </tr>
                   </thead>
                   <tbody>
-                    {checkRows.map((log, idx) => (
+                    {visibleCheckRows.map((log, idx) => (
                       <tr key={`${log.timestamp}-${idx}`} className="border-b border-border/50 last:border-0">
                         <td className={cn("px-4 py-3", uptimeType.tableCell, uptimeType.meta)}>
                           {formatDateTime(log.timestamp)}
@@ -269,6 +245,20 @@ export function UptimeMonitorDetailPanel({
                 </table>
               </div>
             )}
+            {hasMoreChecks ? (
+              <div className="mt-3 flex justify-center">
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="text-muted-foreground"
+                  onClick={() => setShowAllChecks((prev) => !prev)}
+                >
+                  {showAllChecks
+                    ? "Show fewer checks"
+                    : `Show all checks (${checkRows.length})`}
+                </Button>
+              </div>
+            ) : null}
           </TabsContent>
 
           <TabsContent value="incidents" className="mt-3">
@@ -283,7 +273,7 @@ export function UptimeMonitorDetailPanel({
                 {incidents.map((incident, idx) => (
                   <div key={`${incident.start_time}-${idx}`} className="rounded-lg border border-border/70 bg-muted/15 px-4 py-3">
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <Badge variant="outline" className={cn("text-xs capitalize", statusBadgeClass(incident.type === "down" ? "down" : "up"))}>
+                      <Badge variant="outline" className={cn("text-xs capitalize", incidentBadgeClass(incident.type))}>
                         {incident.type}
                       </Badge>
                       <span className={uptimeType.meta}>{incident.duration_formatted}</span>

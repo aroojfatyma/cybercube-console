@@ -19,6 +19,7 @@ type UptimeTrackersSidebarProps = {
   search: string
   onSearchChange: (value: string) => void
   onSelect: (id: number) => void
+  incidentCounts?: Record<number, number>
 }
 
 export function UptimeTrackersSidebar({
@@ -27,6 +28,7 @@ export function UptimeTrackersSidebar({
   search,
   onSearchChange,
   onSelect,
+  incidentCounts = {},
 }: UptimeTrackersSidebarProps) {
   return (
     <div className="flex h-full min-h-[520px] flex-col rounded-xl border border-border/70 bg-card shadow-sm">
@@ -55,6 +57,7 @@ export function UptimeTrackersSidebar({
             {monitors.map((monitor) => {
               const status = getDisplayStatus(monitor)
               const isSelected = selectedId === monitor.id
+              const incidentCount = incidentCounts[monitor.id] ?? 0
               return (
                 <button
                   key={monitor.id}
@@ -69,9 +72,19 @@ export function UptimeTrackersSidebar({
                 >
                   <span className={cn("mt-1.5 h-2.5 w-2.5 shrink-0 rounded-full", getStatusDotClass(status))} />
                   <div className="min-w-0 flex-1">
-                    <p className={cn("truncate font-medium", uptimeType.tableCell)}>
-                      {getMonitorDisplayName(monitor)}
-                    </p>
+                    <div className="flex items-center gap-2">
+                      <p className={cn("truncate font-medium", uptimeType.tableCell)}>
+                        {getMonitorDisplayName(monitor)}
+                      </p>
+                      {incidentCount > 0 ? (
+                        <span
+                          className="shrink-0 rounded-full bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-semibold tabular-nums text-amber-400"
+                          title={`${incidentCount} incident${incidentCount === 1 ? "" : "s"} in the last 24 hours`}
+                        >
+                          {incidentCount}
+                        </span>
+                      ) : null}
+                    </div>
                     <p className={cn("truncate", uptimeType.mono)}>{monitor.target}</p>
                     <div className="mt-1.5 flex flex-wrap items-center gap-2">
                       <span className={uptimeType.meta}>{relTime(monitor.lastCheckedAt)}</span>

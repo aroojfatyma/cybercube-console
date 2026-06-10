@@ -2,12 +2,12 @@
 
 import { useMemo } from "react"
 import { ChartContainer, ChartTooltip, ChartTooltipContent } from "@/components/ui/chart"
-import { buildLatencyChartData, formatChartTimeLabel, type UptimeRecentLog } from "@/lib/uptime-monitoring"
+import { buildLatencyChartData, formatChartTimeLabel, type UptimeChartLogEntry } from "@/lib/uptime-monitoring"
 import { CartesianGrid, Line, LineChart, XAxis, YAxis } from "recharts"
 import { uptimeType } from "./uptime-typography"
 
 type UptimeLatencyChartProps = {
-  logs: UptimeRecentLog[]
+  logs: UptimeChartLogEntry[]
 }
 
 const LATENCY_STROKE = "#a78bfa"
