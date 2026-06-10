@@ -188,7 +188,7 @@ export default function BreachedCredentialsPage() {
   const { selectedOrganizations } = useThreatHubUI()
   const { organizations } = useOrganizations()
   const { isInternalUser, isLoading: isProfileLoading } = useCurrentUserProfile()
-  const { canRescanLeaks } = useCubeXRbac()
+  const { canRescanLeaks, canChangeLeakStatus } = useCubeXRbac()
   const canRefreshBreaches = canRescanLeaks
   const useAllOrgReadMode = selectedOrganizations.length === 0 && isInternalUser
   
@@ -700,6 +700,7 @@ export default function BreachedCredentialsPage() {
   }
 
   const handleStatusChange = async (breachId: string, newStatus: string) => {
+    if (!canChangeLeakStatus) return
     // Find the record BEFORE updating state to get the database ID and old status
     const record = breachRecords.find((r) => r.breach_id === breachId)
     if (!record) return
@@ -753,7 +754,7 @@ export default function BreachedCredentialsPage() {
   }
 
   const handleBulkStatusChange = useCallback(async () => {
-    if (!bulkStatus || selectedRows.length === 0) {
+    if (!canChangeLeakStatus || !bulkStatus || selectedRows.length === 0) {
       return
     }
 
@@ -879,7 +880,7 @@ export default function BreachedCredentialsPage() {
         return next
       })
     }
-  }, [breachRecords, bulkStatus, selectedBreach, selectedRows, toast])
+  }, [breachRecords, bulkStatus, canChangeLeakStatus, selectedBreach, selectedRows, toast])
 
   // Generate chart data from actual breach records
   const breachTrend = useMemo(() => generateChartData(breachRecords), [breachRecords])
@@ -1342,7 +1343,7 @@ export default function BreachedCredentialsPage() {
               </Button>
             </div>
           )}
-          {selectedRows.length > 0 && (
+          {canChangeLeakStatus && selectedRows.length > 0 && (
             <div className="mb-4 flex flex-wrap items-center gap-2 rounded-md border border-border/70 bg-muted/20 p-3">
               <span className="text-sm text-muted-foreground">
                 {selectedRows.length} row{selectedRows.length === 1 ? "" : "s"} selected
@@ -1536,33 +1537,39 @@ export default function BreachedCredentialsPage() {
                           </TableCell>
                           <TableCell>{record.source}</TableCell>
                           <TableCell>
-                            <Select
-                              value={record.status}
-                              onValueChange={(value) => handleStatusChange(record.breach_id, value)}
-                              disabled={isUpdating}
-                            >
-                              <SelectTrigger className="h-8 w-[140px]">
-                                <SelectValue>
-                                  {isUpdating ? (
-                                    <Loader2 className="w-3 h-3 animate-spin" />
-                                  ) : (
-                                    reverseStatusMap[record.status] || record.status
-                                  )}
-                                </SelectValue>
-                              </SelectTrigger>
-                              <SelectContent>
-                                {statusOptions
-                                  .filter((status) => status !== "All Status")
-                                  .map((status) => {
-                                    const apiStatus = statusMap[status] || status.toLowerCase()
-                                    return (
-                                      <SelectItem key={status} value={apiStatus}>
-                                        {status}
-                                      </SelectItem>
-                                    )
-                                  })}
-                              </SelectContent>
-                            </Select>
+                            {canChangeLeakStatus ? (
+                              <Select
+                                value={record.status}
+                                onValueChange={(value) => handleStatusChange(record.breach_id, value)}
+                                disabled={isUpdating}
+                              >
+                                <SelectTrigger className="h-8 w-[140px]">
+                                  <SelectValue>
+                                    {isUpdating ? (
+                                      <Loader2 className="w-3 h-3 animate-spin" />
+                                    ) : (
+                                      reverseStatusMap[record.status] || record.status
+                                    )}
+                                  </SelectValue>
+                                </SelectTrigger>
+                                <SelectContent>
+                                  {statusOptions
+                                    .filter((status) => status !== "All Status")
+                                    .map((status) => {
+                                      const apiStatus = statusMap[status] || status.toLowerCase()
+                                      return (
+                                        <SelectItem key={status} value={apiStatus}>
+                                          {status}
+                                        </SelectItem>
+                                      )
+                                    })}
+                                </SelectContent>
+                              </Select>
+                            ) : (
+                              <span className="text-sm">
+                                {reverseStatusMap[record.status] || record.status}
+                              </span>
+                            )}
                           </TableCell>
                           <TableCell>
                             <Button
@@ -1732,6 +1739,7 @@ export default function BreachedCredentialsPage() {
                   </div>
                   <div className="rounded-lg border border-border/70 bg-muted/10 p-3">
                     <p className="text-[11px] uppercase tracking-wide text-muted-foreground">Status</p>
+                    {canChangeLeakStatus ? (
                     <Select
                       value={selectedBreach.status}
                       onValueChange={(value) => handleStatusChange(selectedBreach.breach_id, value)}
@@ -1759,6 +1767,11 @@ export default function BreachedCredentialsPage() {
                           })}
                       </SelectContent>
                     </Select>
+                    ) : (
+                      <p className="mt-2 text-sm text-foreground">
+                        {reverseStatusMap[selectedBreach.status] || selectedBreach.status}
+                      </p>
+                    )}
                   </div>
                 </div>
               </div>

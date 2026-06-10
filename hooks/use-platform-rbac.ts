@@ -42,6 +42,23 @@ export function usePlatformRbac() {
       moduleKey: string,
       allowedByProduct: AllowedByProduct | null,
     ) => {
+      // TPRM: allow module access from TPRM-specific RBAC without requiring general EASM view.
+      if (platform === "EASM" && moduleKey === "vendor_risk") {
+        if (!isModuleAllowed(allowedByProduct, platform, moduleKey)) return false
+        if (isInternalUser) {
+          if (internalHasFullProductAccess(internalPermissions)) return true
+          return internalCanAccessEasmModule(internalPermissions, moduleKey)
+        }
+        if (isClientUser) {
+          if (clientHasFullProductAccess(clientPermissions)) return true
+          return (
+            clientPermissions.has("access_specific_modules") ||
+            clientPermissions.has("request_add_vendors_tprm")
+          )
+        }
+        return false
+      }
+
       if (!canAccessPlatform(platform)) return false
       if (isInternalUser) {
         if (internalHasFullProductAccess(internalPermissions)) {

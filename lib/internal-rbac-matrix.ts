@@ -375,6 +375,10 @@ export function apiRoleToInternalRbacKey(
   return null
 }
 
+export function isInternalTraineeRole(roleInternal: string | null | undefined): boolean {
+  return String(roleInternal ?? '').toLowerCase() === 'internal_trainee'
+}
+
 /** When roleInternal is missing, infer from stored overrides. */
 export function inferInternalRoleFromOverrides(
   overrides: InternalPermissionOverrides | null | undefined,
@@ -408,6 +412,14 @@ export function isInternalPermissionGranted(
   permissionKey: string,
   overrides: InternalPermissionOverrides | null | undefined,
 ): boolean {
+  if (
+    permissionKey === 'change_leak_status' &&
+    (isInternalTraineeRole(roleInternal) ||
+      resolveEffectiveInternalRoleKey(roleInternal, overrides) === 'analyst')
+  ) {
+    return false
+  }
+
   const roleKey = resolveEffectiveInternalRoleKey(roleInternal, overrides)
   if (!roleKey) return false
 

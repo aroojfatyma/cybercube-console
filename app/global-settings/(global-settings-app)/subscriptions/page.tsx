@@ -254,9 +254,9 @@ export default function GlobalSubscriptionsPage() {
   }, [isClientView])
 
   useEffect(() => {
-    if (isClientView && profileLoading) return
+    if (profileLoading) return
     fetchSubscriptions()
-  }, [fetchSubscriptions, isClientView, profileLoading])
+  }, [fetchSubscriptions, profileLoading])
 
   useEffect(() => {
     if (!isClientView || subscriptions.length === 0) return

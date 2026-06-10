@@ -215,10 +215,18 @@ export default function OrganizationDetailPage({ params }: { params: Promise<{ i
     router.replace(pathname ?? `/global-settings/organizations/${resolvedParams.id}`)
   }, [searchParams, resolvedParams?.id, pathname, router, dispatch])
 
-  // Open Domains tab when linked with ?tab=domains (e.g. from Edit page "Domains & Brand Names" link)
+  // Open tab from ?tab= query (e.g. Edit page "Domains & Brand Names" link, or initial scan deep link)
   useEffect(() => {
-    if (searchParams.get("tab") === "domains") setActiveTab("domains")
-  }, [searchParams])
+    const tab = searchParams.get("tab")
+    if (tab === "domains") setActiveTab("domains")
+    else if (tab === "initial-scan" && canManageEasmInitialScan) setActiveTab("initial-scan")
+  }, [searchParams, canManageEasmInitialScan])
+
+  useEffect(() => {
+    if (!canManageEasmInitialScan && activeTab === "initial-scan") {
+      setActiveTab("overview")
+    }
+  }, [canManageEasmInitialScan, activeTab])
 
   const syncDomainsFromOrganization = useCallback((org?: Organization | null) => {
     if (!org) {
@@ -483,7 +491,9 @@ export default function OrganizationDetailPage({ params }: { params: Promise<{ i
         <TabsList className="flex flex-wrap">
           <TabsTrigger value="overview">Overview</TabsTrigger>
           <TabsTrigger value="domains">Domains</TabsTrigger>
-          <TabsTrigger value="initial-scan">Initial Scan</TabsTrigger>
+          {canManageEasmInitialScan && (
+            <TabsTrigger value="initial-scan">Initial Scan</TabsTrigger>
+          )}
           <TabsTrigger value="audit">Audit Log</TabsTrigger>
         </TabsList>
 
@@ -642,6 +652,7 @@ export default function OrganizationDetailPage({ params }: { params: Promise<{ i
           </Card>
         </TabsContent>
 
+        {canManageEasmInitialScan && (
         <TabsContent value="initial-scan" className="mt-4 space-y-4">
           {/* Assets initial scan */}
           <Card>
@@ -651,7 +662,7 @@ export default function OrganizationDetailPage({ params }: { params: Promise<{ i
             <CardContent className="space-y-4">
               <div className="space-y-2">
                 <Label htmlFor="scanFrequency">Frequency</Label>
-                {canEditOrganization ? (
+                {canConfigureInitialScan ? (
                   <Select value={scanFrequency} onValueChange={setScanFrequency}>
                     <SelectTrigger id="scanFrequency" className="w-full md:w-[300px]">
                       <SelectValue placeholder="Select frequency" />
@@ -670,7 +681,7 @@ export default function OrganizationDetailPage({ params }: { params: Promise<{ i
                   Set how often the initial scan should run for assets (domains, hostnames, certificates, IPs) for this organization.
                 </p>
               </div>
-              {canEditOrganization && (
+              {canConfigureInitialScan && (
               <div className="pt-4">
                 <Button
                   onClick={async () => {
@@ -949,7 +960,7 @@ export default function OrganizationDetailPage({ params }: { params: Promise<{ i
             <CardContent className="space-y-4">
               <div className="space-y-2">
                 <Label htmlFor="findingsScanFrequency">Frequency</Label>
-                {canEditOrganization ? (
+                {canConfigureInitialScan ? (
                   <Select value={findingsScanFrequency} onValueChange={setFindingsScanFrequency}>
                     <SelectTrigger id="findingsScanFrequency" className="w-full md:w-[300px]">
                       <SelectValue placeholder="Select frequency" />
@@ -968,7 +979,7 @@ export default function OrganizationDetailPage({ params }: { params: Promise<{ i
                   Set how often the initial scan should run for findings (issues) for this organization.
                 </p>
               </div>
-              {canEditOrganization && (
+              {canConfigureInitialScan && (
                 <div className="pt-4 flex flex-wrap items-center gap-3">
                   <div className="space-y-2">
                     <Label>Asset types</Label>
@@ -1184,7 +1195,7 @@ export default function OrganizationDetailPage({ params }: { params: Promise<{ i
             <CardContent className="space-y-4">
               <div className="space-y-2">
                 <Label htmlFor="ipCveScanFrequency">Frequency</Label>
-                {canEditOrganization ? (
+                {canConfigureInitialScan ? (
                   <Select value={ipCveScanFrequency} onValueChange={setIpCveScanFrequency}>
                     <SelectTrigger id="ipCveScanFrequency" className="w-full md:w-[300px]">
                       <SelectValue placeholder="Select frequency" />
@@ -1203,7 +1214,7 @@ export default function OrganizationDetailPage({ params }: { params: Promise<{ i
                   Starts a CVE offline job for every IP in cs_ip for this organization. Polls job status until completion (same as other initial scans).
                 </p>
               </div>
-              {canEditOrganization && (
+              {canConfigureInitialScan && (
                 <div className="pt-4">
                   <Button
                     onClick={async () => {
@@ -1327,7 +1338,7 @@ export default function OrganizationDetailPage({ params }: { params: Promise<{ i
             <CardContent className="space-y-4">
               <div className="space-y-2">
                 <Label htmlFor="portIssuesScanFrequency">Frequency</Label>
-                {canEditOrganization ? (
+                {canConfigureInitialScan ? (
                   <Select value={portIssuesScanFrequency} onValueChange={setPortIssuesScanFrequency}>
                     <SelectTrigger id="portIssuesScanFrequency" className="w-full md:w-[300px]">
                       <SelectValue placeholder="Select frequency" />
@@ -1346,7 +1357,7 @@ export default function OrganizationDetailPage({ params }: { params: Promise<{ i
                   Starts a passive port issues job for all organization IPs. Polls job status until completion (same as IP-CVE scan).
                 </p>
               </div>
-              {canEditOrganization && (
+              {canConfigureInitialScan && (
                 <div className="pt-4">
                   <Button
                     onClick={async () => {
@@ -1462,6 +1473,7 @@ export default function OrganizationDetailPage({ params }: { params: Promise<{ i
             </CardContent>
           </Card>
         </TabsContent>
+        )}
 
         <TabsContent value="audit" className="mt-4 space-y-4">
           <Card>

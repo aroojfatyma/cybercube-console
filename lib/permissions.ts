@@ -46,7 +46,9 @@ export const PERMISSION_MATRIX: PermissionRule[] = [
   // CubeX - Threats Hub
   { platform: "CubeX", module: "Threats Hub", action: "View incidents", clientAccess: "allowed", creditRequired: false, reviewFlow: false },
   { platform: "CubeX", module: "Threats Hub", action: "Request takedown", clientAccess: "allowed", creditRequired: true, reviewFlow: false, notes: "Block if no credits" },
+  { platform: "CubeX", module: "Threats Hub", action: "Submit threat manually", clientAccess: "allowed", creditRequired: false, reviewFlow: false },
   { platform: "CubeX", module: "Threats Hub", action: "Mark incident as closed", clientAccess: "allowed", creditRequired: false, reviewFlow: false },
+  { platform: "CubeX", module: "Threats Hub", action: "Comment on incidents", clientAccess: "allowed", creditRequired: false, reviewFlow: false },
   { platform: "CubeX", module: "Threats Hub", action: "Change incident status", clientAccess: "denied", creditRequired: false, reviewFlow: false, notes: "Internal only" },
   { platform: "CubeX", module: "Threats Hub", action: "Change severity", clientAccess: "denied", creditRequired: false, reviewFlow: false },
   { platform: "CubeX", module: "Threats Hub", action: "Edit incident details", clientAccess: "denied", creditRequired: false, reviewFlow: false },
@@ -98,7 +100,7 @@ export const PERMISSION_MATRIX: PermissionRule[] = [
   { platform: "Settings", module: "Users", action: "Suspend user", clientAccess: "allowed", creditRequired: false, reviewFlow: false, notes: "Internal or client admin" },
   // Settings - Tag inventory & Audit (visibility only)
   { platform: "Settings", module: "Tag inventory", action: "Tag inventory", clientAccess: "denied", creditRequired: false, reviewFlow: false, notes: "Should not be visible" },
-  { platform: "Settings", module: "Audit logs", action: "Audit logs", clientAccess: "denied", creditRequired: false, reviewFlow: false, notes: "Should not be visible" },
+  { platform: "Settings", module: "Audit logs", action: "Audit logs", clientAccess: "scoped", creditRequired: false, reviewFlow: false, notes: "Client admins with view_full_audit_log" },
 ]
 
 const key = (platform: string, module: string, action: string) =>
