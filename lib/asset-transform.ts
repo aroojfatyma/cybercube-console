@@ -327,19 +327,6 @@ function transformHostname(asset: ApiAsset, baseRow: AssetRow): AssetRow {
     dnsRecords = [asset.dns_records]
   }
 
-  // Historical IPs: from API, or dns_records.A (e.g. { A: ["1.2.3.4"] }), or [resolved_ip]
-  let historicalIps: (string | unknown)[] = []
-  if (Array.isArray((asset as any).historical_ips)) {
-    historicalIps = (asset as any).historical_ips
-  } else if ((asset as any).historical_ips != null) {
-    historicalIps = [(asset as any).historical_ips]
-  } else if (asset.dns_records && typeof asset.dns_records === "object" && (asset.dns_records as any).A) {
-    const aRecords = (asset.dns_records as any).A
-    historicalIps = Array.isArray(aRecords) ? aRecords : [aRecords]
-  } else if (asset.resolved_ip) {
-    historicalIps = [asset.resolved_ip]
-  }
-
   // Extract tags
   const tags = Array.isArray(asset.tags)
     ? asset.tags
@@ -378,7 +365,6 @@ function transformHostname(asset: ApiAsset, baseRow: AssetRow): AssetRow {
     asn: asn || "",
     asnOwner: asnOwner || "",
     hostingInfo: hostingInfo || "",
-    historicalIps: historicalIps,
     isResolvable: asset.is_resolvable !== null && asset.is_resolvable !== undefined ? (asset.is_resolvable ? "Yes" : "No") : "",
     httpStatus: asset.http_status?.toString() || "",
     discoverySource: discoverySources.length > 0 ? discoverySources.join(", ") : "",
