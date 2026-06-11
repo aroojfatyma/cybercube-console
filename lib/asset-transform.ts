@@ -351,14 +351,6 @@ function transformHostname(asset: ApiAsset, baseRow: AssetRow): AssetRow {
   const asn = (asset as any).asn_number?.toString() || (asset as any).asn?.toString() || ""
   const asnOwner = (asset as any).asn_owner || (asset as any).asn_org || ""
   const hostingInfo = (asset as any).hosting_info || (asset as any).hosting_provider || (asset as any).hostingProvider || ""
-  const securityIndicators = Array.isArray((asset as any).security_indicators)
-    ? (asset as any).security_indicators
-    : (asset as any).security_indicators
-      ? [(asset as any).security_indicators]
-      : asset.is_resolvable === false
-        ? ["Not resolvable"]
-        : []
-
   const numericOrgId = getNumericOrganizationId(asset)
   return {
     ...baseRow,
@@ -373,7 +365,6 @@ function transformHostname(asset: ApiAsset, baseRow: AssetRow): AssetRow {
     asn: asn || "",
     asnOwner: asnOwner || "",
     hostingInfo: hostingInfo || "",
-    securityIndicators: securityIndicators,
     isResolvable: asset.is_resolvable !== null && asset.is_resolvable !== undefined ? (asset.is_resolvable ? "Yes" : "No") : "",
     httpStatus: asset.http_status?.toString() || "",
     discoverySource: discoverySources.length > 0 ? discoverySources.join(", ") : "",
@@ -400,7 +391,7 @@ function transformHostname(asset: ApiAsset, baseRow: AssetRow): AssetRow {
         { label: "First Seen", value: firstSeenFormatted || "-" },
         { label: "Last Seen", value: lastSeenFormatted || "-" },
       ],
-      riskIndicators: securityIndicators.length > 0 ? securityIndicators : (asset.is_resolvable === false ? ["Not resolvable"] : []),
+      riskIndicators: [],
       relationships: [
         { label: "Open Ports", items: openPorts.map((p: any) => p.port?.toString() || p.service_name || p.service || JSON.stringify(p)) || [] },
         { label: "Technologies", items: technologies.map((t: any) => t.name || t.technology_name || t || JSON.stringify(t)) || [] },
