@@ -13,21 +13,29 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/component
 import { Loader2, ShieldCheck, Copy, Check, QrCode, ChevronDown, Smartphone } from 'lucide-react'
 import { toast } from 'sonner'
 import { getFrontendBaseUrl } from '@/lib/app-url'
+import { PhoneNumberField } from '@/components/phone-country-code-input'
+import { DEFAULT_PHONE_COUNTRY_CODE, phoneFieldsFromUser } from '@/lib/user-management-utils'
 
 function buildCompleteInvitePayload(
   token: string,
   userInfo: {
     firstname: string
     lastname: string
-    phone: string
+    phoneCountryCode: string
+    phoneNumber: string
     position: string
   },
 ): Record<string, string> {
+  const phoneCountryCode = userInfo.phoneCountryCode.trim()
+  const phoneNumber = userInfo.phoneNumber.trim()
+  const phone = phoneNumber ? `${phoneCountryCode} ${phoneNumber}`.trim() : ''
   const payload: Record<string, string> = {
     token,
     firstname: userInfo.firstname.trim(),
     lastname: userInfo.lastname.trim(),
-    phone: userInfo.phone.trim(),
+    phone,
+    phoneCountryCode,
+    phoneNumber,
   }
   if (userInfo.position.trim()) payload.position = userInfo.position.trim()
   const frontendBaseUrl = getFrontendBaseUrl()
@@ -43,7 +51,8 @@ function CompleteInviteContent() {
   const [userInfo, setUserInfo] = useState({
     firstname: '',
     lastname: '',
-    phone: '',
+    phoneCountryCode: DEFAULT_PHONE_COUNTRY_CODE,
+    phoneNumber: '',
     position: '',
   })
   const [totpCode, setTotpCode] = useState('')
@@ -127,10 +136,17 @@ function CompleteInviteContent() {
         if (response.data) {
           setUserData(response.data)
           const user = response.data
+          const phone = phoneFieldsFromUser({
+            phone: user.phone,
+            phoneCountryCode: user.phoneCountryCode,
+            phoneNumber: user.phoneNumber,
+          })
           setUserInfo((prev) => ({
             ...prev,
             firstname: user.firstname?.trim() || prev.firstname,
             lastname: user.lastname?.trim() || prev.lastname,
+            phoneCountryCode: phone.phoneCountryCode || prev.phoneCountryCode,
+            phoneNumber: phone.phoneNumber || prev.phoneNumber,
           }))
           const userMessage = response.data.message || response.message
           if (userMessage) {
@@ -151,7 +167,7 @@ function CompleteInviteContent() {
 
     const firstname = userInfo.firstname.trim()
     const lastname = userInfo.lastname.trim()
-    const phone = userInfo.phone.trim()
+    const phoneNumber = userInfo.phoneNumber.trim()
 
     // Validate firstname
     if (!firstname) {
@@ -181,11 +197,11 @@ function CompleteInviteContent() {
       return
     }
 
-    if (!phone) {
+    if (!phoneNumber) {
       toast.error('Phone number is required')
       return
     }
-    if (phone.length > 20) {
+    if (phoneNumber.length > 20) {
       toast.error('Phone number must be 20 characters or less')
       return
     }
@@ -687,7 +703,7 @@ function CompleteInviteContent() {
       }
       
       // Ensure registration is completed (sends confirmation email if not already done)
-      if (token && userInfo.phone.trim()) {
+      if (token && userInfo.phoneNumber.trim()) {
         try {
           await apiClient.post('/invites/complete', buildCompleteInvitePayload(token, userInfo))
         } catch (completeError: unknown) {
@@ -885,15 +901,17 @@ function CompleteInviteContent() {
                     </div>
                     <div className="space-y-2">
                       <Label htmlFor="phone">Phone Number *</Label>
-                      <Input
-                        id="phone"
-                        type="tel"
-                        placeholder="Enter your phone number"
-                        value={userInfo.phone}
-                        onChange={(e) => setUserInfo({ ...userInfo, phone: e.target.value })}
-                        disabled={isLoading}
-                        className="h-11 bg-background/50 border-border/50"
-                        required
+                      <PhoneNumberField
+                        countryCode={userInfo.phoneCountryCode}
+                        phoneNumber={userInfo.phoneNumber}
+                        onCountryCodeChange={(phoneCountryCode) =>
+                          setUserInfo((prev) => ({ ...prev, phoneCountryCode }))
+                        }
+                        onPhoneNumberChange={(phoneNumber) =>
+                          setUserInfo((prev) => ({ ...prev, phoneNumber }))
+                        }
+                        className="h-11 max-w-none bg-background/50 border-border/50"
+                        phonePlaceholder="Enter your phone number"
                       />
                     </div>
                     <div className="space-y-2">
