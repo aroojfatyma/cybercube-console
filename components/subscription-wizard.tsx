@@ -47,6 +47,7 @@ const creditGroups = [
       { key: "cubesight_tprm_vendors", label: "tprm_vendors", unit: "credits" },
       { key: "cubesight_vvip_monitoring", label: "vvip_monitoring", unit: "credits" },
       { key: "cubesight_dns_monitors", label: "dns_monitors", unit: "credits" },
+      { key: "cubesight_uptime_monitors", label: "uptime_monitors", unit: "credits" },
       { key: "cubesight_user_seats", label: "user_seats", unit: "seats" },
     ],
   },

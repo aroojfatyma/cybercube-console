@@ -3,7 +3,7 @@
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { cn } from "@/lib/utils"
-import { Activity, HeartPulse, Plus } from "lucide-react"
+import { Activity, Plus, Radio } from "lucide-react"
 import { uptimeType } from "./uptime-typography"
 
 type UptimeHeroHeaderProps = {
@@ -44,16 +44,12 @@ export function UptimeHeroHeader({
               Availability
             </Badge>
           </div>
-          <p className={cn("max-w-2xl text-pretty", uptimeType.pageLead)}>
-            Watch websites and APIs for downtime. Configure CubeSight notification rules under Notification Settings
-            for in-app and email alerts when monitors go down or recover.
-          </p>
           <div className="flex flex-wrap items-center gap-3 pt-1">
             <Badge variant="outline" className="text-xs font-normal text-muted-foreground">
               {organizationLabel}
             </Badge>
             <span className={uptimeType.meta}>
-              <HeartPulse className="mr-1 inline h-3.5 w-3.5 text-emerald-500" />
+              <Radio className="mr-1 inline h-3.5 w-3.5 text-emerald-500" />
               <span className="font-medium text-foreground">{runningCount}</span> of{" "}
               <span className="font-medium text-foreground">{monitorCount}</span> monitors running
             </span>
