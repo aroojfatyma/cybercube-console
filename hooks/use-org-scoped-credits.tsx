@@ -263,7 +263,10 @@ export function useOrgScopedCredits({
 
   const getRemainingForPrecheck = useCallback(async (): Promise<number | null> => {
     if (!isInternalUser) {
-      const summary = await fetchCreditSummaryFromMeSubscriptions(creditType, platform)
+      const summary = await fetchClientActionCreditSummary(creditType, platform, {
+        subscriptionId: clientSubscriptionId,
+        organizationNumericId: clientOrganizationNumericId,
+      })
       if (!summary || summary.unlimited) return null
       return summary.remaining
     }
@@ -292,6 +295,8 @@ export function useOrgScopedCredits({
     ensureBillingSubscription,
     billingOrgDisplayName,
     platformSubscriptions.length,
+    clientSubscriptionId,
+    clientOrganizationNumericId,
   ])
 
   const applyConsumption = useCallback(
