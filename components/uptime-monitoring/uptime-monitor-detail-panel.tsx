@@ -20,6 +20,7 @@ import {
   statusBadgeClass,
   UPTIME_ANALYTICS_PERIODS,
   UPTIME_RECENT_CHECKS_PREVIEW,
+  UPTIME_TABLE_SCROLL_MAX_HEIGHT,
   type UptimeAnalytics,
   type UptimeAnalyticsPeriod,
   type UptimeLogEntry,
@@ -82,45 +83,58 @@ export function UptimeMonitorDetailPanel({
           : "text-amber-400"
 
   return (
-    <div className="flex h-full min-h-[520px] flex-col rounded-xl border border-border/70 bg-card shadow-sm">
+    <div className={cn("flex min-h-[37.5rem] flex-col rounded-xl border border-border/70 bg-card shadow-sm")}>
       <div className="border-b border-border/60 px-5 py-4">
         {showInternalMetadata ? (
           <p className={uptimeType.meta}>Monitor UUID: {monitor.ccMonitorUuid || "—"}</p>
         ) : null}
-        <h2 className={cn("truncate text-xl font-semibold text-primary sm:text-2xl", showInternalMetadata ? "mt-1" : "")}>
+        <h2
+          className={cn(
+            "break-all text-xl font-semibold text-primary sm:text-2xl",
+            showInternalMetadata && "mt-1",
+          )}
+        >
           {monitor.target}
         </h2>
-        <p className={cn("mt-0.5 truncate", uptimeType.bodyMuted)}>{getMonitorDisplayName(monitor)}</p>
+        <div className="mt-3 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+          <p className={cn("min-w-0", uptimeType.bodyMuted)}>{getMonitorDisplayName(monitor)}</p>
 
-        <div className="mt-4 flex flex-wrap items-center gap-2">
-          <Select value={period} onValueChange={(v) => onPeriodChange(v as UptimeAnalyticsPeriod)}>
-            <SelectTrigger className="h-9 w-[220px] text-sm">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {UPTIME_ANALYTICS_PERIODS.map((opt) => (
-                <SelectItem key={opt.id} value={opt.id}>
-                  {opt.label}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+          <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
+            <Select value={period} onValueChange={(v) => onPeriodChange(v as UptimeAnalyticsPeriod)}>
+              <SelectTrigger className="h-9 w-[280px] border-border/80 bg-muted/20 text-sm [&_[data-slot=select-value]]:line-clamp-none">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {UPTIME_ANALYTICS_PERIODS.map((opt) => (
+                  <SelectItem key={opt.id} value={opt.id}>
+                    {opt.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
 
-          <Button variant="secondary" size="sm" disabled={Boolean(activeAction)} onClick={onTogglePause}>
-            {activeAction === "pause" || activeAction === "resume" ? (
-              <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-            ) : monitor.isPaused ? (
-              <Play className="mr-2 h-4 w-4" />
-            ) : (
-              <Pause className="mr-2 h-4 w-4" />
-            )}
-            {monitor.isPaused ? "Resume" : "Pause"}
-          </Button>
+            <Button
+              variant="secondary"
+              size="sm"
+              className="h-9 border-border/80 bg-muted/20"
+              disabled={Boolean(activeAction)}
+              onClick={onTogglePause}
+            >
+              {activeAction === "pause" || activeAction === "resume" ? (
+                <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+              ) : monitor.isPaused ? (
+                <Play className="mr-2 h-4 w-4" />
+              ) : (
+                <Pause className="mr-2 h-4 w-4" />
+              )}
+              {monitor.isPaused ? "Resume" : "Pause"}
+            </Button>
 
-          <Button variant="destructive" size="sm" disabled={Boolean(activeAction)} onClick={onDelete}>
-            {activeAction === "delete" ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Trash2 className="mr-2 h-4 w-4" />}
-            Delete
-          </Button>
+            <Button variant="destructive" size="sm" className="h-9" disabled={Boolean(activeAction)} onClick={onDelete}>
+              {activeAction === "delete" ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Trash2 className="mr-2 h-4 w-4" />}
+              Delete
+            </Button>
+          </div>
         </div>
       </div>
 
@@ -132,11 +146,11 @@ export function UptimeMonitorDetailPanel({
         ) : null}
 
         <div className="grid gap-4 lg:grid-cols-2">
-          <Card className="border-border/70 bg-muted/10">
-            <CardHeader className="pb-2">
+          <Card className="gap-1 border-border/70 bg-muted/10 py-4">
+            <CardHeader className="pb-0">
               <CardTitle className={uptimeType.label}>Current status</CardTitle>
             </CardHeader>
-            <CardContent>
+            <CardContent className="pt-0">
               <p className={cn("text-4xl font-bold capitalize", statusColorClass)}>
                 {getOperationalStatusLabel(displayStatus)}
               </p>
@@ -146,11 +160,11 @@ export function UptimeMonitorDetailPanel({
             </CardContent>
           </Card>
 
-          <Card className="border-border/70 bg-muted/10">
-            <CardHeader className="pb-2">
+          <Card className="gap-1 border-border/70 bg-muted/10 py-4">
+            <CardHeader className="pb-0">
               <CardTitle className={uptimeType.label}>Live status</CardTitle>
             </CardHeader>
-            <CardContent>
+            <CardContent className="pt-0">
               {analyticsLoading ? (
                 <div className="flex h-16 items-center justify-center">
                   <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
@@ -212,10 +226,10 @@ export function UptimeMonitorDetailPanel({
             ) : checkRows.length === 0 ? (
               <p className={cn("py-10 text-center", uptimeType.bodyMuted)}>No checks logged yet.</p>
             ) : (
-              <div className="overflow-hidden rounded-xl border border-border/70">
+              <div className={cn("overflow-y-auto rounded-xl border border-border/70", UPTIME_TABLE_SCROLL_MAX_HEIGHT)}>
                 <table className="w-full border-collapse">
-                  <thead>
-                    <tr className="border-b border-border bg-muted/40 text-left">
+                  <thead className="sticky top-0 z-10 bg-muted/95 backdrop-blur-sm">
+                    <tr className="border-b border-border text-left">
                       <th className={cn("px-4 py-3", uptimeType.tableHead)}>Timestamp</th>
                       <th className={cn("px-4 py-3", uptimeType.tableHead)}>Status</th>
                       <th className={cn("px-4 py-3", uptimeType.tableHead)}>Latency</th>
@@ -269,7 +283,7 @@ export function UptimeMonitorDetailPanel({
             ) : incidents.length === 0 ? (
               <p className={cn("py-10 text-center", uptimeType.bodyMuted)}>No incidents in this period.</p>
             ) : (
-              <div className="space-y-3">
+              <div className={cn("space-y-3 overflow-y-auto pr-1", UPTIME_TABLE_SCROLL_MAX_HEIGHT)}>
                 {incidents.map((incident, idx) => (
                   <div key={`${incident.start_time}-${idx}`} className="rounded-lg border border-border/70 bg-muted/15 px-4 py-3">
                     <div className="flex flex-wrap items-center justify-between gap-2">

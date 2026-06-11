@@ -1,12 +1,13 @@
 "use client"
 
 import { BarChart3, Lightbulb } from "lucide-react"
+import { UPTIME_TRACKERS_LAYOUT_HEIGHT } from "@/lib/uptime-monitoring"
 import { cn } from "@/lib/utils"
 import { uptimeType } from "./uptime-typography"
 
 export function UptimeSelectMonitorEmpty() {
   return (
-    <div className="flex min-h-[520px] flex-col items-center justify-center rounded-xl border border-border/70 bg-card px-6 py-16 text-center shadow-sm">
+    <div className={cn("flex flex-col items-center justify-center rounded-xl border border-border/70 bg-card px-6 text-center shadow-sm", UPTIME_TRACKERS_LAYOUT_HEIGHT)}>
       <div className="flex h-14 w-14 items-center justify-center rounded-xl border border-border/60 bg-muted/30 text-muted-foreground">
         <BarChart3 className="h-7 w-7" />
       </div>

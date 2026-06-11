@@ -116,7 +116,12 @@ export function incidentBadgeClass(type?: string): string {
   return "border-slate-500/40 bg-slate-500/10 text-slate-300"
 }
 
-export const UPTIME_RECENT_CHECKS_PREVIEW = 12
+export const UPTIME_RECENT_CHECKS_PREVIEW = 4
+export const UPTIME_TABLE_SCROLL_MAX_HEIGHT = "max-h-[320px]"
+export const UPTIME_SIDEBAR_PAGE_SIZE = 5
+/** Fixed height for sidebar + matching empty/detail panel column */
+export const UPTIME_TRACKERS_LAYOUT_HEIGHT = "h-[37.5rem]"
+export const UPTIME_SIDEBAR_LIST_HEIGHT = "h-[27.5rem]"
 export const UPTIME_POLL_MIN_MS = 30_000
 export const UPTIME_LIST_REFRESH_MS = 60_000
 
@@ -196,11 +201,11 @@ export function findHeartbeatStatusCode(
 
 export function getHeartbeatBarClass(status?: string): string {
   const normalized = (status ?? "").trim().toLowerCase()
-  if (normalized === "healthy") return "bg-emerald-500/85"
-  if (normalized === "critical") return "bg-rose-500/85"
+  if (normalized === "healthy" || normalized === "up") return "bg-emerald-500/85"
+  if (normalized === "critical" || normalized === "down") return "bg-rose-500/85"
+  if (normalized === "warning" || normalized === "degraded") return "bg-amber-500/80"
   if (normalized === "no data") return "bg-muted/50"
-  if (normalized === "warning") return "bg-amber-500/80"
-  return "bg-amber-500/70"
+  return "bg-muted/50"
 }
 
 export function formatUptimePercentage(value: number | null | undefined): string {
@@ -489,6 +494,13 @@ export function getStatusDotClass(status: UptimeMonitorStatus): string {
   if (status === "down") return "bg-rose-500"
   if (status === "paused") return "bg-slate-400"
   return "bg-amber-500"
+}
+
+export function getSidebarStatusTextClass(status: UptimeMonitorStatus): string {
+  if (status === "up") return "text-emerald-400"
+  if (status === "down") return "text-rose-400"
+  if (status === "paused") return "text-slate-300"
+  return "text-amber-400"
 }
 
 export type UptimeChartLogEntry = {

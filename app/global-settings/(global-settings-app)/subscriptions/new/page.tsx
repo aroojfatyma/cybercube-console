@@ -202,6 +202,7 @@ export default function NewSubscriptionPage() {
         cubesight_tprm_vendors: "tprm_vendors",
         cubesight_vvip_monitoring: "vvip_profile",
         cubesight_dns_monitors: "dns_monitors",
+        cubesight_uptime_monitors: "uptime_monitors",
         cubex_takedown: "takedown",
         cubex_custom_analysis: "custom_analysis",
         cubex_keywords: "cubex_keywords",

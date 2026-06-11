@@ -71,7 +71,7 @@ export function UptimeLiveStatusBar({ buckets, uptimePercentage, recentLogs = []
                     <HeartbeatTooltipRow label="Time" value={formatHeartbeatTooltipTime(bucket.timestamp)} />
                     <HeartbeatTooltipRow label="Status" value={bucket.status || "—"} />
                     <HeartbeatTooltipRow label="Checks Up" value={checksLabel} />
-                    <HeartbeatTooltipRow label="Avg Ping" value={formatHeartbeatLatency(bucket.avg_latency)} />
+                    <HeartbeatTooltipRow label="Latency" value={formatHeartbeatLatency(bucket.avg_latency)} />
                     <HeartbeatTooltipRow
                       label="HTTP Code"
                       value={statusCode != null ? String(statusCode) : "—"}

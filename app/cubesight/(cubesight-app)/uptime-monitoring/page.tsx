@@ -8,7 +8,7 @@ import { UptimeDashboardSkeleton } from "@/components/uptime-monitoring/uptime-d
 import { UptimeEmptyState } from "@/components/uptime-monitoring/uptime-empty-state"
 import { UptimeMonitorDetailPanel } from "@/components/uptime-monitoring/uptime-monitor-detail-panel"
 import { UptimeMonitorFormDialog } from "@/components/uptime-monitoring/uptime-monitor-form-dialog"
-import { UptimePageHeader } from "@/components/uptime-monitoring/uptime-page-header"
+import { UptimeHeroHeader } from "@/components/uptime-monitoring/uptime-hero-header"
 import { UptimeStatsRow } from "@/components/uptime-monitoring/uptime-stats-row"
 import { UptimeSelectMonitorEmpty } from "@/components/uptime-monitoring/uptime-select-monitor-empty"
 import { UptimeTrackersSidebar } from "@/components/uptime-monitoring/uptime-trackers-sidebar"
@@ -39,6 +39,7 @@ import {
   type UptimeAnalyticsPeriod,
   type UptimeLogEntry,
   type UptimeMonitor,
+  type UptimeStatusFilter,
   type UptimeUserError,
 } from "@/lib/uptime-monitoring"
 import { cn } from "@/lib/utils"
@@ -69,6 +70,7 @@ export default function UptimeMonitoringPage() {
   const [target, setTarget] = useState("")
   const [interval, setInterval] = useState(String(UPTIME_INTERVAL_DEFAULT))
   const [search, setSearch] = useState("")
+  const [statusFilter, setStatusFilter] = useState<UptimeStatusFilter>("all")
   const [analyticsPeriod, setAnalyticsPeriod] = useState<UptimeAnalyticsPeriod>("realtime")
   const [selectedMonitorId, setSelectedMonitorId] = useState<number | null>(null)
   const [isMonitorDialogOpen, setIsMonitorDialogOpen] = useState(false)
@@ -341,21 +343,24 @@ export default function UptimeMonitoringPage() {
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase()
     return monitors.filter((m) => {
-      if (!q) return true
       const displayStatus = getDisplayStatus(m)
+      if (statusFilter !== "all" && displayStatus !== statusFilter) return false
+      if (!q) return true
       return [getMonitorDisplayName(m), m.target, displayStatus, m.type].join(" ").toLowerCase().includes(q)
     })
-  }, [monitors, search])
+  }, [monitors, search, statusFilter])
 
   const stats = useMemo(() => {
     const operational = monitors.filter((m) => !m.isPaused && m.status === "up").length
     const down = monitors.filter((m) => !m.isPaused && m.status === "down").length
     const paused = monitors.filter((m) => m.isPaused).length
+    const running = monitors.length - paused
     return {
       total: monitors.length,
       operational,
       down,
       paused,
+      running,
     }
   }, [monitors])
 
@@ -389,6 +394,10 @@ export default function UptimeMonitoringPage() {
     if (!selectedMonitorId) return null
     return filtered.find((item) => item.id === selectedMonitorId) ?? monitors.find((m) => m.id === selectedMonitorId) ?? null
   }, [filtered, monitors, selectedMonitorId])
+
+  const handleSelectMonitor = useCallback((id: number) => {
+    setSelectedMonitorId((prev) => (prev === id ? null : id))
+  }, [])
 
   const showActionToast = (parsed: UptimeUserError, tone: "error" | "warning" = "error") => {
     if (tone === "warning") {
@@ -647,8 +656,10 @@ export default function UptimeMonitoringPage() {
         <main className="flex min-w-0 w-full flex-col overflow-x-hidden px-3 py-3 pl-10 pr-3 sm:px-4 sm:pl-5 sm:pr-4 sm:py-4 md:px-4 md:py-5 lg:px-5 lg:py-6 xl:px-6 xl:py-7 2xl:px-8 2xl:py-8">
           <div className="mx-auto w-full min-w-0 max-w-full lg:max-w-[1400px] xl:max-w-[1600px] 2xl:max-w-[1800px]">
             {hasSingleOrganizationSelection ? (
-              <UptimePageHeader
+              <UptimeHeroHeader
                 organizationLabel={organizationLabel}
+                monitorCount={monitors.length}
+                runningCount={stats.running}
                 canManage={hasSingleOrganizationSelection && canManageUptimeMonitors && canAddUptimeMonitor}
                 onCreateMonitor={() => void onOpenCreateMonitorDialog()}
                 showCredits={
@@ -681,13 +692,13 @@ export default function UptimeMonitoringPage() {
                 <CardContent className="space-y-1 pt-6">
                   <div className="flex items-start gap-2 text-sm text-amber-200">
                     <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-400" />
-                    <div>
+                      <div>
                       <p className="font-medium text-amber-100">{pageWarning.title}</p>
                       <p className="mt-1 text-amber-200/90">{pageWarning.description}</p>
+                      </div>
                     </div>
-                  </div>
-                </CardContent>
-              </Card>
+                  </CardContent>
+                </Card>
             ) : null}
 
             {pageError ? (
@@ -731,13 +742,15 @@ export default function UptimeMonitoringPage() {
                   paused={stats.paused}
                 />
 
-                <div className="grid gap-5 xl:grid-cols-[320px_minmax(0,1fr)] 2xl:grid-cols-[360px_minmax(0,1fr)]">
+                <div className="grid items-start gap-5 xl:grid-cols-[320px_minmax(0,1fr)] 2xl:grid-cols-[360px_minmax(0,1fr)]">
                   <UptimeTrackersSidebar
                     monitors={filtered}
                     selectedId={selectedMonitorId}
                     search={search}
                     onSearchChange={setSearch}
-                    onSelect={setSelectedMonitorId}
+                    statusFilter={statusFilter}
+                    onStatusFilterChange={setStatusFilter}
+                    onSelect={handleSelectMonitor}
                     incidentCounts={incidentCountMap}
                   />
 
@@ -758,8 +771,8 @@ export default function UptimeMonitoringPage() {
                   ) : (
                     <UptimeSelectMonitorEmpty />
                   )}
-                </div>
-              </div>
+                    </div>
+                  </div>
             ) : null}
 
             <UptimeMonitorFormDialog
@@ -784,7 +797,7 @@ export default function UptimeMonitoringPage() {
               onCancel={onCancelCreate}
               onSubmit={() => void onCreate()}
             />
-          </div>
+            </div>
         </main>
       </div>
       {uptimeCredits.creditBillingOrgDialog}
