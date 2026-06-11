@@ -3946,28 +3946,6 @@ const AssetDetailDrawer = React.memo(({ asset, assetType, onClose, getTagColor, 
                 </div>
               </section>
 
-              {(() => {
-                const historicalIps = getArrayField((asset as any).historicalIps)
-                const resolvedIp = getStringField((asset as any).resolvedIp)
-                const list = historicalIps.length > 0 ? historicalIps : (resolvedIp ? [resolvedIp] : [])
-                return (
-                  <section className="rounded-lg bg-muted/30 p-4">
-                    <h3 className="text-sm font-medium text-foreground mb-3">Historical IPs</h3>
-                    {list.length > 0 ? (
-                      <div className="space-y-1.5">
-                        {list.map((ip: any, idx: number) => (
-                          <div key={idx} className="font-mono text-sm bg-muted/50 px-3 py-1.5 rounded border border-border/50">
-                            {typeof ip === "string" ? ip : ip?.ip_address || ip?.ip || JSON.stringify(ip)}
-                          </div>
-                        ))}
-                      </div>
-                    ) : (
-                      <p className="text-sm text-muted-foreground py-2">—</p>
-                    )}
-                  </section>
-                )
-              })()}
-
               {/* TCP / UDP ports associated with this hostname */}
               {(() => {
                 const hostname = asset.name || ""
