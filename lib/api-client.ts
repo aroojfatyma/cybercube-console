@@ -881,7 +881,7 @@ class ApiClient {
     assetType: string
     payload?: Record<string, unknown>
     assetId?: number
-    organization_id?: string | number
+    org_id?: string
   }): Promise<ApiResponse<any>> {
     return this.post('/asset-requests', body)
   }
