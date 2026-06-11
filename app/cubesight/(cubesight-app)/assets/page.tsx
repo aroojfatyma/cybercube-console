@@ -3947,31 +3947,6 @@ const AssetDetailDrawer = React.memo(({ asset, assetType, onClose, getTagColor, 
               </section>
 
               {(() => {
-                const indicators = getArrayField((asset as any).securityIndicators)
-                const fromDetail = Array.isArray(asset.detail?.riskIndicators) ? asset.detail.riskIndicators : []
-                const list = indicators.length > 0 ? indicators : fromDetail
-                return (
-                  <section className="rounded-lg bg-muted/30 p-4">
-                    <h3 className="text-sm font-medium text-foreground mb-3">Security indicators</h3>
-                    {list.length > 0 ? (
-                      <div className="flex flex-wrap gap-2">
-                        {list.map((item: any, idx: number) => {
-                          const label = typeof item === "string" ? item : item?.label || item?.name || JSON.stringify(item)
-                          return (
-                            <Badge key={idx} variant="outline" className="text-sm font-normal border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300">
-                              {label}
-                            </Badge>
-                          )
-                        })}
-                      </div>
-                    ) : (
-                      <p className="text-sm text-muted-foreground py-2">—</p>
-                    )}
-                  </section>
-                )
-              })()}
-
-              {(() => {
                 const historicalIps = getArrayField((asset as any).historicalIps)
                 const resolvedIp = getStringField((asset as any).resolvedIp)
                 const list = historicalIps.length > 0 ? historicalIps : (resolvedIp ? [resolvedIp] : [])
@@ -5028,7 +5003,7 @@ const AssetDetailDrawer = React.memo(({ asset, assetType, onClose, getTagColor, 
           )}
 
           {/* Risk Indicators */}
-          {asset.detail.riskIndicators.length > 0 && (
+          {!isHostname && asset.detail.riskIndicators.length > 0 && (
             <Card>
               <CardHeader>
                 <CardTitle className="text-base">Risk Indicators</CardTitle>
