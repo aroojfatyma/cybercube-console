@@ -1642,8 +1642,15 @@ export default function GlobalUsersPage() {
       toast.error("Subscription is required")
       return
     }
-    if (!clientFullName.trim() || !clientEmail.trim()) {
-      toast.error("Full name and email are required")
+    if (!clientFullName.trim()) {
+      toast.error("Full name is required")
+      return
+    }
+    const emailForSave = isClientByRole
+      ? String(editingUser.email ?? clientEmail).trim()
+      : clientEmail.trim()
+    if (!emailForSave) {
+      toast.error("Email is required")
       return
     }
     const editUserId = typeof editingUser.id === "number" ? editingUser.id : Number(editingUser.id)
@@ -1661,7 +1668,7 @@ export default function GlobalUsersPage() {
       const patchRes = await apiClient.patch(`/users/${editUserId}`, {
         firstname,
         lastname,
-        email: clientEmail.trim(),
+        ...(isClientByRole ? {} : { email: emailForSave }),
         ...buildPhoneUpdateFields(clientPhoneCountryCode, clientPhoneNumber),
         position: clientDesignation.trim() || null,
         socialProfiles: buildClientSocialProfilesPayload() ?? null,
@@ -1739,6 +1746,7 @@ export default function GlobalUsersPage() {
     buildClientSocialProfilesPayload,
     buildClientScopeBindings,
     canAssignRoles,
+    isClientByRole,
     invalidateUsersCache,
     fetchUsers,
     fetchSubscriptions,
@@ -2529,7 +2537,16 @@ export default function GlobalUsersPage() {
                           value={clientEmail}
                           onChange={(event) => setClientEmail(event.target.value)}
                           placeholder="Email"
+                          readOnly={isClientByRole}
+                          disabled={isClientByRole}
+                          className={isClientByRole ? "cursor-not-allowed bg-muted/50" : undefined}
+                          aria-readonly={isClientByRole}
                         />
+                        {isClientByRole ? (
+                          <p className="text-xs text-muted-foreground">
+                            Email cannot be changed because it is used for login and account access.
+                          </p>
+                        ) : null}
                       </div>
                       <div className="space-y-2 md:col-span-2">
                         <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
@@ -3070,8 +3087,12 @@ export default function GlobalUsersPage() {
 
                   if (userType === "client" && stepIndex === 0) {
                     if (isEditMode) {
-                      if (!clientFullName.trim() || !clientEmail.trim()) {
-                        toast.error("Full name and email are required")
+                      if (!clientFullName.trim()) {
+                        toast.error("Full name is required")
+                        return
+                      }
+                      if (!isClientByRole && !clientEmail.trim()) {
+                        toast.error("Email is required")
                         return
                       }
                     } else if (!validateDraftRows(clientDrafts)) {
