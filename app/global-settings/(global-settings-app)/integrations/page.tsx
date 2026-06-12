@@ -382,6 +382,8 @@ export default function GlobalIntegrationsPage() {
   const [auditLogs, setAuditLogs] = useState<WebhookAuditLog[]>([])
   const [auditLogsTotal, setAuditLogsTotal] = useState(0)
   const [isLoading, setIsLoading] = useState(false)
+  const [hasLoadedWebhookSummary, setHasLoadedWebhookSummary] = useState(false)
+  const [hasLoadedAllDestinations, setHasLoadedAllDestinations] = useState(false)
   const [isSaving, setIsSaving] = useState(false)
   const [isTesting, setIsTesting] = useState(false)
   const [isDeleting, setIsDeleting] = useState(false)
@@ -399,7 +401,7 @@ export default function GlobalIntegrationsPage() {
   const [customHeadersInput, setCustomHeadersInput] = useState("")
   const [selectedEvents, setSelectedEvents] = useState<Record<string, boolean>>({})
   const [taxiiSummaryRows, setTaxiiSummaryRows] = useState<TaxiiSummaryRow[]>([])
-  const [isLoadingTaxiiSummary, setIsLoadingTaxiiSummary] = useState(false)
+  const [hasLoadedTaxiiSummary, setHasLoadedTaxiiSummary] = useState(false)
   const [taxiiSummaryError, setTaxiiSummaryError] = useState<string | null>(null)
 
   const organizationOptions = useMemo(
@@ -442,6 +444,8 @@ export default function GlobalIntegrationsPage() {
   const selectedOrganizationOption = organizationOptions.find((organization) => organization.id === selectedOrgId) ?? null
   const payloadFormat: WebhookPayloadFormat =
     selectedIntegration === "google-soar" ? "GOOGLE_SECOPS_SOAR_V1" : "GENERIC_V1"
+  const isLoadingWebhookSummary = isInternal ? !hasLoadedAllDestinations : !hasLoadedWebhookSummary
+  const isLoadingTaxiiSummaryTable = profileLoading || !hasLoadedTaxiiSummary
   const wizardStepIndex = wizardSteps.findIndex((step) => step.id === wizardStep)
 
   const handleIntegrationChange = (integrationId: IntegrationCardId) => {
@@ -489,7 +493,6 @@ export default function GlobalIntegrationsPage() {
     if (profileLoading) return
 
     const profileSubscriptionId = Number(profile?.subscriptionId)
-    setIsLoadingTaxiiSummary(true)
     setTaxiiSummaryError(null)
 
     try {
@@ -539,7 +542,7 @@ export default function GlobalIntegrationsPage() {
       setTaxiiSummaryRows([])
       setTaxiiSummaryError(getErrorMessage(error, "Failed to load TAXII API keys."))
     } finally {
-      setIsLoadingTaxiiSummary(false)
+      setHasLoadedTaxiiSummary(true)
     }
   }, [isInternal, profile?.subscriptionId, profileLoading])
 
@@ -698,6 +701,7 @@ export default function GlobalIntegrationsPage() {
       toast.error(getErrorMessage(error, "Failed to load webhook integration data."))
     } finally {
       setIsLoading(false)
+      setHasLoadedWebhookSummary(true)
     }
   }, [isInternal, selectedOrgId])
 
@@ -753,15 +757,23 @@ export default function GlobalIntegrationsPage() {
     let isCancelled = false
 
     async function loadAllDestinations() {
-      const destinationResults = await Promise.allSettled(
-        organizationIds.map((organizationId) => organizationWebhooksApi.listDestinations(organizationId)),
-      )
-      if (isCancelled) return
+      try {
+        const destinationResults = await Promise.allSettled(
+          organizationIds.map((organizationId) => organizationWebhooksApi.listDestinations(organizationId)),
+        )
+        if (isCancelled) {
+          return
+        }
 
-      const mergedDestinations = destinationResults
-        .flatMap((result) => (result.status === "fulfilled" ? result.value : []))
-        .filter((destination, index, list) => list.findIndex((candidate) => candidate.id === destination.id) === index)
-      setSavedDestinations(mergedDestinations)
+        const mergedDestinations = destinationResults
+          .flatMap((result) => (result.status === "fulfilled" ? result.value : []))
+          .filter((destination, index, list) => list.findIndex((candidate) => candidate.id === destination.id) === index)
+        setSavedDestinations(mergedDestinations)
+      } finally {
+        if (!isCancelled) {
+          setHasLoadedAllDestinations(true)
+        }
+      }
     }
 
     void loadAllDestinations()
@@ -1102,65 +1114,46 @@ export default function GlobalIntegrationsPage() {
       </div>
 
       {pageView === "all" ? (
-      <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
+      <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
         {integrationCards.map((integration) => {
           const Icon = integration.icon
           const isSelected =
             integration.id === "taxii"
               ? pageView === "detail" && activeIntegrationPanel === "taxii"
               : pageView === "detail" && activeIntegrationPanel === "webhooks" && integrationFilter === integration.id
-          const destinationCount =
-            integration.enabled && (integration.id === "google-soar" || integration.id === "generic-webhook")
-              ? savedDestinations.filter(
-                  (destination) =>
-                    getIntegrationIdFromPayloadFormat(destination.payloadFormat) === (integration.id as IntegrationCardId),
-                ).length
-              : 0
           return (
             <Card
               key={integration.id}
-              className={`border bg-card/70 transition ${
+              className={`min-h-[260px] border bg-card/70 transition ${
                 isSelected ? "border-primary/60 shadow-sm shadow-primary/10" : "border-border"
               } ${integration.enabled ? "cursor-pointer hover:border-primary/40" : "opacity-70"}`}
               onClick={() => {
                 if (integration.enabled) handleIntegrationCatalogCardChange(integration.id)
               }}
             >
-              <CardHeader className="space-y-3">
+              <CardHeader className="flex h-full flex-col space-y-4">
                 <div className="flex items-start gap-3">
                   <div className="rounded-lg border border-border bg-background/60 p-2">
                     <Icon className="h-5 w-5 text-primary" />
                   </div>
-                  {!integration.enabled ? (
-                    <div className="rounded-full border border-border bg-background/70 p-1.5 text-muted-foreground">
-                      <Lock className="h-3.5 w-3.5" />
-                    </div>
-                  ) : null}
                 </div>
-                <div>
+                <div className="flex flex-1 flex-col">
                   <CardTitle className="text-base">{integration.name}</CardTitle>
                   <CardDescription className="mt-1 text-xs leading-relaxed">{integration.description}</CardDescription>
-                  {integration.enabled ? (
-                    <p className="mt-3 text-xs text-muted-foreground">
-                      {integration.id === "taxii"
-                        ? "Manage TAXII API keys"
-                        : `${destinationCount} saved destination${destinationCount === 1 ? "" : "s"}`}
-                      {isSelected ? " shown" : ""}
-                    </p>
-                  ) : null}
-                  {!integration.enabled ? (
-                    <Badge variant="outline" className="mt-3 border-muted-foreground/30 bg-muted/40 text-muted-foreground">
-                      Locked
-                    </Badge>
-                  ) : null}
-                  <Button
-                    size="sm"
-                    variant={integration.enabled ? "default" : "outline"}
-                    className="mt-4"
-                    disabled={!integration.enabled}
-                  >
-                    {integration.enabled ? "Configure" : "Locked"}
-                  </Button>
+                  <div className="mt-auto pt-5">
+                    {integration.enabled ? (
+                      <Button size="sm" className="w-fit">
+                        Configure
+                      </Button>
+                    ) : (
+                      <div className="flex flex-wrap items-center gap-2">
+                        <Lock className="h-5 w-5 text-muted-foreground" aria-hidden="true" />
+                        <Badge variant="outline" className="border-muted-foreground/30 bg-muted/40 text-muted-foreground">
+                          Locked
+                        </Badge>
+                      </div>
+                    )}
+                  </div>
                 </div>
               </CardHeader>
             </Card>
@@ -1203,7 +1196,16 @@ export default function GlobalIntegrationsPage() {
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {savedDestinations.length === 0 ? (
+                    {isLoadingWebhookSummary ? (
+                      <TableRow>
+                        <TableCell colSpan={8} className="py-6 text-center text-sm text-muted-foreground">
+                          <div className="flex items-center justify-center gap-2">
+                            <Loader2 className="h-4 w-4 animate-spin" />
+                            <span>Loading webhook destinations...</span>
+                          </div>
+                        </TableCell>
+                      </TableRow>
+                    ) : savedDestinations.length === 0 ? (
                       <TableRow>
                         <TableCell colSpan={8} className="py-6 text-center text-sm text-muted-foreground">
                           No webhook destinations have been configured yet.
@@ -1308,10 +1310,13 @@ export default function GlobalIntegrationsPage() {
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {isLoadingTaxiiSummary ? (
+                    {isLoadingTaxiiSummaryTable ? (
                       <TableRow>
                         <TableCell colSpan={7} className="py-6 text-center text-sm text-muted-foreground">
-                          Loading TAXII API keys...
+                          <div className="flex items-center justify-center gap-2">
+                            <Loader2 className="h-4 w-4 animate-spin" />
+                            <span>Loading TAXII API keys...</span>
+                          </div>
                         </TableCell>
                       </TableRow>
                     ) : taxiiSummaryRows.length === 0 ? (
