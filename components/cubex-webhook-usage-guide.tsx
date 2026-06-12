@@ -95,7 +95,7 @@ NEW_INCIDENT_DETECTED`,
 Content-Type: application/json`,
     payload: `{
   "eventKey": "NEW_INCIDENT_DETECTED",
-  "platform": "CUBEX",
+  "platform": "CYBERCUBE_CONSOLE",
   "occurredAt": "2026-05-24T10:00:00Z",
   "organization": {
     "id": 28,
@@ -104,7 +104,7 @@ Content-Type: application/json`,
   "data": {
     "incidentId": "<incident-id>",
     "severity": "HIGH",
-    "threatHubUrl": "https://<console-domain>/cubex/threats-hub"
+    "consoleUrl": "https://<console-domain>/integrations/webhook-test"
   }
 }`,
   }
@@ -118,9 +118,9 @@ Content-Type: application/json`,
   return (
     <Card>
       <CardHeader>
-        <CardTitle>Usage</CardTitle>
+        <CardTitle>Webhook Usage</CardTitle>
         <CardDescription>
-          Configure a webhook destination, validate it with a test event, then monitor real CubeX delivery activity.
+          Configure a webhook destination, validate it with a test event, then monitor delivery activity.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
@@ -156,13 +156,13 @@ Content-Type: application/json`,
         <div className="space-y-3 rounded-xl border border-primary/40 bg-primary/5 p-4">
           <div className="flex flex-wrap items-center gap-2">
             <Badge>3</Badge>
-            <h3 className="text-sm font-semibold">Receive Real Incidents</h3>
+            <h3 className="text-sm font-semibold">Receive Real Events</h3>
             <Badge variant="secondary" className="bg-primary/15 text-primary">
               Production
             </Badge>
           </div>
           <p className="text-sm text-muted-foreground">
-            When a subscribed incident event is created or approved, CubeX sends an incident payload to the configured
+            When a subscribed event is created or approved, CyberCube Console sends an event payload to the configured
             destination.
           </p>
           <CodeSnippet value={examples.payload} copyTarget="payload" copied={copied} onCopy={copySnippet} />

@@ -9,6 +9,7 @@ const labelMap: Record<string, string> = {
   subscriptions: "Subscriptions",
   users: "Users",
   integrations: "Integrations",
+  "api-documentation": "API Documentation",
   notifications: "Notification Center",
   tags: "Tag Inventory",
   audit: "Audit Logs",
