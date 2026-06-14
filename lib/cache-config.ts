@@ -112,6 +112,10 @@ export function getCacheTypeForEndpoint(endpoint: string): CacheType {
   if (endpoint.includes('/auth/profile')) {
     return CacheType.NO_CACHE
   }
+  // Subscription module access drives product gates — must refresh when subscription products change.
+  if (endpoint.includes('/auth/me/module-access') || endpoint.includes('/me/module-access')) {
+    return CacheType.NO_CACHE
+  }
 
   // Check exact match first
   if (ENDPOINT_CACHE_MAP[endpoint]) {

@@ -2,7 +2,7 @@
 
 import type React from "react"
 import { useEffect } from "react"
-import { useRouter, usePathname } from "next/navigation"
+import { useRouter } from "next/navigation"
 import { CubeIntelSidebar } from "@/components/cubeintel-sidebar"
 import { CubeIntelTopHeader } from "@/components/cubeintel-top-header"
 import { useAuth } from "@/contexts/auth-context"
@@ -12,14 +12,15 @@ import { useActorRbac } from "@/hooks/use-actor-rbac"
 
 export default function CubeIntelClientLayout({ children }: { children: React.ReactNode }) {
   const router = useRouter()
-  const pathname = usePathname()
   const { isAuthenticated, isLoading: authLoading } = useAuth()
-  const { isLoading: rbacLoading } = useActorRbac()
+  const { isLoading: rbacLoading, isClientUser } = useActorRbac()
   const { canViewCubeIntel } = usePlatformRbac()
   const { allowedByProduct, isLoading: accessLoading } = useSubscriptionModuleAccess()
 
-  const hasCubeIntelAccess =
-    canViewCubeIntel && hasPlatformAccess(allowedByProduct, "CUBEINTEL")
+  const hasSubscriptionAccess = hasPlatformAccess(allowedByProduct, "CUBEINTEL")
+  const hasCubeIntelAccess = isClientUser
+    ? hasSubscriptionAccess
+    : canViewCubeIntel && hasSubscriptionAccess
 
   useEffect(() => {
     if (authLoading || accessLoading || rbacLoading || !isAuthenticated) return

@@ -1,15 +1,11 @@
 import { NextRequest, NextResponse } from "next/server"
-import { isAuthenticated } from "@/lib/auth-utils"
+import { requireCubeIntelAccess } from "@/lib/subscription-product-access"
 
 const LEAKRADAR_BASE = "https://api.leakradar.io"
 
 export async function POST(request: NextRequest) {
-  if (!isAuthenticated(request)) {
-    return NextResponse.json(
-      { error: "Unauthorized. Please authenticate first." },
-      { status: 401 }
-    )
-  }
+  const denied = await requireCubeIntelAccess(request)
+  if (denied) return denied
 
   const apiKey = process.env.LEAKRADAR_API_KEY
   if (!apiKey) {

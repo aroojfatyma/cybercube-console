@@ -1,6 +1,7 @@
 export const runtime = 'nodejs';
 
 import { NextRequest, NextResponse } from "next/server"
+import { requireCubeIntelAccess } from "@/lib/subscription-product-access"
 import * as cheerio from "cheerio"
 import { JSDOM } from "jsdom"
 import { Readability } from "@mozilla/readability"
@@ -163,6 +164,9 @@ function extractReadableContent($: cheerio.CheerioAPI, url: string): string {
 }
 
 export async function GET(request: NextRequest) {
+  const denied = await requireCubeIntelAccess(request)
+  if (denied) return denied
+
   try {
     const { searchParams } = new URL(request.url)
     const articleUrl = searchParams.get("url")

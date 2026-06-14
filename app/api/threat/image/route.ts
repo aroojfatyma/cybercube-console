@@ -2,7 +2,7 @@ export const runtime = 'nodejs';
 
 import { NextRequest, NextResponse } from "next/server"
 import pool from "@/lib/db/connection"
-import { isAuthenticated } from "@/lib/auth-utils"
+import { requireCubeIntelAccess } from "@/lib/subscription-product-access"
 
 const FALCON_BASE_URL = "https://api.falconfeeds.io/merlin/threat/image"
 const DETAIL_CACHE_TTL_MS = 60 * 60 * 1000 // 1 hour
@@ -21,13 +21,8 @@ interface FalconImageResponse {
 }
 
 export async function GET(request: NextRequest) {
-  // Check authentication
-  if (!isAuthenticated(request)) {
-    return NextResponse.json(
-      { error: "Unauthorized. Please authenticate first." },
-      { status: 401 }
-    )
-  }
+  const denied = await requireCubeIntelAccess(request)
+  if (denied) return denied
 
   const searchParams = request.nextUrl.searchParams
   const uuid = searchParams.get("uuid")
